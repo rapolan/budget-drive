@@ -1359,4 +1359,37 @@ A plain `date` column (`payments.date`, `lessons.date`) needs no `AT TIME ZONE` 
 
 ---
 
+## 46. Timezone audit: the 24-hour cancellation window, scheduling conflicts, and ICS/Google Calendar events (timezone-audit)
+
+A full read-only audit (three parallel research passes across lessons/scheduling/dashboard, fee-flags/notifications/ICS/Google, and payments-adjacent reports/onboarding/treasury/frontend) for the exact bug class §45 fixed in the payments area, applied to the rest of the codebase: any place deriving a calendar-day decision from `new Date(...)`, `.toISOString().split('T')[0]`, a bare `column::date` cast compared across a timezone boundary, or `.toLocaleDateString()` without an explicit tenant timezone.
+
+### What was found
+
+One repeated bug class, the identical root cause as §45: `row.date instanceof Date ? row.date.toISOString().split('T')[0] : ...`, justified by a comment claiming "a Date instance from pg is always UTC midnight of that calendar date" - disproven by direct probe during payments-dates-and-cards (pg actually parses a plain `date` column at midnight in the **Node process's** own local time, not UTC). This pattern appeared at 9 backend sites plus roughly a dozen frontend display-only sites.
+
+### What was fixed this round (money, the 24-hour cancellation window, and booking/which-day decisions, per explicit scope)
+
+- **`lessonService.cancelLesson`'s 24-HOUR CANCELLATION-FEE WINDOW**: the date feeding `zonedWallClockToUtc`/`hoursUntilStart` now comes from a dedicated `SELECT date::text AS date FROM lessons WHERE id = $1 AND tenant_id = $2` query, never a JS Date parsed from the function's own `UPDATE ... RETURNING *` row.
+- **`lessonService.updateLesson`'s date-merge** (feeds the scheduling-conflict re-check on every schedule-touching edit): the existing lesson's own `SELECT` now also reads `l.date::text AS existing_date_text`, used directly instead of re-deriving via `existing.date.toISOString().split('T')[0]`.
+- **`schedulingService.ts`'s three lesson-conflict queries** (`findAvailableSlots`'s instructor-lessons map, its student-lessons map, and `findRankedAvailableSlots`'s own "coming from" lessons map): all three now cast `date::text` directly in the SQL, removing the JS-side Date-to-string derivation entirely.
+- **`calendarFeedService.buildLessonEventContent`** (shared by both the ICS feed and `googleCalendarSyncService.ts`'s Google Calendar sync - confirmed via `googleCalendarSyncService.ts` importing this exact function, so one fix covers both): `CalendarLessonRow.date` is now typed as a plain string, and both source queries (`getLessonForCalendarEvent`, `generateICSFeed`'s own batch query) cast `date::text` directly. Google events were already confirmed correct on the "never a floating local time" requirement - `{ dateTime: content.startInstant.toISOString() }`, always a real UTC instant with an explicit `Z` suffix, never an all-day/`VALUE=DATE` event - as were the ICS feed's own `DTSTART`/`DTEND` (also already UTC `Z`-suffixed instants, fixed in an earlier session). This fix only corrects which calendar day feeds into computing those instants, not the instant-encoding format itself.
+- **`enrollmentService.ts`'s two `completed_at` write sites** (`completeAndIssueDeCertificate`, `markEnrollmentCompleted`): same write-path fix as `adjustmentService.createAdjustment` (§45) - `completed_at` is now read from Postgres's own `now()` as plain text (`to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`), never a JS `new Date()` bound as a parameter into the `timestamp without time zone` column, with the exact same ISO-8601 shape preserved so `completion_hash` stays byte-identical in format for existing rows.
+
+### Structural regression guard updated, not disabled
+
+`noServerLocalDateDerivation.test.ts` (a pre-existing structural test enforcing "no server-local date derivation," Constraint B) had explicitly allowlisted the now-removed `.toISOString().split('T')[0]` snippets in `schedulingService.ts`, `lessonService.ts` (two of its three sites), and `calendarFeedService.ts`, on the same disproven "UTC-midnight-safe" premise. Updated the allowlist to match the new, correct code rather than disabling the test - one call site in `lessonService.ts` (`updateLesson`'s `rawMergedDate` branch) keeps its allowlist entry, since that one is a genuinely different case (a JS `Date` object arriving from **application code**, not a database read - `Lesson.date`'s own field type is `Date` even though every real caller sends a plain string in practice).
+
+### Known timezone follow-ups (found, not fixed this round)
+
+Everything below shares the identical root cause and fix pattern as the sites above (`date::text` in SQL, or `formatInTenantZone`/an explicit `timeZone` option on the frontend) but falls outside this round's explicit scope (money, the 24-hour cancellation window, or a booking/which-day-it-appears-on decision) - listed here so none is silently lost:
+
+- **`dashboardService.ts`'s review-queue "overdue" check** (`getLessonsNeedingReview`, `row.date.toISOString().split('T')[0]`) - a day-shifted date could make a lesson needing review appear or disappear from the dashboard a day early/late. Not money, not the cancellation window, not a booking decision - a dashboard display/triage list.
+- **`studentService.ts`'s archive-eligibility checks** (3-4 sites: `lessons.date`, `learner_permit_expiration`, `completed_at`, compared against tenant-local "today"/"this year") - could skew which students are flagged archive-eligible by a day near a tenant-local day/year boundary.
+- **`notificationProcessor.ts`'s reminder-email date/weekday** (`new Date(row.lesson_date).toLocaleDateString('en-US', {...})`, no `timeZone` option) - shows the wrong date/weekday in a lesson-reminder email whenever the server's process timezone differs from the tenant's, independent of any hostile-clock edge case (this one is live today on any zone mismatch, not just under an adversarial TZ).
+- **`lessonInviteService.ts`'s invite email date** (`lesson.lesson_date.toISOString().split('T')[0]`) - same bug class, email display only.
+- **Frontend display-only sites** (browser-timezone `.toLocaleDateString()`/`.toISOString()` parsing of a plain date string, same shape as the `PaymentHistoryModal.tsx` bug §45 already fixed): `StudentModal.tsx` (date of birth, learner permit dates, fee-flag dates, DE completion date - 6 sites), `Certificates.tsx` (new certificate defaults to UTC "today" instead of tenant "today"), `Instructors.tsx` (the "lessons this month" stat card uses the browser's own `new Date()` for month boundaries, plus hire-date display), `InstructorModal.tsx` (4 sites: DOB, hire date, license/DE-credential expirations), `VehicleModal.tsx` (2 sites: registration/insurance expiration), `Treasury.tsx` (transaction date display), `TimeOffManager.tsx` (time-off start/end date display), and `PaymentModal.tsx`'s quick-amount "Next lesson" chip label (flagged in §45, still unfixed - protected from changes by that task's own scope).
+- **`enrollmentService.ts`/`studentService.ts`'s own "age at a past instant" helpers and `treasuryService.ts`'s date fields** were reviewed and found SAFE or UNCLEAR (treasury is low-stakes while BSV stays disabled by default) - not re-flagged here, see the original audit's own findings for detail.
+
+---
+
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).

@@ -141,7 +141,12 @@ export const findAvailableSlots = async (
   // (rescheduling an existing lesson) drops that lesson's own row here -
   // otherwise its current slot shows as already-occupied by itself.
   const lessonsResult = await query(
-    `SELECT instructor_id, date, start_time, end_time
+    // date::text (timezone-audit): read as plain text, never left for pg
+    // to parse into a JS Date - confirmed by direct probe (payments-
+    // dates-and-cards) that doing so is unsafe under a hostile process
+    // TZ, contrary to a prior comment here claiming it was "UTC-midnight-
+    // safe". This key feeds the scheduling-CONFLICT check directly.
+    `SELECT instructor_id, date::text AS date, start_time, end_time
      FROM lessons
      WHERE instructor_id = ANY($1) AND tenant_id = $2
      AND date >= $3 AND date <= $4
@@ -153,10 +158,7 @@ export const findAvailableSlots = async (
   );
   const lessonsByInstructorDate = new Map<string, any[]>();
   for (const row of lessonsResult.rows) {
-    // row.date is a plain DATE column (no time component) - a Date instance
-    // from pg is always UTC midnight of that calendar date, so this key
-    // needs no tenant-zone conversion (there's no wall-clock to interpret).
-    const dateKey = row.date instanceof Date ? row.date.toISOString().split('T')[0] : String(row.date).split('T')[0];
+    const dateKey: string = row.date;
     const key = `${row.instructor_id}|${dateKey}`;
     const existing = lessonsByInstructorDate.get(key) || [];
     existing.push(row);
@@ -183,7 +185,9 @@ export const findAvailableSlots = async (
     // returned 0 slots for a day with real capacity, a different studentId
     // for the identical instructor/day/duration returned 2.
     const studentLessonsResult = await query(
-      `SELECT date, start_time, end_time
+      // date::text - same timezone-audit fix as the instructor lessons
+      // query above, for the same reason (feeds the conflict check).
+      `SELECT date::text AS date, start_time, end_time
        FROM lessons
        WHERE enrollment_id IN (SELECT id FROM enrollments WHERE student_id = $1 AND tenant_id = $2)
        AND tenant_id = $2
@@ -195,8 +199,7 @@ export const findAvailableSlots = async (
         : [studentId, tenantId, startDateStr, endDateStr]
     );
     for (const row of studentLessonsResult.rows) {
-      // Same DATE-column reasoning as the instructor lessons map above.
-      const dateKey = row.date instanceof Date ? row.date.toISOString().split('T')[0] : String(row.date).split('T')[0];
+      const dateKey: string = row.date;
       const existing = studentLessonsByDate.get(dateKey) || [];
       existing.push(row);
       studentLessonsByDate.set(dateKey, existing);
@@ -795,7 +798,10 @@ export const findRankedAvailableSlots = async (
   // own current slot shouldn't be used to compute where the instructor is
   // "coming from" for its own replacement slot.
   const lessonsResult = await query(
-    `SELECT instructor_id, date, start_time, end_time, pickup_address
+    // date::text - same timezone-audit fix as findAvailableSlots above
+    // (this feeds ranked-slot ordering, not just raw conflict detection,
+    // but the same day-shift risk applies).
+    `SELECT instructor_id, date::text AS date, start_time, end_time, pickup_address
      FROM lessons
      WHERE instructor_id = ANY($1) AND tenant_id = $2
      AND date >= $3 AND date <= $4
@@ -807,9 +813,7 @@ export const findRankedAvailableSlots = async (
   );
   const lessonsByInstructorDate = new Map<string, any[]>();
   for (const row of lessonsResult.rows) {
-    // Same DATE-column reasoning as findAvailableSlots above - no tenant-zone
-    // conversion needed for a value with no time component.
-    const dateKey = row.date instanceof Date ? row.date.toISOString().split('T')[0] : String(row.date).split('T')[0];
+    const dateKey: string = row.date;
     const key = `${row.instructor_id}|${dateKey}`;
     const existing = lessonsByInstructorDate.get(key) || [];
     existing.push(row);

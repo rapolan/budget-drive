@@ -848,7 +848,13 @@ export const updateLesson = async (
 
   try {
     const existingResult = await query(
-      `SELECT l.*, e.student_id AS student_id
+      // l.date::text (timezone-audit): read alongside l.* (which pg would
+      // otherwise parse into a JS Date - confirmed by direct probe to be
+      // unsafe under a hostile process TZ, not "UTC-midnight-safe" as a
+      // prior comment here claimed) specifically so the date-merge logic
+      // below can use the text form directly, never re-deriving it via
+      // `existing.date.toISOString().split('T')[0]`.
+      `SELECT l.*, l.date::text AS existing_date_text, e.student_id AS student_id
        FROM lessons l
        JOIN enrollments e ON e.id = l.enrollment_id
        WHERE l.id = $1 AND l.tenant_id = $2`,
@@ -858,7 +864,7 @@ export const updateLesson = async (
       logger.warn('Lesson not found for update', { tenantId, lessonId: id });
       throw new AppError('Lesson not found', 404);
     }
-    const existing = keysToCamel(existingResult.rows[0]) as Lesson;
+    const existing = keysToCamel(existingResult.rows[0]) as Lesson & { existingDateText: string };
 
     const fields: string[] = [];
     const values: any[] = [];
@@ -1023,17 +1029,16 @@ export const updateLesson = async (
       const mergedInstructorId = data.instructorId ?? existing.instructorId;
       const mergedStudentId = data.studentId ?? existing.studentId;
       const mergedVehicleId = data.vehicleId !== undefined ? data.vehicleId : existing.vehicleId;
-      // existing.date comes back from pg as a native Date object (the `date`
-      // column type); data.date, if provided, is a plain YYYY-MM-DD string
-      // from the request body. Normalize both to the string form the create
-      // path already relies on for this same template-string construction.
-      const existingDateStr = existing.date instanceof Date
-        ? existing.date.toISOString().split('T')[0]
-        : existing.date;
-      const rawMergedDate = data.date ?? existingDateStr;
+      // existing.existingDateText is read directly as ::text in the SELECT
+      // above (timezone-audit) - never derived by parsing existing.date
+      // (a JS Date pg would otherwise produce) back into a string, which
+      // is unsafe under a hostile process TZ (confirmed by direct probe,
+      // payments-dates-and-cards). data.date, if provided, is a plain
+      // YYYY-MM-DD string from the request body already.
+      const rawMergedDate = data.date ?? existing.existingDateText;
       // data.date is typed as Date (matching Lesson's own field type) but a
       // caller updating just the date sends a plain YYYY-MM-DD string in
-      // practice - normalize the same way existingDateStr does above.
+      // practice - only normalize if a Date object genuinely arrives.
       const mergedDate = rawMergedDate instanceof Date
         ? rawMergedDate.toISOString().split('T')[0]
         : rawMergedDate;
@@ -1373,12 +1378,17 @@ export const cancelLesson = async (
         settings?.cancellationFeeWindowHours != null ? Number(settings.cancellationFeeWindowHours) : 0;
       const amount = settings?.cancellationFeeAmount != null ? Number(settings.cancellationFeeAmount) : 0;
 
-      // lesson.date comes back from pg as a native Date object (the `date`
-      // column type, no time component - UTC-midnight-safe) - same
-      // normalization existing.date/rawMergedDate use above in updateLesson.
-      const lessonDateStr = lesson.date instanceof Date
-        ? lesson.date.toISOString().split('T')[0]
-        : (lesson.date as unknown as string);
+      // timezone-audit: lesson.date (the UPDATE...RETURNING * row above)
+      // would come back from pg as a native JS Date - confirmed by direct
+      // probe (payments-dates-and-cards) that pg parses a plain `date`
+      // column at midnight in the NODE PROCESS's own local time, not UTC,
+      // so a prior comment here claiming this was "UTC-midnight-safe" was
+      // wrong. This is the 24-HOUR CANCELLATION-FEE WINDOW decision, so a
+      // day-shifted date would wrongly create or skip a fee flag. Fixed by
+      // reading the date directly as text in its own tiny query, never
+      // letting pg parse it into a JS Date at all.
+      const lessonDateResult = await query('SELECT date::text AS date FROM lessons WHERE id = $1 AND tenant_id = $2', [id, tenantId]);
+      const lessonDateStr: string = lessonDateResult.rows[0].date;
       const startInstant = zonedWallClockToUtc(lessonDateStr, lesson.startTime, timezone);
       const hoursUntilStart = (startInstant.getTime() - Date.now()) / (60 * 60 * 1000);
 

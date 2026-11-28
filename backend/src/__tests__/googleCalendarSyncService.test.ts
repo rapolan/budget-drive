@@ -48,7 +48,7 @@ function connectionRow(instructorId = INSTRUCTOR_ID) {
 function lessonRow() {
   return {
     id: LESSON_ID,
-    date: new Date('2026-03-15T00:00:00.000Z'),
+    date: '2026-03-15', // ::text now, as the real SQL query casts it (timezone-audit)
     start_time: '14:00:00',
     end_time: '16:00:00',
     lesson_type: 'behind_wheel',
