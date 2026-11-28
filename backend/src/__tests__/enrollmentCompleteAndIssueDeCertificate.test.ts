@@ -165,6 +165,9 @@ describe('enrollmentService.completeAndIssueDeCertificate', () => {
 
     mockClientQuery
       .mockResolvedValueOnce(queryResult([])) // BEGIN
+      // timezone-audit: completed_at is now read as Postgres's own now(),
+      // via its own dedicated query, never a JS Date bound as a parameter.
+      .mockResolvedValueOnce(queryResult([{ completed_at_iso: '2026-08-15T00:00:00.000Z' }])) // SELECT to_char(now()...)
       .mockResolvedValueOnce(
         queryResult([{ ...classroomEnrollmentRow({ completed: true }), completed_at: '2026-08-15T00:00:00.000Z' }])
       ) // UPDATE enrollments
@@ -197,9 +200,10 @@ describe('enrollmentService.completeAndIssueDeCertificate', () => {
 
     const clientCalls = mockClientQuery.mock.calls.map(([sql]) => sql);
     expect(clientCalls[0]).toBe('BEGIN');
-    expect(clientCalls[1]).toMatch(/UPDATE enrollments/);
-    expect(clientCalls[1]).toMatch(/completed = true/);
-    expect(clientCalls[2]).toMatch(/INSERT INTO certificates/);
+    expect(clientCalls[1]).toMatch(/to_char\(now\(\)/);
+    expect(clientCalls[2]).toMatch(/UPDATE enrollments/);
+    expect(clientCalls[2]).toMatch(/completed = true/);
+    expect(clientCalls[3]).toMatch(/INSERT INTO certificates/);
     expect(clientCalls[clientCalls.length - 1]).toBe('COMMIT');
   });
 
@@ -223,6 +227,7 @@ describe('enrollmentService.completeAndIssueDeCertificate', () => {
 
     mockClientQuery
       .mockResolvedValueOnce(queryResult([])) // BEGIN
+      .mockResolvedValueOnce(queryResult([{ completed_at_iso: '2026-08-15T00:00:00.000Z' }])) // SELECT to_char(now()...)
       .mockResolvedValueOnce(
         queryResult([{ ...classroomEnrollmentRow({ completed: true }), completed_at: '2026-08-15T00:00:00.000Z' }])
       ) // UPDATE enrollments succeeds

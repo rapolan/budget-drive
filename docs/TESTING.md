@@ -1288,6 +1288,34 @@ Creates its own self-contained fixture in `beforeAll` (direct API calls): a fres
 
 ---
 
+### 2.75 Timezone audit: the 24-hour cancellation window, scheduling conflicts, and ICS/Google Calendar events (timezone-audit)
+
+A read-only audit for the same bug class §2.74 fixed in the payments area (a `date` column's Date-instance derived via `.toISOString().split('T')[0]`, justified by a now-disproven "pg always parses it as UTC midnight" premise), applied across lessons, scheduling/availability, the dashboard, fee-flags/notifications, ICS/Google Calendar sync, instructor earnings, reports, onboarding, and treasury. Found one repeated bug class at 9 backend sites plus roughly a dozen frontend display-only sites; fixed the ones affecting money, the 24-hour cancellation window, or a booking/which-day-it-appears-on decision (explicit scope) - see `docs/ARCHITECTURE.md` §46 for the full audit table and the complete list of deferred follow-ups.
+
+**Backend (mocked-query, confirming no behavior change for existing callers):**
+```bash
+cd backend
+npx vitest run src/__tests__/calendarFeedService.test.ts src/__tests__/googleCalendarSyncService.test.ts src/__tests__/feeFlags.test.ts src/__tests__/enrollmentCompleteAndIssueDeCertificate.test.ts src/__tests__/studentCompletion.test.ts src/__tests__/studentGuardianRequirement.test.ts src/__tests__/noServerLocalDateDerivation.test.ts
+```
+
+**Pass looks like:** all pre-existing tests pass with updated mock sequences and fixtures only (lesson `date` fixtures changed from `new Date(...)` objects to plain `YYYY-MM-DD` strings, matching the real SQL's new `::text` cast; an extra `SELECT date::text`/`SELECT to_char(now()...)` mock inserted wherever the real code now makes that call) - no behavior change, same inputs/outputs as before this fix. `noServerLocalDateDerivation.test.ts` (a pre-existing structural "Constraint B" test enforcing no server-local date derivation) has its allowlist updated to match the new, correct code - the now-removed `.toISOString().split('T')[0]` snippets in `schedulingService.ts`, `lessonService.ts` (two of three sites), and `calendarFeedService.ts` are gone from the allowlist entirely (the code no longer contains them), while `lessonService.ts`'s one remaining, genuinely-different case (a JS Date arriving from application code, not a database read) keeps its own documented allowlist entry.
+
+**Backend (real-Postgres, hostile-clock AND DST - the actual proof these fixes work):**
+```bash
+cd backend
+TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/driving_school \
+  npx vitest run src/__tests__/timezoneAuditRealDb.integration.test.ts
+```
+
+**Pass looks like** (36 tests, explicit no-op without `TEST_DATABASE_URL`):
+- **24-hour cancellation-fee window** (`lessonService.cancelLesson`) - at 5 hostile UTC hours chosen to straddle the UTC-vs-America/Los_Angeles calendar-day boundary, under a hostile `process.env.TZ`: a lesson 5 tenant-local hours from a faked "now" gets a fee flag; a lesson 48 hours out does not. Plus 2 DST tests (2026-03-08 spring-forward, 2026-11-01 fall-back): a lesson at a normal hour (9am) on either transition day, 5 hours from "now," still correctly gets a fee flag despite that day's own 1-hour UTC-offset shift.
+- **Scheduling-conflict check** (`schedulingService.findAvailableSlots` + `lessonService.updateLesson`) - at the same 5 hostile hours: an existing lesson correctly blocks its own exact slot from appearing as available, and `updateLesson` correctly rejects (409) moving a different lesson into an already-occupied slot on the same tenant-local day. Plus 2 DST tests confirming the same-day conflict is still detected on both transition days.
+- **ICS/Google Calendar event builder** (`calendarFeedService.buildLessonEventContent`, shared by both) - at the same 5 hostile hours, for both an 8:00 AM lesson and an 11:30 PM lesson (near the tenant-local midnight boundary, the case most likely to cross a UTC day boundary): the emitted `startInstant`/`endInstant` exactly match `zonedWallClockToUtc`'s own independently-computed expected instant. Plus 2 DST tests, each with an explicit proof that the test actually exercises the transition (asserts the UTC-instant gap between the DST day and the day before/after is exactly 23 or 25 hours, never a clean 24 - confirming the 1-hour offset shift is genuinely present in the test's own math, not accidentally cancelled out).
+
+**Regression-proven, not just passing by luck:** each of the three fixes was temporarily reverted mid-session and the corresponding hostile-clock tests re-run - all 10 cancellation-window tests, all 5 scheduling-conflict tests, and all 10 ICS/Google tests failed with the exact expected wrong-day/wrong-instant symptom at every hostile hour (DST-day tests were unaffected by these particular reverts, as expected, since they don't involve a hostile process TZ). Each fix was then restored and the full 36-test file reconfirmed green.
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.

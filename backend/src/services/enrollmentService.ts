@@ -692,28 +692,42 @@ export const completeAndIssueDeCertificate = async (
   try {
     await client.query('BEGIN');
 
-    const completedAt = new Date();
+    // timezone-audit: completed_at is no longer a JS `new Date()` passed
+    // as a bound parameter - same fix as adjustmentService.createAdjustment
+    // (payments-dates-and-cards). A `new Date()` instant is itself always
+    // correct, but pg's own write-serializer for a `timestamp without
+    // time zone` column uses the NODE PROCESS's local TZ to produce the
+    // wall-clock string it sends to Postgres - confirmed by direct probe
+    // to silently corrupt the stored value under a hostile process TZ.
+    // Postgres's own now() is read here as plain TEXT (never parsed back
+    // into a JS Date) and reinserted as that same string - same ISO-8601
+    // shape `.toISOString()` always produced, so the hash format is
+    // unchanged for existing rows.
+    const nowResult = await client.query(
+      `SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at_iso`
+    );
+    const completedAtIso: string = nowResult.rows[0].completed_at_iso;
     const completionHash = crypto
       .createHash('sha256')
       .update(JSON.stringify({
         enrollmentId: enrollment.id,
         programType: enrollment.programType,
         hoursCompleted: enrollment.manualCompletedHours,
-        completedAt: completedAt.toISOString(),
+        completedAt: completedAtIso,
       }))
       .digest('hex');
 
     const enrollmentResult = await client.query(
       `UPDATE enrollments
        SET completed = true,
-           completed_at = $1,
+           completed_at = $1::timestamp,
            completed_by = $2,
            completion_reason = $3,
            status = 'completed',
            completion_hash = $4
        WHERE id = $5 AND tenant_id = $6
        RETURNING *`,
-      [completedAt, userId || null, 'All 4 curriculum days attended', completionHash, enrollmentId, tenantId]
+      [completedAtIso, userId || null, 'All 4 curriculum days attended', completionHash, enrollmentId, tenantId]
     );
     const completedEnrollment = keysToCamel(enrollmentResult.rows[0]) as Enrollment;
 
@@ -907,7 +921,12 @@ export const markEnrollmentCompleted = async (
     throw new AppError('Cannot mark program complete: this minor student has no linked guardian', 400);
   }
 
-  const completedAt = new Date();
+  // timezone-audit: same fix as the other completed_at write above - read
+  // Postgres's own now() as text, never bind a JS Date into this column.
+  const nowResult = await query(
+    `SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at_iso`
+  );
+  const completedAtIso: string = nowResult.rows[0].completed_at_iso;
   const hoursCompletedForHash = enrollment.programType === 'driver_education'
     ? enrollment.manualCompletedHours
     : enrollment.hoursRequired;
@@ -917,21 +936,21 @@ export const markEnrollmentCompleted = async (
       enrollmentId: enrollment.id,
       programType: enrollment.programType,
       hoursCompleted: hoursCompletedForHash,
-      completedAt: completedAt.toISOString(),
+      completedAt: completedAtIso,
     }))
     .digest('hex');
 
   const result = await query(
     `UPDATE enrollments
      SET completed = true,
-         completed_at = $1,
+         completed_at = $1::timestamp,
          completed_by = $2,
          completion_reason = $3,
          status = 'completed',
          completion_hash = $4
      WHERE id = $5 AND tenant_id = $6
      RETURNING *`,
-    [completedAt, userId || null, data.completionReason || null, completionHash, id, tenantId]
+    [completedAtIso, userId || null, data.completionReason || null, completionHash, id, tenantId]
   );
 
   logger.info('Successfully marked enrollment complete', { tenantId, enrollmentId: id });

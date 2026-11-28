@@ -63,21 +63,35 @@ function readSource(relativePath: string): string {
 // Per-file allowlisted line snippets - a forbidden-pattern match is only
 // permitted on a line that contains one of these exact substrings.
 const ALLOWLIST: Record<string, string[]> = {
-  'src/services/schedulingService.ts': [
-    // DATE-column dateKey extraction (no time component - UTC-midnight-safe).
-    `row.date instanceof Date ? row.date.toISOString().split('T')[0]`,
-  ],
+  // schedulingService.ts's own DATE-column dateKey extraction was removed
+  // entirely (timezone-audit, payments-dates-and-cards follow-up): the
+  // underlying premise - "a Date from pg for a plain `date` column is
+  // always UTC midnight" - was disproven by direct probe against a real
+  // Postgres instance (pg actually parses it at midnight in the NODE
+  // PROCESS's own local time, unsafe under a hostile process TZ). All
+  // three sites now cast `date::text` in the SQL itself instead, so pg
+  // never parses the value into a JS Date at all - no allowlist entry
+  // needed here any more.
+  'src/services/schedulingService.ts': [],
   'src/services/lessonService.ts': [
-    // DATE-column extraction for the update/merge path's existing-date read.
-    `existing.date.toISOString().split('T')[0]`,
-    `rawMergedDate.toISOString().split('T')[0]`,
-    // DATE-column extraction for cancelLesson's fee-window check.
-    `lesson.date.toISOString().split('T')[0]`,
     // Instant-vs-"now" comparisons for reminder scheduling - an instant has
     // no timezone, so comparing it against the real current moment is
     // legitimate regardless of tenant zone.
     `twentyFourHoursBefore > new Date()`,
     `oneHourBefore > new Date()`,
+    // timezone-audit: cancelLesson's 24-hour fee-window check removed its
+    // own `.toISOString().split('T')[0]` derivation entirely (same
+    // disproven premise as above) - it now reads `date::text` via its own
+    // dedicated query, never a JS Date pg would parse. The update path's
+    // date-merge ALSO no longer derives from a pg-parsed Date (it now
+    // reads `existing_date_text`, cast ::text in the SELECT) - the one
+    // remaining match below is a DIFFERENT case: data.date arriving as an
+    // actual JS Date object from APPLICATION code (not a DB read at all -
+    // Lesson's own field type is `Date`, even though every real caller in
+    // practice sends a plain string), a defensive normalization branch
+    // that was already here before this audit and is unrelated to the pg-
+    // parse bug class.
+    `rawMergedDate.toISOString().split('T')[0]`,
   ],
   'src/services/lessonInviteService.ts': [
     // DATE-column extraction.
@@ -86,10 +100,13 @@ const ALLOWLIST: Record<string, string[]> = {
     'DTSTAMP:${toICSUtc(new Date())}',
   ],
   'src/services/calendarFeedService.ts': [
-    // DATE-column extraction.
-    `lesson.date.toISOString().split('T')[0]`,
     // RFC 5545 DTSTAMP.
     'DTSTAMP:${formatICSDate(new Date())}',
+    // timezone-audit: buildLessonEventContent's own `.toISOString().split`
+    // derivation was removed (same disproven premise) - both source
+    // queries (getLessonForCalendarEvent, generateICSFeed's own batch
+    // query) now cast `date::text` directly, so lesson.date is always
+    // already a plain string by the time buildLessonEventContent sees it.
   ],
   'src/services/studentProgressService.ts': [
     // calculateAge's own default-reference parameter, same allowlisted

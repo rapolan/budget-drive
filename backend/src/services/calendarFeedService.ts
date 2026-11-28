@@ -136,7 +136,12 @@ const formatICSDate = (date: Date): string => {
  */
 export interface CalendarLessonRow {
   id: string;
-  date: Date | string;
+  // Always a plain YYYY-MM-DD string (timezone-audit) - both source
+  // queries below cast date::text explicitly, so this is never a JS Date
+  // pg would otherwise parse at midnight in the NODE PROCESS's own local
+  // time (confirmed unsafe under a hostile process TZ by direct probe,
+  // payments-dates-and-cards) rather than UTC.
+  date: string;
   start_time: string;
   end_time: string;
   lesson_type: string;
@@ -172,14 +177,16 @@ export interface LessonEventContent {
  * belongs in this shared builder).
  */
 export const buildLessonEventContent = (lesson: CalendarLessonRow, timezone: string): LessonEventContent => {
-  // lesson.date is a plain DATE column (no time component) - a Date
-  // instance from pg is always UTC midnight of that calendar date, so this
-  // split is safe (no wall-clock roll risk). start_time/end_time are
-  // already tenant wall-clock strings, stored directly by lessonService -
-  // zonedWallClockToUtc converts the pair to the correct UTC instant.
-  const dateStr = lesson.date instanceof Date
-    ? lesson.date.toISOString().split('T')[0]
-    : String(lesson.date).split('T')[0];
+  // lesson.date arrives as a plain YYYY-MM-DD string (timezone-audit) -
+  // both source queries cast date::text explicitly, so there is no JS
+  // Date to normalize here (a prior version of this comment claimed pg
+  // always parses a DATE column as "UTC midnight," which direct probe
+  // disproved - it actually parses at midnight in the NODE PROCESS's own
+  // local time, unsafe under a hostile process TZ). start_time/end_time
+  // are already tenant wall-clock strings, stored directly by
+  // lessonService - zonedWallClockToUtc converts the pair to the correct
+  // UTC instant.
+  const dateStr = lesson.date;
   const startInstant = zonedWallClockToUtc(dateStr, lesson.start_time.slice(0, 5), timezone);
   const endInstant = zonedWallClockToUtc(dateStr, lesson.end_time.slice(0, 5), timezone);
 
@@ -248,9 +255,10 @@ export const getLessonForCalendarEvent = async (
   tenantId: string
 ): Promise<CalendarLessonRow | null> => {
   const result = await query(
+    // l.date::text (timezone-audit) - see CalendarLessonRow's own comment.
     `SELECT
       l.id,
-      l.date,
+      l.date::text AS date,
       l.start_time,
       l.end_time,
       l.lesson_type,
@@ -301,9 +309,14 @@ export const generateICSFeed = async (
   // regardless of whether the student showed, so the calendar should keep
   // reflecting that reality - only 'cancelled' emits STATUS:CANCELLED.
   const lessonsResult = await query(
+    // l.date::text (timezone-audit) - see CalendarLessonRow's own comment.
+    // CURRENT_DATE here is a generous (7-day) lookback cutoff for which
+    // lessons to include in the feed at all, not a precise tenant-local
+    // boundary decision - a day of session-timezone slop either way on
+    // this cutoff has no visible effect, so it's left as-is.
     `SELECT
       l.id,
-      l.date,
+      l.date::text AS date,
       l.start_time,
       l.end_time,
       l.lesson_type,

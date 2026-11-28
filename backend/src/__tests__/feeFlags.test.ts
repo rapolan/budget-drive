@@ -321,7 +321,7 @@ describe('lessonService fee-flag side effects', () => {
   });
 
   describe('cancelLesson fee-window check', () => {
-    function cancelMockSequence(lessonRow: Record<string, unknown>, settingsRow: Record<string, unknown>) {
+    function cancelMockSequence(lessonRow: Record<string, unknown> & { date: Date }, settingsRow: Record<string, unknown>) {
       mockQuery
         .mockResolvedValueOnce(queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, enrollment_id: ENROLLMENT_ID, status: 'scheduled' }])) // assertLessonReviewable
         .mockResolvedValueOnce(queryResult([{ enrollment_id: ENROLLMENT_ID, ...lessonRow }])) // UPDATE lessons
@@ -330,7 +330,12 @@ describe('lessonService fee-flag side effects', () => {
         .mockResolvedValueOnce(queryResult([])) // notification_queue insert (student)
         .mockResolvedValueOnce(queryResult([])) // notification_queue insert (instructor)
         .mockResolvedValueOnce(queryResult([])) // cancel pending reminders
-        .mockResolvedValueOnce(queryResult([settingsRow])); // getTenantSettings for fee-window check
+        .mockResolvedValueOnce(queryResult([settingsRow])) // getTenantSettings for fee-window check
+        // timezone-audit: cancelLesson's fee-window check now reads the
+        // lesson's date via its own dedicated `SELECT date::text` query,
+        // never a JS Date pg would otherwise parse - same date value the
+        // lessonRow above already carries, read as a plain string.
+        .mockResolvedValueOnce(queryResult([{ date: lessonRow.date.toISOString().slice(0, 10) }])); // SELECT date::text
     }
 
     it('a cancellation inside the fee window sets a flag', async () => {

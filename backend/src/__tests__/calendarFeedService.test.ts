@@ -23,7 +23,7 @@ describe('generateICSFeed - tenant-timezone-aware, no hardcoded Pacific', () => 
       .mockResolvedValueOnce(queryResult([{ timezone: 'America/New_York' }])) // getTenantSettings
       .mockResolvedValueOnce(queryResult([{
         id: 'lesson-1',
-        date: new Date('2026-03-15T00:00:00.000Z'),
+        date: '2026-03-15', // ::text now, as the real SQL query casts it (timezone-audit)
         start_time: '14:00:00',
         end_time: '16:00:00',
         lesson_type: 'behind_wheel',
@@ -66,7 +66,7 @@ describe('generateICSFeed - tenant-timezone-aware, no hardcoded Pacific', () => 
       .mockResolvedValueOnce(queryResult([{ timezone: 'America/New_York' }]))
       .mockResolvedValueOnce(queryResult([{
         id: 'lesson-1',
-        date: new Date('2026-03-15T00:00:00.000Z'),
+        date: '2026-03-15', // ::text now, as the real SQL query casts it (timezone-audit)
         start_time: '14:00:00',
         end_time: '16:00:00',
         lesson_type: 'behind_wheel',
@@ -145,7 +145,7 @@ describe('generateICSFeed - "Lesson #N of M" description only when N <= M', () =
 function lessonRow(overrides: Record<string, unknown> = {}) {
   return {
     id: 'lesson-1',
-    date: new Date('2026-03-15T00:00:00.000Z'),
+    date: '2026-03-15', // ::text now, as the real SQL query casts it (timezone-audit)
     start_time: '14:00:00',
     end_time: '16:00:00',
     lesson_type: 'behind_wheel',

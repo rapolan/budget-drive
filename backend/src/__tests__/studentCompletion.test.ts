@@ -49,6 +49,9 @@ describe('POST /api/v1/enrollments/:id/complete', () => {
       ) // getEnrollmentById
       .mockResolvedValueOnce(queryResult([{ date_of_birth: adultDob.toISOString(), guardian_count: '0' }])) // person + guardian count join
       .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])) // tenant settings
+      // timezone-audit: completed_at is now read as Postgres's own now(),
+      // via its own dedicated query, never a JS Date bound as a parameter.
+      .mockResolvedValueOnce(queryResult([{ completed_at_iso: new Date().toISOString() }])) // SELECT to_char(now()...)
       .mockResolvedValueOnce(
         queryResult([{
           id: ENROLLMENT_ID,
@@ -378,6 +381,7 @@ describe('markEnrollmentCompleted - completion_hash computation (Item 5)', () =>
       ) // getEnrollmentById
       .mockResolvedValueOnce(queryResult([{ date_of_birth: adultDob.toISOString(), guardian_count: '0' }])) // person + guardian count join
       .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])) // tenant settings
+      .mockResolvedValueOnce(queryResult([{ completed_at_iso: new Date().toISOString() }])) // SELECT to_char(now()...) (timezone-audit)
       .mockResolvedValueOnce(queryResult([{ id: ENROLLMENT_ID, tenant_id: TENANT_ID, completed: true }])); // the UPDATE
 
     await enrollmentService.markEnrollmentCompleted(ENROLLMENT_ID, TENANT_ID, {}, 'staff-1');
@@ -388,11 +392,13 @@ describe('markEnrollmentCompleted - completion_hash computation (Item 5)', () =>
     const [, params] = updateCall!;
     const actualHash = params[3]; // completedAt, userId, completionReason, completionHash, id, tenantId
 
-    // The service uses `new Date()` internally for completedAt, so the exact
-    // instant can't be predicted - instead, verify the hash is a real
-    // 64-char hex sha256 digest (not a placeholder/empty string) and that
-    // it changes when any input field changes, proving it's a genuine
-    // function of the payload rather than a constant.
+    // The service reads completedAt from Postgres's own now() (timezone-
+    // audit) via a dedicated query, mocked above to a value this test
+    // doesn't otherwise reuse for the recomputed hash below - so, as
+    // before, verify the hash is a real 64-char hex sha256 digest (not a
+    // placeholder/empty string) and that it changes when any input field
+    // changes, proving it's a genuine function of the payload rather than
+    // a constant, rather than asserting an exact expected hash value.
     expect(actualHash).toMatch(/^[0-9a-f]{64}$/);
 
     const recomputedWithDifferentHours = crypto
