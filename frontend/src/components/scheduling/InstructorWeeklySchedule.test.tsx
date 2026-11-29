@@ -3,7 +3,7 @@ import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { InstructorWeeklySchedule } from './InstructorWeeklySchedule';
 import { instructorsApi, studentsApi, lessonsApi, schedulingApi } from '@/api';
-import type { Instructor, InstructorAvailability } from '@/types';
+import type { Instructor, InstructorAvailability, Lesson } from '@/types';
 
 // Regression: opening the weekly view rendered the grid scrolled to its
 // far-left (Sunday) column - on a week with today mid-week, the admin had
@@ -52,6 +52,28 @@ function instructor(overrides: Partial<Instructor> = {}): Instructor {
     updatedAt: new Date('2026-01-01'),
     ...overrides,
   } as Instructor;
+}
+
+function lesson(overrides: Partial<Lesson> = {}): Lesson {
+  return {
+    id: 'lesson-1',
+    tenantId: 'tenant-1',
+    studentId: 'student-1',
+    enrollmentId: 'enrollment-1',
+    instructorId: 'instructor-1',
+    vehicleId: null,
+    date: '2026-03-04' as unknown as Date,
+    startTime: '09:00',
+    endTime: '10:00',
+    duration: 60,
+    lessonType: 'behind_wheel',
+    status: 'scheduled',
+    cost: 100,
+    completionVerified: false,
+    createdAt: new Date('2026-01-01'),
+    updatedAt: new Date('2026-01-01'),
+    ...overrides,
+  } as Lesson;
 }
 
 function availability(dayOfWeek: number, overrides: Partial<InstructorAvailability> = {}): InstructorAvailability {
@@ -164,5 +186,39 @@ describe('InstructorWeeklySchedule - scroll to today on open', () => {
     } finally {
       Element.prototype.scrollIntoView = originalScrollIntoView;
     }
+  });
+});
+
+// Regression: this view used to look up a lesson's student name/initials
+// only via `studentsApi.getAll(1, 100)` (first page). A student outside
+// that page, or otherwise missing from the roster snapshot, showed
+// "Unknown Student"/"??" even though the lesson itself always carries the
+// server-joined studentName now.
+describe('InstructorWeeklySchedule - student name resolution', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (instructorsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [instructor()] });
+    (schedulingApi.getInstructorAvailability as ReturnType<typeof vi.fn>).mockResolvedValue(
+      [0, 1, 2, 3, 4, 5, 6].map((d) => availability(d))
+    );
+  });
+
+  it('shows a lesson\'s studentName even when that student is outside the first-100 roster page', async () => {
+    // The roster page is empty - this student is "outside" it by
+    // construction, exactly like a tenant with >100 students would behave
+    // for a student past the cutoff.
+    (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [lesson({ studentId: 'student-outside-page-100', studentName: 'Page 101 Student' })],
+      pagination: { page: 1, limit: 1000, total: 1, totalPages: 1 },
+    });
+
+    renderSchedule();
+
+    await waitFor(() => {
+      expect(screen.getByText('Page 101 Student')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Unknown Student')).not.toBeInTheDocument();
+    expect(screen.queryByText('??')).not.toBeInTheDocument();
   });
 });

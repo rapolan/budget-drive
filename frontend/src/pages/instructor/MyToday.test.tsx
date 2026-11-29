@@ -2,8 +2,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { InstructorMyTodayPage } from './MyToday';
-import { lessonsApi, studentsApi } from '@/api';
-import type { Lesson, Student } from '@/types';
+import { lessonsApi } from '@/api';
+import type { Lesson } from '@/types';
 
 vi.mock('@/api', async () => {
   const actual = await vi.importActual<typeof import('@/api')>('@/api');
@@ -15,10 +15,6 @@ vi.mock('@/api', async () => {
       complete: vi.fn(),
       noShow: vi.fn(),
       cancel: vi.fn(),
-    },
-    studentsApi: {
-      ...actual.studentsApi,
-      getByInstructor: vi.fn(),
     },
   };
 });
@@ -66,17 +62,6 @@ function lesson(overrides: Partial<Lesson>): Lesson {
   } as Lesson;
 }
 
-function student(overrides: Partial<Student>): Student {
-  return {
-    id: 'student-1',
-    tenantId: 'tenant-1',
-    fullName: 'Test Student',
-    createdAt: new Date('2026-01-01'),
-    updatedAt: new Date('2026-01-01'),
-    ...overrides,
-  } as Student;
-}
-
 function renderPage() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -91,22 +76,17 @@ function renderPage() {
 describe('InstructorMyTodayPage', () => {
   it('fetches lessons scoped to the logged-in instructor\'s own id, not the whole tenant', async () => {
     (lessonsApi.getByInstructor as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
-    (studentsApi.getByInstructor as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
 
     renderPage();
 
     await waitFor(() => {
       expect(lessonsApi.getByInstructor).toHaveBeenCalledWith(INSTRUCTOR_ID);
-      expect(studentsApi.getByInstructor).toHaveBeenCalledWith(INSTRUCTOR_ID);
     });
   });
 
-  it('shows today\'s scheduled lesson via the shared TodaysScheduleWidget', async () => {
+  it('shows today\'s scheduled lesson via the shared TodaysScheduleWidget, using lesson.studentName', async () => {
     (lessonsApi.getByInstructor as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [lesson({ id: 'today-lesson', startTime: '14:00', endTime: '15:00' })],
-    });
-    (studentsApi.getByInstructor as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [student({ id: 'student-1', fullName: 'Jamie Learner' })],
+      data: [lesson({ id: 'today-lesson', startTime: '14:00', endTime: '15:00', studentName: 'Jamie Learner' })],
     });
 
     renderPage();
@@ -116,9 +96,26 @@ describe('InstructorMyTodayPage', () => {
     });
   });
 
+  // The whole point of this fix: a lesson whose student is NOT on this
+  // instructor's current roster (reassigned, completed, covering another
+  // instructor's lesson) must still show the real name, not "Unknown
+  // Student" - because the name now comes from the lesson row itself
+  // (server-joined), never from a separate roster fetch.
+  it('shows the real student name for a lesson outside the instructor\'s roster, not "Unknown Student"', async () => {
+    (lessonsApi.getByInstructor as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [lesson({ id: 'covering-lesson', startTime: '14:00', endTime: '15:00', studentId: 'not-on-roster', studentName: 'Covering Case Student' })],
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText('Covering Case Student')).toBeInTheDocument();
+      expect(screen.queryByText('Unknown Student')).not.toBeInTheDocument();
+    });
+  });
+
   it('renders the week-ahead strip with a Today chip', async () => {
     (lessonsApi.getByInstructor as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
-    (studentsApi.getByInstructor as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
 
     renderPage();
 

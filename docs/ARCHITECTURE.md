@@ -1392,4 +1392,42 @@ Everything below shares the identical root cause and fix pattern as the sites ab
 
 ---
 
+## 47. Lesson Student Names: Server-Joined `studentName`, Not a Roster Lookup (lesson-student-names)
+
+### The bug
+
+"Unknown Student" appeared on the instructor's My Schedule page (`MyToday.tsx`), the staff weekly schedule (`InstructorWeeklySchedule.tsx`), the Dashboard, and the Lessons page whenever a lesson's student wasn't present in whatever separate roster/students list that page happened to fetch for name lookups:
+
+- `MyToday.tsx` fetched `studentsApi.getByInstructor(instructorId)` - that instructor's students with an ACTIVE `driver_training` enrollment **currently assigned to that instructor**. A covering instructor, a student reassigned to a different instructor after the lesson was booked, or a student whose enrollment later completed, all fell outside this set even though the lesson itself was real and correctly scoped.
+- `InstructorWeeklySchedule.tsx` fetched only `studentsApi.getAll(1, 100)` - the first page. Any student past row 100 in a tenant with more students than that was invisible to its lookup regardless of roster/instructor assignment.
+- `Dashboard.tsx` and `Lessons.tsx` fetched `studentsApi.getAll(1, 1000)` - safer at small scale, but the same class of bug (a lesson's student simply not present in whatever list was fetched) and the same fragile "look the id up in a separate list" pattern.
+
+All four pages shared the same shape: fetch a lesson list, separately fetch *some* student list, and `.find()` the lesson's `studentId` in it - "Unknown Student" whenever that `.find()` misses, which several ordinary, non-error situations could trigger.
+
+### The fix
+
+The lesson itself now carries its student's name, so no separate lookup can ever be out of sync with which lessons exist.
+
+**Backend** - `backend/src/services/lessonService.ts`'s `getAllLessons`, `getLessonsByInstructor`, `getLessonsByStatus`, and `getLessonsByDateRange` (the endpoints behind every screen named above, including `GET /lessons`' own instructor-role branch, which internally calls `getLessonsByInstructor`) now add a tenant-scoped `JOIN students s ON s.id = e.student_id AND s.tenant_id = l.tenant_id` and select `s.full_name AS student_name`. `Lesson.studentName` (both `backend/src/types/index.ts` and `frontend/src/types/index.ts`) is `string | undefined` - the student's full name **only**. No other student field (phone, email, address, balance) was added to these queries, since several of them are reachable by an instructor-role caller and CLAUDE.md's existing data-minimization rule for that role (see `MyToday.tsx`'s own comment about `studentsApi.getByInstructor` already being "payment/balance-stripped server-side") applies equally to this new field.
+
+`getLessonById` was deliberately left unchanged - it isn't one of the list endpoints the bug was reported against, and its one display caller (`LessonDetailsPanel.tsx`) already fetches the student directly by id (`studentsApi.getById(lesson.studentId)`), which has no roster/pagination limitation to begin with.
+
+**Frontend** - each page now prefers `lesson.studentName` over its roster lookup, falling back only if it's absent (defensive, not expected to trigger once every caller hits a fixed endpoint):
+
+- `MyToday.tsx`: `getStudentName` now looks the id up in the `lessons` array itself (`lessons.find((l) => l.studentId === studentId)?.studentName`) instead of a separately-fetched roster. The now-fully-unused `instructor-students` query (`studentsApi.getByInstructor`) was removed entirely - it had no other caller in this file.
+- `Dashboard.tsx`: `getStudentName` checks the same lessons-derived lookup first, falling back to the existing `students.find(...)` roster lookup.
+- `InstructorWeeklySchedule.tsx` and `Lessons.tsx`: both already had the full `Lesson` object in scope at every call site (`slot.lesson`, `lesson` respectively), so their `getStudentName`/`getStudentInitials` helpers check `lesson.studentName` directly, falling back to the existing roster-map/list lookup.
+
+`TodaysScheduleWidget.tsx` (the shared widget both `MyToday.tsx` and `Dashboard.tsx` render into) was **not** changed - its `getStudentName: (id: string) => string` prop signature only ever receives a bare `studentId` at its own internal call sites, so the fix lives entirely in the per-page closure passed into it, not in the widget itself.
+
+### Other call sites checked
+
+`InstructorLessonDetail.tsx` and `DayDetailModal.tsx` both receive an already-computed name (a `studentName` prop, or the same `getStudentName` callback their caller passes down) rather than performing their own roster lookup - both inherit the fix automatically with no changes of their own. `LessonDetailsPanel.tsx` (the component that replaced `LessonModal.tsx` for editing, §35-36) was confirmed out of scope - it already fetches the student directly by id (see above), never via a roster list, and is a staff-only surface (not reachable by the instructor-role flow this bug was reported against).
+
+### Tests
+
+A real-Postgres integration test (`lessonServiceStudentNameRealDb.integration.test.ts`) proves all four list functions return `studentName` for a lesson whose student's enrollment is assigned to a **different** instructor than the lesson itself (the covering/reassigned case), that a lesson's `studentName` never leaks across tenants, and that no other student field (`phone`/`email`/`address`/`studentPhone`/`studentEmail`/`studentAddress`/`studentBalance`) is present on the returned row. Confirmed to actually prove the fix (not just pass by coincidence) by temporarily reverting the `JOIN students` additions and rerunning - all 6 cases failed with `studentName: undefined` before the fix was restored. Frontend tests cover the same "name resolves even when the student is outside the roster/page" case for `MyToday.tsx` (a lesson whose `studentId` is absent from any roster fetch) and `InstructorWeeklySchedule.tsx` (an empty `studentsApi.getAll` page, name sourced from the lesson alone). See `docs/TESTING.md` §2.76 for exact commands and a live Playwright screenshot.
+
+---
+
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).

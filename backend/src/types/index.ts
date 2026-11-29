@@ -902,6 +902,12 @@ export interface Lesson {
   id: string;
   tenantId: string;
   studentId: string;
+  // The student's full name only - populated by the list endpoints that
+  // join `students` (getAllLessons, getLessonById, getLessonsByInstructor,
+  // getLessonsByStatus, getLessonsByDateRange). Deliberately just a name,
+  // never phone/email/address/balance, since instructor-role callers hit
+  // these same endpoints and must not receive other student fields.
+  studentName?: string;
   enrollmentId: string; // The student's active driver_training enrollment at booking time
   instructorId: string;
   vehicleId: string | null;
