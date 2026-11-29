@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PaymentHistoryModal } from './PaymentHistoryModal';
 import { paymentsApi } from '@/api';
@@ -26,11 +27,20 @@ vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({ user: { role: mockRole } }),
 }));
 
+// "Copy reminder" (item 11) reads tenant.businessName - a fixed name is
+// enough for every test here, none of which assert the exact school name.
+vi.mock('@/contexts/TenantContext', () => ({
+  useTenant: () => ({ tenant: { businessName: 'Test Driving School' } }),
+}));
+
 beforeEach(() => {
   mockRole = 'admin';
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const STUDENT: Student = {
   id: 'student-1',
@@ -361,7 +371,7 @@ describe('PaymentHistoryModal - summary strip (payments-actions, item 2)', () =>
     expect(screen.getAllByText('$200.00').length).toBeGreaterThan(0);
   });
 
-  it('shows "Paid, Not Yet Scheduled" only when creditBalance is above zero', async () => {
+  it('shows "Credit on account" only when creditBalance is above zero', async () => {
     (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
 
     const studentWithCredit: Student = {
@@ -370,17 +380,17 @@ describe('PaymentHistoryModal - summary strip (payments-actions, item 2)', () =>
     };
     renderModal({ student: studentWithCredit });
 
-    expect(await screen.findByText('Paid, Not Yet Scheduled')).toBeInTheDocument();
+    expect(await screen.findByText('Credit on account')).toBeInTheDocument();
     expect(screen.getByText('$50.00')).toBeInTheDocument();
   });
 
-  it('hides "Paid, Not Yet Scheduled" when creditBalance is zero', async () => {
+  it('hides "Credit on account" when creditBalance is zero', async () => {
     (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
 
     renderModal();
 
     await screen.findByText('Total Due');
-    expect(screen.queryByText('Paid, Not Yet Scheduled')).not.toBeInTheDocument();
+    expect(screen.queryByText('Credit on account')).not.toBeInTheDocument();
   });
 });
 
@@ -586,5 +596,170 @@ describe('PaymentHistoryModal - header actions wrap below sm instead of clipping
     expect(closeButtons.length).toBe(2);
     fireEvent.click(closeButtons[0]);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('PaymentHistoryModal - running balance and Recorded by (payments-list-and-history-ux, item 9/10)', () => {
+  it('shows the Recorded by name and running balance for a payment row', async () => {
+    (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [payment({ createdByName: 'Jane Admin', balanceAfter: 150 })],
+    });
+
+    renderModal();
+
+    const table = await screen.findByRole('table');
+    expect(within(table).getByText('Jane Admin')).toBeInTheDocument();
+    expect(within(table).getByText('$150.00')).toBeInTheDocument();
+  });
+
+  it('shows a dash for Recorded by when createdByName is null', async () => {
+    (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [payment({ createdByName: null, balanceAfter: 150 })],
+    });
+
+    renderModal();
+
+    const table = await screen.findByRole('table');
+    expect(within(table).getByText('—')).toBeInTheDocument();
+  });
+
+  it('shows the running balance on an adjustment line, separate from the payment\'s own balance', async () => {
+    (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [
+        payment({
+          amount: 100,
+          createdByName: 'Jane Admin',
+          balanceAfter: 100,
+          adjustments: [
+            {
+              id: 'adj-1',
+              tenantId: 'tenant-1',
+              paymentId: 'payment-1',
+              adjustmentType: 'refund',
+              amount: 40,
+              reasonCode: 'overpaid',
+              note: null,
+              createdBy: 'user-1',
+              createdByName: 'Jane Admin',
+              createdAt: new Date('2026-08-11'),
+              createdAtDateLocal: '2026-08-11',
+              balanceAfter: 140,
+            },
+          ],
+        }),
+      ],
+    });
+
+    renderModal();
+
+    await screen.findAllByText(/Refunded - Overpaid/);
+    expect(screen.getAllByText('$100.00').length).toBeGreaterThan(0); // payment's own balance
+    expect(screen.getAllByText('$140.00').length).toBeGreaterThan(0); // adjustment's own balance
+  });
+});
+
+describe('PaymentHistoryModal - Copy reminder (payments-list-and-history-ux, item 11)', () => {
+  it('shows "Copy reminder" only when the student has a positive outstanding balance', async () => {
+    (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+
+    const studentWithBalance: Student = {
+      ...STUDENT,
+      paymentSummary: { totalPaid: 50, outstandingBalance: 100, paymentStatus: 'partial', creditBalance: 0 },
+    };
+    renderModal({ student: studentWithBalance });
+
+    expect(await screen.findByRole('button', { name: /copy reminder/i })).toBeInTheDocument();
+  });
+
+  it('does not show "Copy reminder" when the balance is zero', async () => {
+    (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+
+    const studentPaidUp: Student = {
+      ...STUDENT,
+      paymentSummary: { totalPaid: 100, outstandingBalance: 0, paymentStatus: 'paid', creditBalance: 0 },
+    };
+    renderModal({ student: studentPaidUp });
+
+    await screen.findByText('Total Due');
+    expect(screen.queryByRole('button', { name: /copy reminder/i })).not.toBeInTheDocument();
+  });
+
+  it('copies a reminder with the first name, school name, and balance - no other personal data - and shows "Copied"', async () => {
+    const user = userEvent.setup();
+    (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+
+    const studentWithBalance: Student = {
+      ...STUDENT,
+      firstName: 'Jamie',
+      paymentSummary: { totalPaid: 50, outstandingBalance: 100, paymentStatus: 'partial', creditBalance: 0 },
+    };
+    const writeTextSpy = vi.spyOn(navigator.clipboard, 'writeText');
+    renderModal({ student: studentWithBalance });
+
+    await user.click(await screen.findByRole('button', { name: /copy reminder/i }));
+
+    expect(writeTextSpy).toHaveBeenCalledTimes(1);
+    const copiedText = writeTextSpy.mock.calls[0][0];
+    expect(copiedText).toContain('Jamie');
+    expect(copiedText).toContain('$100.00');
+    expect(copiedText).toContain('Test Driving School');
+    // No other personal data - never the student's email/phone/id.
+    expect(copiedText).not.toContain(studentWithBalance.email);
+    expect(copiedText).not.toContain(studentWithBalance.phone ?? '[none]');
+
+    expect(await screen.findByText('Copied')).toBeInTheDocument();
+  });
+
+  it('falls back to the first word of fullName when firstName is not on file', async () => {
+    const user = userEvent.setup();
+    (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+
+    const studentNoFirstName: Student = {
+      ...STUDENT,
+      firstName: undefined,
+      fullName: 'Taylor Rivera',
+      paymentSummary: { totalPaid: 50, outstandingBalance: 100, paymentStatus: 'partial', creditBalance: 0 },
+    };
+    const writeTextSpy = vi.spyOn(navigator.clipboard, 'writeText');
+    renderModal({ student: studentNoFirstName });
+
+    await user.click(await screen.findByRole('button', { name: /copy reminder/i }));
+
+    expect(writeTextSpy.mock.calls[0][0]).toContain('Taylor');
+  });
+});
+
+describe('PaymentHistoryModal - Copy phone and Text link (payments-list-and-history-ux, item 12)', () => {
+  it('shows "Copy phone" and a Text (sms:) link when the student has a phone on file', async () => {
+    (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+
+    renderModal({ student: { ...STUDENT, phone: '555-0100' } });
+
+    expect(await screen.findByRole('button', { name: /copy phone number/i })).toBeInTheDocument();
+    const textLink = screen.getByRole('link', { name: /text/i });
+    expect(textLink).toHaveAttribute('href', 'sms:555-0100');
+  });
+
+  it('copies the exact stored phone number and shows "Copied"', async () => {
+    const user = userEvent.setup();
+    (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+
+    const writeTextSpy = vi.spyOn(navigator.clipboard, 'writeText');
+    renderModal({ student: { ...STUDENT, phone: '555-0100' } });
+
+    await user.click(await screen.findByRole('button', { name: /copy phone number/i }));
+
+    expect(writeTextSpy).toHaveBeenCalledWith('555-0100');
+    expect(await screen.findByText('Copied')).toBeInTheDocument();
+  });
+
+  it('does not show Copy phone or Text when the student has no phone on file', async () => {
+    (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+
+    renderModal({ student: { ...STUDENT, phone: undefined } });
+
+    await screen.findByText(STUDENT.email!);
+    expect(screen.queryByRole('button', { name: /copy phone number/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^text$/i })).not.toBeInTheDocument();
   });
 });

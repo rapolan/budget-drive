@@ -93,10 +93,17 @@ export const getPaymentsByStudent = async (
   // (payments-phase1) so the history modal can show "Applied to:
   // <program>" per payment at zero extra cost - a plain additive column
   // on an already-joined table, not a new query or a new link.
+  // created_by_name (payments-list-and-history-ux, item 10) is the staff
+  // user who recorded this payment, from the existing created_by column -
+  // same LEFT JOIN users pattern adjustmentService.ts already uses for an
+  // adjustment's own created_by_name, since created_by is nullable (a
+  // payment with no recording user attached, or a user later deleted -
+  // users.id ON DELETE SET NULL).
   const result = await query(
-    `SELECT p.*, e.student_id AS student_id, e.program_type AS program_type
+    `SELECT p.*, e.student_id AS student_id, e.program_type AS program_type, u.full_name AS created_by_name
      FROM payments p
      JOIN enrollments e ON e.id = p.enrollment_id
+     LEFT JOIN users u ON u.id = p.created_by
      WHERE p.tenant_id = $1 AND e.student_id = $2
      ORDER BY p.date DESC`,
     [tenantId, studentId]
