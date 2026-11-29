@@ -12,7 +12,7 @@ import * as enrollmentService from '../services/enrollmentService';
 import * as studentService from '../services/studentService';
 import * as transcriptService from '../services/transcriptService';
 import * as adjustmentService from '../services/adjustmentService';
-import { checkBookingEligibility } from '../services/bookingEligibilityService';
+import { checkPaymentStatus } from '../services/paymentStatusService';
 import { getTenantId } from '../middleware/tenantContext';
 
 /**
@@ -183,20 +183,18 @@ export const clearPaymentArrangement = asyncHandler(async (req: Request, res: Re
 });
 
 /**
- * @route   GET /api/v1/enrollments/:id/booking-eligibility?lessonCost=...
- * @desc    Pre-submit check (payment-before-booking) - SmartBookingForm
- *          calls this before the user clicks "Book lesson" to show the
- *          "Payment needed" banner or the payment-arrangement note ahead
- *          of time. Uses the exact same bookingEligibilityService function
- *          the create path's row-locked check is built on (the unlocked
- *          read-only variant here, since there is nothing to write yet) -
- *          never a second, divergent definition of "eligible."
+ * @route   GET /api/v1/enrollments/:id/payment-status?lessonCost=...
+ * @desc    Pre-submit, purely informational check (payment-reminder-only)
+ *          - SmartBookingForm calls this before the user clicks "Book
+ *          lesson" to show a "Payment needed" reminder or the payment-
+ *          arrangement note ahead of time. Never blocks a booking -
+ *          "Book lesson" stays enabled regardless of this result.
  * @access  Private - any authenticated tenant user (matches
  *          getWithdrawalTranscript's own no-extra-role-gate precedent;
  *          this is a read, not a write, and every booking entry point
  *          needs to call it, including instructor-initiated bookings).
  */
-export const getBookingEligibility = asyncHandler(async (req: Request, res: Response) => {
+export const getPaymentStatus = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = getTenantId(req);
   const { id } = req.params;
   const lessonCost = Number(req.query.lessonCost);
@@ -210,10 +208,10 @@ export const getBookingEligibility = asyncHandler(async (req: Request, res: Resp
     throw new AppError('Enrollment not found', 404);
   }
 
-  const eligibility = await checkBookingEligibility(tenantId, id, lessonCost);
+  const paymentStatus = await checkPaymentStatus(tenantId, id, lessonCost);
 
   res.json({
     success: true,
-    data: eligibility,
+    data: paymentStatus,
   });
 });

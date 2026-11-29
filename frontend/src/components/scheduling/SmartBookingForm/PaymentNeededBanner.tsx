@@ -12,40 +12,34 @@ interface PaymentNeededBannerProps {
 }
 
 /**
- * "Payment needed" banner (payment-before-booking) - shown in
- * ConfirmStep BEFORE submit, via the same read-only
- * GET /enrollments/:id/booking-eligibility the server's own create-path
- * check is built on (never a second, divergent definition of "eligible").
- * Omitted entirely (not rendered) when: the tenant setting is off (the
- * caller never mounts this component in that case - see ConfirmStep.tsx),
- * there's no active enrollment to check, the enrollment has enough
- * credit, or this is a reschedule (ConfirmStep never renders this for
- * `isReschedule` - skipping on reschedule is enforced by the CALLER not
- * mounting this component, not by any logic inside it).
- *
- * "Book lesson" itself stays enabled regardless of this banner's state -
- * the real enforcement is server-side (409 PAYMENT_REQUIRED), this is
- * purely an advance warning so the user isn't surprised by a submit-time
- * rejection. No dollar amounts are shown anywhere in this banner, by
- * design (matching the server's own error message, which also never
- * states a balance).
+ * "Payment needed" REMINDER (payment-reminder-only) - shown in
+ * ConfirmStep before submit, via the same read-only
+ * GET /enrollments/:id/payment-status the check is built on. Purely
+ * informational: booking a lesson is NEVER blocked by payment, so "Book
+ * lesson" stays enabled regardless of this banner's state, for every
+ * booking including a student's very first lesson. Omitted entirely (not
+ * rendered) when: there's no active enrollment to check, the enrollment's
+ * payments already cover the lesson, or this is a reschedule (ConfirmStep
+ * never renders this for `isReschedule` - skipping on reschedule is
+ * enforced by the CALLER not mounting this component, not by any logic
+ * inside it).
  */
 export const PaymentNeededBanner: React.FC<PaymentNeededBannerProps> = ({ student, lessonCost }) => {
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const enrollmentId = student.activeEnrollment?.id;
 
   const { data, refetch } = useQuery({
-    queryKey: ['booking-eligibility', enrollmentId, lessonCost],
-    queryFn: () => enrollmentsApi.getBookingEligibility(enrollmentId!, lessonCost),
+    queryKey: ['payment-status', enrollmentId, lessonCost],
+    queryFn: () => enrollmentsApi.getPaymentStatus(enrollmentId!, lessonCost),
     enabled: Boolean(enrollmentId) && lessonCost > 0,
   });
 
   if (!enrollmentId) return null;
 
-  const eligibility = data?.data;
-  if (!eligibility) return null;
+  const paymentStatus = data?.data;
+  if (!paymentStatus) return null;
 
-  if (eligibility.hasPaymentArrangement) {
+  if (paymentStatus.hasPaymentArrangement) {
     return (
       <div className="flex items-start gap-2 p-3 bg-status-info-bg border border-status-info-border rounded-lg">
         <Handshake className="h-4 w-4 text-primary mt-0.5 flex-shrink-0" />
@@ -56,7 +50,7 @@ export const PaymentNeededBanner: React.FC<PaymentNeededBannerProps> = ({ studen
     );
   }
 
-  if (eligibility.allowed) return null;
+  if (paymentStatus.covered) return null;
 
   return (
     <>
@@ -65,7 +59,7 @@ export const PaymentNeededBanner: React.FC<PaymentNeededBannerProps> = ({ studen
         <div className="flex-1">
           <h4 className="text-sm font-semibold text-status-warning-text">Payment needed</h4>
           <p className="mt-1 text-sm text-status-warning-text">
-            Record a payment to book this lesson.
+            No payment recorded yet for this lesson. You can still book it.
           </p>
         </div>
         <Button

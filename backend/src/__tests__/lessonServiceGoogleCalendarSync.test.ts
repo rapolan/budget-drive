@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { mockQuery, resetMockQuery, queryResult, mockClientQuery, mockGetClient, resetMockClient } from './mocks/database';
+import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
 
 // Regression/behavioral coverage for the Google Calendar sync hook points
 // wired into lessonService.ts's 5 lesson-mutating functions
@@ -10,7 +10,7 @@ import { mockQuery, resetMockQuery, queryResult, mockClientQuery, mockGetClient,
 // that only resolves after the assertion on createLesson's own timing
 // already ran.
 
-vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockGetClient }));
+vi.mock('../config/database', () => ({ query: mockQuery }));
 
 const mockValidateLessonBooking = vi.fn();
 vi.mock('../services/schedulingService', () => ({
@@ -44,18 +44,10 @@ function mockCreateLessonQuerySequence(overrides: Partial<Record<string, unknown
     .mockResolvedValueOnce(queryResult([{ id: INSTRUCTOR_ID }])) // instructor check
     .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // getTenantSettings (timezone)
     .mockResolvedValueOnce(queryResult([{ id: 'vehicle-explicit' }])) // explicit vehicle check
-    .mockResolvedValueOnce(queryResult([])) // hasCompletedInternalDriverEducation
-    // getTenantSettings is now called unconditionally right after
-    // hasCompletedInternalDriverEducation (payment-before-booking) - no
-    // requirePaymentBeforeBooking field, so the eligibility check never runs.
-    .mockResolvedValueOnce(queryResult([{ de_discount_amount: null }]))
-    .mockResolvedValueOnce(queryResult([{ email: null, full_name: 'Jane Doe' }])) // student email lookup
-    .mockResolvedValueOnce(queryResult([{ email: null }])) // instructor email lookup
-    .mockResolvedValueOnce(queryResult([])); // no-show notification dismissal
-
-  // The INSERT now runs inside a transaction on a separate client.
-  mockClientQuery
-    .mockResolvedValueOnce(queryResult([])) // BEGIN
+    .mockResolvedValueOnce(queryResult([])) // hasCompletedInternalDriverEducation - none, so
+    // the `if (hasInternalDe)` branch's own getTenantSettings call never
+    // fires - the very next query is the INSERT itself (payment-reminder-
+    // only: no transaction/lock any more, a plain module-level query()).
     .mockResolvedValueOnce(
       queryResult([{
         id: LESSON_ID,
@@ -68,13 +60,14 @@ function mockCreateLessonQuerySequence(overrides: Partial<Record<string, unknown
         ...overrides,
       }])
     ) // insert lesson
-    .mockResolvedValueOnce(queryResult([])); // COMMIT
+    .mockResolvedValueOnce(queryResult([{ email: null, full_name: 'Jane Doe' }])) // student email lookup
+    .mockResolvedValueOnce(queryResult([{ email: null }])) // instructor email lookup
+    .mockResolvedValueOnce(queryResult([])); // no-show notification dismissal
 }
 
 describe('lessonService.ts - Google Calendar sync hook points never block the request path', () => {
   beforeEach(() => {
     resetMockQuery();
-    resetMockClient();
     mockValidateLessonBooking.mockReset();
     mockSyncLessonToGoogle.mockReset();
     mockRemoveLessonEventFromInstructorCalendar.mockReset();

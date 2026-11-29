@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import type { Enrollment, ApiResponse, ProgramType, Student, PaymentArrangement, BookingEligibility } from '@/types';
+import type { Enrollment, ApiResponse, ProgramType, Student, PaymentArrangement, PaymentStatus } from '@/types';
 
 export interface CreateEnrollmentInput {
   programType: ProgramType;
@@ -129,15 +129,15 @@ export const enrollmentsApi = {
     return response.data;
   },
 
-  // Pre-submit check (payment-before-booking) - SmartBookingForm calls
-  // this before the user submits, to show the "Payment needed" banner or
-  // the payment-arrangement note ahead of time rather than only finding
-  // out via a 409 on submit. Any authenticated tenant user (not owner/
+  // Pre-submit, purely informational check (payment-reminder-only) -
+  // SmartBookingForm calls this before the user submits, to show the
+  // "Payment needed" reminder or the payment-arrangement note ahead of
+  // time. Never blocks booking. Any authenticated tenant user (not owner/
   // admin-only - every booking entry point needs this, including
   // instructor-initiated bookings).
-  getBookingEligibility: async (id: string, lessonCost: number) => {
-    const response = await apiClient.get<ApiResponse<BookingEligibility>>(
-      `/enrollments/${id}/booking-eligibility`,
+  getPaymentStatus: async (id: string, lessonCost: number) => {
+    const response = await apiClient.get<ApiResponse<PaymentStatus>>(
+      `/enrollments/${id}/payment-status`,
       { params: { lessonCost } }
     );
     return response.data;

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { mockQuery, resetMockQuery, queryResult, mockClientQuery, mockGetClient, resetMockClient } from './mocks/database';
+import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
 
-vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockGetClient }));
+vi.mock('../config/database', () => ({ query: mockQuery }));
 
 const mockValidateLessonBooking = vi.fn();
 vi.mock('../services/schedulingService', () => ({
@@ -28,7 +28,6 @@ const INSTRUCTOR_ID = 'instructor-1';
 describe('lessonService.createLesson - vehicle auto-assignment', () => {
   beforeEach(() => {
     resetMockQuery();
-    resetMockClient();
     mockValidateLessonBooking.mockReset();
   });
 
@@ -91,13 +90,11 @@ describe('lessonService.createLesson - vehicle auto-assignment', () => {
     mockValidateLessonBooking.mockResolvedValueOnce({ valid: true, conflicts: [] });
 
     mockQuery
-      .mockResolvedValueOnce(queryResult([])) // hasCompletedInternalDriverEducation - no completed DE
-      // getTenantSettings is now called unconditionally right after
-      // hasCompletedInternalDriverEducation (payment-before-booking).
-      .mockResolvedValueOnce(queryResult([{ de_discount_amount: null }]));
-
-    mockClientQuery
-      .mockResolvedValueOnce(queryResult([])) // BEGIN
+      .mockResolvedValueOnce(queryResult([])) // hasCompletedInternalDriverEducation - none,
+      // so the `if (hasInternalDe)` branch's own getTenantSettings call
+      // never fires - the very next query is the INSERT itself
+      // (payment-reminder-only: no transaction/lock, a plain
+      // module-level query() call).
       .mockResolvedValueOnce(
         queryResult([{
           id: 'lesson-1',
@@ -108,8 +105,7 @@ describe('lessonService.createLesson - vehicle auto-assignment', () => {
           cost: 0,
           status: 'scheduled',
         }])
-      ) // insert
-      .mockResolvedValueOnce(queryResult([])); // COMMIT
+      ); // insert
 
     await createLesson(TENANT_ID, {
       studentId: STUDENT_ID,
@@ -183,13 +179,9 @@ describe('lessonService.createLesson - vehicle auto-assignment', () => {
     mockValidateLessonBooking.mockResolvedValueOnce({ valid: true, conflicts: [] });
 
     mockQuery
-      .mockResolvedValueOnce(queryResult([])) // hasCompletedInternalDriverEducation - no completed DE
-      // getTenantSettings is now called unconditionally right after
-      // hasCompletedInternalDriverEducation (payment-before-booking).
-      .mockResolvedValueOnce(queryResult([{ de_discount_amount: null }]));
-
-    mockClientQuery
-      .mockResolvedValueOnce(queryResult([])) // BEGIN
+      .mockResolvedValueOnce(queryResult([])) // hasCompletedInternalDriverEducation - none,
+      // so the `if (hasInternalDe)` branch's own getTenantSettings call
+      // never fires - the very next query is the INSERT itself.
       .mockResolvedValueOnce(
         queryResult([{
           id: 'lesson-1',
@@ -200,8 +192,7 @@ describe('lessonService.createLesson - vehicle auto-assignment', () => {
           cost: 0,
           status: 'scheduled',
         }])
-      ) // insert
-      .mockResolvedValueOnce(queryResult([])); // COMMIT
+      ); // insert
 
     await createLesson(TENANT_ID, {
       studentId: STUDENT_ID,
@@ -243,13 +234,9 @@ describe('lessonService.createLesson - vehicle auto-assignment', () => {
     mockValidateLessonBooking.mockResolvedValueOnce({ valid: true, conflicts: [] });
 
     mockQuery
-      .mockResolvedValueOnce(queryResult([])) // hasCompletedInternalDriverEducation - no completed DE
-      // getTenantSettings is now called unconditionally right after
-      // hasCompletedInternalDriverEducation (payment-before-booking).
-      .mockResolvedValueOnce(queryResult([{ de_discount_amount: null }]));
-
-    mockClientQuery
-      .mockResolvedValueOnce(queryResult([])) // BEGIN
+      .mockResolvedValueOnce(queryResult([])) // hasCompletedInternalDriverEducation - none,
+      // so the `if (hasInternalDe)` branch's own getTenantSettings call
+      // never fires - the very next query is the INSERT itself.
       .mockResolvedValueOnce(
         queryResult([{
           id: 'lesson-1',
@@ -260,8 +247,7 @@ describe('lessonService.createLesson - vehicle auto-assignment', () => {
           cost: 0,
           status: 'scheduled',
         }])
-      ) // insert
-      .mockResolvedValueOnce(queryResult([])); // COMMIT
+      ); // insert
 
     await createLesson(TENANT_ID, {
       studentId: STUDENT_ID,

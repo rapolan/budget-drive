@@ -72,14 +72,15 @@ router.get(
   enrollmentController.getWithdrawalTranscript
 );
 
-// Pre-submit booking-eligibility check (payment-before-booking) - read-
-// only, same no-extra-role-gate shape as withdrawal-transcript above (any
-// authenticated tenant user; every booking entry point needs this, not
-// just owner/admin).
+// Pre-submit, purely informational payment-status check
+// (payment-reminder-only) - read-only, same no-extra-role-gate shape as
+// withdrawal-transcript above (any authenticated tenant user; every
+// booking entry point needs this, not just owner/admin). Never blocks a
+// booking.
 router.get(
-  '/enrollments/:id/booking-eligibility',
+  '/enrollments/:id/payment-status',
   validateUUID('id'),
-  enrollmentController.getBookingEligibility
+  enrollmentController.getPaymentStatus
 );
 
 // Payment arrangement marker (payments-adjustments) - owner/admin only,
