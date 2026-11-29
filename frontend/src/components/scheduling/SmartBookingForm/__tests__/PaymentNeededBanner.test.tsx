@@ -6,11 +6,11 @@ import type { Student } from '@/types';
 
 afterEach(cleanup);
 
-const getBookingEligibility = vi.fn();
+const getPaymentStatus = vi.fn();
 
 vi.mock('@/api', () => ({
   enrollmentsApi: {
-    getBookingEligibility: (...args: unknown[]) => getBookingEligibility(...args),
+    getPaymentStatus: (...args: unknown[]) => getPaymentStatus(...args),
   },
 }));
 
@@ -46,34 +46,45 @@ function renderBanner(props: Partial<React.ComponentProps<typeof PaymentNeededBa
 }
 
 beforeEach(() => {
-  getBookingEligibility.mockReset();
+  getPaymentStatus.mockReset();
 });
 
-describe('PaymentNeededBanner (payment-before-booking)', () => {
-  it('shows the "Payment needed" banner with no dollar amounts when the check is not allowed', async () => {
-    getBookingEligibility.mockResolvedValue({ data: { allowed: false, hasPaymentArrangement: false } });
+describe('PaymentNeededBanner (payment-reminder-only - informational, never blocks booking)', () => {
+  it('shows the "Payment needed" reminder, with the "you can still book it" wording, when not covered', async () => {
+    getPaymentStatus.mockResolvedValue({ data: { covered: false, hasPaymentArrangement: false } });
 
     renderBanner();
 
     expect(await screen.findByText('Payment needed')).toBeInTheDocument();
-    expect(screen.getByText('Record a payment to book this lesson.')).toBeInTheDocument();
+    expect(screen.getByText('No payment recorded yet for this lesson. You can still book it.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /record payment/i })).toBeInTheDocument();
-    // No dollar amounts anywhere in the banner.
-    expect(screen.queryByText(/\$/)).not.toBeInTheDocument();
   });
 
-  it('shows nothing when the check is allowed (no arrangement)', async () => {
-    getBookingEligibility.mockResolvedValue({ data: { allowed: true, hasPaymentArrangement: false } });
+  it('shows nothing when covered (no arrangement)', async () => {
+    getPaymentStatus.mockResolvedValue({ data: { covered: true, hasPaymentArrangement: false } });
 
     renderBanner();
 
-    await waitFor(() => expect(getBookingEligibility).toHaveBeenCalled());
+    await waitFor(() => expect(getPaymentStatus).toHaveBeenCalled());
     expect(screen.queryByText('Payment needed')).not.toBeInTheDocument();
     expect(screen.queryByText(/payment arrangement on file/i)).not.toBeInTheDocument();
   });
 
-  it('shows the blue payment-arrangement note instead of the warning banner, and booking is implied to work (no blocking UI)', async () => {
-    getBookingEligibility.mockResolvedValue({ data: { allowed: true, hasPaymentArrangement: true } });
+  it('shows the "Payment needed" reminder for a FIRST lesson (not covered) the same as any other booking', async () => {
+    // A brand-new enrollment's very first lesson, with nothing paid yet,
+    // still reads as not-covered - the reminder shows the same as it
+    // would for any later booking. There is no special-cased "first
+    // lesson" exemption any more; this is purely informational either
+    // way, so showing it here is correct, not a regression.
+    getPaymentStatus.mockResolvedValue({ data: { covered: false, hasPaymentArrangement: false } });
+
+    renderBanner();
+
+    expect(await screen.findByText('Payment needed')).toBeInTheDocument();
+  });
+
+  it('shows the blue payment-arrangement note instead of the reminder, and booking is implied to work (no blocking UI)', async () => {
+    getPaymentStatus.mockResolvedValue({ data: { covered: true, hasPaymentArrangement: true } });
 
     renderBanner();
 
@@ -81,13 +92,13 @@ describe('PaymentNeededBanner (payment-before-booking)', () => {
     expect(screen.queryByText('Payment needed')).not.toBeInTheDocument();
   });
 
-  it('shows the arrangement note even when the underlying numbers would otherwise block (arrangement always wins)', async () => {
-    // hasPaymentArrangement: true together with allowed: true is the only
+  it('shows the arrangement note even when the underlying numbers would otherwise show the reminder (arrangement always wins)', async () => {
+    // hasPaymentArrangement: true together with covered: true is the only
     // shape the server ever sends for an arrangement (see
-    // evaluateBookingEligibility - the arrangement branch returns before
+    // evaluatePaymentStatus - the arrangement branch returns before
     // credit is ever computed) - this test locks in that the banner reads
     // hasPaymentArrangement FIRST, matching that server-side precedence.
-    getBookingEligibility.mockResolvedValue({ data: { allowed: true, hasPaymentArrangement: true } });
+    getPaymentStatus.mockResolvedValue({ data: { covered: true, hasPaymentArrangement: true } });
 
     renderBanner({ lessonCost: 999999 });
 
@@ -95,10 +106,10 @@ describe('PaymentNeededBanner (payment-before-booking)', () => {
     expect(screen.queryByText('Payment needed')).not.toBeInTheDocument();
   });
 
-  it('clicking "Record payment" opens PaymentModal, and closing it re-runs the eligibility check', async () => {
-    getBookingEligibility
-      .mockResolvedValueOnce({ data: { allowed: false, hasPaymentArrangement: false } })
-      .mockResolvedValueOnce({ data: { allowed: true, hasPaymentArrangement: false } });
+  it('clicking "Record payment" opens PaymentModal, and closing it re-runs the check and clears the reminder', async () => {
+    getPaymentStatus
+      .mockResolvedValueOnce({ data: { covered: false, hasPaymentArrangement: false } })
+      .mockResolvedValueOnce({ data: { covered: true, hasPaymentArrangement: false } });
 
     renderBanner();
 
@@ -107,7 +118,7 @@ describe('PaymentNeededBanner (payment-before-booking)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /close payment modal/i }));
 
-    await waitFor(() => expect(getBookingEligibility).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(getPaymentStatus).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByText('Payment needed')).not.toBeInTheDocument());
   });
 
@@ -116,7 +127,7 @@ describe('PaymentNeededBanner (payment-before-booking)', () => {
 
     renderBanner({ student: studentWithoutEnrollment });
 
-    expect(getBookingEligibility).not.toHaveBeenCalled();
+    expect(getPaymentStatus).not.toHaveBeenCalled();
     expect(screen.queryByText('Payment needed')).not.toBeInTheDocument();
   });
 });

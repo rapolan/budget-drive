@@ -24,11 +24,12 @@ interface ConfirmStepProps {
   getProximityBadge: (score: number) => { label: string; class: string };
   onBack: () => void;
   onConfirm: () => void;
-  // payment-before-booking: the caller (index.tsx) decides this from
-  // !isReschedule && tenantSettings.requirePaymentBeforeBooking - never
-  // computed in here, so "never shown on reschedule, never shown when the
-  // setting is off" stays visible at the one call site rather than
-  // duplicated as a condition inside this component too.
+  // payment-reminder-only: the caller (index.tsx) decides this from
+  // !isReschedule - never computed in here, so "never shown on
+  // reschedule" stays visible at the one call site rather than duplicated
+  // as a condition inside this component too. There is no setting to gate
+  // on any more - the reminder shows for any non-reschedule booking where
+  // PaymentNeededBanner's own check finds the lesson isn't covered.
   showPaymentNeededBanner: boolean;
 }
 

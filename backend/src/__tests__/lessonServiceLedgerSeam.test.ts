@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { mockQuery, resetMockQuery, queryResult, mockClientQuery, mockGetClient, resetMockClient } from './mocks/database';
+import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
 
 // Regression coverage (bug found via a full codebase health audit):
 // lessonService.ts directly imported and called treasuryService.
@@ -34,7 +34,7 @@ describe('Structural: lessonService.ts routes treasury/BSV activity through the 
   });
 });
 
-vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockGetClient }));
+vi.mock('../config/database', () => ({ query: mockQuery }));
 
 const mockValidateLessonBooking = vi.fn();
 vi.mock('../services/schedulingService', () => ({
@@ -61,7 +61,6 @@ const LESSON_ID = 'lesson-1';
 describe('lessonService.createLesson - treasury split via the ledger seam (BSV_ENABLED=false)', () => {
   beforeEach(() => {
     resetMockQuery();
-    resetMockClient();
     mockValidateLessonBooking.mockReset();
     vi.resetModules();
   });
@@ -90,14 +89,11 @@ describe('lessonService.createLesson - treasury split via the ledger seam (BSV_E
     mockValidateLessonBooking.mockResolvedValueOnce({ valid: true, conflicts: [] });
 
     mockQuery
-      .mockResolvedValueOnce(queryResult([])) // hasCompletedInternalDriverEducation - no completed DE
-      // getTenantSettings is now called unconditionally right after
-      // hasCompletedInternalDriverEducation (payment-before-booking) - no
-      // requirePaymentBeforeBooking field, so the eligibility check never runs.
-      .mockResolvedValueOnce(queryResult([{ de_discount_amount: null }]));
-
-    mockClientQuery
-      .mockResolvedValueOnce(queryResult([])) // BEGIN
+      .mockResolvedValueOnce(queryResult([])) // hasCompletedInternalDriverEducation - none,
+      // so the `if (hasInternalDe)` branch's own getTenantSettings call
+      // never fires - the very next query is the INSERT itself
+      // (payment-reminder-only: no transaction/lock, a plain module-level
+      // query() call).
       .mockResolvedValueOnce(
         queryResult([{
           id: LESSON_ID,
@@ -109,14 +105,10 @@ describe('lessonService.createLesson - treasury split via the ledger seam (BSV_E
           status: 'scheduled',
         }])
       ) // insert lesson
-      .mockResolvedValueOnce(queryResult([])); // COMMIT
-
-    // Email lookups + notification_queue inserts (no email set, so none fire).
-    mockQuery
+      // Email lookups + notification_queue inserts (no email set, so none fire).
       .mockResolvedValueOnce(queryResult([{ email: null, full_name: 'Jane Doe' }]))
-      .mockResolvedValueOnce(queryResult([{ email: null }]));
-
-    mockQuery.mockResolvedValueOnce(queryResult([])); // no-show notification dismissal UPDATE
+      .mockResolvedValueOnce(queryResult([{ email: null }]))
+      .mockResolvedValueOnce(queryResult([])); // no-show notification dismissal UPDATE
 
     await createLesson(TENANT_ID, {
       studentId: STUDENT_ID,
@@ -179,13 +171,9 @@ describe('lessonService.createLesson - treasury split via the ledger seam (BSV_E
     mockValidateLessonBooking.mockResolvedValueOnce({ valid: true, conflicts: [] });
 
     mockQuery
-      .mockResolvedValueOnce(queryResult([]))
-      // getTenantSettings is now called unconditionally right after
-      // hasCompletedInternalDriverEducation (payment-before-booking).
-      .mockResolvedValueOnce(queryResult([{ de_discount_amount: null }]));
-
-    mockClientQuery
-      .mockResolvedValueOnce(queryResult([])) // BEGIN
+      .mockResolvedValueOnce(queryResult([])) // hasCompletedInternalDriverEducation - none,
+      // so the getTenantSettings call inside `if (hasInternalDe)` never
+      // fires - the very next query is the INSERT itself.
       .mockResolvedValueOnce(
         queryResult([{
           id: LESSON_ID,
@@ -197,13 +185,9 @@ describe('lessonService.createLesson - treasury split via the ledger seam (BSV_E
           status: 'scheduled',
         }])
       )
-      .mockResolvedValueOnce(queryResult([])); // COMMIT
-
-    mockQuery
       .mockResolvedValueOnce(queryResult([{ email: null, full_name: 'Jane Doe' }]))
-      .mockResolvedValueOnce(queryResult([{ email: null }]));
-
-    mockQuery.mockResolvedValueOnce(queryResult([]));
+      .mockResolvedValueOnce(queryResult([{ email: null }]))
+      .mockResolvedValueOnce(queryResult([]));
 
     const lesson = await createLesson(TENANT_ID, {
       studentId: STUDENT_ID,

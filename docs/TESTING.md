@@ -1138,27 +1138,27 @@ npx playwright test e2e-screenshots/payment-history-layout.spec.ts
 
 ---
 
-### 2.71 Payment Before Booking: per-tenant credit gate on new lesson creation
+### 2.71 Payment status reminder: informational-only credit check on lesson booking (payment-reminder-only; superseded the original per-tenant blocking toggle)
 
-A per-tenant toggle (OFF by default), gated server-side in the lesson-creation path, that blocks booking a new lesson unless the student's active driver_training enrollment has enough credit (net paid minus the cost of its existing non-cancelled lessons) to cover it. Fee flags (cancellation/no-show cash notices) are never read by this check. See `docs/ARCHITECTURE.md` §43 for the full design, including the package-priced-enrollment investigation (conclusion: no such enrollment exists in this codebase today) and the pre-existing, unrelated `availabilityService.getSchedulingSettings` race bug found (and deliberately left unfixed, out of scope) while building the concurrency test below.
+**A booking is never refused for missing payment, for any lesson including a student's first one.** The original version of this feature (a per-tenant toggle that blocked booking with a 409 when credit was short) was replaced by the owner with an always-visible, non-blocking reminder. See `docs/ARCHITECTURE.md` §43 (rewritten) and §49 for the full current design and the Payments-page status/balance bug (§2.78 below) found while doing this work.
 
-**Backend (mocked-query, pure function + service + route level):**
+**Backend (mocked-query, pure function + service level):**
 ```bash
 cd backend
-npx vitest run src/__tests__/bookingEligibilityService.test.ts src/__tests__/lessonServiceBookingEligibility.test.ts
+npx vitest run src/__tests__/paymentStatusService.test.ts
 ```
 
-**Pass looks like:** `bookingEligibilityService.test.ts` (15 tests) — pay-per-lesson credit math; paying all up front then booking sequentially until credit is exhausted; paid for two lessons, a third of the same cost is blocked at exactly $0 credit; cancelling a lesson returns its cost to credit (proven identical to the lesson being entirely absent); a `'no_show'` lesson's cost is NOT excluded (regression test for the exact no_show-vs-cancelled distinction this feature's design depends on); a lower net-paid figure (simulating a refund or void already netted out) blocks where a higher one would allow, both as a pure-function test and as a mocked-SQL-level test proving the actual net-paid query subtracts `payment_adjustments.amount`; a payment arrangement (`paymentArrangementSetAt` set) always allows regardless of how bad the credit numbers are, proven to return before credit is ever computed; the package-priced/brand-new-enrollment fallback (blocked at net paid $0, allowed at any net paid > 0) with a code comment correcting the task's own "package-priced enrollment" framing against what `computePaymentSummary` actually does (see ARCHITECTURE.md §43's own writeup); tenant isolation on every query (enrollment lookup, lessons lookup, net-paid lookup all scoped by `tenant_id`). `lessonServiceBookingEligibility.test.ts` (5 tests) — setting OFF means the eligibility check is never even called (the single most important regression test in this feature, per its own "nothing changes until the owner turns it on" framing); setting ON with an allowed result books normally, called with the post-discount `finalCost`, not the raw requested cost; setting ON with a blocked result rejects with a 409 `AppError` whose `code` is exactly `'PAYMENT_REQUIRED'`, and the transaction rolls back (not commits) with the client still released; reschedule never triggers this check at all (structural - `updateLesson` never calls it); the concurrency MECHANISM (one transaction, one client, one lock) is exercised via mocks, with the real race-prevention guarantee left to the real-DB test below.
+**Pass looks like:** `paymentStatusService.test.ts` (15 tests, renamed from `bookingEligibilityService.test.ts`, `allowed` renamed to `covered` throughout) — the same credit math as before (pay-per-lesson; sequential bookings until credit is exhausted; a third lesson at $0 credit reads as NOT covered, never rejected; cancel/no-show return cost to credit; a refund lowers net paid and reads as uncovered; a payment arrangement always reads as covered, returned before credit is computed at all; the package-priced/brand-new-enrollment conservative fallback; tenant isolation on every query) — now explicitly validating `covered: false` is purely informational, never an exception or a block.
 
-**Backend (real-DB, concurrency):**
+**Backend (real-DB, proving bookings are NEVER refused):**
 ```bash
 cd backend
-TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/driving_school npx vitest run src/__tests__/bookingEligibilityConcurrency.integration.test.ts
+TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/driving_school npx vitest run src/__tests__/paymentReminderOnlyRealDb.integration.test.ts
 ```
 
-**Pass looks like** (1 test, explicit no-op without `TEST_DATABASE_URL`): a real tenant/student/enrollment with exactly enough net paid for ONE $100 lesson, two concurrent `createLesson` calls for different non-conflicting slots fired via `Promise.allSettled` — exactly one succeeds, the other is rejected with a 409 `PAYMENT_REQUIRED`, never both (which would mean $200 of lessons booked against $100 of credit). This is the test that actually proves the enrollment row lock prevents the race, not just that the code is shaped correctly.
+**Pass looks like** (10 tests, explicit no-op without `TEST_DATABASE_URL`): a first lesson books successfully with $0 paid; a second lesson books successfully with $0 credit, and `checkPaymentStatus` separately confirms `covered: false` for it; partially-paid, fully-paid, and payment-arrangement students all book successfully with the expected `covered`/`hasPaymentArrangement` status; `updateLesson` (reschedule) succeeds regardless of credit; no-show-then-rebook and cancelled-then-rebook both succeed at $0 credit; `tenant_settings.require_payment_before_booking = true` has zero effect on booking, proving the column is inert; `checkPaymentStatus` never reads another tenant's payments. This is the direct replacement for the old concurrency test (`bookingEligibilityConcurrency.integration.test.ts`, removed) — there is no longer a race to prove safe, since nothing is ever rejected.
 
-**Route tests:** covered inline within `lessonServiceBookingEligibility.test.ts` and the existing lesson-route test suites (every booking entry point ultimately calls `lessonService.createLesson`, confirmed to be the single, un-bypassed insertion point for `lessons` rows in this codebase — no other route or service inserts into `lessons` directly). Setting-update owner/admin-only coverage already exists for `PUT /tenant/settings` (pre-existing `requireRole('owner','admin')` gate, unchanged by this feature — no new test needed since no new route-level gating was added, `requirePaymentBeforeBooking` just rides the existing field-builder).
+**Route tests:** covered inline within the existing lesson-route test suites (every booking entry point ultimately calls `lessonService.createLesson`). `lessonServiceBookingEligibility.test.ts` (the old transaction/lock-mechanism test) was removed entirely — `createLesson`'s INSERT is a plain module-level `query()` call again, with nothing left to lock.
 
 **Frontend (mocked, jsdom):**
 ```bash
@@ -1166,16 +1166,15 @@ cd frontend
 npx vitest run src/components/scheduling/SmartBookingForm/__tests__/PaymentNeededBanner.test.tsx src/components/scheduling/SmartBookingForm/__tests__/SmartBookingForm.test.tsx src/pages/Settings.test.tsx
 ```
 
-**Pass looks like:** `PaymentNeededBanner.test.tsx` (6 tests) — the amber "Payment needed" banner with no dollar amounts anywhere when blocked; nothing rendered when allowed; the blue payment-arrangement note instead of the warning banner, checked FIRST even when the underlying credit numbers would otherwise block (matching the server's own precedence); clicking "Record payment" opens `PaymentModal` and closing it (whether saved or cancelled) re-runs the eligibility check; nothing rendered at all (no query fired) when the student has no active enrollment. `SmartBookingForm.test.tsx` gained 3 tests — the banner renders on the Confirm step with the current cost when the tenant setting is on; never renders when the setting is off; never renders in reschedule mode even with the setting on (constructed with the exact `preselectedStudent` + `prefilledInstructorId`/`prefilledDuration`/`prefilledLessonType`/`prefilledPickupAddress` + `existingLesson` shape the pre-existing reschedule tests already establish as correct — reschedule's own student-lock mechanics are not re-derived here, just reused). `Settings.test.tsx` gained 4 tests — the toggle starts OFF with its exact helper text ("A lesson can only be booked when the student's payments cover it. Students on a payment arrangement can still book.") and switches on, a real error message on a failed save, the safety-report preview showing "no students blocked" when empty, and listing blocked students (name, net paid, scheduled lesson cost, with a dash for a null lesson cost) even while the setting itself is off.
+**Pass looks like:** `PaymentNeededBanner.test.tsx` — the "Payment needed" reminder ("No payment recorded yet for this lesson. You can still book it.") renders whenever `covered: false`, including a new explicit test that it renders identically for a student's FIRST lesson (no special-cased exemption any more — purely informational either way); the blue payment-arrangement note still renders instead, checked first; "Record payment" still opens `PaymentModal` and re-checks on close. `SmartBookingForm.test.tsx` — the banner renders for any non-reschedule booking (no setting to gate on any more, down from 3 tests to 2 — the old "never renders when the tenant setting is off" test was removed since there's no setting); never renders in reschedule mode. `Settings.test.tsx` — the entire "Payments and booking" tab describe block (toggle, preview table) was removed; the tab itself no longer exists.
 
-**Playwright screenshots (light + dark; banner, arrangement note, Settings toggle + preview, phone width — force-add with `git add -f`, confirm with `git ls-tree`):**
+**Playwright screenshots (light + dark; reminder, arrangement note, phone width — force-add with `git add -f`, confirm with `git ls-tree`):**
 ```bash
 cd frontend
-npx playwright test e2e-screenshots/payment-before-booking.spec.ts
+npx playwright test e2e-screenshots/payment-reminder-only.spec.ts
 ```
-Creates its own self-contained fixture in `beforeAll`: one tenant-wide `requirePaymentBeforeBooking` toggle flip via the Settings API, one student with net paid $0 and no arrangement (triggers the banner), one student with a payment arrangement set (triggers the blue note). Leaves both behind in the dev DB by design, matching this repo's other one-shot fixture-creating specs.
 
-**Pass looks like:** the "Payment needed" banner renders in `SmartBookingForm`'s Confirm step with no dollar amounts visible, in both themes; the blue "Payment arrangement on file" note renders instead for the arrangement student; the Settings page's "Payments and Booking" tab shows the toggle and the safety-report preview table listing the blocked student; at a phone-width viewport the banner and the Settings page both remain fully readable with nothing clipped. Verify by looking at the actual screenshots, not just a green exit code.
+**Pass looks like:** the "Payment needed" reminder renders in `SmartBookingForm`'s Confirm step in both themes and at phone width, with "Book lesson" visibly enabled; the blue "Payment arrangement on file" note renders instead for the arrangement student. Verify by looking at the actual screenshots, not just a green exit code.
 
 ---
 
@@ -1186,10 +1185,10 @@ A `'no_show'` lesson's cost no longer counts toward a STUDENT's cost/balance/cre
 **Backend (mocked-query, the two files updated for the new behavior):**
 ```bash
 cd backend
-npx vitest run src/__tests__/bookingEligibilityService.test.ts src/__tests__/computePaymentSummaryCredit.test.ts
+npx vitest run src/__tests__/paymentStatusService.test.ts src/__tests__/computePaymentSummaryCredit.test.ts
 ```
 
-**Pass looks like:** `bookingEligibilityService.test.ts`'s former "no_show is NOT excluded" regression test now asserts the opposite - a no-show lesson's cost returns to credit, proven identical to the same scenario with that lesson cancelled instead - plus a new test confirming an outstanding fee flag doesn't matter (the function has no `fee_flags` parameter at all, so it structurally can't read one). `computePaymentSummaryCredit.test.ts` gained a direct unit test asserting a no-show lesson is excluded from the lesson-sum `totalCost` derivation, with the no-show and cancelled scenarios producing an identical result.
+**Pass looks like:** `paymentStatusService.test.ts` (renamed from `bookingEligibilityService.test.ts`)'s former "no_show is NOT excluded" regression test now asserts the opposite - a no-show lesson's cost returns to credit, proven identical to the same scenario with that lesson cancelled instead - plus a new test confirming an outstanding fee flag doesn't matter (the function has no `fee_flags` parameter at all, so it structurally can't read one). `computePaymentSummaryCredit.test.ts` gained a direct unit test asserting a no-show lesson is excluded from the lesson-sum `totalCost` derivation, with the no-show and cancelled scenarios producing an identical result.
 
 **Backend (real-DB, the 3 `paymentReportingService.ts` sites - new file, nothing covered these before this fix):**
 ```bash
@@ -1400,6 +1399,20 @@ npx playwright test payments-list-and-history-ux.spec.ts --config=playwright.con
 Creates a fresh demo student with two payments and a refund (so the history window's running balance has more than one distinct value to show), then screenshots: the desktop table (light + dark), the "Owes money" filter chip applied, the Payment History window showing the running balance/Recorded by columns, the phone-width stacked card list, and the phone-width row-actions bottom sheet. Screenshots saved to `e2e-screenshots/__screenshots__/payments-list-table-desktop-{light,dark}.png`, `payments-list-filtered-owes-money.png`, `payments-history-running-balance.png`, `payments-list-phone-cards.png`, and `payments-list-phone-bottom-sheet.png`.
 
 **Do not change (per task scope), confirmed untouched:** refund/void rules, payment immutability, the Record Payment form, the payment-before-booking check, lesson cost logic, fee flags, adjustment hashing.
+
+---
+
+### 2.78 Payments page: Balance $0.00 / Status "Unpaid" disagreement (payment-reminder-only, item 7)
+
+A student could show a correct `Balance: $0.00` next to an incorrect `Status: Unpaid`, despite having already paid in full. Root cause and fix: see `docs/ARCHITECTURE.md` §49. In short, `computePaymentSummary` returns `paymentStatus: 'unknown'` (not `'paid'`) whenever the enrollment's `totalCost` isn't computable yet (no override, no lesson booked), even when `totalPaid` is positive - `Payments.tsx`'s `getPaymentInfo` used to collapse `'unknown'` straight to `'unpaid'` unconditionally. Fixed by deriving the displayed status from `totalPaid` in that one case instead (`'paid'` if `totalPaid > 0`, else `'unpaid'`) - the same few-line, shared-definition fix the task asked for, not a backend change.
+
+**Frontend (mocked, automated):**
+```bash
+cd frontend
+npx vitest run src/pages/Payments.test.tsx
+```
+
+**Pass looks like:** two new tests in the `'Payments page - balance/status agreement (payment-reminder-only, item 7)'` describe block - a student with `paymentStatus: 'unknown'` and `totalPaid: 260` shows "paid" (not "unpaid") next to a $0.00 balance; a student with `paymentStatus: 'unknown'` and `totalPaid: 0` (genuinely nothing paid yet) still correctly shows "unpaid". Both scoped via `within(row)` against the real `<table>`, matching this file's existing dual table/card-render convention.
 
 ---
 

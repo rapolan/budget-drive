@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
-import { mockQuery, resetMockQuery, queryResult, mockClientQuery, mockGetClient, resetMockClient } from './mocks/database';
+import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
 
 // Regression coverage for the notification_queue table having no migration
 // anywhere in the repo (bug found via a full codebase health audit):
@@ -13,7 +13,7 @@ import { mockQuery, resetMockQuery, queryResult, mockClientQuery, mockGetClient,
 // claimed to, and that GET /notifications/history genuinely succeeds
 // against real data instead of 500ing on the missing relation.
 
-vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockGetClient }));
+vi.mock('../config/database', () => ({ query: mockQuery }));
 
 vi.mock('../services/treasuryService', () => ({
   default: { createTransaction: vi.fn() },
@@ -48,7 +48,6 @@ function signToken(userId: string, role = 'staff') {
 describe('booking a lesson queues notification_queue rows (bug: table had no migration)', () => {
   beforeEach(() => {
     resetMockQuery();
-    resetMockClient();
   });
 
   it('creates booking_confirmation and reminder rows for both student and instructor', async () => {
@@ -66,14 +65,14 @@ describe('booking a lesson queues notification_queue rows (bug: table had no mig
     mockValidateLessonBooking.mockResolvedValueOnce({ valid: true, conflicts: [] });
 
     mockQuery
-      .mockResolvedValueOnce(queryResult([])) // hasCompletedInternalDriverEducation - no completed DE
-      // getTenantSettings is now called unconditionally right after
-      // hasCompletedInternalDriverEducation (payment-before-booking) - no
-      // requirePaymentBeforeBooking field, so the eligibility check never runs.
-      .mockResolvedValueOnce(queryResult([{ de_discount_amount: null }]));
-
-    mockClientQuery
-      .mockResolvedValueOnce(queryResult([])) // BEGIN
+      // hasCompletedInternalDriverEducation - no completed DE, so the
+      // DE-discount branch's own getTenantSettings call never fires.
+      .mockResolvedValueOnce(queryResult([]))
+      // payment-reminder-only: createLesson no longer runs any payment
+      // eligibility check or transaction/lock around the INSERT - this is
+      // now a single plain module-level query() call, same as every other
+      // query in this test, restoring the shape this file had before that
+      // feature's transaction/lock ever existed.
       .mockResolvedValueOnce(
         queryResult([{
           id: LESSON_ID,
@@ -84,8 +83,7 @@ describe('booking a lesson queues notification_queue rows (bug: table had no mig
           cost: 0, // 0 so the treasury-split block is skipped, isolating this test to notification queueing
           status: 'scheduled',
         }])
-      ) // insert lesson
-      .mockResolvedValueOnce(queryResult([])); // COMMIT
+      ); // insert lesson
 
     // Email lookups feeding the notification_queue inserts (run right after
     // the lesson INSERT, before the calendar-invite/no-show-dismissal calls

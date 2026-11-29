@@ -197,6 +197,49 @@ describe('Payments page - hover-reveal row actions (item 2)', () => {
   });
 });
 
+describe('Payments page - balance/status agreement (payment-reminder-only, item 7)', () => {
+  // Bug: a student who has already paid but whose combined totalCost
+  // isn't computable yet (e.g. a BTW enrollment with no lessons booked
+  // yet and no DE enrollment) gets paymentStatus: 'unknown' from the
+  // backend - outstandingBalance is also null in that case, so balance
+  // correctly displayed $0.00, but the page used to collapse 'unknown'
+  // straight to 'unpaid' regardless of totalPaid, showing "Unpaid" next
+  // to a $0.00 balance for someone who had, in fact, already paid.
+  it('shows "paid" (not "unpaid") when balance is $0.00 and the student has actually paid, even if paymentStatus is unknown', async () => {
+    (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [
+        student({
+          fullName: 'Prepaid Student',
+          paymentSummary: { totalPaid: 260, outstandingBalance: null, paymentStatus: 'unknown', creditBalance: null },
+        }),
+      ],
+    });
+
+    renderPage();
+    const row = within(await findTable()).getByText('Prepaid Student').closest('tr')!;
+
+    expect(within(row).getAllByText('0.00', { exact: false }).length).toBeGreaterThan(0);
+    expect(within(row).getByText('paid')).toBeInTheDocument();
+    expect(within(row).queryByText('unpaid')).not.toBeInTheDocument();
+  });
+
+  it('still shows "unpaid" when paymentStatus is unknown and nothing has been paid', async () => {
+    (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [
+        student({
+          fullName: 'Brand New Student',
+          paymentSummary: { totalPaid: 0, outstandingBalance: null, paymentStatus: 'unknown', creditBalance: null },
+        }),
+      ],
+    });
+
+    renderPage();
+    const row = within(await findTable()).getByText('Brand New Student').closest('tr')!;
+
+    expect(within(row).getByText('unpaid')).toBeInTheDocument();
+  });
+});
+
 describe('Payments page - click-to-sort columns (payments-list-and-history-ux, item 4)', () => {
   it('defaults to largest balance first', async () => {
     (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({

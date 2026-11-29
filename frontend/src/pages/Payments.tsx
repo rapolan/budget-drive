@@ -215,6 +215,21 @@ export const PaymentsPage: React.FC = () => {
     const outstandingBalance = summary.outstandingBalance ?? 0;
     const totalDue = totalPaid + outstandingBalance;
 
+    // Status derived from the SAME combined figures as balance/credit
+    // below, rather than trusting summary.paymentStatus's own 'unknown'
+    // value directly - 'unknown' means totalCost wasn't computable (e.g.
+    // a BTW enrollment with no lessons booked yet and no DE enrollment),
+    // which previously always collapsed to 'unpaid' even when the student
+    // had already prepaid: balance correctly showed $0.00 (nothing
+    // outstanding against an uncomputable cost) while status showed
+    // "Unpaid" despite totalPaid being positive. Mirrors
+    // combinePaymentSummaries' own paid/partial/unpaid logic so a $0
+    // balance with money already paid reads as "Paid", not "Unpaid".
+    let status = summary.paymentStatus;
+    if (status === 'unknown') {
+      status = totalPaid > 0 ? 'paid' : 'unpaid';
+    }
+
     return {
       totalDue,
       paid: totalPaid,
@@ -224,7 +239,7 @@ export const PaymentsPage: React.FC = () => {
       // across BTW+DE by studentService.combinePaymentSummaries exactly
       // like outstandingBalance above. Shown only when positive.
       credit: summary.creditBalance ?? 0,
-      status: summary.paymentStatus === 'unknown' ? ('unpaid' as const) : summary.paymentStatus,
+      status,
     };
   };
 

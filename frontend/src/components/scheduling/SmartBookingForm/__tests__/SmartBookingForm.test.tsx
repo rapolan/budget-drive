@@ -20,7 +20,7 @@ const updateLesson = vi.fn();
 const getAllStudents = vi.fn();
 const getByStudent = vi.fn();
 const getAllInstructors = vi.fn();
-const getBookingEligibility = vi.fn();
+const getPaymentStatus = vi.fn();
 
 vi.mock('@/api', () => ({
   schedulingApi: {
@@ -39,11 +39,11 @@ vi.mock('@/api', () => ({
     getAll: (...args: unknown[]) => getAllInstructors(...args),
   },
   enrollmentsApi: {
-    getBookingEligibility: (...args: unknown[]) => getBookingEligibility(...args),
+    getPaymentStatus: (...args: unknown[]) => getPaymentStatus(...args),
   },
 }));
 
-// payment-before-booking's PaymentNeededBanner is exercised in its own
+// payment-reminder-only's PaymentNeededBanner is exercised in its own
 // isolated PaymentNeededBanner.test.tsx - stubbed here to a simple marker
 // so this file's tests only need to assert WHETHER it renders (wired
 // correctly by ConfirmStep/index.tsx), not its own internal behavior.
@@ -54,9 +54,9 @@ vi.mock('../PaymentNeededBanner', () => ({
 }));
 
 // Mutable so individual tests can override the tenant's defaultLessonCost
-// (and, for payment-before-booking, requirePaymentBeforeBooking) without a
-// full vi.mock reset - defaults back to the base shape in beforeEach.
-let mockTenantSettings: { defaultLessonCost: number | string; requirePaymentBeforeBooking?: boolean } | null = { defaultLessonCost: 150 };
+// without a full vi.mock reset - defaults back to the base shape in
+// beforeEach.
+let mockTenantSettings: { defaultLessonCost: number | string } | null = { defaultLessonCost: 150 };
 vi.mock('@/contexts/TenantContext', () => ({
   useTenant: () => ({ settings: mockTenantSettings }),
 }));
@@ -176,7 +176,7 @@ beforeEach(() => {
   getAllStudents.mockReset();
   getByStudent.mockReset();
   getAllInstructors.mockReset();
-  getBookingEligibility.mockReset();
+  getPaymentStatus.mockReset();
 
   getAllStudents.mockResolvedValue({ data: [STUDENT] });
   getByStudent.mockResolvedValue({ data: [] });
@@ -268,15 +268,15 @@ describe('SmartBookingForm - happy path', () => {
   });
 });
 
-describe('SmartBookingForm - payment-before-booking banner wiring', () => {
+describe('SmartBookingForm - payment-reminder-only banner wiring', () => {
   const STUDENT_WITH_ENROLLMENT: Student = {
     ...STUDENT,
     activeEnrollment: { id: 'enrollment-1' },
   } as Student;
 
-  it('renders the banner on the Confirm step when the tenant setting is on, with the current cost', async () => {
+  it('renders the banner on the Confirm step for any non-reschedule booking, with the current cost - there is no setting to gate on any more', async () => {
     const user = userEvent.setup();
-    mockTenantSettings = { defaultLessonCost: 150, requirePaymentBeforeBooking: true };
+    mockTenantSettings = { defaultLessonCost: 150 };
     getAllStudents.mockResolvedValue({ data: [STUDENT_WITH_ENROLLMENT] });
     findRankedAvailableSlots.mockResolvedValue({ slots: [SLOT], failedInstructors: [] });
 
@@ -295,29 +295,9 @@ describe('SmartBookingForm - payment-before-booking banner wiring', () => {
     expect(screen.getByTestId('payment-needed-banner-stub')).toHaveTextContent('payment-needed-banner:150');
   });
 
-  it('never renders the banner when the tenant setting is off', async () => {
+  it('never renders the banner in reschedule mode', async () => {
     const user = userEvent.setup();
-    mockTenantSettings = { defaultLessonCost: 150, requirePaymentBeforeBooking: false };
-    getAllStudents.mockResolvedValue({ data: [STUDENT_WITH_ENROLLMENT] });
-    findRankedAvailableSlots.mockResolvedValue({ slots: [SLOT], failedInstructors: [] });
-
-    renderForm({ preselectedStudent: STUDENT_WITH_ENROLLMENT });
-
-    const findButton = await screen.findByRole('button', { name: /find available instructors/i });
-    await waitFor(() => expect(findButton).not.toBeDisabled());
-    await user.click(findButton);
-    const instructorHeader = await screen.findByText('John Smith');
-    await user.click(instructorHeader);
-    const slotButton = await screen.findByText(/10:00 AM - 12:00 PM/i);
-    await user.click(slotButton);
-
-    expect(await screen.findByText('Booking Summary')).toBeInTheDocument();
-    expect(screen.queryByTestId('payment-needed-banner-stub')).not.toBeInTheDocument();
-  });
-
-  it('never renders the banner in reschedule mode, even when the tenant setting is on', async () => {
-    const user = userEvent.setup();
-    mockTenantSettings = { defaultLessonCost: 150, requirePaymentBeforeBooking: true };
+    mockTenantSettings = { defaultLessonCost: 150 };
     getAllStudents.mockResolvedValue({ data: [STUDENT_WITH_ENROLLMENT] });
     findRankedAvailableSlots.mockResolvedValue({ slots: [SLOT], failedInstructors: [] });
 

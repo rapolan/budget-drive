@@ -56,7 +56,7 @@ type ModalStep = 'form' | 'confirmation';
  * `onClose` keeps its EXACT prior contract: called once the modal is
  * dismissed, whether a payment was recorded or the user backed out -
  * PaymentNeededBanner's own onClose unconditionally re-runs its
- * booking-eligibility check on every call, and that must keep working
+ * payment-status check on every call, and that must keep working
  * unchanged (confirmed by reading its current code before writing this).
  *
  * Two steps: the form itself, then (only after a successful save) a
@@ -165,16 +165,15 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
       setSavedPayment(payment);
       setStep('confirmation');
 
-      // Item 6: refresh every surface that shows a balance/eligibility
-      // figure derived from payments - the Payments page's own lists,
-      // the history modal, who-owes-you, and any open booking-eligibility
-      // banner (keyed by enrollment, so this invalidates every instance,
-      // not just the one that happened to open this modal).
+      // Item 6: refresh every surface that shows a balance/payment-status
+      // figure derived from payments - the Payments page's own lists, the
+      // history modal, who-owes-you, and any open "Payment needed"
+      // reminder banner (keyed by enrollment, so this invalidates every
+      // instance, not just the one that happened to open this modal).
       queryClient.invalidateQueries({ queryKey: ['students'] });
       queryClient.invalidateQueries({ queryKey: ['payments'] });
       queryClient.invalidateQueries({ queryKey: ['who-owes-you'] });
-      queryClient.invalidateQueries({ queryKey: ['booking-eligibility'] });
-      queryClient.invalidateQueries({ queryKey: ['booking-eligibility-preview'] });
+      queryClient.invalidateQueries({ queryKey: ['payment-status'] });
       queryClient.invalidateQueries({ queryKey: ['payment-quick-amounts'] });
       queryClient.invalidateQueries({ queryKey: ['payment-duplicate-check'] });
     },

@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
-import { mockQuery, resetMockQuery, queryResult, mockClientQuery, mockGetClient, resetMockClient } from './mocks/database';
+import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
 
-vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockGetClient }));
+vi.mock('../config/database', () => ({ query: mockQuery }));
 
 vi.mock('../services/treasuryService', () => ({
   default: { createTransaction: vi.fn() },
@@ -39,7 +39,6 @@ function signToken(userId: string, role = 'staff') {
 describe('no-show notification creation', () => {
   beforeEach(() => {
     resetMockQuery();
-    resetMockClient();
   });
 
   it('marking a lesson no-show creates a follow_up_due notification owned by the acting user', async () => {
@@ -81,14 +80,11 @@ describe('no-show notification creation', () => {
     mockValidateLessonBooking.mockResolvedValueOnce({ valid: true, conflicts: [] });
 
     mockQuery
-      .mockResolvedValueOnce(queryResult([])) // hasCompletedInternalDriverEducation - no completed DE
-      // getTenantSettings is now called unconditionally right after
-      // hasCompletedInternalDriverEducation (payment-before-booking) - no
-      // requirePaymentBeforeBooking field, so the eligibility check never runs.
-      .mockResolvedValueOnce(queryResult([{ de_discount_amount: null }]));
-
-    mockClientQuery
-      .mockResolvedValueOnce(queryResult([])) // BEGIN
+      .mockResolvedValueOnce(queryResult([])) // hasCompletedInternalDriverEducation - none,
+      // so the `if (hasInternalDe)` branch's own getTenantSettings call
+      // never fires - the very next query is the INSERT itself
+      // (payment-reminder-only: no transaction/lock, a plain
+      // module-level query() call).
       .mockResolvedValueOnce(
         queryResult([{
           id: LESSON_ID,
@@ -100,9 +96,7 @@ describe('no-show notification creation', () => {
           status: 'scheduled',
         }])
       ) // insert lesson
-      .mockResolvedValueOnce(queryResult([])); // COMMIT
-
-    mockQuery.mockResolvedValueOnce(queryResult([])); // dismissal UPDATE
+      .mockResolvedValueOnce(queryResult([])); // dismissal UPDATE
 
     await createLesson(TENANT_ID, {
       studentId: STUDENT_ID,
