@@ -177,13 +177,26 @@ export const getPaymentsByStudent = asyncHandler(async (req: Request, res: Respo
     payments.map((p) => p.id),
     tenantId
   );
+  // Running balance after each payment/adjustment event (payments-list-
+  // and-history-ux, item 9) - computed server-side in one chronological
+  // pass so it always agrees with the Payments page table's own Balance
+  // column.
+  const runningBalanceByEventId = await paymentReportingService.getPaymentHistoryRunningBalance(
+    tenantId,
+    studentId
+  );
   const paymentsWithAdjustments = payments.map((payment) => {
     const adjustments = adjustmentsByPayment.get(payment.id) ?? [];
+    const adjustmentsWithBalance = adjustments.map((adjustment) => ({
+      ...adjustment,
+      balanceAfter: runningBalanceByEventId.get(adjustment.id)?.balanceAfter ?? null,
+    }));
     return {
       ...payment,
-      adjustments,
+      adjustments: adjustmentsWithBalance,
       netPaid: adjustmentService.computeNetPaid(Number(payment.amount), adjustments, payment.status),
       displayStatus: adjustmentService.derivePaymentAdjustmentStatus(Number(payment.amount), adjustments, payment.status),
+      balanceAfter: runningBalanceByEventId.get(payment.id)?.balanceAfter ?? null,
     };
   });
 

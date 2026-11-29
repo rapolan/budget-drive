@@ -1000,6 +1000,17 @@ export interface Payment {
   adjustments?: PaymentAdjustment[];
   netPaid?: number;
   displayStatus?: 'paid' | 'partly_refunded' | 'refunded' | 'voided';
+  // Payments-list-and-history-ux: populated only by getPaymentsByStudent.
+  // createdByName is the staff user who recorded this payment (from the
+  // existing created_by column); balanceAfter is the student's combined
+  // outstanding balance immediately after this payment, computed
+  // server-side in chronological order (see paymentReportingService's
+  // getPaymentHistoryRunningBalance) - null only in the same "not
+  // computable" case outstandingBalance/creditBalance already use
+  // elsewhere (neither of this student's enrollments has a computable
+  // totalCost).
+  createdByName?: string | null;
+  balanceAfter?: number | null;
 }
 
 export interface PaymentAdjustment {
@@ -1027,6 +1038,11 @@ export interface PaymentAdjustment {
   // new Date(...), which reads the browser's own local timezone instead
   // of the tenant's.
   createdAtDateLocal: string;
+  // Payments-list-and-history-ux, item 9: populated only by
+  // getPaymentsByStudent - same running-balance figure as Payment's own
+  // balanceAfter, computed right after THIS adjustment event in the same
+  // chronological walk.
+  balanceAfter?: number | null;
 }
 
 export interface Invoice {

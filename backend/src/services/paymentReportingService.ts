@@ -530,6 +530,165 @@ export async function getPaymentReceiptData(
   };
 }
 
+export interface RunningBalanceEvent {
+  // 'payment' | 'adjustment' - lets the caller line this timeline back up
+  // against the payment/adjustment row it belongs to.
+  eventType: 'payment' | 'adjustment';
+  id: string; // payments.id or payment_adjustments.id
+  // The student's combined (across every enrollment they've ever had,
+  // same null-tolerant sum as studentService.combinePaymentSummaries)
+  // outstanding balance immediately AFTER this event, so it lines up
+  // exactly with the Payments page table's own Balance column - never a
+  // second, independent definition of balance.
+  balanceAfter: number;
+}
+
+/**
+ * Payment history list-table rows, each payment showing a running balance
+ * AFTER it (payments-list-and-history-ux, item 9) - the SAME combined
+ * outstanding-balance figure studentService.combinePaymentSummaries
+ * already computes (per enrollment: totalCost - netPaid, clamped at 0;
+ * summed across every enrollment the student has ever had; null only
+ * when NEITHER enrollment has a computable totalCost).
+ *
+ * Computed server-side in one pass, walking every payment/adjustment
+ * event in strict chronological order (by created_at - the real insert
+ * instant, not the user-editable `payments.date` label, so two payments/
+ * refunds/voids recorded on the same school-local date still resolve to
+ * one unambiguous order). A payment's own totalCost per enrollment is a
+ * live snapshot (today's lessons/override), applied uniformly at every
+ * point in the walk - this is a running total of what was PAID, not a
+ * historical reconstruction of what was owed at each past moment (this
+ * codebase has no record of a lesson's cost changing after booking, so
+ * the two would coincide in practice; stated explicitly since it's the
+ * one way this "running balance" differs from a literal bank-statement
+ * running balance).
+ */
+export async function getPaymentHistoryRunningBalance(
+  tenantId: string,
+  studentId: string
+): Promise<Map<string, RunningBalanceEvent>> {
+  const byEventId = new Map<string, RunningBalanceEvent>();
+
+  // Every enrollment this student has ever had, with its own computable
+  // totalCost (override, else sum of non-excluded lesson costs, else
+  // null - identical rule to computePaymentSummary/enrollmentService.ts).
+  const enrollmentsResult = await query(
+    `WITH lesson_totals AS (
+       SELECT enrollment_id, SUM(cost) AS lesson_cost_sum
+       FROM lessons
+       WHERE tenant_id = $1 AND ${STUDENT_COST_SQL_CONDITION}
+       GROUP BY enrollment_id
+     )
+     SELECT e.id, COALESCE(e.total_cost, lt.lesson_cost_sum) AS total_cost
+     FROM enrollments e
+     LEFT JOIN lesson_totals lt ON lt.enrollment_id = e.id
+     WHERE e.tenant_id = $1 AND e.student_id = $2`,
+    [tenantId, studentId]
+  );
+
+  const totalCostByEnrollment = new Map<string, number | null>();
+  for (const row of enrollmentsResult.rows) {
+    totalCostByEnrollment.set(
+      row.id,
+      row.total_cost !== null ? round2(parseFloat(row.total_cost)) : null
+    );
+  }
+
+  if (totalCostByEnrollment.size === 0) {
+    return byEventId;
+  }
+
+  const enrollmentIds = [...totalCostByEnrollment.keys()];
+
+  // Every payment this student has ever made, in strict insertion order -
+  // created_at is a real UTC instant (pool-level timezone=UTC), unaffected
+  // by whatever school-local `date` the user picked for the payment.
+  const paymentsResult = await query(
+    `SELECT id, enrollment_id, amount, status, created_at
+     FROM payments
+     WHERE tenant_id = $1 AND enrollment_id = ANY($2::uuid[])
+     ORDER BY created_at ASC`,
+    [tenantId, enrollmentIds]
+  );
+
+  // Every adjustment against any of this student's payments, same
+  // insertion-order reasoning.
+  const adjustmentsResult = await query(
+    `SELECT pa.id, pa.payment_id, pa.amount, pa.created_at, p.enrollment_id
+     FROM payment_adjustments pa
+     JOIN payments p ON p.id = pa.payment_id
+     WHERE pa.tenant_id = $1 AND p.enrollment_id = ANY($2::uuid[])
+     ORDER BY pa.created_at ASC`,
+    [tenantId, enrollmentIds]
+  );
+
+  type TimelineEvent =
+    | { kind: 'payment'; id: string; enrollmentId: string; amount: number; status: string; createdAt: Date }
+    | { kind: 'adjustment'; id: string; enrollmentId: string; amount: number; createdAt: Date };
+
+  const timeline: TimelineEvent[] = [
+    ...paymentsResult.rows.map((row): TimelineEvent => ({
+      kind: 'payment',
+      id: row.id,
+      enrollmentId: row.enrollment_id,
+      amount: parseFloat(row.amount),
+      status: row.status,
+      createdAt: row.created_at,
+    })),
+    ...adjustmentsResult.rows.map((row): TimelineEvent => ({
+      kind: 'adjustment',
+      id: row.id,
+      enrollmentId: row.enrollment_id,
+      amount: parseFloat(row.amount),
+      createdAt: row.created_at,
+    })),
+  ].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+
+  // Running NET paid per enrollment - only 'confirmed' payments ever
+  // counted toward a balance anywhere in this codebase (same filter
+  // getPaymentPeriodSummary/attachProgressAndPayments both apply); a
+  // pending/failed payment's later adjustment (if any) is still walked in
+  // event order but contributes 0 net change, matching "pending/failed
+  // money was never actually paid" everywhere else.
+  const netPaidByEnrollment = new Map<string, number>();
+  for (const id of enrollmentIds) netPaidByEnrollment.set(id, 0);
+
+  for (const event of timeline) {
+    const before = netPaidByEnrollment.get(event.enrollmentId) ?? 0;
+    if (event.kind === 'payment') {
+      if (event.status === 'confirmed') {
+        netPaidByEnrollment.set(event.enrollmentId, before + event.amount);
+      }
+    } else {
+      netPaidByEnrollment.set(event.enrollmentId, Math.max(0, before - event.amount));
+    }
+
+    // Combined balance across EVERY enrollment this student has, as of
+    // right after this one event - same null-tolerant sum as
+    // combinePaymentSummaries (each null contributes 0 unless every
+    // enrollment is null, in which case the combined figure is itself
+    // not computable).
+    let anyComputable = false;
+    let balanceAfter = 0;
+    for (const enrollmentId of enrollmentIds) {
+      const totalCost = totalCostByEnrollment.get(enrollmentId);
+      if (totalCost === null || totalCost === undefined) continue;
+      anyComputable = true;
+      const netPaid = netPaidByEnrollment.get(enrollmentId) ?? 0;
+      balanceAfter += Math.max(0, totalCost - netPaid);
+    }
+
+    byEventId.set(event.id, {
+      eventType: event.kind,
+      id: event.id,
+      balanceAfter: anyComputable ? round2(balanceAfter) : 0,
+    });
+  }
+
+  return byEventId;
+}
+
 export interface PaymentExportRow {
   // 'payment' for an original payment row, 'adjustment' for a refund/void
   // line (payments-adjustments) - included in the same export per the

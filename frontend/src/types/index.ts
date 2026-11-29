@@ -645,6 +645,14 @@ export interface Payment {
   adjustments?: PaymentAdjustment[];
   netPaid?: number;
   displayStatus?: 'paid' | 'partly_refunded' | 'refunded' | 'voided';
+  // Payments-list-and-history-ux: attached only by getByStudent.
+  // createdByName is the staff user who recorded this payment.
+  // balanceAfter is the student's combined outstanding balance right
+  // after this payment, computed server-side in chronological order -
+  // null only when not computable (same convention as
+  // paymentSummary.outstandingBalance elsewhere).
+  createdByName?: string | null;
+  balanceAfter?: number | null;
 }
 
 export type AdjustmentReasonCode =
@@ -673,6 +681,9 @@ export interface PaymentAdjustment {
   // a date from createdAt with new Date(...) on the frontend, which
   // would read the browser's own local timezone instead of the tenant's.
   createdAtDateLocal: string;
+  // Payments-list-and-history-ux, item 9: the running balance right after
+  // THIS adjustment event, same figure/convention as Payment.balanceAfter.
+  balanceAfter?: number | null;
 }
 
 export interface PaymentArrangement {

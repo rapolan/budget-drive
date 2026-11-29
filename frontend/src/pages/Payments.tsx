@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { DollarSign, Search, Plus, Check, X, LayoutGrid, LayoutList, Mail, Phone, History, ArrowUpDown, Users, TrendingUp, Download, Wallet } from 'lucide-react';
+import { DollarSign, Search, Plus, Check, X, LayoutGrid, LayoutList, Mail, Phone, History, ArrowUpDown, ArrowUp, ArrowDown, Users, TrendingUp, Download, Wallet } from 'lucide-react';
 import { studentsApi, paymentsApi } from '@/api';
-import { PaymentModal, PaymentHistoryModal, PaymentPeriodSummaryPanel, WhoOwesYouList } from '@/components/payments';
+import { PaymentModal, PaymentHistoryModal, PaymentPeriodSummaryPanel, WhoOwesYouList, PaymentRowActionsSheet } from '@/components/payments';
 import type { Student, WhoOwesYouRow } from '@/types';
 import { EmptyState, LoadingSpinner, BackButton, ToastContainer } from '@/components/common';
 import type { DateRangeValue } from '@/components/common';
@@ -11,20 +11,36 @@ import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 import { useSessionState } from '@/hooks/useSessionState';
 import { useTenant } from '@/contexts/TenantContext';
 import { useToast } from '@/hooks/useToast';
-import { getMonthBoundaries } from '@/utils/timeFormat';
+import { getMonthBoundaries, parseLocalDate } from '@/utils/timeFormat';
 import { formatMoney } from '@/utils/moneyFormat';
 
 type ViewMode = 'table' | 'cards';
 const isViewMode = (v: string): v is ViewMode => v === 'table' || v === 'cards';
-// 'balance' sorts highest-outstanding-balance-first - "who owes the
-// most," a genuinely new question this page couldn't answer before.
-// 'date_newest'/'date_oldest' sort by payment CREATION date rather than
-// anything about the student row - only meaningful once payments (not
-// just students) are what's being ordered, but reuses the same
-// sort-dropdown control instead of adding a second one.
-// Matches Students.tsx's plain (non-persisted) useState<SortOption> -
-// sort choice resets on reload, same as there.
-type SortOption = 'name' | 'balance' | 'date_newest' | 'date_oldest';
+
+// Click-to-sort columns (payments-list-and-history-ux, item 4) - replaces
+// the old single sort dropdown (name/balance/date_newest/date_oldest).
+// Default is 'balance' descending ("who owes the most first"), the same
+// default the dropdown's "Highest Balance First" option used to require
+// an explicit choice for.
+type SortColumn = 'name' | 'balance' | 'credit' | 'lastPayment';
+type SortDirection = 'asc' | 'desc';
+const isSortColumn = (v: string): v is SortColumn =>
+  v === 'name' || v === 'balance' || v === 'credit' || v === 'lastPayment';
+const isSortDirection = (v: string): v is SortDirection => v === 'asc' || v === 'desc';
+
+// Filter chips (item 5) - combine with search and the existing status
+// filter (AND, not OR): "Owes money" is balance > 0, "Has credit" is
+// credit > 0. Persisted the same way viewMode already is, so a reload
+// mid-session doesn't silently reset an admin's chosen view back to "All".
+type BalanceFilter = 'all' | 'owes' | 'credit';
+const isBalanceFilter = (v: string): v is BalanceFilter => v === 'all' || v === 'owes' || v === 'credit';
+
+// Phone search (item 6) matches on digits only, so "(619) 555-0100",
+// "619-555-0100", and "6195550100" all match a search for any of those
+// forms - a plain substring match on the raw phone string would miss
+// this whenever the typed punctuation doesn't happen to line up with the
+// stored format.
+const digitsOnly = (value: string) => value.replace(/\D/g, '');
 
 export const PaymentsPage: React.FC = () => {
   // Enable swipe-to-go-back on mobile
@@ -34,11 +50,16 @@ export const PaymentsPage: React.FC = () => {
   const { toasts, error: toastError, removeToast } = useToast();
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState<'all' | 'paid' | 'partial' | 'unpaid'>('all');
-  const [sortBy, setSortBy] = useState<SortOption>('name');
+  const [balanceFilter, setBalanceFilter] = useSessionState<BalanceFilter>('payments-balance-filter', 'all', isBalanceFilter);
+  const [sortColumn, setSortColumn] = useSessionState<SortColumn>('payments-sort-column', 'balance', isSortColumn);
+  const [sortDirection, setSortDirection] = useSessionState<SortDirection>('payments-sort-direction', 'desc', isSortDirection);
   const [viewMode, setViewMode] = useSessionState<ViewMode>('payments-view-mode', 'table', isViewMode);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
+  // Bottom sheet for row actions at phone width (item 8) - holds which
+  // student's sheet is open, or null when closed.
+  const [actionsSheetStudent, setActionsSheetStudent] = useState<Student | null>(null);
   // Period summary's own date range - defaults to "This Month", not "All
   // Time". Starts at the 'all' preset because tenantNow (and therefore
   // the tenant-resolved month boundaries) isn't available synchronously
@@ -56,13 +77,12 @@ export const PaymentsPage: React.FC = () => {
     queryFn: () => studentsApi.getAll(1, 1000),
   });
 
-  // Fetch payments - used only for the table/card sort-by-last-payment-
-  // date ordering below (getLastPaymentCreatedAt), never for the
-  // "Collected This Calendar Month" card any more (payments-dates-and-
-  // cards) - that card now reads two server-computed period summaries
-  // instead of summing raw payment rows client-side, so it reflects
-  // refunds and uses the school's own calendar month boundaries, not a
-  // client-side date-string comparison.
+  // Fetch payments - used only for the "Last payment" column/sort below
+  // (getLastPayment), never for the "Net collected this month" card any
+  // more (payments-dates-and-cards) - that card now reads two
+  // server-computed period summaries instead of summing raw payment rows
+  // client-side, so it reflects refunds and uses the school's own
+  // calendar month boundaries, not a client-side date-string comparison.
   const { data: paymentsData } = useQuery({
     queryKey: ['payments'],
     queryFn: () => paymentsApi.getAll(1, 1000),
@@ -208,54 +228,100 @@ export const PaymentsPage: React.FC = () => {
     };
   };
 
-  // Most recent payment CREATED date for a student (not lesson/enrollment
-  // date) - same "derive one comparable date per student from a related
-  // records array" shape as Students.tsx's getLastLessonDate/'last_lesson'
-  // sort. Students with no payments have no createdAt to compare, so they
-  // sort to the end regardless of direction, same as Students.tsx does for
-  // no-lessons students.
-  const getLastPaymentCreatedAt = (studentId: string): Date | null => {
+  // Most recent payment (date + amount) for a student - used for the
+  // "Last payment" column (item 3) and its own click-to-sort option
+  // (item 4). Same "derive one comparable date per student from a
+  // related records array" shape as Students.tsx's getLastLessonDate/
+  // 'last_lesson' sort. Students with no payments have nothing to
+  // compare, so they sort to the end regardless of direction, same as
+  // Students.tsx does for no-lessons students.
+  const getLastPayment = (studentId: string): { date: Date; amount: number } | null => {
     const studentPayments = payments.filter((p) => p.studentId === studentId);
     if (studentPayments.length === 0) return null;
     return studentPayments.reduce(
       (latest, p) => {
         const created = new Date(p.createdAt);
-        return !latest || created > latest ? created : latest;
+        return !latest || created > latest.date ? { date: created, amount: Number(p.amount) } : latest;
       },
-      null as Date | null
+      null as { date: Date; amount: number } | null
     );
   };
+
+  const searchDigits = digitsOnly(searchTerm);
 
   // Filter, then sort, students
   const filteredStudents = students
     .filter((student) => {
+      const term = searchTerm.toLowerCase();
       const matchesSearch =
-        student.fullName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (student.email?.toLowerCase().includes(searchTerm.toLowerCase()) ?? false);
+        student.fullName.toLowerCase().includes(term) ||
+        (student.email?.toLowerCase().includes(term) ?? false) ||
+        // Phone search (item 6) - digits-only comparison so punctuation in
+        // either the search box or the stored number never causes a miss.
+        // Guarded by searchDigits.length > 0 so an EMPTY search term (no
+        // digits typed) doesn't match every student merely because every
+        // phone string "contains" an empty substring.
+        (searchDigits.length > 0 && (digitsOnly(student.phone ?? '').includes(searchDigits)));
 
       if (!matchesSearch) return false;
 
-      if (filterStatus === 'all') return true;
+      if (filterStatus !== 'all') {
+        const payment = getPaymentInfo(student);
+        if (payment.status !== filterStatus) return false;
+      }
 
-      const payment = getPaymentInfo(student);
-      return payment.status === filterStatus;
+      // Filter chips (item 5) - combine (AND) with search/status above.
+      if (balanceFilter !== 'all') {
+        const payment = getPaymentInfo(student);
+        if (balanceFilter === 'owes' && !(payment.balance > 0)) return false;
+        if (balanceFilter === 'credit' && !(payment.credit > 0)) return false;
+      }
+
+      return true;
     })
     .sort((a, b) => {
-      if (sortBy === 'balance') {
-        return getPaymentInfo(b).balance - getPaymentInfo(a).balance;
+      const dir = sortDirection === 'asc' ? 1 : -1;
+      if (sortColumn === 'balance') {
+        return (getPaymentInfo(a).balance - getPaymentInfo(b).balance) * dir;
       }
-      if (sortBy === 'date_newest' || sortBy === 'date_oldest') {
-        const aDate = getLastPaymentCreatedAt(a.id);
-        const bDate = getLastPaymentCreatedAt(b.id);
-        if (!aDate && !bDate) return 0;
-        if (!aDate) return 1;
-        if (!bDate) return -1;
-        return sortBy === 'date_newest'
-          ? bDate.getTime() - aDate.getTime()
-          : aDate.getTime() - bDate.getTime();
+      if (sortColumn === 'credit') {
+        return (getPaymentInfo(a).credit - getPaymentInfo(b).credit) * dir;
       }
-      return a.fullName.localeCompare(b.fullName);
+      if (sortColumn === 'lastPayment') {
+        const aLast = getLastPayment(a.id);
+        const bLast = getLastPayment(b.id);
+        // No-payment students always sort to the end, regardless of
+        // direction - "oldest/no payment" is a presence question, not a
+        // date to invert.
+        if (!aLast && !bLast) return 0;
+        if (!aLast) return 1;
+        if (!bLast) return -1;
+        return (aLast.date.getTime() - bLast.date.getTime()) * dir;
+      }
+      return a.fullName.localeCompare(b.fullName) * dir;
     });
+
+  // Click-to-sort header handler (item 4) - clicking the active column
+  // flips direction; clicking a different column switches to it at that
+  // column's own natural default direction (name A-Z, everything else
+  // highest/most-recent-first, matching the old dropdown's own option
+  // labels and this page's balance-first default).
+  const defaultDirectionFor = (column: SortColumn): SortDirection => (column === 'name' ? 'asc' : 'desc');
+  const handleSort = (column: SortColumn) => {
+    if (sortColumn === column) {
+      setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc');
+    } else {
+      setSortColumn(column);
+      setSortDirection(defaultDirectionFor(column));
+    }
+  };
+
+  const SortIcon = ({ column }: { column: SortColumn }) => {
+    if (sortColumn !== column) return <ArrowUpDown className="h-3.5 w-3.5 text-tx-muted" />;
+    return sortDirection === 'asc'
+      ? <ArrowUp className="h-3.5 w-3.5 text-primary" />
+      : <ArrowDown className="h-3.5 w-3.5 text-primary" />;
+  };
 
   // "Students with a Balance" is the only figure still computed from the
   // page's own student list. The lifetime outstanding total that used to
@@ -414,16 +480,20 @@ export const PaymentsPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setViewMode('table')}
-              className={`p-2 rounded-md transition-colors ${viewMode === 'table' ? 'bg-primary/10 text-primary' : 'text-tx-muted hover:text-tx-secondary'}`}
+              className={`p-2 rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-primary ${viewMode === 'table' ? 'bg-primary/10 text-primary' : 'text-tx-muted hover:text-tx-secondary'}`}
               title="Table view"
+              aria-label="Table view"
+              aria-pressed={viewMode === 'table'}
             >
               <LayoutList className="h-4 w-4" />
             </button>
             <button
               type="button"
               onClick={() => setViewMode('cards')}
-              className={`p-2 rounded-md transition-colors ${viewMode === 'cards' ? 'bg-primary/10 text-primary' : 'text-tx-muted hover:text-tx-secondary'}`}
+              className={`p-2 rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-primary ${viewMode === 'cards' ? 'bg-primary/10 text-primary' : 'text-tx-muted hover:text-tx-secondary'}`}
               title="Card view"
+              aria-label="Card view"
+              aria-pressed={viewMode === 'cards'}
             >
               <LayoutGrid className="h-4 w-4" />
             </button>
@@ -490,7 +560,10 @@ export const PaymentsPage: React.FC = () => {
             <p className="text-2xl font-bold text-status-success-text">
               {thisMonthSummaryQuery.isLoading ? '—' : formatMoney(netCollectedThisMonth)}
             </p>
-            <p className="text-sm text-tx-muted">Collected This Calendar Month (fixed, not the period chip above)</p>
+            {/* Renamed from "Collected This Calendar Month (fixed, not the
+                period chip above)" (payments-list-and-history-ux, item 2) -
+                same figure, shorter label. */}
+            <p className="text-sm text-tx-muted">Net collected this month</p>
             {/* Gross breakdown underneath the net headline figure - a
                 refund this month (even against a payment collected in an
                 earlier month) always counts here, in the month it was
@@ -529,37 +602,18 @@ export const PaymentsPage: React.FC = () => {
 
       {/* Filters */}
       <div className="rounded-lg bg-surface p-4 shadow">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {/* Search */}
+        <div className="grid gap-4 sm:grid-cols-2">
+          {/* Search - also matches phone number, digits-only (item 6) */}
           <div className="flex items-center rounded-md border border-edge-strong bg-surface px-4 py-2">
             <Search className="h-5 w-5 text-tx-muted" />
             <input
               type="text"
-              placeholder="Search by student name or email..."
+              placeholder="Search by name, email, or phone..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               autoComplete="nope"
               className="ml-2 flex-1 border-none bg-transparent outline-none"
             />
-          </div>
-
-          {/* Sort - matches Students.tsx's sort-dropdown pattern
-              (ArrowUpDown icon + plain native select). "balance" is the
-              genuinely new option: highest-outstanding-balance-first. */}
-          <div className="flex items-center gap-2 rounded-md border border-edge-strong bg-surface px-4 py-2">
-            <ArrowUpDown className="h-4 w-4 text-tx-muted flex-shrink-0" />
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
-              title="Sort students by"
-              aria-label="Sort students by"
-              className="flex-1 text-sm border-none bg-transparent text-tx-secondary focus:ring-0 cursor-pointer"
-            >
-              <option value="name">Name A-Z</option>
-              <option value="balance">Highest Balance First</option>
-              <option value="date_newest">Payment Date (Newest First)</option>
-              <option value="date_oldest">Payment Date (Oldest First)</option>
-            </select>
           </div>
 
           {/* Status Filter */}
@@ -575,6 +629,31 @@ export const PaymentsPage: React.FC = () => {
             <option value="partial">Partial Payment</option>
             <option value="unpaid">Unpaid</option>
           </select>
+        </div>
+
+        {/* Filter chips (item 5) - combine with search/status above.
+            Sorting itself moved to click-to-sort column headers below
+            (item 4), replacing the old sort dropdown. */}
+        <div className="mt-3 flex items-center gap-2">
+          {([
+            { value: 'all', label: 'All' },
+            { value: 'owes', label: 'Owes money' },
+            { value: 'credit', label: 'Has credit' },
+          ] as const).map((chip) => (
+            <button
+              key={chip.value}
+              type="button"
+              onClick={() => setBalanceFilter(chip.value)}
+              aria-pressed={balanceFilter === chip.value}
+              className={`rounded-full border px-3 py-1.5 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 ${
+                balanceFilter === chip.value
+                  ? 'border-primary bg-primary/10 text-primary'
+                  : 'border-edge-strong text-tx-secondary hover:bg-surface2'
+              }`}
+            >
+              {chip.label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -663,14 +742,15 @@ export const PaymentsPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* "Paid, not yet scheduled" (item 3) - shown only when
-                      positive, same creditBalance the period panel sums
-                      tenant-wide. */}
+                  {/* "Credit on account" (renamed from "Paid, not yet
+                      scheduled" - payments-list-and-history-ux, item 1) -
+                      shown only when positive, same creditBalance the
+                      period panel sums tenant-wide. */}
                   {payment.credit > 0 && (
                     <div className="mb-4 rounded-lg bg-status-info-bg p-2 flex items-center justify-between text-sm">
                       <span className="flex items-center gap-1.5 text-tx-secondary">
                         <Wallet className="h-3.5 w-3.5" />
-                        Paid, not yet scheduled
+                        Credit on account
                       </span>
                       <span className="font-semibold text-primary">{formatMoney(payment.credit)}</span>
                     </div>
@@ -711,8 +791,9 @@ export const PaymentsPage: React.FC = () => {
                         setSelectedStudent(student);
                         setIsHistoryModalOpen(true);
                       }}
-                      className="p-2 text-tx-secondary hover:text-primary hover:bg-status-info-bg rounded-lg transition-colors"
+                      className="p-2 text-tx-secondary hover:text-primary hover:bg-status-info-bg rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-primary"
                       title="View History"
+                      aria-label={`View payment history for ${student.fullName}`}
                     >
                       <History className="h-4 w-4" />
                     </button>
@@ -724,64 +805,131 @@ export const PaymentsPage: React.FC = () => {
         </div>
       )}
 
-      {/* Payments Table */}
+      {/* Payments Table - desktop/tablet (sm and up). Below sm, a stacked
+          card list renders instead (item 8), matching PaymentHistoryModal's
+          own table/card breakpoint convention exactly. */}
       {viewMode === 'table' && (
       <div className="rounded-lg bg-surface shadow">
-        <div className="overflow-x-auto">
+        {filteredStudents.length === 0 ? (
+          <div className="py-2">
+            <EmptyState
+              icon={<DollarSign className="h-12 w-12" />}
+              title="No payment records found"
+              description={
+                filterStatus !== 'all' || balanceFilter !== 'all'
+                  ? `No students match the selected filters. Try changing them.`
+                  : searchTerm
+                  ? `No payment records match your search for "${searchTerm}"`
+                  : "No student payment records available"
+              }
+            />
+          </div>
+        ) : (
+        <>
+        <div className="hidden sm:block overflow-x-auto">
           <table className="min-w-full divide-y divide-edge">
             <thead className="bg-surface2">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
-                  Student
+                <th
+                  scope="col"
+                  aria-sort={sortColumn === 'name' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSort('name')}
+                    className="flex items-center gap-1 hover:text-tx-secondary focus:outline-none focus:ring-2 focus:ring-primary rounded"
+                  >
+                    Student
+                    <SortIcon column="name" />
+                  </button>
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
+                <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
                   Contact
                 </th>
-                <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-tx-muted">
+                <th scope="col" className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-tx-muted">
                   Total Due
                 </th>
-                <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-tx-muted">
+                <th scope="col" className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-tx-muted">
                   Paid
                 </th>
-                <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-tx-muted">
-                  Balance
+                <th
+                  scope="col"
+                  aria-sort={sortColumn === 'balance' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-tx-muted"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSort('balance')}
+                    className="flex items-center gap-1 ml-auto hover:text-tx-secondary focus:outline-none focus:ring-2 focus:ring-primary rounded"
+                  >
+                    Balance
+                    <SortIcon column="balance" />
+                  </button>
                 </th>
-                <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-tx-muted">
-                  Paid, Not Yet Scheduled
+                <th
+                  scope="col"
+                  aria-sort={sortColumn === 'credit' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-tx-muted"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSort('credit')}
+                    className="flex items-center gap-1 ml-auto hover:text-tx-secondary focus:outline-none focus:ring-2 focus:ring-primary rounded"
+                  >
+                    Credit on account
+                    <SortIcon column="credit" />
+                  </button>
                 </th>
-                <th className="px-6 py-3 text-center text-xs font-medium uppercase tracking-wider text-tx-muted">
+                {/* "Last payment" (item 3) - amount and school-local date,
+                    or a dash. parseLocalDate reads the date portion
+                    directly rather than a UTC-shifting new Date(string)
+                    parse - the createdAt instant itself was already
+                    resolved into getLastPayment above via `new Date(...)`
+                    only for CHRONOLOGICAL COMPARISON (which instant is
+                    later), never for display - the date shown here goes
+                    through parseLocalDate same as every other date render
+                    on this page. */}
+                <th
+                  scope="col"
+                  aria-sort={sortColumn === 'lastPayment' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-tx-muted"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSort('lastPayment')}
+                    className="flex items-center gap-1 ml-auto hover:text-tx-secondary focus:outline-none focus:ring-2 focus:ring-primary rounded"
+                  >
+                    Last payment
+                    <SortIcon column="lastPayment" />
+                  </button>
+                </th>
+                <th scope="col" className="px-6 py-3 text-center text-xs font-medium uppercase tracking-wider text-tx-muted">
                   Status
                 </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-edge bg-surface">
-              {filteredStudents.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-2">
-                    <EmptyState
-                      icon={<DollarSign className="h-12 w-12" />}
-                      title="No payment records found"
-                      description={
-                        filterStatus !== 'all'
-                          ? `No students match the selected payment status filter. Try changing the filter.`
-                          : searchTerm
-                          ? `No payment records match your search for "${searchTerm}"`
-                          : "No student payment records available"
-                      }
-                    />
-                  </td>
-                </tr>
-              ) : (
-                filteredStudents.map((student) => {
+              {filteredStudents.map((student) => {
                   const payment = getPaymentInfo(student);
+                  const lastPayment = getLastPayment(student.id);
 
                   return (
                     <tr
                       key={student.id}
-                      className="group hover:bg-surface2 cursor-pointer"
+                      tabIndex={0}
+                      role="button"
+                      aria-label={`View payment history for ${student.fullName}`}
+                      className="group hover:bg-surface2 cursor-pointer focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
                       onClick={() => {
                         setSelectedStudent(student);
                         setIsHistoryModalOpen(true);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          setSelectedStudent(student);
+                          setIsHistoryModalOpen(true);
+                        }
                       }}
                     >
                       <td className="px-6 py-4">
@@ -801,7 +949,7 @@ export const PaymentsPage: React.FC = () => {
                               setSelectedStudent(student);
                               setIsPaymentModalOpen(true);
                             }}
-                            aria-label="Add payment"
+                            aria-label={`Add payment for ${student.fullName}`}
                             title="Add payment"
                             className="p-1.5 text-primary hover:brightness-75 hover:bg-status-info-bg rounded-lg transition-all hover:scale-110"
                           >
@@ -814,7 +962,7 @@ export const PaymentsPage: React.FC = () => {
                               setSelectedStudent(student);
                               setIsHistoryModalOpen(true);
                             }}
-                            aria-label="View payment history"
+                            aria-label={`View payment history for ${student.fullName}`}
                             title="View history"
                             className="p-1.5 text-tx-secondary hover:brightness-75 hover:bg-status-info-bg rounded-lg transition-all hover:scale-110"
                           >
@@ -852,6 +1000,16 @@ export const PaymentsPage: React.FC = () => {
                           <div className="text-sm text-tx-muted">—</div>
                         )}
                       </td>
+                      <td className="whitespace-nowrap px-6 py-4 text-right">
+                        {lastPayment ? (
+                          <>
+                            <div className="text-sm font-medium text-tx-primary">{formatMoney(lastPayment.amount)}</div>
+                            <div className="text-xs text-tx-muted">{parseLocalDate(lastPayment.date.toISOString()).toLocaleDateString()}</div>
+                          </>
+                        ) : (
+                          <div className="text-sm text-tx-muted">—</div>
+                        )}
+                      </td>
                       <td className="whitespace-nowrap px-6 py-4 text-center">
                         <span
                           className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${getStatusBadge(
@@ -864,11 +1022,93 @@ export const PaymentsPage: React.FC = () => {
                       </td>
                     </tr>
                   );
-                })
-              )}
+                })}
             </tbody>
           </table>
         </div>
+
+        {/* Stacked cards - below sm (item 8), same quiet bordered-row
+            treatment as PaymentHistoryModal's own phone layout. Row
+            actions open a bottom sheet (not a small popover) here, since a
+            popover anchored to a touch target is awkward to hit precisely
+            at this width. */}
+        <div className="sm:hidden divide-y divide-edge">
+          {filteredStudents.map((student) => {
+            const payment = getPaymentInfo(student);
+            const lastPayment = getLastPayment(student.id);
+
+            return (
+              <div
+                key={student.id}
+                tabIndex={0}
+                role="button"
+                aria-label={`View payment history for ${student.fullName}`}
+                className="p-4 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
+                onClick={() => {
+                  setSelectedStudent(student);
+                  setIsHistoryModalOpen(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    setSelectedStudent(student);
+                    setIsHistoryModalOpen(true);
+                  }
+                }}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-tx-primary truncate">{student.fullName}</div>
+                    <div className="text-xs text-tx-muted truncate">{student.email || student.phone || '—'}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setActionsSheetStudent(student);
+                    }}
+                    aria-label={`Actions for ${student.fullName}`}
+                    title="Actions"
+                    className="flex-shrink-0 p-1.5 text-tx-secondary hover:bg-status-info-bg hover:text-primary rounded-lg transition-colors"
+                  >
+                    <History className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+                  <div>
+                    <div className="text-xs text-tx-muted">Balance</div>
+                    <div className={`font-medium ${payment.balance > 0 ? 'text-status-danger-text' : 'text-status-success-text'}`}>
+                      {formatMoney(payment.balance)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-tx-muted">Credit on account</div>
+                    <div className="font-medium text-primary">{payment.credit > 0 ? formatMoney(payment.credit) : '—'}</div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-tx-muted">Last payment</div>
+                    <div className="font-medium text-tx-primary">
+                      {lastPayment
+                        ? `${formatMoney(lastPayment.amount)} · ${parseLocalDate(lastPayment.date.toISOString()).toLocaleDateString()}`
+                        : '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-tx-muted">Status</div>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold capitalize ${getStatusBadge(payment.status)}`}
+                    >
+                      {getStatusIcon(payment.status)}
+                      {payment.status}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        </>
+        )}
       </div>
       )}
 
@@ -911,6 +1151,23 @@ export const PaymentsPage: React.FC = () => {
         student={selectedStudent}
         onRecordPayment={handleRecordPaymentFromHistory}
         onViewStudentRecord={handleViewStudentRecord}
+      />
+
+      {/* Phone-width row-actions bottom sheet (item 8) - replaces a small
+          popover, which is awkward to hit precisely at this width. */}
+      <PaymentRowActionsSheet
+        student={actionsSheetStudent}
+        onClose={() => setActionsSheetStudent(null)}
+        onAddPayment={(student) => {
+          setActionsSheetStudent(null);
+          setSelectedStudent(student);
+          setIsPaymentModalOpen(true);
+        }}
+        onViewHistory={(student) => {
+          setActionsSheetStudent(null);
+          setSelectedStudent(student);
+          setIsHistoryModalOpen(true);
+        }}
       />
 
       <ToastContainer toasts={toasts} onClose={removeToast} />

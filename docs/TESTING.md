@@ -1351,6 +1351,58 @@ Creates two fresh throwaway instructors (never touches a real seeded/user accoun
 
 ---
 
+### 2.77 Payments list and history UX: renamed labels, click-to-sort, filter chips, phone search, running balance, Recorded by, Copy reminder/phone/Text (payments-list-and-history-ux)
+
+**What changed, Payments page student table:**
+
+- "Paid, Not Yet Scheduled" renamed to "Credit on account" everywhere it appears (table column header, card view label, and the Payment History summary strip) - same figure, no change to the underlying `creditBalance` computation.
+- "Collected This Calendar Month (fixed, not the period chip above)" renamed to "Net collected this month" - same figure.
+- A new "Last payment" column (amount + school-local date via `parseLocalDate`, or a dash) - derived client-side from the existing `payments` list already fetched for this page, same `getLastPaymentCreatedAt`-shaped reduce as before, now also keeping the amount.
+- Sorting changed from a single dropdown (Name/Highest Balance/Payment Date Newest/Oldest) to click-to-sort column headers (Student, Balance, Credit on account, Last payment), each with an `aria-sort` attribute and a visible arrow icon reflecting direction. Default sort is Balance descending ("who owes the most first") - previously the default was Name A-Z with balance-sort as an opt-in dropdown choice. Sort column/direction persist in `sessionStorage` (`useSessionState`, same mechanism `viewMode` already used), not in the URL.
+- Filter chips (All / Owes money / Has credit) - combine with the existing search box and status dropdown (AND, not OR). Persisted the same way.
+- Search now also matches phone number, compared digits-only (`619-555-0100`, `(619) 555-0100`, and `6195550100` all match each other) - in addition to the existing name/email match.
+- Every row is keyboard-focusable (`tabIndex={0}`, `role="button"`) with a visible focus ring and an Enter-to-open handler; every icon-only button has an `aria-label` naming the student it acts on (e.g. "Add payment for Jane Doe").
+- Below `sm`, the table is replaced by a stacked card list (same bordered-row treatment `PaymentHistoryModal.tsx`'s own phone layout already used) and the per-row "Add payment"/"View history" actions open a bottom sheet (`PaymentRowActionsSheet.tsx`, new) instead of a small popover, which is awkward to hit precisely on a touch target at that width.
+- Both the desktop table and the phone-width card list exist in the DOM at once (CSS media queries decide which is visible) - this is intentional (matching `PaymentHistoryModal.tsx`'s own established dual-render pattern for the identical table/card split), not a bug; test queries must scope through `within(screen.getByRole('table'))` or similar to avoid an ambiguous match in jsdom, which has no real viewport.
+
+**What changed, Payment History window:**
+
+- A running "Balance" column - the student's combined outstanding balance (summed across every enrollment they've ever had, same null-tolerant formula `studentService.combinePaymentSummaries` already uses) immediately AFTER each payment/refund/void, computed server-side in one chronological pass (`paymentReportingService.getPaymentHistoryRunningBalance`, new) ordered by each event's own `created_at` (a real UTC instant - the insertion order), never by the user-editable `payments.date` label, so two events recorded on the same school-local calendar day still resolve to one unambiguous order.
+- A "Recorded by" column - the staff user who recorded the payment, from the existing `payments.created_by` column (same `LEFT JOIN users`/`createdByName` pattern `adjustmentService.ts` already used for an adjustment's own `created_by`).
+- "Copy reminder" button - shown only when the student's outstanding balance is above zero. Copies "Hi {first name}, your balance with {school name} is ${amount}. ..." to the clipboard (first name falls back to the first word of `fullName` when `firstName` isn't on file; school name from `tenant.businessName`, already in context - no new fetch) and shows a 2-second "Copied" confirmation. No other personal data (never the student's email, phone, or id) is included in the copied text.
+- "Copy phone" and "Text" (an `sms:` link) next to the student's phone number, when present - both use the exact stored phone string verbatim.
+
+**Backend (real-Postgres, proving running-balance ordering and tenant isolation):**
+```bash
+cd backend
+TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/driving_school \
+  npx vitest run src/__tests__/paymentHistoryRunningBalanceRealDb.integration.test.ts
+```
+
+**Pass looks like** (5 tests, explicit no-op without `TEST_DATABASE_URL`): the balance drops by each payment's amount in chronological order; a refund raises the running balance back up and a void raises it back to the pre-payment balance; a payment, a refund, and a void that all land on the SAME calendar day still resolve to the correct order (proven via `created_at`, not `payments.date`); a different tenant's payments never leak into the running balance; and the final event's own balance agrees with the same `totalCost - netPaid` formula the Payments page table itself uses, independently recomputed in the test rather than trusting the function under test to grade its own homework.
+
+**Regression-proven:** temporarily reverted `getPaymentHistoryRunningBalance` (the function didn't exist yet) and reran the file - all 5 tests failed with `TypeError: ... is not a function`, confirming the tests actually exercise the new function. Restored, all 5 green again.
+
+**Frontend (mocked, automated):**
+```bash
+cd frontend
+npx vitest run src/pages/Payments.test.tsx src/components/payments/PaymentHistoryModal.test.tsx
+```
+
+**Pass looks like:** `Payments.test.tsx` (49 tests) covers the default balance-descending sort, each click-to-sort column and direction flip, each filter chip alone and combined with search/status, phone search with mismatched punctuation and bare digits, Enter-to-open on a focused row, accessible names on every icon-only button, the renamed labels, and the phone-width card list plus its bottom sheet (open, "Add payment", "View history"). `PaymentHistoryModal.test.tsx` (38 tests) covers the running balance and Recorded by columns (including a dash when `createdByName` is null, and an adjustment line's own balance being distinct from its parent payment's), "Copy reminder" appearing only when balance > 0 and copying the expected text (first name, school name, balance, nothing else) with the "Copied" confirmation, the `firstName`-missing fallback, and "Copy phone"/"Text" (including their absence when the student has no phone on file).
+
+**Playwright screenshots (light + dark, seeded data, requires both dev servers running):**
+```bash
+cd frontend
+npx playwright test payments-list-and-history-ux.spec.ts --config=playwright.config.ts
+```
+
+Creates a fresh demo student with two payments and a refund (so the history window's running balance has more than one distinct value to show), then screenshots: the desktop table (light + dark), the "Owes money" filter chip applied, the Payment History window showing the running balance/Recorded by columns, the phone-width stacked card list, and the phone-width row-actions bottom sheet. Screenshots saved to `e2e-screenshots/__screenshots__/payments-list-table-desktop-{light,dark}.png`, `payments-list-filtered-owes-money.png`, `payments-history-running-balance.png`, `payments-list-phone-cards.png`, and `payments-list-phone-bottom-sheet.png`.
+
+**Do not change (per task scope), confirmed untouched:** refund/void rules, payment immutability, the Record Payment form, the payment-before-booking check, lesson cost logic, fee flags, adjustment hashing.
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.

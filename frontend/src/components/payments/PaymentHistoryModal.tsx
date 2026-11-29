@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { X, DollarSign, Calendar, CreditCard, FileText, Mail, Phone, UserCircle, Wallet, AlertTriangle, Undo2, Handshake } from 'lucide-react';
+import { X, DollarSign, Calendar, CreditCard, FileText, Mail, Phone, UserCircle, Wallet, AlertTriangle, Undo2, Handshake, Copy, Check, MessageSquareText, User } from 'lucide-react';
 import { paymentsApi } from '@/api';
 import type { Student, Payment } from '@/types';
 import { formatMoney } from '@/utils/moneyFormat';
 import { parseLocalDate } from '@/utils/timeFormat';
 import { useAuth } from '@/contexts/AuthContext';
+import { useTenant } from '@/contexts/TenantContext';
 import { PaymentRowMenu } from './PaymentRowMenu';
 import { RefundDialog } from './RefundDialog';
 import { VoidDialog } from './VoidDialog';
@@ -48,6 +49,7 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
   onViewStudentRecord,
 }) => {
   const { user } = useAuth();
+  const { tenant } = useTenant();
   // Refund/void are owner/admin only (payments-adjustments, explicit
   // design decision) - checked here only to decide whether to SHOW the
   // menu options at all; the backend re-checks independently on every
@@ -58,6 +60,22 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
   const [refundingPayment, setRefundingPayment] = useState<Payment | null>(null);
   const [voidingPayment, setVoidingPayment] = useState<Payment | null>(null);
   const [arrangementOpen, setArrangementOpen] = useState(false);
+  // "Copied" confirmation (items 11/12) - tracks WHICH thing was just
+  // copied (reminder text vs. phone number) so each button's own
+  // confirmation only shows next to the button that was actually
+  // clicked, not both at once. Clears itself after a couple seconds so
+  // a stale "Copied" doesn't linger if the modal stays open.
+  const [justCopied, setJustCopied] = useState<'reminder' | 'phone' | null>(null);
+
+  const copyToClipboard = async (text: string, which: 'reminder' | 'phone') => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setJustCopied(which);
+      setTimeout(() => setJustCopied((current) => (current === which ? null : current)), 2000);
+    } catch (err) {
+      console.error('Failed to copy to clipboard:', err);
+    }
+  };
 
   // Fetch payment history for this student
   const { data: paymentsData, isLoading, error } = useQuery({
@@ -260,10 +278,45 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                   </a>
                 )}
                 {student.phone && (
-                  <a href={`tel:${student.phone}`} className="flex items-center gap-1.5 text-tx-secondary hover:text-primary">
-                    <Phone className="h-4 w-4 flex-shrink-0" />
-                    {student.phone}
-                  </a>
+                  <>
+                    <a href={`tel:${student.phone}`} className="flex items-center gap-1.5 text-tx-secondary hover:text-primary">
+                      <Phone className="h-4 w-4 flex-shrink-0" />
+                      {student.phone}
+                    </a>
+                    {/* "Copy phone" (item 12) - copies the raw stored
+                        phone string verbatim, same value the tel: link
+                        above dials. */}
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(student.phone!, 'phone')}
+                      className="flex items-center gap-1.5 text-tx-secondary hover:text-primary"
+                      aria-label="Copy phone number"
+                      title="Copy phone number"
+                    >
+                      {justCopied === 'phone' ? (
+                        <>
+                          <Check className="h-4 w-4 flex-shrink-0 text-status-success-text" />
+                          <span className="text-status-success-text">Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-4 w-4 flex-shrink-0" />
+                          Copy phone
+                        </>
+                      )}
+                    </button>
+                    {/* "Text link" (item 12) - an sms: link, same raw
+                        phone string. No message body prefilled here (that's
+                        what "Copy reminder" is for) - this is purely "open
+                        my phone's messaging app to this number." */}
+                    <a
+                      href={`sms:${student.phone}`}
+                      className="flex items-center gap-1.5 text-tx-secondary hover:text-primary"
+                    >
+                      <MessageSquareText className="h-4 w-4 flex-shrink-0" />
+                      Text
+                    </a>
+                  </>
                 )}
                 {!student.email && !student.phone && (
                   <span className="text-tx-muted">No contact on file</span>
@@ -278,6 +331,42 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                     View student record
                   </button>
                 )}
+              </div>
+            )}
+
+            {/* "Copy reminder" (item 11) - only when there's an actual
+                balance to remind about (balance > 0), per the task's own
+                rule. Uses the student's FIRST name (falls back to the
+                first word of fullName when firstName isn't on file - not
+                every seeded/legacy student has it split out), the
+                school's own businessName from tenant context (no extra
+                fetch), and the student's current outstandingBalance only -
+                no other personal data, matching the task's explicit
+                "no other personal data" constraint. */}
+            {student && outstandingBalance > 0 && (
+              <div className="mb-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const firstName = student.firstName || student.fullName.split(' ')[0];
+                    const schoolName = tenant?.businessName || 'the school';
+                    const message = `Hi ${firstName}, your balance with ${schoolName} is ${formatMoney(outstandingBalance)}. Let us know if you have any questions - thank you!`;
+                    copyToClipboard(message, 'reminder');
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-edge-strong px-3 py-1.5 text-sm font-medium text-tx-secondary hover:bg-surface2 transition-all"
+                >
+                  {justCopied === 'reminder' ? (
+                    <>
+                      <Check className="h-4 w-4 text-status-success-text" />
+                      <span className="text-status-success-text">Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-4 w-4" />
+                      Copy reminder
+                    </>
+                  )}
+                </button>
               </div>
             )}
 
@@ -310,7 +399,7 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                   <div className="rounded-lg bg-status-info-bg p-4">
                     <p className="text-sm font-medium text-tx-secondary flex items-center gap-1">
                       <Wallet className="h-3.5 w-3.5" />
-                      Paid, Not Yet Scheduled
+                      Credit on account
                     </p>
                     <p className="mt-1 text-2xl font-bold text-primary">
                       {formatMoney(creditBalance)}
@@ -380,8 +469,25 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                               <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
                                 Method
                               </th>
+                              {/* "Recorded by" (item 10) - the staff user
+                                  who recorded this payment, from the
+                                  existing created_by column. */}
+                              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
+                                Recorded by
+                              </th>
                               <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-tx-muted">
                                 Amount
+                              </th>
+                              {/* Running balance (item 9) - the student's
+                                  combined outstanding balance right AFTER
+                                  this payment/adjustment, computed
+                                  server-side in chronological order
+                                  (paymentReportingService.
+                                  getPaymentHistoryRunningBalance) so it
+                                  always matches the Payments page table's
+                                  own Balance column. */}
+                              <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-tx-muted">
+                                Balance
                               </th>
                               <th className="px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-tx-muted">
                                 Status
@@ -447,6 +553,12 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                                         {getPaymentMethodLabel(payment.paymentMethod)}
                                       </div>
                                     </td>
+                                    <td className="whitespace-nowrap px-4 py-3">
+                                      <div className="flex items-center gap-2 text-sm text-tx-muted">
+                                        <User className="h-4 w-4 flex-shrink-0" />
+                                        {payment.createdByName || '—'}
+                                      </div>
+                                    </td>
                                     <td className="whitespace-nowrap px-4 py-3 text-right">
                                       <div
                                         className={`text-sm font-semibold ${
@@ -454,6 +566,11 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                                         }`}
                                       >
                                         {formatMoney(Number(payment.amount))}
+                                      </div>
+                                    </td>
+                                    <td className="whitespace-nowrap px-4 py-3 text-right">
+                                      <div className="text-sm text-tx-primary">
+                                        {payment.balanceAfter != null ? formatMoney(payment.balanceAfter) : '—'}
                                       </div>
                                     </td>
                                     <td className="whitespace-nowrap px-4 py-3 text-center">
@@ -512,7 +629,7 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                                     // one layer, so the sticky cell can no
                                     // longer visibly differ from its row.
                                     <tr key={adjustment.id}>
-                                      <td colSpan={3} className="bg-surface2/50 px-4 py-2 pl-10">
+                                      <td colSpan={4} className="bg-surface2/50 px-4 py-2 pl-10">
                                         <div className="flex items-center gap-2 text-xs text-tx-muted">
                                           {adjustment.adjustmentType === 'void' ? (
                                             <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0 text-status-danger-text" />
@@ -530,6 +647,11 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                                       <td className="whitespace-nowrap bg-surface2/50 px-4 py-2 text-right">
                                         <span className="text-xs font-semibold text-status-danger-text">
                                           -{formatMoney(adjustment.amount)}
+                                        </span>
+                                      </td>
+                                      <td className="whitespace-nowrap bg-surface2/50 px-4 py-2 text-right">
+                                        <span className="text-xs text-tx-muted">
+                                          {adjustment.balanceAfter != null ? formatMoney(adjustment.balanceAfter) : '—'}
                                         </span>
                                       </td>
                                       <td colSpan={2} className="bg-surface2/50" />
@@ -605,6 +727,20 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                               </span>
                             </div>
 
+                            {/* Recorded by + running balance (items 9/10) -
+                                same data as the desktop table's two new
+                                columns, stacked as a small label/value pair
+                                here instead. */}
+                            <div className="mt-2 flex items-center justify-between gap-2 text-xs text-tx-muted">
+                              <span className="flex items-center gap-1.5">
+                                <User className="h-3.5 w-3.5 flex-shrink-0" />
+                                {payment.createdByName || '—'}
+                              </span>
+                              <span>
+                                Balance: {payment.balanceAfter != null ? formatMoney(payment.balanceAfter) : '—'}
+                              </span>
+                            </div>
+
                             {details && (
                               <div className="mt-2 truncate text-sm text-tx-muted" title={details} tabIndex={0}>
                                 {details}
@@ -614,7 +750,7 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                             {(payment.adjustments ?? []).length > 0 && (
                               <div className="mt-3 space-y-2 border-t border-edge pt-2 pl-4">
                                 {(payment.adjustments ?? []).map((adjustment) => (
-                                  <div key={adjustment.id} className="flex items-center justify-between gap-2">
+                                  <div key={adjustment.id} className="flex items-start justify-between gap-2">
                                     <div className="flex items-center gap-2 text-xs text-tx-muted">
                                       {adjustment.adjustmentType === 'void' ? (
                                         <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0 text-status-danger-text" />
@@ -628,9 +764,14 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                                         {parseLocalDate(adjustment.createdAtDateLocal).toLocaleDateString()}
                                       </span>
                                     </div>
-                                    <span className="whitespace-nowrap text-xs font-semibold text-status-danger-text">
-                                      -{formatMoney(adjustment.amount)}
-                                    </span>
+                                    <div className="flex flex-shrink-0 flex-col items-end gap-0.5">
+                                      <span className="whitespace-nowrap text-xs font-semibold text-status-danger-text">
+                                        -{formatMoney(adjustment.amount)}
+                                      </span>
+                                      <span className="whitespace-nowrap text-xs text-tx-muted">
+                                        Balance: {adjustment.balanceAfter != null ? formatMoney(adjustment.balanceAfter) : '—'}
+                                      </span>
+                                    </div>
                                   </div>
                                 ))}
                               </div>
