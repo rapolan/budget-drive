@@ -111,6 +111,21 @@ describe('needsGuardian attachment', () => {
     ).rejects.toThrow('no linked guardian');
   });
 
+  // student-dob-optional (rule 3): checked BEFORE the guardian gate, so a
+  // student with no DOB and no guardian sees the DOB problem first, not a
+  // mixed/confusing message.
+  it('markEnrollmentCompleted rejects a student with no date of birth on file, with a DOB_REQUIRED code', async () => {
+    const enrollmentService = await import('../services/enrollmentService');
+
+    mockQuery
+      .mockResolvedValueOnce(queryResult([{ id: ENROLLMENT_ID, student_id: STUDENT_ID, tenant_id: TENANT_ID, program_type: 'driver_training', status: 'active', hours_required: 6, completed: false }])) // getEnrollmentById
+      .mockResolvedValueOnce(queryResult([{ date_of_birth: null, guardian_count: '0' }])); // person + guardian count join - no DOB at all
+
+    await expect(
+      enrollmentService.markEnrollmentCompleted(ENROLLMENT_ID, TENANT_ID, {}, 'staff-1')
+    ).rejects.toMatchObject({ statusCode: 400, code: 'DOB_REQUIRED' });
+  });
+
   it('markEnrollmentCompleted succeeds for a minor once a guardian is linked', async () => {
     const enrollmentService = await import('../services/enrollmentService');
 

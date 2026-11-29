@@ -20,6 +20,7 @@ import { calculateAge } from '@/utils/age';
 import { needsTurning18Alert } from '@/utils/turning18';
 import { isReadyToMarkComplete, MARK_COMPLETE_BUTTON_CLASSES } from '@/utils/studentActionEligibility';
 import { getNeedsAttentionReasons } from '@/utils/studentStatus';
+import { apiErrorCode } from '@/utils/apiErrorMessage';
 import { useDebounce } from '@/hooks/useDebounce';
 
 type TabType = 'details' | 'progress' | 'enrollments' | 'history';
@@ -138,6 +139,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   const scrollContainerRef = React.useRef<HTMLDivElement>(null);
   const addressSectionRef = React.useRef<HTMLDivElement>(null);
   const guardianSectionRef = React.useRef<HTMLDivElement>(null);
+  const dobFieldRef = React.useRef<HTMLDivElement>(null);
   const successBlockRef = React.useRef<HTMLDivElement>(null);
   const scrolledSectionsRef = React.useRef<Set<string>>(new Set());
 
@@ -160,6 +162,39 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     }
     ref.current.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'start' });
   };
+
+  // "Add this student's date of birth to continue" banners (student-dob-
+  // optional) link here - switches to the Details tab (where the DOB
+  // field lives) and scrolls to it, every click, not just once (unlike
+  // scrollSectionIntoView above, which is a one-shot auto-scroll-on-
+  // condition-met guard - a user re-clicking this link expects it to
+  // scroll again, e.g. after dismissing and retrying).
+  const goToDobField = () => {
+    setActiveTab('details');
+    requestAnimationFrame(() => {
+      const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      dobFieldRef.current?.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'center' });
+    });
+  };
+
+  // Shared banner for the three backend DOB_REQUIRED gates (complete,
+  // record certificate, generate transcript) - same message/link
+  // everywhere rather than three independently-worded copies.
+  const renderDobRequiredNotice = () => (
+    <div className="bg-status-warning-bg border border-status-warning-border rounded-lg p-3 flex items-start gap-2">
+      <AlertCircle className="h-4 w-4 text-status-warning-text mt-0.5 flex-shrink-0" />
+      <div className="flex-1">
+        <p className="text-sm text-status-warning-text">Add this student&apos;s date of birth to continue.</p>
+        <button
+          type="button"
+          onClick={goToDobField}
+          className="text-sm font-medium text-status-warning-text underline hover:no-underline"
+        >
+          Go to Details tab
+        </button>
+      </div>
+    </div>
+  );
 
   // Get default hours from tenant settings (California default is 6)
   const defaultHoursRequired = settings?.defaultHoursRequired ?? 6;
@@ -851,6 +886,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
       setCompletingEnrollmentId(null);
     },
   });
+  const completeEnrollmentIsDobRequired = apiErrorCode(completeEnrollmentMutation.error) === 'DOB_REQUIRED';
 
   const reopenEnrollmentMutation = useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) => enrollmentsApi.reopen(id, reason),
@@ -904,6 +940,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
       setCertificateIssueDate('');
     },
   });
+  const recordCertificateIsDobRequired = apiErrorCode(recordCertificateMutation.error) === 'DOB_REQUIRED';
 
   // A training-received transcript (13 CCR §340.27) triggers a direct
   // browser download - the endpoint is authenticated (unlike the public
@@ -928,6 +965,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     },
     onSettled: () => setGeneratingTranscriptEnrollmentId(null),
   });
+  const generateTranscriptIsDobRequired = apiErrorCode(generateTranscriptMutation.error) === 'DOB_REQUIRED';
 
   const { data: feeFlagsData } = useQuery({
     queryKey: ['fee-flags', 'student', student?.id],
@@ -1166,10 +1204,10 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     e.preventDefault();
     setValidationError('');
 
-    if (!isEditing && !formData.dateOfBirth) {
-      setValidationError('Date of birth is required');
-      return;
-    }
+    // Date of birth is deliberately NOT required (student-dob-optional) -
+    // a student can be created with it unknown and added later via this
+    // same form's edit mode. Treated as a minor everywhere age matters
+    // until it's known.
 
     // Email is required for adults (18+); optional for minors, whose
     // guardian's email is the contact. Mirrors the backend's age-gated
@@ -1800,17 +1838,16 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                 </div>
 
                 {/* DOB & Hours */}
-                <div className="grid grid-cols-2 gap-3">
+                <div ref={dobFieldRef} className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-sm font-medium text-tx-secondary mb-1.5">
-                      Date of Birth {!isEditing && <span className="text-status-danger-text">*</span>}
+                      Date of Birth
                     </label>
                     <input
                       type="date"
                       name="student_dob_input"
                       value={formData.dateOfBirth}
                       onChange={(e) => setFormData(prev => ({ ...prev, dateOfBirth: e.target.value }))}
-                      required={!isEditing}
                       title="Date of Birth"
                       autoComplete="new-password"
                       className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
@@ -2005,8 +2042,11 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   Guardian
                   {/* Red asterisk ONLY for a minor (required before program
                       completion) - never shown for an adult, where a
-                      guardian is optional. */}
-                  {!isAdult && studentAge !== null && (
+                      guardian is optional. An unknown DOB (studentAge ===
+                      null) already makes isAdult false, so it's treated
+                      as a minor here too - the safest assumption
+                      (student-dob-optional) - rather than suppressed. */}
+                  {!isAdult && (
                     <span className="text-status-danger-text" title="Required for minors before their program can be marked complete">
                       *
                     </span>
@@ -2565,7 +2605,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   </button>
                   <button
                     type="submit"
-                    disabled={createMutation.isPending || createWithGuardianMutation.isPending || updateMutation.isPending || joinCohortAfterCreateMutation.isPending || !formData.firstName || !formData.lastName || !hasRequiredContact || (isAdult && !formData.email) || (!isEditing && !formData.dateOfBirth)}
+                    disabled={createMutation.isPending || createWithGuardianMutation.isPending || updateMutation.isPending || joinCohortAfterCreateMutation.isPending || !formData.firstName || !formData.lastName || !hasRequiredContact || (isAdult && !formData.email)}
                     className="px-6 py-2.5 bg-primary text-white text-sm font-medium rounded-lg hover:brightness-90 hover:bg-primary disabled:bg-surface3 disabled:text-tx-muted disabled:cursor-not-allowed transition-colors"
                   >
                     {createMutation.isPending || createWithGuardianMutation.isPending || updateMutation.isPending || joinCohortAfterCreateMutation.isPending
@@ -3177,6 +3217,12 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                 }}
               />
 
+              {/* Transcript generation has no confirm step of its own (a
+                  direct click-to-download action in EnrollmentSubPanel) -
+                  surfaced here instead, right below where that button
+                  lives. */}
+              {generateTranscriptIsDobRequired && renderDobRequiredNotice()}
+
               {/* Complete confirm - mirrors the Progress tab's turning-18
                   completion prompt. No reason field on this path (item 1) -
                   just a confirm step, to guard against a misclick given
@@ -3188,6 +3234,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   <p className="text-sm text-status-success-text">
                     Mark {student.fullName} complete?
                   </p>
+                  {completeEnrollmentIsDobRequired && renderDobRequiredNotice()}
                   <div className="flex gap-2">
                     <button
                       type="button"
@@ -3317,7 +3364,8 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   <p className="text-sm font-medium text-status-warning-text">
                     Record the serial number from the student's returned paper record sheet.
                   </p>
-                  {recordCertificateMutation.isError && (
+                  {recordCertificateIsDobRequired && renderDobRequiredNotice()}
+                  {recordCertificateMutation.isError && !recordCertificateIsDobRequired && (
                     <p className="text-sm text-status-danger-text">
                       Could not record certificate - check the serial number.
                     </p>

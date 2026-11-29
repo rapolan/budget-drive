@@ -416,6 +416,12 @@ export function getNeedsAttentionReasons(
   if (student.needsGuardian) {
     reasons.push({ label: 'Needs guardian', title: 'This minor has no linked guardian record' });
   }
+  if (!student.dateOfBirth) {
+    reasons.push({
+      label: 'Birth date missing',
+      title: 'Add this student\'s date of birth to continue - required before their program can be marked complete, a certificate issued, or a transcript generated',
+    });
+  }
   if (student.hasOutstandingFee) {
     reasons.push({ label: 'Fee due', title: `Outstanding fee: $${(student.outstandingFeeAmount ?? 0).toFixed(2)}` });
   }

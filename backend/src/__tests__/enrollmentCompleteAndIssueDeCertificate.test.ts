@@ -122,6 +122,29 @@ describe('enrollmentService.completeAndIssueDeCertificate', () => {
     expect(mockGetClient).not.toHaveBeenCalled();
   });
 
+  // student-dob-optional (rule 3): checked before the guardian gate, same
+  // ordering as markEnrollmentCompleted.
+  it('rejects a student with no date of birth on file, with a DOB_REQUIRED code, before ever opening a transaction', async () => {
+    const { completeAndIssueDeCertificate } = await import('../services/enrollmentService');
+
+    mockQuery
+      .mockResolvedValueOnce(queryResult([classroomEnrollmentRow()])) // getEnrollmentById
+      .mockResolvedValueOnce(
+        queryResult([
+          { enrollment_id: ENROLLMENT_ID, curriculum_day: 1 },
+          { enrollment_id: ENROLLMENT_ID, curriculum_day: 2 },
+          { enrollment_id: ENROLLMENT_ID, curriculum_day: 3 },
+          { enrollment_id: ENROLLMENT_ID, curriculum_day: 4 },
+        ])
+      ) // getClassroomAttendanceSummary - 4/4
+      .mockResolvedValueOnce(queryResult([{ date_of_birth: null, guardian_count: '0' }])); // guardian check - no DOB at all
+
+    await expect(
+      completeAndIssueDeCertificate(ENROLLMENT_ID, TENANT_ID, { serialNumber: 'CS1', issueDate: '2026-08-01' })
+    ).rejects.toMatchObject({ statusCode: 400, code: 'DOB_REQUIRED' });
+    expect(mockGetClient).not.toHaveBeenCalled();
+  });
+
   it('rejects a serial number already in use, before ever opening a transaction', async () => {
     const { completeAndIssueDeCertificate } = await import('../services/enrollmentService');
 

@@ -23,6 +23,7 @@ import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone } from '../utils/tenantTime';
 import { calculateAge } from './studentProgressService';
 import { getClassroomAttendanceSummaries } from './classroomAttendanceService';
+import { requireDateOfBirth } from '../utils/dobRequired';
 import crypto from 'crypto';
 
 const logger = createLogger('CertificateService');
@@ -613,6 +614,22 @@ export const recordCertificate = async (
   if (!enrollment.completed) {
     throw new AppError('Cannot record a certificate for an enrollment that is not completed', 400);
   }
+
+  // student-dob-optional: this is still "never gated by age" (the doc
+  // comment above) - this checks only that a DOB is ON FILE, not what it
+  // is. In practice unreachable via the normal flow (completion itself
+  // already requires a DOB - see enrollmentService's own
+  // requireDateOfBirth calls), but DOB can be cleared again afterward via
+  // updateStudent, so this is checked directly here too rather than
+  // trusting that upstream gate alone.
+  const studentDobCheck = await query(
+    `SELECT date_of_birth FROM students WHERE id = $1 AND tenant_id = $2`,
+    [enrollment.studentId, tenantId]
+  );
+  if (studentDobCheck.rows.length === 0) {
+    throw new AppError('Student not found', 404);
+  }
+  requireDateOfBirth(studentDobCheck.rows[0].date_of_birth);
 
   const existing = await query(
     `SELECT id FROM certificates WHERE enrollment_id = $1 AND tenant_id = $2`,

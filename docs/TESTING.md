@@ -1416,6 +1416,47 @@ npx vitest run src/pages/Payments.test.tsx
 
 ---
 
+### 2.79 Student date of birth is optional (student-dob-optional)
+
+Creating a student never requires a DOB on any path; booking a lesson was already unaffected (lesson booking never read DOB in the first place - no code change needed for that rule); completion, certificate recording, and transcript generation are blocked with a `DOB_REQUIRED` error while DOB is unknown; an unknown DOB is treated as a minor everywhere age matters; a "Birth date missing" badge shows in both the Students list and `StudentModal`'s detail view; editing still allows adding/changing/clearing a DOB. See `docs/ARCHITECTURE.md` §50 for the full design, including the one real pre-existing bug found and fixed along the way (`StudentModal.tsx`'s guardian-required asterisk was incorrectly suppressed for an unknown-DOB student) and the one known gap left unfixed (the Students page's unified cross-type search overlay doesn't carry attention-flag data at all, by design, so the badge doesn't show there specifically).
+
+**Backend (mocked-query):**
+```bash
+cd backend
+npx vitest run src/__tests__/studentCreateDobOptional.test.ts src/__tests__/certificateService.test.ts src/__tests__/studentGuardianRequirement.test.ts src/__tests__/enrollmentCompleteAndIssueDeCertificate.test.ts src/__tests__/transcriptService.test.ts
+```
+
+**Pass looks like:** `studentCreateDobOptional.test.ts` (4 tests, replacing the old `studentCreateDobRequired.test.ts`, which tested the opposite, now-removed behavior) - a student is created successfully with no `dateOfBirth` at all, and separately with an empty string (both resolve to `null`); an adult-making DOB still requires an email; a minor DOB with no email still succeeds, unchanged. `certificateService.test.ts` gained 1 test - `recordCertificate` rejects with `{ statusCode: 400, code: 'DOB_REQUIRED' }` when the student has no DOB on file (its other 6 pre-existing tests were updated to mock the new DOB-on-file lookup query, not re-tested for new behavior). `studentGuardianRequirement.test.ts` gained 1 test - `markEnrollmentCompleted` rejects with the same code/status, checked BEFORE the guardian gate. `enrollmentCompleteAndIssueDeCertificate.test.ts` gained 1 test - same gate, same ordering, for the classroom-DE combined complete+certificate path. `transcriptService.test.ts` gained 1 test - `generateWithdrawalTranscript` rejects the same way.
+
+**Backend (real-DB, new file):**
+```bash
+cd backend
+TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/driving_school \
+  npx vitest run src/__tests__/studentDobOptionalRealDb.integration.test.ts
+```
+
+**Pass looks like** (6 tests, explicit no-op without `TEST_DATABASE_URL`): a raw `INSERT` with no `date_of_birth` succeeds against the real schema (proving the column is nullable without needing a new migration); `createStudent` succeeds with no DOB, no email, and no guardian, and the resulting student has `needsGuardian: true`; that same DOB-less student's enrollment can book a lesson successfully; `markEnrollmentCompleted` rejects with `DOB_REQUIRED`, then succeeds once a DOB (and email, since it happens to make them an adult) is added via `updateStudent`; `generateWithdrawalTranscript` behaves the same way; `updateStudent` can also clear a DOB back to `null`.
+
+**Frontend (mocked, jsdom):**
+```bash
+cd frontend
+npx vitest run src/components/students/StudentModal.test.tsx src/utils/studentStatus.test.ts src/pages/Students.test.tsx
+```
+
+**Pass looks like:** `StudentModal.test.tsx`'s create-form describe block (replacing the old "date of birth required" block) - the DOB input is no longer `required`, and submitting with no DOB at all succeeds with no "date of birth is required" or "email is required for adult" message. A new `'DOB_REQUIRED errors'` describe block (4 tests) - completing an enrollment, recording a certificate, and generating a transcript each show "Add this student's date of birth to continue" (not a generic error) when the mocked API call rejects with `{ code: 'DOB_REQUIRED' }`; clicking the banner's "Go to Details tab" link switches tabs and the DOB field is visible. `studentStatus.test.ts`'s `getNeedsAttentionReasons` suite gained 2 tests - a DOB-less student gets exactly `['Birth date missing']` with no other issue; a student with a DOB on file never gets that reason; the existing "returns ALL applicable reasons" test was updated to include it alongside the others. `Students.test.tsx` gained 1 test - the badge renders on a DOB-less student's row and not on one that has a DOB, using the same shared mechanism as the existing "Needs guardian" test.
+
+**Playwright screenshots (light + dark; badge, blocked-completion message - force-add with `git add -f`, confirm with `git ls-tree`):**
+```bash
+cd frontend
+npx playwright test e2e-screenshots/student-dob-optional.spec.ts
+```
+
+Creates its own self-contained fixture in `beforeAll` (one student via direct API call, no `dateOfBirth` field at all), then: creates a second student live through the actual admin form with the DOB field left blank (proving no "required" error blocks it); uses the Students list's "Needs Attention" filter (not the 2+ character search box, which overlays a separate, lighter-weight cross-type results component with no attention-flag data at all - see ARCHITECTURE.md §50) to find the fixture student and screenshot its "Birth date missing" badge; opens that student, navigates to Enrollments, clicks "Mark complete" → "Confirm complete", and screenshots the resulting "Add this student's date of birth to continue" banner with its "Go to Details tab" link.
+
+**Pass looks like:** the badge renders inline with "Needs guardian"/"Ready to Book" on the real list row (not the search overlay) in both themes; the blocked-completion banner renders inside the green "Mark ... complete?" confirm box, in the same amber tone the pre-existing guardian-requirement warning already uses, in both themes. Verify by looking at the actual screenshots, not just a green exit code.
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.

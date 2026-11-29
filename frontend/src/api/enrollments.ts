@@ -103,14 +103,34 @@ export const enrollmentsApi = {
   // serves a downloadable file) plus the server-suggested filename from
   // the Content-Disposition header.
   getWithdrawalTranscript: async (id: string): Promise<{ content: string; filename: string }> => {
-    const response = await apiClient.get<Blob>(`/enrollments/${id}/withdrawal-transcript`, {
-      responseType: 'blob',
-    });
-    const disposition = response.headers['content-disposition'] as string | undefined;
-    const match = disposition?.match(/filename="([^"]+)"/);
-    const filename = match?.[1] ?? 'transcript.txt';
-    const content = await response.data.text();
-    return { content, filename };
+    try {
+      const response = await apiClient.get<Blob>(`/enrollments/${id}/withdrawal-transcript`, {
+        responseType: 'blob',
+      });
+      const disposition = response.headers['content-disposition'] as string | undefined;
+      const match = disposition?.match(/filename="([^"]+)"/);
+      const filename = match?.[1] ?? 'transcript.txt';
+      const content = await response.data.text();
+      return { content, filename };
+    } catch (err) {
+      // responseType: 'blob' means a non-2xx JSON error body (e.g.
+      // { success: false, error: '...', code: 'DOB_REQUIRED' }) arrives as
+      // a Blob too, not parsed JSON - apiErrorMessage/apiErrorCode read
+      // err.response.data.error/.code directly and would silently find
+      // nothing. Detect that shape and parse the blob back into the same
+      // JSON object a normal (non-blob) request would have gotten, so
+      // every caller's existing error handling keeps working unchanged.
+      const response = (err as { response?: { data?: unknown } })?.response;
+      if (response?.data instanceof Blob) {
+        try {
+          const text = await response.data.text();
+          response.data = JSON.parse(text);
+        } catch {
+          // Not JSON (e.g. a real network/proxy error page) - leave as is.
+        }
+      }
+      throw err;
+    }
   },
 
   // Payment arrangement marker (payments-adjustments) - owner/admin only

@@ -17,6 +17,7 @@ import { query } from '../config/database';
 import { AppError } from '../middleware/errorHandler';
 import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone, formatInTenantZone } from '../utils/tenantTime';
+import { requireDateOfBirth } from '../utils/dobRequired';
 
 export interface WithdrawalTranscript {
   filename: string;
@@ -45,6 +46,12 @@ export const generateWithdrawalTranscript = async (
   if (enrollment.completed) {
     throw new AppError('A completed enrollment does not need a training-received transcript - see its certificate instead', 400);
   }
+  // student-dob-optional: still not age-gated (the file's own doc comment
+  // above) - this only checks a DOB is ON FILE, not what it is. 13 CCR
+  // §340.27 entitles a minor specifically, and DOB-unknown is treated as a
+  // minor everywhere else in this app, so the transcript right can't be
+  // safely confirmed without knowing it.
+  requireDateOfBirth(enrollment.date_of_birth);
 
   const tenantSettings = await getTenantSettings(tenantId);
   const timezone = resolveTenantTimezone(tenantSettings?.timezone);

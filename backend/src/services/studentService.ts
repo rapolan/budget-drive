@@ -608,14 +608,18 @@ export const createStudent = async (
     throw new AppError('At least one contact phone is required (Student Phone or Parent/Guardian)', 400);
   }
 
-  // Validate: date of birth is required for new students (existing NULL
-  // rows from before this requirement remain valid - see computeStudentProgress's
-  // needsDateOfBirth fallback - but no new student may be created without one)
-  if (!data.dateOfBirth) {
-    throw new AppError('Date of birth is required', 400);
-  }
+  // Date of birth is deliberately NOT required (student-dob-optional) - a
+  // student record can be created with an unknown DOB and filled in later
+  // via updateStudent. A missing DOB is treated as a minor everywhere age
+  // matters (see calculateAge's null handling below and
+  // computeStudentProgress's own needsDateOfBirth-driven isMinor fallback)
+  // - the safest assumption until it's known. Completion/certificate/
+  // transcript generation are the only places a missing DOB actually
+  // blocks anything (see enrollmentService/certificateService/
+  // transcriptService's own DOB_REQUIRED checks).
 
-  // Validate: email is required for adults (18+); optional for minors,
+  // Validate: email is required for adults (18+); optional for minors
+  // (including an unknown-DOB student, who is always treated as a minor),
   // who often have no email of their own and share a parent's contact.
   // Can't be a DB CHECK - age changes daily.
   const tenantSettings = await getTenantSettings(tenantId);
@@ -823,10 +827,9 @@ export const createStudentWithGuardian = async (
   // --- Student validation (identical to createStudent, except the contact-
   // method check below, which additionally accepts a guardian's contact for
   // a minor - see hasGuardianContact) ---
-  if (!data.dateOfBirth) {
-    throw new AppError('Date of birth is required', 400);
-  }
-
+  // Date of birth is deliberately NOT required - see createStudent's own
+  // comment above (student-dob-optional). An unknown DOB is treated as a
+  // minor below, same as createStudent.
   const tenantSettings = await getTenantSettings(tenantId);
   const timezone = resolveTenantTimezone(tenantSettings?.timezone);
   const age = calculateAge(data.dateOfBirth ?? null, timezone);

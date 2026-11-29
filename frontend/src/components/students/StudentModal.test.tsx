@@ -4,7 +4,7 @@ import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-li
 import { QueryClientProvider, QueryClient } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { StudentModal } from './StudentModal';
-import { studentsApi, guardiansApi, lessonsApi, enrollmentsApi, feeFlagsApi, classroomApi } from '@/api';
+import { studentsApi, guardiansApi, lessonsApi, enrollmentsApi, feeFlagsApi, classroomApi, certificatesApi } from '@/api';
 import type { Student, GuardianCandidate, Lesson, Enrollment } from '@/types';
 
 vi.mock('@/api', async () => {
@@ -44,6 +44,11 @@ vi.mock('@/api', async () => {
       complete: vi.fn().mockResolvedValue({ data: {} }),
       reopen: vi.fn().mockResolvedValue({ data: {} }),
       enrollInBtw: vi.fn().mockResolvedValue({ data: { student: {}, enrollment: { id: 'enrollment-btw-new' } } }),
+      getWithdrawalTranscript: vi.fn().mockResolvedValue({ content: 'transcript text', filename: 'transcript.txt' }),
+    },
+    certificatesApi: {
+      getForEnrollments: vi.fn().mockResolvedValue({ data: {} }),
+      record: vi.fn().mockResolvedValue({ data: {} }),
     },
     classroomApi: {
       getCohorts: vi.fn().mockResolvedValue({ data: [] }),
@@ -119,28 +124,28 @@ function editableStudent(overrides: Partial<Student> = {}): Student {
   } as Student;
 }
 
-// Regression coverage: date of birth was previously optional on the
-// create-student form (no required attribute, not in the disabled
-// predicate, handleSubmit performed zero validation of any field).
-describe('StudentModal create form - date of birth required', () => {
+// student-dob-optional: date of birth must NEVER be required to create a
+// student - replaces the prior "date of birth required" describe block,
+// which tested the opposite (now-removed) behavior.
+describe('StudentModal create form - date of birth is optional', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('marks the date of birth input as required on create', () => {
+  it('does not mark the date of birth input as required on create', () => {
     renderModal();
     const dobInput = screen.getByTitle('Date of Birth') as HTMLInputElement;
-    expect(dobInput).toBeRequired();
+    expect(dobInput).not.toBeRequired();
   });
 
-  it('blocks submission and shows a validation message when date of birth is missing', () => {
+  it('submits successfully with no date of birth at all, treating the student as a minor', async () => {
+    (studentsApi.create as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: { id: 'student-new-1', fullName: 'Jane Doe', dateOfBirth: null },
+    });
     renderModal();
 
     fireEvent.change(document.getElementsByName('student_firstname_input')[0], { target: { value: 'Jane' } });
     fireEvent.change(document.getElementsByName('student_lastname_input')[0], { target: { value: 'Doe' } });
-    fireEvent.change(document.getElementsByName('student_email_input')[0], {
-      target: { value: 'jane.doe@example.com' },
-    });
     fireEvent.change(document.getElementsByName('student_phone_input')[0], {
       target: { value: '5550100' },
     });
@@ -148,8 +153,13 @@ describe('StudentModal create form - date of birth required', () => {
     const form = screen.getByTitle('Date of Birth').closest('form')!;
     fireEvent.submit(form);
 
-    expect(screen.getByText(/date of birth is required/i)).toBeInTheDocument();
-    expect(studentsApi.create).not.toHaveBeenCalled();
+    await waitFor(() => expect(studentsApi.create).toHaveBeenCalled());
+    const [createdPayload] = (studentsApi.create as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(createdPayload.dateOfBirth).toBeFalsy();
+    // No email requirement either - an unknown DOB is never treated as an
+    // adult (rule 4), so the adult-only email rule never applies.
+    expect(screen.queryByText(/date of birth is required/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/email is required for adult/i)).not.toBeInTheDocument();
   });
 });
 
@@ -2278,6 +2288,88 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
       ...overrides,
     };
   }
+
+  // student-dob-optional (rule 3): the backend rejects completion,
+  // certificate recording, and transcript generation with a DOB_REQUIRED
+  // code while the student's date of birth is unknown - these three
+  // tests confirm the frontend surfaces that distinctly (not a generic
+  // error) with a link back to the Details tab's DOB field.
+  describe('DOB_REQUIRED errors (student-dob-optional)', () => {
+    it('shows "Add this student\'s date of birth to continue" instead of a generic error when completing is rejected for a missing DOB', async () => {
+      (enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [enrollment()] });
+      (enrollmentsApi.complete as ReturnType<typeof vi.fn>).mockRejectedValue({
+        response: { data: { success: false, error: "Add this student's date of birth to continue", code: 'DOB_REQUIRED' } },
+      });
+
+      renderModal(editableStudent({ id: 'student-1', dateOfBirth: undefined }));
+      fireEvent.click(screen.getByRole('button', { name: /^enrollments$/i }));
+
+      await screen.findByText(/^driver training$/i);
+      fireEvent.click(screen.getByRole('button', { name: /mark complete/i }));
+      fireEvent.click(screen.getByRole('button', { name: /confirm complete/i }));
+
+      await screen.findByText(/add this student's date of birth to continue/i);
+      expect(screen.getByRole('button', { name: /go to details tab/i })).toBeInTheDocument();
+    });
+
+    it('clicking the DOB banner\'s link switches to the Details tab', async () => {
+      (enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [enrollment()] });
+      (enrollmentsApi.complete as ReturnType<typeof vi.fn>).mockRejectedValue({
+        response: { data: { success: false, error: "Add this student's date of birth to continue", code: 'DOB_REQUIRED' } },
+      });
+
+      renderModal(editableStudent({ id: 'student-1', dateOfBirth: undefined }));
+      fireEvent.click(screen.getByRole('button', { name: /^enrollments$/i }));
+
+      await screen.findByText(/^driver training$/i);
+      fireEvent.click(screen.getByRole('button', { name: /mark complete/i }));
+      fireEvent.click(screen.getByRole('button', { name: /confirm complete/i }));
+
+      await screen.findByRole('button', { name: /go to details tab/i });
+      fireEvent.click(screen.getByRole('button', { name: /go to details tab/i }));
+
+      expect(screen.getByTitle('Date of Birth')).toBeInTheDocument();
+    });
+
+    it('shows the DOB banner (not the generic serial-number message) when recording a certificate is rejected for a missing DOB', async () => {
+      (enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
+        data: [enrollment({ completed: true, status: 'completed' })],
+      });
+      (certificatesApi.record as ReturnType<typeof vi.fn>).mockRejectedValue({
+        response: { data: { success: false, error: "Add this student's date of birth to continue", code: 'DOB_REQUIRED' } },
+      });
+
+      renderModal(editableStudent({ id: 'student-1', dateOfBirth: undefined }));
+      fireEvent.click(screen.getByRole('button', { name: /^enrollments$/i }));
+
+      await screen.findByText(/^driver training$/i);
+      fireEvent.click(screen.getByRole('button', { name: /record certificate/i }));
+
+      fireEvent.change(screen.getByPlaceholderText('CS7218767'), { target: { value: 'CS123' } });
+      const dateInputs = document.querySelectorAll('input[type="date"]');
+      fireEvent.change(dateInputs[dateInputs.length - 1], { target: { value: '2026-08-01' } });
+      const recordButtons = screen.getAllByRole('button', { name: /record certificate/i });
+      fireEvent.click(recordButtons[recordButtons.length - 1]);
+
+      await screen.findByText(/add this student's date of birth to continue/i);
+      expect(screen.queryByText(/could not record certificate/i)).not.toBeInTheDocument();
+    });
+
+    it('shows the DOB banner when generating a transcript is rejected for a missing DOB', async () => {
+      (enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [enrollment()] });
+      (enrollmentsApi.getWithdrawalTranscript as ReturnType<typeof vi.fn>).mockRejectedValue({
+        response: { data: { success: false, error: "Add this student's date of birth to continue", code: 'DOB_REQUIRED' } },
+      });
+
+      renderModal(editableStudent({ id: 'student-1', dateOfBirth: undefined }));
+      fireEvent.click(screen.getByRole('button', { name: /^enrollments$/i }));
+
+      await screen.findByText(/^driver training$/i);
+      fireEvent.click(screen.getByRole('button', { name: /generate transcript/i }));
+
+      await screen.findByText(/add this student's date of birth to continue/i);
+    });
+  });
 
   it('offers only "add driver education" (no "Enroll in BTW" row) when an active driver_training enrollment already exists', async () => {
     (enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({

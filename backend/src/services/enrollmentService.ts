@@ -24,6 +24,7 @@ import { createLogger } from '../utils/logger';
 import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone } from '../utils/tenantTime';
 import { isStudentCostCountedStatus } from '../utils/lessonCostFilter';
+import { requireDateOfBirth } from '../utils/dobRequired';
 import { computeStudentProgress, calculateAge } from './studentProgressService';
 import { getClassroomAttendanceSummaries, getClassroomAttendanceSummary } from './classroomAttendanceService';
 import { resolveFormType } from './certificateService';
@@ -644,6 +645,10 @@ export const completeAndIssueDeCertificate = async (
   if (guardianCheck.rows.length === 0) {
     throw new AppError('Student not found', 404);
   }
+  // student-dob-optional: completion+certificate is blocked without a
+  // known DOB - checked before the guardian gate below so the more
+  // fundamental problem surfaces first.
+  requireDateOfBirth(guardianCheck.rows[0].date_of_birth);
   const tenantSettings = await getTenantSettings(tenantId);
   const timezone = resolveTenantTimezone(tenantSettings?.timezone);
   const age = calculateAge(guardianCheck.rows[0].date_of_birth, timezone);
@@ -912,6 +917,10 @@ export const markEnrollmentCompleted = async (
   if (guardianCheck.rows.length === 0) {
     throw new AppError('Student not found', 404);
   }
+  // student-dob-optional: completion is blocked without a known DOB -
+  // checked before the guardian gate below so the more fundamental
+  // problem surfaces first.
+  requireDateOfBirth(guardianCheck.rows[0].date_of_birth);
   const tenantSettings = await getTenantSettings(tenantId);
   const timezone = resolveTenantTimezone(tenantSettings?.timezone);
   const age = calculateAge(guardianCheck.rows[0].date_of_birth, timezone);
