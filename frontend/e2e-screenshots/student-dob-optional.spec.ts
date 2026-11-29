@@ -32,7 +32,7 @@ function tokenFromStorageState(): string {
   return tokenEntry.value;
 }
 
-async function api<T = any>(
+async function api<T = unknown>(
   request: APIRequestContext,
   token: string,
   path: string,
