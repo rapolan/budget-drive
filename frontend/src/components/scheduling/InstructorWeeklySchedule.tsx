@@ -87,16 +87,18 @@ export const InstructorWeeklySchedule = forwardRef<InstructorWeeklyScheduleRef, 
     return map;
   }, [students]);
 
-  // Helper function to get student name - O(1) lookup
-  const getStudentName = (studentId: string): string => {
-    return studentMap.get(studentId)?.fullName || 'Unknown Student';
+  // Prefer the lesson's own server-joined studentName (tenant-scoped,
+  // present regardless of the 100-student page cap or roster assignment)
+  // over the paginated students lookup, which can miss a student past
+  // that cap.
+  const getStudentName = (lesson: Lesson): string => {
+    return lesson.studentName || studentMap.get(lesson.studentId)?.fullName || 'Unknown Student';
   };
 
-  // Helper function to get student initials - O(1) lookup
-  const getStudentInitials = (studentId: string): string => {
-    const student = studentMap.get(studentId);
-    if (!student) return '??';
-    const names = student.fullName.split(' ');
+  const getStudentInitials = (lesson: Lesson): string => {
+    const fullName = lesson.studentName || studentMap.get(lesson.studentId)?.fullName;
+    if (!fullName) return '??';
+    const names = fullName.split(' ');
     if (names.length === 1) return names[0].substring(0, 2).toUpperCase();
     return (names[0][0] + names[names.length - 1][0]).toUpperCase();
   };
@@ -956,14 +958,14 @@ export const InstructorWeeklySchedule = forwardRef<InstructorWeeklyScheduleRef, 
                             >
                               <div className="flex items-center justify-center gap-2 mb-1">
                                 <div className="flex-shrink-0 w-9 h-9 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-white flex items-center justify-center text-xs font-bold shadow-md group-hover:shadow-lg transition-shadow">
-                                  {getStudentInitials(slot.lesson.studentId)}
+                                  {getStudentInitials(slot.lesson)}
                                 </div>
                                 <span className="text-xl group-hover:scale-110 transition-transform">
                                   {getLessonTypeIcon(slot.lesson.lessonType)}
                                 </span>
                               </div>
                               <div className="text-sm font-semibold text-status-info-text truncate">
-                                {getStudentName(slot.lesson.studentId)}
+                                {getStudentName(slot.lesson)}
                               </div>
                               <div className={`text-xs mt-1 px-2 py-0.5 rounded-full inline-block ${
                                 slot.lesson.status === 'completed'

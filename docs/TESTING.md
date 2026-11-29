@@ -1316,6 +1316,41 @@ TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/driving_school \
 
 ---
 
+### 2.76 Lesson student names: a lesson's own `studentName`, not a roster lookup (lesson-student-names)
+
+**Bug:** the instructor's My Schedule page (`MyToday.tsx`), the staff weekly schedule (`InstructorWeeklySchedule.tsx`), the Dashboard, and the Lessons page all resolved a lesson's student name by looking the `studentId` up in a separately-fetched roster/students list (`studentsApi.getByInstructor` for My Schedule - that instructor's ACTIVE `driver_training` roster only; `studentsApi.getAll(1, 100)` for the weekly schedule; `studentsApi.getAll(1, 1000)` for Dashboard/Lessons). Any lesson whose student wasn't in that particular list - a covering instructor, a student reassigned to a different instructor after the lesson was booked, a completed/withdrawn enrollment, or (for the weekly schedule) simply a student past the first 100 rows - showed "Unknown Student" even though the lesson and its student both genuinely exist.
+
+**Fix:** `getAllLessons`, `getLessonById` is unaffected (not in the task's named endpoint list; its one caller, `LessonDetailsPanel`, already fetches the student directly by id), `getLessonsByInstructor`, `getLessonsByStatus`, and `getLessonsByDateRange` (`backend/src/services/lessonService.ts`) now join `students` (tenant-scoped: `s.tenant_id = l.tenant_id`) and return `studentName` - the student's full name only, nothing else, so no extra student field (phone/email/address/balance) reaches an instructor-role response. The four frontend pages now prefer `lesson.studentName` (via a lessons-derived lookup in `MyToday.tsx`/`Dashboard.tsx`'s `getStudentName` closures, or directly off the lesson object in `InstructorWeeklySchedule.tsx`/`Lessons.tsx`, which already had the full lesson in scope at their call sites) and fall back to the roster lookup only if it's absent. `MyToday.tsx`'s now-unused `instructor-students` query (`studentsApi.getByInstructor`) was removed entirely.
+
+**Backend (real-Postgres, proving the join, tenant isolation, and field minimization):**
+```bash
+cd backend
+TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/driving_school \
+  npx vitest run src/__tests__/lessonServiceStudentNameRealDb.integration.test.ts
+```
+
+**Pass looks like** (6 tests, explicit no-op without `TEST_DATABASE_URL`): each of the four list functions returns `studentName` for a lesson whose student's enrollment is assigned to a *different* instructor than the one on the lesson itself (the covering/reassigned case); a lesson never surfaces a student name belonging to a different tenant; and the returned row has no `studentPhone`/`studentEmail`/`studentAddress`/`studentBalance`/`phone`/`email`/`address` property anywhere on it.
+
+**Regression-proven:** temporarily reverted the `JOIN students` additions and reran the file - all 6 tests failed with `studentName: undefined`, confirming the join (not some other code path) is what makes them pass. Fix restored, all 6 green again.
+
+**Frontend (mocked, automated):**
+```bash
+cd frontend
+npx vitest run src/pages/instructor/MyToday.test.tsx src/components/scheduling/InstructorWeeklySchedule.test.tsx
+```
+
+**Pass looks like:** `MyToday.test.tsx` has a new case asserting a lesson whose `studentId` is deliberately absent from any roster fetch still renders its real `studentName`, not "Unknown Student" (and the test file's `studentsApi.getByInstructor` mock/assertions were removed, since `MyToday.tsx` no longer calls it). `InstructorWeeklySchedule.test.tsx` has a new case with an empty `studentsApi.getAll` roster page and a lesson carrying `studentName` directly - the name (and initials) render correctly, with neither "Unknown Student" nor "??" appearing.
+
+**Playwright screenshot (manual, on-demand, requires both dev servers running):**
+```bash
+cd frontend
+npx playwright test my-schedule-student-name.spec.ts --config=playwright.config.ts
+```
+
+Creates two fresh throwaway instructors (never touches a real seeded/user account's login or availability) and a fresh student whose enrollment is assigned to one of them, books the lesson with the *other* one, invites a brand-new login for that other instructor, and confirms `/my/today` shows the student's real name instead of "Unknown Student". Screenshot saved to `e2e-screenshots/__screenshots__/my-schedule-student-name-outside-roster.png`.
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.

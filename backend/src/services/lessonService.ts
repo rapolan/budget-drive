@@ -81,9 +81,10 @@ export const getAllLessons = async (
     // NULL can leave them null too. Mirrors studentService.getAllStudents's
     // identical fix.
     const result = await query(
-      `SELECT l.*, e.student_id AS student_id, cu.full_name AS created_by_name, uu.full_name AS updated_by_name
+      `SELECT l.*, e.student_id AS student_id, s.full_name AS student_name, cu.full_name AS created_by_name, uu.full_name AS updated_by_name
        FROM lessons l
        JOIN enrollments e ON e.id = l.enrollment_id
+       JOIN students s ON s.id = e.student_id AND s.tenant_id = l.tenant_id
        LEFT JOIN users cu ON cu.id = l.created_by
        LEFT JOIN users uu ON uu.id = l.updated_by
        WHERE l.tenant_id = $1
@@ -247,9 +248,10 @@ export const getLessonsByInstructor = async (
   logger.debug('Fetching lessons for instructor', { tenantId, instructorId });
 
   const result = await query(
-    `SELECT l.*, e.student_id AS student_id
+    `SELECT l.*, e.student_id AS student_id, s.full_name AS student_name
      FROM lessons l
      JOIN enrollments e ON e.id = l.enrollment_id
+     JOIN students s ON s.id = e.student_id AND s.tenant_id = l.tenant_id
      WHERE l.tenant_id = $1 AND l.instructor_id = $2
      ORDER BY l.date DESC, l.start_time DESC`,
     [tenantId, instructorId]
@@ -271,9 +273,10 @@ export const getLessonsByStatus = async (
   logger.debug('Fetching lessons by status', { tenantId, status });
 
   const result = await query(
-    `SELECT l.*, e.student_id AS student_id
+    `SELECT l.*, e.student_id AS student_id, s.full_name AS student_name
      FROM lessons l
      JOIN enrollments e ON e.id = l.enrollment_id
+     JOIN students s ON s.id = e.student_id AND s.tenant_id = l.tenant_id
      WHERE l.tenant_id = $1 AND l.status = $2
      ORDER BY l.date DESC, l.start_time DESC`,
     [tenantId, status]
@@ -296,9 +299,10 @@ export const getLessonsByDateRange = async (
   logger.debug('Fetching lessons by date range', { tenantId, startDate, endDate });
 
   const result = await query(
-    `SELECT l.*, e.student_id AS student_id
+    `SELECT l.*, e.student_id AS student_id, s.full_name AS student_name
      FROM lessons l
      JOIN enrollments e ON e.id = l.enrollment_id
+     JOIN students s ON s.id = e.student_id AND s.tenant_id = l.tenant_id
      WHERE l.tenant_id = $1
      AND l.date >= $2
      AND l.date <= $3

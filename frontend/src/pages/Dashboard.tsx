@@ -227,7 +227,13 @@ export const DashboardPage: React.FC = () => {
     return lessons.filter((l) => String(l.date).split('T')[0] === tenantNow.today);
   }, [lessons, tenantNow]);
 
-  const getStudentName = (studentId: string) => students.find((s) => s.id === studentId)?.fullName || 'Unknown Student';
+  // Prefer lesson.studentName (server-joined, tenant-scoped, present
+  // regardless of roster size or instructor assignment) over the 1000-row
+  // students page, which can miss a student past that cap.
+  const getStudentName = (studentId: string) =>
+    lessons.find((l) => l.studentId === studentId)?.studentName ||
+    students.find((s) => s.id === studentId)?.fullName ||
+    'Unknown Student';
   const getInstructorName = (instructorId: string) => instructors.find((i) => i.id === instructorId)?.fullName || 'Unknown Instructor';
 
   // Same status-transition mutations Lessons.tsx uses (lessonsApi.complete/

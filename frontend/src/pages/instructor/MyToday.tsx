@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { lessonsApi, studentsApi } from '@/api';
+import { lessonsApi } from '@/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTenant } from '@/contexts/TenantContext';
 import { TodaysScheduleWidget } from '@/components/lessons/TodaysScheduleWidget';
@@ -31,21 +31,17 @@ export const InstructorMyTodayPage: React.FC = () => {
     enabled: Boolean(instructorId),
   });
 
-  // Only needed for name lookups in the widget - this instructor's own
-  // students (already payment/balance-stripped server-side for this role).
-  const { data: studentsData, isLoading: studentsLoading } = useQuery({
-    queryKey: ['instructor-students', instructorId],
-    queryFn: () => studentsApi.getByInstructor(instructorId),
-    enabled: Boolean(instructorId),
-  });
-
   const { handleCompleteLesson, handleNoShowLesson, handleCancelLesson } = useLessonStatusActions();
 
   const lessons = useMemo(() => lessonsData?.data ?? [], [lessonsData]);
-  const students = useMemo(() => studentsData?.data ?? [], [studentsData]);
 
+  // lesson.studentName is server-populated (joined to students, tenant-
+  // scoped) for every lesson this endpoint returns, regardless of whether
+  // the student is on this instructor's current roster - covering
+  // instructors, reassigned/completed students, and lessons now assigned
+  // to a different instructor all still resolve correctly.
   const getStudentName = (studentId: string) =>
-    students.find((s) => s.id === studentId)?.fullName || 'Unknown Student';
+    lessons.find((l) => l.studentId === studentId)?.studentName || 'Unknown Student';
   const getInstructorName = () => user?.fullName || 'You';
 
   const activeDate = selectedDate ?? tenantNow?.today ?? '';
@@ -55,7 +51,7 @@ export const InstructorMyTodayPage: React.FC = () => {
     return lessons.filter((l) => String(l.date).split('T')[0] === activeDate);
   }, [lessons, activeDate]);
 
-  const isLoading = lessonsLoading || studentsLoading || !tenantNow;
+  const isLoading = lessonsLoading || !tenantNow;
 
   if (isLoading) {
     return (

@@ -547,6 +547,12 @@ export interface Lesson {
   id: string;
   tenantId: string;
   studentId: string;
+  // The student's full name only, when the backend list endpoint joined
+  // students for it. Prefer this over a roster-array lookup - a roster
+  // fetch (instructor's active roster, or a paginated students list) may
+  // not include this lesson's student (reassigned, completed, covering
+  // instructor, or outside the page), while this is always present.
+  studentName?: string;
   enrollmentId: string; // The student's driver_training enrollment this lesson belongs to
   instructorId: string;
   vehicleId: string | null;

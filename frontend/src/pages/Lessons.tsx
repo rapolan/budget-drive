@@ -394,8 +394,12 @@ export const LessonsPage: React.FC = () => {
     }
   };
 
-  // Helper functions to get names from IDs
+  // Helper functions to get names from IDs. Prefers lesson.studentName
+  // (server-joined, tenant-scoped, present regardless of the 1000-row
+  // students page cap) over the paginated students lookup.
   const getStudentName = (studentId: string) => {
+    const fromLesson = data?.data?.find((l) => l.studentId === studentId)?.studentName;
+    if (fromLesson) return fromLesson;
     const student = studentsData?.data?.find((s) => s.id === studentId);
     return student?.fullName || 'Unknown Student';
   };
