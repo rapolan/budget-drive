@@ -96,6 +96,30 @@ describe('transcriptService.generateWithdrawalTranscript', () => {
     await expect(generateWithdrawalTranscript(ENROLLMENT_ID, TENANT_ID)).rejects.toMatchObject({ statusCode: 400 });
   });
 
+  // student-dob-optional (rule 3): 13 CCR §340.27 entitles a MINOR
+  // specifically, and an unknown DOB is treated as a minor everywhere
+  // else in this app, so the right can't be safely confirmed without it.
+  it('rejects an enrollment whose student has no date of birth on file, with a DOB_REQUIRED code', async () => {
+    const { generateWithdrawalTranscript } = await import('../services/transcriptService');
+
+    mockQuery.mockResolvedValueOnce(
+      queryResult([{
+        id: ENROLLMENT_ID,
+        tenant_id: TENANT_ID,
+        program_type: 'driver_training',
+        status: 'active',
+        completed: false,
+        enrollment_date: '2026-01-01',
+        student_name: 'Jane Doe',
+        date_of_birth: null,
+      }])
+    );
+
+    await expect(
+      generateWithdrawalTranscript(ENROLLMENT_ID, TENANT_ID)
+    ).rejects.toMatchObject({ statusCode: 400, code: 'DOB_REQUIRED' });
+  });
+
   it('rejects a driver_education enrollment (400) - no lesson tracking to transcript', async () => {
     const { generateWithdrawalTranscript } = await import('../services/transcriptService');
 

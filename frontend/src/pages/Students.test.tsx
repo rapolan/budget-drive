@@ -145,6 +145,30 @@ describe('Students list - needsGuardian flagging folds into Needs Attention', ()
     expect(within(adultRow).queryByText('Needs guardian')).not.toBeInTheDocument();
   });
 
+  // student-dob-optional (rule 5): same shared mechanism as "Needs
+  // guardian" above - a "Birth date missing" flag on the row.
+  it('shows a "Birth date missing" flag on a student with no date of birth on file, not on one that has it', async () => {
+    (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [
+        emptyStudent({ id: 'no-dob-1', fullName: 'No DOB Student', dateOfBirth: undefined, activeEnrollment: readyToBookEnrollment }),
+        emptyStudent({ id: 'has-dob-1', fullName: 'Has DOB Student', dateOfBirth: new Date('2000-01-01'), activeEnrollment: readyToBookEnrollment }),
+      ],
+      pagination: { page: 1, limit: 50, total: 2, totalPages: 1 },
+    });
+
+    renderStudentsPage();
+
+    await waitFor(() => {
+      expect(screen.getByText('No DOB Student')).toBeInTheDocument();
+    });
+
+    const noDobRow = screen.getByText('No DOB Student').closest('tr')!;
+    expect(within(noDobRow).getByText('Birth date missing')).toBeInTheDocument();
+
+    const hasDobRow = screen.getByText('Has DOB Student').closest('tr')!;
+    expect(within(hasDobRow).queryByText('Birth date missing')).not.toBeInTheDocument();
+  });
+
   it('there is no standalone "Needs Guardian" filter chip in the bar', async () => {
     (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [emptyStudent({ id: 'minor-1', fullName: 'Minor No Guardian', needsGuardian: true })],
@@ -164,8 +188,8 @@ describe('Students list - needsGuardian flagging folds into Needs Attention', ()
 
     (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [
-        emptyStudent({ id: 'minor-1', fullName: 'Minor No Guardian', needsGuardian: true, activeEnrollment: readyToBookEnrollment }),
-        emptyStudent({ id: 'adult-1', fullName: 'Adult Fine', needsGuardian: false, activeEnrollment: readyToBookEnrollment }),
+        emptyStudent({ id: 'minor-1', fullName: 'Minor No Guardian', needsGuardian: true, activeEnrollment: readyToBookEnrollment, dateOfBirth: new Date('2010-01-01') }),
+        emptyStudent({ id: 'adult-1', fullName: 'Adult Fine', needsGuardian: false, activeEnrollment: readyToBookEnrollment, dateOfBirth: new Date('1990-01-01') }),
       ],
       pagination: { page: 1, limit: 50, total: 2, totalPages: 1 },
     });

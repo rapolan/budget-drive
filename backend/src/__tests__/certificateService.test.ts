@@ -296,6 +296,7 @@ describe('certificateService.recordCertificate', () => {
           program_type: 'driver_training', completed: true, assigned_instructor_id: null,
         }])
       ) // enrollment lookup
+      .mockResolvedValueOnce(queryResult([{ date_of_birth: '2000-01-01' }])) // student-dob-optional: DOB-on-file check
       .mockResolvedValueOnce(queryResult([])) // no existing certificate for this enrollment
       .mockResolvedValueOnce(queryResult([])) // serial not in use
       .mockResolvedValueOnce(queryResult([{ instructor_id: INSTRUCTOR_ID }])) // default instructor lookup
@@ -326,9 +327,30 @@ describe('certificateService.recordCertificate', () => {
     expect(certificate.issuedByInstructorId).toBe(INSTRUCTOR_ID);
     expect(certificate.completionHash).toBe('abc123');
 
-    const [insertSql, insertParams] = mockQuery.mock.calls[4];
+    const [insertSql, insertParams] = mockQuery.mock.calls[5];
     expect(insertSql).toMatch(/form_type/);
     expect(insertParams).toContain('DL_400D');
+  });
+
+  // student-dob-optional (rule 3): completion itself already requires a
+  // DOB (see enrollmentService's own requireDateOfBirth calls), so this
+  // is normally unreachable - but DOB can be cleared again afterward via
+  // updateStudent, so recordCertificate checks it directly too.
+  it('rejects recording a certificate when the student has no date of birth on file, with a DOB_REQUIRED code', async () => {
+    const { recordCertificate } = await import('../services/certificateService');
+
+    mockQuery
+      .mockResolvedValueOnce(
+        queryResult([{
+          id: ENROLLMENT_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID,
+          program_type: 'driver_training', completed: true, assigned_instructor_id: null,
+        }])
+      ) // enrollment lookup
+      .mockResolvedValueOnce(queryResult([{ date_of_birth: null }])); // DOB-on-file check: none
+
+    await expect(
+      recordCertificate(ENROLLMENT_ID, TENANT_ID, { serialNumber: 'CS1', issueDate: '2026-08-01' }, 'user-1')
+    ).rejects.toMatchObject({ statusCode: 400, code: 'DOB_REQUIRED' });
   });
 
   it('rejects recording a certificate for a driver_education enrollment with no delivery mode set', async () => {
@@ -341,6 +363,7 @@ describe('certificateService.recordCertificate', () => {
           program_type: 'driver_education', de_delivery_mode: null, completed: true, assigned_instructor_id: null,
         }])
       )
+      .mockResolvedValueOnce(queryResult([{ date_of_birth: '2000-01-01' }])) // student-dob-optional: DOB-on-file check
       .mockResolvedValueOnce(queryResult([])) // no existing certificate for this enrollment
       .mockResolvedValueOnce(queryResult([])) // serial not in use
       .mockResolvedValueOnce(queryResult([])) // default instructor lookup: no completed lesson
@@ -361,6 +384,7 @@ describe('certificateService.recordCertificate', () => {
           program_type: 'driver_education', de_delivery_mode: 'classroom', completed: true, assigned_instructor_id: null,
         }])
       )
+      .mockResolvedValueOnce(queryResult([{ date_of_birth: '2000-01-01' }])) // student-dob-optional: DOB-on-file check
       .mockResolvedValueOnce(queryResult([])) // no existing certificate for this enrollment
       .mockResolvedValueOnce(queryResult([])) // serial not in use
       .mockResolvedValueOnce(queryResult([])) // default instructor lookup: no completed lesson
@@ -390,7 +414,7 @@ describe('certificateService.recordCertificate', () => {
     expect(certificate.formType).toBe('DL_400B');
     expect(certificate.issuedByInstructorId).toBe(INSTRUCTOR_ID);
 
-    const [insertSql, insertParams] = mockQuery.mock.calls[5];
+    const [insertSql, insertParams] = mockQuery.mock.calls[6];
     expect(insertSql).toMatch(/form_type/);
     expect(insertParams).toContain('DL_400B');
   });
@@ -405,6 +429,7 @@ describe('certificateService.recordCertificate', () => {
           program_type: 'driver_education', de_delivery_mode: 'online', completed: true, assigned_instructor_id: null,
         }])
       )
+      .mockResolvedValueOnce(queryResult([{ date_of_birth: '2000-01-01' }])) // student-dob-optional: DOB-on-file check
       .mockResolvedValueOnce(queryResult([])) // no existing certificate for this enrollment
       .mockResolvedValueOnce(queryResult([])) // serial not in use
       .mockResolvedValueOnce(queryResult([])) // default instructor lookup: no completed lesson
@@ -433,7 +458,7 @@ describe('certificateService.recordCertificate', () => {
 
     expect(certificate.formType).toBe('DL_400C');
 
-    const [insertSql, insertParams] = mockQuery.mock.calls[5];
+    const [insertSql, insertParams] = mockQuery.mock.calls[6];
     expect(insertSql).toMatch(/form_type/);
     expect(insertParams).toContain('DL_400C');
   });
@@ -457,6 +482,7 @@ describe('certificateService.recordCertificate', () => {
       .mockResolvedValueOnce(
         queryResult([{ id: ENROLLMENT_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, completed: true }])
       )
+      .mockResolvedValueOnce(queryResult([{ date_of_birth: '2000-01-01' }])) // student-dob-optional: DOB-on-file check
       .mockResolvedValueOnce(queryResult([{ id: 'existing-cert' }])); // already has one
 
     await expect(
@@ -471,6 +497,7 @@ describe('certificateService.recordCertificate', () => {
       .mockResolvedValueOnce(
         queryResult([{ id: ENROLLMENT_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, completed: true }])
       )
+      .mockResolvedValueOnce(queryResult([{ date_of_birth: '2000-01-01' }])) // student-dob-optional: DOB-on-file check
       .mockResolvedValueOnce(queryResult([])) // no existing cert for this enrollment
       .mockResolvedValueOnce(queryResult([{ id: 'other-cert' }])); // serial already used
 

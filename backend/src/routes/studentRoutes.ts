@@ -52,14 +52,16 @@ router.get(
 );
 
 // Create new student
-// email is deliberately omitted here - its requirement is conditional on
-// age (adults only), which a presence-only route validator can't express;
-// that check lives in studentService.createStudent. phone accepts either
-// the student's own phone or a parent/guardian's, matching service logic
-// that has always allowed either.
+// email and dateOfBirth are deliberately omitted here - a student may be
+// created with neither known yet (student-dob-optional); email's
+// requirement is conditional on age (adults only, once DOB is known),
+// which a presence-only route validator can't express. Both checks live
+// in studentService.createStudent. phone accepts either the student's own
+// phone or a parent/guardian's, matching service logic that has always
+// allowed either.
 router.post(
   '/students',
-  validateRequired(['fullName', 'dateOfBirth']),
+  validateRequired(['fullName']),
   validateRequiredOneOf([['phone'], ['emergencyContactPhone']]),
   studentController.createStudent
 );

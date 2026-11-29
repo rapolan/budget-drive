@@ -21,6 +21,7 @@ const BASE_STUDENT: Student = {
   id: 'student-1',
   tenantId: 'tenant-1',
   fullName: 'Test Student',
+  dateOfBirth: new Date('2000-01-01'),
   createdAt: daysAgo(90),
   updatedAt: daysAgo(90),
 } as Student;
@@ -536,10 +537,26 @@ describe('getNeedsAttentionReasons', () => {
     expect(reasons.map(r => r.label)).toEqual(['No-show follow-up']);
   });
 
+  // student-dob-optional (rule 5): a student with no date of birth on
+  // file gets a "Birth date missing" flag, same mechanism as every other
+  // reason here - shown in both the Students list and StudentModal's
+  // detail view since both already share this one function.
+  it('returns exactly one reason ("Birth date missing") for a student with no date of birth on file and no other issue', () => {
+    const student = { ...BASE_STUDENT, dateOfBirth: undefined, activeEnrollment: BASE_ENROLLMENT, needsGuardian: false, hasOutstandingFee: false };
+    const reasons = getNeedsAttentionReasons(student, CLEAN_LESSONS, NOW, NO_SHOW_IDS);
+    expect(reasons.map(r => r.label)).toEqual(['Birth date missing']);
+  });
+
+  it('returns no "Birth date missing" reason once a date of birth is on file', () => {
+    const student = { ...BASE_STUDENT, activeEnrollment: BASE_ENROLLMENT, needsGuardian: false, hasOutstandingFee: false };
+    const reasons = getNeedsAttentionReasons(student, CLEAN_LESSONS, NOW, NO_SHOW_IDS);
+    expect(reasons.map(r => r.label)).not.toContain('Birth date missing');
+  });
+
   it('returns ALL applicable reasons at once, not just the first, for a student flagged by every check', () => {
-    const student = { ...BASE_STUDENT, activeEnrollment: BASE_ENROLLMENT, needsGuardian: true, hasOutstandingFee: true, outstandingFeeAmount: 50 };
+    const student = { ...BASE_STUDENT, dateOfBirth: undefined, activeEnrollment: BASE_ENROLLMENT, needsGuardian: true, hasOutstandingFee: true, outstandingFeeAmount: 50 };
     const lessons = [lesson({ id: 'l1', date: daysAgo(3), status: 'no_show' })];
     const reasons = getNeedsAttentionReasons(student, lessons, NOW, new Set([student.id]));
-    expect(reasons.map(r => r.label)).toEqual(['Follow up', 'Needs guardian', 'Fee due', 'No-show follow-up']);
+    expect(reasons.map(r => r.label)).toEqual(['Follow up', 'Needs guardian', 'Birth date missing', 'Fee due', 'No-show follow-up']);
   });
 });
