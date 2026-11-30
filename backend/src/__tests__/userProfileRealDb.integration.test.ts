@@ -199,7 +199,7 @@ describe('real-Postgres: self-service profile and invite names', () => {
     const invitee = await invite('erin', tenantA);
 
     const info = await request(app).get(`/api/v1/auth/invite-info?token=${invitee.token}`);
-    expect(info.body.data).toEqual({ email: invitee.email, fullName: null });
+    expect(info.body.data).toEqual({ email: invitee.email, fullName: null, existingAccount: false });
 
     const accepted = await request(app)
       .post('/api/v1/auth/accept-invite')
@@ -227,18 +227,18 @@ describe('real-Postgres: self-service profile and invite names', () => {
     expect((await membershipRole(invitee.userId, tenantA)).status).toBe('active');
   });
 
-  it('accept-invite never overwrites a name the account already has', async () => {
+  it('an invite for an account that already has a name/password never exposes or rewrites that name (see inviteTakeoverRealDb for the full takeover coverage)', async () => {
     if (!TEST_DATABASE_URL) return;
     const invitee = await invite('gina', tenantB, 'Gina Established');
 
     const info = await request(app).get(`/api/v1/auth/invite-info?token=${invitee.token}`);
-    expect(info.body.data.fullName).toBe('Gina Established'); // pre-fill source
+    expect(info.body.data).toEqual({ email: invitee.email, fullName: null, existingAccount: true }); // name withheld
 
     const accepted = await request(app)
       .post('/api/v1/auth/accept-invite')
       .send({ token: invitee.token, password: 'a-good-password-3', fullName: 'Different Name' });
 
-    expect(accepted.status).toBe(200);
+    expect(accepted.status).toBe(401); // an existing account must sign in to accept
     expect((await userRow(invitee.userId)).full_name).toBe('Gina Established');
   });
 });

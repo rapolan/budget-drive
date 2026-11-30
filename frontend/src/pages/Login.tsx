@@ -5,6 +5,14 @@ import { useAuth } from '@/contexts/AuthContext';
 import { landingPathForRole } from '@/utils/roleRouting';
 import { AuthPageShell, GlassInput } from '@/components/common';
 
+// Where to go after signing in: the page the visitor was bounced from,
+// INCLUDING its query string (an invite link is /accept-invite?token=...,
+// and dropping the token would strand the person after they sign in).
+function returnPath(state: unknown): string | null {
+  const from = (state as { from?: { pathname?: string; search?: string } } | null)?.from;
+  return from?.pathname ? `${from.pathname}${from.search ?? ''}` : null;
+}
+
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -22,7 +30,7 @@ export const LoginPage: React.FC = () => {
   // correctly on the first hop avoids a visible extra redirect.
   useEffect(() => {
     if (isAuthenticated) {
-      const from = (location.state as any)?.from?.pathname || landingPathForRole(user?.role);
+      const from = returnPath(location.state) || landingPathForRole(user?.role);
       navigate(from, { replace: true });
     }
   }, [isAuthenticated, navigate, location, user]);
@@ -52,7 +60,7 @@ export const LoginPage: React.FC = () => {
         // otherwise falls back to admin's "/", which RoleLandingRedirect
         // (rendered right after this navigate) still correctly re-routes an
         // instructor onward from.
-        const from = (location.state as any)?.from?.pathname || '/';
+        const from = returnPath(location.state) || '/';
         navigate(from, { replace: true });
       }
     } finally {

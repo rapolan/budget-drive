@@ -5,7 +5,7 @@
 
 import { Router } from 'express';
 import * as authController from '../controllers/authController';
-import { authenticate } from '../middleware/auth';
+import { authenticate, optionalAuthenticate } from '../middleware/auth';
 import { authLimiter } from '../middleware/rateLimiter';
 import { rejectUnknownBodyFields, validateFullName, validateOptionalPhone } from '../middleware/validate';
 
@@ -25,6 +25,7 @@ router.get('/invite-info', authController.getInviteInfo);
 router.post(
   '/accept-invite',
   authLimiter,
+  optionalAuthenticate,
   validateFullName('fullName', { required: false }),
   authController.acceptInvite
 );

@@ -1,17 +1,23 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams, Link } from 'react-router-dom';
+import { useNavigate, useSearchParams, useLocation, Link } from 'react-router-dom';
 import { Car, Lock, Eye, EyeOff, AlertCircle, CheckCircle2, User } from 'lucide-react';
 import { authApi } from '@/api/auth';
+import { useAuth } from '@/contexts/AuthContext';
 
 const NAME_MAX_LENGTH = 100;
 
 export const AcceptInvitePage: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const token = searchParams.get('token');
+  const { user, isLoading: authLoading, logout } = useAuth();
 
   const [fullName, setFullName] = useState('');
   const [inviteEmail, setInviteEmail] = useState<string | null>(null);
+  // true: this invite is for an account that already exists (sign in to join);
+  // false/null: a brand-new invitee who sets a password here.
+  const [existingAccount, setExistingAccount] = useState<boolean | null>(null);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -19,9 +25,9 @@ export const AcceptInvitePage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
-  // Pre-fill the name (and show which email is joining) when the invite is
-  // valid. A failed lookup is not an error here - the form still works and
-  // submitting reports an invalid/expired link itself.
+  // Look up what this invite is for. For a brand-new invitee also pre-fill a
+  // name already on file. A failed lookup is not an error here - the form
+  // still works and submitting reports an invalid/expired link itself.
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
@@ -30,6 +36,7 @@ export const AcceptInvitePage: React.FC = () => {
       .then((response) => {
         if (cancelled || !response.success || !response.data) return;
         setInviteEmail(response.data.email);
+        setExistingAccount(response.data.existingAccount);
         const existingName = response.data.fullName;
         if (existingName) setFullName((current) => current || existingName);
       })
@@ -38,6 +45,22 @@ export const AcceptInvitePage: React.FC = () => {
       cancelled = true;
     };
   }, [token]);
+
+  // Existing account: the password is never used. The signed-in session
+  // proves it is really that account (the server checks it matches).
+  const handleJoin = async () => {
+    if (!token) return;
+    setError(null);
+    setIsSubmitting(true);
+    try {
+      await authApi.acceptInvite(token);
+      setSuccess(true);
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to accept invite. The link may be invalid or expired.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -80,11 +103,82 @@ export const AcceptInvitePage: React.FC = () => {
             <Car className="h-8 w-8 text-white" />
           </div>
           <h1 className="text-2xl font-bold text-tx-primary">Accept Invite</h1>
-          <p className="text-tx-secondary mt-1">Tell us your name and set a password to activate your account</p>
+          <p className="text-tx-secondary mt-1">
+            {existingAccount
+              ? 'You already have an account'
+              : 'Tell us your name and set a password to activate your account'}
+          </p>
         </div>
 
         <div className="bg-surface rounded-2xl shadow-xl p-8">
-          {success ? (
+          {success && existingAccount ? (
+            <div className="bg-status-success-bg border border-status-success-border rounded-lg p-4 flex items-start gap-3">
+              <CheckCircle2 className="h-5 w-5 text-status-success-text flex-shrink-0 mt-0.5" />
+              <p className="text-sm text-status-success-text">
+                You've joined this school.{' '}
+                <Link to="/" className="font-medium underline">
+                  Go to your dashboard
+                </Link>
+              </p>
+            </div>
+          ) : existingAccount ? (
+            <div className="space-y-6">
+              {error && (
+                <div className="bg-status-danger-bg border border-status-danger-border rounded-lg p-4 flex items-start gap-3">
+                  <AlertCircle className="h-5 w-5 text-status-danger-text flex-shrink-0 mt-0.5" />
+                  <p className="text-sm text-status-danger-text">{error}</p>
+                </div>
+              )}
+
+              {inviteEmail && (
+                <p className="text-sm text-tx-secondary">
+                  This invite is for <span className="font-medium text-tx-primary break-all">{inviteEmail}</span>
+                </p>
+              )}
+
+              {authLoading ? null : !user ? (
+                <>
+                  <p className="text-sm text-tx-secondary">You already have an account. Sign in to join this school.</p>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/login', { state: { from: location } })}
+                    className="w-full bg-primary text-white py-3 px-4 rounded-lg font-medium hover:brightness-90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-all"
+                  >
+                    Sign in to join
+                  </button>
+                </>
+              ) : inviteEmail && user.email.toLowerCase() !== inviteEmail.toLowerCase() ? (
+                <>
+                  <p className="text-sm text-tx-secondary">
+                    You're signed in as <span className="font-medium text-tx-primary break-all">{user.email}</span>, but this
+                    invite was sent to a different account. Sign out, then sign in with the invited email.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => logout()}
+                    className="w-full border border-edge-strong text-tx-secondary py-3 px-4 rounded-lg font-medium hover:bg-surface2 focus:outline-none focus:ring-2 focus:ring-primary transition-all"
+                  >
+                    Sign out
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm text-tx-secondary">
+                    You're signed in as <span className="font-medium text-tx-primary break-all">{user.email}</span>. Join this
+                    school with this account.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleJoin}
+                    disabled={isSubmitting}
+                    className="w-full bg-primary text-white py-3 px-4 rounded-lg font-medium hover:brightness-90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+                  >
+                    {isSubmitting ? 'Joining...' : 'Join this school'}
+                  </button>
+                </>
+              )}
+            </div>
+          ) : success ? (
             <div className="bg-status-success-bg border border-status-success-border rounded-lg p-4 flex items-start gap-3">
               <CheckCircle2 className="h-5 w-5 text-status-success-text flex-shrink-0 mt-0.5" />
               <p className="text-sm text-status-success-text">Invite accepted. Redirecting to login...</p>

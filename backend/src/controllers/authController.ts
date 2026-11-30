@@ -140,18 +140,26 @@ export const getInviteInfo = asyncHandler(async (req: Request, res: Response) =>
 export const acceptInvite = asyncHandler(async (req: Request, res: Response) => {
   const { token, password, fullName } = req.body;
 
-  if (!token || !password) {
+  // Only the token is required up front: whether a password is needed
+  // depends on the account (a brand-new invitee sets one; an existing
+  // account's password is never touched and any password sent is ignored),
+  // which the service decides.
+  if (!token || typeof token !== 'string') {
     res.status(400).json({
       success: false,
-      error: 'Invite token and password are required',
+      error: 'Invite token is required',
     });
     return;
   }
 
-  // fullName is optional so invite links accepted by an older client (which
-  // only sent a password) keep working; the route's validateFullName has
-  // already trimmed/validated it, or set it to undefined when blank.
-  const membership = await userService.acceptInvite(token, password, fullName);
+  // req.user is set only when the request carried a valid session
+  // (optionalAuthenticate); an existing account must be signed in as itself.
+  const membership = await userService.acceptInvite(
+    token,
+    typeof password === 'string' ? password : undefined,
+    fullName,
+    req.user?.userId
+  );
 
   res.json({
     success: true,

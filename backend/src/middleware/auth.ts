@@ -18,6 +18,30 @@ declare global {
 }
 
 /**
+ * Optional authentication - for public endpoints that behave differently
+ * when the caller happens to be signed in (accept-invite: an existing account
+ * must prove it is that account). A missing, malformed, invalid or expired
+ * token is simply treated as "not signed in" and never rejected: a brand-new
+ * invitee's browser may hold a stale token from an earlier session, and that
+ * must not break their link.
+ */
+export const optionalAuthenticate = (
+  req: Request,
+  _res: Response,
+  next: NextFunction
+) => {
+  const token = extractTokenFromHeader(req.headers.authorization);
+  if (token) {
+    try {
+      req.user = verifyToken(token);
+    } catch {
+      // treated as not signed in
+    }
+  }
+  next();
+};
+
+/**
  * Authentication middleware - Requires valid JWT token
  * In development mode, bypasses authentication for easier testing
  */

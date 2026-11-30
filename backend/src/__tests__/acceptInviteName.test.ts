@@ -29,7 +29,8 @@ function pendingMembership(overrides: Record<string, unknown> = {}) {
 function primeAcceptInvite() {
   mockQuery
     .mockResolvedValueOnce(queryResult([pendingMembership()])) // membership lookup
-    .mockResolvedValueOnce(queryResult([])) // UPDATE users (password + name)
+    .mockResolvedValueOnce(queryResult([{ has_password: false, has_active_membership: false }])) // brand-new account
+    .mockResolvedValueOnce(queryResult([{ id: 'user-1' }])) // UPDATE users (password + name) RETURNING id
     .mockResolvedValueOnce(queryResult([{ id: 'membership-1', user_id: 'user-1', tenant_id: TENANT_ID, role: 'staff', status: 'active' }]))
     .mockResolvedValueOnce(queryResult([{ id: 'user-1', email: 'invitee@example.com', role: 'staff', membership_status: 'active' }]));
 }
@@ -72,7 +73,7 @@ describe('userService.acceptInvite saves the invitee name', () => {
 
     expect(result).toBeDefined();
     expect(userUpdateCall()[1][2]).toBeNull();
-    expect(mockQuery).toHaveBeenCalledTimes(4); // lookup, user update, membership update, fetch - same as before
+    expect(mockQuery).toHaveBeenCalledTimes(5); // lookup, account state, user update, membership update, fetch
   });
 });
 
@@ -142,19 +143,19 @@ describe('invite lookup (GET /api/v1/auth/invite-info)', () => {
   it('returns only the invitee email and any name already on file', async () => {
     const userService = await import('../services/userService');
     mockQuery.mockResolvedValueOnce(
-      queryResult([{ email: 'invitee@example.com', full_name: 'Existing Name', invite_token_expires_at: new Date(Date.now() + 60_000) }])
+      queryResult([{ email: 'invitee@example.com', full_name: 'Existing Name', has_password: false, has_active_membership: false, invite_token_expires_at: new Date(Date.now() + 60_000) }])
     );
 
     const info = await userService.getInviteInfo(rawToken);
 
-    expect(info).toEqual({ email: 'invitee@example.com', fullName: 'Existing Name' });
+    expect(info).toEqual({ email: 'invitee@example.com', fullName: 'Existing Name', existingAccount: false });
     expect(mockQuery.mock.calls[0][1]).toEqual([hashToken(rawToken)]);
   });
 
   it('reports a null name for a brand-new invitee', async () => {
     const userService = await import('../services/userService');
     mockQuery.mockResolvedValueOnce(
-      queryResult([{ email: 'invitee@example.com', full_name: null, invite_token_expires_at: new Date(Date.now() + 60_000) }])
+      queryResult([{ email: 'invitee@example.com', full_name: null, has_password: false, has_active_membership: false, invite_token_expires_at: new Date(Date.now() + 60_000) }])
     );
 
     expect((await userService.getInviteInfo(rawToken)).fullName).toBeNull();
@@ -167,7 +168,7 @@ describe('invite lookup (GET /api/v1/auth/invite-info)', () => {
     await expect(userService.getInviteInfo(rawToken)).rejects.toThrow(/invalid or already-used/i);
 
     mockQuery.mockResolvedValueOnce(
-      queryResult([{ email: 'invitee@example.com', full_name: null, invite_token_expires_at: new Date(Date.now() - 60_000) }])
+      queryResult([{ email: 'invitee@example.com', full_name: null, has_password: false, has_active_membership: false, invite_token_expires_at: new Date(Date.now() - 60_000) }])
     );
     await expect(userService.getInviteInfo(rawToken)).rejects.toThrow(/expired/i);
   });
@@ -179,11 +180,11 @@ describe('invite lookup (GET /api/v1/auth/invite-info)', () => {
     expect(missing.status).toBe(400);
 
     mockQuery.mockResolvedValueOnce(
-      queryResult([{ email: 'invitee@example.com', full_name: null, invite_token_expires_at: new Date(Date.now() + 60_000) }])
+      queryResult([{ email: 'invitee@example.com', full_name: null, has_password: false, has_active_membership: false, invite_token_expires_at: new Date(Date.now() + 60_000) }])
     );
     const ok = await request(app).get(`/api/v1/auth/invite-info?token=${rawToken}`);
 
     expect(ok.status).toBe(200);
-    expect(ok.body).toEqual({ success: true, data: { email: 'invitee@example.com', fullName: null } });
+    expect(ok.body).toEqual({ success: true, data: { email: 'invitee@example.com', fullName: null, existingAccount: false } });
   });
 });

@@ -110,10 +110,13 @@ describe('userService.acceptInvite', () => {
       }])
     );
 
+    // account state: brand-new (no password yet, no active membership anywhere)
+    mockQuery.mockResolvedValueOnce(queryResult([{ has_password: false, has_active_membership: false }]));
+
     let insertedHash = '';
     mockQuery.mockImplementationOnce(async (_sql: string, params: any[]) => {
       insertedHash = params[0];
-      return queryResult([]);
+      return queryResult([{ id: 'user-1' }]);
     });
 
     mockQuery.mockResolvedValueOnce(
@@ -183,7 +186,8 @@ describe('POST /api/v1/auth/accept-invite', () => {
         invite_token_expires_at: new Date(Date.now() + 1000 * 60 * 60 * 24),
       }])
     );
-    mockQuery.mockResolvedValueOnce(queryResult([])); // update users password_hash
+    mockQuery.mockResolvedValueOnce(queryResult([{ has_password: false, has_active_membership: false }])); // account state
+    mockQuery.mockResolvedValueOnce(queryResult([{ id: 'user-1' }])); // update users password_hash
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: 'membership-1', user_id: 'user-1', tenant_id: TENANT_ID, role: 'staff', status: 'active' }])
     );
