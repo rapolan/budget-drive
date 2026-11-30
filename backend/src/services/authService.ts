@@ -166,6 +166,47 @@ export const changePassword = async (
 };
 
 /**
+ * Self-service profile update: changes ONLY the caller's own full_name and
+ * (optionally) phone. The target row is always the authenticated user's own
+ * id (from the verified JWT, never the request body), and the update only
+ * applies if that user holds an active membership in the token's tenant - so
+ * a token whose tenant the user does not belong to changes nothing. Email,
+ * role and tenant are never touched here. `phone` undefined = leave as is,
+ * null = clear. Returns the refreshed current-user payload (same shape as
+ * getCurrentUser) so the client can update its auth state from the response.
+ */
+export const updateCurrentUserProfile = async (
+  userId: string,
+  tenantId: string,
+  profile: { fullName: string; phone?: string | null }
+) => {
+  const params: unknown[] = [userId, tenantId, profile.fullName];
+  let phoneClause = '';
+  if (profile.phone !== undefined) {
+    params.push(profile.phone);
+    phoneClause = `, phone = $${params.length}`;
+  }
+
+  const result = await query(
+    `UPDATE users u
+     SET full_name = $3${phoneClause}, updated_at = NOW()
+     WHERE u.id = $1
+       AND EXISTS (
+         SELECT 1 FROM user_tenant_memberships m
+         WHERE m.user_id = u.id AND m.tenant_id = $2 AND m.status = 'active'
+       )
+     RETURNING u.id`,
+    params
+  );
+
+  if (result.rows.length === 0) {
+    throw new AppError('User not found or not a member of this tenant', 404);
+  }
+
+  return getCurrentUser(userId, tenantId);
+};
+
+/**
  * Get current user info with tenant membership
  */
 export const getCurrentUser = async (userId: string, tenantId: string) => {

@@ -136,34 +136,59 @@ describe('TeamSettings invite flow', () => {
   });
 });
 
-// An invited-but-not-yet-accepted teammate has fullName: null (migration
-// 002 - they haven't chosen a name yet, that only happens at accept-
-// invite). Confirms the team list's existing null-safe fallbacks
-// (studentAge-style ternaries already in the JSX, not new code) actually
-// render correctly rather than throwing or showing literal "null".
-describe('TeamSettings member list with an invited (nameless) teammate', () => {
-  it('shows "Pending User" and an email-initial avatar for a team member with no fullName yet', async () => {
-    vi.mocked(usersApi.getAll).mockResolvedValue({
-      success: true,
-      data: [
-        {
-          id: 'user-2',
-          email: 'pending@example.com',
-          fullName: null,
-          role: 'staff',
-          membershipStatus: 'invited',
-        },
-      ],
-    });
+// Who a team row is labelled as. An invited-but-not-yet-accepted teammate has
+// fullName: null (they choose a name when they accept the invite); an active
+// member can also lack one (an old invite link, before the accept page asked
+// for a name). Each case gets an accurate note, never a literal "null" and
+// never the old catch-all "Pending User".
+describe('TeamSettings member list labels', () => {
+  const member = (overrides: Record<string, unknown>) => ({
+    id: 'user-2',
+    email: 'pending@example.com',
+    fullName: null,
+    role: 'staff',
+    membershipStatus: 'invited',
+    ...overrides,
+  });
 
+  async function renderWith(members: unknown[]) {
+    vi.mocked(usersApi.getAll).mockResolvedValue({ success: true, data: members });
     renderTeamSettings();
+  }
 
-    expect(await screen.findByText('Pending User')).toBeInTheDocument();
-    expect(screen.getByText('pending@example.com')).toBeInTheDocument();
-    // Avatar initial falls back to the email's first letter when fullName
-    // is null ('p' from pending@example.com, uppercased).
-    expect(screen.getByText('P')).toBeInTheDocument();
-    expect(screen.getByText('invited')).toBeInTheDocument();
+  it('an invited member with no name shows their email and "Invited, not signed up yet"', async () => {
+    await renderWith([member({})]);
+
+    expect(await screen.findByText('pending@example.com')).toBeInTheDocument();
+    expect(screen.getByText('Invited, not signed up yet')).toBeInTheDocument();
+    expect(screen.queryByText('Pending User')).not.toBeInTheDocument();
+    expect(screen.getByText('invited')).toBeInTheDocument(); // the existing status badge is kept
+    expect(screen.getByText('P')).toBeInTheDocument(); // avatar falls back to the email's first letter
+  });
+
+  it('an active member with no name shows their email and "Name not set"', async () => {
+    await renderWith([member({ membershipStatus: 'active' })]);
+
+    expect(await screen.findByText('pending@example.com')).toBeInTheDocument();
+    expect(screen.getByText('Name not set')).toBeInTheDocument();
+    expect(screen.queryByText('Invited, not signed up yet')).not.toBeInTheDocument();
+    expect(screen.queryByText('Pending User')).not.toBeInTheDocument();
+    expect(screen.getByText('active')).toBeInTheDocument();
+  });
+
+  it('treats a whitespace-only name as no name', async () => {
+    await renderWith([member({ fullName: '   ', membershipStatus: 'active' })]);
+
+    expect(await screen.findByText('Name not set')).toBeInTheDocument();
+  });
+
+  it('a member with a name shows name over email, with initials in the avatar and no note', async () => {
+    await renderWith([member({ fullName: "Siobhán O'Neil", email: 'siobhan@example.com', membershipStatus: 'active' })]);
+
+    expect(await screen.findByText("Siobhán O'Neil")).toBeInTheDocument();
+    expect(screen.getByText('siobhan@example.com')).toBeInTheDocument();
+    expect(screen.getByText('SO')).toBeInTheDocument();
+    expect(screen.queryByText('Name not set')).not.toBeInTheDocument();
   });
 });
 

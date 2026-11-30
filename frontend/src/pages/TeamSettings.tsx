@@ -5,6 +5,23 @@ import { usersApi } from '@/api/users';
 import { UserPlus, MoreVertical, Shield, Clock, CheckCircle2, Copy, Check, KeyRound, UserMinus, Mail, ArrowLeftRight, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { useAuth } from '@/contexts/AuthContext';
+import { getInitials } from '@/utils/userDisplay';
+
+// What to print for a team member in the User column. A member with a name
+// shows name over email. One without shows their email over an accurate note
+// about why there is no name: they were invited and have not signed up yet,
+// or they are active but never entered a name.
+function getMemberLabels(member: { fullName?: string | null; email: string; membershipStatus?: string }): {
+  primary: string;
+  secondary: string;
+} {
+  const name = (member.fullName ?? '').trim();
+  if (name) return { primary: name, secondary: member.email };
+  return {
+    primary: member.email,
+    secondary: member.membershipStatus === 'invited' ? 'Invited, not signed up yet' : 'Name not set',
+  };
+}
 
 export const TeamSettings: React.FC = () => {
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
@@ -70,12 +87,12 @@ export const TeamSettings: React.FC = () => {
                     <div className="flex items-center">
                       <div className="flex-shrink-0 h-10 w-10 bg-primary/10 rounded-full flex items-center justify-center">
                         <span className="text-primary font-medium text-sm">
-                          {user.fullName ? user.fullName.charAt(0).toUpperCase() : user.email.charAt(0).toUpperCase()}
+                          {getInitials(user)}
                         </span>
                       </div>
                       <div className="ml-4">
-                        <div className="text-sm font-medium text-tx-primary">{user.fullName || 'Pending User'}</div>
-                        <div className="text-sm text-tx-muted">{user.email}</div>
+                        <div className="text-sm font-medium text-tx-primary">{getMemberLabels(user).primary}</div>
+                        <div className="text-sm text-tx-muted">{getMemberLabels(user).secondary}</div>
                       </div>
                     </div>
                   </td>

@@ -1,4 +1,5 @@
 import { apiClient } from './client';
+import { API_CONFIG } from '@/config/api';
 import type { ApiResponse, UserRole } from '@/types';
 
 export interface LoginRequest {
@@ -48,17 +49,51 @@ export const authApi = {
   },
 
   changePassword: async (currentPassword: string, newPassword: string): Promise<ApiResponse<void>> => {
-    const response = await apiClient.post<ApiResponse<void>>('/auth/change-password', {
-      currentPassword,
-      newPassword,
-    });
+    // Capture the session first: this endpoint answers a wrong CURRENT
+    // password with a 401, which the shared response interceptor treats as
+    // an expired session and clears the stored token for - silently logging
+    // the user out over a typo. That specific 401 is restored below.
+    const savedToken = localStorage.getItem(API_CONFIG.STORAGE_KEYS.AUTH_TOKEN);
+    const savedTenantId = localStorage.getItem(API_CONFIG.STORAGE_KEYS.TENANT_ID);
+
+    try {
+      const response = await apiClient.post<ApiResponse<void>>('/auth/change-password', {
+        currentPassword,
+        newPassword,
+      });
+      return response.data;
+    } catch (err) {
+      const failure = err as { response?: { status?: number; data?: { error?: string } } };
+      if (failure.response?.status === 401 && /current password is incorrect/i.test(failure.response.data?.error ?? '')) {
+        if (savedToken) localStorage.setItem(API_CONFIG.STORAGE_KEYS.AUTH_TOKEN, savedToken);
+        if (savedTenantId) localStorage.setItem(API_CONFIG.STORAGE_KEYS.TENANT_ID, savedTenantId);
+      }
+      throw err;
+    }
+  },
+
+  /** Updates the signed-in user's OWN name/phone (PATCH /auth/me). */
+  updateProfile: async (data: { fullName: string; phone?: string | null }): Promise<ApiResponse<CurrentUser>> => {
+    const response = await apiClient.patch<ApiResponse<CurrentUser>>('/auth/me', data);
     return response.data;
   },
 
-  acceptInvite: async (token: string, password: string): Promise<ApiResponse<void>> => {
+  /** Public: who an invite token is for, to pre-fill the accept-invite form. */
+  getInviteInfo: async (token: string): Promise<ApiResponse<{ email: string; fullName: string | null }>> => {
+    const response = await apiClient.get<ApiResponse<{ email: string; fullName: string | null }>>(
+      '/auth/invite-info',
+      { params: { token } }
+    );
+    return response.data;
+  },
+
+  // fullName is optional on the wire so an older cached page that only sends
+  // a password still works; the current page always sends one.
+  acceptInvite: async (token: string, password: string, fullName?: string): Promise<ApiResponse<void>> => {
     const response = await apiClient.post<ApiResponse<void>>('/auth/accept-invite', {
       token,
       password,
+      ...(fullName ? { fullName } : {}),
     });
     return response.data;
   },

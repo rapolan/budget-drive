@@ -535,12 +535,51 @@ export const resendInvite = async (
 };
 
 /**
+ * Look up a pending invite by its raw token so the accept-invite form can
+ * show who is being invited and pre-fill a name that is already on file.
+ * Same validity rules as acceptInvite (hash match, still 'invited', not
+ * expired) and the same generic error for an unknown/used token. Returns
+ * only the invitee's own email and name - never ids, tenant or role.
+ */
+export const getInviteInfo = async (
+  token: string
+): Promise<{ email: string; fullName: string | null }> => {
+  const tokenHash = hashInviteToken(token);
+
+  const result = await query(
+    `SELECT u.email, u.full_name, utm.invite_token_expires_at
+     FROM user_tenant_memberships utm
+     JOIN users u ON u.id = utm.user_id
+     WHERE utm.invite_token_hash = $1 AND utm.status = 'invited'`,
+    [tokenHash]
+  );
+
+  if (result.rows.length === 0) {
+    throw new AppError('Invalid or already-used invite token', 400);
+  }
+
+  const row = result.rows[0];
+  if (!row.invite_token_expires_at || new Date(row.invite_token_expires_at) < new Date()) {
+    throw new AppError('This invite has expired', 400);
+  }
+
+  return { email: row.email, fullName: row.full_name ?? null };
+};
+
+/**
  * Accept an invite: validates the raw token against its stored hash and
  * expiry, sets the user's password, and activates the membership.
+ *
+ * `fullName` (already trimmed/validated at the route) is optional so an
+ * older invite page that only sends a password still works. It only ever
+ * FILLS a missing name - a name already on the account is kept, because the
+ * invitee may be an existing user of another school and this public,
+ * token-authenticated call must not rewrite an established profile.
  */
 export const acceptInvite = async (
   token: string,
-  password: string
+  password: string,
+  fullName?: string
 ): Promise<UserWithMembership> => {
   const tokenHash = hashInviteToken(token);
 
@@ -563,8 +602,12 @@ export const acceptInvite = async (
   const passwordHash = await hashPassword(password);
 
   await query(
-    `UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2`,
-    [passwordHash, membership.user_id]
+    `UPDATE users
+     SET password_hash = $1,
+         full_name = COALESCE(NULLIF(BTRIM(full_name), ''), $3),
+         updated_at = NOW()
+     WHERE id = $2`,
+    [passwordHash, membership.user_id, fullName ?? null]
   );
 
   const updatedMembership = await query(
@@ -591,5 +634,6 @@ export default {
   removeUserFromTenant,
   inviteUserToTenant,
   resendInvite,
+  getInviteInfo,
   acceptInvite,
 };

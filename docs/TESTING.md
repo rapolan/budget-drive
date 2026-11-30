@@ -349,7 +349,7 @@ curl http://localhost:4000/api/v1/treasury/status \
 
 **Do:** As admin, go to `/settings` → **Team** tab. Click "Invite User", enter a new email, pick a role (`admin`/`staff`/`instructor` — the dropdown doesn't offer `owner`/`viewer`), submit. Copy the invite link from the response (shape: `http://localhost:5173/accept-invite?token=<64-char-hex>`). Open it in a private/incognito window, set a password, submit.
 
-**Pass looks like:** The invite call returns `201`/`200` with the link. Opening the link renders the **Accept Invite** page (`/accept-invite`) with a password + confirm-password field — not a redirect to `/login` or a blank page. Submitting a matching password pair shows a success message and redirects to `/login` after ~2s. Logging in with the new email + chosen password succeeds and lands on the dashboard.
+**Pass looks like:** The invite call returns `201`/`200` with the link. Opening the link renders the **Accept Invite** page (`/accept-invite`) with a **Your full name** field plus password + confirm-password fields — not a redirect to `/login` or a blank page. Submitting a name and a matching password pair shows a success message and redirects to `/login` after ~2s. Logging in with the new email + chosen password succeeds and lands on the dashboard, and the header shows the name just entered (see §2.81).
 
 **Also check — role enforcement:**
 - Log in as one of the seeded instructor accounts (`marcus.webb@budgetdrivingschool.com` / `InstructorPass123!`). Confirm the sidebar does **not** show Instructors, Vehicles, Scheduling, Instructor Earnings, Treasury, or Settings nav items (these are restricted to `owner`/`admin`/`staff` per `Sidebar.tsx`'s role filter).
@@ -1486,6 +1486,55 @@ TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/driving_school \
 ```
 
 **Pass looks like** (7 tests, explicit no-op without `TEST_DATABASE_URL`; run `npm run migrate` against that database first): booking a 5:30 PM lesson on 2099-07-15 for a Pacific school, with the process TZ forced to `Pacific/Kiritimati` (UTC+14), stores the reminder due times as `2099-07-15 00:30:00` (24h, student and instructor) and `2099-07-15 23:30:00` (1h); the invite email sent at booking reads "Wednesday, July 15, 2099 at 5:30 PM" with `DTSTART:20990716T003000Z`; the 24h, 1h and cancellation emails built from the real lesson row show the school date/time under the same hostile TZ; `getLessonDetails` returns `null` for another tenant; the pending-queue query returns only the due, unsent, not-exhausted row. The test mocks only the SMTP transport (`config/email`), never the database. Booking confirmation is not covered against a lesson with a cost - see the follow-up in ARCHITECTURE.md §51.
+
+---
+
+### 2.81 User names and the profile icon (user-profile-names)
+
+The header shows the signed-in user's real name/email and an initials avatar with a menu (My profile, Log out); `/profile` lets any role edit their own name and phone and change their password; `PATCH /auth/me` updates only the caller's own name/phone; accept-invite collects and saves a name (old links still work); a gentle banner asks nameless users to add one; the Team page labels nameless members accurately. See `docs/ARCHITECTURE.md` §52.
+
+**Backend (mocked-query):**
+```bash
+cd backend
+npx vitest run src/__tests__/authProfileUpdate.test.ts src/__tests__/acceptInviteName.test.ts src/__tests__/acceptInvite.test.ts
+```
+
+**Pass looks like:** `authProfileUpdate.test.ts` - `PATCH /auth/me` trims and saves the caller's own name/phone (the UPDATE's parameters are the JWT's user id and tenant id, then the values) and returns the standard envelope with the refreshed user; apostrophe/accent/non-Latin and exactly-100-character names are accepted; phone is left alone when not sent and cleared by `null` or blank; every role (owner, admin, staff, instructor) may call it; a body carrying `email`, `role`, `tenantId`, `tenant_id`, `userId`, `id` or `membershipStatus` gets a 400 naming the field and runs no SQL; missing/empty/whitespace/null/non-string/101-character/control-character names and bad phones all 400 with no SQL; no token or a garbage token is a 401; a token for a tenant the user has no active membership in 404s (the SQL is asserted to be scoped by `m.tenant_id = $2` and `m.status = 'active'`). `acceptInviteName.test.ts` - the name is saved in the same UPDATE as the password with the `COALESCE(NULLIF(BTRIM(full_name), ''), $3)` guard (an existing name is never overwritten); **old-link fallback:** a body with only a token and password, or a blank name, still returns 200 with the name parameter `NULL` and the same four queries as before; an over-long or non-text name is a 400 before any SQL; `GET /auth/invite-info` returns only `{ email, fullName }`, rejects unknown/used/expired tokens, needs no login, and 400s without a token.
+
+**Backend (real-DB, new file):**
+```bash
+cd backend
+TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/driving_school \
+  npx vitest run src/__tests__/userProfileRealDb.integration.test.ts
+```
+
+**Pass looks like** (8 tests, explicit no-op without `TEST_DATABASE_URL`; run `npm run migrate` against that database first): a user with no name sets their own name/phone and no other user, email or membership changes, and `GET /auth/me` reflects it; bodies carrying `email`/`role`/`userId`/`id`/`tenantId` are rejected and the database is untouched; a token for another tenant (**cross-tenant**) and a suspended membership both 404 and change nothing; phone can be cleared; a real invite accepted with a name saves it and login then returns it; an old-style accept (password only) works and leaves the name `NULL`; accepting never overwrites an existing account name.
+
+**Frontend (mocked, jsdom):**
+```bash
+cd frontend
+npx vitest run src/utils/userDisplay.test.ts src/components/layout src/pages/Profile.test.tsx src/pages/AcceptInvite.test.tsx src/pages/TeamSettings.test.tsx src/api/auth.test.ts
+```
+
+**Pass looks like:** `userDisplay.test.ts` - initials for ordinary, accented, apostrophe, hyphenated, single-name, non-Latin, very long and punctuation-led names; email-letter fallback; `?` for null/empty input, never a throw. `Header.test.tsx` - real name and email shown; never "Admin User" and the old `localStorage` keys are ignored; empty name falls back to the email (not repeated); initials in a round button (the old dead icon is gone); the menu opens with My profile (`/profile`) and Log out, closes on Escape/outside click/choosing an item, reports `aria-expanded`; the instructor layout shows the same identity, avatar menu and banner. `ProfileNameBanner.test.tsx` - shows for null/empty/whitespace names, gone once a name exists, dismissible for the session, hidden on `/profile` and when signed out. `Profile.test.tsx` - editable name/phone vs read-only email/role/school; save sends trimmed values (or `null` for a blank phone) then refreshes the auth context; empty name refused client-side; server errors shown; max lengths mirror the server; change password uses the existing endpoint, checks length/confirmation first, shows the server's message for a wrong current password. `AcceptInvite.test.tsx` - required name field sent with the password, blank refused, pre-fill from the invite lookup (without overwriting what was already typed), form still usable if the lookup fails, server error shown, no lookup without a token. `TeamSettings.test.tsx` - "Invited, not signed up yet" / "Name not set" / name-over-email, with no "Pending User" left. `auth.test.ts` - a wrong current password does not log the user out, any other 401 still does.
+
+**Playwright screenshots (light + dark, desktop 1280x800 + phone 390x844; FAKE users only, against a LOCAL scratch database - force-add with `git add -f`, confirm with `git ls-tree`):**
+```powershell
+# 1. a scratch database + a backend/frontend pointed at it (never a shared database)
+cd backend
+$env:DB_NAME='bdp_profile_shots'; node database/run-all-migrations.js; node database/run-seed.js
+$env:PORT='4100'; $env:ALLOWED_ORIGINS='http://localhost:5273'; $env:FRONTEND_URL='http://localhost:5273'
+npx ts-node src/index.ts                     # leave running
+# 2. in another terminal
+cd frontend
+$env:VITE_API_URL='http://127.0.0.1:4100/api/v1'; npx vite --port 5273 --strictPort   # leave running
+# 3. in a third
+cd frontend
+$env:E2E_BASE_URL='http://localhost:5273'; $env:E2E_API_URL='http://127.0.0.1:4100/api/v1'
+npx playwright test -c playwright.user-profile.config.ts
+```
+
+The spec invites a named staff member (accepts with a name), a nameless instructor (accepts the old-link way) and leaves one invite pending, then checks and screenshots: the header avatar/menu, My profile (including saving and the header updating without a reload), the banner in the instructor layout, the accept-invite name field, and the Team labels. **Run it against a freshly started backend** - the spec makes about five calls to the credential-limited `/auth/login` and `/auth/accept-invite` per run (limit 10 per 15 minutes per IP, in memory), so repeated runs or a failing run's retries trip the limiter. **Pass looks like:** 20 tests pass; look at the screenshots - the menu fits at phone width, the avatar/banner/labels are readable in both themes.
 
 ---
 
