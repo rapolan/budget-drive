@@ -1,6 +1,7 @@
 import React, { ReactNode, useState } from 'react';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
+import { ProfileNameBanner } from './ProfileNameBanner';
 
 interface AppLayoutProps {
   children: ReactNode;
@@ -24,6 +25,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
       <div className="flex flex-1 flex-col overflow-hidden">
         <Header onMenuClick={() => setSidebarOpen(true)} />
         <main className="flex-1 overflow-y-auto p-4 sm:p-6">
+          <ProfileNameBanner />
           {children}
         </main>
       </div>

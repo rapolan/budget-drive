@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Calendar, Users, User as UserIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { Header } from './Header';
+import { ProfileNameBanner } from './ProfileNameBanner';
 
 interface InstructorLayoutProps {
   children: ReactNode;
@@ -52,6 +53,7 @@ export const InstructorLayout: React.FC<InstructorLayoutProps> = ({ children }) 
           })}
         </nav>
         <main className="flex-1 overflow-y-auto p-4 sm:p-6">
+          <ProfileNameBanner />
           {children}
         </main>
       </div>

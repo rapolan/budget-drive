@@ -1,13 +1,17 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
-import { Car, Lock, Eye, EyeOff, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Car, Lock, Eye, EyeOff, AlertCircle, CheckCircle2, User } from 'lucide-react';
 import { authApi } from '@/api/auth';
+
+const NAME_MAX_LENGTH = 100;
 
 export const AcceptInvitePage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const token = searchParams.get('token');
 
+  const [fullName, setFullName] = useState('');
+  const [inviteEmail, setInviteEmail] = useState<string | null>(null);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -15,12 +19,36 @@ export const AcceptInvitePage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
+  // Pre-fill the name (and show which email is joining) when the invite is
+  // valid. A failed lookup is not an error here - the form still works and
+  // submitting reports an invalid/expired link itself.
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    authApi
+      .getInviteInfo(token)
+      .then((response) => {
+        if (cancelled || !response.success || !response.data) return;
+        setInviteEmail(response.data.email);
+        const existingName = response.data.fullName;
+        if (existingName) setFullName((current) => current || existingName);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
     if (!token) {
       setError('This invite link is missing its token. Ask for a new invite.');
+      return;
+    }
+    if (!fullName.trim()) {
+      setError('Please enter your full name');
       return;
     }
     if (!password) {
@@ -34,7 +62,7 @@ export const AcceptInvitePage: React.FC = () => {
 
     setIsSubmitting(true);
     try {
-      await authApi.acceptInvite(token, password);
+      await authApi.acceptInvite(token, password, fullName.trim());
       setSuccess(true);
       setTimeout(() => navigate('/login'), 2000);
     } catch (err: any) {
@@ -52,7 +80,7 @@ export const AcceptInvitePage: React.FC = () => {
             <Car className="h-8 w-8 text-white" />
           </div>
           <h1 className="text-2xl font-bold text-tx-primary">Accept Invite</h1>
-          <p className="text-tx-secondary mt-1">Set a password to activate your account</p>
+          <p className="text-tx-secondary mt-1">Tell us your name and set a password to activate your account</p>
         </div>
 
         <div className="bg-surface rounded-2xl shadow-xl p-8">
@@ -78,6 +106,35 @@ export const AcceptInvitePage: React.FC = () => {
                   </p>
                 </div>
               )}
+
+              {inviteEmail && (
+                <p className="text-sm text-tx-secondary">
+                  Joining as <span className="font-medium text-tx-primary break-all">{inviteEmail}</span>
+                </p>
+              )}
+
+              <div>
+                <label htmlFor="fullName" className="block text-sm font-medium text-tx-secondary mb-2">
+                  Your full name
+                </label>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                    <User className="h-5 w-5 text-tx-muted" />
+                  </div>
+                  <input
+                    id="fullName"
+                    type="text"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="First and last name"
+                    autoComplete="name"
+                    maxLength={NAME_MAX_LENGTH}
+                    required
+                    className="block w-full pl-10 pr-4 py-3 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent transition-all text-tx-primary placeholder-gray-400"
+                    disabled={isSubmitting}
+                  />
+                </div>
+              </div>
 
               <div>
                 <label htmlFor="password" className="block text-sm font-medium text-tx-secondary mb-2">

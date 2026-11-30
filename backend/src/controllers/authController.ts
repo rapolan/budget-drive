@@ -79,12 +79,66 @@ export const getCurrentUser = asyncHandler(async (req: Request, res: Response) =
 });
 
 /**
+ * @route   PATCH /api/v1/auth/me
+ * @desc    Update the caller's OWN full name and phone (nothing else)
+ * @access  Private (any authenticated role)
+ */
+export const updateCurrentUser = asyncHandler(async (req: Request, res: Response) => {
+  const userId = req.user?.userId;
+  const tenantId = req.user?.tenantId;
+
+  if (!userId || !tenantId) {
+    res.status(401).json({
+      success: false,
+      error: 'Not authenticated',
+    });
+    return;
+  }
+
+  // Only these two fields are ever read from the body; the route's
+  // rejectUnknownBodyFields guard already refused anything else.
+  const { fullName, phone } = req.body as { fullName: string; phone?: string | null };
+  const user = await authService.updateCurrentUserProfile(userId, tenantId, { fullName, phone });
+
+  res.json({
+    success: true,
+    data: user,
+    message: 'Profile updated',
+  });
+});
+
+/**
+ * @route   GET /api/v1/auth/invite-info?token=...
+ * @desc    Look up a pending invite (to pre-fill the accept-invite form)
+ * @access  Public (requires a valid invite token)
+ */
+export const getInviteInfo = asyncHandler(async (req: Request, res: Response) => {
+  const token = req.query.token;
+
+  if (typeof token !== 'string' || !token) {
+    res.status(400).json({
+      success: false,
+      error: 'Invite token is required',
+    });
+    return;
+  }
+
+  const info = await userService.getInviteInfo(token);
+
+  res.json({
+    success: true,
+    data: info,
+  });
+});
+
+/**
  * @route   POST /api/v1/auth/accept-invite
- * @desc    Accept a team invite: sets a password and activates the membership
+ * @desc    Accept a team invite: sets a password (and the user's name, when
+ *          provided) and activates the membership
  * @access  Public (requires a valid invite token)
  */
 export const acceptInvite = asyncHandler(async (req: Request, res: Response) => {
-  const { token, password } = req.body;
+  const { token, password, fullName } = req.body;
 
   if (!token || !password) {
     res.status(400).json({
@@ -94,7 +148,10 @@ export const acceptInvite = asyncHandler(async (req: Request, res: Response) => 
     return;
   }
 
-  const membership = await userService.acceptInvite(token, password);
+  // fullName is optional so invite links accepted by an older client (which
+  // only sent a password) keep working; the route's validateFullName has
+  // already trimmed/validated it, or set it to undefined when blank.
+  const membership = await userService.acceptInvite(token, password, fullName);
 
   res.json({
     success: true,

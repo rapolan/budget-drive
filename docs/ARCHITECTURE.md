@@ -1548,4 +1548,58 @@ The only visible wording change is the *time* in the four reminder-pipeline emai
 
 ---
 
+## 52. User names and the profile icon (user-profile-names)
+
+No migration: `users.full_name` and `users.phone` already exist (`full_name` nullable since migration 002; `phone` is `varchar(20)`). No new dependency.
+
+### What was wrong (all three reported findings verified)
+
+1. **Header** (`Header.tsx`) printed `localStorage['user_name'] || 'Admin User'` and `localStorage['user_email']`. Nothing in the frontend ever writes those keys, so every user was "Admin User" with no email, and the round icon was a button with no handler. `InstructorLayout` has no fallback of its own - it renders the same `Header` - so one fix covers both layouts. No other layout or component had the fallback (`Sidebar` and `AccountSwitcher` never print the user's name).
+2. **Accept invite** collected only a password; `inviteUserToTenant` creates the user with `full_name = NULL`, so `TeamSettings` showed "Pending User" for invited *and* active members forever.
+3. **No self-service**: `PATCH /users/:id` is `requireRole('owner','admin')` and edits memberships, so an ordinary user had no way to set their own name or phone.
+
+### Header identity and avatar menu
+
+`Header` renders `UserMenu` (`components/layout/UserMenu.tsx`), which reads the signed-in user from `useAuth()` only. The name shown is the trimmed full name, else the email (never repeated on a second line); the avatar is a round button with initials; clicking it opens a menu with **My profile** (`/profile`) and **Log out** (the old standalone logout icon was folded into it). The menu repeats name and email, because the inline name/email block is hidden below the `sm` breakpoint. Outside-click, Escape and choosing an item close it; `aria-haspopup`/`aria-expanded` are set. `utils/userDisplay.ts` holds `getDisplayName`, `hasFullName` and `getInitials` - first letters of the first and last word of the name (`\p{L}` based, so apostrophes, accents and non-Latin names work; code-point safe), falling back to the email's first letter/digit, then `?`; none of it can throw on null/empty input.
+
+### My profile (`/profile`, `pages/Profile.tsx`)
+
+One route for every role - no `RequireRole`, because it is the user's own account. `ProfileRoute` in `App.tsx` only chooses the shell: `InstructorLayout` for instructors, `AppLayout` for everyone else. Editable: full name (max 100) and phone (max 20). Read-only: email, role, school name. A **Change password** section calls the *existing* `POST /auth/change-password` (client-side: min 8 characters, confirmation must match). Saving calls `authApi.updateProfile` and then `useAuth().refreshUser()`, so the header changes immediately. This page is the sign-in *account*; an instructor's own record (license, contact info, calendar feed) stays at `/my/profile` and is untouched.
+
+**Session-preservation wrinkle in `authApi.changePassword`:** the endpoint answers a wrong *current* password with `401`, and the shared axios interceptor treats every 401 as an expired session and deletes the stored token - a typo would silently log the user out. `changePassword` now captures the token/tenant id first and restores them for that one case (a `401` whose message is "Current password is incorrect"); any other 401 (a genuinely expired token) is left to log out as before. The backend status code was deliberately not changed (existing endpoint, backward compatible) - see follow-ups.
+
+### `PATCH /api/v1/auth/me` (self-service)
+
+Authenticated users of any role; `{ success, data, message }` envelope; `data` is the same payload as `GET /auth/me` so the client can refresh from it. Route-layer middleware (all in `middleware/validate.ts`, the hand-rolled pattern): `rejectUnknownBodyFields(['fullName','phone'])` - any other field (`email`, `role`, `tenantId`, `userId`, `id`, `membershipStatus`, ...) is rejected with **400**, not silently ignored; `validateFullName` (required, trimmed in place, 1-100 Unicode characters, no control characters; apostrophes, hyphens and accents are allowed); `validateOptionalPhone` (absent = leave unchanged, `null`/blank = clear, otherwise trimmed, <= 20 chars, digits and `+ ( ) . - # x` and spaces only).
+
+The SQL lives in `authService.updateCurrentUserProfile`: it updates **only** `full_name` (and `phone` when sent) for the user id and tenant id taken from the verified JWT - never the body - and only `WHERE EXISTS` an *active* membership of that user in that tenant, so a token for a tenant the user does not belong to (or a suspended membership) changes nothing and returns 404. No personal data is logged.
+
+### Accept invite saves the name
+
+`AcceptInvite.tsx` has a required **Your full name** field (max 100) sent with the password; `POST /auth/accept-invite` accepts an optional `fullName` (route-level `validateFullName(..., { required: false })`: blank/missing = not provided). **Backward compatible:** an old link/cached page that sends only a password still activates the account, leaves the name empty, and the user is then prompted by the banner below.
+
+- `userService.acceptInvite` stores the name with `COALESCE(NULLIF(BTRIM(full_name), ''), $3)`: it only *fills* a missing name and never overwrites one already on the account (a user can belong to several schools, and this call is authenticated only by the invite token).
+- New public **`GET /auth/invite-info?token=`** returns just `{ email, fullName }` for a valid pending invite (same validity rules and generic error as accept) so the form can show who is joining and pre-fill a name already on file. Note the invite modal itself does not collect a name today (`usersApi.invite` accepts one but the backend ignores it), so a pre-fill can only occur for an existing account being invited to another school. It is deliberately **not** behind `authLimiter`: the token is a secret 256-bit value, and every page load makes one lookup, which would otherwise burn the 10-per-15-minutes credential budget (shared with login and accept-invite for the whole IP, e.g. a school office). The general `apiLimiter` still applies.
+
+### "Add your name" banner
+
+`ProfileNameBanner` (rendered at the top of `<main>` in both `AppLayout` and `InstructorLayout`) shows "Add your name so your team can recognize you. Go to My profile" while `fullName` is empty/whitespace. Dismissing hides it for the rest of the browser session (`useSessionState`, keyed by user id), so it returns at the next sign-in until a name exists; it is never shown on `/profile` itself, and it disappears for good once a name is saved.
+
+### Team page labels
+
+`TeamSettings` replaces "Pending User": a member with a name shows name over email; with no name and status `invited` shows the email over "Invited, not signed up yet"; with no name otherwise shows the email over "Name not set". The status badge and every action are unchanged. The row avatar uses the same `getInitials`.
+
+### Instructor names can disagree with account names
+
+`instructors.full_name` (the instructor *record* used for scheduling, lessons, emails and earnings) and `users.full_name` (the sign-in account, now editable by the user) are separate columns, linked only by `user_tenant_memberships.instructor_id`. Nothing syncs them, so an instructor who edits their account name here will not change what appears on lessons or schedules, and an admin editing the instructor record does not change the account name. This task deliberately did not touch the instructors table.
+
+### Known follow-ups (found, not fixed)
+
+- **Possible account takeover through invites (security - needs a decision).** `inviteUserToTenant` accepts any email, including one that already belongs to an existing account, and `acceptInvite` then sets `password_hash` for that user. An owner/admin of any school can therefore invite an existing user's email, accept their own invite with a password they choose, and take over that account (and its memberships in other schools). Pre-existing; this task only made the name write non-destructive (`COALESCE`). A fix would not set a password when the account already has one.
+- `POST /auth/change-password` returns `401` for a wrong current password; `400`/`403` would not collide with the interceptor's "expired session" handling (the frontend works around it, above).
+- The Team table does not scroll horizontally on a phone (Status/Role/Actions are cut off), and the accept-invite page hard-codes a light gradient so its heading is nearly invisible in dark mode. Both pre-existing.
+- The invite modal does not collect a name, so an admin cannot pre-set one.
+
+---
+
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).

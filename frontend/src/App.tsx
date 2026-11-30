@@ -29,6 +29,7 @@ import { SettingsPage } from '@/pages/Settings';
 import { InstructorMyTodayPage } from '@/pages/instructor/MyToday';
 import { InstructorMyStudentsPage } from '@/pages/instructor/MyStudents';
 import { InstructorMyProfilePage } from '@/pages/instructor/MyProfile';
+import { ProfilePage } from '@/pages/Profile';
 import { LoginPage } from '@/pages/Login';
 import { AcceptInvitePage } from '@/pages/AcceptInvite';
 import { SignupPage } from '@/pages/Signup';
@@ -122,7 +123,21 @@ const RoleLandingRedirect: React.FC = () => {
   );
 };
 
-// Every route below except "/" and the instructor's own "/my/*" tree is
+// "My profile" (/profile) is the one page every signed-in role can open - the
+// account itself, not a feature - so it has no RequireRole gate. Only the
+// surrounding shell differs: instructors get their focused layout, everyone
+// else the standard one.
+const ProfileRoute: React.FC = () => {
+  const { user } = useAuth();
+  const Layout = user?.role === 'instructor' ? InstructorLayout : AppLayout;
+  return (
+    <Layout>
+      <ProfilePage />
+    </Layout>
+  );
+};
+
+// Every route below except "/", "/profile" and the instructor's own "/my/*" tree is
 // admin/staff territory - mirrors Sidebar.tsx's own per-item `roles`
 // arrays, so the route gates and the nav visibility stay in sync by
 // construction.
@@ -158,6 +173,15 @@ function AppRoutes() {
         element={
           <ProtectedRoute>
             <RoleLandingRedirect />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/profile"
+        element={
+          <ProtectedRoute>
+            <ProfileRoute />
           </ProtectedRoute>
         }
       />

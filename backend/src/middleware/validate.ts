@@ -191,6 +191,112 @@ export const validateNumeric = (fields: string[]) => {
   };
 };
 
+// A person's full name as typed into a profile/invite form. Trims (in
+// place - like validateNumeric, this MUTATES req.body so downstream layers
+// only ever see the trimmed value), requires a non-empty string of at most
+// FULL_NAME_MAX_LENGTH characters (counted as Unicode characters, so an
+// accented or non-Latin name isn't penalized), and rejects control
+// characters. Apostrophes, hyphens and accents are all legitimate in names
+// and are deliberately NOT restricted. `required: false` treats a missing
+// or blank value as "not provided" (req.body[field] becomes undefined)
+// rather than an error - used where an older client can't send a name yet.
+export const FULL_NAME_MAX_LENGTH = 100;
+const hasControlCharacter = (text: string): boolean =>
+  Array.from(text).some((char) => {
+    const code = char.charCodeAt(0);
+    return code < 0x20 || code === 0x7f;
+  });
+
+export const validateFullName = (field: string = 'fullName', options: { required?: boolean } = {}) => {
+  const required = options.required !== false;
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const raw = req.body?.[field];
+
+    if (raw !== undefined && raw !== null && typeof raw !== 'string') {
+      throw new AppError('Full name must be text', 400);
+    }
+
+    const value = typeof raw === 'string' ? raw.trim() : '';
+    if (!value) {
+      if (required) {
+        throw new AppError('Full name is required', 400);
+      }
+      if (req.body) req.body[field] = undefined;
+      next();
+      return;
+    }
+
+    if (Array.from(value).length > FULL_NAME_MAX_LENGTH) {
+      throw new AppError(`Full name must be ${FULL_NAME_MAX_LENGTH} characters or fewer`, 400);
+    }
+    if (hasControlCharacter(value)) {
+      throw new AppError('Full name contains invalid characters', 400);
+    }
+
+    req.body[field] = value;
+    next();
+  };
+};
+
+// An optional phone number. Absent (undefined) means "leave unchanged";
+// null or a blank string means "clear it" (normalized to null); anything
+// else is trimmed and must look like a phone number and fit users.phone's
+// varchar(20). Mutates req.body like validateFullName.
+export const PHONE_MAX_LENGTH = 20;
+const PHONE_PATTERN = /^[0-9+().\-#xX\s]+$/;
+
+export const validateOptionalPhone = (field: string = 'phone') => {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const raw = req.body?.[field];
+
+    if (raw === undefined) {
+      next();
+      return;
+    }
+    if (raw !== null && typeof raw !== 'string') {
+      throw new AppError('Phone must be text', 400);
+    }
+
+    const value = typeof raw === 'string' ? raw.trim() : '';
+    if (!value) {
+      req.body[field] = null;
+      next();
+      return;
+    }
+
+    if (value.length > PHONE_MAX_LENGTH) {
+      throw new AppError(`Phone must be ${PHONE_MAX_LENGTH} characters or fewer`, 400);
+    }
+    if (!PHONE_PATTERN.test(value)) {
+      throw new AppError('Phone contains invalid characters', 400);
+    }
+
+    req.body[field] = value;
+    next();
+  };
+};
+
+// Rejects a request body carrying any field outside the allowed list.
+// Self-service endpoints use this so a caller can never smuggle in a field
+// the endpoint must not touch (email, role, tenant or user id) - the
+// rejection is explicit rather than a silent ignore, so a mistaken client
+// finds out immediately. Only field NAMES appear in the error, never values.
+export const rejectUnknownBodyFields = (allowed: string[]) => {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const body = req.body;
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+      throw new AppError('Request body must be a JSON object', 400);
+    }
+
+    const unsupported = Object.keys(body).filter((key) => !allowed.includes(key));
+    if (unsupported.length > 0) {
+      throw new AppError(`Unsupported field(s): ${unsupported.join(', ')}`, 400);
+    }
+
+    next();
+  };
+};
+
 // Sanitize input (basic XSS prevention)
 export const sanitizeInput = (input: any): any => {
   if (typeof input === 'string') {
