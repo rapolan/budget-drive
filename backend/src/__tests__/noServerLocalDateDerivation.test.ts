@@ -51,6 +51,9 @@ const TARGET_FILES = [
   'src/services/tenantService.ts',
   'src/services/instructorLicenseNotificationService.ts',
   'src/services/transcriptService.ts',
+  'src/services/notificationProcessor.ts',
+  'src/services/notificationQueueService.ts',
+  'src/templates/emailTemplates.ts',
   'src/utils/tenantTime.ts',
 ];
 
@@ -94,8 +97,6 @@ const ALLOWLIST: Record<string, string[]> = {
     `rawMergedDate.toISOString().split('T')[0]`,
   ],
   'src/services/lessonInviteService.ts': [
-    // DATE-column extraction.
-    `lesson.lesson_date.toISOString().split('T')[0]`,
     // RFC 5545 DTSTAMP - a UTC creation instant, not a calendar-date derivation.
     'DTSTAMP:${toICSUtc(new Date())}',
   ],
@@ -117,6 +118,9 @@ const ALLOWLIST: Record<string, string[]> = {
     `reference: Date = new Date()`,
   ],
   'src/services/bookingPresetsService.ts': [],
+  'src/services/notificationProcessor.ts': [],
+  'src/services/notificationQueueService.ts': [],
+  'src/templates/emailTemplates.ts': [],
   'src/services/dashboardService.ts': [
     // DATE-column extraction for the review queue's end-time-passed check.
     `row.date.toISOString().split('T')[0]`,

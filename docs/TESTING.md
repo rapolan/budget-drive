@@ -1457,6 +1457,38 @@ Creates its own self-contained fixture in `beforeAll` (one student via direct AP
 
 ---
 
+### 2.80 Email dates and times use the school's clock (email-dates-tenant-time)
+
+Lesson reminder, confirmation, cancellation and invite emails print the lesson's date and time as the SCHOOL's wall-clock ("Thursday, December 31, 2026", "5:30 PM"), and reminder due times are stored as real UTC instants. See `docs/ARCHITECTURE.md` §51 for the design, the list of every email site checked, and the follow-ups found but not fixed.
+
+**Unit / mocked (no database):**
+```bash
+cd backend
+npx vitest run src/__tests__/emailDatesTenantTime.test.ts src/__tests__/notificationProcessorEmailDates.test.ts src/__tests__/lessonInviteEmailDates.test.ts src/__tests__/lessonBookingNotificationQueue.test.ts src/__tests__/noServerLocalDateDerivation.test.ts
+```
+
+**Pass looks like:** `emailDatesTenantTime.test.ts` (the pure formatters, Pacific school) - an evening lesson that is already the next day in UTC prints the school date; both daylight-saving transition days keep their date; a 24h reminder for a 9:00 AM lesson is due 8:00 AM the day before across spring-forward and 10:00 AM across fall-back (24 real hours); the first slot after the spring-forward gap is due 1:00 AM; 12-hour time text handles midnight/noon and returns a malformed value unchanged. `notificationProcessorEmailDates.test.ts` - all four notification types show "Thursday, December 31, 2026" and "5:30 PM" (never `17:30:00` or "January 1") in subject, HTML and text; a tenant with no timezone setting falls back to the default zone; the lesson query reads `l.date::text` and is scoped to the queue row's tenant. `lessonInviteEmailDates.test.ts` - the invite subject/body show the school date/time while only the `.ics` carries the UTC instant (`DTSTART:20270101T013000Z`); spring-forward day uses the PDT offset. `lessonBookingNotificationQueue.test.ts` gained 1 test - each reminder's due time is bound as an ISO string through `utcTimestampParamSql`, never a `Date`. `noServerLocalDateDerivation.test.ts` now also scans the notification processor/queue service and email templates.
+
+**Any-machine-timezone check (run once per zone; all must pass):**
+```powershell
+cd backend
+foreach ($tz in 'UTC','America/New_York','Asia/Tokyo','Pacific/Kiritimati') {
+  $env:TZ = $tz
+  npx vitest run src/__tests__/emailDatesTenantTime.test.ts src/__tests__/notificationProcessorEmailDates.test.ts src/__tests__/lessonInviteEmailDates.test.ts
+}
+```
+
+**Real-DB (new file):**
+```bash
+cd backend
+TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/driving_school \
+  npx vitest run src/__tests__/emailDatesTenantTimeRealDb.integration.test.ts
+```
+
+**Pass looks like** (7 tests, explicit no-op without `TEST_DATABASE_URL`; run `npm run migrate` against that database first): booking a 5:30 PM lesson on 2099-07-15 for a Pacific school, with the process TZ forced to `Pacific/Kiritimati` (UTC+14), stores the reminder due times as `2099-07-15 00:30:00` (24h, student and instructor) and `2099-07-15 23:30:00` (1h); the invite email sent at booking reads "Wednesday, July 15, 2099 at 5:30 PM" with `DTSTART:20990716T003000Z`; the 24h, 1h and cancellation emails built from the real lesson row show the school date/time under the same hostile TZ; `getLessonDetails` returns `null` for another tenant; the pending-queue query returns only the due, unsent, not-exhausted row. The test mocks only the SMTP transport (`config/email`), never the database. Booking confirmation is not covered against a lesson with a cost - see the follow-up in ARCHITECTURE.md §51.
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.

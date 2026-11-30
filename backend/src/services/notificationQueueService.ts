@@ -24,6 +24,7 @@
 
 import { query } from '../config/database';
 import { keysToCamel } from '../utils/caseConversion';
+import { utcTimestampParamSql } from '../utils/tenantTime';
 import { createLogger } from '../utils/logger';
 
 const logger = createLogger('NotificationQueueService');
@@ -213,9 +214,9 @@ export const createTestNotification = async (
     `INSERT INTO notification_queue (
       tenant_id, lesson_id, notification_type, recipient_email, recipient_type,
       scheduled_send_time, status, created_at, updated_at
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW())
+    ) VALUES ($1, $2, $3, $4, $5, ${utcTimestampParamSql(6)}, $7, NOW(), NOW())
     RETURNING id, scheduled_send_time`,
-    [tenantId, lessonId, 'reminder_24h', email, 'student', scheduledTime, 'pending']
+    [tenantId, lessonId, 'reminder_24h', email, 'student', scheduledTime.toISOString(), 'pending']
   );
 
   logger.info('Created test notification', { tenantId, lessonId, notificationId: result.rows[0].id });
