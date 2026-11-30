@@ -18,7 +18,13 @@ import { createLogger } from '../utils/logger';
 import * as notificationService from './notificationService';
 import * as feeFlagService from './feeFlagService';
 import { getActiveDriverTrainingEnrollment, hasCompletedInternalDriverEducation } from './enrollmentService';
-import { resolveTenantTimezone, formatInTenantZone, zonedWallClockToUtc } from '../utils/tenantTime';
+import {
+  resolveTenantTimezone,
+  formatInTenantZone,
+  zonedWallClockToUtc,
+  instantBeforeTenantWallClock,
+  utcTimestampParamSql,
+} from '../utils/tenantTime';
 import { syncLessonToGoogle, removeLessonEventFromInstructorCalendar } from './googleCalendarSyncService';
 
 const logger = createLogger('LessonService');
@@ -672,10 +678,12 @@ export const createLesson = async (
       // Calculate notification times - lessonDate/lessonStartTime are
       // tenant wall-clock strings, so the actual instant the lesson starts
       // (what reminder offsets are computed against) must go through the
-      // tenant timezone, not a naive process-local parse.
-      const lessonDateTime = zonedWallClockToUtc(lessonDate, lessonStartTime, timezone);
-      const twentyFourHoursBefore = new Date(lessonDateTime.getTime() - 24 * 60 * 60 * 1000);
-      const oneHourBefore = new Date(lessonDateTime.getTime() - 60 * 60 * 1000);
+      // tenant timezone, not a naive process-local parse. scheduled_send_time
+      // is a UTC wall-clock `timestamp without time zone`, so each instant is
+      // bound as an ISO string through utcTimestampParamSql (never as a Date,
+      // which pg would serialize in the process's own zone).
+      const twentyFourHoursBefore = instantBeforeTenantWallClock(lessonDate, lessonStartTime, timezone, 24);
+      const oneHourBefore = instantBeforeTenantWallClock(lessonDate, lessonStartTime, timezone, 1);
 
     // Queue booking confirmation (send immediately) for student
     if (studentEmail) {
@@ -694,8 +702,8 @@ export const createLesson = async (
         `INSERT INTO notification_queue (
           tenant_id, lesson_id, notification_type, recipient_email, recipient_type,
           scheduled_send_time, status, created_at, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, 'pending', NOW(), NOW())`,
-        [tenantId, lesson.id, 'reminder_24h', studentEmail, 'student', twentyFourHoursBefore]
+        ) VALUES ($1, $2, $3, $4, $5, ${utcTimestampParamSql(6)}, 'pending', NOW(), NOW())`,
+        [tenantId, lesson.id, 'reminder_24h', studentEmail, 'student', twentyFourHoursBefore.toISOString()]
       );
     }
 
@@ -705,8 +713,8 @@ export const createLesson = async (
         `INSERT INTO notification_queue (
           tenant_id, lesson_id, notification_type, recipient_email, recipient_type,
           scheduled_send_time, status, created_at, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, 'pending', NOW(), NOW())`,
-        [tenantId, lesson.id, 'reminder_1h', studentEmail, 'student', oneHourBefore]
+        ) VALUES ($1, $2, $3, $4, $5, ${utcTimestampParamSql(6)}, 'pending', NOW(), NOW())`,
+        [tenantId, lesson.id, 'reminder_1h', studentEmail, 'student', oneHourBefore.toISOString()]
       );
     }
 
@@ -726,8 +734,8 @@ export const createLesson = async (
           `INSERT INTO notification_queue (
             tenant_id, lesson_id, notification_type, recipient_email, recipient_type,
             scheduled_send_time, status, created_at, updated_at
-          ) VALUES ($1, $2, $3, $4, $5, $6, 'pending', NOW(), NOW())`,
-          [tenantId, lesson.id, 'reminder_24h', instructorEmail, 'instructor', twentyFourHoursBefore]
+          ) VALUES ($1, $2, $3, $4, $5, ${utcTimestampParamSql(6)}, 'pending', NOW(), NOW())`,
+          [tenantId, lesson.id, 'reminder_24h', instructorEmail, 'instructor', twentyFourHoursBefore.toISOString()]
         );
       }
     }

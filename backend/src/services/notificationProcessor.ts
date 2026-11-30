@@ -1,5 +1,11 @@
 import pool from '../config/database';
 import { createEmailTransporter, getEmailConfig } from '../config/email';
+import { getTenantSettings } from './tenantService';
+import {
+  resolveTenantTimezone,
+  formatTenantDateLong,
+  formatWallClockTime12h,
+} from '../utils/tenantTime';
 import {
   generate24HourReminderEmail,
   generate1HourReminderEmail,
@@ -92,7 +98,10 @@ export class NotificationProcessor {
   }
 
   /**
-   * Get pending notifications ready to send
+   * Get pending notifications ready to send. scheduled_send_time is a UTC
+   * wall-clock `timestamp without time zone` (lessonService writes the real
+   * reminder instant through utcTimestampParamSql), so "due" is compared
+   * against the current UTC wall-clock explicitly.
    */
   private async getPendingNotifications(): Promise<NotificationQueueItem[]> {
     const client = await pool.connect();
@@ -100,9 +109,9 @@ export class NotificationProcessor {
       const result = await client.query(
         `SELECT * FROM notification_queue
          WHERE status = 'pending'
-         AND scheduled_for <= NOW()
-         AND retry_count < $1
-         ORDER BY scheduled_for ASC
+         AND scheduled_send_time <= (NOW() AT TIME ZONE 'UTC')
+         AND attempt_count < $1
+         ORDER BY scheduled_send_time ASC
          LIMIT $2`,
         [this.maxRetries, this.batchSize]
       );
@@ -165,9 +174,15 @@ export class NotificationProcessor {
   }
 
   /**
-   * Get lesson details from database
+   * Get lesson details from database. lessons.date/start_time/end_time are
+   * the school's own wall-clock (see docs/ARCHITECTURE.md section 7), so the
+   * date is read as text (never a pg Date, which pg parses in the Node
+   * process's zone) and rendered with the tenant-time helpers.
    */
   private async getLessonDetails(lessonId: string, tenantId: string): Promise<LessonDetails | null> {
+    const settings = await getTenantSettings(tenantId);
+    const timezone = resolveTenantTimezone(settings?.timezone);
+
     const client = await pool.connect();
     try {
       const result = await client.query(
@@ -180,7 +195,7 @@ export class NotificationProcessor {
           i.full_name as instructor_name,
           i.email as instructor_email,
           l.lesson_type,
-          l.lesson_date::text,
+          l.date::text as lesson_date,
           l.start_time,
           l.end_time,
           EXTRACT(EPOCH FROM (l.end_time::time - l.start_time::time))/60 as duration,
@@ -212,12 +227,7 @@ export class NotificationProcessor {
         instructorName: row.instructor_name,
         instructorEmail: row.instructor_email,
         lessonType: row.lesson_type,
-        lessonDate: new Date(row.lesson_date).toLocaleDateString('en-US', {
-          weekday: 'long',
-          year: 'numeric',
-          month: 'long',
-          day: 'numeric',
-        }),
+        lessonDate: formatTenantDateLong(row.lesson_date, timezone),
         startTime: row.start_time,
         endTime: row.end_time,
         duration: parseInt(row.duration),
@@ -244,7 +254,7 @@ export class NotificationProcessor {
       instructorName: lesson.instructorName,
       lessonType: lesson.lessonType,
       lessonDate: lesson.lessonDate,
-      lessonTime: lesson.startTime,
+      lessonTime: formatWallClockTime12h(lesson.startTime),
       duration: lesson.duration,
       vehicleInfo: lesson.vehicleMake
         ? `${lesson.vehicleYear} ${lesson.vehicleMake} ${lesson.vehicleModel}`

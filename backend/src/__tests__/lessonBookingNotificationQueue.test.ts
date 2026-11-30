@@ -146,6 +146,55 @@ describe('booking a lesson queues notification_queue rows (bug: table had no mig
       expect(sql).toMatch(/scheduled_send_time, status, created_at, updated_at/);
     }
   });
+
+  it('writes each reminder due time as the real instant (ISO string through utcTimestampParamSql), for an evening Pacific lesson that is the next day in UTC', async () => {
+    const { createLesson } = await import('../services/lessonService');
+
+    mockQuery
+      .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID }]))
+      .mockResolvedValueOnce(
+        queryResult([{ id: 'enrollment-1', student_id: STUDENT_ID, tenant_id: TENANT_ID, program_type: 'driver_training', status: 'active' }])
+      )
+      .mockResolvedValueOnce(queryResult([{ id: INSTRUCTOR_ID }]))
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }]))
+      .mockResolvedValueOnce(queryResult([{ id: 'vehicle-explicit' }]));
+    mockValidateLessonBooking.mockResolvedValueOnce({ valid: true, conflicts: [] });
+    mockQuery
+      .mockResolvedValueOnce(queryResult([]))
+      .mockResolvedValueOnce(
+        queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, instructor_id: INSTRUCTOR_ID, vehicle_id: 'vehicle-explicit', cost: 0, status: 'scheduled' }])
+      )
+      .mockResolvedValueOnce(queryResult([{ email: 'student@example.com', full_name: 'Jane Doe' }]))
+      .mockResolvedValueOnce(queryResult([{ email: 'instructor@example.com' }]))
+      .mockResolvedValue(queryResult([]));
+
+    // 5:30 PM PDT on 2099-07-15 is 00:30 UTC on 2099-07-16.
+    await createLesson(TENANT_ID, {
+      studentId: STUDENT_ID,
+      instructorId: INSTRUCTOR_ID,
+      vehicleId: 'vehicle-explicit',
+      date: '2099-07-15',
+      startTime: '17:30:00',
+      endTime: '19:30:00',
+      duration: 120,
+      cost: 0,
+    });
+
+    const reminderCalls = mockQuery.mock.calls.filter(
+      ([sql, params]) =>
+        typeof sql === 'string' &&
+        sql.includes('INSERT INTO notification_queue') &&
+        ['reminder_24h', 'reminder_1h'].includes((params as unknown[])[2] as string)
+    );
+    expect(reminderCalls).toHaveLength(3); // student 24h, student 1h, instructor 24h
+
+    for (const [sql, params] of reminderCalls) {
+      expect(sql).toContain(`($6::timestamptz AT TIME ZONE 'UTC')`);
+      const [, , type, , , dueTime] = params as unknown[];
+      expect(typeof dueTime).toBe('string'); // never a Date, which pg would serialize in the process's own zone
+      expect(dueTime).toBe(type === 'reminder_24h' ? '2099-07-15T00:30:00.000Z' : '2099-07-15T23:30:00.000Z');
+    }
+  });
 });
 
 describe('GET /api/v1/notifications/history (bug: notification_queue had no migration, this always 500\'d)', () => {

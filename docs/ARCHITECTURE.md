@@ -1379,8 +1379,8 @@ Everything below shares the identical root cause and fix pattern as the sites ab
 
 - **`dashboardService.ts`'s review-queue "overdue" check** (`getLessonsNeedingReview`, `row.date.toISOString().split('T')[0]`) - a day-shifted date could make a lesson needing review appear or disappear from the dashboard a day early/late. Not money, not the cancellation window, not a booking decision - a dashboard display/triage list.
 - **`studentService.ts`'s archive-eligibility checks** (3-4 sites: `lessons.date`, `learner_permit_expiration`, `completed_at`, compared against tenant-local "today"/"this year") - could skew which students are flagged archive-eligible by a day near a tenant-local day/year boundary.
-- **`notificationProcessor.ts`'s reminder-email date/weekday** (`new Date(row.lesson_date).toLocaleDateString('en-US', {...})`, no `timeZone` option) - shows the wrong date/weekday in a lesson-reminder email whenever the server's process timezone differs from the tenant's, independent of any hostile-clock edge case (this one is live today on any zone mismatch, not just under an adversarial TZ).
-- **`lessonInviteService.ts`'s invite email date** (`lesson.lesson_date.toISOString().split('T')[0]`) - same bug class, email display only.
+- **`notificationProcessor.ts`'s reminder-email date/weekday** (`new Date(row.lesson_date).toLocaleDateString('en-US', {...})`, no `timeZone` option) - shows the wrong date/weekday in a lesson-reminder email whenever the server's process timezone differs from the tenant's, independent of any hostile-clock edge case (this one is live today on any zone mismatch, not just under an adversarial TZ). **DONE - see §51.**
+- **`lessonInviteService.ts`'s invite email date** (`lesson.lesson_date.toISOString().split('T')[0]`) - same bug class, email display only. **DONE - see §51.**
 - **Frontend display-only sites** (browser-timezone `.toLocaleDateString()`/`.toISOString()` parsing of a plain date string, same shape as the `PaymentHistoryModal.tsx` bug §45 already fixed): `StudentModal.tsx` (date of birth, learner permit dates, fee-flag dates, DE completion date - 6 sites), `Certificates.tsx` (new certificate defaults to UTC "today" instead of tenant "today"), `Instructors.tsx` (the "lessons this month" stat card uses the browser's own `new Date()` for month boundaries, plus hire-date display), `InstructorModal.tsx` (4 sites: DOB, hire date, license/DE-credential expirations), `VehicleModal.tsx` (2 sites: registration/insurance expiration), `Treasury.tsx` (transaction date display), `TimeOffManager.tsx` (time-off start/end date display), and `PaymentModal.tsx`'s quick-amount "Next lesson" chip label (flagged in §45, still unfixed - protected from changes by that task's own scope).
 - **`enrollmentService.ts`/`studentService.ts`'s own "age at a past instant" helpers and `treasuryService.ts`'s date fields** were reviewed and found SAFE or UNCLEAR (treasury is low-stakes while BSV stays disabled by default) - not re-flagged here, see the original audit's own findings for detail.
 
@@ -1499,6 +1499,52 @@ These three backend write paths are permanent, legally-meaningful records that (
 ### The "Birth date missing" badge (`studentStatus.ts`'s shared `getNeedsAttentionReasons`)
 
 A `!student.dateOfBirth` check was added as one more entry in `getNeedsAttentionReasons` - the exact same shared, single-source-of-truth function that already produces the "Needs guardian"/"Fee due"/"No-show follow-up"/"Follow up" pills rendered identically in both the Students list (table and card views) and `StudentModal`'s own detail-view summary. This ~3-line addition satisfies "a badge in both the student's page and the students list" for free, with no new component and no risk of the two surfaces drifting apart. **Not** wired into `UnifiedSearchResults.tsx` (the 2+ character search-overlay component `Students.tsx`'s search box shows) - that component deliberately renders only the lightweight `PersonSearchResult` shape `GET /search/people` returns (no progress/attention data at all, per its own doc comment), and widening that endpoint's response shape to carry attention-flag data was judged out of scope for what the task asked for (a small badge/notice, not a search-overlay redesign) - flagged here as a known gap if a future report asks why the badge doesn't show while typing in that search box specifically.
+
+---
+
+## 51. Email dates and times use the school's clock (email-dates-tenant-time)
+
+Closes the two email items from §46's follow-up list (reminder emails, lesson invite email). No migration, no new dependency.
+
+### What was actually true about the data
+
+`lessons.date`/`start_time`/`end_time` are the **school's own wall-clock** (§7) - a 5:30 PM Pacific lesson is stored `date = 2026-12-31`, `start_time = 17:30:00`, even though that instant is already Jan 1 in UTC. So an email must print those values as the school's day and time, and must never convert them to or from UTC or the server's zone. Only genuine instants (a reminder's *due time*) need real timezone math. The bugs were in how the values were read and rendered, not in what was stored.
+
+### Every place an outgoing email prints a lesson date or time
+
+Only two files call `sendMail`: `lessonInviteService.ts` and `notificationProcessor.ts`. Everything else was checked and has no email date/time output.
+
+| Place | Before | Now |
+|---|---|---|
+| `notificationProcessor.getLessonDetails` -> all four templates in `templates/emailTemplates.ts` (24h reminder, 1h reminder, booking confirmation, cancellation; subject, HTML and text each) | date: `new Date(lesson_date).toLocaleDateString(...)` in the *server's* zone (wrong day when the server is behind UTC); time: raw Postgres text like `17:30:00` | date: `l.date::text` -> `formatTenantDateLong(date, tenantTimezone)`; time: `formatWallClockTime12h` ("5:30 PM") |
+| `lessonInviteService.sendLessonInviteForLesson` (subject, HTML, text, `.ics`) | read `l.date` as a pg `Date` and took `toISOString().split('T')[0]`; pg parses a `date` column at midnight in the Node process's zone, so a non-UTC process shifts the day | `l.date::text AS lesson_date`, no `Date` round-trip; same shared formatters |
+| `templates/emailTemplates.ts` | prints whatever `lessonDate`/`lessonTime` it is handed | unchanged (wording/design untouched); now receives display-ready text |
+| `notificationQueueService.ts` | history/queue reads return `l.date`/`start_time` for the Notification History page (an admin screen, not an email) | unchanged here - see follow-ups |
+| `instructorLicenseNotificationService.ts` | in-app (not email) notification text; already uses `daysBetweenTenantDates` | unchanged |
+| `notificationService.ts`, `config/email.ts` | no lesson dates/times | unchanged |
+
+The shared formatters live in `backend/src/utils/tenantTime.ts` (the single timezone module, §7): `formatTenantDateLong` (the invite's old private `formatDate`, moved; `lessonInviteService.formatDate` is kept as a thin exported wrapper so existing callers/tests are unchanged) and `formatWallClockTime12h` (the invite's old private `formatTime`, moved, plus a guard so a malformed value is returned as-is instead of printing `NaN`). The invite `.ics` already emitted correct UTC `DTSTART`/`DTEND` instants and is unchanged.
+
+The only visible wording change is the *time* in the four reminder-pipeline emails: it now reads "5:30 PM" (the same style the invite email already used) instead of the raw `17:30:00`.
+
+### Reminder timing ("when to send")
+
+- **Queueing** (`lessonService.createLesson`) already derived the lesson's real start instant with `zonedWallClockToUtc` in the tenant zone and subtracted 24 h / 1 h of real elapsed time, so the *instants* were right. That math now lives in `instantBeforeTenantWallClock` (tenantTime.ts) so it is unit-testable; across a DST shift "24 hours before" is 24 elapsed hours (the local clock reads 23 or 25 hours earlier), not "same clock time yesterday".
+- **Bug found and fixed - how the instant was written.** `notification_queue.scheduled_send_time` is `timestamp without time zone` holding UTC wall-clock. The code bound a JS `Date`; pg serializes a `Date` in the **process's** zone and Postgres silently drops the offset for this column type, so under any non-UTC process the stored due time was off by the process's UTC offset (probed: a 16:00Z instant stored as 12:00 under `TZ=America/New_York`). Production runs `TZ=UTC`, which is why it never showed, but §7 makes "server timezone is irrelevant" an invariant. The instant is now bound as an ISO string through a new `utcTimestampParamSql` helper (`($N::timestamptz AT TIME ZONE 'UTC')`) - the same "never bind a `Date` into a UTC wall-clock column" rule §45/§46 applied to payments and `completed_at`. Applied at the three reminder inserts in `createLesson` and `notificationQueueService.createTestNotification`.
+- **Bug found and fixed - the processor could not run at all.** `notificationProcessor` selected columns that do not exist (`scheduled_for`, `retry_count`, `lessons.lesson_date`; the real ones are `scheduled_send_time`, `attempt_count`, `lessons.date`), so `processQueue()` and `retryNotification()` always errored before building an email. Reading the lesson date and the due time is exactly what this task touches, so those three column names were corrected and the due-check now compares against the current UTC wall-clock explicitly (`scheduled_send_time <= NOW() AT TIME ZONE 'UTC'`). Nothing was scheduled or enabled: there is still no cron, `processQueue` still only runs from the manual `POST /notifications/process`.
+
+### Guard
+
+`noServerLocalDateDerivation.test.ts` now also scans `notificationProcessor.ts`, `notificationQueueService.ts` and `templates/emailTemplates.ts` (empty allowlists), and the stale `lesson.lesson_date.toISOString().split('T')[0]` allowlist entry for `lessonInviteService.ts` was removed.
+
+### Known follow-ups (found, not fixed)
+
+- **Booking-confirmation emails crash on a lesson with a cost.** `generateBookingConfirmationEmail` calls `lesson.cost.toFixed(2)`, but pg returns `numeric` as a string, so it throws `TypeError`. Not a date/time bug, so left alone; the date tests use a lesson with no cost to avoid it.
+- **Rescheduling does not re-queue reminders.** `updateLesson` never touches `notification_queue`, so a moved lesson keeps reminders due relative to its *old* time (the email body, read at send time, shows the new date/time).
+- **Notification History page** (`NotificationHistory.tsx`) prints `lessonDate`/`lessonTime`/`scheduledSendTime` raw from `notificationQueueService`; fixing it means resolving display values server-side (the frontend must not do timezone math).
+- **`recordNotificationFee`** inserts into `treasury_transactions`, which does not exist in the migrated schema; the insert fails and is swallowed (logged), so notification fees are never recorded.
+- **Invite email "Duration"** prints `lessons.duration` (a `numeric`, so a string such as `120.00`) followed by "minutes".
+- **No scheduler:** automatic reminder sending is still not wired up (`notificationQueueService` header documents this).
 
 ---
 

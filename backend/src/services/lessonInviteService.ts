@@ -6,7 +6,12 @@
 import { createEmailTransporter, getEmailConfig } from '../config/email';
 import { query } from '../config/database';
 import { getTenantSettings } from './tenantService';
-import { resolveTenantTimezone, formatInTenantZone, zonedWallClockToUtc } from '../utils/tenantTime';
+import {
+  resolveTenantTimezone,
+  zonedWallClockToUtc,
+  formatTenantDateLong,
+  formatWallClockTime12h as formatTime,
+} from '../utils/tenantTime';
 
 export interface LessonInviteData {
   lessonId: string;
@@ -28,26 +33,14 @@ export interface LessonInviteData {
 }
 
 /**
- * Format time from HH:MM to readable format (e.g., "2:00 PM")
- */
-function formatTime(time: string): string {
-  const [hours, minutes] = time.split(':').map(Number);
-  const period = hours >= 12 ? 'PM' : 'AM';
-  const displayHours = hours % 12 || 12;
-  return `${displayHours}:${minutes.toString().padStart(2, '0')} ${period}`;
-}
-
-/**
  * Format a tenant-wall-clock date string to readable format (e.g.,
  * "Tuesday, December 10, 2025"). lessonDate/timezone are already
  * tenant-correct (resolved in sendLessonInviteForLesson) - this only needs
- * to render them, via the tenant-timezone helper module rather than parsing
- * dateStr as a naive Date (the old `new Date(dateStr + 'T12:00:00')` hack
- * existed only to dodge that naive parse rolling the date back a day).
+ * to render them, via the shared tenant-timezone helper rather than parsing
+ * dateStr as a naive Date.
  */
 export function formatDate(dateStr: string, timezone: string): string {
-  const instant = zonedWallClockToUtc(dateStr, '12:00', timezone);
-  return formatInTenantZone(instant, timezone, 'EEEE, MMMM d, yyyy');
+  return formatTenantDateLong(dateStr, timezone);
 }
 
 /**
@@ -336,7 +329,7 @@ export async function sendLessonInviteForLesson(
     const result = await query(
       `SELECT 
         l.id,
-        l.date as lesson_date,
+        l.date::text as lesson_date,
         l.start_time,
         l.end_time,
         l.duration,
@@ -369,20 +362,18 @@ export async function sendLessonInviteForLesson(
     const tenantSettings = await getTenantSettings(tenantId);
     const timezone = resolveTenantTimezone(tenantSettings?.timezone);
 
-    // Build invite data. lesson.date is a plain DATE column (no time
-    // component) - a Date instance from pg is always UTC midnight of that
-    // calendar date, so this split is safe (no wall-clock roll risk).
+    // Build invite data. lesson_date is read as text in SQL (`date::text`),
+    // never as a pg Date - pg parses a `date` column at midnight in the Node
+    // process's own zone, so a Date round-trip can shift the calendar day.
     // start_time/end_time are already tenant wall-clock strings, stored
-    // directly by lessonService (see item 3).
+    // directly by lessonService.
     const inviteData: LessonInviteData = {
       lessonId: lesson.id,
       studentName: lesson.student_name,
       studentPhone: lesson.student_phone || 'Not provided',
       instructorName: lesson.instructor_name,
       instructorEmail: lesson.instructor_email,
-      lessonDate: lesson.lesson_date instanceof Date
-        ? lesson.lesson_date.toISOString().split('T')[0]
-        : lesson.lesson_date,
+      lessonDate: lesson.lesson_date,
       startTime: lesson.start_time,
       endTime: lesson.end_time,
       lessonType: lesson.lesson_type,

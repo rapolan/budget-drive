@@ -112,6 +112,52 @@ export function zonedWallClockToUtc(dateStr: string, timeStr: string, timezone: 
 }
 
 /**
+ * Long, human-readable form of a school-local YYYY-MM-DD date (e.g.
+ * "Tuesday, December 10, 2025") for emails and invites. `dateStr` is already
+ * the school's calendar date (lessons.date is tenant wall-clock, read as
+ * `date::text`), so this only renders it - never `new Date(dateStr)`, which
+ * parses a date-only string as UTC midnight and, printed in the server's
+ * local zone, can land on the previous day. Anchoring at noon keeps the
+ * rendered day stable across a DST shift.
+ */
+export function formatTenantDateLong(dateStr: string, timezone: string): string {
+  const instant = zonedWallClockToUtc(dateStr, '12:00', timezone);
+  return formatInTenantZone(instant, timezone, 'EEEE, MMMM d, yyyy');
+}
+
+/**
+ * 12-hour clock text (e.g. "2:00 PM") for a school-local wall-clock time
+ * given as HH:MM or HH:MM:SS (what a Postgres `time` column returns). Pure
+ * string work - a wall-clock time carries no timezone to convert. A value
+ * that is not HH:MM[:SS] is returned unchanged rather than printed as NaN.
+ */
+export function formatWallClockTime12h(timeStr: string): string {
+  const match = /^(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(timeStr.trim());
+  if (!match) return timeStr;
+  const hours = Number(match[1]);
+  const period = hours >= 12 ? 'PM' : 'AM';
+  return `${hours % 12 || 12}:${match[2]} ${period}`;
+}
+
+/**
+ * The real UTC instant `hoursBefore` hours before a school-local wall-clock
+ * date+time (e.g. when a "24 hours before" reminder is due). Resolves the
+ * wall-clock to an instant in the tenant's zone first, then subtracts real
+ * elapsed time - so across a DST shift "24 hours before" is 24 elapsed hours
+ * (the local clock reading differs by 23 or 25), never "same clock time
+ * yesterday".
+ */
+export function instantBeforeTenantWallClock(
+  dateStr: string,
+  timeStr: string,
+  timezone: string,
+  hoursBefore: number
+): Date {
+  const start = zonedWallClockToUtc(dateStr, timeStr, timezone);
+  return new Date(start.getTime() - hoursBefore * 60 * 60 * 1000);
+}
+
+/**
  * Start/end of the reference month (default: tenant "now") as YYYY-MM-DD
  * strings, in the tenant's timezone.
  */
@@ -244,4 +290,20 @@ export function tenantLocalDateSql(columnExpr: string, timezoneParamIndex: numbe
  */
 export function tenantLocalTimestampSql(columnExpr: string, timezoneParamIndex: number): string {
   return `((${columnExpr} AT TIME ZONE 'UTC') AT TIME ZONE $${timezoneParamIndex})::text`;
+}
+
+/**
+ * SQL fragment for WRITING a real instant into a `timestamp without time
+ * zone` column that stores UTC wall-clock. Bind `instant.toISOString()` (a
+ * `Z`-suffixed string) at `$paramIndex`, never the `Date` itself: pg
+ * serializes a bound `Date` as the NODE PROCESS's local wall-clock, and
+ * Postgres silently drops the offset when casting to `timestamp without
+ * time zone`, so the stored value is off by the process's UTC offset
+ * whenever the process is not running in UTC (confirmed by probe: a
+ * 16:00Z instant stored as 12:00 under TZ=America/New_York). Parsing the
+ * ISO string as `timestamptz` and converting `AT TIME ZONE 'UTC'` is
+ * independent of the process's zone.
+ */
+export function utcTimestampParamSql(paramIndex: number): string {
+  return `($${paramIndex}::timestamptz AT TIME ZONE 'UTC')`;
 }
