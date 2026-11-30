@@ -46,7 +46,7 @@ describe('POST /api/v1/users/:id/reset-password (interim admin-initiated passwor
     mockQuery.mockResolvedValueOnce(queryResult([{ role: 'admin', status: 'active' }]));
     // resetUserPassword's membership existence check - the target IS a
     // member of this tenant.
-    mockQuery.mockResolvedValueOnce(queryResult([{ id: 'membership-teammate-1' }]));
+    mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID }]));
     // the UPDATE users SET password_hash = ... - capture the hash to
     // verify it against the returned plaintext password below.
     let capturedHash = '';
@@ -114,14 +114,51 @@ describe('POST /api/v1/users/:id/reset-password (interim admin-initiated passwor
 
     expect(res.status).toBe(404);
     expect(res.body.error).toMatch(/not found in this tenant/i);
-    // Confirm the membership check was actually scoped to the CALLER's
-    // tenant, not the target's - proving this is enforced, not assumed.
+    // Confirm the membership check read the TARGET's memberships (the
+    // tenant filter is applied in code against the CALLER's tenant) - and
+    // that no password_hash write was ever attempted.
     const membershipCheckCall = mockQuery.mock.calls[1];
-    expect(membershipCheckCall[1]).toEqual(['teammate-in-tenant-abc', OTHER_TENANT_ID]);
+    expect(membershipCheckCall[1]).toEqual(['teammate-in-tenant-abc']);
     // No password_hash write ever attempted.
     const updateCall = mockQuery.mock.calls.find(
       ([sql]) => typeof sql === 'string' && sql.includes('UPDATE users SET password_hash')
     );
     expect(updateCall).toBeUndefined();
+  });
+
+  // A users row is global: one password for every school the person belongs
+  // to. An admin who can see the person in THEIR school must still not be
+  // able to set the password that also opens the person's other school.
+  it('refuses (403) to reset an account that also belongs to another school, and writes nothing', async () => {
+    const { default: app } = await import('../app');
+    const token = signToken('admin-1', TENANT_ID, 'admin');
+
+    mockQuery.mockResolvedValueOnce(queryResult([{ role: 'admin', status: 'active' }])); // requireRole
+    mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID }, { tenant_id: OTHER_TENANT_ID }]));
+
+    const res = await request(app)
+      .post('/api/v1/users/shared-account-1/reset-password')
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(res.status).toBe(403);
+    expect(res.body.error).toMatch(/another school/i);
+    expect(
+      mockQuery.mock.calls.find(([sql]) => typeof sql === 'string' && sql.includes('UPDATE users SET password_hash'))
+    ).toBeUndefined();
+  });
+
+  it('also refuses when the other school only has a PENDING membership for the account', async () => {
+    const { default: app } = await import('../app');
+    const token = signToken('admin-1', TENANT_ID, 'admin');
+
+    mockQuery.mockResolvedValueOnce(queryResult([{ role: 'admin', status: 'active' }]));
+    // membership rows are returned regardless of status, so an invited-elsewhere account counts too
+    mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: OTHER_TENANT_ID }, { tenant_id: TENANT_ID }]));
+
+    const res = await request(app)
+      .post('/api/v1/users/pending-elsewhere-1/reset-password')
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(res.status).toBe(403);
   });
 });

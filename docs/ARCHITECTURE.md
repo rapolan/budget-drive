@@ -1595,10 +1595,55 @@ The SQL lives in `authService.updateCurrentUserProfile`: it updates **only** `fu
 
 ### Known follow-ups (found, not fixed)
 
-- **Possible account takeover through invites (security - needs a decision).** `inviteUserToTenant` accepts any email, including one that already belongs to an existing account, and `acceptInvite` then sets `password_hash` for that user. An owner/admin of any school can therefore invite an existing user's email, accept their own invite with a password they choose, and take over that account (and its memberships in other schools). Pre-existing; this task only made the name write non-destructive (`COALESCE`). A fix would not set a password when the account already has one.
+- **Possible account takeover through invites - FIXED in §53** (`invite-no-password-overwrite`). Originally: `inviteUserToTenant` accepted any email, including one that already belonged to an existing account, and `acceptInvite` then set `password_hash` for that user.
 - `POST /auth/change-password` returns `401` for a wrong current password; `400`/`403` would not collide with the interceptor's "expired session" handling (the frontend works around it, above).
 - The Team table does not scroll horizontally on a phone (Status/Role/Actions are cut off), and the accept-invite page hard-codes a light gradient so its heading is nearly invisible in dark mode. Both pre-existing.
 - The invite modal does not collect a name, so an admin cannot pre-set one.
+
+---
+
+## 53. Invites can no longer take over an existing account (invite-no-password-overwrite)
+
+No migration, no new dependency. A security fix found while building §52.
+
+### The hole
+
+A `users` row is **global** - one per email, shared by every school the person belongs to, with one password. `inviteUserToTenant` accepts any email, including one that already had an account, and `acceptInvite` then unconditionally set that user's `password_hash`. An owner/admin of school A could invite the email of a person who belongs to school B, accept their own invite with a password they chose, and then log in as that person - taking over their account and every membership it has.
+
+### The fix (step 3 design: the accept call needs the signed-in session of the same account)
+
+`acceptInvite` first classifies the invited account (it reads only *whether* a password exists, never the hash):
+
+| Account state | What a link may do |
+|---|---|
+| **Brand-new** - no password **and** no active membership anywhere | Original flow, old links included: the invitee sets a password (and optionally a name). The write is guarded in SQL (`... WHERE password_hash IS NULL`), so two racing accepts cannot both set one. A password is required (400 without). |
+| **Existing** - has a password, or an active membership somewhere | The password is **never changed** and any password in the request is ignored/not required. The caller must be **signed in as that same account**: no session = **401**, a session for a different user = **403** (even an admin of the inviting school). Only then is the membership for the invite's school activated. |
+| Password-less **with** an active membership elsewhere (an account an admin created without a password) | **409** - nobody can prove they own it from a link; an admin sets a password for it instead. |
+
+Why this design: it is the smallest thing that is safe. Proving ownership of an existing account already exists (logging in), so the accept call simply requires the JWT whose `userId` equals the invite's user. `POST /auth/accept-invite` now runs `optionalAuthenticate` (new, in `middleware/auth.ts`): a valid `Authorization` bearer sets `req.user`; a missing, malformed, expired or stale token is treated as "not signed in" and **never rejected**, so a brand-new invitee whose browser holds an old token is unaffected. The token's school is irrelevant - only the user id is compared - so a person signed in at their *other* school can accept their invite here. The membership activation is also race-safe (`... WHERE id = $1 AND status = 'invited'`), so a replayed or concurrent accept 400s.
+
+`GET /auth/invite-info` (still token-only, still no login) now returns `{ email, fullName, existingAccount }`. `existingAccount` is the only thing revealed about the account's state, and for an existing account `fullName` is **withheld** (null) - §52's pre-fill would otherwise have let whoever holds the link (including the inviting admin) read an existing account's name. It is not routed through `authLimiter` (see §52).
+
+**Frontend:** `AcceptInvite.tsx` branches on `existingAccount`. For an existing account there are no password/name fields: not signed in -> "You already have an account. Sign in to join this school." with a **Sign in to join** button to `/login` carrying the invite link as `state.from`; signed in as the invited email -> **Join this school** (calls accept with the token only); signed in as someone else -> an explanation and **Sign out**. `Login.tsx` now returns to `from.pathname` **plus `from.search`** (previously the query string was dropped, which would have lost the token). The server is authoritative; the email comparison in the page is only a hint.
+
+### Step 4: every other path that touches an existing user's `password_hash` / `full_name`
+
+| Path | Finding | Action |
+|---|---|---|
+| `userService.acceptInvite` | The takeover above. | **Fixed.** |
+| `userService.resetUserPassword` (admin reset of a teammate) | Tenant-scoped to "has a membership here", but the password is global: an admin could reset the password of any account that also belongs to - or is pending at - another school, once that account had a membership at the admin's school (which `POST /users` made trivial to create, next row). A **real takeover path** by itself. | **Fixed.** All the target's memberships are read; none for this tenant = 404, **any for another tenant (any status) = 403**. Teammates who belong only to this school are unaffected. Trade-off: a person who legitimately works at two schools can no longer be reset by either school's admin (there is still no self-service "forgot password"; they can change their own password while signed in). |
+| `userService.createUserAndAddToTenant` (`POST /users`) | For an existing email it silently **attached that account to the admin's school as an active member, with any role, and returned the person's name/phone** - no consent, a PII leak, and the first half of the reset chain above. | **Fixed.** An existing email now returns **409** ("invite them instead") before any write; only the id is looked up. New emails behave as before. (Nothing in the frontend calls this endpoint.) |
+| `inviteUserToTenant` | Creates a placeholder user (null password/name) for a new email; for an existing email it only adds an `invited` membership and returns the combined row. No write to the existing user. | No change needed (the dangerous step was accepting). |
+| `authService.changePassword` | Requires the current password. | OK. |
+| `authService.updateCurrentUserProfile` (§52) | Writes only the caller's own `full_name`/`phone`, scoped to an active membership. | OK. |
+| `tenantSignupService` | Rejects an existing email with 409 before inserting. | OK. |
+| `userService.updateUserMembership` (`PATCH /users/:id`) | Writes only membership columns, but does not validate `status`, so an admin can set an `invited` membership to `active` and bypass acceptance (attaching an existing account without its owner's consent). It cannot reach the password (the reset guard above covers that). | **Not fixed - follow-up.** |
+
+### Known follow-ups (found, not fixed)
+
+- **Placeholder accounts can still be claimed by whoever holds an invite link for them.** An email that has never registered becomes a password-less placeholder when invited. If two schools invite the same new email, either admin can accept first and set the password; likewise an admin can accept their own invite for an address they do not control (the same as before this task, "keep new-user links working exactly as before"). The real person is then locked out of that address. Closing it needs email verification (proof of mailbox), which this app does not have.
+- `PATCH /users/:id` accepting an unvalidated `status` (above).
+- No email is sent for invites yet - links are copied by hand - so possession of a link is the only proof of identity for a brand-new invitee.
 
 ---
 

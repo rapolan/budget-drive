@@ -174,7 +174,7 @@ describe('password_hash never leaves the database via a users-table response', (
     assertNoPasswordHashAnywhere(res.body);
   });
 
-  it('POST /api/v1/users (create-and-add, upserting an EXISTING user) never includes password_hash', async () => {
+  it('POST /api/v1/users (create-and-add) for an EXISTING account is refused (409) and leaks nothing about it', async () => {
     const { default: app } = await import('../app');
     const token = signToken('admin-1', 'admin');
 
@@ -182,35 +182,18 @@ describe('password_hash never leaves the database via a users-table response', (
     mockQuery.mockResolvedValueOnce(queryResult([{ role: 'admin', status: 'active' }]));
     // controller's getCurrentRole lookup.
     mockQuery.mockResolvedValueOnce(queryResult([{ role: 'admin' }]));
-    // createUserAndAddToTenant's upsert-by-email lookup - existing user,
-    // real password_hash.
-    mockQuery.mockResolvedValueOnce(
-      queryResult([
-        {
-          id: 'user-4',
-          email: 'existing2@example.com',
-          full_name: 'Existing Two',
-          phone: null,
-          email_verified: true,
-          created_at: new Date(),
-          updated_at: new Date(),
-          password_hash: REAL_HASH,
-        },
-      ])
-    );
-    // no existing membership for this tenant yet.
-    mockQuery.mockResolvedValueOnce(queryResult([]));
-    // the new membership INSERT.
-    mockQuery.mockResolvedValueOnce(
-      queryResult([{ id: 'membership-4', user_id: 'user-4', tenant_id: TENANT_ID, role: 'staff', status: 'active' }])
-    );
+    // createUserAndAddToTenant's by-email lookup - the account exists. Only
+    // the id is selected, so neither a hash nor a name/phone can come back.
+    mockQuery.mockResolvedValueOnce(queryResult([{ id: 'user-4' }]));
 
     const res = await request(app)
       .post('/api/v1/users')
       .set('Authorization', `Bearer ${token}`)
       .send({ email: 'existing2@example.com', role: 'staff' });
 
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(409);
     assertNoPasswordHashAnywhere(res.body);
+    expect(JSON.stringify(res.body)).not.toContain('Existing Two');
+    expect(mockQuery.mock.calls.find(([sql]) => typeof sql === 'string' && sql.includes('INSERT INTO user_tenant_memberships'))).toBeUndefined();
   });
 });

@@ -1538,6 +1538,37 @@ The spec invites a named staff member (accepts with a name), a nameless instruct
 
 ---
 
+### 2.82 Invites cannot take over an existing account (invite-no-password-overwrite)
+
+An invite for an email that already has an account never sets that account's password and only activates the membership when the person is signed in as that account; brand-new invitees work exactly as before; an admin cannot reset the password of an account that also belongs to another school; `POST /users` refuses an existing email. See `docs/ARCHITECTURE.md` §53.
+
+**Backend (mocked-query):**
+```bash
+cd backend
+npx vitest run src/__tests__/inviteExistingAccount.test.ts src/__tests__/acceptInvite.test.ts src/__tests__/acceptInviteName.test.ts src/__tests__/resetUserPassword.test.ts src/__tests__/userPasswordHashLeak.test.ts
+```
+
+**Pass looks like:** `inviteExistingAccount.test.ts` (20 tests) - for an existing account the service never issues an `UPDATE users` (no password, no name) and nothing the caller supplied reaches the database; no session = 401, a different signed-in user = 403 (even one from the invite's own school), a password-less account with an active membership elsewhere = 409, a concurrent double-activation = 400, expired and already-used tokens are rejected before any account lookup; a brand-new account still sets its password with the guarded `password_hash IS NULL` update with nobody signed in, 400 without a password, and loses a password race safely; over HTTP, a stale/garbage `Authorization` header does not break a brand-new invitee's link; `GET /auth/invite-info` returns exactly `email`, `existingAccount`, `fullName` (name withheld for an existing account); `createUserAndAddToTenant` 409s for an existing email after a single id-only lookup. `resetUserPassword.test.ts` gained 403 cases (account also in another school, including a merely pending membership). `userPasswordHashLeak.test.ts`'s old "upsert an existing user" case now asserts the 409 and that no name/hash leaks. The two accept tests were updated for the extra account-state query.
+
+**Backend (real-DB, new file):**
+```bash
+cd backend
+TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/driving_school \
+  npx vitest run src/__tests__/inviteTakeoverRealDb.integration.test.ts
+```
+
+**Pass looks like** (9 tests, explicit no-op without `TEST_DATABASE_URL`; run `npm run migrate` first): **the attack** - an admin invites a victim's email and accepts with their own password: unauthenticated 401, signed in as the attacker 403, the victim's password hash is byte-identical, a real `POST /auth/login` with the OLD password still returns 200 and with the attacker's password 401, and the membership stays `invited`; another school's admin signed in cannot accept (cross-tenant, 403); the real owner signed in via a real login accepts, the membership activates and the password/name are untouched; a used link cannot be replayed and an expired one is refused; a password-less account with an active membership elsewhere is a 409 and stays password-less; a brand-new invitee still gets a password and name with nobody signed in; an admin cannot reset (403) the password of an account that also belongs to another school but can still reset a teammate who belongs only to their school; `POST /users` with an existing email (even upper-cased) is a 409 that leaks no name and attaches nothing. Run against the pre-fix code, 8 of the 9 fail (verified).
+
+**Frontend (mocked, jsdom):**
+```bash
+cd frontend
+npx vitest run src/pages/AcceptInvite.test.tsx src/pages/Login.test.tsx
+```
+
+**Pass looks like:** `AcceptInvite.test.tsx` - for an existing account the page shows "You already have an account. Sign in to join this school." with no password/name fields; **Sign in to join** goes to `/login` with the invite link (token included) as the return target; signed in as the invited email (any letter case) **Join this school** calls accept with the token only; signed in as a different account shows the mismatch and **Sign out** with no join button; nothing actionable while the session is loading; the server's refusal is shown. The brand-new-invitee tests are unchanged except for the auth mock. `Login.test.tsx` - sign-in returns to the previous page **with its query string** and still handles a plain path and no `from`.
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.

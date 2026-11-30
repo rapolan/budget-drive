@@ -78,21 +78,25 @@ export const authApi = {
     return response.data;
   },
 
-  /** Public: who an invite token is for, to pre-fill the accept-invite form. */
-  getInviteInfo: async (token: string): Promise<ApiResponse<{ email: string; fullName: string | null }>> => {
-    const response = await apiClient.get<ApiResponse<{ email: string; fullName: string | null }>>(
+  /** Public: what an invite token is for, so the accept-invite page can pick the right form. */
+  getInviteInfo: async (
+    token: string
+  ): Promise<ApiResponse<{ email: string; fullName: string | null; existingAccount: boolean }>> => {
+    const response = await apiClient.get<ApiResponse<{ email: string; fullName: string | null; existingAccount: boolean }>>(
       '/auth/invite-info',
       { params: { token } }
     );
     return response.data;
   },
 
-  // fullName is optional on the wire so an older cached page that only sends
-  // a password still works; the current page always sends one.
-  acceptInvite: async (token: string, password: string, fullName?: string): Promise<ApiResponse<void>> => {
+  // Brand-new invitee: pass the password (and name). Existing account: no
+  // password is needed or used - the signed-in session (sent automatically
+  // by apiClient) proves who is accepting. fullName is optional on the wire
+  // so an older cached page that only sends a password still works.
+  acceptInvite: async (token: string, password?: string, fullName?: string): Promise<ApiResponse<void>> => {
     const response = await apiClient.post<ApiResponse<void>>('/auth/accept-invite', {
       token,
-      password,
+      ...(password ? { password } : {}),
       ...(fullName ? { fullName } : {}),
     });
     return response.data;

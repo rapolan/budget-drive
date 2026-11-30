@@ -152,25 +152,30 @@ export const createUserAndAddToTenant = async (
     throw new AppError('Only an owner can assign the owner role', 403);
   }
 
-  // Upsert user by email (simple flow: if exists, use existing). Only id
-  // is actually needed from this lookup - selecting specific columns
-  // rather than * so a real password_hash (for an EXISTING user matched
-  // by email) can never end up spread into the response below.
-  const userRes = await query('SELECT id, email, full_name, phone, email_verified, created_at, updated_at FROM users WHERE email = $1', [normalizedEmail]);
-
-  let user = null;
-  if (userRes.rows.length === 0) {
-    const passwordHash = userData.password ? await hashPassword(userData.password) : null;
-    const createRes = await query(
-      `INSERT INTO users (email, full_name, phone, password_hash, email_verified, created_at, updated_at)
-       VALUES ($1,$2,$3,$4, FALSE, NOW(), NOW())
-       RETURNING id, email, full_name, phone, email_verified, created_at, updated_at`,
-      [normalizedEmail, userData.fullName || null, userData.phone || null, passwordHash]
+  // This path only ever creates a BRAND-NEW account. A users row is global
+  // (one per email, shared by every school), so attaching an email that
+  // already has an account would hand this school's admin an active
+  // membership on someone else's account with no consent from its owner
+  // (and expose that person's name/phone in the response). An existing
+  // account must be invited instead, which the account's own owner has to
+  // accept while signed in (see acceptInvite). Only id is needed here -
+  // never the password_hash.
+  const userRes = await query('SELECT id FROM users WHERE email = $1', [normalizedEmail]);
+  if (userRes.rows.length > 0) {
+    throw new AppError(
+      'An account with this email already exists. Invite them to your school instead, so they can accept it.',
+      409
     );
-    user = createRes.rows[0];
-  } else {
-    user = userRes.rows[0];
   }
+
+  const passwordHash = userData.password ? await hashPassword(userData.password) : null;
+  const createRes = await query(
+    `INSERT INTO users (email, full_name, phone, password_hash, email_verified, created_at, updated_at)
+     VALUES ($1,$2,$3,$4, FALSE, NOW(), NOW())
+     RETURNING id, email, full_name, phone, email_verified, created_at, updated_at`,
+    [normalizedEmail, userData.fullName || null, userData.phone || null, passwordHash]
+  );
+  const user = createRes.rows[0];
 
   // Create membership if not exists
   const membershipCheck = await query(
@@ -322,12 +327,26 @@ export const resetUserPassword = async (
     throw new AppError('Use the change-password flow to reset your own password', 400);
   }
 
-  const membership = await query(
-    `SELECT id FROM user_tenant_memberships WHERE user_id = $1 AND tenant_id = $2`,
-    [targetUserId, tenantId]
+  // Tenant-scoped the same way updateUserMembership/removeUserFromTenant
+  // are, but a user account is GLOBAL (one password for every school the
+  // person belongs to), so scoping to "is a member here" is not enough: an
+  // admin of one school must never be able to set the password of an
+  // account that also belongs to - or is pending at - ANOTHER school, since
+  // that would take over the person's access to that other school. Every
+  // membership row of the target is therefore read: none for this tenant =
+  // 404; any for a different tenant = 403.
+  const memberships = await query(
+    `SELECT tenant_id FROM user_tenant_memberships WHERE user_id = $1`,
+    [targetUserId]
   );
-  if (membership.rows.length === 0) {
+  if (!memberships.rows.some((row: { tenant_id: string }) => row.tenant_id === tenantId)) {
     throw new AppError('User not found in this tenant', 404);
+  }
+  if (memberships.rows.some((row: { tenant_id: string }) => row.tenant_id !== tenantId)) {
+    throw new AppError(
+      'This account also belongs to another school, so its password can only be changed by the account owner.',
+      403
+    );
   }
 
   const temporaryPassword = generateTemporaryPassword();
@@ -535,19 +554,31 @@ export const resendInvite = async (
 };
 
 /**
- * Look up a pending invite by its raw token so the accept-invite form can
- * show who is being invited and pre-fill a name that is already on file.
- * Same validity rules as acceptInvite (hash match, still 'invited', not
- * expired) and the same generic error for an unknown/used token. Returns
- * only the invitee's own email and name - never ids, tenant or role.
+ * Look up a pending invite by its raw token so the accept-invite form knows
+ * what to show. Same validity rules as acceptInvite (hash match, still
+ * 'invited', not expired) and the same generic error for an unknown/used
+ * token. Access stays token-only.
+ *
+ * Returns the invitee's email, whether this invite is for an EXISTING
+ * account (`existingAccount`) and a name to pre-fill. For an existing
+ * account the name is deliberately withheld (null): whoever holds the link -
+ * including the admin who created it - must not learn anything about an
+ * account that is not theirs beyond what they already typed (the email).
+ * `existingAccount` is the only thing revealed about the account's state; it
+ * says nothing more specific than "this email already has an account".
  */
 export const getInviteInfo = async (
   token: string
-): Promise<{ email: string; fullName: string | null }> => {
+): Promise<{ email: string; fullName: string | null; existingAccount: boolean }> => {
   const tokenHash = hashInviteToken(token);
 
   const result = await query(
-    `SELECT u.email, u.full_name, utm.invite_token_expires_at
+    `SELECT u.email, u.full_name, utm.invite_token_expires_at,
+            (u.password_hash IS NOT NULL) AS has_password,
+            EXISTS (
+              SELECT 1 FROM user_tenant_memberships other
+              WHERE other.user_id = u.id AND other.status = 'active'
+            ) AS has_active_membership
      FROM user_tenant_memberships utm
      JOIN users u ON u.id = utm.user_id
      WHERE utm.invite_token_hash = $1 AND utm.status = 'invited'`,
@@ -563,23 +594,44 @@ export const getInviteInfo = async (
     throw new AppError('This invite has expired', 400);
   }
 
-  return { email: row.email, fullName: row.full_name ?? null };
+  const existingAccount = Boolean(row.has_password || row.has_active_membership);
+  return {
+    email: row.email,
+    fullName: existingAccount ? null : row.full_name ?? null,
+    existingAccount,
+  };
 };
 
 /**
- * Accept an invite: validates the raw token against its stored hash and
- * expiry, sets the user's password, and activates the membership.
+ * Accept an invite and activate the membership for the invite's school.
  *
- * `fullName` (already trimmed/validated at the route) is optional so an
- * older invite page that only sends a password still works. It only ever
- * FILLS a missing name - a name already on the account is kept, because the
- * invitee may be an existing user of another school and this public,
- * token-authenticated call must not rewrite an established profile.
+ * A users row is global (one per email, shared by every school), so what an
+ * invite link may do depends on whether the account already belongs to
+ * someone:
+ *
+ * - BRAND-NEW account (no password yet AND no active membership anywhere):
+ *   the invitee sets a password (and optionally a name) - exactly the
+ *   original flow, old links included. The password write is guarded in SQL
+ *   (`password_hash IS NULL`), so two racing accepts cannot both set one.
+ * - EXISTING account (it has a password, or an active membership somewhere):
+ *   the password is NEVER changed and any password in the request is
+ *   ignored. The link alone is not enough to attach the account to this
+ *   school: the caller must be SIGNED IN as that same account
+ *   (`authenticatedUserId`, from a verified JWT, must equal the invite's
+ *   user). No session = 401, a different user's session = 403.
+ *   A password-less account that already has an active membership (created
+ *   by an admin without a password) cannot be claimed from a link at all
+ *   (409) - nobody can prove they own it.
+ *
+ * `fullName` (already trimmed/validated at the route) only ever FILLS a
+ * missing name on a brand-new account; an existing account's profile is
+ * never written here.
  */
 export const acceptInvite = async (
   token: string,
-  password: string,
-  fullName?: string
+  password?: string,
+  fullName?: string,
+  authenticatedUserId?: string
 ): Promise<UserWithMembership> => {
   const tokenHash = hashInviteToken(token);
 
@@ -599,25 +651,70 @@ export const acceptInvite = async (
     throw new AppError('This invite has expired', 400);
   }
 
-  const passwordHash = await hashPassword(password);
-
-  await query(
-    `UPDATE users
-     SET password_hash = $1,
-         full_name = COALESCE(NULLIF(BTRIM(full_name), ''), $3),
-         updated_at = NOW()
-     WHERE id = $2`,
-    [passwordHash, membership.user_id, fullName ?? null]
+  // Never selects the hash itself - only whether one exists.
+  const accountResult = await query(
+    `SELECT (u.password_hash IS NOT NULL) AS has_password,
+            EXISTS (
+              SELECT 1 FROM user_tenant_memberships other
+              WHERE other.user_id = u.id AND other.status = 'active'
+            ) AS has_active_membership
+     FROM users u
+     WHERE u.id = $1`,
+    [membership.user_id]
   );
+  if (accountResult.rows.length === 0) {
+    throw new AppError('Invalid or already-used invite token', 400);
+  }
+  const account = accountResult.rows[0];
+  const existingAccount = Boolean(account.has_password || account.has_active_membership);
+
+  if (!existingAccount) {
+    if (typeof password !== 'string' || !password) {
+      throw new AppError('Invite token and password are required', 400);
+    }
+
+    const passwordHash = await hashPassword(password);
+    const claimed = await query(
+      `UPDATE users
+       SET password_hash = $1,
+           full_name = COALESCE(NULLIF(BTRIM(full_name), ''), $3),
+           updated_at = NOW()
+       WHERE id = $2 AND password_hash IS NULL
+       RETURNING id`,
+      [passwordHash, membership.user_id, fullName ?? null]
+    );
+    if (claimed.rows.length === 0) {
+      throw new AppError('Invalid or already-used invite token', 400);
+    }
+  } else {
+    if (!account.has_password) {
+      throw new AppError(
+        'This account cannot be activated from an invite link. Ask your administrator to set a password for it.',
+        409
+      );
+    }
+    if (!authenticatedUserId) {
+      throw new AppError('You already have an account. Sign in to join this school.', 401);
+    }
+    if (authenticatedUserId !== membership.user_id) {
+      throw new AppError(
+        'This invite was sent to a different account. Sign in with the email the invite was sent to.',
+        403
+      );
+    }
+  }
 
   const updatedMembership = await query(
     `UPDATE user_tenant_memberships
      SET status = 'active', accepted_at = NOW(), invite_token_hash = NULL,
          invite_token_expires_at = NULL, updated_at = NOW()
-     WHERE id = $1
+     WHERE id = $1 AND status = 'invited'
      RETURNING *`,
     [membership.id]
   );
+  if (updatedMembership.rows.length === 0) {
+    throw new AppError('Invalid or already-used invite token', 400);
+  }
 
   const joined = await getUserWithMembership(membership.user_id, membership.tenant_id);
   if (!joined) throw new AppError('Failed to fetch activated membership', 500);
