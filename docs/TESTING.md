@@ -1569,6 +1569,31 @@ npx vitest run src/pages/AcceptInvite.test.tsx src/pages/Login.test.tsx
 
 ---
 
+### 2.83 Notification routes are scoped to the caller's school and role-gated (fix/notifications-tenant-scoping-and-roles)
+
+Every `/notifications` route is role-gated per route; processing, retrying and marking a queued email only ever touch the caller's own school's rows. See `docs/ARCHITECTURE.md` §54.
+
+**Backend (mocked DB, real Express app):**
+```bash
+cd backend
+npx vitest run src/__tests__/notificationRoutesTenantScoping.test.ts src/__tests__/lessonBookingNotificationQueue.test.ts src/__tests__/lessonReviewTransitions.test.ts src/__tests__/notificationProcessorEmailDates.test.ts
+```
+
+**Pass looks like:** `notificationRoutesTenantScoping.test.ts` (11 tests) - an instructor gets 403 on `GET /queue`, `GET /history`, `POST /process`, `POST /:id/retry` and `POST /test`, and no service or queue query runs; staff get 200 on `/queue` (scoped to their tenant) and `/process` (`processQueue` is called once with the caller's tenant id and the pending-rows SQL filters `WHERE tenant_id = $1`), and 403 on retry and test; `POST /notifications/not-a-uuid/retry` is a 400 before any query; retrying a notification id that belongs to another school is a 404 `Notification not found`, the lookup is bound to `[id, callerTenantId]`, and no UPDATE is issued. `lessonBookingNotificationQueue.test.ts` - `/history` still returns 200 for an admin (now with the `requireRole` membership lookup mocked first), and the booking-email lookups read `WHERE id = $1 AND tenant_id = $2` with the tenant id bound. `lessonReviewTransitions.test.ts` - the cancellation-email lookups are tenant-scoped the same way.
+
+**Backend (real-DB, new file):**
+```bash
+cd backend
+TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwaway_db> \
+  npx vitest run src/__tests__/notificationTenantScopingRealDb.integration.test.ts
+```
+
+**Pass looks like** (3 tests, explicit no-op without `TEST_DATABASE_URL`; run `npm run migrate` against that database first; two fake schools, SMTP mocked): `processQueue(A)` sends only A's due email and marks it `sent`, while B's due row is byte-identical afterwards (compared as `row_to_json`); retrying B's notification id as school A rejects with a 404 and B's row is unchanged with no email sent; `markNotificationSent`/`markNotificationFailed` called with the wrong tenant change nothing, and the same calls with B's own tenant do update it (pending/1 attempt, then sent/2 attempts). Run against the pre-fix code, all 3 fail (verified), along with 10 of the 11 route tests (the staff-on-`/queue` case is a positive control that passed before too) and the 3 new lookup/membership assertions in the updated files.
+
+**Windows note:** run Vitest from a path with an **uppercase** drive letter (`cd C:/Users/...`). From a lowercase `c:/...` working directory every file fails at load with `TypeError: Cannot read properties of undefined (reading 'config')` (the setup file's `dotenv` import resolves twice) - an environment issue, not a test failure.
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.

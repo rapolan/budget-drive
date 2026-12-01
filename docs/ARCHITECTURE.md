@@ -1553,7 +1553,6 @@ Closes the two numeric-string items from this section's original follow-up list 
 - **Notification History page** (`NotificationHistory.tsx`) prints `lessonDate`/`lessonTime`/`scheduledSendTime` raw from `notificationQueueService`; fixing it means resolving display values server-side (the frontend must not do timezone math).
 - **`recordNotificationFee`** inserts into `treasury_transactions`, which does not exist in the migrated schema; the insert fails and is swallowed (logged), so notification fees are never recorded.
 - **No scheduler:** automatic reminder sending is still not wired up (`notificationQueueService` header documents this).
-- **Notification routes tenant scoping and role gates** (flagged during `fix/email-numeric-string-coercion`, intentionally left for its own dedicated branch): `POST /api/v1/notifications/:id/retry` and `notificationProcessor.retryNotification`/`markNotificationSent`/`markNotificationFailed` omit `tenant_id` scoping; `routes/notifications.ts` has no per-route `requireRole` gates and `POST /api/v1/notifications/process` processes pending rows across all tenants; `lessonService.ts` student/instructor email lookups omit a defense-in-depth `AND tenant_id = $2`.
 
 ---
 
@@ -1653,6 +1652,53 @@ Why this design: it is the smallest thing that is safe. Proving ownership of an 
 - **Placeholder accounts can still be claimed by whoever holds an invite link for them.** An email that has never registered becomes a password-less placeholder when invited. If two schools invite the same new email, either admin can accept first and set the password; likewise an admin can accept their own invite for an address they do not control (the same as before this task, "keep new-user links working exactly as before"). The real person is then locked out of that address. Closing it needs email verification (proof of mailbox), which this app does not have.
 - `PATCH /users/:id` accepting an unvalidated `status` (above).
 - No email is sent for invites yet - links are copied by hand - so possession of a link is the only proof of identity for a brand-new invitee.
+
+---
+
+## 54. Notification routes: tenant scoping and role gates (fix/notifications-tenant-scoping-and-roles)
+
+No migration, no new dependency, no API shape change. Closes the "notification routes tenant scoping and role gates" item from §51's follow-ups.
+
+### The hole
+
+`routes/notifications.ts` ran only `authenticate` + `requireTenantContext`, so **any** signed-in member of any school - an instructor included - could call every route. Worse, two of them were not scoped to the caller's school at all:
+
+- `POST /notifications/process` called `notificationProcessor.processQueue()` with no tenant: `getPendingNotifications` selected every school's due `notification_queue` rows, so one school's user could send (and mark sent/failed) every other school's queued emails.
+- `POST /notifications/:id/retry` looked the row up by `id` alone (`SELECT * FROM notification_queue WHERE id = $1`), so any school's notification id could be re-sent and re-marked by a user of a different school.
+- `markNotificationSent`/`markNotificationFailed` updated `WHERE id = $1` with no tenant filter.
+
+Impact today is limited because SMTP is not configured in production (§51), but the holes would have gone live the moment email was turned on.
+
+### The fix
+
+- **Processor** (`services/notificationProcessor.ts`): `processQueue(tenantId)` and `getPendingNotifications(tenantId)` require a tenant and filter `WHERE tenant_id = $1`. There is deliberately **no all-schools mode** and still **no scheduler** - processing only ever happens from the manual endpoint, for the caller's own school. `retryNotification(id, tenantId)` looks the row up `WHERE id = $1 AND tenant_id = $2` and throws `AppError('Notification not found', 404)` when nothing matches, so another school's id is indistinguishable from a missing one (existence never leaks across schools). `markNotificationSent(id, tenantId)` / `markNotificationFailed(id, tenantId, message)` add `AND tenant_id = $2`; `processNotification` passes the queue row's own `tenantId`. These four functions have no other callers (checked by search: the controller, plus tests).
+- **Controller** (`controllers/notificationQueueController.ts`): `processQueue` and `retryNotification` take the tenant from `getTenantId(req)` - never from the request body.
+- **Routes** (`routes/notifications.ts`): role gates are applied **per route**, never via `router.use(requireRole(...))` (§28 explains why a router-wide gate leaks onto other routers mounted at the same prefix). `requireRole` re-reads the membership from the database on every request.
+
+| Route | Allowed roles |
+|---|---|
+| `GET /notifications/queue` | owner, admin, staff |
+| `GET /notifications/history` | owner, admin, staff |
+| `POST /notifications/process` | owner, admin, staff (staff use the Notification History page's Process Queue button) |
+| `POST /notifications/:id/retry` | owner, admin; `validateUUID('id')` runs after the role gate, so a malformed id is a 400 |
+| `POST /notifications/test` | owner, admin |
+
+Instructors get 403 on all five. The frontend needed no change: the Notification History page is already owner/admin/staff only, and it only calls `/history` and `/process`.
+
+- **Defense in depth** (`services/lessonService.ts`): the student/instructor email lookups that feed the queued booking and cancellation notifications in `createLesson` and `cancelLesson` now read `WHERE id = $1 AND tenant_id = $2`. `createLesson` already validates both ids against the tenant earlier, so this does not change behavior today; it keeps an email lookup from ever resolving another school's person if that earlier check moves.
+
+### Tests
+
+- `notificationRoutesTenantScoping.test.ts` (mocked DB, real Express app): instructor 403 on all 5 routes with nothing executed; staff 200 on `/queue` and `/process`, 403 on retry and test; malformed retry id 400 before any query; another school's id 404 with the lookup bound to `[id, callerTenantId]` and no UPDATE issued; `/process` calls `processQueue(callerTenantId)` and the real pending-rows SQL filters `tenant_id = $1`.
+- `notificationTenantScopingRealDb.integration.test.ts` (real Postgres, two fake schools): `processQueue(A)` sends and marks only A's row while B's row is byte-identical (`row_to_json`) afterwards; retrying B's id as A rejects with 404 and B is unchanged with no email sent; the mark functions with the wrong tenant change nothing, and with B's own tenant they do (so the negative case is not vacuous).
+- Existing tests updated for the new signatures (`notificationProcessorEmailDates.test.ts`, `emailDatesTenantTimeRealDb.integration.test.ts`) and for `requireRole`'s membership lookup on `/history` (`lessonBookingNotificationQueue.test.ts`); `lessonBookingNotificationQueue.test.ts` and `lessonReviewTransitions.test.ts` now also assert the tenant-scoped email lookups.
+- Regression-proven: with the four source files temporarily reverted, 16 of the new/updated assertions fail (every new route and real-DB case except the staff-on-`/queue` positive control, which was allowed before too); all pass with the fix. See `docs/TESTING.md` §2.83.
+
+### Known follow-ups (found, not fixed)
+
+- `retryNotification` holds one pooled connection for the whole retry while `processNotification` checks out further connections (lesson lookup, mark, fee). Pre-existing; harmless at current volume.
+- `notificationProcessor.ts` still logs with `console.*`, including the recipient email address at info level on a successful send; moving it to `createLogger` and logging ids only is a separate cleanup.
+- `recordNotificationFee` still inserts into the nonexistent `treasury_transactions` table (§51, unchanged).
 
 ---
 

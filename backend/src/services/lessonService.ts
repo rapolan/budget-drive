@@ -664,12 +664,12 @@ export const createLesson = async (
 
       // Get student and instructor emails
       const studentResult = await query(
-        'SELECT email, full_name FROM students WHERE id = $1',
-        [data.studentId]
+        'SELECT email, full_name FROM students WHERE id = $1 AND tenant_id = $2',
+        [data.studentId, tenantId]
       );
       const instructorResult = await query(
-        'SELECT email FROM instructors WHERE id = $1',
-        [data.instructorId]
+        'SELECT email FROM instructors WHERE id = $1 AND tenant_id = $2',
+        [data.instructorId, tenantId]
       );
 
       const studentEmail = studentResult.rows[0]?.email;
@@ -1291,12 +1291,12 @@ export const cancelLesson = async (
     try {
       // Get student and instructor emails
       const studentResult = await query(
-        'SELECT email FROM students WHERE id = $1',
-        [lesson.studentId]
+        'SELECT email FROM students WHERE id = $1 AND tenant_id = $2',
+        [lesson.studentId, tenantId]
       );
       const instructorResult = await query(
-        'SELECT email FROM instructors WHERE id = $1',
-        [lesson.instructorId]
+        'SELECT email FROM instructors WHERE id = $1 AND tenant_id = $2',
+        [lesson.instructorId, tenantId]
       );
 
       const studentEmail = studentResult.rows[0]?.email;

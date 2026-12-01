@@ -74,13 +74,16 @@ export const getHistory = asyncHandler(async (req: Request, res: Response) => {
  * @route   POST /api/v1/notifications/process
  * @desc    Manually trigger the notification processor (dev/admin tooling -
  *          there is no automatic scheduler wired up; the cron that used to
- *          do this (jobs/notificationCron.ts) was confirmed dead and removed)
- * @access  Private
+ *          do this (jobs/notificationCron.ts) was confirmed dead and removed).
+ *          Processes only the caller's own school's queue.
+ * @access  Private (owner, admin, staff)
  */
-export const processQueue = asyncHandler(async (_req: Request, res: Response) => {
-  logger.info('Manual notification processing triggered');
+export const processQueue = asyncHandler(async (req: Request, res: Response) => {
+  const tenantId = getTenantId(req);
 
-  await notificationProcessor.processQueue();
+  logger.info('Manual notification processing triggered', { tenantId });
+
+  await notificationProcessor.processQueue(tenantId);
 
   res.json({
     success: true,
@@ -90,15 +93,17 @@ export const processQueue = asyncHandler(async (_req: Request, res: Response) =>
 
 /**
  * @route   POST /api/v1/notifications/:id/retry
- * @desc    Retry a failed notification
- * @access  Private
+ * @desc    Retry a failed notification (the caller's own school only; another
+ *          school's id is a 404)
+ * @access  Private (owner, admin)
  */
 export const retryNotification = asyncHandler(async (req: Request, res: Response) => {
+  const tenantId = getTenantId(req);
   const { id } = req.params;
 
-  logger.info('Retrying notification', { notificationId: id });
+  logger.info('Retrying notification', { tenantId, notificationId: id });
 
-  await notificationProcessor.retryNotification(id);
+  await notificationProcessor.retryNotification(id, tenantId);
 
   res.json({
     success: true,
@@ -109,7 +114,7 @@ export const retryNotification = asyncHandler(async (req: Request, res: Response
 /**
  * @route   POST /api/v1/notifications/test
  * @desc    Create a test notification against a random scheduled lesson (dev/admin tooling)
- * @access  Private
+ * @access  Private (owner, admin)
  */
 export const createTestNotification = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = getTenantId(req);
