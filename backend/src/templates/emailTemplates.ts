@@ -1,4 +1,5 @@
 import { getEmailConfig } from '../config/email';
+import { coerceFiniteNumber, coerceWholeMinutes } from '../utils/numericCoercion';
 
 interface LessonDetails {
   studentName: string;
@@ -6,9 +7,9 @@ interface LessonDetails {
   lessonType: string;
   lessonDate: string;
   lessonTime: string;
-  duration: number;
+  duration: number | string | null | undefined;
   vehicleInfo?: string;
-  cost?: number;
+  cost?: number | string | null;
 }
 
 interface EmailTemplate {
@@ -106,6 +107,7 @@ function getBaseStyles(): string {
 
 export function generate24HourReminderEmail(lesson: LessonDetails, _recipientEmail: string): EmailTemplate {
   const config = getEmailConfig();
+  const durationMinutes = coerceWholeMinutes(lesson.duration) ?? 0;
 
   const subject = `Reminder: Your driving lesson tomorrow at ${lesson.lessonTime}`;
 
@@ -139,7 +141,7 @@ export function generate24HourReminderEmail(lesson: LessonDetails, _recipientEma
           </div>
           <div class="detail-row">
             <span class="detail-label">⏱️ Duration:</span>
-            <span class="detail-value">${lesson.duration} minutes</span>
+            <span class="detail-value">${durationMinutes} minutes</span>
           </div>
           <div class="detail-row">
             <span class="detail-label">👨‍🏫 Instructor:</span>
@@ -200,7 +202,7 @@ This is a friendly reminder that you have a driving lesson scheduled for tomorro
 LESSON DETAILS:
 - Date: ${lesson.lessonDate}
 - Time: ${lesson.lessonTime}
-- Duration: ${lesson.duration} minutes
+- Duration: ${durationMinutes} minutes
 - Instructor: ${lesson.instructorName}
 - Lesson Type: ${lesson.lessonType}
 ${lesson.vehicleInfo ? `- Vehicle: ${lesson.vehicleInfo}` : ''}
@@ -227,6 +229,7 @@ Powered by Budget Drive Protocol (BDP) • 1 satoshi per notification
 
 export function generate1HourReminderEmail(lesson: LessonDetails, _recipientEmail: string): EmailTemplate {
   const config = getEmailConfig();
+  const durationMinutes = coerceWholeMinutes(lesson.duration) ?? 0;
 
   const subject = `⏰ Your lesson starts in 1 hour! (${lesson.lessonTime})`;
 
@@ -260,7 +263,7 @@ export function generate1HourReminderEmail(lesson: LessonDetails, _recipientEmai
           </div>
           <div class="detail-row">
             <span class="detail-label">⏱️ Duration:</span>
-            <span class="detail-value">${lesson.duration} minutes</span>
+            <span class="detail-value">${durationMinutes} minutes</span>
           </div>
         </div>
 
@@ -301,7 +304,7 @@ Your driving lesson starts in 1 hour!
 LESSON DETAILS:
 - Time: ${lesson.lessonTime} (${lesson.lessonDate})
 - Instructor: ${lesson.instructorName}
-- Duration: ${lesson.duration} minutes
+- Duration: ${durationMinutes} minutes
 
 Quick checklist:
 ✅ Learner's permit or license
@@ -320,6 +323,13 @@ ${config.from.email}
 
 export function generateBookingConfirmationEmail(lesson: LessonDetails, _recipientEmail: string): EmailTemplate {
   const config = getEmailConfig();
+  const durationMinutes = coerceWholeMinutes(lesson.duration) ?? 0;
+  // Defensive coercion: even though notificationProcessor coerces at the DB
+  // boundary, direct callers may pass a Postgres numeric string ("70.00",
+  // "0.00"), "", null, or undefined. Preserve the existing display rule: show
+  // Cost only when non-zero; omit it for 0, "0.00", empty, or missing values.
+  const numericCost = coerceFiniteNumber(lesson.cost);
+  const formattedCost = numericCost ? `$${numericCost.toFixed(2)}` : null;
 
   const subject = `✅ Lesson Confirmed - ${lesson.lessonDate} at ${lesson.lessonTime}`;
 
@@ -353,7 +363,7 @@ export function generateBookingConfirmationEmail(lesson: LessonDetails, _recipie
           </div>
           <div class="detail-row">
             <span class="detail-label">⏱️ Duration:</span>
-            <span class="detail-value">${lesson.duration} minutes</span>
+            <span class="detail-value">${durationMinutes} minutes</span>
           </div>
           <div class="detail-row">
             <span class="detail-label">👨‍🏫 Instructor:</span>
@@ -369,10 +379,10 @@ export function generateBookingConfirmationEmail(lesson: LessonDetails, _recipie
             <span class="detail-value">${lesson.vehicleInfo}</span>
           </div>
           ` : ''}
-          ${lesson.cost ? `
+          ${formattedCost ? `
           <div class="detail-row">
             <span class="detail-label">💰 Cost:</span>
-            <span class="detail-value">$${lesson.cost.toFixed(2)}</span>
+            <span class="detail-value">${formattedCost}</span>
           </div>
           ` : ''}
         </div>
@@ -422,11 +432,11 @@ Great news! Your driving lesson has been successfully booked.
 LESSON DETAILS:
 - Date: ${lesson.lessonDate}
 - Time: ${lesson.lessonTime}
-- Duration: ${lesson.duration} minutes
+- Duration: ${durationMinutes} minutes
 - Instructor: ${lesson.instructorName}
 - Lesson Type: ${lesson.lessonType}
 ${lesson.vehicleInfo ? `- Vehicle: ${lesson.vehicleInfo}` : ''}
-${lesson.cost ? `- Cost: $${lesson.cost.toFixed(2)}` : ''}
+${formattedCost ? `- Cost: ${formattedCost}` : ''}
 
 You'll receive reminders 24 hours and 1 hour before your lesson.
 

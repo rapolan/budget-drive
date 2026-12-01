@@ -90,4 +90,25 @@ describe('lesson invite email shows the school date and time', () => {
     expect(mail.subject).toBe('📅 New Lesson Scheduled - Sunday, March 8, 2026 at 9:00 AM');
     expect(mail.attachments[0].content).toContain('DTSTART:20260308T160000Z'); // 9:00 PDT = 16:00Z
   });
+
+  it('coerces Postgres numeric string duration ("120.00") and hours_required ("6.00") to whole minutes', async () => {
+    const { sendLessonInviteForLesson } = await import('../services/lessonInviteService');
+    mockQuery
+      .mockResolvedValueOnce(
+        queryResult([inviteLessonRow({ duration: '120.00', hours_required: '6.00', lesson_number: 2 })])
+      )
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }]));
+
+    const sent = await sendLessonInviteForLesson('lesson-1', 'tenant-1');
+
+    expect(sent).toBe(true);
+    const mail = sendMail.mock.calls[0][0];
+    expect(mail.html).toContain('120 minutes');
+    expect(mail.text).toContain('Duration: 120 minutes');
+    expect(mail.attachments[0].content).toContain('Duration: 120 minutes');
+    expect(mail.attachments[0].content).toContain('Lesson: 2 of 3');
+    expect(mail.html).not.toContain('120.00');
+    expect(mail.text).not.toContain('120.00');
+    expect(mail.attachments[0].content).not.toContain('120.00');
+  });
 });

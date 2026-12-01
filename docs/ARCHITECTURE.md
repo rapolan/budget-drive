@@ -1537,14 +1537,23 @@ The only visible wording change is the *time* in the four reminder-pipeline emai
 
 `noServerLocalDateDerivation.test.ts` now also scans `notificationProcessor.ts`, `notificationQueueService.ts` and `templates/emailTemplates.ts` (empty allowlists), and the stale `lesson.lesson_date.toISOString().split('T')[0]` allowlist entry for `lessonInviteService.ts` was removed.
 
+### Numeric string coercion at the email boundary (`fix/email-numeric-string-coercion`)
+
+Closes the two numeric-string items from this section's original follow-up list (`lessons.cost` crashing booking confirmations on `.toFixed(2)` and `lessons.duration` printing `"120.00 minutes"` in invite emails). No migration, no new dependency.
+
+- **Shared pure helper (`backend/src/utils/numericCoercion.ts`):** `coerceFiniteNumber` converts Postgres `numeric` strings (like `"70.00"`, `"0.00"`) and finite numbers into JS `number`s, returning `undefined` (never `NaN`) for `null`, `undefined`, empty/whitespace strings, or non-finite values; `coerceWholeMinutes` rounds finite duration values into whole minutes (`"120.00"` → `120`).
+- **Service boundaries:** `notificationProcessor.getLessonDetails` (typed raw `LessonDetailsRow`) now coerces `cost`, `duration`, and `vehicle_year` once into numbers when constructing `LessonDetails`. `lessonInviteService.sendLessonInviteForLesson` (typed raw `LessonInviteRow`) now coerces `duration`, `lesson_number`, and `hours_required` once when constructing `LessonInviteData`.
+- **Defensive templates:** `emailTemplates.ts` (`generateBookingConfirmationEmail`, `generate24HourReminderEmail`, `generate1HourReminderEmail`) and `lessonInviteService.ts` (`generateICSContent`, `generateEmailHTML`, `generateEmailText`) also run defensive coercion so a direct caller passing a numeric string, `0`, `"0.00"`, `""`, `null`, or `undefined` never throws or prints `NaN` or raw `.00` decimals. The existing zero/missing-price display rule is preserved: non-zero prices render `$XX.XX`, while `0`, `"0.00"`, `""`, `null`, and `undefined` all omit the Cost row/line identically.
+
 ### Known follow-ups (found, not fixed)
 
-- **Booking-confirmation emails crash on a lesson with a cost.** `generateBookingConfirmationEmail` calls `lesson.cost.toFixed(2)`, but pg returns `numeric` as a string, so it throws `TypeError`. Not a date/time bug, so left alone; the date tests use a lesson with no cost to avoid it.
+- **Booking-confirmation emails crash on a lesson with a cost** — **FIXED** (see "Numeric string coercion at the email boundary" above).
+- **Invite email "Duration" printing `"120.00 minutes"`** — **FIXED** (see "Numeric string coercion at the email boundary" above).
 - **Rescheduling does not re-queue reminders.** `updateLesson` never touches `notification_queue`, so a moved lesson keeps reminders due relative to its *old* time (the email body, read at send time, shows the new date/time).
 - **Notification History page** (`NotificationHistory.tsx`) prints `lessonDate`/`lessonTime`/`scheduledSendTime` raw from `notificationQueueService`; fixing it means resolving display values server-side (the frontend must not do timezone math).
 - **`recordNotificationFee`** inserts into `treasury_transactions`, which does not exist in the migrated schema; the insert fails and is swallowed (logged), so notification fees are never recorded.
-- **Invite email "Duration"** prints `lessons.duration` (a `numeric`, so a string such as `120.00`) followed by "minutes".
 - **No scheduler:** automatic reminder sending is still not wired up (`notificationQueueService` header documents this).
+- **Notification routes tenant scoping and role gates** (flagged during `fix/email-numeric-string-coercion`, intentionally left for its own dedicated branch): `POST /api/v1/notifications/:id/retry` and `notificationProcessor.retryNotification`/`markNotificationSent`/`markNotificationFailed` omit `tenant_id` scoping; `routes/notifications.ts` has no per-route `requireRole` gates and `POST /api/v1/notifications/process` processes pending rows across all tenants; `lessonService.ts` student/instructor email lookups omit a defense-in-depth `AND tenant_id = $2`.
 
 ---
 

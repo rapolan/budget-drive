@@ -164,7 +164,7 @@ describe('real-Postgres: lesson emails and reminder times use the school date/ti
     await pool.query('DELETE FROM lessons WHERE tenant_id = $1', [tenantId]);
   });
 
-  async function bookEveningLesson(): Promise<string> {
+  async function bookEveningLesson(overrides: { cost?: number; duration?: number } = {}): Promise<string> {
     sendMail.mockReset();
     sendMail.mockResolvedValue({});
     const originalTZ = process.env.TZ;
@@ -177,8 +177,8 @@ describe('real-Postgres: lesson emails and reminder times use the school date/ti
         date: '2099-07-15',
         startTime: '17:30:00',
         endTime: '19:30:00',
-        duration: 120,
-        cost: 0,
+        duration: overrides.duration ?? 120,
+        cost: overrides.cost ?? 0,
       } as Parameters<typeof lessonService.createLesson>[1]);
       return lesson.id as string;
     } finally {
@@ -217,8 +217,92 @@ describe('real-Postgres: lesson emails and reminder times use the school date/ti
     expect(invite).toBeDefined();
     expect(invite.subject).toBe('📅 New Lesson Scheduled - Wednesday, July 15, 2099 at 5:30 PM');
     expect(invite.html).toContain('5:30 PM - 7:30 PM');
+    expect(invite.html).toContain('120 minutes');
+    expect(invite.text).toContain('Duration: 120 minutes');
+    expect(invite.html).not.toContain('120.00');
+    expect(invite.text).not.toContain('120.00');
+    expect(invite.attachments[0].content).toContain('Duration: 120 minutes');
+    expect(invite.attachments[0].content).not.toContain('120.00');
     expect(invite.attachments[0].content).toContain('DTSTART:20990716T003000Z');
     expect(invite.attachments[0].content).toContain('DTEND:20990716T023000Z');
+  });
+
+  it('booking_confirmation on a real priced lesson ($70.00, 120 min) formats $70.00 and whole minutes without throwing', async () => {
+    if (!TEST_DATABASE_URL) return;
+
+    // Postgres stores lessons.cost as numeric(10,2) -> "70.00" and
+    // lessons.duration as numeric(5,2) -> "120.00".
+    const lessonId = await bookEveningLesson({ cost: 70, duration: 120 });
+
+    // Confirm the invite email sent during createLesson also formatted whole minutes.
+    const invite = sendMail.mock.calls.map(([mail]) => mail).find((mail) => /New Lesson Scheduled/.test(mail.subject));
+    expect(invite).toBeDefined();
+    expect(invite.html).toContain('120 minutes');
+    expect(invite.text).toContain('Duration: 120 minutes');
+    expect(invite.html).not.toContain('120.00');
+    expect(invite.attachments[0].content).toContain('Duration: 120 minutes');
+    expect(invite.attachments[0].content).not.toContain('120.00');
+
+    // Run the real queued booking_confirmation row through NotificationProcessor.
+    const queued = await pool.query(
+      `SELECT id FROM notification_queue
+       WHERE lesson_id = $1 AND tenant_id = $2
+       AND notification_type = 'booking_confirmation' AND recipient_type = 'student'
+       LIMIT 1`,
+      [lessonId, tenantId]
+    );
+    expect(queued.rows).toHaveLength(1);
+
+    sendMail.mockReset();
+    sendMail.mockResolvedValue({});
+
+    const originalTZ = process.env.TZ;
+    process.env.TZ = 'Pacific/Kiritimati';
+    try {
+      await processor.retryNotification(queued.rows[0].id);
+    } finally {
+      if (originalTZ === undefined) delete process.env.TZ;
+      else process.env.TZ = originalTZ;
+    }
+
+    expect(sendMail).toHaveBeenCalledTimes(1);
+    const mail = sendMail.mock.calls[0][0];
+    expect(mail.subject).toContain('Wednesday, July 15, 2099');
+    expect(mail.subject).toContain('5:30 PM');
+    expect(mail.html).toContain('$70.00');
+    expect(mail.text).toContain('- Cost: $70.00');
+    expect(mail.html).toContain('120 minutes');
+    expect(mail.text).toContain('- Duration: 120 minutes');
+    expect(mail.html).not.toContain('120.00');
+    expect(mail.text).not.toContain('120.00');
+    expect(mail.html).not.toContain('NaN');
+    expect(mail.text).not.toContain('NaN');
+  });
+
+  it('booking_confirmation on a real zero-cost lesson ("0.00" from Postgres) omits the Cost line without throwing', async () => {
+    if (!TEST_DATABASE_URL) return;
+
+    const lessonId = await bookEveningLesson({ cost: 0, duration: 120 });
+    const queued = await pool.query(
+      `SELECT id FROM notification_queue
+       WHERE lesson_id = $1 AND tenant_id = $2
+       AND notification_type = 'booking_confirmation' AND recipient_type = 'student'
+       LIMIT 1`,
+      [lessonId, tenantId]
+    );
+    expect(queued.rows).toHaveLength(1);
+
+    sendMail.mockReset();
+    sendMail.mockResolvedValue({});
+
+    await processor.retryNotification(queued.rows[0].id);
+
+    expect(sendMail).toHaveBeenCalledTimes(1);
+    const mail = sendMail.mock.calls[0][0];
+    expect(mail.html).not.toContain('💰 Cost:');
+    expect(mail.text).not.toContain('- Cost:');
+    expect(mail.html).toContain('120 minutes');
+    expect(mail.html).not.toContain('NaN');
   });
 
   it.each(['reminder_24h', 'reminder_1h', 'cancellation'])(
