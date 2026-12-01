@@ -6,6 +6,7 @@ import {
   formatTenantDateLong,
   formatWallClockTime12h,
 } from '../utils/tenantTime';
+import { coerceFiniteNumber, coerceWholeMinutes } from '../utils/numericCoercion';
 import {
   generate24HourReminderEmail,
   generate1HourReminderEmail,
@@ -46,6 +47,32 @@ interface LessonDetails {
   vehicleModel?: string;
   vehicleYear?: number;
   cost?: number;
+  status: string;
+}
+
+/**
+ * Raw row returned by `getLessonDetails`. Postgres `numeric` columns
+ * (`lessons.cost`, `EXTRACT(EPOCH ...)/60`) arrive from node-pg as strings
+ * such as `"70.00"` or `"120.0000000000000000"` and are coerced at this
+ * boundary into real numbers on `LessonDetails`.
+ */
+interface LessonDetailsRow {
+  id: string;
+  student_id: string;
+  student_name: string;
+  student_email: string | null;
+  instructor_id: string;
+  instructor_name: string;
+  instructor_email: string | null;
+  lesson_type: string;
+  lesson_date: string;
+  start_time: string;
+  end_time: string;
+  duration: string | number | null;
+  vehicle_make: string | null;
+  vehicle_model: string | null;
+  vehicle_year: number | string | null;
+  cost: string | number | null;
   status: string;
 }
 
@@ -217,24 +244,24 @@ export class NotificationProcessor {
         return null;
       }
 
-      const row = result.rows[0];
+      const row = result.rows[0] as LessonDetailsRow;
       return {
         id: row.id,
         studentId: row.student_id,
         studentName: row.student_name,
-        studentEmail: row.student_email,
+        studentEmail: row.student_email ?? '',
         instructorId: row.instructor_id,
         instructorName: row.instructor_name,
-        instructorEmail: row.instructor_email,
+        instructorEmail: row.instructor_email ?? '',
         lessonType: row.lesson_type,
         lessonDate: formatTenantDateLong(row.lesson_date, timezone),
         startTime: row.start_time,
         endTime: row.end_time,
-        duration: parseInt(row.duration),
-        vehicleMake: row.vehicle_make,
-        vehicleModel: row.vehicle_model,
-        vehicleYear: row.vehicle_year,
-        cost: row.cost,
+        duration: coerceWholeMinutes(row.duration) ?? 0,
+        vehicleMake: row.vehicle_make ?? undefined,
+        vehicleModel: row.vehicle_model ?? undefined,
+        vehicleYear: coerceFiniteNumber(row.vehicle_year),
+        cost: coerceFiniteNumber(row.cost),
         status: row.status,
       };
     } finally {

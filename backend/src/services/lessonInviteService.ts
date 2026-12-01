@@ -12,6 +12,7 @@ import {
   formatTenantDateLong,
   formatWallClockTime12h as formatTime,
 } from '../utils/tenantTime';
+import { coerceFiniteNumber, coerceWholeMinutes } from '../utils/numericCoercion';
 
 export interface LessonInviteData {
   lessonId: string;
@@ -79,19 +80,23 @@ export function generateICSContent(data: LessonInviteData): string {
   // falls back to the bare "#N" form (same as the no-hoursRequired case
   // below) once N exceeds the estimate, rather than show a total that's
   // visibly wrong.
-  if (data.lessonNumber && data.hoursRequired) {
-    const estimatedTotalLessons = Math.ceil(data.hoursRequired / 2);
+  const lessonNumber = coerceFiniteNumber(data.lessonNumber);
+  const hoursRequired = coerceFiniteNumber(data.hoursRequired);
+  const durationMinutes = coerceWholeMinutes(data.duration) ?? 0;
+
+  if (lessonNumber && hoursRequired) {
+    const estimatedTotalLessons = Math.ceil(hoursRequired / 2);
     descriptionParts.push(
-      data.lessonNumber <= estimatedTotalLessons
-        ? `Lesson: ${data.lessonNumber} of ${estimatedTotalLessons}`
-        : `Lesson: #${data.lessonNumber}`
+      lessonNumber <= estimatedTotalLessons
+        ? `Lesson: ${lessonNumber} of ${estimatedTotalLessons}`
+        : `Lesson: #${lessonNumber}`
     );
-  } else if (data.lessonNumber) {
-    descriptionParts.push(`Lesson: #${data.lessonNumber}`);
+  } else if (lessonNumber) {
+    descriptionParts.push(`Lesson: #${lessonNumber}`);
   }
   
   descriptionParts.push(`Lesson Type: ${data.lessonType}`);
-  descriptionParts.push(`Duration: ${data.duration} minutes`);
+  descriptionParts.push(`Duration: ${durationMinutes} minutes`);
   
   if (data.pickupAddress) {
     descriptionParts.push(`Pickup Address: ${data.pickupAddress}`);
@@ -104,8 +109,8 @@ export function generateICSContent(data: LessonInviteData): string {
   const location = data.pickupAddress || '';
   
   // Build summary with lesson number if available
-  const lessonLabel = data.lessonNumber 
-    ? `Lesson #${data.lessonNumber}` 
+  const lessonLabel = lessonNumber 
+    ? `Lesson #${lessonNumber}` 
     : 'Driving Lesson';
   const summary = `🚗 ${lessonLabel} - ${data.studentName}`;
 
@@ -153,6 +158,7 @@ function generateEmailHTML(data: LessonInviteData): string {
   const formattedDate = formatDate(data.lessonDate, data.timezone);
   const formattedStartTime = formatTime(data.startTime);
   const formattedEndTime = formatTime(data.endTime);
+  const durationMinutes = coerceWholeMinutes(data.duration) ?? 0;
 
   return `
 <!DOCTYPE html>
@@ -192,7 +198,7 @@ function generateEmailHTML(data: LessonInviteData): string {
         </tr>
         <tr>
           <td style="padding: 8px 0; border-bottom: 1px solid #e5e7eb; font-weight: 600; color: #4b5563;">Duration</td>
-          <td style="padding: 8px 0; border-bottom: 1px solid #e5e7eb; text-align: right;">${data.duration} minutes</td>
+          <td style="padding: 8px 0; border-bottom: 1px solid #e5e7eb; text-align: right;">${durationMinutes} minutes</td>
         </tr>
         <tr>
           <td style="padding: 8px 0; border-bottom: 1px solid #e5e7eb; font-weight: 600; color: #4b5563;">Lesson Type</td>
@@ -236,6 +242,7 @@ function generateEmailText(data: LessonInviteData): string {
   const formattedDate = formatDate(data.lessonDate, data.timezone);
   const formattedStartTime = formatTime(data.startTime);
   const formattedEndTime = formatTime(data.endTime);
+  const durationMinutes = coerceWholeMinutes(data.duration) ?? 0;
 
   return `
 New Lesson Scheduled
@@ -249,7 +256,7 @@ Student: ${data.studentName}
 Phone: ${data.studentPhone}
 Date: ${formattedDate}
 Time: ${formattedStartTime} - ${formattedEndTime}
-Duration: ${data.duration} minutes
+Duration: ${durationMinutes} minutes
 Lesson Type: ${data.lessonType.replace(/_/g, ' ')}
 ${data.pickupAddress ? `Pickup Location: ${data.pickupAddress}` : ''}
 ${data.notes ? `Notes: ${data.notes}` : ''}
@@ -318,6 +325,30 @@ export async function sendLessonInviteEmail(data: LessonInviteData): Promise<boo
 }
 
 /**
+ * Raw row returned by `sendLessonInviteForLesson`. Postgres `numeric` columns
+ * (`lessons.duration`, `enrollments.hours_required`) arrive from node-pg as
+ * strings such as `"120.00"` or `"6.00"` and are coerced at this boundary so
+ * the email/ICS never prints raw decimals like `"120.00 minutes"`.
+ */
+interface LessonInviteRow {
+  id: string;
+  lesson_date: string;
+  start_time: string;
+  end_time: string;
+  duration: string | number | null;
+  lesson_type: string;
+  lesson_number: number | string | null;
+  pickup_address: string | null;
+  notes: string | null;
+  student_name: string;
+  student_phone: string | null;
+  hours_required: string | number | null;
+  instructor_name: string;
+  instructor_email: string;
+  tenant_name: string | null;
+}
+
+/**
  * Get full lesson data and send invite email
  */
 export async function sendLessonInviteForLesson(
@@ -357,7 +388,7 @@ export async function sendLessonInviteForLesson(
       return false;
     }
 
-    const lesson = result.rows[0];
+    const lesson = result.rows[0] as LessonInviteRow;
 
     const tenantSettings = await getTenantSettings(tenantId);
     const timezone = resolveTenantTimezone(tenantSettings?.timezone);
@@ -366,7 +397,8 @@ export async function sendLessonInviteForLesson(
     // never as a pg Date - pg parses a `date` column at midnight in the Node
     // process's own zone, so a Date round-trip can shift the calendar day.
     // start_time/end_time are already tenant wall-clock strings, stored
-    // directly by lessonService.
+    // directly by lessonService. Numeric columns are coerced here so every
+    // downstream formatter receives real numbers.
     const inviteData: LessonInviteData = {
       lessonId: lesson.id,
       studentName: lesson.student_name,
@@ -377,12 +409,12 @@ export async function sendLessonInviteForLesson(
       startTime: lesson.start_time,
       endTime: lesson.end_time,
       lessonType: lesson.lesson_type,
-      duration: lesson.duration,
-      lessonNumber: lesson.lesson_number || null,
-      hoursRequired: lesson.hours_required ? parseFloat(lesson.hours_required) : null,
-      pickupAddress: lesson.pickup_address,
-      notes: lesson.notes,
-      tenantName: lesson.tenant_name,
+      duration: coerceWholeMinutes(lesson.duration) ?? 0,
+      lessonNumber: coerceFiniteNumber(lesson.lesson_number) ?? null,
+      hoursRequired: coerceFiniteNumber(lesson.hours_required) ?? null,
+      pickupAddress: lesson.pickup_address ?? undefined,
+      notes: lesson.notes ?? undefined,
+      tenantName: lesson.tenant_name ?? undefined,
       timezone,
     };
 

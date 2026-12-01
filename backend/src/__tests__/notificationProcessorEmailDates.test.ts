@@ -35,9 +35,6 @@ function lessonRow(overrides: Record<string, unknown> = {}) {
     vehicle_make: 'Toyota',
     vehicle_model: 'Corolla',
     vehicle_year: 2024,
-    // pg returns numeric columns as strings; the booking-confirmation template
-    // calls cost.toFixed() and would throw on one (a pre-existing, non-date
-    // issue reported as a follow-up), so these date tests use no cost.
     cost: null,
     status: 'scheduled',
     ...overrides,
@@ -136,5 +133,65 @@ describe('notificationProcessor emails show the school date and time', () => {
 
     expect(mail.html).toContain('Sunday, March 8, 2026');
     expect(mail.subject).toContain('9:00 AM');
+  });
+
+  it('coerces Postgres numeric string cost ("70.00") and duration ("120.0000000000000000") in booking confirmation', async () => {
+    mockQuery.mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }]));
+
+    const mail = await sendThrough(
+      'booking_confirmation',
+      lessonRow({ cost: '70.00', duration: '120.0000000000000000' })
+    );
+
+    expect(mail.html).toContain('$70.00');
+    expect(mail.text).toContain('- Cost: $70.00');
+    expect(mail.html).toContain('120 minutes');
+    expect(mail.text).toContain('- Duration: 120 minutes');
+    expect(mail.html).not.toContain('120.00');
+    expect(mail.html).not.toContain('NaN');
+  });
+
+  it.each<[string, string | number | null | undefined]>([
+    ['string "0.00"', '0.00'],
+    ['number 0', 0],
+    ['empty string ""', ''],
+    ['null', null],
+    ['undefined', undefined],
+  ])('booking confirmation treats %s cost identically (omits Cost line, never throws)', async (_label, cost) => {
+    mockQuery.mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }]));
+
+    const mail = await sendThrough('booking_confirmation', lessonRow({ cost }));
+
+    expect(mail.html).not.toContain('💰 Cost:');
+    expect(mail.text).not.toContain('- Cost:');
+    expect(mail.html).not.toContain('NaN');
+    expect(mail.text).not.toContain('NaN');
+  });
+
+  it('getLessonDetails coerces Postgres numeric strings into real JS numbers at the boundary', async () => {
+    mockQuery.mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }]));
+    const { NotificationProcessor } = await import('../services/notificationProcessor');
+    const processor = new NotificationProcessor();
+
+    mockClientQuery.mockResolvedValueOnce(
+      queryResult([lessonRow({ cost: '70.00', duration: '120.00', vehicle_year: '2024' })])
+    );
+
+    const details = await (
+      processor as unknown as {
+        getLessonDetails: (
+          lessonId: string,
+          tenantId: string
+        ) => Promise<{ cost?: number; duration: number; vehicleYear?: number } | null>;
+      }
+    ).getLessonDetails(LESSON_ID, TENANT_ID);
+
+    expect(details).not.toBeNull();
+    expect(details?.cost).toBe(70);
+    expect(typeof details?.cost).toBe('number');
+    expect(details?.duration).toBe(120);
+    expect(typeof details?.duration).toBe('number');
+    expect(details?.vehicleYear).toBe(2024);
+    expect(typeof details?.vehicleYear).toBe('number');
   });
 });
