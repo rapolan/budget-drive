@@ -75,7 +75,7 @@ async function sendThrough(type: string, row = lessonRow()) {
     return queryResult([]);
   });
 
-  await processor.retryNotification('queue-1');
+  await processor.retryNotification('queue-1', TENANT_ID);
   expect(sendMail).toHaveBeenCalledTimes(1);
   return sendMail.mock.calls[0][0] as { subject: string; html: string; text: string };
 }

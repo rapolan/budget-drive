@@ -113,6 +113,13 @@ describe('lessonService - status transitions record reviewer and timestamp', () 
     const [updateSql, updateParams] = mockQuery.mock.calls[1];
     expect(updateSql).toMatch(/reviewed_by\s*=\s*\$3/);
     expect(updateParams).toEqual([LESSON_ID, TENANT_ID, USER_ID]);
+
+    // Cancellation-email recipient lookups are tenant-scoped
+    // (fix/notifications-tenant-scoping-and-roles).
+    for (const [sql, params] of [mockQuery.mock.calls[2], mockQuery.mock.calls[3]]) {
+      expect(sql).toMatch(/^SELECT email FROM (students|instructors) WHERE id = \$1 AND tenant_id = \$2$/);
+      expect((params as unknown[])[1]).toBe(TENANT_ID);
+    }
   });
 
   it('completeLesson works without a userId (reviewedBy stays null, no crash)', async () => {

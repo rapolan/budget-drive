@@ -138,6 +138,18 @@ describe('booking a lesson queues notification_queue rows (bug: table had no mig
     expect(recipientTypes).toContain('student');
     expect(recipientTypes).toContain('instructor');
 
+    // The recipient-email lookups are tenant-scoped (defense in depth,
+    // fix/notifications-tenant-scoping-and-roles): another school's student
+    // or instructor id can never resolve to an email address here.
+    const emailLookups = mockQuery.mock.calls.filter(
+      ([sql]) => typeof sql === 'string' && /^SELECT email(, full_name)? FROM (students|instructors)/.test(sql)
+    );
+    expect(emailLookups).toHaveLength(2);
+    for (const [sql, params] of emailLookups) {
+      expect(sql).toContain('WHERE id = $1 AND tenant_id = $2');
+      expect((params as unknown[])[1]).toBe(TENANT_ID);
+    }
+
     // Every insert enumerates exactly the columns notificationQueueService/
     // notificationProcessor actually read - this is the full column set
     // migration 033 was derived from, not a guessed minimal schema.
@@ -207,6 +219,9 @@ describe('GET /api/v1/notifications/history (bug: notification_queue had no migr
     const token = signToken('staff-1', 'admin');
 
     mockQuery
+      // requireRole('owner','admin','staff') re-reads the caller's membership
+      // from the DB on every request (fix/notifications-tenant-scoping-and-roles).
+      .mockResolvedValueOnce(queryResult([{ role: 'admin', status: 'active' }]))
       .mockResolvedValueOnce(
         queryResult([{
           id: 'notif-1',
@@ -258,7 +273,8 @@ describe('GET /api/v1/notifications/history (bug: notification_queue had no migr
     // lessons.lesson_date (never a real column - the real column is
     // lessons.date), which only surfaced once notification_queue itself
     // existed to reach this far. Confirm the query aliases it correctly.
-    const [sql] = mockQuery.mock.calls[0];
+    // (calls[0] is requireRole's membership lookup.)
+    const [sql] = mockQuery.mock.calls[1];
     expect(sql).toMatch(/l\.date as lesson_date/);
   });
 });

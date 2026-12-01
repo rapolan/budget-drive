@@ -259,7 +259,7 @@ describe('real-Postgres: lesson emails and reminder times use the school date/ti
     const originalTZ = process.env.TZ;
     process.env.TZ = 'Pacific/Kiritimati';
     try {
-      await processor.retryNotification(queued.rows[0].id);
+      await processor.retryNotification(queued.rows[0].id, tenantId);
     } finally {
       if (originalTZ === undefined) delete process.env.TZ;
       else process.env.TZ = originalTZ;
@@ -295,7 +295,7 @@ describe('real-Postgres: lesson emails and reminder times use the school date/ti
     sendMail.mockReset();
     sendMail.mockResolvedValue({});
 
-    await processor.retryNotification(queued.rows[0].id);
+    await processor.retryNotification(queued.rows[0].id, tenantId);
 
     expect(sendMail).toHaveBeenCalledTimes(1);
     const mail = sendMail.mock.calls[0][0];
@@ -323,7 +323,7 @@ describe('real-Postgres: lesson emails and reminder times use the school date/ti
       const originalTZ = process.env.TZ;
       process.env.TZ = 'Pacific/Kiritimati';
       try {
-        await processor.retryNotification(queued.rows[0].id);
+        await processor.retryNotification(queued.rows[0].id, tenantId);
       } finally {
         if (originalTZ === undefined) delete process.env.TZ;
         else process.env.TZ = originalTZ;
@@ -370,8 +370,8 @@ describe('real-Postgres: lesson emails and reminder times use the school date/ti
     await insert('exhausted', `(NOW() AT TIME ZONE 'UTC') - INTERVAL '5 minutes'`, 'pending', 3);
 
     const pending = await (processor as unknown as {
-      getPendingNotifications: () => Promise<{ tenantId: string; recipientEmail: string }[]>;
-    }).getPendingNotifications();
+      getPendingNotifications: (tenantId: string) => Promise<{ tenantId: string; recipientEmail: string }[]>;
+    }).getPendingNotifications(tenantId);
 
     expect(pending.filter((n) => n.tenantId === tenantId).map((n) => n.recipientEmail)).toEqual(['due@example.com']);
   });

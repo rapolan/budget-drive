@@ -1,4 +1,5 @@
 import pool from '../config/database';
+import { AppError } from '../middleware/errorHandler';
 import { createEmailTransporter, getEmailConfig } from '../config/email';
 import { getTenantSettings } from './tenantService';
 import {
@@ -90,13 +91,16 @@ export class NotificationProcessor {
   }
 
   /**
-   * Main processing function - called by cron job
+   * Process one school's due notifications. Triggered manually from
+   * POST /notifications/process (there is no scheduler). Always scoped to a
+   * single tenant: there is deliberately no all-schools mode, so one school's
+   * staff can never send or mark another school's queued emails.
    */
-  async processQueue(): Promise<void> {
+  async processQueue(tenantId: string): Promise<void> {
     try {
       console.log('🔄 [NotificationProcessor] Starting queue processing...');
 
-      const pendingNotifications = await this.getPendingNotifications();
+      const pendingNotifications = await this.getPendingNotifications(tenantId);
 
       if (pendingNotifications.length === 0) {
         console.log('✅ [NotificationProcessor] No pending notifications');
@@ -128,19 +132,21 @@ export class NotificationProcessor {
    * Get pending notifications ready to send. scheduled_send_time is a UTC
    * wall-clock `timestamp without time zone` (lessonService writes the real
    * reminder instant through utcTimestampParamSql), so "due" is compared
-   * against the current UTC wall-clock explicitly.
+   * against the current UTC wall-clock explicitly. Only the given tenant's
+   * rows are ever returned.
    */
-  private async getPendingNotifications(): Promise<NotificationQueueItem[]> {
+  private async getPendingNotifications(tenantId: string): Promise<NotificationQueueItem[]> {
     const client = await pool.connect();
     try {
       const result = await client.query(
         `SELECT * FROM notification_queue
-         WHERE status = 'pending'
+         WHERE tenant_id = $1
+         AND status = 'pending'
          AND scheduled_send_time <= (NOW() AT TIME ZONE 'UTC')
-         AND attempt_count < $1
+         AND attempt_count < $2
          ORDER BY scheduled_send_time ASC
-         LIMIT $2`,
-        [this.maxRetries, this.batchSize]
+         LIMIT $3`,
+        [tenantId, this.maxRetries, this.batchSize]
       );
 
       return result.rows.map((row) => ({
@@ -184,7 +190,7 @@ export class NotificationProcessor {
       await this.sendEmail(notification.recipientEmail, emailContent.subject, emailContent.html, emailContent.text);
 
       // Mark as sent
-      await this.markNotificationSent(notification.id);
+      await this.markNotificationSent(notification.id, notification.tenantId);
 
       // Record treasury fee (1 sat per notification)
       await this.recordNotificationFee(notification.tenantId, notification.id);
@@ -194,7 +200,7 @@ export class NotificationProcessor {
       console.error(`❌ [NotificationProcessor] Failed to send notification ${notification.id}:`, error);
 
       // Mark as failed and increment attempt count
-      await this.markNotificationFailed(notification.id, error.message);
+      await this.markNotificationFailed(notification.id, notification.tenantId, error.message);
 
       throw error;
     }
@@ -319,9 +325,10 @@ export class NotificationProcessor {
   }
 
   /**
-   * Mark notification as sent
+   * Mark notification as sent. Tenant-scoped: a mismatched tenant matches
+   * no row and changes nothing.
    */
-  private async markNotificationSent(notificationId: string): Promise<void> {
+  private async markNotificationSent(notificationId: string, tenantId: string): Promise<void> {
     const client = await pool.connect();
     try {
       await client.query(
@@ -331,8 +338,8 @@ export class NotificationProcessor {
              last_attempt_at = NOW(),
              attempt_count = attempt_count + 1,
              updated_at = NOW()
-         WHERE id = $1`,
-        [notificationId]
+         WHERE id = $1 AND tenant_id = $2`,
+        [notificationId, tenantId]
       );
     } finally {
       client.release();
@@ -340,23 +347,28 @@ export class NotificationProcessor {
   }
 
   /**
-   * Mark notification as failed
+   * Mark notification as failed. Tenant-scoped: a mismatched tenant matches
+   * no row and changes nothing.
    */
-  private async markNotificationFailed(notificationId: string, errorMessage: string): Promise<void> {
+  private async markNotificationFailed(
+    notificationId: string,
+    tenantId: string,
+    errorMessage: string
+  ): Promise<void> {
     const client = await pool.connect();
     try {
       await client.query(
         `UPDATE notification_queue
          SET status = CASE
-           WHEN attempt_count + 1 >= $2 THEN 'failed'
+           WHEN attempt_count + 1 >= $3 THEN 'failed'
            ELSE 'pending'
          END,
          attempt_count = attempt_count + 1,
          last_attempt_at = NOW(),
-         error_message = $3,
+         error_message = $4,
          updated_at = NOW()
-         WHERE id = $1`,
-        [notificationId, this.maxRetries, errorMessage]
+         WHERE id = $1 AND tenant_id = $2`,
+        [notificationId, tenantId, this.maxRetries, errorMessage]
       );
     } finally {
       client.release();
@@ -399,18 +411,20 @@ export class NotificationProcessor {
   }
 
   /**
-   * Retry a failed notification manually
+   * Retry a notification manually. Tenant-scoped: another school's id is
+   * indistinguishable from a missing one (404), so existence never leaks
+   * across tenants.
    */
-  async retryNotification(notificationId: string): Promise<void> {
+  async retryNotification(notificationId: string, tenantId: string): Promise<void> {
     const client = await pool.connect();
     try {
       const result = await client.query(
-        `SELECT * FROM notification_queue WHERE id = $1`,
-        [notificationId]
+        `SELECT * FROM notification_queue WHERE id = $1 AND tenant_id = $2`,
+        [notificationId, tenantId]
       );
 
       if (result.rows.length === 0) {
-        throw new Error(`Notification not found: ${notificationId}`);
+        throw new AppError('Notification not found', 404);
       }
 
       const notification: NotificationQueueItem = {
