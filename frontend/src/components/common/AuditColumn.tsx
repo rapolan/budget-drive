@@ -1,6 +1,7 @@
 import React, { useId } from 'react';
 import { formatDistanceToNow } from 'date-fns';
 import { useTenant } from '@/contexts/TenantContext';
+import { DEFAULT_TENANT_TIMEZONE } from '@/utils/timeFormat';
 
 interface AuditColumnProps {
   createdByName?: string | null;
@@ -8,11 +9,6 @@ interface AuditColumnProps {
   createdAt: Date;
   updatedAt: Date;
 }
-
-// Same fallback DEFAULT_TENANT_TIMEZONE uses server-side
-// (backend/src/utils/tenantTime.ts) - covers the brief window before
-// TenantContext's own fetch resolves, never a substitute for it.
-const FALLBACK_TENANT_TIMEZONE = 'America/Los_Angeles';
 
 // Intl.DateTimeFormat is a browser API converting an already-correct UTC
 // instant into a specific IANA zone's wall-clock display - this is NOT
@@ -46,7 +42,8 @@ export const AuditColumn: React.FC<AuditColumnProps> = ({
   updatedAt,
 }) => {
   const { tenantNow } = useTenant();
-  const timezone = tenantNow?.timezone ?? FALLBACK_TENANT_TIMEZONE;
+  // School-zone fallback, used only before tenantNow has loaded.
+  const timezone = tenantNow?.timezone ?? DEFAULT_TENANT_TIMEZONE;
   const tooltipId = useId();
 
   const createdDate = new Date(createdAt);
