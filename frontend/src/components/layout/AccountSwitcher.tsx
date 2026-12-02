@@ -103,7 +103,7 @@ export const AccountSwitcher: React.FC<AccountSwitcherProps> = ({
 
           {/* Account List */}
           {memberships.length > 1 && (
-            <div className="max-h-48 overflow-y-auto border-b border-edge">
+            <div className="max-h-48 overflow-y-auto overscroll-contain border-b border-edge">
               <div className="px-4 py-2 text-xs font-semibold text-tx-muted uppercase tracking-wider bg-surface2">
                 Switch Account
               </div>

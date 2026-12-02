@@ -72,7 +72,7 @@ export const MakeUpStudentPicker: React.FC<MakeUpStudentPickerProps> = ({
       )}
 
       {!isLoading && candidates.length > 0 && (
-        <div className="max-h-40 overflow-y-auto space-y-1">
+        <div className="max-h-40 overflow-y-auto overscroll-contain space-y-1">
           {candidates.map((candidate) => (
             <button
               key={candidate.enrollmentId}

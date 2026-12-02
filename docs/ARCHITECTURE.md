@@ -2032,6 +2032,54 @@ Each screen's own test file gained a `(fix/date-display)` block for **America/Lo
 
 `AuditColumn.tsx` now uses the shared `DEFAULT_TENANT_TIMEZONE` from `utils/timeFormat.ts` instead of its own copy of the same value (`chore/shared-tenant-timezone-fallback`; no behavior change).
 
+## 63. Scroll model: one scroll area, no stuck scrolling on phones (fix/mobile-scroll)
+
+**Symptom:** on phones (iPhone Safari and Brave, Android), scrolling sometimes stopped partway, and the user had to put a finger somewhere else to keep going.
+
+**Cause:**
+- **The shell was taller than the screen.** `AppLayout` and `InstructorLayout` used `h-screen` (`100vh`) for the shell, and the page scrolled inside `<main>`. On phones `100vh` ignores the browser toolbar, so it is taller than the visible screen and the document behind the shell could also scroll a little.
+  - That left two scrollers stacked on top of each other, so a swipe could land on the wrong one and stall.
+  - The bottom of `<main>` could also sit behind the toolbar.
+- **Modals had the same height problem.** Their scroll cards were capped at `max-h-[90vh]`, which has the same toolbar error.
+- **Inner scroll boxes passed their overscroll on.** When one hit its end, the overscroll ("scroll chaining") went to whatever was behind it.
+
+**The model now:**
+- **One page scroller:** `<main>` (`flex-1 overflow-y-auto overscroll-contain`) is the only thing that scrolls a page inside the app shell.
+- **Shell fixed to the visible screen:** both layouts' outer `<div>` is `fixed inset-0 flex overflow-hidden`, not `h-screen`. It fills exactly the visible screen, and the document never scrolls behind it.
+  - The fixed elements inside it still position against the screen, because the shell has no transform or filter. These are the mobile sidebar overlay, the mobile sidebar, ToastContainer and the modals.
+  - The portalled row menus are rendered into `<body>` and stack above the shell.
+  - Pages outside the shell keep normal document scrolling, and no global `html`/`body` overflow lock was added. Those pages are Login, AcceptInvite, Privacy, Terms, NotificationHistory, the print pages, onboarding, ErrorBoundary and AuthPageShell.
+- **Modal height (`dvh`):** modal scroll cards use `max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh]`. These are ModalShell, DayDetailModal, GuardianModal, InstructorModal and VehicleModal.
+  - Tailwind emits the `dvh` rule inside `@supports (height:100dvh)` after the `90vh` rule.
+  - Phones on iOS 16+ or Chrome 108+ get the visible-screen height.
+  - Older ones keep the previous `90vh` behavior rather than losing the cap. A bare `max-h-[90dvh]` would be ignored there, leaving the card uncapped and unscrollable.
+- **Inner scrollers keep their overscroll (`overscroll-contain`).** These are:
+  - the modal cards above
+  - PaymentHistoryModal's overlay. Its inner wrapper also changed from `min-h-screen` to `min-h-full`, so it fills the overlay exactly instead of always being slightly taller.
+  - SmartBookingForm's slot list and student dropdown
+  - the classroom AddStudentPanel and MakeUpStudentPicker lists
+  - the AccountSwitcher list
+  - the Sidebar nav
+
+  `overscroll-behavior` is simply ignored by older browsers, which behave as before.
+- **What stayed the same:**
+  - The `.overflow-y-auto` class stays on every scroller. SmartBookingForm finds its scroll container with `closest('.overflow-y-auto')`.
+  - `useSwipeNavigation` uses passive listeners and was not the cause, so it is unchanged.
+  - The `overflow-x-auto` table wrappers are unchanged. The iPhone check showed no sideways sticking on table swipes (TESTING.md §2.92).
+
+**Why the `supports-` variant is required:** a bare `max-h-[90vh] max-h-[90dvh]` pair does not work. Tailwind sorts arbitrary-value utilities itself and emits `.max-h-[90vh]` after `.max-h-[90dvh]`, so 90vh wins on every phone whatever the class order in the JSX. The `supports-` variant is emitted after the base utilities, so it wins where dvh exists.
+
+**Guard:** `components/layout/scrollModel.test.tsx` checks both layouts and ModalShell:
+- **Layouts:** the shell is `fixed inset-0` with no `h-screen`/`100vh`, and `<main>` is `overflow-y-auto overscroll-contain`. These checks fail on the old layouts.
+- **ModalShell:** the card has `max-h-[90vh]` and `supports-[height:100dvh]:max-h-[90dvh]`, and no bare `max-h-[90dvh]`.
+
+**Rule for new code:**
+- Don't use `h-screen`/`100vh` for anything inside the app shell.
+- Cap a scrolling popup with `max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh]`.
+- Give inner `overflow-y-auto` boxes `overscroll-contain`.
+
+`min-h-screen` on the standalone pages outside the shell is fine. It is a minimum height on a page that scrolls the document normally.
+
 ---
 
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).

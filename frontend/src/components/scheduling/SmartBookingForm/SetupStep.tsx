@@ -201,7 +201,7 @@ export const SetupStep: React.FC<SetupStepProps> = ({
               className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
             />
             {showStudentDropdown && filteredStudents.length > 0 && (
-              <div className="absolute z-20 w-full mt-2 bg-surface border border-edge-strong rounded-lg shadow-xl max-h-64 overflow-y-auto">
+              <div className="absolute z-20 w-full mt-2 bg-surface border border-edge-strong rounded-lg shadow-xl max-h-64 overflow-y-auto overscroll-contain">
                 {filteredStudents.map((student) => (
                   <button
                     key={student.id}

@@ -1771,6 +1771,56 @@ foreach ($tz in 'America/Los_Angeles','Pacific/Auckland','UTC') {
 
 **Manual (computer set to a US time zone):** Record Payment for a student with a lesson booked on the 1st shows "Next lesson (... 1)"; an instructor's hire date and a student's external DE completion date show the day entered; after 5pm, Certificates → Record void shows today's date, not tomorrow's; a payment recorded this evening shows today's date under "Last payment".
 
+### 2.92 Mobile scroll model: one scroll area, no stuck scrolling (fix/mobile-scroll)
+
+See `docs/ARCHITECTURE.md` §63.
+
+**Automated:**
+```powershell
+cd frontend
+npx vitest run src/components/layout/scrollModel.test.tsx
+```
+**Pass looks like:** 5 tests.
+- **Layouts (4 tests):** for AppLayout and InstructorLayout, the shell is `fixed inset-0` (never `h-screen`/`100vh`) and `<main>` is `overflow-y-auto overscroll-contain`. All 4 fail on the old `h-screen` layouts.
+- **ModalShell (1 test):** the card has `max-h-[90vh]` plus `supports-[height:100dvh]:max-h-[90dvh]` and no bare `max-h-[90dvh]`. It fails if the bare `max-h-[90vh] max-h-[90dvh]` pair comes back.
+
+  The bare pair never works: Tailwind emits `.max-h-[90vh]` after `.max-h-[90dvh]`, so 90vh always wins. To check the built CSS, run `npm run build`, then search `dist/assets/*.css`. The `.max-h-\[90vh\]{max-height:90vh}` rule must come before `@supports (height:100dvh){...max-height:90dvh}`.
+
+**Phone check (local only, never production):**
+1. Make a throwaway local database: create it, then run `npm run migrate` and `node database/run-seed.js` with `DB_NAME=<throwaway>`.
+2. Start the backend from `backend/`:
+   ```bash
+   DB_NAME=<throwaway> PORT=4100 ALLOWED_ORIGINS=http://<LAN-IP>:5273 FRONTEND_URL=http://<LAN-IP>:5273 node dist/index.js
+   ```
+3. Start the frontend from `frontend/`:
+   ```bash
+   VITE_API_URL=http://<LAN-IP>:4100/api/v1 npx vite --host --port 5273
+   ```
+4. On a phone on the same Wi-Fi, open `http://<LAN-IP>:5273`. Sign in with the seed's fake admin, or with a seed instructor for the instructor layout.
+
+Then try on iPhone (Safari and Brave) and on Android. Check these screens:
+- Students list
+- a long student record popup
+- Payments table
+- Lessons calendar and day view
+- Smart Booking
+- the side menu
+- Login
+- Accept invite
+
+On each one:
+- Scroll top to bottom several times. A swipe should never stall partway.
+- Start swipes on tables and inside popups. A popup scrolls only itself, and the page behind it doesn't move.
+- Rotate the phone once.
+- Check that the last item on each page can be reached above the browser toolbar.
+
+Afterwards, stop both servers, drop the throwaway database, and confirm ports 4100 and 5273 are free.
+
+**Result (2026-12-02, Rob, iPhone, Safari and Brave): passed.**
+- Every screen on the list scrolls properly, with no stuck swipes.
+- Swipes starting on tables, including Payments, don't stick sideways, so the `overflow-x-auto` table wrappers were left unchanged.
+- No Android phone was tested.
+
 ---
 
 ## 3. Known issues to route around

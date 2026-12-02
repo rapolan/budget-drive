@@ -129,7 +129,7 @@ const ExistingStudentTab: React.FC<TabProps> = ({ cohort, isFull, onAdded, onClo
       )}
 
       {!isLoading && candidates.length > 0 && (
-        <ul className="space-y-2 max-h-80 overflow-y-auto">
+        <ul className="space-y-2 max-h-80 overflow-y-auto overscroll-contain">
           {candidates.map((candidate) => (
             <CandidateRow
               key={candidate.studentId}

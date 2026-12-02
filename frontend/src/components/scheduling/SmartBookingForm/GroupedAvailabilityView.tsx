@@ -204,7 +204,7 @@ export const GroupedAvailabilityView: React.FC<GroupedAvailabilityViewProps> = (
   return (
     <div className="space-y-3">
       <p className="text-xs text-tx-muted">{instructorGroups.length} instructors available (sorted by proximity)</p>
-      <div className="space-y-2 max-h-[500px] overflow-y-auto">
+      <div className="space-y-2 max-h-[500px] overflow-y-auto overscroll-contain">
         {inAreaGroups.map((instructor, index) => renderInstructorCard(instructor, index))}
 
         {outOfAreaGroups.length > 0 && (
