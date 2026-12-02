@@ -1580,7 +1580,7 @@ No migration: `users.full_name` and `users.phone` already exist (`full_name` nul
 
 One route for every role - no `RequireRole`, because it is the user's own account. `ProfileRoute` in `App.tsx` only chooses the shell: `InstructorLayout` for instructors, `AppLayout` for everyone else. Editable: full name (max 100) and phone (max 20). Read-only: email, role, school name. A **Change password** section calls the *existing* `POST /auth/change-password` (client-side: min 8 characters, confirmation must match). Saving calls `authApi.updateProfile` and then `useAuth().refreshUser()`, so the header changes immediately. This page is the sign-in *account*; an instructor's own record (license, contact info, calendar feed) stays at `/my/profile` and is untouched.
 
-**Session-preservation wrinkle in `authApi.changePassword`:** the endpoint answers a wrong *current* password with `401`, and the shared axios interceptor treats every 401 as an expired session and deletes the stored token - a typo would silently log the user out. `changePassword` now captures the token/tenant id first and restores them for that one case (a `401` whose message is "Current password is incorrect"); any other 401 (a genuinely expired token) is left to log out as before. The backend status code was deliberately not changed (existing endpoint, backward compatible) - see follow-ups.
+**Session-preservation wrinkle in `authApi.changePassword`:** the endpoint answers a wrong *current* password with `401`, and the shared axios interceptor treats every 401 as an expired session and deletes the stored token - a typo would silently log the user out. `changePassword` now captures the token/tenant id first and restores them for that one case (a `401` whose message is "Current password is incorrect"); any other 401 (a genuinely expired token) is left to log out as before. The backend status code was deliberately not changed (existing endpoint, backward compatible) - see follow-ups. *(Since §64: the interceptor itself skips that one 401, so the restore is now belt and braces. A successful change returns a fresh token, which `changePassword` stores.)*
 
 ### `PATCH /api/v1/auth/me` (self-service)
 
@@ -2079,6 +2079,78 @@ Each screen's own test file gained a `(fix/date-display)` block for **America/Lo
 - Give inner `overflow-y-auto` boxes `overscroll-contain`.
 
 `min-h-screen` on the standalone pages outside the shell is fine. It is a minimum height on a page that scrolls the document normally.
+
+## 64. Login sessions: 12-hour tokens, checked on every request, cancellable everywhere (fix/session-tokens)
+
+**Before:**
+- A login token was a signed JWT that lasted 7 days.
+- `authenticate` only checked the signature.
+- A deactivated or removed team member kept working until the token expired.
+- A changed role stayed in the token, though `requireRole` re-read it.
+- `POST /auth/logout` did nothing on the server.
+- The frontend cleared the token *before* calling logout, so the call didn't even carry it.
+
+**Token lifetime:** `JWT_EXPIRE` defaults to **`12h`** (`config/env.ts`). The Railway variable must be removed or set to `12h` (OPERATIONS.md go-live step 14). The Google OAuth state tokens (`utils/googleOAuthState.ts`) and Google Calendar tokens are separate and unchanged.
+
+**`users.token_version`** (migration `009_user_token_version.sql`, `integer NOT NULL DEFAULT 0`):
+- **Per user, not per school membership.** A login identity is one `users` row even when the person belongs to several schools.
+- **In every token:** every token the server issues carries it as the `tv` claim. These are login (`authService.login`), signup (`tv: 0`, a brand-new user) and the change-password response.
+- **Cancelling:** bumping the column (`token_version + 1`) cancels every token that person holds, on every device and at every school.
+- **Old tokens:** a token without a `tv` claim (anything issued before this change) is refused, so everyone signs in once after the deploy.
+
+**Per-request check.** `authenticate` (`middleware/auth.ts`) first verifies the signature, then runs one query, `sessionService.loadActiveSession`. The query uses the `users` primary key and the memberships `user_id` index. For the token's `userId` and `tenantId`, it confirms all of the following:
+- the user exists and `users.status = 'active'`;
+- `users.token_version` equals the token's `tv`;
+- there is an **active** membership in that tenant.
+
+It then **overwrites `req.user.role` and `req.user.instructorId` with the database values**, so `requireRole` and every ownership check (`req.user.role === 'instructor'`, `req.user.instructorId`) see today's role, not the one in the token. `requireTenantContext`/`getTenantId(req)` are unchanged; the tenant they read has now been confirmed as one the user belongs to.
+
+What happens when the check fails, or can't run:
+
+| Case | Result |
+|---|---|
+| Bad signature, expired, wrong `tv`, inactive user, no active membership (including a token for a school the user never belonged to) | **401 "Session expired, please sign in again"**. The same message for every case, so it never reveals which check failed. Never a 403 and never data. |
+| Malformed ids, or a missing or non-integer `tv` | Refused **before** querying, so a bad id can't become a 500 |
+| The database query itself fails | **500**, not 401, so a database blip doesn't sign every open browser out |
+| `optionalAuthenticate` (accept-invite) runs the same check | Any refusal or failure leaves the caller **signed out**. The request is never rejected, so a stale browser token can't break an invite link. |
+
+**What cancels tokens** (each bump is in the *same SQL statement* as the change it belongs to):
+
+| Action | Where | Effect |
+|---|---|---|
+| Log out (`POST /auth/logout`) | `sessionService.revokeAllSessions` | **Signs out everywhere**: every device, every school. Not just this browser. |
+| Change own password (`POST /auth/change-password`) | `authService.changePassword` (`UPDATE ... RETURNING token_version`) | Every other device is signed out. The response's `data.token` is a fresh token for *this* session (role from the database), which the frontend stores, so the person who changed it stays signed in here. |
+| Admin password reset (`POST /users/:id/reset-password`) | `userService.resetUserPassword` | The member is signed out everywhere. |
+| Deactivate (`PATCH /users/:id` with a status other than `active`) | `userService.updateUserMembership` (CTE) | The member is signed out everywhere. |
+| Remove from a school (`DELETE /users/:id`) | `userService.removeUserFromTenant` (CTE) | The member is signed out everywhere, including other schools, where they can sign in again. |
+| Role change (`PATCH /users/:id` with a **different** role) | `userService.updateUserMembership` (CTE) | The member is signed out everywhere. |
+
+Not bumped: re-sending the current role or `status: 'active'`, and changing only the instructor link (it is read from the database on every request anyway).
+
+**Why role changes bump too:** a new role already applies instantly through the per-request check. Signing the member out as well means their open screens (menus and pages chosen for the old role) are replaced on their next action instead of lingering. This can never sign out the admin making the change: `updateUserMembership` refuses to change your own role (403) before any write. Real-DB tests confirm the admin's token and `token_version` are untouched.
+
+**Trade-off:** cancelling is per user, so deactivating, removing or re-roling someone at one school also signs them out at any other school they belong to. Their other memberships still work after they sign in again. Today login always picks the oldest active membership, and there is no school switcher.
+
+**Frontend:**
+- **401 handling:** `api/client.ts` still clears credentials on a 401. When the refused request carried a token, it also calls `markSessionEnded()` (`api/sessionEnd.ts`). That signs the tab out at once (`AuthContext` listens for `bdp:session-ended`, so `ProtectedRoute` sends the user to `/login`) and leaves a one-time notice: the login page shows **"Your session ended. Please sign in again."**
+- **401s that are not a session end:**
+  - a wrong current password on change-password (nothing is cleared, so the user stays signed in);
+  - the login request (wrong password);
+  - the logout request.
+- **Logout:** `AuthContext.logout` awaits `POST /auth/logout` *before* clearing local storage, so the request carries the token. It clears storage even if the call fails or takes more than 5 seconds.
+- **Storage:** tokens stay in localStorage. Moving them is out of scope.
+
+**Deploy order:**
+- **Backend first:** once the backend deploys, every existing token (no `tv`) is refused, so everyone signs in once.
+- **Old frontend, new backend:** a password change signs that device out too, because the old frontend ignores `data.token`.
+- **New frontend, old backend:** it keeps the old token when no new one comes back.
+
+**Tests:**
+- `sessionTokensRealDb.integration.test.ts` (15 tests, real Postgres).
+- `sessionTokenLifetime.test.ts` (6 tests: the 12h default, authenticate decisions).
+- Frontend: `client.sessionEnded.test.ts`, `AuthContext.test.tsx`, `Login.sessionEnded.test.tsx` and `auth.test.ts`.
+- **Fake-database tests:** test files that mock `config/database` get a token-trusting stand-in for the session check from `src/__tests__/setup.ts`. They have no database rows to check against, and an extra query would consume their queued mock answers. Every real-database test runs the real check.
+- See TESTING.md §2.93.
 
 ---
 

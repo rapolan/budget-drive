@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Car, Mail, Lock, Eye, EyeOff, AlertCircle } from 'lucide-react';
+import { Car, Mail, Lock, Eye, EyeOff, AlertCircle, Info } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { SESSION_ENDED_MESSAGE, hasSessionEndedNotice, clearSessionEndedNotice } from '@/api/sessionEnd';
 import { landingPathForRole } from '@/utils/roleRouting';
 import { AuthPageShell, GlassInput } from '@/components/common';
 
@@ -23,6 +24,13 @@ export const LoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  // Shown once after the app signed this tab out because the server refused
+  // its token (expired, or cancelled elsewhere) - see api/sessionEnd.ts.
+  // Read on first render, cleared from storage after it is shown.
+  const [sessionEnded, setSessionEnded] = useState(hasSessionEndedNotice);
+  useEffect(() => {
+    if (sessionEnded) clearSessionEndedNotice();
+  }, [sessionEnded]);
 
   // Redirect if already authenticated. Falls back to this user's own
   // role-based landing page (not always "/") - RequireRole would bounce an
@@ -38,6 +46,7 @@ export const LoginPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLocalError(null);
+    setSessionEnded(false);
 
     // Basic validation
     if (!email.trim()) {
@@ -93,6 +102,16 @@ export const LoginPage: React.FC = () => {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4">
+        {sessionEnded && !displayError && (
+          <div
+            role="status"
+            className="bg-status-info-bg border border-status-info-border rounded-xl p-4 flex items-start gap-3"
+          >
+            <Info className="h-5 w-5 text-status-info-text flex-shrink-0 mt-0.5" />
+            <p className="text-sm text-status-info-text">{SESSION_ENDED_MESSAGE}</p>
+          </div>
+        )}
+
         {displayError && (
           <div className="bg-status-danger-bg border border-status-danger-border rounded-xl p-4 flex items-start gap-3">
             <AlertCircle className="h-5 w-5 text-status-danger-text flex-shrink-0 mt-0.5" />

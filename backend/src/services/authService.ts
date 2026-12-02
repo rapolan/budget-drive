@@ -42,7 +42,7 @@ export const verifyPassword = async (password: string, hash: string): Promise<bo
 export const login = async (email: string, password: string): Promise<LoginResult> => {
   // Find user by email
   const userResult = await query(
-    `SELECT id, email, password_hash, full_name, email_verified
+    `SELECT id, email, password_hash, full_name, email_verified, token_version
      FROM users
      WHERE email = $1`,
     [email.toLowerCase().trim()]
@@ -102,6 +102,9 @@ export const login = async (email: string, password: string): Promise<LoginResul
     email: user.email,
     role: membership.role,
     instructorId: membership.instructor_id,
+    // Current token_version: the token stays good until it expires (12h)
+    // or the version is bumped (logout, password change, deactivation...).
+    tv: Number(user.token_version ?? 0),
   };
 
   const token = generateToken(tokenPayload);
@@ -119,13 +122,16 @@ export const login = async (email: string, password: string): Promise<LoginResul
 };
 
 /**
- * Change user password
+ * Change user password. Also bumps token_version in the same UPDATE, which
+ * cancels every existing token for this user (every device). Returns the new
+ * token_version so the caller can issue a fresh token for the session that
+ * made the change.
  */
 export const changePassword = async (
   userId: string,
   currentPassword: string,
   newPassword: string
-): Promise<void> => {
+): Promise<number> => {
   // Get current password hash
   const userResult = await query(
     `SELECT password_hash FROM users WHERE id = $1`,
@@ -159,11 +165,33 @@ export const changePassword = async (
 
   // Hash and update password
   const newPasswordHash = await hashPassword(newPassword);
-  await query(
-    `UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2`,
+  const updated = await query(
+    `UPDATE users
+        SET password_hash = $1, token_version = token_version + 1, updated_at = NOW()
+      WHERE id = $2
+      RETURNING token_version`,
     [newPasswordHash, userId]
   );
+  if (updated.rows.length === 0) {
+    throw new AppError('User not found', 404);
+  }
+  return Number(updated.rows[0].token_version);
 };
+
+/**
+ * Issues a fresh token for an already-authenticated session, e.g. right after
+ * a password change cancelled every older token. `session` is req.user, whose
+ * role/instructorId authenticate() already took from the database.
+ */
+export const issueTokenForSession = (session: JwtPayload, tokenVersion: number): string =>
+  generateToken({
+    userId: session.userId,
+    tenantId: session.tenantId,
+    email: session.email,
+    role: session.role,
+    instructorId: session.instructorId,
+    tv: tokenVersion,
+  });
 
 /**
  * Self-service profile update: changes ONLY the caller's own full_name and

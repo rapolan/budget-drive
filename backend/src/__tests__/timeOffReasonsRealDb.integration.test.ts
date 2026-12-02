@@ -72,7 +72,7 @@ describe('real-Postgres: every allowed time-off reason saves; free text is a 400
       [tenantId, `reasons-instructor-${stamp}@example.com`]
     );
     instructorId = instructor.rows[0].id;
-    token = jwt.sign({ userId, tenantId, email: `reasons-staff-${stamp}@example.com`, role: 'staff' }, JWT_SECRET, {
+    token = jwt.sign({ userId, tenantId, email: `reasons-staff-${stamp}@example.com`, role: 'staff', tv: 0 }, JWT_SECRET, {
       expiresIn: '1h',
     });
   });

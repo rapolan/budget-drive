@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, ReactNode, useCallback } from 'react';
 import { authApi, CurrentUser } from '@/api/auth';
 import { signupApi, SignupRequest } from '@/api/signup';
+import { SESSION_ENDED_EVENT, clearSessionEndedNotice } from '@/api/sessionEnd';
 
 interface AuthContextType {
   user: CurrentUser | null;
@@ -9,7 +10,7 @@ interface AuthContextType {
   error: string | null;
   login: (email: string, password: string) => Promise<boolean>;
   signup: (data: SignupRequest) => Promise<boolean>;
-  logout: () => void;
+  logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
 
@@ -137,16 +138,37 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   };
 
-  const logout = () => {
-    localStorage.removeItem('auth_token');
-    localStorage.removeItem('tenant_id');
-    setUser(null);
-    setError(null);
-
-    authApi.logout().catch(() => {
-      // Ignore errors - we're logging out anyway
+  // Sign out everywhere (fix/session-tokens): POST /auth/logout FIRST, while
+  // the token is still stored so the request carries it - the server then
+  // cancels every token this person holds, on every device. Local storage is
+  // cleared afterwards whether that call succeeds, fails, or hangs (5s cap).
+  const logout = async (): Promise<void> => {
+    clearSessionEndedNotice(); // a deliberate sign-out is not "your session ended"
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Logout timed out')), 5000);
     });
+    try {
+      await Promise.race([authApi.logout(), timeout]);
+    } catch {
+      // Network error, timeout, or an already-cancelled token - signing out locally anyway.
+    } finally {
+      clearTimeout(timer);
+      localStorage.removeItem('auth_token');
+      localStorage.removeItem('tenant_id');
+      setUser(null);
+      setError(null);
+    }
   };
+
+  // The API client refused a request's token (it expired, or was cancelled
+  // by a logout elsewhere, a password change, deactivation...): sign this
+  // tab out now, so ProtectedRoute sends the user to the login page.
+  useEffect(() => {
+    const onSessionEnded = () => setUser(null);
+    window.addEventListener(SESSION_ENDED_EVENT, onSessionEnded);
+    return () => window.removeEventListener(SESSION_ENDED_EVENT, onSessionEnded);
+  }, []);
 
   const value: AuthContextType = {
     user,

@@ -7,6 +7,7 @@ import { Request, Response } from 'express';
 import { asyncHandler } from '../middleware/errorHandler';
 import * as authService from '../services/authService';
 import * as userService from '../services/userService';
+import * as sessionService from '../services/sessionService';
 
 /**
  * @route   POST /api/v1/auth/login
@@ -40,12 +41,15 @@ export const login = asyncHandler(async (req: Request, res: Response) => {
 
 /**
  * @route   POST /api/v1/auth/logout
- * @desc    Logout user (client-side token removal, optional server-side blacklist)
+ * @desc    Sign out EVERYWHERE: bumps the user's token_version, which cancels
+ *          every token they hold on every device (and at every school), not
+ *          just the one this request carried. The client also clears its own
+ *          copy.
  * @access  Private
  */
-export const logout = asyncHandler(async (_req: Request, res: Response) => {
-  // For JWT-based auth, logout is primarily client-side (delete token)
-  // Here we could implement token blacklisting if needed in the future
+export const logout = asyncHandler(async (req: Request, res: Response) => {
+  // authenticate() guarantees req.user here.
+  await sessionService.revokeAllSessions(req.user!.userId);
 
   res.json({
     success: true,
@@ -193,10 +197,15 @@ export const changePassword = asyncHandler(async (req: Request, res: Response) =
     return;
   }
 
-  await authService.changePassword(userId, currentPassword, newPassword);
+  // Cancels every existing token for this user (all devices)...
+  const tokenVersion = await authService.changePassword(userId, currentPassword, newPassword);
+  // ...then keeps THIS device signed in with a fresh token. Older clients that
+  // ignore data.token are simply signed out on their next request.
+  const token = authService.issueTokenForSession(req.user!, tokenVersion);
 
   res.json({
     success: true,
+    data: { token },
     message: 'Password changed successfully',
   });
 });

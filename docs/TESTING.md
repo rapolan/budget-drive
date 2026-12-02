@@ -1821,6 +1821,68 @@ Afterwards, stop both servers, drop the throwaway database, and confirm ports 41
 - Swipes starting on tables, including Payments, don't stick sideways, so the `overflow-x-auto` table wrappers were left unchanged.
 - No Android phone was tested.
 
+### 2.93 Login sessions: 12-hour tokens, sign out everywhere (fix/session-tokens)
+
+See `docs/ARCHITECTURE.md` §64.
+
+**Backend, real database.** Use a throwaway local Postgres set to UTC, with `npm run migrate` applied first (including `009_user_token_version.sql`):
+```bash
+cd backend
+TZ=UTC TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwaway_db> \
+  npx vitest run src/__tests__/sessionTokensRealDb.integration.test.ts src/__tests__/sessionTokenLifetime.test.ts
+```
+**Pass looks like:** 21 tests.
+
+`sessionTokensRealDb` (15 tests):
+- Every issued token carries `tv` = the user's `token_version`.
+- A token signed 13h ago with a 12h life gets 401, and the same token minted now works.
+- A token without `tv` gets 401.
+- **Logout:** after logout, both of the user's tokens (two "devices") get 401, including on tenant data (`/students`). A fresh HTTP login works.
+- **Password change:**
+  - A wrong current password is a 401 "Current password is incorrect" and cancels nothing.
+  - A real change makes both old tokens 401. The `data.token` in the response works, the old password no longer logs in, and the new one does.
+- **Admin password reset:** the member gets 401 and the admin keeps working.
+- **Deactivate:** `PATCH {status:'suspended'}` gives the member 401 and the admin keeps working. `users.status = 'inactive'` also gives 401.
+- **Membership removed directly in the database:** that school's token gets 401, and a token for their other school still works.
+- **Removed through the API:** all their tokens get 401, and signing in again lands in their remaining school.
+- **Admin downgraded to instructor directly in the database:** the same token gets 403 on `GET /users`, and `GET /instructors` drops `driversLicenseNumber` (the instructor view), so `req.user.role` came from the database. `/auth/me` says instructor.
+- **Role changed through the API:** the member gets 401. The admin making the change keeps working, and the admin's `token_version` is still 0.
+- **Re-sending the same role/active status** signs nobody out.
+- **Cross-tenant:** a validly signed token for a school the user isn't in gets 401 on `/auth/me` and `/students`, never data.
+- **Accept-invite (optionalAuthenticate)** with a cancelled token is answered by the route as signed out ("Sign in to join this school"), not refused by the middleware. With a good token it is accepted. A brand-new invitee holding a cancelled token can still accept.
+
+`sessionTokenLifetime` (6 tests):
+- With `JWT_EXPIRE` unset, a token is good at 11h59m and refused at 12h01m.
+- authenticate takes role/instructorId from the session lookup.
+- A refused session and a bad signature both get the generic 401.
+- A database failure is a 500, not a 401.
+- optionalAuthenticate never rejects.
+
+**Proof:** with the database check taken out of `authenticate` and the default put back to `7d`, **16 of these 21 fail**.
+
+**Frontend:**
+```bash
+cd frontend
+npx vitest run src/api/client.sessionEnded.test.ts src/api/auth.test.ts src/contexts/AuthContext.test.tsx src/pages/Login.sessionEnded.test.tsx
+```
+**Pass looks like:**
+- **API client:** a refused token clears credentials, signs the tab out and sets the login notice. A wrong current password on change-password clears nothing. Login and logout 401s, and 401s for requests with no token, set no notice.
+- **Change password:** stores the fresh token, and keeps the old one if the server sends none.
+- **Logout:** calls the API while the token is still stored, clears storage even when the API fails, and clears a leftover notice.
+- **Session-ended event:** signs the user out at once.
+- **Login page:** shows "Your session ended. Please sign in again." once after a 401 sign-out, not on an ordinary visit, and hides it when the user submits.
+- **Proof:** with main's `client.ts`, `auth.ts`, `AuthContext.tsx` and `Login.tsx`, 8 fail.
+
+**Fake-database tests:** files that `vi.mock('../config/database')` get a token-trusting session check from `src/__tests__/setup.ts`. Their queued mock answers stay in order, and they behave as before. A new real-database test needs nothing extra. A hand-signed token in one must include `tv: 0` for a freshly inserted user.
+
+**Manual check (local only, never production):**
+1. Sign in as the same user on a phone and on a PC.
+2. Log out on the phone.
+3. On the PC, click anything that loads data. The PC is sent to the login page with "Your session ended. Please sign in again."
+4. Sign in again on both.
+5. Change the password on the PC. The PC stays signed in, and the phone's next action signs it out with the same message.
+6. As an owner, suspend or remove a team member who is signed in elsewhere. Their next action signs them out.
+
 ---
 
 ## 3. Known issues to route around

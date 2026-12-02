@@ -44,6 +44,25 @@ describe('authApi.changePassword session handling', () => {
     expect(localStorage.getItem('auth_token')).toBeNull();
   });
 
+  // fix/session-tokens: a password change cancels every token, this
+  // device's included; the server returns a fresh one for this device.
+  it('stores the fresh token from a successful change, so this device stays signed in', async () => {
+    vi.mocked(apiClient.post).mockResolvedValue({ data: { success: true, data: { token: 'fresh-token' } } });
+
+    await authApi.changePassword('old-password-1', 'new-password-2');
+
+    expect(localStorage.getItem('auth_token')).toBe('fresh-token');
+    expect(localStorage.getItem('tenant_id')).toBe('tenant-1');
+  });
+
+  it('keeps the current token when the server returns none (an older backend)', async () => {
+    vi.mocked(apiClient.post).mockResolvedValue({ data: { success: true } });
+
+    await authApi.changePassword('old-password-1', 'new-password-2');
+
+    expect(localStorage.getItem('auth_token')).toBe('token-123');
+  });
+
   it('posts the current and new password to the existing endpoint', async () => {
     vi.mocked(apiClient.post).mockResolvedValue({ data: { success: true } });
 

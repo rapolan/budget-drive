@@ -298,7 +298,8 @@ export const signupNewTenant = async (input: SignupNewTenantInput): Promise<Sign
 
     logger.info('New tenant created via self-service signup', { tenantId, userId });
 
-    const token = generateToken({ userId, tenantId, email: normalizedEmail, role: 'owner' });
+    // A brand-new users row: token_version is its column default, 0.
+    const token = generateToken({ userId, tenantId, email: normalizedEmail, role: 'owner', tv: 0 });
 
     return {
       user: { id: userId, email: normalizedEmail, fullName: input.ownerFullName, role: 'owner' },
