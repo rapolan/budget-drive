@@ -209,7 +209,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
       </div>
 
       {/* Navigation */}
-      <nav className="sidebar-nav flex-1 overflow-y-auto px-3 py-4">
+      <nav className="sidebar-nav flex-1 overflow-y-auto overscroll-contain px-3 py-4">
         {Object.entries(groupedNavigation).map(([group, items]) => (
           <div key={group} className="mb-4">
             {groupLabels[group] && (

@@ -11,7 +11,10 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (
-    <div className="flex h-screen overflow-hidden bg-appbg">
+    // One scroll area: the shell is fixed to the visible screen (not
+    // h-screen/100vh, which is taller than the screen on phones), so only
+    // <main> scrolls. See docs/ARCHITECTURE.md section 63.
+    <div className="fixed inset-0 flex overflow-hidden bg-appbg">
       {/* Mobile overlay */}
       {sidebarOpen && (
         <div
@@ -24,7 +27,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
 
       <div className="flex flex-1 flex-col overflow-hidden">
         <Header onMenuClick={() => setSidebarOpen(true)} />
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6">
+        <main className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
           <ProfileNameBanner />
           {children}
         </main>
