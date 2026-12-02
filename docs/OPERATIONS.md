@@ -261,8 +261,10 @@ The migrations and your school are created first, while the live app is still on
 15. **[RAILWAY] Deploy** (apply the staged variable changes) and wait for the deployment to show **Active/Success**. Open the deploy logs and confirm there is no error mentioning the database or `JWT_SECRET`.
 
 16. **[BROWSER] Check the health page:** `https://<your backend address>/health`. Look at the `"database"` field:
-    - `"degraded (missing admin)"` = **connected and fine.** (Known quirk: the check looks for the old demo account, which a clean database correctly doesn't have. Ignore `"DEGRADED"`/`"success": false` here.)
-    - `"unreachable"` = the backend cannot reach the new database: go back to step 14 and recheck the five `DB_*` values.
+    - `"database": "healthy"` (page loads normally, `"status": "UP"`) = **connected and fine.**
+    - `"database": "unreachable"` (the server answers with an error status, 503) = the backend cannot reach the new database: go back to step 14 and recheck the five `DB_*` values.
+
+    If your backend service has a **Healthcheck Path** set to `/health` in Railway (**Settings → Deploy**), Railway now also sees the 503 when the database is unreachable and will not switch traffic to a deployment that can't reach its database - that is the intended behaviour.
 
 ### Part 5: Smoke test (about 10 minutes)
 

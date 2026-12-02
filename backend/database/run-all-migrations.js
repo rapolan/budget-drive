@@ -105,6 +105,11 @@ async function runAllMigrations() {
     user: process.env.DB_USER || 'postgres',
     password: process.env.DB_PASSWORD,
     database: process.env.DB_NAME || 'driving_school',
+    // UTC session, same as the app's pool and scriptClientConfig.js: NOW()
+    // inside a migration (and schema_migrations.applied_at) must be UTC
+    // wall-clock, never the Postgres server's own default zone
+    // (docs/ARCHITECTURE.md sections 45, 55, 56).
+    options: '-c timezone=UTC',
   });
 
   try {
