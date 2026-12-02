@@ -1702,4 +1702,36 @@ Instructors get 403 on all five. The frontend needed no change: the Notification
 
 ---
 
+## 55. Go-live operator scripts store UTC, like the app (fix/go-live-bootstrap)
+
+No migration, no new dependency, no API or login change. Found while dry-running the go-live procedure (`docs/OPERATIONS.md` §7) against a fresh, empty local database.
+
+### The bug
+
+§45 made "every `timestamp without time zone` column holds UTC wall-clock" an enforced rule by giving the app's pool `options: '-c timezone=UTC'`. The two operator scripts open their **own** `pg` connection and never got that option:
+
+- `npm run signup:invite` (`src/scripts/signupInviteCli.ts`) - `generate` writes `created_at` (default `now()`) and `expires_at = NOW() + N days` in the Postgres **server's** default zone. The signup endpoint checks `expires_at > NOW()` in a UTC session, so on a non-UTC server a code lived hours shorter (or longer) than printed. Measured on a Pacific local server: stored 480 minutes off, and `list` showed a code that had expired two hours earlier as `active`.
+- `npm run bootstrap:tenant` (`database/bootstrap-first-tenant.js`) - the school's, owner's and membership's `created_at` and `tenant_settings.onboarding_completed_at` were written in the server's zone.
+- Separately, `list`/`generate` printed dates by letting `pg` parse them into JS `Date`s, which `pg` does in the **laptop's** zone (§45's read-path rule) - so even correctly-stored UTC values would print 7-8 hours off on a Pacific laptop.
+
+Production has probably been unaffected because Railway's Postgres defaults to UTC (§45), but that is luck rather than a guarantee, and both scripts are meant to be run from the operator's laptop.
+
+### The fix
+
+- `signupInviteCli.buildCliClientConfig()` and the new `database/scriptClientConfig.js` (`scriptClientConfig()`, used by the bootstrap) return the same five `DB_*` settings as before plus `options: '-c timezone=UTC'`. An explicit `options` also overrides any `PGOPTIONS` on the operator's machine.
+- `generateCode`/`listCodes` format every timestamp in SQL as UTC text (`to_char(col, 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`) and `listCodes` decides `used`/`active`/`expired` in SQL with the signup endpoint's own `expires_at > NOW()` test, so the CLI and the endpoint can never disagree. Output is labelled UTC.
+- `GenerateCodeResult.expiresAt` and `InviteCodeListRow`'s timestamps are now ISO strings (only this CLI uses them); `InviteCodeListRow` gained `status`.
+
+### Not changed (follow-ups, found during the same dry run)
+
+- **`run-all-migrations.js` has the same missing UTC option.** It only affects `schema_migrations.applied_at` and any `NOW()` inside a migration's own SQL (e.g. 006's onboarding backfill). Harmless on a UTC server; left alone because the task scoped the fix to the two scripts.
+- **`GET /health` checks for the demo seed account** (`admin@budgetdrivingschool.com`), not database reachability: on a clean production database it reports `DEGRADED (missing admin)` forever, and it returns HTTP 200 even when the database is unreachable. `docs/OPERATIONS.md` §7 tells the operator how to read it in the meantime.
+- **`POST /availability/instructor/:id`, `PUT /availability/:id` (with notes) and `POST /availability/instructor/:id/schedule` 500 on every database built from the migrations**: `availabilityService` writes `instructor_availability.notes`, a column no migration creates. The app's own screen uses `PUT /availability/instructor/:id/week`, which works, so go-live is not blocked. Fixing it needs either a migration (add the column) or dropping `notes` from those writes - a decision for the owner.
+
+### Tests
+
+`signupInviteCli.test.ts` gained connection-setting and SQL-shape assertions; `goLiveScriptsUtcRealDb.integration.test.ts` (real Postgres) simulates a Pacific-default server with `PGOPTIONS` and proves `generate`'s expiry, `list`'s status/format and the bootstrap's timestamps are UTC. With the UTC option removed, 5 of these fail (480 minutes off; an expired code listed as `active`). See `docs/TESTING.md` §2.84.
+
+---
+
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).

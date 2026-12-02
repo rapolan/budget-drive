@@ -34,11 +34,42 @@ export function generateRawCode(): string {
   return crypto.randomBytes(32).toString('hex');
 }
 
+/**
+ * Connection settings for this CLI. `options: '-c timezone=UTC'` matches
+ * the app's own pool (backend/src/config/database.ts, docs/ARCHITECTURE.md
+ * section 45): every `timestamp without time zone` column stores UTC
+ * wall-clock, and the app checks invite expiry with `expires_at > NOW()`
+ * in a UTC session. Without this, NOW() here would use the Postgres
+ * server's own default zone, so a code generated against a non-UTC server
+ * (e.g. a local Pacific install) would store its expiry hours off from how
+ * the app reads it (fix/go-live-bootstrap).
+ */
+export function buildCliClientConfig(env: NodeJS.ProcessEnv = process.env) {
+  return {
+    host: env.DB_HOST || 'localhost',
+    port: env.DB_PORT ? parseInt(env.DB_PORT, 10) : 5432,
+    user: env.DB_USER || 'postgres',
+    password: env.DB_PASSWORD,
+    database: env.DB_NAME || 'driving_school',
+    options: '-c timezone=UTC',
+  };
+}
+
+/**
+ * A stored UTC wall-clock timestamp, formatted in SQL as an ISO-8601 UTC
+ * string. Never let pg parse these columns into a JS Date: pg reads a
+ * `timestamp without time zone` in the NODE PROCESS's zone, so on a laptop
+ * in Pacific time every printed date would be off by the UTC offset
+ * (section 45's read-path rule).
+ */
+const utcText = (column: string) => `to_char(${column}, 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
+
 export interface GenerateCodeResult {
   id: string;
   rawCode: string;
   label: string | null;
-  expiresAt: Date;
+  /** ISO-8601 UTC, e.g. "2026-12-15T23:58:03Z". */
+  expiresAt: string;
 }
 
 export async function generateCode(
@@ -52,7 +83,7 @@ export async function generateCode(
   const result = await client.query(
     `INSERT INTO signup_invite_codes (code_hash, label, expires_at)
      VALUES ($1, $2, NOW() + ($3 * INTERVAL '1 day'))
-     RETURNING id, label, expires_at`,
+     RETURNING id, label, ${utcText('expires_at')} AS expires_at_utc`,
     [codeHash, options.label || null, days]
   );
 
@@ -60,24 +91,36 @@ export async function generateCode(
     id: result.rows[0].id,
     rawCode,
     label: result.rows[0].label,
-    expiresAt: result.rows[0].expires_at,
+    expiresAt: result.rows[0].expires_at_utc,
   };
 }
 
 export interface InviteCodeListRow {
   id: string;
   label: string | null;
-  createdAt: Date;
-  expiresAt: Date;
-  usedAt: Date | null;
+  /** ISO-8601 UTC strings (see utcText). */
+  createdAt: string;
+  expiresAt: string;
+  usedAt: string | null;
   usedByTenantName: string | null;
-  revokedAt: Date | null;
+  revokedAt: string | null;
+  /** Decided in SQL with the same `expires_at > NOW()` test the signup endpoint uses. */
+  status: 'used' | 'active' | 'expired';
 }
 
 export async function listCodes(client: SqlClientLike): Promise<InviteCodeListRow[]> {
   const result = await client.query(
     `SELECT
-       sic.id, sic.label, sic.created_at, sic.expires_at, sic.used_at, sic.revoked_at,
+       sic.id, sic.label,
+       ${utcText('sic.created_at')} AS created_at_utc,
+       ${utcText('sic.expires_at')} AS expires_at_utc,
+       ${utcText('sic.used_at')} AS used_at_utc,
+       ${utcText('sic.revoked_at')} AS revoked_at_utc,
+       CASE
+         WHEN sic.used_at IS NOT NULL THEN 'used'
+         WHEN sic.expires_at > NOW() THEN 'active'
+         ELSE 'expired'
+       END AS status,
        t.name AS used_by_tenant_name
      FROM signup_invite_codes sic
      LEFT JOIN tenants t ON t.id = sic.used_by_tenant_id
@@ -88,11 +131,12 @@ export async function listCodes(client: SqlClientLike): Promise<InviteCodeListRo
   return result.rows.map((row) => ({
     id: row.id,
     label: row.label,
-    createdAt: row.created_at,
-    expiresAt: row.expires_at,
-    usedAt: row.used_at,
+    createdAt: row.created_at_utc,
+    expiresAt: row.expires_at_utc,
+    usedAt: row.used_at_utc,
     usedByTenantName: row.used_by_tenant_name,
-    revokedAt: row.revoked_at,
+    revokedAt: row.revoked_at_utc,
+    status: row.status,
   }));
 }
 
@@ -157,13 +201,7 @@ async function main() {
     console.warn('   Set FRONTEND_URL to this app\'s real public frontend URL before sending the link out.\n');
   }
 
-  const client = new Client({
-    host: process.env.DB_HOST || 'localhost',
-    port: process.env.DB_PORT ? parseInt(process.env.DB_PORT, 10) : 5432,
-    user: process.env.DB_USER || 'postgres',
-    password: process.env.DB_PASSWORD,
-    database: process.env.DB_NAME || 'driving_school',
-  });
+  const client = new Client(buildCliClientConfig());
 
   try {
     await client.connect();
@@ -175,7 +213,7 @@ async function main() {
       console.log('  New signup invite code generated');
       console.log('============================================================\n');
       console.log(`Label:      ${result.label || '(none)'}`);
-      console.log(`Expires:    ${result.expiresAt.toISOString()}`);
+      console.log(`Expires:    ${result.expiresAt} (UTC)`);
       console.log(`Signup link (shown ONCE - not recoverable, send it to the school now):`);
       console.log(`  ${buildSignupLink(result.rawCode)}\n`);
     } else if (command === 'list') {
@@ -183,14 +221,14 @@ async function main() {
       if (rows.length === 0) {
         console.log('No active (non-revoked) invite codes.');
       } else {
+        console.log('All times UTC.');
         console.log('Label                          | Created              | Expires               | Used At               | Used By             | Status');
         console.log('-'.repeat(130));
         for (const row of rows) {
-          const status = row.usedAt ? 'used' : new Date(row.expiresAt) < new Date() ? 'expired' : 'active';
           console.log(
-            `${(row.label || '(none)').padEnd(30)} | ${row.createdAt.toISOString().slice(0, 19).padEnd(20)} | ` +
-            `${row.expiresAt.toISOString().slice(0, 19).padEnd(21)} | ${(row.usedAt ? row.usedAt.toISOString().slice(0, 19) : '-').padEnd(21)} | ` +
-            `${(row.usedByTenantName || '-').padEnd(19)} | ${status}`
+            `${(row.label || '(none)').padEnd(30)} | ${row.createdAt.slice(0, 19).padEnd(20)} | ` +
+            `${row.expiresAt.slice(0, 19).padEnd(21)} | ${(row.usedAt ? row.usedAt.slice(0, 19) : '-').padEnd(21)} | ` +
+            `${(row.usedByTenantName || '-').padEnd(19)} | ${row.status}`
           );
         }
       }
