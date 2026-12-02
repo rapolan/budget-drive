@@ -191,6 +191,80 @@ export const validateNumeric = (fields: string[]) => {
   };
 };
 
+// Time-of-day values (instructor hours, schedules, time off). A wall-clock
+// time in 24-hour form: H:MM, HH:MM or HH:MM:SS, hours 0-23 - what an HTML
+// <input type="time"> sends and what a Postgres `time` column returns.
+// Anything else ("25:99", "abc", 930, "9.30") used to reach Postgres and come
+// back as a generic 500; these validators turn it into a clear 400 first
+// (fix/availability-remaining-gates, docs/ARCHITECTURE.md section 58).
+// Read-only: they never change req.body.
+const TIME_OF_DAY = /^([01]?\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
+
+export const isValidTimeOfDay = (value: unknown): boolean =>
+  typeof value === 'string' && TIME_OF_DAY.test(value);
+
+const invalidTimeMessage = (label: string) =>
+  `Invalid time for ${label}. Use 24-hour HH:MM, for example 09:30.`;
+
+/**
+ * Checks optional time fields in the body. `undefined`/`null` mean "not
+ * sent" and pass (null can clear an optional time). An empty string is
+ * rejected (send null to clear) unless `emptyIsAbsent` is set - only for a
+ * create path that has always treated '' as "no time".
+ */
+export const validateTimeFields = (fields: string[], options: { emptyIsAbsent?: boolean } = {}) => {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    for (const field of fields) {
+      const value = req.body?.[field];
+      if (value === undefined || value === null) continue;
+      if (value === '' && options.emptyIsAbsent) continue;
+      if (!isValidTimeOfDay(value)) {
+        throw new AppError(
+          value === '' ? `${invalidTimeMessage(field)} To clear it, send null.` : invalidTimeMessage(field),
+          400
+        );
+      }
+    }
+    next();
+  };
+};
+
+/**
+ * Same check for a list of entries in the body (e.g. `schedule`, `days`).
+ * The list must be an array of objects. `required` fields must be present
+ * on every checked entry; `onlyWhen` limits checking to entries that will
+ * actually be saved (e.g. week days marked as working).
+ */
+export const validateTimeFieldsInList = (
+  listField: string,
+  fields: string[],
+  options: { required?: boolean; onlyWhen?: (entry: Record<string, unknown>) => boolean } = {}
+) => {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const list = req.body?.[listField];
+    if (!Array.isArray(list)) {
+      throw new AppError(`${listField} must be a list`, 400);
+    }
+    list.forEach((entry: unknown, index: number) => {
+      if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+        throw new AppError(`${listField}[${index}] must be an object`, 400);
+      }
+      const item = entry as Record<string, unknown>;
+      if (options.onlyWhen && !options.onlyWhen(item)) return;
+      for (const field of fields) {
+        const value = item[field];
+        const label = `${listField}[${index}].${field}`;
+        if (value === undefined || value === null || value === '') {
+          if (options.required) throw new AppError(`Missing time for ${label}.`, 400);
+          continue;
+        }
+        if (!isValidTimeOfDay(value)) throw new AppError(invalidTimeMessage(label), 400);
+      }
+    });
+    next();
+  };
+};
+
 // A person's full name as typed into a profile/invite form. Trims (in
 // place - like validateNumeric, this MUTATES req.body so downstream layers
 // only ever see the trimmed value), requires a non-empty string of at most

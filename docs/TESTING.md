@@ -1647,9 +1647,28 @@ TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwaway_db> \
   npx vitest run src/__tests__/availabilityRoutesRoles.test.ts src/__tests__/availabilityScheduleTransactionRealDb.integration.test.ts
 ```
 
-**Pass looks like:** `availabilityRoutesRoles.test.ts` (45 tests) - for each of `GET /availability/all`, `GET`/`POST /availability/instructor/:id`, `POST .../schedule`, `PUT .../week`, `PUT`/`DELETE /availability/:id`: an instructor gets 403 for another instructor's hours **and** for their own, a viewer gets 403, and no service function runs; owner, admin and staff each get the route's success status (200, or 201 for create); a stale instructor JWT whose membership is now staff is allowed; a malformed id is 400 for an admin; the time-off read is not role-gated. `availabilityScheduleTransactionRealDb.integration.test.ts` (4 tests, explicit no-op without `TEST_DATABASE_URL`; run `npm run migrate` first) - with two existing slots, a replace whose second entry has start time `25:99` fails and the original two slots are still active and unchanged with no extra rows, both via the service and via the real HTTP route as an admin; a valid replace leaves exactly the new slots active; 25 failing replaces then a normal read still answers (no leaked connections). Against the pre-fix code 24 fail (all 21 "403" cases and 3 of the 4 real-DB cases - the old code wipes the hours).
+**Pass looks like:** `availabilityRoutesRoles.test.ts` (45 tests) - for each of `GET /availability/all`, `GET`/`POST /availability/instructor/:id`, `POST .../schedule`, `PUT .../week`, `PUT`/`DELETE /availability/:id`: an instructor gets 403 for another instructor's hours **and** for their own, a viewer gets 403, and no service function runs; owner, admin and staff each get the route's success status (200, or 201 for create); a stale instructor JWT whose membership is now staff is allowed; a malformed id is 400 for an admin; a route outside the hours gate (the settings read - originally the time-off read, gated later in §2.87) is not role-gated. `availabilityScheduleTransactionRealDb.integration.test.ts` (4 tests, explicit no-op without `TEST_DATABASE_URL`; run `npm run migrate` first) - with two existing slots, a replace whose second entry has start time `25:99` fails and the original two slots are still active and unchanged with no extra rows, both via the service and via the real HTTP route as an admin; a valid replace leaves exactly the new slots active; 25 failing replaces then a normal read still answers (no leaked connections). Against the pre-fix code 24 fail (all 21 "403" cases and 3 of the 4 real-DB cases - the old code wipes the hours).
 
 **Manual:** sign in as an instructor and confirm My Today / My Students / My Profile work as before (they never call hours routes). Sign in as staff and confirm Scheduling → instructor → Availability → **Save Week** still saves.
+
+---
+
+### 2.87 Scheduling settings and time-off gates, and time validation (fix/availability-remaining-gates)
+
+See `docs/ARCHITECTURE.md` §58.
+
+**Backend (mocked + real-DB):**
+```bash
+cd backend
+TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwaway_db> \
+  npx vitest run src/__tests__/availabilityRemainingGates.test.ts src/__tests__/availabilityRemainingGatesRealDb.integration.test.ts src/__tests__/availabilityRoutesRoles.test.ts
+```
+
+**Pass looks like:** `availabilityRemainingGates.test.ts` - `PUT /availability/settings` is 403 for instructor, staff and viewer and 200 for owner and admin (including the onboarding wizard's `{ bufferTimeBetweenLessons }` save); `GET /availability/settings` is 200 for every role; the four time-off routes are 403 for instructor and viewer and succeed for owner/admin/staff; every time-carrying write (create/update slot, replace schedule, save week, create/update time off) answers 400 `Invalid time for <field>. Use 24-hour HH:MM, for example 09:30.` for `25:99`, `abc`, `12:60`, `9.30`, `930`, `24:00` without reaching the service, and succeeds for `09:30`, `9:30`, `23:59:59`; `''` on create-time-off still works, `''` on update is a 400 mentioning `send null`, `null` clears; a schedule entry missing a time, a non-list `schedule` and a non-object `days` entry are 400; a non-working week day's leftover times are ignored; an instructor gets 403 (not 400) even with a bad time. `availabilityRemainingGatesRealDb.integration.test.ts` (3 tests, explicit no-op without `TEST_DATABASE_URL`; run `npm run migrate` first) - a new mid-onboarding school's owner saves settings (stored), its staff get 403 (unchanged) but can read, and time off with `25:99` is a 400 with no row while a valid one is stored (reason must be an allowed code such as `personal`). With the change reverted, 75 fail.
+
+**Manual:** as the owner of a new school, finish the onboarding wizard's defaults step - it saves. As staff, Settings is not reachable (unchanged) and the Scheduling page's Time Off list still loads. As an instructor, My Today / My Students / My Profile work as before.
+
+**Known issue (not fixed here, see §58):** the Time Off form's free-text **Reason** only saves when it is exactly one of `vacation`, `sick`, `personal`, `training`, `maintenance`, `holiday`, `other`; anything else returns an error.
 
 ---
 
