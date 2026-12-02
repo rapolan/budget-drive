@@ -120,6 +120,35 @@ export const toDateOnlyString = (value: Date | string): string =>
   typeof value === 'string' ? value.split('T')[0] : value.toISOString().slice(0, 10);
 
 /**
+ * Same fallback as the backend's DEFAULT_TENANT_TIMEZONE (and AuditColumn's) -
+ * only for the brief moment before TenantContext has loaded tenantNow.
+ */
+export const DEFAULT_TENANT_TIMEZONE = 'America/Los_Angeles';
+
+/**
+ * The school's calendar date (e.g. "12/1/2026") for a real INSTANT - a
+ * timestamp such as a payment's createdAt - never a DATE-column value (use
+ * toDateOnlyString + parseLocalDate for those).
+ *
+ * Same approach as AuditColumn's tenant-zone formatting:
+ * Intl.DateTimeFormat converts an already-correct UTC instant into the
+ * school's own IANA zone (tenantNow.timezone). Not browser-local derivation,
+ * and not date-fns-tz. Reading the instant's UTC day instead (the old
+ * `toISOString()` approach) shows the NEXT day for anything recorded in a
+ * US evening (fix/date-display, ARCHITECTURE section 62).
+ * @param instant - A real instant: ISO timestamp string or Date
+ * @param timezone - The school's IANA zone (tenantNow.timezone)
+ * @returns The school-local date, en-US numeric (M/D/YYYY)
+ */
+export const formatInstantDateInTenantZone = (instant: Date | string, timezone: string): string =>
+  new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+  }).format(typeof instant === 'string' ? new Date(instant) : instant);
+
+/**
  * Number of calendar days between two YYYY-MM-DD date strings (end - start).
  * @param startDateStr - Date in YYYY-MM-DD format
  * @param endDateStr - Date in YYYY-MM-DD format

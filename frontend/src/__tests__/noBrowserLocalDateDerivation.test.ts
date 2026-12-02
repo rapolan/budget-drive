@@ -72,6 +72,12 @@ const TARGET_FILES = [
   'src/pages/Archive.tsx',
   'src/pages/Students.tsx',
   'src/components/students/StudentModal.tsx',
+  // fix/date-display (ARCHITECTURE section 62); StudentModal and Instructors
+  // are already listed above. The display fixes themselves are covered by the
+  // "(fix/date-display)" hostile-clock blocks in each screen's own test file.
+  'src/components/payments/PaymentModal.tsx',
+  'src/pages/Certificates.tsx',
+  'src/pages/Payments.tsx',
 ];
 
 const testDir = dirname(fileURLToPath(import.meta.url));
@@ -155,6 +161,10 @@ const ALLOWLIST: Record<string, string[]> = {
   'src/components/common/DateRangeFilter.tsx': [],
   'src/components/scheduling/SmartBookingForm/index.tsx': [],
   'src/components/scheduling/TimeOffManager.tsx': [],
+  // fix/date-display (section 62): no browser-clock patterns at all.
+  'src/components/payments/PaymentModal.tsx': [],
+  'src/pages/Certificates.tsx': [],
+  'src/pages/Payments.tsx': [],
   // fix/date-decisions (section 61): no browser-clock patterns at all.
   'src/utils/age.ts': [],
   'src/utils/turning18.ts': [],

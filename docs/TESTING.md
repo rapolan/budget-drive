@@ -1754,6 +1754,25 @@ foreach ($tz in 'America/Los_Angeles','Pacific/Auckland','UTC') {
 
 ---
 
+### 2.91 Display-only date fixes: next-lesson chip, DE completion, hire dates, void default, last payment (fix/date-display)
+
+See `docs/ARCHITECTURE.md` §62.
+
+**Frontend (mocked, jsdom) - run in each zone:**
+```powershell
+cd frontend
+foreach ($tz in 'America/Los_Angeles','Pacific/Auckland','UTC') {
+  $env:TZ = $tz
+  npx vitest run src/components/payments/PaymentModal.test.tsx src/components/students/StudentModal.test.tsx src/pages/Instructors.test.tsx src/pages/Certificates.test.tsx src/pages/Payments.test.tsx src/__tests__/noBrowserLocalDateDerivation.test.ts
+}
+```
+
+**Pass looks like:** every existing test in those files still passes, plus the `(fix/date-display)` blocks (24 tests; each switches between Los Angeles and Auckland itself and first proves the switch): the Record Payment "Next lesson" chip for a Sep 1 lesson reads **"Next lesson (Sep 1)"** (ISO and plain date input); the student record reads **"Completed on Sep 1, 2026 - Acme Driving School"**; Instructors shows **"Hired 9/1/2020"**; Certificates' **Record void** form defaults its Date to **2026-09-01** (the school's today) even with the browser clock pinned to 7pm Sep 1 in Los Angeles / 9am Sep 1 in Auckland, when the browser's UTC date is Sep 2 / Aug 31; Payments shows a payment created at 7:30pm Pacific on Aug 17 as **8/17/2026**. With the five screen files reverted, 8 fail (all Los Angeles cases; in Auckland the void default and last payment). Separately, an instructor with no hire date shows no "Hired" line and the page still renders (1 test; on main it shows "Hired Invalid Date").
+
+**Manual (computer set to a US time zone):** Record Payment for a student with a lesson booked on the 1st shows "Next lesson (... 1)"; an instructor's hire date and a student's external DE completion date show the day entered; after 5pm, Certificates → Record void shows today's date, not tomorrow's; a payment recorded this evening shows today's date under "Last payment".
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.

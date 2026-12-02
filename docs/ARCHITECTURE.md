@@ -1383,10 +1383,10 @@ Everything below shares the identical root cause and fix pattern as the sites ab
 - **`lessonInviteService.ts`'s invite email date** (`lesson.lesson_date.toISOString().split('T')[0]`) - same bug class, email display only. **DONE - see §51.**
 - **Frontend display-only sites** (browser-timezone `.toLocaleDateString()`/`.toISOString()` parsing of a plain date string, same shape as the `PaymentHistoryModal.tsx` bug §45 already fixed): `StudentModal.tsx` (date of birth, learner permit dates, fee-flag dates, DE completion date - 6 sites), `Certificates.tsx` (new certificate defaults to UTC "today" instead of tenant "today"), `Instructors.tsx` (the "lessons this month" stat card uses the browser's own `new Date()` for month boundaries, plus hire-date display), `InstructorModal.tsx` (4 sites: DOB, hire date, license/DE-credential expirations), `VehicleModal.tsx` (2 sites: registration/insurance expiration), `Treasury.tsx` (transaction date display), `TimeOffManager.tsx` (time-off start/end date display), and `PaymentModal.tsx`'s quick-amount "Next lesson" chip label (flagged in §45, still unfixed - protected from changes by that task's own scope).
   - **Re-audited in §60** (`fix/time-off-date-display`, every `new Date(<arg>)` and `toLocaleDateString`/`toLocaleString` in `frontend/src`, each claim checked under `TZ=America/Los_Angeles`). `TimeOffManager.tsx` is **FIXED** there. Correction to the list above: the `InstructorModal.tsx` (4) and `VehicleModal.tsx` (2) sites, and `StudentModal.tsx`'s DOB/permit/DE-completion **form prefills**, are `new Date(x).toISOString().split('T')[0]`/`.slice(0, 10)` round trips - UTC in, UTC out - so they return the same day and are **not** affected. The still-open sites, by effect:
-    - **Wrong day shown (one day early west of UTC):** `PaymentModal.tsx:282` (Next lesson chip); `StudentModal.tsx:2847` (external DE completion "on [date]"); `Instructors.tsx:558` and `:668` ("Hired [date]", table and card).
+    - **Wrong day shown (one day early west of UTC) - ALL FIXED in §62** (`fix/date-display`): `PaymentModal.tsx:282` (Next lesson chip); `StudentModal.tsx:2847` (external DE completion "on [date]"); `Instructors.tsx:558` and `:668` ("Hired [date]", table and card).
     - **Wrong day used in a decision - ALL FIXED in §61** (`fix/date-decisions`): `Instructors.tsx:125` (a lesson on the 1st counts in the previous month for "lessons this month"); `utils/studentStatus.ts:264` and `:332` (a learner permit reads as expired on its last valid day); `utils/age.ts:12` (`calculateAge`, used by `StudentModal` and `turning18.ts`: age goes up the day before the birthday); `utils/studentStatus.ts:183, 293, 308, 341, 360, 375` (days-since counts from a lesson/enrollment date are off by the UTC offset in hours, which moves the 7-day, 14-day and 60-day thresholds by a day on their boundary - correction: there is no 30-day threshold in `studentStatus.ts`; an earlier version of this note said "14-day/30-day").
     - **Same parse, harmless (order only):** sorts comparing `new Date(dateOnly).getTime()` - `LessonHistoryTimeline.tsx:22`, `StudentModal.tsx:3201`, `Lessons.tsx:595-596`, `Students.tsx:646-647`, and `utils/studentStatus.ts:180, 305, 356, 371` (the `studentStatus.ts` ones now compare `YYYY-MM-DD` strings, §61). Every value shifts by the same offset, so the order is unchanged.
-    - **Related, different class (not a date-only string):** `Archive.tsx:293` month headings (**FIXED in §61**) used `new Date(Date.UTC(year, month, 1)).toLocaleString(..., { month: 'long' })`, so every US browser showed the **previous** month's name ("August" over September's records); `Payments.tsx:1022`/`:1107` "Last payment" shows the UTC calendar day of the payment's `createdAt` instant, not the school's day; `Certificates.tsx:846` defaults a new certificate to the UTC "today" (`new Date().toISOString()`); timestamps formatted in the browser's zone rather than the school's - `AuditColumn.tsx`, `PaymentArrangementDialog.tsx:133`, `StudentModal.tsx:2932` (fee-flag date), `StudentModal.tsx:3189` (certificate issue-date prefill from `completedAt`), `NotificationHistory.tsx:254`, `Treasury.tsx:251`.
+    - **Related, different class (not a date-only string):** `Archive.tsx:293` month headings (**FIXED in §61**) used `new Date(Date.UTC(year, month, 1)).toLocaleString(..., { month: 'long' })`, so every US browser showed the **previous** month's name ("August" over September's records); `Payments.tsx:1022`/`:1107` "Last payment" showed the UTC calendar day of the payment's `createdAt` instant, not the school's day (**FIXED in §62**); `Certificates.tsx:846` - the **Record void** form (not a new certificate, as an earlier version of this note said) - defaulted its date to the UTC "today" (`new Date().toISOString()`) (**FIXED in §62**); still open - timestamps formatted in the browser's zone rather than the school's: `PaymentArrangementDialog.tsx:133`, `StudentModal.tsx:2932` (fee-flag date), `StudentModal.tsx:3189` (certificate issue-date prefill from `completedAt`), `NotificationHistory.tsx:254`, `Treasury.tsx:251`. (Correction: `AuditColumn.tsx` was wrongly listed here - its absolute times already use the school's zone via `Intl.DateTimeFormat({ timeZone })`, and its inline text is relative, so it is not affected; it is the pattern §62 reuses.)
     - **Checked and safe:** `WeekStrip.tsx`, `DayDetailModal.tsx`, `LessonsCalendarView.tsx`, `Dashboard.tsx:276`, `InstructorWeeklySchedule.tsx` (all calendar math on dates built by `parseLocalDate`), `studentStatus.ts:223`, `LessonDetailsPanel.tsx`, `Lessons.tsx:577`, `PaymentHistoryModal.tsx`, `LessonHistoryTimeline.tsx:109` (`formatShortDate`), `utils/timeFormat.ts`.
 - **`enrollmentService.ts`/`studentService.ts`'s own "age at a past instant" helpers and `treasuryService.ts`'s date fields** were reviewed and found SAFE or UNCLEAR (treasury is low-stakes while BSV stays disabled by default) - not re-flagged here, see the original audit's own findings for detail.
 
@@ -1989,6 +1989,46 @@ All five now compare calendar days as `YYYY-MM-DD` values against the **school's
 - The still-open **display** sites in §46 (`PaymentModal.tsx` next-lesson chip, `StudentModal.tsx` DE completion date, `Instructors.tsx` hire dates) and the timestamp items (`Payments.tsx` "Last payment", `Certificates.tsx` default issue date, browser-zone timestamps).
 - `Archive.tsx` still **groups** sealed records by the UTC month of `archivedAt` (a timestamp), so a record archived on the evening of the last day of a month in a US school lands in the next month's group. Grouping by the school's month needs the school-local date from the backend (`tenantLocalDateSql`) - a backend change, not made here.
 - The backend's own `calculateAge` (studentProgressService) is the authoritative age for completion/certificates and was already tenant-time-correct (§7); this change makes the frontend agree with it.
+
+---
+
+## 62. Remaining display-only date bugs (fix/date-display)
+
+Closes the "Wrong day shown" items and two of the related items from §46. Frontend only. No migration, no new dependency, no backend change.
+
+### What changed
+
+DATE-column values go through `toDateOnlyString` + `parseLocalDate` (§61); "today" comes from `tenantNow.today`; a real timestamp is shown in the school's zone. Never `new Date()` on a date-only value, never the browser clock.
+
+| Screen | Before | Now |
+|---|---|---|
+| **Record Payment - "Next lesson" chip** (`PaymentModal.tsx`) | `new Date(nextLesson.date)` - a lesson on Sep 1 read "Aug 31" in every US browser | the lesson's calendar day: "Next lesson (Sep 1)" |
+| **Student record - "Completed on [date]"** for driver education done elsewhere (`StudentModal.tsx`) | `new Date(externalDeCompletedDate)` - a day early in the US | the entered day, e.g. "Sep 1, 2026" |
+| **Instructors - "Hired [date]"** (`Instructors.tsx`, table and card) | `new Date(hireDate)` - a day early in the US | the entered day, e.g. 9/1/2020 |
+| **Certificates - Record void date default** (`Certificates.tsx`, `VoidForm`) | `new Date().toISOString()` - the UTC date, i.e. **tomorrow** after ~4-5pm Pacific (and yesterday in Auckland mornings) | `tenantNow.today`; if tenantNow hasn't loaded when the form opens, the field fills in once it does unless the admin already typed a date |
+| **Payments - "Last payment" date** (`Payments.tsx`, table and phone card) | the UTC calendar day of the payment's `createdAt` instant - the **next** day for anything recorded in a US evening | that instant's calendar day in the **school's** zone |
+
+The "Last payment" date is a timestamp, so it uses the existing tenant-time formatting pattern from `AuditColumn.tsx` (`Intl.DateTimeFormat` with `timeZone: tenantNow.timezone` - converting an already-correct UTC instant into the school's zone; not browser-local, not date-fns-tz), now available as `formatInstantDateInTenantZone(instant, timezone)` in `utils/timeFormat.ts`, with `DEFAULT_TENANT_TIMEZONE` (`America/Los_Angeles`, the backend's default) for the moment before tenantNow loads. Which payment counts as "last" is unchanged (latest `createdAt` instant). The column comment that called the old value "school-local" was corrected. `AuditColumn.tsx` itself is unchanged.
+
+The "Hired" line is now shown only when `hireDate` is present. `hire_date` is `NOT NULL` in the database, but some test fixtures (and any partial record) leave it out, and `toDateOnlyString(undefined)` throws, which would crash the whole Instructors page. The old `new Date(undefined)` rendered "Hired Invalid Date" instead.
+
+`PaymentModal.tsx`, `Certificates.tsx` and `Payments.tsx` were added to `noBrowserLocalDateDerivation.test.ts` with no allowlisted lines (`StudentModal.tsx` and `Instructors.tsx` were already scanned, §61).
+
+### Tests
+
+Each screen's own test file gained a `(fix/date-display)` block for **America/Los_Angeles** and **Pacific/Auckland** (zone switched at runtime and proved in effect), reusing that file's mocks:
+
+- `PaymentModal.test.tsx`: a next lesson dated Sep 1 - sent as `2026-09-01T00:00:00.000Z` and as `2026-09-01` - is labelled "Next lesson (Sep 1)", never "Aug 31".
+- `StudentModal.test.tsx`: external DE completed 2026-09-01 reads exactly "Completed on Sep 1, 2026 - Acme Driving School".
+- `Instructors.test.tsx`: hired 2020-09-01 shows "Hired 9/1/2020", never 8/31/2020. A separate test checks that an instructor with no hire date shows no "Hired" line and the page still renders. It fails on main, which shows "Hired Invalid Date".
+- `Certificates.test.tsx` (gained a stable TenantContext mock with `today: '2026-09-01'`): with the browser clock pinned to 7pm Sep 1 in Los Angeles (already Sep 2 UTC) and 9am Sep 1 in Auckland (still Aug 31 UTC) - each block first asserts the browser's UTC date really differs - the void form's Date defaults to `2026-09-01`.
+- `Payments.test.tsx`: a payment created at `2026-08-18T02:30:00.000Z` (7:30pm Aug 17 Pacific) shows **8/17/2026** in the table, never 8/18/2026, for a Pacific school in either browser zone.
+- Regression-proven: with the five screen files reverted, 8 fail - every Los Angeles case (both "Next lesson" shapes, DE completion, hire date, void default, last payment); Auckland also fails on the void default and the last payment (wrong in every zone where the school's day differs from UTC), while the three DATE-value displays happened to be right east of UTC. See `docs/TESTING.md` §2.91.
+
+### Still open (§46)
+
+- Timestamps shown in the browser's zone rather than the school's: `PaymentArrangementDialog.tsx:133`, `StudentModal.tsx:2932` (fee-flag date), `StudentModal.tsx:3189` (certificate issue-date prefill from `completedAt`), `NotificationHistory.tsx:254`, `Treasury.tsx:251`.
+- Out of scope by instruction (backend): `Archive.tsx` grouping by UTC month (§61), and sending DATE columns as plain text.
 
 ---
 

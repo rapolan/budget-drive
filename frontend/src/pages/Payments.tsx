@@ -11,7 +11,7 @@ import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 import { useSessionState } from '@/hooks/useSessionState';
 import { useTenant } from '@/contexts/TenantContext';
 import { useToast } from '@/hooks/useToast';
-import { getMonthBoundaries, parseLocalDate } from '@/utils/timeFormat';
+import { getMonthBoundaries, formatInstantDateInTenantZone, DEFAULT_TENANT_TIMEZONE } from '@/utils/timeFormat';
 import { formatMoney } from '@/utils/moneyFormat';
 
 type ViewMode = 'table' | 'cards';
@@ -47,6 +47,9 @@ export const PaymentsPage: React.FC = () => {
   useSwipeNavigation();
   const navigate = useNavigate();
   const { tenantNow } = useTenant();
+  // The school's IANA zone, for showing a real instant (a payment's
+  // createdAt) as the school's calendar day (fix/date-display, section 62).
+  const schoolTimezone = tenantNow?.timezone ?? DEFAULT_TENANT_TIMEZONE;
   const { toasts, error: toastError, removeToast } = useToast();
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState<'all' | 'paid' | 'partial' | 'unpaid'>('all');
@@ -897,14 +900,13 @@ export const PaymentsPage: React.FC = () => {
                   </button>
                 </th>
                 {/* "Last payment" (item 3) - amount and school-local date,
-                    or a dash. parseLocalDate reads the date portion
-                    directly rather than a UTC-shifting new Date(string)
-                    parse - the createdAt instant itself was already
-                    resolved into getLastPayment above via `new Date(...)`
-                    only for CHRONOLOGICAL COMPARISON (which instant is
-                    later), never for display - the date shown here goes
-                    through parseLocalDate same as every other date render
-                    on this page. */}
+                    or a dash. getLastPayment picks the payment with the
+                    latest createdAt INSTANT (a chronological comparison);
+                    the date shown is that instant's calendar day in the
+                    SCHOOL's zone (formatInstantDateInTenantZone). It used to
+                    show the instant's UTC day (toISOString), i.e. the NEXT
+                    day for anything recorded in a US evening
+                    (fix/date-display, ARCHITECTURE section 62). */}
                 <th
                   scope="col"
                   aria-sort={sortColumn === 'lastPayment' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
@@ -1019,7 +1021,7 @@ export const PaymentsPage: React.FC = () => {
                         {lastPayment ? (
                           <>
                             <div className="text-sm font-medium text-tx-primary">{formatMoney(lastPayment.amount)}</div>
-                            <div className="text-xs text-tx-muted">{parseLocalDate(lastPayment.date.toISOString()).toLocaleDateString()}</div>
+                            <div className="text-xs text-tx-muted">{formatInstantDateInTenantZone(lastPayment.date, schoolTimezone)}</div>
                           </>
                         ) : (
                           <div className="text-sm text-tx-muted">—</div>
@@ -1104,7 +1106,7 @@ export const PaymentsPage: React.FC = () => {
                     <div className="text-xs text-tx-muted">Last payment</div>
                     <div className="font-medium text-tx-primary">
                       {lastPayment
-                        ? `${formatMoney(lastPayment.amount)} · ${parseLocalDate(lastPayment.date.toISOString()).toLocaleDateString()}`
+                        ? `${formatMoney(lastPayment.amount)} · ${formatInstantDateInTenantZone(lastPayment.date, schoolTimezone)}`
                         : '—'}
                     </div>
                   </div>
