@@ -8,7 +8,14 @@ import * as availabilityController from '../controllers/availabilityController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
 import { requireRole } from '../middleware/requireRole';
-import { validateRequired, validateUUID, validateDateRangePair, validateNumeric } from '../middleware/validate';
+import {
+  validateRequired,
+  validateUUID,
+  validateDateRangePair,
+  validateNumeric,
+  validateTimeFields,
+  validateTimeFieldsInList,
+} from '../middleware/validate';
 
 const router = Router();
 
@@ -26,9 +33,18 @@ router.use(requireTenantContext);
 // or edit hours are Lessons and Scheduling (owner/admin/staff); no
 // instructor-role screen (My Today / My Students / My Profile) touches them
 // (fix/availability-roles-and-transaction, section 57).
-// Time-off, scheduling-settings and slot-search routes below are unchanged.
+// Scheduling-settings writes and time-off routes have their own gates below
+// (section 58); slot-search/booking-check routes are not role-gated.
 const hoursReaders = requireRole('owner', 'admin', 'staff');
 const hoursWriters = requireRole('owner', 'admin', 'staff');
+// School-wide scheduling settings: only owner/admin change them - the only
+// screens that save them (Settings, the onboarding wizard) are owner/admin
+// only, matching PUT /tenant/settings (section 28). Reading stays open.
+const settingsWriters = requireRole('owner', 'admin');
+// Time off: owner/admin/staff for reads and writes - only the Scheduling
+// page (owner/admin/staff) uses it; no instructor-role screen does
+// (fix/availability-remaining-gates, section 58).
+const timeOffUsers = requireRole('owner', 'admin', 'staff');
 
 // =====================================================
 // INSTRUCTOR AVAILABILITY ROUTES
@@ -55,6 +71,7 @@ router.post(
   hoursWriters,
   validateUUID('instructorId'),
   validateRequired(['dayOfWeek', 'startTime', 'endTime']),
+  validateTimeFields(['startTime', 'endTime']),
   availabilityController.createAvailability
 );
 
@@ -64,6 +81,7 @@ router.post(
   hoursWriters,
   validateUUID('instructorId'),
   validateRequired(['schedule']),
+  validateTimeFieldsInList('schedule', ['startTime', 'endTime'], { required: true }),
   availabilityController.setInstructorSchedule
 );
 
@@ -75,6 +93,9 @@ router.put(
   hoursWriters,
   validateUUID('instructorId'),
   validateRequired(['days']),
+  // Only days marked as working are saved, so only their times are checked
+  // (the service itself still requires both times on a working day).
+  validateTimeFieldsInList('days', ['startTime', 'endTime'], { onlyWhen: (day) => day.isActive === true }),
   availabilityController.setWeekAvailability
 );
 
@@ -92,6 +113,7 @@ router.get(
 // Update scheduling settings
 router.put(
   '/availability/settings',
+  settingsWriters,
   availabilityController.updateSchedulingSettings
 );
 
@@ -100,6 +122,7 @@ router.put(
   '/availability/:id',
   hoursWriters,
   validateUUID('id'),
+  validateTimeFields(['startTime', 'endTime']),
   availabilityController.updateAvailability
 );
 
@@ -118,6 +141,7 @@ router.delete(
 // Get instructor's time off
 router.get(
   '/availability/instructor/:instructorId/time-off',
+  timeOffUsers,
   validateUUID('instructorId'),
   availabilityController.getInstructorTimeOff
 );
@@ -125,21 +149,28 @@ router.get(
 // Create time off
 router.post(
   '/availability/instructor/:instructorId/time-off',
+  timeOffUsers,
   validateUUID('instructorId'),
   validateRequired(['startDate', 'endDate', 'reason']),
+  // '' has always meant 'no time' when creating time off (the service maps
+  // it to null), so it stays allowed here.
+  validateTimeFields(['startTime', 'endTime'], { emptyIsAbsent: true }),
   availabilityController.createTimeOff
 );
 
 // Update time off
 router.put(
   '/availability/time-off/:id',
+  timeOffUsers,
   validateUUID('id'),
+  validateTimeFields(['startTime', 'endTime']),
   availabilityController.updateTimeOff
 );
 
 // Delete time off
 router.delete(
   '/availability/time-off/:id',
+  timeOffUsers,
   validateUUID('id'),
   availabilityController.deleteTimeOff
 );

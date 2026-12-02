@@ -1809,15 +1809,68 @@ Instructors and viewers get 403 on all seven. The role gate runs before `validat
 
 ### Tests
 
-- `availabilityRoutesRoles.test.ts` (real Express app, mocked DB and service): for all seven routes, an instructor gets 403 for **another** instructor's hours and for **their own**, a viewer gets 403, and nothing behind the gate runs; owner, admin and staff each succeed for any instructor; a stale "instructor" JWT whose membership is now staff is allowed (fresh lookup); a malformed id is 400 for an allowed role; the time-off read is still not role-gated.
+- `availabilityRoutesRoles.test.ts` (real Express app, mocked DB and service): for all seven routes, an instructor gets 403 for **another** instructor's hours and for **their own**, a viewer gets 403, and nothing behind the gate runs; owner, admin and staff each succeed for any instructor; a stale "instructor" JWT whose membership is now staff is allowed (fresh lookup); a malformed id is 400 for an allowed role; a route outside the hours gate is still not role-gated (originally the time-off read; since §58 the settings read).
 - `availabilityScheduleTransactionRealDb.integration.test.ts` (real Postgres): with two existing slots, a replace whose **second** insert fails in Postgres (`'25:99'` is not a valid time) - after the deactivation and the first insert already ran - leaves the original two slots active and unchanged and adds no rows, both called directly and through the real HTTP route; a successful replace swaps in exactly the new slots; 25 failing replaces in a row (more than the pool's 20 connections) followed by a normal read still answer, proving each failure released its connection.
 - Regression-proven: with the routes and service reverted, 24 fail - all 21 "should be 403" cases and 3 of the 4 real-DB cases (on the old code the failed replace wipes the old hours). See `docs/TESTING.md` §2.86.
 
 ### Known follow-ups (found, not fixed)
 
+All three **fixed in §58** (`fix/availability-remaining-gates`):
+
 - **`PUT /availability/settings` has no role gate.** Any member of a school, an instructor included, can change the school-wide scheduling settings (buffer time, limits per day, etc.). Same class of gap as the one fixed here; it is a school setting, so owner/admin (like `PUT /tenant/settings`, §28) is the natural gate - left for a decision.
 - **Time-off writes have no role gate** (`POST /availability/instructor/:id/time-off`, `PUT`/`DELETE /availability/time-off/:id`): any member can add or remove any instructor's time off. No instructor screen uses them today either.
 - **A schedule entry with an invalid time** (e.g. `25:99`) reaches Postgres and returns a generic 500 rather than a 400 - safe now (nothing is changed), but the route could validate times up front.
+
+---
+
+## 58. Remaining availability gates: scheduling settings, time off, and time validation (fix/availability-remaining-gates)
+
+Closes §57's three follow-ups. No migration, no new dependency, no frontend change, no change to login.
+
+### Who uses these routes (checked first)
+
+- **Time off** (`GET`/`POST /availability/instructor/:id/time-off`, `PUT`/`DELETE /availability/time-off/:id`) is used only by `TimeOffManager`, rendered on the Scheduling page (owner/admin/staff). Walking every file reachable from the instructor-role screens (My Today, My Students, My Profile, the shared `/profile`, `InstructorLayout`) found no time-off or scheduling-settings use; those screens still make only the five calls listed in §57.
+- **Scheduling settings** are saved (`PUT /availability/settings`) only by `Settings.tsx` and the onboarding wizard's `StepDefaults` (`bufferTimeBetweenLessons`); both routes are `RequireRole` owner/admin, and the wizard is the owner's first-login flow. They are read (`GET`) by `Settings.tsx` and `WeeklyAvailabilityGrid` (Scheduling page).
+
+### Gates (per route, never `router.use` - §28)
+
+| Route | Allowed | Was |
+|---|---|---|
+| `PUT /availability/settings` | owner, admin | any member |
+| `GET /availability/settings` | any member (unchanged) | any member |
+| `GET /availability/instructor/:id/time-off` | owner, admin, staff | any member |
+| `POST /availability/instructor/:id/time-off` | owner, admin, staff | any member |
+| `PUT /availability/time-off/:id` | owner, admin, staff | any member |
+| `DELETE /availability/time-off/:id` | owner, admin, staff | any member |
+
+The settings write matches `PUT /tenant/settings` (owner/admin, §28). Instructors and viewers get 403 on all five gated routes (an instructor even for their own time off); staff get 403 on the settings write. Slot-search/booking-check routes stay ungated. The onboarding wizard is unaffected: it runs as the owner (proved against a real, mid-onboarding school created exactly as self-service signup creates it).
+
+### Time validation (`validate.ts`)
+
+New, read-only validators in the existing hand-rolled style (throw `AppError(400)`): `isValidTimeOfDay` (24-hour `H:MM`, `HH:MM` or `HH:MM:SS`, hours 0-23 - what `<input type="time">` sends and a Postgres `time` returns), `validateTimeFields(fields, { emptyIsAbsent })`, and `validateTimeFieldsInList(listField, fields, { required, onlyWhen })`. Message: `Invalid time for <field>. Use 24-hour HH:MM, for example 09:30.`, where `<field>` names list entries precisely (`schedule[1].startTime`). Applied after the role gate and id check, before the controller, on every write that carries a time:
+
+| Route | Fields | Notes |
+|---|---|---|
+| `POST /availability/instructor/:id` | `startTime`, `endTime` | already required |
+| `PUT /availability/:id` | `startTime`, `endTime` | optional; `null` allowed |
+| `POST /availability/instructor/:id/schedule` | `schedule[].startTime/endTime` | both required per entry; `schedule` must be a list of objects |
+| `PUT /availability/instructor/:id/week` | `days[].startTime/endTime` | only days with `isActive: true` (only those are saved; the service still requires both times on a working day) |
+| `POST /availability/instructor/:id/time-off` | `startTime`, `endTime` | optional; `''` still means "no time" here, as before (the service maps it to null and the screen sends `undefined`) |
+| `PUT /availability/time-off/:id` | `startTime`, `endTime` | optional; `null` clears; `''` is a 400 ("send null") because it used to reach Postgres as a 500 |
+
+`24:00` is rejected (Postgres would accept it; no screen sends it). Rejected values previously reached Postgres and came back as a generic 500; nothing was saved then either.
+
+### Tests
+
+- `availabilityRemainingGates.test.ts` (real Express app, mocked DB and service): settings write 403 for instructor/staff/viewer and 200 for owner/admin, including the wizard's exact payload; settings read open to every role; all four time-off routes 403 for instructor and viewer, success for owner/admin/staff; each of the six time-carrying writes returns the exact 400 message for `25:99`, `abc`, `12:60`, `9.30`, `930` and `24:00` with nothing reaching the service, and still succeeds with `09:30`, `9:30`, `23:59:59`; the empty-string, `null`, missing-schedule-time, non-list and non-working-day rules above; a caller without the role gets 403 before any validation; `isValidTimeOfDay` edge cases.
+- `availabilityRemainingGatesRealDb.integration.test.ts` (real app, real Postgres): a new school created by `createTenantWithOwner` with onboarding not completed - its owner saves `bufferTimeBetweenLessons` (200, stored); its staff get 403 and the value is unchanged, but can read; time off with `25:99` is a 400 with no row written, and a valid one is stored.
+- `availabilityRoutesRoles.test.ts` (§57): its "outside the hours gate" control used the time-off read, which this change gates on purpose; it now uses the settings read, which stays open.
+- Regression-proven: with `availabilityRoutes.ts` and `validate.ts` reverted, 75 of the new tests fail (every 403/400 expectation, including 2 of the 3 real-DB cases); the 29 that pass either way are the allowed-role and valid-input controls. See `docs/TESTING.md` §2.87.
+
+### Known follow-ups (found, not fixed)
+
+- **Adding time off from the app fails for almost any reason typed.** `TimeOffManager`'s **Reason** is a free-text box ("e.g., Vacation, Sick leave, Personal"), but `instructor_time_off.reason` has a CHECK allowing only `vacation`, `sick`, `personal`, `training`, `maintenance`, `holiday`, `other` (lowercase). "Vacation", "Sick leave" or "Dentist" violate it and the request returns a 500 (found while writing the real-DB test). Fix options: a dropdown of the allowed codes in the screen, a server-side 400 listing them, or relaxing the constraint (a migration). Needs a decision.
+- Time-off **dates** (`startDate`/`endDate`) are not format-checked at the route; not part of this change and not tested here.
 
 ---
 
