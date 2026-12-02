@@ -1382,6 +1382,12 @@ Everything below shares the identical root cause and fix pattern as the sites ab
 - **`notificationProcessor.ts`'s reminder-email date/weekday** (`new Date(row.lesson_date).toLocaleDateString('en-US', {...})`, no `timeZone` option) - shows the wrong date/weekday in a lesson-reminder email whenever the server's process timezone differs from the tenant's, independent of any hostile-clock edge case (this one is live today on any zone mismatch, not just under an adversarial TZ). **DONE - see §51.**
 - **`lessonInviteService.ts`'s invite email date** (`lesson.lesson_date.toISOString().split('T')[0]`) - same bug class, email display only. **DONE - see §51.**
 - **Frontend display-only sites** (browser-timezone `.toLocaleDateString()`/`.toISOString()` parsing of a plain date string, same shape as the `PaymentHistoryModal.tsx` bug §45 already fixed): `StudentModal.tsx` (date of birth, learner permit dates, fee-flag dates, DE completion date - 6 sites), `Certificates.tsx` (new certificate defaults to UTC "today" instead of tenant "today"), `Instructors.tsx` (the "lessons this month" stat card uses the browser's own `new Date()` for month boundaries, plus hire-date display), `InstructorModal.tsx` (4 sites: DOB, hire date, license/DE-credential expirations), `VehicleModal.tsx` (2 sites: registration/insurance expiration), `Treasury.tsx` (transaction date display), `TimeOffManager.tsx` (time-off start/end date display), and `PaymentModal.tsx`'s quick-amount "Next lesson" chip label (flagged in §45, still unfixed - protected from changes by that task's own scope).
+  - **Re-audited in §60** (`fix/time-off-date-display`, every `new Date(<arg>)` and `toLocaleDateString`/`toLocaleString` in `frontend/src`, each claim checked under `TZ=America/Los_Angeles`). `TimeOffManager.tsx` is **FIXED** there. Correction to the list above: the `InstructorModal.tsx` (4) and `VehicleModal.tsx` (2) sites, and `StudentModal.tsx`'s DOB/permit/DE-completion **form prefills**, are `new Date(x).toISOString().split('T')[0]`/`.slice(0, 10)` round trips - UTC in, UTC out - so they return the same day and are **not** affected. The still-open sites, by effect:
+    - **Wrong day shown (one day early west of UTC):** `PaymentModal.tsx:282` (Next lesson chip); `StudentModal.tsx:2847` (external DE completion "on [date]"); `Instructors.tsx:558` and `:668` ("Hired [date]", table and card).
+    - **Wrong day used in a decision:** `Instructors.tsx:125` (a lesson on the 1st counts in the previous month for "lessons this month"); `utils/studentStatus.ts:264` and `:332` (a learner permit reads as expired on its last valid day); `utils/age.ts:12` (`calculateAge`, used by `StudentModal`: age goes up the day before the birthday); `utils/studentStatus.ts:183, 293, 308, 341, 360, 375` (days-since counts from a lesson/enrollment date are off by the UTC offset in hours, which can move a 14-day/30-day threshold by one day on its boundary).
+    - **Same parse, harmless (order only):** sorts comparing `new Date(dateOnly).getTime()` - `LessonHistoryTimeline.tsx:22`, `StudentModal.tsx:3201`, `Lessons.tsx:595-596`, `Students.tsx:646-647`, `utils/studentStatus.ts:180, 305, 356, 371`. Every value shifts by the same offset, so the order is unchanged.
+    - **Related, different class (not a date-only string):** `Archive.tsx:293` month headings use `new Date(Date.UTC(year, month, 1)).toLocaleString(..., { month: 'long' })`, so every US browser shows the **previous** month's name ("August" over September's records - fix: add `timeZone: 'UTC'`); `Payments.tsx:1022`/`:1107` "Last payment" shows the UTC calendar day of the payment's `createdAt` instant, not the school's day; `Certificates.tsx:846` defaults a new certificate to the UTC "today" (`new Date().toISOString()`); timestamps formatted in the browser's zone rather than the school's - `AuditColumn.tsx`, `PaymentArrangementDialog.tsx:133`, `StudentModal.tsx:2932` (fee-flag date), `StudentModal.tsx:3189` (certificate issue-date prefill from `completedAt`), `NotificationHistory.tsx:254`, `Treasury.tsx:251`.
+    - **Checked and safe:** `WeekStrip.tsx`, `DayDetailModal.tsx`, `LessonsCalendarView.tsx`, `Dashboard.tsx:276`, `InstructorWeeklySchedule.tsx` (all calendar math on dates built by `parseLocalDate`), `studentStatus.ts:223`, `LessonDetailsPanel.tsx`, `Lessons.tsx:577`, `PaymentHistoryModal.tsx`, `LessonHistoryTimeline.tsx:109` (`formatShortDate`), `utils/timeFormat.ts`.
 - **`enrollmentService.ts`/`studentService.ts`'s own "age at a past instant" helpers and `treasuryService.ts`'s date fields** were reviewed and found SAFE or UNCLEAR (treasury is low-stakes while BSV stays disabled by default) - not re-flagged here, see the original audit's own findings for detail.
 
 ---
@@ -1922,6 +1928,32 @@ New `validateOneOf(field, allowed, { required })` in `validate.ts` (read-only, `
 
 - **Time-off dates show one day early** for anyone west of UTC (every US school): `TimeOffManager`'s `formatDate` uses `new Date(date).toLocaleDateString()`, which reads a date-only value as UTC midnight. Seen in this task's screenshots (Sep 1 - Sep 2 entered, Aug 31 - Sep 1 shown). Already listed in §46's frontend display follow-ups; the fix is the `parseLocalDate` pattern used in §45.
 - There is no way to change a time-off reason after saving (only approve/delete), and notes aren't shown in the list - unchanged by this task.
+- **FIXED in §60:** time-off dates showing one day early.
+
+---
+
+## 60. Time-off dates show the day that was entered (fix/time-off-date-display)
+
+Closes the `TimeOffManager.tsx` item from §46's frontend follow-ups (and §59's). Frontend only. No migration, no new dependency, no API change.
+
+### The bug
+
+`instructor_time_off.start_date`/`end_date` are DATE columns - calendar days. The API sends them as `"2099-09-01T00:00:00.000Z"` (`pg` turns the column into a JS Date at UTC midnight; the server runs `TZ=UTC`, §7). `TimeOffManager.tsx` ran `new Date(thatString)` and formatted it in the **browser's** zone: midnight UTC is the previous evening anywhere west of UTC, so time off entered as Sep 1-2 showed as **"Aug 31 - Sep 1"** in every US time zone. Its sort also built `Date` objects.
+
+### The fix
+
+The same pattern the payments screens use (§45): keep only the calendar-day part as a `YYYY-MM-DD` string (a small local `toDateOnlyString`, which also copes with a real `Date` instance, as `studentStatus.ts`'s helper does) and render it through the existing `parseLocalDate` (`utils/timeFormat.ts`), which builds a LOCAL date from the year/month/day - so it prints exactly the day entered, in every zone. The list is sorted newest-first by comparing the `YYYY-MM-DD` strings (`localeCompare`), never `Date` objects. `TimeOffManager.tsx` was also added to `noBrowserLocalDateDerivation.test.ts`'s scanned files with an empty allowlist (that scan catches browser-clock patterns such as bare `new Date()` and `.getDate()`; it cannot see `new Date(dateString)`, which the behaviour test below covers).
+
+This relies on the server keeping its `TZ=UTC` invariant (§7): the API's ISO string carries the right calendar day only because the server parses the DATE column at UTC midnight. Returning `start_date::text` from `availabilityService` would remove that dependency - not done here (frontend-only scope).
+
+### The rest of the frontend
+
+Every `new Date(<arg>)` and `toLocaleDateString`/`toLocaleString` in `frontend/src` was reviewed; the results are recorded under §46's frontend follow-ups (still-open sites by effect, the harmless sort/round-trip sites, related timestamp/UTC-month issues such as `Archive.tsx`'s month headings, and the sites checked and found safe). Only `TimeOffManager.tsx` is in the scheduling/time-off area and fixed here; `InstructorWeeklySchedule.tsx` (also in `components/scheduling/`) was checked and is safe.
+
+### Tests
+
+- `TimeOffManager.hostileClock.test.tsx` (new): for `America/Los_Angeles` and `Pacific/Auckland` (process time zone switched at runtime, and first proved to be in effect), Sep 1-2 renders as "Sep 1, 2099" / "Sep 2, 2099" from both the API's ISO shape and a plain `YYYY-MM-DD`; Jan 1 and Dec 31 stay put; rows sort newest-first by calendar day. The whole `TimeOffManager` test set (29 tests) also passes with the process started in each zone (`TZ=... npx vitest run src/components/scheduling/TimeOffManager`).
+- Regression-proven: with the old `TimeOffManager.tsx`, all 4 Los Angeles display/sort tests fail with the reported symptom (`'Aug 31, 2099', 'Sep 1, 2099'`). The Auckland tests pass on old and new code alike - east of UTC, UTC midnight is already the same calendar day locally, so the old code happened to be right there; they guard against a fix that shifts the date the other way. See `docs/TESTING.md` §2.89.
 
 ---
 

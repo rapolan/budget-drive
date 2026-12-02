@@ -2,6 +2,19 @@ import React, { useState, useEffect } from 'react';
 import { schedulingApi } from '@/api';
 import { InstructorTimeOff } from '@/types';
 import { TIME_OFF_REASONS, getTimeOffReasonLabel } from '@/utils/timeOffReasons';
+import { parseLocalDate } from '@/utils/timeFormat';
+
+/**
+ * A time-off start/end date is a DATE column - a calendar day with no time
+ * or zone. The API sends it as "2099-09-01T00:00:00.000Z" (pg turns the
+ * column into a JS Date at UTC midnight - the server runs TZ=UTC, ARCHITECTURE
+ * section 7). `new Date(thatString)` is midnight UTC, which every US browser
+ * renders as the PREVIOUS evening, so "Sep 1" showed as "Aug 31". Keep only
+ * the calendar-day part as a YYYY-MM-DD string and never convert it as an
+ * instant (fix/time-off-date-display, section 60).
+ */
+const toDateOnlyString = (value: Date | string): string =>
+  typeof value === 'string' ? value.split('T')[0] : value.toISOString().slice(0, 10);
 
 interface TimeOffManagerProps {
   instructorId?: string; // If provided, show only this instructor's time off
@@ -73,7 +86,11 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
       }
 
       console.log('✅ TimeOffManager: Setting', data.length, 'time off requests');
-      setTimeOffs(data.sort((a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime()));
+      // Newest first, comparing the YYYY-MM-DD strings themselves (they sort
+      // correctly as text) - never Date objects.
+      setTimeOffs(
+        [...data].sort((a, b) => toDateOnlyString(b.startDate).localeCompare(toDateOnlyString(a.startDate)))
+      );
     } catch (err: any) {
       console.error('❌ TimeOffManager: Error loading time offs:', err);
       setError(err.response?.data?.error || 'Failed to load time off requests');
@@ -157,8 +174,11 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
     }
   };
 
+  // Same pattern the payments screens use: parseLocalDate builds a LOCAL
+  // date from the year/month/day, so it shows exactly the day entered, in
+  // every time zone.
   const formatDate = (date: Date | string): string => {
-    return new Date(date).toLocaleDateString('en-US', {
+    return parseLocalDate(toDateOnlyString(date)).toLocaleDateString('en-US', {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
