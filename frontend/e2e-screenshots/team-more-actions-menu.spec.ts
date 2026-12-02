@@ -11,7 +11,7 @@ import { test, expect, type Page } from '@playwright/test';
  *
  * Requires both dev servers already running (backend :4000, frontend
  * :5173 - see docs/TESTING.md §1). The authenticated session (auth.setup.ts)
- * logs in as admin@budgetdrivingschool.com - this test's own setup
+ * logs in as admin@example.com - this test's own setup
  * promotes that account to 'owner' via direct DB update before running
  * (see the command run alongside this spec), since the seed data ships
  * with no owner in this tenant and the owner-guardrail scenarios need one.
@@ -136,7 +136,7 @@ test('guardrail: the owner row (which is also the caller\'s own row here) has no
   await page.goto('/settings');
   await page.getByRole('button', { name: /^team$/i }).click();
 
-  const ownerRow = page.locator('tr', { hasText: 'admin@budgetdrivingschool.com' });
+  const ownerRow = page.locator('tr', { hasText: 'admin@example.com' });
   await expect(ownerRow).toBeVisible();
   await expect(ownerRow.getByRole('button', { name: /more actions/i })).toHaveCount(0);
 
@@ -144,7 +144,7 @@ test('guardrail: the owner row (which is also the caller\'s own row here) has no
 
   await setTheme(page, 'dark');
   await page.getByRole('button', { name: /^team$/i }).click();
-  const ownerRowDark = page.locator('tr', { hasText: 'admin@budgetdrivingschool.com' });
+  const ownerRowDark = page.locator('tr', { hasText: 'admin@example.com' });
   await expect(ownerRowDark.getByRole('button', { name: /more actions/i })).toHaveCount(0);
   await page.screenshot({ path: 'e2e-screenshots/__screenshots__/more-actions-owner-protected-dark.png' });
   await setTheme(page, 'light');
@@ -155,7 +155,7 @@ test('the endpoint itself blocks removing/changing the owner even if called dire
   const authToken = await page.evaluate(() => localStorage.getItem('auth_token'));
   const usersRes = await request.get('/api/v1/users', { headers: { Authorization: `Bearer ${authToken}` } });
   const usersBody = await usersRes.json();
-  const owner = usersBody.data.find((u: { email: string }) => u.email === 'admin@budgetdrivingschool.com');
+  const owner = usersBody.data.find((u: { email: string }) => u.email === 'admin@example.com');
   expect(owner.role).toBe('owner');
 
   // A second admin attempts to remove/change-role the owner directly via
@@ -339,7 +339,7 @@ test('guardrail: cannot remove yourself, and Resend invite never appears for an 
   expect(selfRemoveAttempt.status()).toBe(400);
 
   await page.getByRole('button', { name: /^team$/i }).click();
-  const activeRow = page.locator('tr', { hasText: 'marcus.webb@budgetdrivingschool.com' });
+  const activeRow = page.locator('tr', { hasText: 'marcus.webb@example.com' });
   await activeRow.getByRole('button', { name: /more actions/i }).click();
   await expect(page.getByRole('button', { name: /resend invite/i })).toHaveCount(0);
 });

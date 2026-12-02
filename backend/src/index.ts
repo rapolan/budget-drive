@@ -6,6 +6,7 @@
 import app from './app';
 import { config } from './config/env';
 import pool from './config/database';
+import { isEmailConfigured } from './config/email';
 import { startInstructorLicenseCron, stopInstructorLicenseCron } from './jobs/instructorLicenseCron';
 
 const PORT = config.PORT;
@@ -19,6 +20,9 @@ const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`Server running on port: ${PORT}`);
   console.log(`API Base URL: http://localhost:${PORT}/api/${config.API_VERSION}`);
   console.log(`Health Check: http://localhost:${PORT}/health`);
+  if (!isEmailConfigured()) {
+    console.log('Email: OFF - SMTP_USER/SMTP_PASS are not set, so no email will be sent.');
+  }
   console.log('==============================================');
 
   startInstructorLicenseCron();

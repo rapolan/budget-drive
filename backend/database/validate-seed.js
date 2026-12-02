@@ -22,9 +22,9 @@ async function validateSeed() {
     let errors = [];
 
     // 1. Check for Admin User
-    const adminResult = await client.query("SELECT COUNT(*) FROM users WHERE email = 'admin@budgetdrivingschool.com'");
+    const adminResult = await client.query("SELECT COUNT(*) FROM users WHERE email = 'admin@example.com'");
     if (parseInt(adminResult.rows[0].count) === 0) {
-      errors.push('❌ Error: Missing primary admin user (admin@budgetdrivingschool.com)');
+      errors.push('❌ Error: Missing primary admin user (admin@example.com)');
     }
 
     // 2. Check Password Hash Integrity

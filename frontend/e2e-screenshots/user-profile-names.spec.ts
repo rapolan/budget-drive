@@ -14,7 +14,7 @@ import { test, expect, request as playwrightRequest, type BrowserContext, type P
  */
 
 const API = process.env.E2E_API_URL || 'http://127.0.0.1:4100/api/v1';
-const ADMIN_EMAIL = 'admin@budgetdrivingschool.com';
+const ADMIN_EMAIL = 'admin@example.com';
 const ADMIN_PASSWORD = 'AdminPassword123!';
 const PASSWORD = 'Fake-Password-123!';
 const STAMP = Date.now();

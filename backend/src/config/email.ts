@@ -30,6 +30,15 @@ export function getEmailConfig(): EmailConfig {
   };
 }
 
+/**
+ * True when SMTP credentials are present - the same test createEmailTransporter
+ * and lessonInviteService already apply. Used for the one startup line that
+ * says whether email is on.
+ */
+export function isEmailConfigured(config: EmailConfig = getEmailConfig()): boolean {
+  return Boolean(config.auth.user && config.auth.pass);
+}
+
 export function createEmailTransporter() {
   const config = getEmailConfig();
 

@@ -15,7 +15,7 @@ import { test, expect, type Page, type BrowserContext } from '@playwright/test';
  */
 
 const API = process.env.E2E_API_URL || 'http://127.0.0.1:4100/api/v1';
-const ADMIN = { email: 'admin@budgetdrivingschool.com', password: 'AdminPassword123!' }; // seed data (fake)
+const ADMIN = { email: 'admin@example.com', password: 'AdminPassword123!' }; // seed data (fake)
 const VIEWPORTS = [
   { name: 'desktop', width: 1280, height: 800 },
   { name: 'phone', width: 390, height: 844 },

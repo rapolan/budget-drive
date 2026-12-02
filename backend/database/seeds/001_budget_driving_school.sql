@@ -18,7 +18,7 @@ INSERT INTO tenants (
     'Budget Driving School',
     'budget-driving',
     'budgetdrivingschool.com',
-    'admin@budgetdrivingschool.com',
+    'admin@example.com',
     '(555) 123-4567',
     'active',
     'enterprise',
@@ -42,7 +42,7 @@ INSERT INTO tenant_settings (
     'Learn to Drive with Confidence - Affordable Excellence',
     '#3B82F6', '#8B5CF6', '#10B981',
     '123 Main Street', 'Suite 100', 'Los Angeles', 'California', '90001', 'USA',
-    'support@budgetdrivingschool.com', '(555) 123-4567', 'https://budgetdrivingschool.com',
+    'support@example.com', '(555) 123-4567', 'https://budgetdrivingschool.com',
     true, true, true, true, true, true, true, true, false, true,
     'America/Los_Angeles', 'USD', '$', 'MM/DD/YYYY', '12h'
 );
@@ -73,7 +73,7 @@ INSERT INTO instructors (
     -- Instructor A: valid license, future expiry, covers the tenant's main zips.
     '10000000-0000-0000-0000-00000000000a',
     '55654b9d-6d7f-46e0-ade2-be606abfe00a',
-    'Marcus Webb', 'marcus.webb@budgetdrivingschool.com', '(555) 234-5678',
+    'Marcus Webb', 'marcus.webb@example.com', '(555) 234-5678',
     '1985-03-15', '456 Oak Ave, Los Angeles, CA 90002',
     'w2_employee', CURRENT_DATE - INTERVAL '600 days', 'active',
     'D1234567', CURRENT_DATE + INTERVAL '3 years',
@@ -85,7 +85,7 @@ INSERT INTO instructors (
     -- area - exercises the license-expiry alert AND service-area filtering.
     '10000000-0000-0000-0000-00000000000b',
     '55654b9d-6d7f-46e0-ade2-be606abfe00a',
-    'Renee Okafor', 'renee.okafor@budgetdrivingschool.com', '(555) 345-6789',
+    'Renee Okafor', 'renee.okafor@example.com', '(555) 345-6789',
     '1990-07-22', '789 Elm St, Los Angeles, CA 90011',
     'w2_employee', CURRENT_DATE - INTERVAL '400 days', 'active',
     'D9876543', CURRENT_DATE + INTERVAL '2 years',
@@ -96,7 +96,7 @@ INSERT INTO instructors (
     -- Instructor C: valid license, a third service area with some overlap.
     '10000000-0000-0000-0000-00000000000c',
     '55654b9d-6d7f-46e0-ade2-be606abfe00a',
-    'Devon Ashby', 'devon.ashby@budgetdrivingschool.com', '(555) 456-7890',
+    'Devon Ashby', 'devon.ashby@example.com', '(555) 456-7890',
     '1992-02-11', '890 Birch St, Los Angeles, CA 90020',
     'independent_contractor', CURRENT_DATE - INTERVAL '200 days', 'active',
     'D5551234', CURRENT_DATE + INTERVAL '4 years',
@@ -106,9 +106,9 @@ INSERT INTO instructors (
 
 -- Instructor login accounts (password: InstructorPass123! for all three)
 INSERT INTO users (id, email, password_hash, full_name, email_verified, status) VALUES
-('11000000-0000-0000-0000-00000000000a', 'marcus.webb@budgetdrivingschool.com', '$2b$10$1IviFMzjjx.zepMl8zzqJua4Cl.yI6KJcUaoUmSuwp8/H/2iDCG7i', 'Marcus Webb', TRUE, 'active'),
-('11000000-0000-0000-0000-00000000000b', 'renee.okafor@budgetdrivingschool.com', '$2b$10$1IviFMzjjx.zepMl8zzqJua4Cl.yI6KJcUaoUmSuwp8/H/2iDCG7i', 'Renee Okafor', TRUE, 'active'),
-('11000000-0000-0000-0000-00000000000c', 'devon.ashby@budgetdrivingschool.com', '$2b$10$1IviFMzjjx.zepMl8zzqJua4Cl.yI6KJcUaoUmSuwp8/H/2iDCG7i', 'Devon Ashby', TRUE, 'active');
+('11000000-0000-0000-0000-00000000000a', 'marcus.webb@example.com', '$2b$10$1IviFMzjjx.zepMl8zzqJua4Cl.yI6KJcUaoUmSuwp8/H/2iDCG7i', 'Marcus Webb', TRUE, 'active'),
+('11000000-0000-0000-0000-00000000000b', 'renee.okafor@example.com', '$2b$10$1IviFMzjjx.zepMl8zzqJua4Cl.yI6KJcUaoUmSuwp8/H/2iDCG7i', 'Renee Okafor', TRUE, 'active'),
+('11000000-0000-0000-0000-00000000000c', 'devon.ashby@example.com', '$2b$10$1IviFMzjjx.zepMl8zzqJua4Cl.yI6KJcUaoUmSuwp8/H/2iDCG7i', 'Devon Ashby', TRUE, 'active');
 
 INSERT INTO user_tenant_memberships (id, tenant_id, user_id, role, status, instructor_id, accepted_at) VALUES
 (gen_random_uuid(), '55654b9d-6d7f-46e0-ade2-be606abfe00a', '11000000-0000-0000-0000-00000000000a', 'instructor', 'active', '10000000-0000-0000-0000-00000000000a', NOW()),
@@ -189,7 +189,7 @@ INSERT INTO students (
 (
     -- 1. New minor, guardian linked, zero lessons.
     '20000000-0000-0000-0000-000000000001', '55654b9d-6d7f-46e0-ade2-be606abfe00a',
-    'Ivy Delgado', 'Ivy', 'Delgado', 'ivy.delgado@email.com', '(555) 601-1111',
+    'Ivy Delgado', 'Ivy', 'Delgado', 'ivy.delgado@example.com', '(555) 601-1111',
     (CURRENT_DATE - INTERVAL '16 years')::date, '101 Birchwood Ln, Los Angeles, CA 90001',
     'Mom', '(555) 601-2222',
     '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001'
@@ -197,7 +197,7 @@ INSERT INTO students (
 (
     -- 2. New minor, NO guardian (needsGuardian badge/filter).
     '20000000-0000-0000-0000-000000000002', '55654b9d-6d7f-46e0-ade2-be606abfe00a',
-    'Owen Castillo', 'Owen', 'Castillo', 'owen.castillo@email.com', '(555) 602-1111',
+    'Owen Castillo', 'Owen', 'Castillo', 'owen.castillo@example.com', '(555) 602-1111',
     (CURRENT_DATE - INTERVAL '16 years')::date, '102 Willow Ct, Los Angeles, CA 90002',
     'Dad', '(555) 602-2222',
     '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001'
@@ -205,7 +205,7 @@ INSERT INTO students (
 (
     -- 3. Mid-progress minor, guardian linked: ~2 of 6 hours, 1 upcoming lesson.
     '20000000-0000-0000-0000-000000000003', '55654b9d-6d7f-46e0-ade2-be606abfe00a',
-    'Mia Torres', 'Mia', 'Torres', 'mia.torres@email.com', '(555) 603-1111',
+    'Mia Torres', 'Mia', 'Torres', 'mia.torres@example.com', '(555) 603-1111',
     (CURRENT_DATE - INTERVAL '16 years')::date, '103 Cedar Ave, Los Angeles, CA 90003',
     'Mom', '(555) 603-2222',
     '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001'
@@ -214,7 +214,7 @@ INSERT INTO students (
     -- 4. Ready-to-complete minor, guardian linked: required hours met,
     -- enrollment NOT yet marked complete.
     '20000000-0000-0000-0000-000000000004', '55654b9d-6d7f-46e0-ade2-be606abfe00a',
-    'Leo Whitfield', 'Leo', 'Whitfield', 'leo.whitfield@email.com', '(555) 604-1111',
+    'Leo Whitfield', 'Leo', 'Whitfield', 'leo.whitfield@example.com', '(555) 604-1111',
     (CURRENT_DATE - INTERVAL '17 years')::date, '104 Maple Dr, Los Angeles, CA 90010',
     'Dad', '(555) 604-2222',
     '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001'
@@ -222,7 +222,7 @@ INSERT INTO students (
 (
     -- 5. Completed minor, guardian linked, certificate recorded.
     '20000000-0000-0000-0000-000000000005', '55654b9d-6d7f-46e0-ade2-be606abfe00a',
-    'Ruby Sandoval', 'Ruby', 'Sandoval', 'ruby.sandoval@email.com', '(555) 605-1111',
+    'Ruby Sandoval', 'Ruby', 'Sandoval', 'ruby.sandoval@example.com', '(555) 605-1111',
     (CURRENT_DATE - INTERVAL '17 years')::date, '105 Spruce St, Los Angeles, CA 90011',
     'Mom', '(555) 605-2222',
     '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001'
@@ -230,7 +230,7 @@ INSERT INTO students (
 (
     -- 6. Withdrawn minor, guardian linked, some lessons done before leaving.
     '20000000-0000-0000-0000-000000000006', '55654b9d-6d7f-46e0-ade2-be606abfe00a',
-    'Caleb Nguyen', 'Caleb', 'Nguyen', 'caleb.nguyen@email.com', '(555) 606-1111',
+    'Caleb Nguyen', 'Caleb', 'Nguyen', 'caleb.nguyen@example.com', '(555) 606-1111',
     (CURRENT_DATE - INTERVAL '16 years')::date, '106 Poplar Way, Los Angeles, CA 90020',
     'Dad', '(555) 606-2222',
     '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001'
@@ -238,7 +238,7 @@ INSERT INTO students (
 (
     -- 7. Mid-progress minor, guardian linked, WITH an outstanding no-show fee.
     '20000000-0000-0000-0000-000000000007', '55654b9d-6d7f-46e0-ade2-be606abfe00a',
-    'Priya Anand', 'Priya', 'Anand', 'priya.anand@email.com', '(555) 607-1111',
+    'Priya Anand', 'Priya', 'Anand', 'priya.anand@example.com', '(555) 607-1111',
     (CURRENT_DATE - INTERVAL '16 years')::date, '107 Aspen Cir, Los Angeles, CA 90003',
     'Mom', '(555) 607-2222',
     '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001'
@@ -246,7 +246,7 @@ INSERT INTO students (
 (
     -- 8. Mid-progress adult, no guardian, no certificate.
     '20000000-0000-0000-0000-000000000008', '55654b9d-6d7f-46e0-ade2-be606abfe00a',
-    'Jordan Vance', 'Jordan', 'Vance', 'jordan.vance@email.com', '(555) 608-1111',
+    'Jordan Vance', 'Jordan', 'Vance', 'jordan.vance@example.com', '(555) 608-1111',
     '2002-04-09', '108 Redwood Pl, Los Angeles, CA 90001',
     'Sibling', '(555) 608-2222',
     '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001'
@@ -254,7 +254,7 @@ INSERT INTO students (
 (
     -- 9. Completed adult, no certificate.
     '20000000-0000-0000-0000-000000000009', '55654b9d-6d7f-46e0-ade2-be606abfe00a',
-    'Naomi Frasier', 'Naomi', 'Frasier', 'naomi.frasier@email.com', '(555) 609-1111',
+    'Naomi Frasier', 'Naomi', 'Frasier', 'naomi.frasier@example.com', '(555) 609-1111',
     '2000-01-25', '109 Sequoia Blvd, Los Angeles, CA 90002',
     'Spouse', '(555) 609-2222',
     '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001'
@@ -267,12 +267,12 @@ INSERT INTO students (
 -- =====================================================
 
 INSERT INTO guardians (id, tenant_id, first_name, last_name, email, phone) VALUES
-('30000000-0000-0000-0000-000000000001', '55654b9d-6d7f-46e0-ade2-be606abfe00a', 'Carla', 'Delgado', 'carla.delgado@email.com', '(555) 601-2222'),
-('30000000-0000-0000-0000-000000000003', '55654b9d-6d7f-46e0-ade2-be606abfe00a', 'Rosa', 'Torres', 'rosa.torres@email.com', '(555) 603-2222'),
-('30000000-0000-0000-0000-000000000004', '55654b9d-6d7f-46e0-ade2-be606abfe00a', 'Grant', 'Whitfield', 'grant.whitfield@email.com', '(555) 604-2222'),
-('30000000-0000-0000-0000-000000000005', '55654b9d-6d7f-46e0-ade2-be606abfe00a', 'Elena', 'Sandoval', 'elena.sandoval@email.com', '(555) 605-2222'),
-('30000000-0000-0000-0000-000000000006', '55654b9d-6d7f-46e0-ade2-be606abfe00a', 'Minh', 'Nguyen', 'minh.nguyen@email.com', '(555) 606-2222'),
-('30000000-0000-0000-0000-000000000007', '55654b9d-6d7f-46e0-ade2-be606abfe00a', 'Deepa', 'Anand', 'deepa.anand@email.com', '(555) 607-2222');
+('30000000-0000-0000-0000-000000000001', '55654b9d-6d7f-46e0-ade2-be606abfe00a', 'Carla', 'Delgado', 'carla.delgado@example.com', '(555) 601-2222'),
+('30000000-0000-0000-0000-000000000003', '55654b9d-6d7f-46e0-ade2-be606abfe00a', 'Rosa', 'Torres', 'rosa.torres@example.com', '(555) 603-2222'),
+('30000000-0000-0000-0000-000000000004', '55654b9d-6d7f-46e0-ade2-be606abfe00a', 'Grant', 'Whitfield', 'grant.whitfield@example.com', '(555) 604-2222'),
+('30000000-0000-0000-0000-000000000005', '55654b9d-6d7f-46e0-ade2-be606abfe00a', 'Elena', 'Sandoval', 'elena.sandoval@example.com', '(555) 605-2222'),
+('30000000-0000-0000-0000-000000000006', '55654b9d-6d7f-46e0-ade2-be606abfe00a', 'Minh', 'Nguyen', 'minh.nguyen@example.com', '(555) 606-2222'),
+('30000000-0000-0000-0000-000000000007', '55654b9d-6d7f-46e0-ade2-be606abfe00a', 'Deepa', 'Anand', 'deepa.anand@example.com', '(555) 607-2222');
 
 INSERT INTO student_guardians (id, tenant_id, student_id, guardian_id, relationship, is_primary) VALUES
 (gen_random_uuid(), '55654b9d-6d7f-46e0-ade2-be606abfe00a', '20000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'mother', true),

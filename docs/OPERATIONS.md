@@ -130,6 +130,12 @@ Plan for about 1-2 hours. Pick a quiet time: the app is briefly unavailable whil
 
 **Never** paste a database URL, password or secret into chat, email, a ticket, or a file inside this repo. Backup files contain real student data: keep them in one private folder outside the repo (for example `C:\BDP-backups\`), never in OneDrive/Dropbox sync folders or email.
 
+**Seeds refuse non-local databases.** Production never gets seed or test data. `npm run seed`, the full test-data script (`dist/scripts/seedLocalTestData.js`) and `npm run local-env` all refuse to run when:
+- `DB_HOST` is anything but this computer (localhost, 127.0.0.1, ::1), which includes Railway's addresses; or
+- `NODE_ENV` is `production`.
+
+They print **REFUSED** and exit before connecting (`backend/database/seedGuard.js`). So while this window points at the new Railway database (Part 3), only `npm run migrate` and `npm run bootstrap:tenant` apply; a seed command there simply refuses. Local testing is described in TESTING.md §2.94 (`npm run local-env`).
+
 ### Before you start
 
 1. **[YOUR LAPTOP] Get the latest code and build it.**
