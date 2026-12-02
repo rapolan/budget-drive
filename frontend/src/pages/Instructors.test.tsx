@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -136,5 +136,52 @@ describe('Instructors page - Licenses Expiring Soon card', () => {
       expect(screen.getByText('Licenses Expiring Soon')).toBeInTheDocument();
     });
     expect(screen.queryByText('Avg Hourly Rate')).not.toBeInTheDocument();
+  });
+});
+
+// fix/date-display (docs/ARCHITECTURE.md section 62): "Hired [date]" shows
+// the hire date that was entered, in every browser zone. A hire date is a
+// DATE value; the old `new Date(hireDate)` read it as midnight UTC - the
+// previous evening (8/31/2020) in every US zone.
+for (const zone of [
+  { tz: 'America/Los_Angeles', utcMidnightLocalDay: 31 },
+  { tz: 'Pacific/Auckland', utcMidnightLocalDay: 1 },
+]) {
+  describe(`Instructors page "Hired" date - browser in ${zone.tz} (fix/date-display)`, () => {
+    const ORIGINAL_TZ = process.env.TZ;
+    beforeEach(() => {
+      process.env.TZ = zone.tz;
+    });
+    afterEach(() => {
+      process.env.TZ = ORIGINAL_TZ;
+    });
+
+    it('the time-zone switch is really in effect', () => {
+      expect(new Date('2026-09-01T00:00:00.000Z').getDate()).toBe(zone.utcMidnightLocalDay);
+    });
+
+    it('an instructor hired on 2020-09-01 shows "Hired 9/1/2020", never 8/31/2020', async () => {
+      (instructorsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
+        data: [instructor({ id: 'i-hire', fullName: 'Sept Hire', hireDate: '2020-09-01T00:00:00.000Z' as unknown as Date })],
+      });
+
+      renderPage();
+
+      expect((await screen.findAllByText('Hired 9/1/2020')).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/Hired 8\/31\/2020/)).not.toBeInTheDocument();
+    });
+  });
+}
+
+describe('Instructors page - missing hire date (fix/date-display)', () => {
+  it('an instructor record without a hire date shows no "Hired" line, and the page still renders', async () => {
+    (instructorsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [instructor({ id: 'i-nohire', fullName: 'No Hire Date', hireDate: undefined })],
+    });
+
+    renderPage();
+
+    expect((await screen.findAllByText('No Hire Date')).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/^Hired /)).not.toBeInTheDocument();
   });
 });

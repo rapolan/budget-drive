@@ -5,6 +5,7 @@ import { paymentsApi, studentsApi } from '@/api';
 import type { CreatePaymentInput, Payment, PaymentMethod, Student } from '@/types';
 import { ModalShell, Button } from '@/components/common';
 import { useTenant } from '@/contexts/TenantContext';
+import { parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
 import { formatMoney } from '@/utils/moneyFormat';
 
 interface PaymentModalProps {
@@ -279,7 +280,11 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   // count, always derived from this student's real data.
   const chipCandidates: { key: string; label: string; amount: number }[] = [];
   if (quickAmounts?.nextLesson && quickAmounts.nextLesson.amount > 0) {
-    const formattedDate = new Date(quickAmounts.nextLesson.date).toLocaleDateString('en-US', {
+    // A lesson date is a DATE value (that day at UTC midnight from the API):
+    // keep its calendar day and render it locally, never new Date() on it,
+    // which every US browser reads as the previous evening
+    // (fix/date-display, ARCHITECTURE section 62).
+    const formattedDate = parseLocalDate(toDateOnlyString(quickAmounts.nextLesson.date)).toLocaleDateString('en-US', {
       month: 'short',
       day: 'numeric',
     });

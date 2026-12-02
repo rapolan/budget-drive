@@ -423,3 +423,39 @@ describe('PaymentModal - student selector (no preselected student)', () => {
     expect(screen.queryByText(/choose a student/i)).not.toBeInTheDocument();
   });
 });
+
+// fix/date-display (docs/ARCHITECTURE.md section 62): the "Next lesson"
+// quick-amount chip shows the lesson's own calendar day in every browser
+// zone. The lesson date is a DATE value; the old `new Date(date)` read it as
+// midnight UTC, i.e. the previous evening (Aug 31) in every US zone.
+for (const zone of [
+  { tz: 'America/Los_Angeles', utcMidnightLocalDay: 31 },
+  { tz: 'Pacific/Auckland', utcMidnightLocalDay: 1 },
+]) {
+  describe(`PaymentModal "Next lesson" chip - browser in ${zone.tz} (fix/date-display)`, () => {
+    const ORIGINAL_TZ = process.env.TZ;
+    beforeEach(() => {
+      process.env.TZ = zone.tz;
+    });
+    afterEach(() => {
+      process.env.TZ = ORIGINAL_TZ;
+    });
+
+    it('the time-zone switch is really in effect', () => {
+      expect(new Date('2026-09-01T00:00:00.000Z').getDate()).toBe(zone.utcMidnightLocalDay);
+    });
+
+    it.each([['2026-09-01T00:00:00.000Z'], ['2026-09-01']])(
+      'a next lesson dated Sep 1 (sent as %s) is labelled "Next lesson (Sep 1)"',
+      async (date) => {
+        (paymentsApi.getQuickAmounts as ReturnType<typeof vi.fn>).mockResolvedValue({
+          data: { ...EMPTY_QUICK_AMOUNTS, nextLesson: { amount: 50, date } } satisfies PaymentQuickAmounts,
+        });
+        renderModal();
+
+        expect(await screen.findByRole('button', { name: /next lesson \(sep 1\)/i })).toBeInTheDocument();
+        expect(screen.queryByText(/aug 31/i)).not.toBeInTheDocument();
+      }
+    );
+  });
+}

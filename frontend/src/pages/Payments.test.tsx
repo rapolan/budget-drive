@@ -1224,3 +1224,52 @@ describe('Payments page - mobile layout (item 8)', () => {
     expect(await screen.findByText('Payment History')).toBeInTheDocument();
   });
 });
+
+// fix/date-display (docs/ARCHITECTURE.md section 62): "Last payment" shows
+// the SCHOOL's calendar day of the payment's createdAt instant. A payment
+// recorded at 7:30pm Pacific on Aug 17 is already Aug 18 in UTC - the old
+// code showed that UTC day (8/18/2026) in every browser. The school here is
+// America/Los_Angeles (MOCK_TENANT_NOW.timezone), so the answer is 8/17/2026
+// no matter which zone the browser is in.
+for (const zone of [
+  { tz: 'America/Los_Angeles', utcMidnightLocalDay: 31 },
+  { tz: 'Pacific/Auckland', utcMidnightLocalDay: 1 },
+]) {
+  describe(`Payments page "Last payment" date - browser in ${zone.tz} (fix/date-display)`, () => {
+    const ORIGINAL_TZ = process.env.TZ;
+    beforeEach(() => {
+      process.env.TZ = zone.tz;
+    });
+    afterEach(() => {
+      process.env.TZ = ORIGINAL_TZ;
+    });
+
+    it('the time-zone switch is really in effect', () => {
+      expect(new Date('2026-09-01T00:00:00.000Z').getDate()).toBe(zone.utcMidnightLocalDay);
+    });
+
+    it('a payment recorded at 7:30pm Pacific on Aug 17 shows 8/17/2026 (the school day), not the UTC 8/18/2026', async () => {
+      (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
+        data: [student({ id: 's1', fullName: 'Evening Payer', paymentSummary: { totalPaid: 80, outstandingBalance: 0, paymentStatus: 'paid', creditBalance: 0 } })],
+      });
+      (paymentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
+        data: [
+          payment({
+            id: 'p-evening',
+            studentId: 's1',
+            amount: 80,
+            date: '2026-08-17' as unknown as Date,
+            // 2026-08-18 02:30 UTC = 2026-08-17 19:30 PDT
+            createdAt: '2026-08-18T02:30:00.000Z' as unknown as Date,
+          }),
+        ],
+      });
+
+      renderPage();
+      await screen.findAllByText('Evening Payer');
+
+      expect(within(table()).getByText('8/17/2026')).toBeInTheDocument();
+      expect(screen.queryByText(/8\/18\/2026/)).not.toBeInTheDocument();
+    });
+  });
+}

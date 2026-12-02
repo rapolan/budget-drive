@@ -2173,6 +2173,50 @@ describe('StudentModal turning-18 admin actions - target the enrollment, not the
     });
   });
 
+  // fix/date-display (docs/ARCHITECTURE.md section 62): "Completed on
+  // [date]" for driver education done elsewhere shows the date that was
+  // entered, in every browser zone. It is a DATE value; the old
+  // `new Date(date)` read it as midnight UTC - the previous evening
+  // (Aug 31) in every US zone.
+  for (const zone of [
+    { tz: 'America/Los_Angeles', utcMidnightLocalDay: 31 },
+    { tz: 'Pacific/Auckland', utcMidnightLocalDay: 1 },
+  ]) {
+    describe(`external DE completion date - browser in ${zone.tz} (fix/date-display)`, () => {
+      const ORIGINAL_TZ = process.env.TZ;
+      beforeEach(() => {
+        process.env.TZ = zone.tz;
+      });
+      afterEach(() => {
+        process.env.TZ = ORIGINAL_TZ;
+      });
+
+      it('the time-zone switch is really in effect', () => {
+        expect(new Date('2026-09-01T00:00:00.000Z').getDate()).toBe(zone.utcMidnightLocalDay);
+      });
+
+      it('DE completed elsewhere on 2026-09-01 shows "Completed on Sep 1, 2026", never Aug 31', async () => {
+        (enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
+          data: [
+            enrollmentFixture({
+              externalDeCompleted: true,
+              externalDeCompletedDate: '2026-09-01T00:00:00.000Z' as unknown as Date,
+              externalDeProvider: 'Acme Driving School',
+            }),
+          ],
+        });
+        renderModal(turningEighteenStudent());
+
+        fireEvent.click(screen.getByRole('button', { name: /^progress$/i }));
+
+        const line = await screen.findByText(
+          (_content, element) => element?.tagName === 'P' && /^Completed on /.test(element.textContent ?? '')
+        );
+        expect(line.textContent).toBe('Completed on Sep 1, 2026 - Acme Driving School');
+      });
+    });
+  }
+
   it('trackOverrideMutation calls enrollmentsApi.update with the enrollment id, not studentsApi.update', async () => {
     renderModal(turningEighteenStudent());
 

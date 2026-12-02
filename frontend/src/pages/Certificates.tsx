@@ -7,6 +7,7 @@ import { Button, EmptyState, LoadingSpinner, Tabs } from '@/components/common';
 import type { TabItem } from '@/components/common';
 import { CertificateView } from '@/components/certificates/CertificateView';
 import { formatShortDate } from '@/utils/timeFormat';
+import { useTenant } from '@/contexts/TenantContext';
 import { useSessionState } from '@/hooks/useSessionState';
 
 type LogViewMode = 'table' | 'cards';
@@ -843,7 +844,17 @@ interface VoidFormProps {
 const VoidForm: React.FC<VoidFormProps> = ({ onCancel, onSubmit, isPending, error }) => {
   const [serialNumber, setSerialNumber] = React.useState('');
   const [voidReason, setVoidReason] = React.useState('');
-  const [issueDate, setIssueDate] = React.useState(() => new Date().toISOString().slice(0, 10));
+  // Default to the SCHOOL's today (tenantNow.today), never the browser's UTC
+  // date - `new Date().toISOString()` already reads tomorrow after ~4-5pm in
+  // every US zone (fix/date-display, ARCHITECTURE section 62). If tenantNow
+  // hasn't loaded when the form opens, the field fills in once it does,
+  // unless the admin has already typed a date.
+  const { tenantNow } = useTenant();
+  const schoolToday = tenantNow?.today;
+  const [issueDate, setIssueDate] = React.useState(() => schoolToday ?? '');
+  React.useEffect(() => {
+    if (schoolToday) setIssueDate((current) => current || schoolToday);
+  }, [schoolToday]);
 
   return (
     <div className="bg-status-warning-bg border border-status-warning-border rounded-lg p-4">

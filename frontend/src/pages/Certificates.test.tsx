@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, waitFor, within } from '@testing-library/react';
+import { render, screen, cleanup, waitFor, within, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CertificatesPage } from './Certificates';
 import { certificatesApi } from '@/api';
@@ -65,6 +65,25 @@ function logEntry(overrides: Partial<CertificateLogEntry> = {}): CertificateLogE
     ...overrides,
   };
 }
+
+// The page's "Record void" form defaults its date to the school's today
+// (fix/date-display), so it reads TenantContext. Created ONCE (vi.hoisted):
+// a new object per render would re-fire effects keyed on tenantNow.
+const tenantMock = vi.hoisted(() => ({
+  tenantNow: {
+    timezone: 'America/Los_Angeles',
+    today: '2026-09-01',
+    tomorrow: '2026-09-02',
+    currentTime: '19:00',
+    weekStart: '2026-08-30',
+    weekEnd: '2026-09-05',
+    monthBoundaries: { start: '2026-09-01', end: '2026-09-30' },
+  },
+}));
+
+vi.mock('@/contexts/TenantContext', () => ({
+  useTenant: () => ({ tenantNow: tenantMock.tenantNow }),
+}));
 
 function renderCertificatesPage() {
   const queryClient = new QueryClient({
@@ -476,3 +495,45 @@ describe('Certificates - unified log program filter', () => {
     expect(screen.getByText('Priya Nair')).toBeInTheDocument();
   });
 });
+
+// fix/date-display (docs/ARCHITECTURE.md section 62): "Record void"
+// defaults its date to the SCHOOL's today (tenantNow.today = 2026-09-01),
+// never the browser's UTC date. The browser clock is pinned to a moment when
+// the UTC date differs from the school's: 7pm in Los Angeles (already Sep 2
+// in UTC - the old default suggested tomorrow) and 9am in Auckland (still
+// Aug 31 in UTC - the old default suggested yesterday).
+for (const zone of [
+  { tz: 'America/Los_Angeles', utcMidnightLocalDay: 31, pinnedLocalHour: 19 },
+  { tz: 'Pacific/Auckland', utcMidnightLocalDay: 1, pinnedLocalHour: 9 },
+]) {
+  describe(`Certificates "Record void" default date - browser in ${zone.tz} (fix/date-display)`, () => {
+    const ORIGINAL_TZ = process.env.TZ;
+    beforeEach(() => {
+      process.env.TZ = zone.tz;
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 8, 1, zone.pinnedLocalHour, 0, 0)); // Sep 1, local
+      (certificatesApi.getWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+      (certificatesApi.getLog as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      process.env.TZ = ORIGINAL_TZ;
+    });
+
+    it('the time-zone switch is really in effect', () => {
+      expect(new Date('2026-09-01T00:00:00.000Z').getDate()).toBe(zone.utcMidnightLocalDay);
+    });
+
+    it('the browser clock really disagrees with the school day here (otherwise this proves nothing)', () => {
+      expect(new Date().toISOString().slice(0, 10)).not.toBe('2026-09-01');
+    });
+
+    it('the void form\'s date defaults to the school\'s today, 2026-09-01', async () => {
+      renderCertificatesPage();
+
+      fireEvent.click(await screen.findByRole('button', { name: /record void/i }));
+
+      expect(screen.getByLabelText('Date')).toHaveValue('2026-09-01');
+    });
+  });
+}

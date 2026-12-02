@@ -9,7 +9,10 @@ import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 import { useSessionState } from '@/hooks/useSessionState';
 import { useTenant } from '@/contexts/TenantContext';
 import { computeLicenseStatus, type LicenseStatus } from '@/utils/licenseExpiry';
-import { toDateOnlyString } from '@/utils/timeFormat';
+// Hire dates and lesson dates are DATE values: always toDateOnlyString +
+// parseLocalDate, never new Date() on them (fix/date-decisions section 61,
+// fix/date-display section 62).
+import { parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
 
 type StatusFilter = 'all' | 'active' | 'on_leave' | 'terminated';
 type ViewMode = 'table' | 'cards';
@@ -560,10 +563,14 @@ export const InstructorsPage: React.FC = () => {
                     <Phone className="h-4 w-4 flex-shrink-0" />
                     {instructor.phone}
                   </a>
-                  <div className="flex items-center gap-2 text-tx-muted">
-                    <Clock className="h-4 w-4 flex-shrink-0" />
-                    Hired {new Date(instructor.hireDate).toLocaleDateString()}
-                  </div>
+                  {/* hire_date is NOT NULL, but a missing value must never
+                      crash the page - show nothing rather than throw. */}
+                  {instructor.hireDate && (
+                    <div className="flex items-center gap-2 text-tx-muted">
+                      <Clock className="h-4 w-4 flex-shrink-0" />
+                      Hired {parseLocalDate(toDateOnlyString(instructor.hireDate)).toLocaleDateString()}
+                    </div>
+                  )}
                 </div>
 
                 {/* Actions */}
@@ -670,10 +677,14 @@ export const InstructorsPage: React.FC = () => {
                         </div>
                         <div>
                           <div className="font-medium text-tx-primary">{instructor.fullName}</div>
-                          <div className="text-xs text-tx-muted flex items-center gap-1">
-                            <Clock className="h-3 w-3" />
-                            Hired {new Date(instructor.hireDate).toLocaleDateString()}
-                          </div>
+                          {/* hire_date is NOT NULL, but a missing value must
+                              never crash the page - show nothing rather than throw. */}
+                          {instructor.hireDate && (
+                            <div className="text-xs text-tx-muted flex items-center gap-1">
+                              <Clock className="h-3 w-3" />
+                              Hired {parseLocalDate(toDateOnlyString(instructor.hireDate)).toLocaleDateString()}
+                            </div>
+                          )}
                         </div>
                       </div>
                     </td>

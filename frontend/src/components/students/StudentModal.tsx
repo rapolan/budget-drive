@@ -15,7 +15,7 @@ import { DuplicateGuardianConfirm } from '@/components/guardians/DuplicateGuardi
 import { ModalShell } from '@/components/common/ModalShell';
 import { useTenant } from '@/contexts/TenantContext';
 import { formatPhoneNumber } from '@/utils/phoneFormat';
-import { formatShortDate, parseLocalDate } from '@/utils/timeFormat';
+import { formatShortDate, parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
 import { calculateAge } from '@/utils/age';
 import { needsTurning18Alert } from '@/utils/turning18';
 import { isReadyToMarkComplete, MARK_COMPLETE_BUTTON_CLASSES } from '@/utils/studentActionEligibility';
@@ -2846,7 +2846,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         <>
                           Completed
                           {driverTrainingEnrollment.externalDeCompletedDate && (
-                            <> on {new Date(driverTrainingEnrollment.externalDeCompletedDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</>
+                            <> on {parseLocalDate(toDateOnlyString(driverTrainingEnrollment.externalDeCompletedDate)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</>
                           )}
                           {driverTrainingEnrollment.externalDeProvider && (
                             <> - {driverTrainingEnrollment.externalDeProvider}</>
