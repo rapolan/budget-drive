@@ -294,23 +294,45 @@ export const setInstructorSchedule = async (
     throw new AppError('Instructor not found or does not belong to this organization', 404);
   }
 
-  // Deactivate all existing availability for this instructor
-  await query(
-    'UPDATE instructor_availability SET is_active = false WHERE instructor_id = $1 AND tenant_id = $2',
-    [instructorId, tenantId]
-  );
-
-  // Insert new schedule
+  // Deactivate-then-insert runs as ONE transaction (all or nothing): if any
+  // insert fails part-way, the deactivation and every earlier insert roll
+  // back, so the instructor keeps exactly the hours they had before
+  // (fix/availability-roles-and-transaction, docs/ARCHITECTURE.md section 57).
+  // Same getClient() BEGIN/COMMIT/ROLLBACK shape as
+  // studentGuardianService.setPrimaryGuardian.
   const availabilities: InstructorAvailability[] = [];
-  for (const entry of schedule) {
-    const result = await query(
-      `INSERT INTO instructor_availability (
-        tenant_id, instructor_id, day_of_week, start_time, end_time
-      ) VALUES ($1, $2, $3, $4, $5)
-      RETURNING *`,
-      [tenantId, instructorId, entry.dayOfWeek, entry.startTime, entry.endTime]
+  const client = await getClient();
+  try {
+    await client.query('BEGIN');
+
+    // Deactivate all existing availability for this instructor
+    await client.query(
+      'UPDATE instructor_availability SET is_active = false WHERE instructor_id = $1 AND tenant_id = $2',
+      [instructorId, tenantId]
     );
-    availabilities.push(transformAvailability(result.rows[0]));
+
+    // Insert new schedule
+    for (const entry of schedule) {
+      const result = await client.query(
+        `INSERT INTO instructor_availability (
+          tenant_id, instructor_id, day_of_week, start_time, end_time
+        ) VALUES ($1, $2, $3, $4, $5)
+        RETURNING *`,
+        [tenantId, instructorId, entry.dayOfWeek, entry.startTime, entry.endTime]
+      );
+      availabilities.push(transformAvailability(result.rows[0]));
+    }
+
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    logger.warn('Setting instructor schedule failed; rolled back, previous hours kept', {
+      tenantId,
+      instructorId,
+    });
+    throw err;
+  } finally {
+    client.release();
   }
 
   logger.info('Successfully set instructor schedule', {

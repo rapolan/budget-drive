@@ -1636,6 +1636,23 @@ TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwaway_db> \
 
 ---
 
+### 2.86 Instructor-hours routes: role gates and all-or-nothing schedule replace (fix/availability-roles-and-transaction)
+
+See `docs/ARCHITECTURE.md` §57. No instructor-role screen reads or edits hours, so all seven hours routes are owner/admin/staff only.
+
+**Backend (mocked + real-DB):**
+```bash
+cd backend
+TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwaway_db> \
+  npx vitest run src/__tests__/availabilityRoutesRoles.test.ts src/__tests__/availabilityScheduleTransactionRealDb.integration.test.ts
+```
+
+**Pass looks like:** `availabilityRoutesRoles.test.ts` (45 tests) - for each of `GET /availability/all`, `GET`/`POST /availability/instructor/:id`, `POST .../schedule`, `PUT .../week`, `PUT`/`DELETE /availability/:id`: an instructor gets 403 for another instructor's hours **and** for their own, a viewer gets 403, and no service function runs; owner, admin and staff each get the route's success status (200, or 201 for create); a stale instructor JWT whose membership is now staff is allowed; a malformed id is 400 for an admin; the time-off read is not role-gated. `availabilityScheduleTransactionRealDb.integration.test.ts` (4 tests, explicit no-op without `TEST_DATABASE_URL`; run `npm run migrate` first) - with two existing slots, a replace whose second entry has start time `25:99` fails and the original two slots are still active and unchanged with no extra rows, both via the service and via the real HTTP route as an admin; a valid replace leaves exactly the new slots active; 25 failing replaces then a normal read still answers (no leaked connections). Against the pre-fix code 24 fail (all 21 "403" cases and 3 of the 4 real-DB cases - the old code wipes the hours).
+
+**Manual:** sign in as an instructor and confirm My Today / My Students / My Profile work as before (they never call hours routes). Sign in as staff and confirm Scheduling → instructor → Availability → **Save Week** still saves.
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.
