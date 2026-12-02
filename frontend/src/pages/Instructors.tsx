@@ -9,6 +9,7 @@ import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 import { useSessionState } from '@/hooks/useSessionState';
 import { useTenant } from '@/contexts/TenantContext';
 import { computeLicenseStatus, type LicenseStatus } from '@/utils/licenseExpiry';
+import { toDateOnlyString } from '@/utils/timeFormat';
 
 type StatusFilter = 'all' | 'active' | 'on_leave' | 'terminated';
 type ViewMode = 'table' | 'cards';
@@ -114,16 +115,22 @@ export const InstructorsPage: React.FC = () => {
 
   // Calculate stats for dashboard cards
   const stats = useMemo(() => {
-    const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-    
+    // "This month" is the SCHOOL's month (tenantNow.monthBoundaries), and a
+    // lesson's day is its YYYY-MM-DD calendar day - never the browser clock
+    // or `new Date(lesson.date)`, which in every US zone moved a lesson on
+    // the 1st into the previous month (fix/date-decisions, ARCHITECTURE
+    // section 61). Until tenantNow loads, nothing is counted.
+    const monthStart = tenantNow?.monthBoundaries.start;
+    const monthEnd = tenantNow?.monthBoundaries.end;
+
     let totalLessonsThisMonth = 0;
     let totalHoursThisMonth = 0;
     const instructorLessonCounts: Record<string, number> = {};
 
     lessonsData?.data?.forEach((lesson) => {
-      const lessonDate = new Date(lesson.date);
-      if (lessonDate >= monthStart && lesson.status === 'completed') {
+      const lessonDay = toDateOnlyString(lesson.date);
+      const inThisMonth = !!monthStart && !!monthEnd && lessonDay >= monthStart && lessonDay <= monthEnd;
+      if (inThisMonth && lesson.status === 'completed') {
         totalLessonsThisMonth++;
         
         // Count by instructor

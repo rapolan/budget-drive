@@ -11,27 +11,36 @@
  */
 
 import type { Student, Lesson, ActiveEnrollmentSummary, DeEnrollmentSummary } from '@/types';
-import { formatLocalDate, parseLocalDate } from './timeFormat';
+import { formatLocalDate, parseLocalDate, toDateOnlyString, daysBetween } from './timeFormat';
 
 export type ComputedStatus = 'scheduled' | 'ready_to_book' | 'needs_attention' | 'completed' | 'inactive';
 
-// Normalizes a Lesson's `date` field to a plain YYYY-MM-DD string.
-// `Lesson.date` is TYPED as `Date`, but at runtime (after JSON.parse from
-// an API response) it's actually always a UTC-normalized ISO datetime
-// STRING for what is really just a DATE column (e.g.
-// "2026-08-25T00:00:00.000Z") - the established pattern elsewhere (e.g.
-// Dashboard.tsx: `String(l.date).split('T')[0]`) relies on exactly that
-// runtime shape. But a genuine `Date` INSTANCE (as any fixture faithfully
-// typed to `Lesson` may legitimately construct, e.g. `new Date(...)` in a
-// test) hits `Date.prototype.toString()` instead, which has NO 'T'
-// separator at all - "Thu Aug 27 2026 ... GMT+0000" - so `.split('T')[0]`
-// silently returns '' whenever the day-of-week name starts with a capital
-// T (Tuesday/Thursday), and the comparison against nowDateStr fails
-// regardless of the actual date. `toISOString()` for a Date instance
-// sidesteps this entirely and always produces a real ISO string to split.
-function toDateOnlyString(date: Date | string): string {
-  const iso = date instanceof Date ? date.toISOString() : String(date);
-  return iso.split('T')[0];
+// A DATE-column value (lessons.date, permit expiration, enrollment_date) is a
+// calendar day. It is TYPED as `Date` but arrives from the API as a
+// UTC-midnight ISO string ("2026-08-25T00:00:00.000Z"). Every comparison
+// below works on the plain YYYY-MM-DD day via timeFormat's toDateOnlyString
+// (which also handles a real Date instance, as test fixtures may build) and
+// counts days with daysBetween - never `new Date(value)`, which every US
+// browser reads as the PREVIOUS evening and every zone east of UTC as noon the
+// same day, moving the day-count thresholds (7, 14, 60 days) and the permit
+// check by a day (fix/date-decisions, ARCHITECTURE section 61).
+
+/** Whole calendar days from a DATE-column value to the school's today. */
+function daysSinceDate(value: Date | string, todayStr: string): number {
+  return daysBetween(toDateOnlyString(value), todayStr);
+}
+
+/**
+ * A learner permit is valid THROUGH its expiration date; it is expired only
+ * once the school's today is after that day.
+ */
+function isPermitExpired(expiration: Date | string | null | undefined, todayStr: string): boolean {
+  return !!expiration && toDateOnlyString(expiration) < todayStr;
+}
+
+/** Newest calendar day first, compared as YYYY-MM-DD strings. */
+function byDateDesc(a: Lesson, b: Lesson): number {
+  return toDateOnlyString(b.date).localeCompare(toDateOnlyString(a.date));
 }
 
 // A lesson is "upcoming" if it's still scheduled and its calendar date is
@@ -177,15 +186,15 @@ export function computeStudentStatus(
   if (studentLessons.length > 0 && upcomingLessons.length === 0) {
     const lastLesson = studentLessons
       .filter(l => l.status === 'completed' || l.status === 'cancelled' || l.status === 'no_show')
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0];
+      .sort(byDateDesc)[0];
 
     if (lastLesson) {
-      const daysSinceLastLesson = (now.getTime() - new Date(lastLesson.date).getTime()) / (1000 * 60 * 60 * 24);
+      const daysSinceLastLesson = daysSinceDate(lastLesson.date, nowDateStr);
       if (daysSinceLastLesson > 60) {
         return {
           status: 'inactive',
           displayStatus: 'Inactive',
-          reason: `No activity for ${Math.floor(daysSinceLastLesson)} days`,
+          reason: `No activity for ${daysSinceLastLesson} days`,
         };
       }
     }
@@ -259,11 +268,10 @@ export function studentNeedsFollowup(
     return false;
   }
 
-  // 1. URGENT: Permit expired
-  const permitExpired = student.learnerPermitExpiration &&
-    new Date(student.learnerPermitExpiration) < now;
+  const todayStr = formatLocalDate(now);
 
-  if (permitExpired) {
+  // 1. URGENT: Permit expired (valid through its expiration date)
+  if (isPermitExpired(student.learnerPermitExpiration, todayStr)) {
     return true;
   }
 
@@ -277,22 +285,19 @@ export function studentNeedsFollowup(
 
   // 2. New student with no lessons for 7+ days
   if (studentLessons.length === 0) {
-    const daysSinceEnrollment = (now.getTime() - new Date(activeEnrollment.enrollmentDate).getTime()) / (1000 * 60 * 60 * 24);
-    return daysSinceEnrollment > 7;
+    return daysSinceDate(activeEnrollment.enrollmentDate, todayStr) > 7;
   }
 
   // Upcoming lessons - computed once, used both to resolve a recent
   // cancellation/no-show (clause 3) and to gate the long-gap check (clause 4).
-  const upcomingLessons = studentLessons.filter(l => isUpcomingScheduledLesson(l, formatLocalDate(now)));
+  const upcomingLessons = studentLessons.filter(l => isUpcomingScheduledLesson(l, todayStr));
 
   // 3. Recent cancelled or no-show lessons (within 14 days), UNLESS a
   // future lesson has since been booked - a replacement lesson resolves
   // the flag rather than leaving it stuck until the 14-day window lapses.
-  const recentCancelledOrNoShow = studentLessons.filter(lesson => {
-    const lessonDate = new Date(lesson.date);
-    const daysSinceLesson = (now.getTime() - lessonDate.getTime()) / (1000 * 60 * 60 * 24);
-    return (lesson.status === 'cancelled' || lesson.status === 'no_show') && daysSinceLesson <= 14;
-  });
+  const recentCancelledOrNoShow = studentLessons.filter(
+    lesson => (lesson.status === 'cancelled' || lesson.status === 'no_show') && daysSinceDate(lesson.date, todayStr) <= 14
+  );
 
   if (recentCancelledOrNoShow.length > 0 && upcomingLessons.length === 0) {
     return true;
@@ -302,10 +307,10 @@ export function studentNeedsFollowup(
   if (upcomingLessons.length === 0) {
     const lastCompletedLesson = studentLessons
       .filter(l => l.status === 'completed')
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0];
+      .sort(byDateDesc)[0];
 
     if (lastCompletedLesson) {
-      const daysSinceLastLesson = (now.getTime() - new Date(lastCompletedLesson.date).getTime()) / (1000 * 60 * 60 * 24);
+      const daysSinceLastLesson = daysSinceDate(lastCompletedLesson.date, todayStr);
       // 14-60 day gap needs attention (60+ goes to inactive)
       if (daysSinceLastLesson >= 14 && daysSinceLastLesson <= 60) {
         return true;
@@ -326,38 +331,32 @@ export function getFollowupReason(
   activeEnrollment: ActiveEnrollmentSummary | null
 ): string {
   const studentLessons = lessons.filter(l => l.studentId === student.id);
+  const todayStr = formatLocalDate(now);
 
-  // 1. Permit expired
-  const permitExpired = student.learnerPermitExpiration &&
-    new Date(student.learnerPermitExpiration) < now;
-
-  if (permitExpired) {
+  // 1. Permit expired (valid through its expiration date)
+  if (isPermitExpired(student.learnerPermitExpiration, todayStr)) {
     return 'Permit expired - urgent';
   }
 
   // 2. New student with no lessons
   if (studentLessons.length === 0 && activeEnrollment) {
-    const daysSinceEnrollment = Math.floor(
-      (now.getTime() - new Date(activeEnrollment.enrollmentDate).getTime()) / (1000 * 60 * 60 * 24)
-    );
+    const daysSinceEnrollment = daysSinceDate(activeEnrollment.enrollmentDate, todayStr);
     return `Enrolled ${daysSinceEnrollment} days ago, no lessons booked`;
   }
 
   // 3. Recent cancelled or no-show, UNLESS a future lesson has since been
   // booked (mirrors studentNeedsFollowup's clause 3 - see there for why).
-  const upcomingLessons = studentLessons.filter(l => isUpcomingScheduledLesson(l, formatLocalDate(now)));
+  const upcomingLessons = studentLessons.filter(l => isUpcomingScheduledLesson(l, todayStr));
 
   const recentCancelledOrNoShow = studentLessons
-    .filter(lesson => {
-      const lessonDate = new Date(lesson.date);
-      const daysSinceLesson = (now.getTime() - lessonDate.getTime()) / (1000 * 60 * 60 * 24);
-      return (lesson.status === 'cancelled' || lesson.status === 'no_show') && daysSinceLesson <= 14;
-    })
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    .filter(
+      lesson => (lesson.status === 'cancelled' || lesson.status === 'no_show') && daysSinceDate(lesson.date, todayStr) <= 14
+    )
+    .sort(byDateDesc);
 
   if (recentCancelledOrNoShow.length > 0 && upcomingLessons.length === 0) {
     const latest = recentCancelledOrNoShow[0];
-    const daysAgo = Math.floor((now.getTime() - new Date(latest.date).getTime()) / (1000 * 60 * 60 * 24));
+    const daysAgo = daysSinceDate(latest.date, todayStr);
     if (latest.status === 'cancelled') {
       return `Cancelled lesson ${daysAgo} days ago`;
     } else {
@@ -368,12 +367,10 @@ export function getFollowupReason(
   // 4. Gap since last completed lesson
   const lastCompletedLesson = studentLessons
     .filter(l => l.status === 'completed')
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0];
+    .sort(byDateDesc)[0];
 
   if (lastCompletedLesson) {
-    const daysSince = Math.floor(
-      (now.getTime() - new Date(lastCompletedLesson.date).getTime()) / (1000 * 60 * 60 * 24)
-    );
+    const daysSince = daysSinceDate(lastCompletedLesson.date, todayStr);
     return `${daysSince} days since last lesson`;
   }
 

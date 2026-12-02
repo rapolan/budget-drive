@@ -1735,6 +1735,25 @@ foreach ($tz in 'America/Los_Angeles','Pacific/Auckland') {
 
 ---
 
+### 2.90 Date decisions: age, permit expiry, day-count alerts, "this month", archive months (fix/date-decisions)
+
+See `docs/ARCHITECTURE.md` §61.
+
+**Frontend (mocked, jsdom) - run in each zone:**
+```powershell
+cd frontend
+foreach ($tz in 'America/Los_Angeles','Pacific/Auckland','UTC') {
+  $env:TZ = $tz
+  npx vitest run src/__tests__/dateDecisions.hostileClock.test.tsx src/utils/studentStatus.test.ts src/utils/studentStatus.hostileClock.test.ts src/utils/turning18.test.ts src/__tests__/noBrowserLocalDateDerivation.test.ts
+}
+```
+
+**Pass looks like:** `dateDecisions.hostileClock.test.tsx` (28 tests; it also switches between Los Angeles and Auckland itself and fakes only `Date` to the school's day) - a student born 2008-12-02 is 17 on 2026-12-01 and 18 on 2026-12-02, with the turning-18 alert off then on; an unknown school today gives no age; Feb 29 counts from Mar 1; a permit expiring 2026-12-01 is not flagged on Dec 1 and is "Permit expired - urgent" on Dec 2; a cancelled lesson 14 days ago is flagged ("Cancelled lesson 14 days ago") and 15 days ago is not; a last completed lesson 13 days ago is not flagged and 14 days ago is ("14 days since last lesson"); 60 days since the last lesson is Needs Attention and 61 is Inactive ("No activity for 61 days"); enrolled 7 days ago with no lessons is not flagged and 8 days ago is; the Instructors page's "Lessons This Month" for September counts Sep 1 and Sep 30 but not Aug 31 (shows **2**); the Archive's Sealed tab shows September records under **September** and August records under **August**. The other files still pass in every zone, and the structural scan covers the newly added files. With the five source files reverted, 16 fail - in Los Angeles at least one edge per fix; the day-13/14 gap edge fails in Auckland.
+
+**Manual (computer set to a US time zone):** a student whose birthday is tomorrow shows as a minor today; a student with a permit expiring today is not flagged "Permit expired"; Instructors → "Lessons This Month" includes a completed lesson dated the 1st; Archive → Sealed Archive shows each month's records under that month's name.
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.

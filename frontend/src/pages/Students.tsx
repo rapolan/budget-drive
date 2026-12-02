@@ -517,7 +517,7 @@ export const StudentsPage: React.FC = () => {
       else if (statusInfo.status === 'completed') counts.completed++;
       else if (statusInfo.status === 'inactive') counts.inactive++;
 
-      if (needsTurning18Alert(student)) counts.turning_18++;
+      if (needsTurning18Alert(student, tenantNow?.today)) counts.turning_18++;
     });
 
     // needs_attention is then widened from "base status is needs_attention"
@@ -527,7 +527,7 @@ export const StudentsPage: React.FC = () => {
     counts.needs_attention = (data?.data || []).filter(studentNeedsAnyAttention).length;
 
     return counts;
-  }, [data?.data, lessonsData?.data, noShowStudentIds]);
+  }, [data?.data, lessonsData?.data, noShowStudentIds, tenantNow?.today]);
 
   // Program tab counts - read only the already-attached
   // activeEnrollment/deEnrollment fields, no extra queries.
@@ -691,7 +691,7 @@ export const StudentsPage: React.FC = () => {
         if (btwFilter === 'needs_attention') {
           if (resolved.kind !== 'btw' || !studentNeedsAnyAttention(student)) return false;
         } else if (btwFilter === 'turning_18') {
-          if (!needsTurning18Alert(student)) return false;
+          if (!needsTurning18Alert(student, tenantNow?.today)) return false;
         } else if (btwFilter !== 'all') {
           if (resolved.kind !== 'btw' || resolved.info.status !== btwFilter) return false;
         }
@@ -736,7 +736,7 @@ export const StudentsPage: React.FC = () => {
     });
 
     return sorted;
-  }, [data?.data, lessonsData?.data, statusFilter, programTab, searchTerm, sortBy, noShowStudentIds]);
+  }, [data?.data, lessonsData?.data, statusFilter, programTab, searchTerm, sortBy, noShowStudentIds, tenantNow?.today]);
 
   // Keep old variable name for backward compatibility in the JSX
   const filteredStudents = filteredAndSortedStudents;

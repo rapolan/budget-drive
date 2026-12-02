@@ -1,20 +1,31 @@
 import { describe, it, expect } from 'vitest';
 import { studentNeedsFollowup, getFollowupReason, computeStudentStatus, computeDeStatus, getDisplayStatus, classifyDeCard, getNeedsAttentionReasons } from './studentStatus';
 import type { Student, Lesson, ActiveEnrollmentSummary, DeEnrollmentSummary } from '@/types';
+import { addCalendarDays, parseLocalDate } from './timeFormat';
 
-// studentStatus.ts's `now` parameter is required, never defaulted (a
-// caller-supplied instant, matching what a real caller would pass in as
-// tenant-resolved time - see docs/ARCHITECTURE.md §7). One fixed NOW here
-// keeps every fixture and every call's `now` argument mutually consistent,
-// regardless of real wall-clock drift during the test run.
-const NOW = new Date();
+// studentStatus.ts's `now` parameter is required, never defaulted. Fixtures
+// mirror what real callers pass and what the API sends (fix/date-decisions,
+// docs/ARCHITECTURE.md section 61):
+//   - NOW is the school's today at local midnight, exactly what Students.tsx
+//     and Dashboard.tsx pass (parseLocalDate(tenantNow.today));
+//   - a lesson/enrollment DATE is that calendar day at UTC midnight, the
+//     instant the API's "YYYY-MM-DDT00:00:00.000Z" value represents.
+// These used to be built from the browser clock (`new Date()` minus N x 24h,
+// keeping the current time of day), which gave time-of-day-dependent day
+// counts once day counts became calendar-day arithmetic.
+const TODAY = '2026-08-27';
+const NOW = parseLocalDate(TODAY);
+
+function dayValue(dateStr: string): Date {
+  return new Date(`${dateStr}T00:00:00.000Z`);
+}
 
 function daysAgo(n: number): Date {
-  return new Date(NOW.getTime() - n * 24 * 60 * 60 * 1000);
+  return dayValue(addCalendarDays(TODAY, -n));
 }
 
 function daysFromNow(n: number): Date {
-  return new Date(NOW.getTime() + n * 24 * 60 * 60 * 1000);
+  return dayValue(addCalendarDays(TODAY, n));
 }
 
 const BASE_STUDENT: Student = {

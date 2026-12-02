@@ -78,11 +78,35 @@ function guardianCandidate(overrides: Partial<GuardianCandidate> = {}): Guardian
   } as GuardianCandidate;
 }
 
+// The school's today. Age (adult vs minor, turning 18) is judged on
+// tenantNow.today (fix/date-decisions, ARCHITECTURE section 61), so the mock
+// must provide one - before, there was none and age silently used the
+// browser clock. It is the UTC calendar day of "now", the same day this
+// file's relative birth dates (`new Date()` minus N years) represent when
+// read as a DATE value, so their ages stay exact at any time of day. Created
+// ONCE (vi.hoisted): returning a new object on every render would re-fire
+// any effect keyed on tenantNow.
+const tenantMock = vi.hoisted(() => {
+  const today = new Date().toISOString().slice(0, 10);
+  return {
+    tenantNow: {
+      timezone: 'America/Los_Angeles',
+      today,
+      tomorrow: today,
+      currentTime: '12:00',
+      weekStart: today,
+      weekEnd: today,
+      monthBoundaries: { start: today, end: today },
+    },
+  };
+});
+
 vi.mock('@/contexts/TenantContext', () => ({
   useTenant: () => ({
     tenant: null,
     tenantType: 'school',
     settings: { defaultHoursRequired: 6 },
+    tenantNow: tenantMock.tenantNow,
     loading: false,
     error: null,
     refreshSettings: vi.fn(),

@@ -340,8 +340,10 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     notes: '',
   });
 
-  // Calculate student age from formData
-  const studentAge = calculateAge(formData.dateOfBirth || '');
+  // Calculate student age from formData, on the SCHOOL's calendar day
+  // (tenantNow.today) - never the browser's (fix/date-decisions, section 61).
+  // Unknown until tenantNow loads, and unknown is treated as a minor.
+  const studentAge = calculateAge(formData.dateOfBirth || '', tenantNow?.today);
   const isAdult = studentAge !== null && studentAge >= 18;
 
   // Needs-attention reasons for the header summary below - the SAME
@@ -568,13 +570,13 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   // 18+: Default to fewer hours (adults typically want 1-2 lessons)
   useEffect(() => {
     if (!student && formData.dateOfBirth) {
-      const age = calculateAge(formData.dateOfBirth);
+      const age = calculateAge(formData.dateOfBirth, tenantNow?.today);
       if (age !== null) {
         const suggestedHours = age >= 18 ? adultHoursDefault : defaultHoursRequired;
         setFormData(prev => ({ ...prev, hoursRequired: suggestedHours }));
       }
     }
-  }, [formData.dateOfBirth, student, defaultHoursRequired, adultHoursDefault]);
+  }, [formData.dateOfBirth, student, defaultHoursRequired, adultHoursDefault, tenantNow?.today]);
 
   useEffect(() => {
     if (student) {
@@ -2756,7 +2758,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
 
               {/* Turning-18 admin actions - only shown when the student is
                   under-booked to finish on the hours track past 18 */}
-              {needsTurning18Alert(student) && (
+              {needsTurning18Alert(student, tenantNow?.today) && (
                 <div className="bg-status-warning-bg border border-status-warning-border rounded-lg p-4 space-y-3">
                   <p className="text-sm font-medium text-status-warning-text">
                     {student.fullName} turned 18 - confirm whether they'll finish their remaining hours.

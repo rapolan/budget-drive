@@ -17,6 +17,18 @@ const TAB_ITEMS: TabItem<ArchiveTab>[] = [
   { value: 'sealed', label: 'Sealed Archive' },
 ];
 
+// Month headings for the sealed archive, indexed by the group's month number
+// (0 = January). The heading used to be built as
+// `new Date(Date.UTC(year, month, 1)).toLocaleString(...)` - midnight UTC on
+// the 1st, which every US browser shows as the previous evening, so
+// September's records sat under "August". Naming the month straight from the
+// number the records were grouped by cannot drift (fix/date-decisions,
+// ARCHITECTURE section 61).
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
 const REASON_LABEL: Record<ArchiveReadyEntry['reason'], string> = {
   permit_expired: 'Permit expired',
   inactivity: 'No activity',
@@ -290,7 +302,7 @@ export const ArchivePage: React.FC = () => {
                         {months.map(([month, entries]) => (
                           <div key={month} className="px-5 py-3">
                             <p className="text-xs font-semibold uppercase tracking-wider text-tx-secondary mb-2">
-                              {new Date(Date.UTC(year, month, 1)).toLocaleString('en-US', { month: 'long' })}
+                              {MONTH_NAMES[month]}
                             </p>
                             <div className="space-y-2">
                               {entries.map((entry) => (
