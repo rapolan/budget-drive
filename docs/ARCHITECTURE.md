@@ -1724,13 +1724,54 @@ Production has probably been unaffected because Railway's Postgres defaults to U
 
 ### Not changed (follow-ups, found during the same dry run)
 
+All three were **fixed in §56** (`fix/health-check-and-small-fixes`):
+
 - **`run-all-migrations.js` has the same missing UTC option.** It only affects `schema_migrations.applied_at` and any `NOW()` inside a migration's own SQL (e.g. 006's onboarding backfill). Harmless on a UTC server; left alone because the task scoped the fix to the two scripts.
-- **`GET /health` checks for the demo seed account** (`admin@budgetdrivingschool.com`), not database reachability: on a clean production database it reports `DEGRADED (missing admin)` forever, and it returns HTTP 200 even when the database is unreachable. `docs/OPERATIONS.md` §7 tells the operator how to read it in the meantime.
-- **`POST /availability/instructor/:id`, `PUT /availability/:id` (with notes) and `POST /availability/instructor/:id/schedule` 500 on every database built from the migrations**: `availabilityService` writes `instructor_availability.notes`, a column no migration creates. The app's own screen uses `PUT /availability/instructor/:id/week`, which works, so go-live is not blocked. Fixing it needs either a migration (add the column) or dropping `notes` from those writes - a decision for the owner.
+- **`GET /health` checks for the demo seed account** (`admin@budgetdrivingschool.com`), not database reachability: on a clean production database it reports `DEGRADED (missing admin)` forever, and it returns HTTP 200 even when the database is unreachable.
+- **`POST /availability/instructor/:id`, `PUT /availability/:id` (with notes) and `POST /availability/instructor/:id/schedule` 500 on every database built from the migrations**: `availabilityService` writes `instructor_availability.notes`, a column no migration creates. The app's own screen uses `PUT /availability/instructor/:id/week`, which works, so go-live is not blocked.
 
 ### Tests
 
 `signupInviteCli.test.ts` gained connection-setting and SQL-shape assertions; `goLiveScriptsUtcRealDb.integration.test.ts` (real Postgres) simulates a Pacific-default server with `PGOPTIONS` and proves `generate`'s expiry, `list`'s status/format and the bootstrap's timestamps are UTC. With the UTC option removed, 5 of these fail (480 minutes off; an expired code listed as `active`). See `docs/TESTING.md` §2.84.
+
+---
+
+## 56. Health check, instructor-hours writes, migration runner UTC (fix/health-check-and-small-fixes)
+
+Closes the three follow-ups listed in §55. No migration, no new dependency, no login/auth change.
+
+### `GET /health` tests the database, not the demo account
+
+`app.ts`'s health check ran `SELECT COUNT(*) FROM users WHERE email = 'admin@budgetdrivingschool.com'` - the seed data's demo account. On a clean production database (no seed) it reported `"database": "degraded (missing admin)"` forever, and it always answered HTTP 200, even when the query failed. It now runs `SELECT 1`:
+
+| Database | HTTP | Body |
+|---|---|---|
+| answers | 200 | `success: true`, `status: "UP"`, `database: "healthy"` |
+| query fails | 503 | `success: false`, `status: "DEGRADED"`, `database: "unreachable"` |
+
+The other fields (`message`, `environment`, `version`, `timestamp`) are unchanged, and the connection error is never echoed. Nothing in the repo reads `/health` (the frontend does not); if Railway's **Healthcheck Path** is set to `/health`, Railway now sees a 503 when a new deployment cannot reach its database (`docs/OPERATIONS.md` §7 step 16).
+
+### Instructor-hours writes no longer touch the missing `notes` column
+
+`availabilityService.createAvailability`, `updateAvailability` and `setInstructorSchedule` (behind `POST /availability/instructor/:id`, `PUT /availability/:id` and `POST /availability/instructor/:id/schedule`) wrote `instructor_availability.notes`, which no migration has ever created, so all three answered 500 on every migrated database. They no longer write it; a `notes` field a client still sends is ignored (a `PUT` carrying **only** `notes` gets the existing `400 No fields to update`). The read mapping (`transformAvailability`) and the `InstructorAvailability.notes` type are unchanged, so response shapes are the same (`notes` was, and stays, always empty). No migration: removing the write was chosen over adding a column nothing uses. The weekly-grid endpoint the app's screen uses (`PUT .../week`) never wrote `notes` and is unchanged.
+
+**Consequence worth knowing:** `setInstructorSchedule` deactivates all of an instructor's active slots and then inserts the new ones as separate statements, not in a transaction. While the insert always failed, every call wiped the instructor's hours and then answered 500. It now succeeds, but it is still not transactional (see follow-ups).
+
+### Migration runner: UTC session
+
+`database/run-all-migrations.js` now connects with `options: '-c timezone=UTC'`, the same as the app pool and `database/scriptClientConfig.js` (§55), so `schema_migrations.applied_at` and any `NOW()` inside a migration are UTC wall-clock on a server of any default zone.
+
+### Tests
+
+- `healthCheck.test.ts` (mocked DB): 200/`healthy` with exactly one `SELECT 1` and no `users`/demo-account lookup; 503/`unreachable` when the query fails, without echoing the error.
+- `availabilityWritesRealDb.integration.test.ts` (real app, real migrated Postgres): create 201 and stored (a `notes` field ignored); update 200 and stored; `notes`-only update 400 (not 500); schedule replace 200 with exactly the new days active.
+- `migrationRunnerUtcRealDb.integration.test.ts`: the runner's source sets the UTC option, and the real runner, run as a child process against a brand-new throwaway database with `PGOPTIONS` simulating a Pacific-default server, records every migration with `applied_at` within minutes of UTC now.
+- Regression-proven: with the three source files reverted, all 8 fail - the hours calls with 500, `/health` with 200 while the database is down, and the runner 480 minutes off. See `docs/TESTING.md` §2.85.
+
+### Known follow-ups (found, not fixed)
+
+- **Instructor-hours write routes have no role gate.** `availabilityRoutes.ts` runs only `authenticate` + `requireTenantContext`, so any member of a school - an instructor included - can create, change or replace any instructor's hours in that school (never another school's: every query is tenant-scoped). Same class of gap §28/§54 closed elsewhere.
+- **`setInstructorSchedule` is not transactional** (deactivate-all, then insert one by one): a failure part-way leaves the instructor with fewer hours than before. Nothing in the app's screens calls it today.
 
 ---
 

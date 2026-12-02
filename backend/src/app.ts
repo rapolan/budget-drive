@@ -100,19 +100,20 @@ app.use(apiLimiter);
 // ROUTES
 // =====================================================
 
-// Health check endpoint
+// Health check endpoint. Tests only that the database answers (`SELECT 1`) -
+// never for any particular row: it previously looked for the demo seed
+// account, so a clean production database reported "degraded" forever, and
+// it returned HTTP 200 even when the database was unreachable
+// (fix/health-check-and-small-fixes, docs/ARCHITECTURE.md section 56).
 app.get('/health', async (_req: Request, res: Response) => {
-  let dbStatus = 'healthy';
+  let dbStatus: 'healthy' | 'unreachable' = 'healthy';
   try {
-    const adminCheck = await query("SELECT COUNT(*) FROM users WHERE email = 'admin@budgetdrivingschool.com'");
-    if (parseInt(adminCheck.rows[0].count) === 0) {
-      dbStatus = 'degraded (missing admin)';
-    }
+    await query('SELECT 1');
   } catch (e) {
     dbStatus = 'unreachable';
   }
 
-  res.json({
+  res.status(dbStatus === 'healthy' ? 200 : 503).json({
     success: dbStatus === 'healthy',
     status: dbStatus === 'healthy' ? 'UP' : 'DEGRADED',
     message: 'Budget Driving School API is running',

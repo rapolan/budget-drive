@@ -1619,6 +1619,23 @@ TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwaway_db> \
 
 ---
 
+### 2.85 Health check, instructor-hours writes, migration runner UTC (fix/health-check-and-small-fixes)
+
+See `docs/ARCHITECTURE.md` §56.
+
+**Backend (mocked + real-DB):**
+```bash
+cd backend
+TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwaway_db> \
+  npx vitest run src/__tests__/healthCheck.test.ts src/__tests__/availabilityWritesRealDb.integration.test.ts src/__tests__/migrationRunnerUtcRealDb.integration.test.ts
+```
+
+**Pass looks like** (8 tests; the two real-DB files are explicit no-ops without `TEST_DATABASE_URL`; run `npm run migrate` against that database first): `GET /health` answers 200 with `database: "healthy"` after exactly one `SELECT 1` (no lookup of `users` or the demo account), and 503 with `database: "unreachable"` when the query fails, without echoing the error. Against the real migrated database, `POST /availability/instructor/:id` returns 201 and stores the slot (a `notes` field is ignored), `PUT /availability/:id` returns 200 and stores the change, a `notes`-only `PUT` is a 400 "No fields to update" (not a 500), and `POST /availability/instructor/:id/schedule` returns 200 with exactly the new days active. The migration runner's source sets `options: '-c timezone=UTC'`, and the real runner, run against a new throwaway database it creates and drops (needs CREATE DATABASE permission) with `PGOPTIONS` simulating a Pacific-default server, records every migration with `applied_at` within minutes of UTC now. Against the pre-fix code all 8 fail (verified): the hours calls with 500, `/health` with 200 while the database is down, the runner 480 minutes off.
+
+**Manual:** with the backend running, open `http://localhost:4000/health` - expect `"database": "healthy"` and HTTP 200. Stop Postgres (or point `DB_PORT` at a closed port) and reload - expect HTTP 503 and `"database": "unreachable"`.
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.

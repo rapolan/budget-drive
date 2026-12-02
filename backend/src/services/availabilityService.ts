@@ -85,7 +85,6 @@ export const createAvailability = async (
     startTime: string;
     endTime: string;
     maxStudents?: number | null;
-    notes?: string;
   }
 ): Promise<InstructorAvailability> => {
   logger.info('Creating instructor availability', {
@@ -130,12 +129,16 @@ export const createAvailability = async (
     throw new AppError('startTime must be before endTime', 400);
   }
 
+  // instructor_availability has no `notes` column in any migration; writing
+  // it made this insert fail on every migrated database
+  // (fix/health-check-and-small-fixes). A `notes` field sent by a client is
+  // ignored.
   const result = await query(
     `INSERT INTO instructor_availability (
-      tenant_id, instructor_id, day_of_week, start_time, end_time, max_students, notes
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+      tenant_id, instructor_id, day_of_week, start_time, end_time, max_students
+    ) VALUES ($1, $2, $3, $4, $5, $6)
     RETURNING *`,
-    [tenantId, instructorId, data.dayOfWeek, data.startTime, data.endTime, data.maxStudents ?? null, data.notes || null]
+    [tenantId, instructorId, data.dayOfWeek, data.startTime, data.endTime, data.maxStudents ?? null]
   );
 
   const availability = transformAvailability(result.rows[0]);
@@ -157,7 +160,6 @@ export const updateAvailability = async (
     endTime: string;
     maxStudents: number | null;
     isActive: boolean;
-    notes: string;
   }>
 ): Promise<InstructorAvailability> => {
   logger.debug('Updating instructor availability', {
@@ -198,10 +200,7 @@ export const updateAvailability = async (
     fields.push(`is_active = $${paramCount++}`);
     values.push(data.isActive);
   }
-  if (data.notes !== undefined) {
-    fields.push(`notes = $${paramCount++}`);
-    values.push(data.notes);
-  }
+  // No `notes` branch: the column does not exist (see createAvailability).
 
   if (fields.length === 0) {
     logger.warn('No fields provided for availability update', {
@@ -274,7 +273,6 @@ export const setInstructorSchedule = async (
     dayOfWeek: number;
     startTime: string;
     endTime: string;
-    notes?: string;
   }>
 ): Promise<InstructorAvailability[]> => {
   logger.info('Setting instructor schedule', {
@@ -307,10 +305,10 @@ export const setInstructorSchedule = async (
   for (const entry of schedule) {
     const result = await query(
       `INSERT INTO instructor_availability (
-        tenant_id, instructor_id, day_of_week, start_time, end_time, notes
-      ) VALUES ($1, $2, $3, $4, $5, $6)
+        tenant_id, instructor_id, day_of_week, start_time, end_time
+      ) VALUES ($1, $2, $3, $4, $5)
       RETURNING *`,
-      [tenantId, instructorId, entry.dayOfWeek, entry.startTime, entry.endTime, entry.notes || null]
+      [tenantId, instructorId, entry.dayOfWeek, entry.startTime, entry.endTime]
     );
     availabilities.push(transformAvailability(result.rows[0]));
   }
