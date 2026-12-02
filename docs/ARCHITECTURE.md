@@ -1770,8 +1770,54 @@ The other fields (`message`, `environment`, `version`, `timestamp`) are unchange
 
 ### Known follow-ups (found, not fixed)
 
+Both **fixed in §57** (`fix/availability-roles-and-transaction`):
+
 - **Instructor-hours write routes have no role gate.** `availabilityRoutes.ts` runs only `authenticate` + `requireTenantContext`, so any member of a school - an instructor included - can create, change or replace any instructor's hours in that school (never another school's: every query is tenant-scoped). Same class of gap §28/§54 closed elsewhere.
 - **`setInstructorSchedule` is not transactional** (deactivate-all, then insert one by one): a failure part-way leaves the instructor with fewer hours than before. Nothing in the app's screens calls it today.
+
+---
+
+## 57. Instructor-hours routes: role gates, and an all-or-nothing schedule replace (fix/availability-roles-and-transaction)
+
+Closes §56's two follow-ups. No migration, no new dependency, no change to login or to any other route.
+
+### Which case: no instructor screen reads or edits hours
+
+Checked before choosing the gates, by walking every file reachable from the instructor-role screens - `InstructorLayout`, My Today (`/my/today`), My Students (`/my/students`), My Profile (`/my/profile`) and the shared `/profile` page (30 files). They make exactly five API calls: `authApi.updateProfile`, `authApi.changePassword`, `instructorsApi.getMe`, `lessonsApi.getByInstructor`, `studentsApi.getByInstructor`. **None reads or edits availability.** The only screens that do are `Lessons.tsx` (`getAllInstructorsAvailability`) and `Scheduling.tsx` (`InstructorWeeklySchedule`, `WeeklyAvailabilityGrid`: read + `setWeekAvailability`), both behind `RequireRole` with `ADMIN_STAFF_ROLES` (owner/admin/staff). `Settings.tsx` shows school-wide scheduling settings, not hours.
+
+So, per the agreed rules: reads stay with whoever uses them today (owner/admin/staff), and writes are owner/admin/staff only - an instructor gets 403 for every instructor's hours, **including their own**. The "an instructor may change only their own hours" branch was not needed.
+
+### Routes gated (per route, never `router.use` - §28)
+
+| Route | Allowed |
+|---|---|
+| `GET /availability/all` | owner, admin, staff |
+| `GET /availability/instructor/:instructorId` | owner, admin, staff |
+| `POST /availability/instructor/:instructorId` | owner, admin, staff |
+| `POST /availability/instructor/:instructorId/schedule` | owner, admin, staff |
+| `PUT /availability/instructor/:instructorId/week` | owner, admin, staff |
+| `PUT /availability/:id` | owner, admin, staff |
+| `DELETE /availability/:id` | owner, admin, staff |
+
+Instructors and viewers get 403 on all seven. The role gate runs before `validateUUID`, so a caller without the role learns nothing about id validity. `requireRole` reads the membership from the database on every request, never the JWT claim. Owner/admin/staff are not restricted per instructor (they manage everyone's hours).
+
+**Deliberately unchanged** (outside "instructor hours"; they share the router): time-off (`/availability/instructor/:id/time-off`, `/availability/time-off/:id`), scheduling settings (`GET`/`PUT /availability/settings`), and slot search/booking checks (`find-slots`, `find-slots-ranked`, `date-presets`, `check-conflicts`, `validate-booking`). See follow-ups.
+
+### `setInstructorSchedule` is all-or-nothing
+
+`POST /availability/instructor/:id/schedule` deactivates every current slot and inserts the new ones. These now run in **one transaction** on a single `getClient()` connection (`BEGIN` → deactivate → inserts → `COMMIT`; any error → `ROLLBACK` and rethrow; `client.release()` in `finally`), the same shape as `studentGuardianService.setPrimaryGuardian`. A failure anywhere leaves the instructor's hours exactly as they were. The instructor-belongs-to-tenant check still runs first, outside the transaction, for a clean 404. The weekly-grid save (`setWeekAvailability`) is a separate function and was not changed.
+
+### Tests
+
+- `availabilityRoutesRoles.test.ts` (real Express app, mocked DB and service): for all seven routes, an instructor gets 403 for **another** instructor's hours and for **their own**, a viewer gets 403, and nothing behind the gate runs; owner, admin and staff each succeed for any instructor; a stale "instructor" JWT whose membership is now staff is allowed (fresh lookup); a malformed id is 400 for an allowed role; the time-off read is still not role-gated.
+- `availabilityScheduleTransactionRealDb.integration.test.ts` (real Postgres): with two existing slots, a replace whose **second** insert fails in Postgres (`'25:99'` is not a valid time) - after the deactivation and the first insert already ran - leaves the original two slots active and unchanged and adds no rows, both called directly and through the real HTTP route; a successful replace swaps in exactly the new slots; 25 failing replaces in a row (more than the pool's 20 connections) followed by a normal read still answer, proving each failure released its connection.
+- Regression-proven: with the routes and service reverted, 24 fail - all 21 "should be 403" cases and 3 of the 4 real-DB cases (on the old code the failed replace wipes the old hours). See `docs/TESTING.md` §2.86.
+
+### Known follow-ups (found, not fixed)
+
+- **`PUT /availability/settings` has no role gate.** Any member of a school, an instructor included, can change the school-wide scheduling settings (buffer time, limits per day, etc.). Same class of gap as the one fixed here; it is a school setting, so owner/admin (like `PUT /tenant/settings`, §28) is the natural gate - left for a decision.
+- **Time-off writes have no role gate** (`POST /availability/instructor/:id/time-off`, `PUT`/`DELETE /availability/time-off/:id`): any member can add or remove any instructor's time off. No instructor screen uses them today either.
+- **A schedule entry with an invalid time** (e.g. `25:99`) reaches Postgres and returns a generic 500 rather than a 400 - safe now (nothing is changed), but the route could validate times up front.
 
 ---
 

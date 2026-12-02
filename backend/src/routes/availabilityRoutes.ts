@@ -7,6 +7,7 @@ import { Router } from 'express';
 import * as availabilityController from '../controllers/availabilityController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
+import { requireRole } from '../middleware/requireRole';
 import { validateRequired, validateUUID, validateDateRangePair, validateNumeric } from '../middleware/validate';
 
 const router = Router();
@@ -15,6 +16,20 @@ const router = Router();
 router.use(authenticate);
 router.use(requireTenantContext);
 
+// Instructor HOURS (the weekly availability rows) - role-gated PER ROUTE,
+// never router.use(requireRole(...)): this router is mounted at the generic
+// /api/v1 prefix, so a router-wide gate would also catch every router
+// mounted after it (docs/ARCHITECTURE.md section 28). requireRole re-reads
+// the caller's membership from the database on every request.
+//
+// Owner/admin/staff only, for reads AND writes: the only screens that read
+// or edit hours are Lessons and Scheduling (owner/admin/staff); no
+// instructor-role screen (My Today / My Students / My Profile) touches them
+// (fix/availability-roles-and-transaction, section 57).
+// Time-off, scheduling-settings and slot-search routes below are unchanged.
+const hoursReaders = requireRole('owner', 'admin', 'staff');
+const hoursWriters = requireRole('owner', 'admin', 'staff');
+
 // =====================================================
 // INSTRUCTOR AVAILABILITY ROUTES
 // =====================================================
@@ -22,12 +37,14 @@ router.use(requireTenantContext);
 // Get all instructors' availability
 router.get(
   '/availability/all',
+  hoursReaders,
   availabilityController.getAllInstructorsAvailability
 );
 
 // Get specific instructor's availability
 router.get(
   '/availability/instructor/:instructorId',
+  hoursReaders,
   validateUUID('instructorId'),
   availabilityController.getInstructorAvailability
 );
@@ -35,6 +52,7 @@ router.get(
 // Create availability for instructor
 router.post(
   '/availability/instructor/:instructorId',
+  hoursWriters,
   validateUUID('instructorId'),
   validateRequired(['dayOfWeek', 'startTime', 'endTime']),
   availabilityController.createAvailability
@@ -43,6 +61,7 @@ router.post(
 // Set complete schedule for instructor (replaces existing)
 router.post(
   '/availability/instructor/:instructorId/schedule',
+  hoursWriters,
   validateUUID('instructorId'),
   validateRequired(['schedule']),
   availabilityController.setInstructorSchedule
@@ -53,6 +72,7 @@ router.post(
 // setWeekAvailability for the day-by-day upsert semantics.
 router.put(
   '/availability/instructor/:instructorId/week',
+  hoursWriters,
   validateUUID('instructorId'),
   validateRequired(['days']),
   availabilityController.setWeekAvailability
@@ -78,6 +98,7 @@ router.put(
 // Update availability entry
 router.put(
   '/availability/:id',
+  hoursWriters,
   validateUUID('id'),
   availabilityController.updateAvailability
 );
@@ -85,6 +106,7 @@ router.put(
 // Delete availability entry
 router.delete(
   '/availability/:id',
+  hoursWriters,
   validateUUID('id'),
   availabilityController.deleteAvailability
 );
