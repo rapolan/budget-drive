@@ -2030,6 +2030,8 @@ Each screen's own test file gained a `(fix/date-display)` block for **America/Lo
 - Timestamps shown in the browser's zone rather than the school's: `PaymentArrangementDialog.tsx:133`, `StudentModal.tsx:2932` (fee-flag date), `StudentModal.tsx:3189` (certificate issue-date prefill from `completedAt`), `NotificationHistory.tsx:254`, `Treasury.tsx:251`.
 - Out of scope by instruction (backend): `Archive.tsx` grouping by UTC month (§61), and sending DATE columns as plain text.
 
+`AuditColumn.tsx` now uses the shared `DEFAULT_TENANT_TIMEZONE` from `utils/timeFormat.ts` instead of its own copy of the same value (`chore/shared-tenant-timezone-fallback`; no behavior change).
+
 ---
 
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).

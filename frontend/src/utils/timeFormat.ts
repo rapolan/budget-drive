@@ -120,7 +120,7 @@ export const toDateOnlyString = (value: Date | string): string =>
   typeof value === 'string' ? value.split('T')[0] : value.toISOString().slice(0, 10);
 
 /**
- * Same fallback as the backend's DEFAULT_TENANT_TIMEZONE (and AuditColumn's) -
+ * Same fallback as the backend's DEFAULT_TENANT_TIMEZONE -
  * only for the brief moment before TenantContext has loaded tenantNow.
  */
 export const DEFAULT_TENANT_TIMEZONE = 'America/Los_Angeles';
