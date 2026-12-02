@@ -265,6 +265,35 @@ export const validateTimeFieldsInList = (
   };
 };
 
+/**
+ * A body field that must be exactly one of a closed list (e.g. a value a
+ * database CHECK constraint enforces), so a wrong value is a 400 that
+ * names the allowed choices instead of a database 500. Exact match, no
+ * case-folding ("Vacation" is rejected - the stored value is "vacation").
+ * Surrounding spaces never reach here: app.ts runs sanitizeBody (which
+ * trims every body string) before any route. `required: false` lets an absent field (undefined) through,
+ * for partial updates; anything that IS sent, including '' or null, must be
+ * in the list. Read-only (fix/time-off-reason-dropdown, section 59).
+ */
+export const validateOneOf = (
+  field: string,
+  allowed: readonly string[],
+  options: { required?: boolean } = {}
+) => {
+  const { required = true } = options;
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const value = req.body?.[field];
+    if (value === undefined && !required) {
+      next();
+      return;
+    }
+    if (typeof value !== 'string' || !allowed.includes(value)) {
+      throw new AppError(`Invalid ${field}. Choose one of: ${allowed.join(', ')}.`, 400);
+    }
+    next();
+  };
+};
+
 // A person's full name as typed into a profile/invite form. Trims (in
 // place - like validateNumeric, this MUTATES req.body so downstream layers
 // only ever see the trimmed value), requires a non-empty string of at most

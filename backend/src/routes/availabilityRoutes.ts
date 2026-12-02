@@ -15,7 +15,9 @@ import {
   validateNumeric,
   validateTimeFields,
   validateTimeFieldsInList,
+  validateOneOf,
 } from '../middleware/validate';
+import { TIME_OFF_REASONS } from '../utils/timeOffReasons';
 
 const router = Router();
 
@@ -151,7 +153,10 @@ router.post(
   '/availability/instructor/:instructorId/time-off',
   timeOffUsers,
   validateUUID('instructorId'),
-  validateRequired(['startDate', 'endDate', 'reason']),
+  validateRequired(['startDate', 'endDate']),
+  // reason: one of the fixed codes the database allows (a missing or empty
+  // reason gets the same list-of-choices message) - section 59.
+  validateOneOf('reason', TIME_OFF_REASONS),
   // '' has always meant 'no time' when creating time off (the service maps
   // it to null), so it stays allowed here.
   validateTimeFields(['startTime', 'endTime'], { emptyIsAbsent: true }),
@@ -164,6 +169,9 @@ router.put(
   timeOffUsers,
   validateUUID('id'),
   validateTimeFields(['startTime', 'endTime']),
+  // Optional on update (approving sends only isApproved); if sent, it must
+  // be one of the allowed codes.
+  validateOneOf('reason', TIME_OFF_REASONS, { required: false }),
   availabilityController.updateTimeOff
 );
 

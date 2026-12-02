@@ -109,7 +109,7 @@ describe('2. time-off routes: owner/admin/staff only', () => {
     { name: 'read time off', method: 'get', path: `/api/v1/availability/instructor/${INSTRUCTOR_ID}/time-off`, ok: 200, fn: 'getInstructorTimeOff' },
     {
       name: 'create time off', method: 'post', path: `/api/v1/availability/instructor/${INSTRUCTOR_ID}/time-off`,
-      body: { startDate: '2099-07-01', endDate: '2099-07-03', reason: 'Vacation' }, ok: 201, fn: 'createTimeOff',
+      body: { startDate: '2099-07-01', endDate: '2099-07-03', reason: 'vacation' }, ok: 201, fn: 'createTimeOff',
     },
     { name: 'update time off', method: 'put', path: `/api/v1/availability/time-off/${ROW_ID}`, body: { isApproved: true }, ok: 200, fn: 'updateTimeOff' },
     { name: 'delete time off', method: 'delete', path: `/api/v1/availability/time-off/${ROW_ID}`, ok: 200, fn: 'deleteTimeOff' },
@@ -161,7 +161,7 @@ describe('3. invalid times are a 400 on every write that carries a time', () => 
     },
     {
       name: 'create time off', method: 'post', path: `/api/v1/availability/instructor/${INSTRUCTOR_ID}/time-off`,
-      body: (bad) => ({ startDate: '2099-07-01', endDate: '2099-07-01', reason: 'Appointment', startTime: bad, endTime: '12:00' }),
+      body: (bad) => ({ startDate: '2099-07-01', endDate: '2099-07-01', reason: 'personal', startTime: bad, endTime: '12:00' }),
       label: 'startTime',
     },
     {
@@ -192,7 +192,7 @@ describe('3. invalid times are a 400 on every write that carries a time', () => 
   it('creating time off with empty times still means "no time" (unchanged behaviour)', async () => {
     asRole('staff');
     const res = await call('post', `/api/v1/availability/instructor/${INSTRUCTOR_ID}/time-off`, 'staff', {
-      startDate: '2099-07-01', endDate: '2099-07-01', reason: 'All day', startTime: '', endTime: '',
+      startDate: '2099-07-01', endDate: '2099-07-01', reason: 'personal', startTime: '', endTime: '',
     });
     expect(res.status).toBe(201);
     expect(service.createTimeOff).toHaveBeenCalled();

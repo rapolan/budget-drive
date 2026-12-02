@@ -3,6 +3,8 @@
  * Complete type safety for multi-tenant driving school management
  */
 
+import type { TimeOffReason } from '../utils/timeOffReasons';
+
 // =====================================================
 // TENANT SYSTEM TYPES
 // =====================================================
@@ -1369,7 +1371,9 @@ export interface InstructorTimeOff {
   endDate: Date;
   startTime: string | null; // HH:MM:SS format (null = all day)
   endTime: string | null; // HH:MM:SS format (null = all day)
-  reason: 'vacation' | 'sick' | 'personal' | 'training' | 'other';
+  // The full allowed set lives in utils/timeOffReasons.ts (this type used to
+  // list only 5 of the 7 values the database allows).
+  reason: TimeOffReason;
   notes: string | null;
   isApproved: boolean;
   approvedBy: string | null;

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { schedulingApi } from '@/api';
 import { InstructorTimeOff } from '@/types';
+import { TIME_OFF_REASONS, getTimeOffReasonLabel } from '@/utils/timeOffReasons';
 
 interface TimeOffManagerProps {
   instructorId?: string; // If provided, show only this instructor's time off
@@ -86,6 +87,14 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
 
     if (!instructorId) {
       setError('Instructor ID is required');
+      return;
+    }
+
+    // The dropdown starts with nothing selected; a reason must be chosen.
+    // (The <select> is also `required`, so the browser blocks this too -
+    // this check is the fallback that always runs.)
+    if (!formData.reason) {
+      setError('Please choose a reason for the time off.');
       return;
     }
 
@@ -274,18 +283,27 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-tx-secondary mb-1">
+            <label htmlFor="time-off-reason" className="block text-sm font-medium text-tx-secondary mb-1">
               Reason *
             </label>
-            <input
-              type="text"
+            {/* A fixed list, not free text: the database only accepts these
+                exact codes (section 59). Starts with nothing selected. */}
+            <select
+              id="time-off-reason"
               value={formData.reason}
               onChange={(e) => setFormData({ ...formData, reason: e.target.value })}
-              autoComplete="nope"
               className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent"
-              placeholder="e.g., Vacation, Sick leave, Personal"
               required
-            />
+            >
+              <option value="" disabled>
+                Choose a reason
+              </option>
+              {TIME_OFF_REASONS.map((reason) => (
+                <option key={reason.value} value={reason.value}>
+                  {reason.label}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div>
@@ -357,7 +375,7 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
                       : 'Full day'}
                   </td>
                   <td className="px-6 py-4 text-sm text-tx-muted max-w-xs truncate">
-                    {timeOff.reason || '—'}
+                    {getTimeOffReasonLabel(timeOff.reason)}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
                     <span
