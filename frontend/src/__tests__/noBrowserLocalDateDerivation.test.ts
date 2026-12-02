@@ -56,6 +56,11 @@ const TARGET_FILES = [
   'src/components/lessons/TodaysScheduleWidget.tsx',
   'src/components/common/DateRangeFilter.tsx',
   'src/components/scheduling/SmartBookingForm/index.tsx',
+  // fix/time-off-date-display (ARCHITECTURE section 60). Note this scan
+  // cannot see `new Date(dateOnlyString)` itself - that is covered by
+  // TimeOffManager.hostileClock.test.tsx; it keeps the other browser-clock
+  // patterns out of the file.
+  'src/components/scheduling/TimeOffManager.tsx',
   'src/utils/timeFormat.ts',
 ];
 
@@ -139,6 +144,7 @@ const ALLOWLIST: Record<string, string[]> = {
   'src/components/lessons/TodaysScheduleWidget.tsx': [],
   'src/components/common/DateRangeFilter.tsx': [],
   'src/components/scheduling/SmartBookingForm/index.tsx': [],
+  'src/components/scheduling/TimeOffManager.tsx': [],
   'src/utils/timeFormat.ts': [
     // parseLocalDate/formatLocalDate/addCalendarDays are the module's own
     // primitives - the ONE place this arithmetic legitimately happens on an

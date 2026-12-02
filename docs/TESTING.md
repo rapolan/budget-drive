@@ -1710,9 +1710,28 @@ $env:E2E_BASE_URL='http://localhost:5273'; $env:E2E_API_URL='http://127.0.0.1:41
 npx playwright test -c playwright.time-off-reason.config.ts
 ```
 
-**Pass looks like:** 4 tests pass (each run adds one fake time-off row). Screenshots in `frontend/e2e-screenshots/__screenshots__/time-off-reason-{form,saved}-{desktop,phone}-{light,dark}.png` show the dropdown readable in both themes and the saved row labelled "Vehicle maintenance". (They also show the separate, known one-day-early date display - §59 follow-ups.)
+**Pass looks like:** 4 tests pass (each run adds one fake time-off row). Screenshots in `frontend/e2e-screenshots/__screenshots__/time-off-reason-{form,saved}-{desktop,phone}-{light,dark}.png` show the dropdown readable in both themes and the saved row labelled "Vehicle maintenance". (Regenerated in §2.89: the saved row now shows the entered dates, e.g. Sep 1, 2099 - Sep 2, 2099; the first set showed them a day early.)
 
 **Manual:** Scheduling → pick an instructor → Time Off → **+ Request Time Off**. Reason starts on "Choose a reason"; Submit without choosing is blocked; choose "Vehicle maintenance" and submit - the row appears with that label.
+
+---
+
+### 2.89 Time-off dates show the day that was entered, in every time zone (fix/time-off-date-display)
+
+See `docs/ARCHITECTURE.md` §60 (and §46 for the frontend-wide audit).
+
+**Frontend (mocked, jsdom) - run in both zones:**
+```powershell
+cd frontend
+foreach ($tz in 'America/Los_Angeles','Pacific/Auckland') {
+  $env:TZ = $tz
+  npx vitest run src/components/scheduling/TimeOffManager src/__tests__/noBrowserLocalDateDerivation.test.ts
+}
+```
+
+**Pass looks like:** in both zones, `TimeOffManager.hostileClock.test.tsx` (10 tests; it also switches the zone itself per block and first asserts the switch is real - UTC midnight Sep 1 is the 31st in Los Angeles and the 1st in Auckland) shows time off entered as Sep 1-2 as **"Sep 1, 2099" / "Sep 2, 2099"** (never "Aug 31"), from the API's `"2099-09-01T00:00:00.000Z"` shape and from a plain `2099-09-01`; Jan 1 / Dec 31 stay on their day; rows sort newest-first (Sep 3, Sep 2, Sep 1). `TimeOffManager.test.tsx` (§2.88) still passes, and the structural scan now includes `TimeOffManager.tsx` with no allowlisted lines. With the old `TimeOffManager.tsx`, the 4 Los Angeles display/sort tests fail showing `Aug 31, 2099 / Sep 1, 2099`; the Auckland ones pass either way (east of UTC the old code happened to be right).
+
+**Manual:** with your computer's time zone set to a US zone, Scheduling → pick an instructor → Time Off → add Sep 1-2 (any year, any reason) → the row shows Sep 1 to Sep 2.
 
 ---
 
