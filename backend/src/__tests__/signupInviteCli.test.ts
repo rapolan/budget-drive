@@ -37,7 +37,7 @@ describe('generateCode', () => {
     const queryMock = vi.fn(async (sql: string, params?: unknown[]) => {
       expect(sql).toMatch(/INSERT INTO signup_invite_codes/);
       expect(params![2]).toBe(14); // days
-      return { rows: [{ id: 'code-id-1', label: 'Riverside', expires_at: new Date('2026-11-23T00:00:00Z') }], rowCount: 1 };
+      return { rows: [{ id: 'code-id-1', label: 'Riverside', expires_at_utc: '2026-11-23T00:00:00Z' }], rowCount: 1 };
     });
     const client: SqlClientLike = { query: queryMock };
 
@@ -51,7 +51,7 @@ describe('generateCode', () => {
   it('uses a custom --days value when provided', async () => {
     const queryMock = vi.fn(async (_sql: string, params?: unknown[]) => {
       expect(params![2]).toBe(7);
-      return { rows: [{ id: 'code-id-2', label: null, expires_at: new Date() }], rowCount: 1 };
+      return { rows: [{ id: 'code-id-2', label: null, expires_at_utc: '2026-11-23T00:00:00Z' }], rowCount: 1 };
     });
     const client: SqlClientLike = { query: queryMock };
 
@@ -65,7 +65,7 @@ describe('generateCode', () => {
     const client: SqlClientLike = {
       query: vi.fn(async (_sql: string, params?: unknown[]) => {
         capturedHash = params![0] as string;
-        return { rows: [{ id: 'x', label: null, expires_at: new Date() }], rowCount: 1 };
+        return { rows: [{ id: 'x', label: null, expires_at_utc: '2026-11-23T00:00:00Z' }], rowCount: 1 };
       }),
     };
 
@@ -86,8 +86,8 @@ describe('listCodes', () => {
         return {
           rows: [
             {
-              id: '1', label: 'School A', created_at: new Date(), expires_at: new Date(),
-              used_at: null, revoked_at: null, used_by_tenant_name: null,
+              id: '1', label: 'School A', created_at_utc: '2026-11-09T00:00:00Z', expires_at_utc: '2026-11-23T00:00:00Z',
+              used_at_utc: null, revoked_at_utc: null, used_by_tenant_name: null, status: 'active',
             },
           ],
           rowCount: 1,
@@ -99,6 +99,44 @@ describe('listCodes', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].label).toBe('School A');
     expect(rows[0].usedByTenantName).toBeNull();
+    expect(rows[0]).toMatchObject({ createdAt: '2026-11-09T00:00:00Z', expiresAt: '2026-11-23T00:00:00Z', status: 'active' });
+  });
+
+  it('formats every timestamp in SQL as UTC text and decides status in SQL with the signup endpoint\'s own expiry test (fix/go-live-bootstrap)', async () => {
+    let captured = '';
+    const client: SqlClientLike = {
+      query: vi.fn(async (sql: string) => {
+        captured = sql;
+        return { rows: [], rowCount: 0 };
+      }),
+    };
+
+    await listCodes(client);
+
+    for (const column of ['created_at', 'expires_at', 'used_at', 'revoked_at']) {
+      expect(captured).toContain(`to_char(sic.${column}, 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`);
+    }
+    expect(captured).toMatch(/WHEN sic\.expires_at > NOW\(\) THEN 'active'/);
+  });
+});
+
+describe('connection settings force a UTC session (fix/go-live-bootstrap)', () => {
+  it('the invite CLI connects with timezone=UTC, like the app pool', async () => {
+    const { buildCliClientConfig } = await import('../scripts/signupInviteCli');
+    expect(buildCliClientConfig({ DB_HOST: 'db.example', DB_PORT: '6543', DB_NAME: 'x', DB_USER: 'u', DB_PASSWORD: 'p' })).toEqual({
+      host: 'db.example', port: 6543, database: 'x', user: 'u', password: 'p', options: '-c timezone=UTC',
+    });
+  });
+
+  it('the bootstrap script connects through scriptClientConfig, which forces timezone=UTC', async () => {
+    const fs = await import('fs');
+    const path = await import('path');
+    const { scriptClientConfig } = await import('../../database/scriptClientConfig.js');
+    expect(scriptClientConfig({}).options).toBe('-c timezone=UTC');
+
+    const source = fs.readFileSync(path.resolve(__dirname, '../../database/bootstrap-first-tenant.js'), 'utf8');
+    expect(source).toContain('new Client(scriptClientConfig())');
+    expect(source).not.toMatch(/new Client\(\{/);
   });
 });
 

@@ -1594,6 +1594,31 @@ TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwaway_db> \
 
 ---
 
+### 2.84 Go-live scripts store and print UTC (fix/go-live-bootstrap)
+
+`npm run signup:invite` and `npm run bootstrap:tenant` connect with a UTC session like the app, and the CLI prints UTC text. See `docs/ARCHITECTURE.md` §55; the full go-live procedure is `docs/OPERATIONS.md` §7.
+
+**Backend (mocked):**
+```bash
+cd backend
+npx vitest run src/__tests__/signupInviteCli.test.ts
+```
+
+**Pass looks like:** the existing generate/list/revoke cases, plus: `listCodes` formats `created_at`/`expires_at`/`used_at`/`revoked_at` with `to_char(..., 'YYYY-MM-DD"T"HH24:MI:SS"Z"')` and decides status with `expires_at > NOW()`; `buildCliClientConfig` returns the five `DB_*` settings with `options: '-c timezone=UTC'`; `scriptClientConfig` does the same and `bootstrap-first-tenant.js` connects through it (no inline `new Client({...})`).
+
+**Backend (real-DB, new file):**
+```bash
+cd backend
+TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwaway_db> \
+  npx vitest run src/__tests__/goLiveScriptsUtcRealDb.integration.test.ts
+```
+
+**Pass looks like** (3 tests, explicit no-op without `TEST_DATABASE_URL`; run `npm run migrate` first): with `PGOPTIONS` forcing a Pacific default for any connection that sets no options (the file first checks the simulation really yields `America/Los_Angeles`), a generated 3-day code stores `created_at` = UTC now and `expires_at` = UTC now + 3 days (within a minute) and prints that same value; `list` shows a code that expired 2 hours ago as `expired` and prints UTC ISO strings; a school created through the bootstrap's connection settings has UTC `tenants.created_at`, `tenant_settings.onboarding_completed_at` and `users.created_at`. With the UTC option removed from both configs, these 3 plus the 2 connection-setting unit tests fail (480 minutes off on a Pacific simulation; an expired code listed as `active`).
+
+**Manual end-to-end (the go-live dry run, local throwaway database only):** create an empty database, `npm run build`, `npm run migrate` twice (8 applied, then 0), `npm run bootstrap:tenant` with fake `TENANT_*`/`OWNER_*` values (the password prompt needs a real terminal), start the backend against that database on a spare port and log in as the owner (200; wrong password 401), then `npm run signup:invite -- generate`, use the code on `POST /signup` (201; reuse 400), and `list` (shows `used`, UTC times).
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.

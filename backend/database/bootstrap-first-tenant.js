@@ -44,6 +44,7 @@ const path = require('path');
 const { Client } = require('pg');
 const bcrypt = require('bcrypt');
 const prompts = require('prompts');
+const { scriptClientConfig } = require('./scriptClientConfig');
 
 const SALT_ROUNDS = 10; // matches backend/src/services/authService.ts's hashPassword exactly
 
@@ -143,13 +144,8 @@ async function main() {
     process.exit(1);
   }
 
-  const client = new Client({
-    host: process.env.DB_HOST || 'localhost',
-    port: process.env.DB_PORT || 5432,
-    user: process.env.DB_USER || 'postgres',
-    password: process.env.DB_PASSWORD,
-    database: process.env.DB_NAME || 'driving_school',
-  });
+  // UTC session, same as the app's pool - see scriptClientConfig.js.
+  const client = new Client(scriptClientConfig());
 
   try {
     await client.connect();
