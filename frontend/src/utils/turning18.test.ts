@@ -2,9 +2,14 @@ import { describe, it, expect } from 'vitest';
 import { needsTurning18Alert } from './turning18';
 import type { Student, StudentProgress } from '@/types';
 
+// The school's today, as tenantNow.today would supply it (fix/date-decisions:
+// age is judged on the school's calendar day, never the browser clock).
+const TODAY = '2026-06-15';
+
 function makeStudent(age: number, progress: Partial<StudentProgress>): Student {
-  const dob = new Date();
-  dob.setFullYear(dob.getFullYear() - age);
+  // Birthday on TODAY's month/day, so the student is exactly `age` today.
+  // (A UTC-midnight Date, the instant the API's DATE value represents.)
+  const dob = new Date(`${2026 - age}-06-15T00:00:00.000Z`);
 
   return {
     id: 'student-1',
@@ -36,7 +41,7 @@ describe('needsTurning18Alert', () => {
       hoursScheduled: 1,
       hoursRequired: 6, // 2 + 1 = 3 < 6
     });
-    expect(needsTurning18Alert(student)).toBe(true);
+    expect(needsTurning18Alert(student, TODAY)).toBe(true);
   });
 
   it('does NOT fire when completed + scheduled hours already meet the requirement', () => {
@@ -45,7 +50,7 @@ describe('needsTurning18Alert', () => {
       hoursScheduled: 4,
       hoursRequired: 6, // 2 + 4 = 6, not < 6
     });
-    expect(needsTurning18Alert(student)).toBe(false);
+    expect(needsTurning18Alert(student, TODAY)).toBe(false);
   });
 
   it('does NOT fire when scheduled hours alone push them over the requirement', () => {
@@ -54,7 +59,7 @@ describe('needsTurning18Alert', () => {
       hoursScheduled: 8,
       hoursRequired: 6,
     });
-    expect(needsTurning18Alert(student)).toBe(false);
+    expect(needsTurning18Alert(student, TODAY)).toBe(false);
   });
 
   it('does NOT fire for a minor (under 18)', () => {
@@ -63,7 +68,7 @@ describe('needsTurning18Alert', () => {
       hoursScheduled: 0,
       hoursRequired: 6,
     });
-    expect(needsTurning18Alert(student)).toBe(false);
+    expect(needsTurning18Alert(student, TODAY)).toBe(false);
   });
 
   it('does NOT fire for a student on the lessons track', () => {
@@ -72,7 +77,7 @@ describe('needsTurning18Alert', () => {
       lessonsCompleted: 0,
       lessonsBooked: 0,
     });
-    expect(needsTurning18Alert(student)).toBe(false);
+    expect(needsTurning18Alert(student, TODAY)).toBe(false);
   });
 
   it('does NOT fire for a completed program', () => {
@@ -82,7 +87,7 @@ describe('needsTurning18Alert', () => {
       hoursScheduled: 0,
       hoursRequired: 6,
     });
-    expect(needsTurning18Alert(student)).toBe(false);
+    expect(needsTurning18Alert(student, TODAY)).toBe(false);
   });
 
   it('does NOT fire when date of birth is missing', () => {
@@ -93,6 +98,6 @@ describe('needsTurning18Alert', () => {
       needsDateOfBirth: true,
     });
     student.dateOfBirth = undefined;
-    expect(needsTurning18Alert(student)).toBe(false);
+    expect(needsTurning18Alert(student, TODAY)).toBe(false);
   });
 });

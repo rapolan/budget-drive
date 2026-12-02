@@ -15,11 +15,17 @@
 import type { Student } from '@/types';
 import { calculateAge } from './age';
 
-export function needsTurning18Alert(student: Student): boolean {
+/**
+ * `todayStr` is the school's today (tenantNow.today) - REQUIRED, so age is
+ * judged on the school's calendar day, never the browser's (fix/date-decisions,
+ * ARCHITECTURE section 61). While it is still loading (undefined), age is
+ * unknown and no alert fires.
+ */
+export function needsTurning18Alert(student: Student, todayStr: string | null | undefined): boolean {
   if (!student.progress || student.progress.track !== 'hours') return false;
   if (student.progress.needsDateOfBirth) return false;
 
-  const age = calculateAge(student.dateOfBirth ?? null);
+  const age = calculateAge(student.dateOfBirth ?? null, todayStr);
   if (age === null || age < 18) return false;
 
   const hoursCompleted = student.progress.hoursCompleted ?? 0;

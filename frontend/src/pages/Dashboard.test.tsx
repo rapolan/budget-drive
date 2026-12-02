@@ -138,8 +138,11 @@ describe('Dashboard alerts', () => {
   });
 
   it('renders the Alerts card when only the turning-18 alert has data (regression guard for the gate OR)', async () => {
-    const eighteenYearsAgo = new Date();
-    eighteenYearsAgo.setFullYear(eighteenYearsAgo.getFullYear() - 18);
+    // Exactly 18 on this file's fixed school today (2026-08-17). Age is
+    // judged on tenantNow.today (fix/date-decisions), so the birthday must be
+    // derived from that same day - not from the real clock, which also made
+    // this fixture depend on the time of day the suite ran.
+    const eighteenYearsAgo = new Date('2008-08-17T00:00:00.000Z');
 
     (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [
@@ -169,8 +172,11 @@ describe('Dashboard alerts', () => {
   });
 
   it('does NOT show a turning-18 alert for a student who has already booked enough hours to finish', async () => {
-    const eighteenYearsAgo = new Date();
-    eighteenYearsAgo.setFullYear(eighteenYearsAgo.getFullYear() - 18);
+    // Exactly 18 on this file's fixed school today (2026-08-17). Age is
+    // judged on tenantNow.today (fix/date-decisions), so the birthday must be
+    // derived from that same day - not from the real clock, which also made
+    // this fixture depend on the time of day the suite ran.
+    const eighteenYearsAgo = new Date('2008-08-17T00:00:00.000Z');
 
     (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [

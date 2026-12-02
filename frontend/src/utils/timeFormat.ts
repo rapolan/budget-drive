@@ -104,6 +104,22 @@ export const addCalendarDays = (dateStr: string, days: number): string => {
 };
 
 /**
+ * The calendar day (YYYY-MM-DD) of a DATE-column value as the API sends it.
+ * A DATE column (lessons.date, students.date_of_birth, permit expiration,
+ * enrollment_date ...) arrives as "2026-08-25T00:00:00.000Z" - the day at UTC
+ * midnight (the server runs TZ=UTC, ARCHITECTURE section 7). Never pass that
+ * to `new Date()`: midnight UTC is the previous evening west of UTC, so every
+ * US browser would read the day before. Keep only the day part instead.
+ * Also accepts a plain "YYYY-MM-DD" and a Date instance (which test fixtures
+ * may construct; read as its UTC calendar day, matching the API's shape).
+ * (fix/date-decisions, section 61)
+ * @param value - DATE-column value: ISO string, YYYY-MM-DD string, or Date
+ * @returns Date string in YYYY-MM-DD format
+ */
+export const toDateOnlyString = (value: Date | string): string =>
+  typeof value === 'string' ? value.split('T')[0] : value.toISOString().slice(0, 10);
+
+/**
  * Number of calendar days between two YYYY-MM-DD date strings (end - start).
  * @param startDateStr - Date in YYYY-MM-DD format
  * @param endDateStr - Date in YYYY-MM-DD format

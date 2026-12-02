@@ -192,8 +192,8 @@ export const DashboardPage: React.FC = () => {
 
   // Students who turned 18 mid-program and are under-booked (Constraint B)
   const studentsTurning18 = useMemo(() => {
-    return students.filter(needsTurning18Alert);
-  }, [students]);
+    return students.filter((student) => needsTurning18Alert(student, tenantNow?.today));
+  }, [students, tenantNow?.today]);
 
   // This week's lessons count, in the tenant's own week boundaries.
   const weekLessonsCount = useMemo(() => {

@@ -62,6 +62,16 @@ const TARGET_FILES = [
   // patterns out of the file.
   'src/components/scheduling/TimeOffManager.tsx',
   'src/utils/timeFormat.ts',
+  // fix/date-decisions (ARCHITECTURE section 61). As with TimeOffManager,
+  // this scan cannot see `new Date(dateOnlyString)` itself - the decisions
+  // are covered behaviourally by dateDecisions.hostileClock.test.tsx; the
+  // scan keeps browser-clock patterns out of these files from now on.
+  'src/utils/age.ts',
+  'src/utils/turning18.ts',
+  'src/pages/Instructors.tsx',
+  'src/pages/Archive.tsx',
+  'src/pages/Students.tsx',
+  'src/components/students/StudentModal.tsx',
 ];
 
 const testDir = dirname(fileURLToPath(import.meta.url));
@@ -145,6 +155,29 @@ const ALLOWLIST: Record<string, string[]> = {
   'src/components/common/DateRangeFilter.tsx': [],
   'src/components/scheduling/SmartBookingForm/index.tsx': [],
   'src/components/scheduling/TimeOffManager.tsx': [],
+  // fix/date-decisions (section 61): no browser-clock patterns at all.
+  'src/utils/age.ts': [],
+  'src/utils/turning18.ts': [],
+  'src/pages/Instructors.tsx': [],
+  'src/pages/Archive.tsx': [],
+  'src/pages/Students.tsx': [
+    // A real instant - the moment staff marked the student contacted - sent
+    // to the server as a timestamp, not a calendar-day decision.
+    `studentsApi.update(id, { lastContactedAt: new Date() }),`,
+  ],
+  'src/components/students/StudentModal.tsx': [
+    // Required-by-type filler on a staged guardian's display card; never
+    // shown or saved.
+    `createdAt: new Date(),`,
+    `updatedAt: new Date(),`,
+    // Form prefills from a DATE value: `new Date(utcMidnightIso).toISOString()`
+    // reads the day back in UTC, so it round-trips to the same day in every
+    // zone (verified under TZ=America/Los_Angeles - ARCHITECTURE section 46).
+    `dateOfBirth: student.dateOfBirth ? new Date(student.dateOfBirth).toISOString().split('T')[0] : '',`,
+    `? new Date(student.learnerPermitIssueDate).toISOString().split('T')[0]`,
+    `? new Date(student.learnerPermitExpiration).toISOString().split('T')[0]`,
+    `? new Date(driverTrainingEnrollment.externalDeCompletedDate).toISOString().split('T')[0]`,
+  ],
   'src/utils/timeFormat.ts': [
     // parseLocalDate/formatLocalDate/addCalendarDays are the module's own
     // primitives - the ONE place this arithmetic legitimately happens on an
