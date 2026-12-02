@@ -1869,8 +1869,59 @@ New, read-only validators in the existing hand-rolled style (throw `AppError(400
 
 ### Known follow-ups (found, not fixed)
 
-- **Adding time off from the app fails for almost any reason typed.** `TimeOffManager`'s **Reason** is a free-text box ("e.g., Vacation, Sick leave, Personal"), but `instructor_time_off.reason` has a CHECK allowing only `vacation`, `sick`, `personal`, `training`, `maintenance`, `holiday`, `other` (lowercase). "Vacation", "Sick leave" or "Dentist" violate it and the request returns a 500 (found while writing the real-DB test). Fix options: a dropdown of the allowed codes in the screen, a server-side 400 listing them, or relaxing the constraint (a migration). Needs a decision.
+- **FIXED in §59** (`fix/time-off-reason-dropdown`). **Adding time off from the app fails for almost any reason typed.** `TimeOffManager`'s **Reason** is a free-text box ("e.g., Vacation, Sick leave, Personal"), but `instructor_time_off.reason` has a CHECK allowing only `vacation`, `sick`, `personal`, `training`, `maintenance`, `holiday`, `other` (lowercase). "Vacation", "Sick leave" or "Dentist" violate it and the request returns a 500 (found while writing the real-DB test). Fix options: a dropdown of the allowed codes in the screen, a server-side 400 listing them, or relaxing the constraint (a migration). Needs a decision.
 - Time-off **dates** (`startDate`/`endDate`) are not format-checked at the route; not part of this change and not tested here.
+
+---
+
+## 59. Time-off Reason: a dropdown of the allowed codes, validated on the server (fix/time-off-reason-dropdown)
+
+Closes the first follow-up in §58. No migration, no new dependency, no change to who can use these routes (§58's gates are unchanged).
+
+### The bug
+
+`instructor_time_off.reason` has a CHECK constraint (`instructor_time_off_reason_check`, 001_baseline) allowing only `vacation`, `sick`, `personal`, `training`, `maintenance`, `holiday`, `other` (lowercase). The Scheduling page's Time Off form (`TimeOffManager.tsx`) offered a free-text box ("e.g., Vacation, Sick leave, Personal"), so almost anything a person typed - "Vacation", "Sick leave", "Dentist" - hit the constraint and came back as a 500. The backend `InstructorTimeOff.reason` type also listed only 5 of the 7 values.
+
+### One list per package, checked against each other and the database
+
+- **Backend:** `backend/src/utils/timeOffReasons.ts` - `TIME_OFF_REASONS` (the 7 codes) and `TimeOffReason`, now also the type of `InstructorTimeOff.reason`.
+- **Frontend:** `frontend/src/utils/timeOffReasons.ts` - `TIME_OFF_REASONS` as `{ value, label }` pairs (one place for both the dropdown and the table, like `adjustmentReasons.ts`) and `getTimeOffReasonLabel`.
+- The two packages can't import each other, so tests keep them in step: a backend test reads the frontend file and fails if its values differ from the backend list, and a real-DB test reads the constraint from `pg_constraint` and fails if it allows anything other than exactly this list.
+
+| Value (stored) | Label (shown) |
+|---|---|
+| `vacation` | Vacation |
+| `sick` | Sick |
+| `personal` | Personal |
+| `training` | Training |
+| `maintenance` | Vehicle maintenance |
+| `holiday` | Holiday |
+| `other` | Other |
+
+### Frontend
+
+The Reason text box is now a `<select>` (label linked with `htmlFor`, same classes as the form's other fields, so it follows light/dark through the page's `color-scheme`). It starts on a disabled "Choose a reason" placeholder with nothing selected; the select is `required` (the browser blocks the submit) and `handleSubmit` also refuses with "Please choose a reason for the time off." if none is chosen. It sends the lowercase value. The Reason column shows the friendly label; an unknown stored value is shown as-is and a missing one as "—" (as before).
+
+### Backend
+
+New `validateOneOf(field, allowed, { required })` in `validate.ts` (read-only, `AppError(400)`): exact match, no case-folding, message `Invalid <field>. Choose one of: <list>.` - for a reason: `Invalid reason. Choose one of: vacation, sick, personal, training, maintenance, holiday, other.` Surrounding spaces are already removed before any route by the app-wide `sanitizeBody`, so `" vacation "` arrives (and is saved) as `vacation`, while `"Vacation"` is rejected.
+
+- `POST /availability/instructor/:id/time-off`: `reason` moved out of `validateRequired` into `validateOneOf('reason', TIME_OFF_REASONS)`, so a missing or empty reason gets the same list-of-choices message instead of a generic "missing field".
+- `PUT /availability/time-off/:id`: `validateOneOf('reason', TIME_OFF_REASONS, { required: false })` - approving (`{ isApproved }` only) still works; a reason that IS sent (including `''` or `null`) must be allowed.
+
+### Tests
+
+- `timeOffReasons.test.ts` (backend, mocked service): the list is exactly the 7 codes and matches the frontend file; create accepts each code (201) and rejects `Vacation`, `Sick leave`, `''`, `null`, a number, and a missing reason with the exact 400 message, saving nothing; padded `" vacation "` is saved as `vacation`; update without a reason (approve) still works, each code is accepted, and `Vacation`/`Sick leave`/`''`/`null` are 400.
+- `timeOffReasonsRealDb.integration.test.ts` (real app, real Postgres): every code saves (201) and is stored as sent; the CHECK constraint allows exactly the list; `Vacation`, `Sick leave` and `''` are 400 with nothing stored.
+- `TimeOffManager.test.tsx` (frontend, new): the field is a labelled, required `<select>` starting on the placeholder with the 7 labels in order; choosing each label sends its lowercase value; it can't be saved without a choice (browser validation, and the component's own check when the form is submitted directly); a server rejection is shown; each stored value is shown with its label.
+- `e2e-screenshots/time-off-reason-dropdown.spec.ts` (Playwright, local scratch stack, seed data): desktop and phone, light and dark - the dropdown, the blocked save with no choice, and a saved "Vehicle maintenance" row against a real database.
+- `availabilityRemainingGates.test.ts` (§58): three fixtures that sent free-text reasons now send allowed codes.
+- Regression-proven: with the routes, `validate.ts` and `TimeOffManager.tsx` reverted, 13 backend and 18 frontend tests fail. See `docs/TESTING.md` §2.88.
+
+### Known follow-ups (found, not fixed)
+
+- **Time-off dates show one day early** for anyone west of UTC (every US school): `TimeOffManager`'s `formatDate` uses `new Date(date).toLocaleDateString()`, which reads a date-only value as UTC midnight. Seen in this task's screenshots (Sep 1 - Sep 2 entered, Aug 31 - Sep 1 shown). Already listed in §46's frontend display follow-ups; the fix is the `parseLocalDate` pattern used in §45.
+- There is no way to change a time-off reason after saving (only approve/delete), and notes aren't shown in the list - unchanged by this task.
 
 ---
 

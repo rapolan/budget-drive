@@ -1668,7 +1668,51 @@ TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwaway_db> \
 
 **Manual:** as the owner of a new school, finish the onboarding wizard's defaults step - it saves. As staff, Settings is not reachable (unchanged) and the Scheduling page's Time Off list still loads. As an instructor, My Today / My Students / My Profile work as before.
 
-**Known issue (not fixed here, see §58):** the Time Off form's free-text **Reason** only saves when it is exactly one of `vacation`, `sick`, `personal`, `training`, `maintenance`, `holiday`, `other`; anything else returns an error.
+**Known issue at the time (since fixed, see §2.88):** the Time Off form's free-text **Reason** only saved when it was exactly one of the allowed lowercase codes.
+
+---
+
+### 2.88 Time-off Reason dropdown and server-side reason check (fix/time-off-reason-dropdown)
+
+See `docs/ARCHITECTURE.md` §59.
+
+**Backend (mocked + real-DB):**
+```bash
+cd backend
+TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwaway_db> \
+  npx vitest run src/__tests__/timeOffReasons.test.ts src/__tests__/timeOffReasonsRealDb.integration.test.ts
+```
+
+**Pass looks like:** `timeOffReasons.test.ts` - the backend list is exactly `vacation, sick, personal, training, maintenance, holiday, other` and equals the values in `frontend/src/utils/timeOffReasons.ts`; creating time off accepts each (201) and answers `Invalid reason. Choose one of: vacation, sick, personal, training, maintenance, holiday, other.` (400, nothing saved) for `Vacation`, `Sick leave`, `''`, `null`, a number or no reason; `" vacation "` is saved as `vacation`; updating with only `isApproved` still works, each code is accepted, `Vacation`/`Sick leave`/`''`/`null` are 400. `timeOffReasonsRealDb.integration.test.ts` (3 tests, explicit no-op without `TEST_DATABASE_URL`; run `npm run migrate` first) - every code saves and is stored as sent, `pg_constraint` shows the CHECK allows exactly the list, and the free-text values are 400 with nothing stored. With the change reverted, 13 fail.
+
+**Frontend (mocked, jsdom):**
+```bash
+cd frontend
+npx vitest run src/components/scheduling/TimeOffManager.test.tsx
+```
+
+**Pass looks like** (19 tests): Reason is a labelled, required dropdown starting on "Choose a reason" (disabled) followed by Vacation, Sick, Personal, Training, Vehicle maintenance, Holiday, Other; choosing each sends its lowercase value; Submit with no choice sends nothing (browser validation), and a direct form submit shows "Please choose a reason for the time off."; a server rejection message is shown; stored values show their labels. With the change reverted, 18 fail.
+
+**Playwright screenshots (light + dark, desktop 1280x800 + phone 390x844; local scratch stack with the fake seed data only):**
+```powershell
+# 1. a scratch database + a backend/frontend pointed at it (never a shared database)
+cd backend
+$env:DB_NAME='bdp_reasons_shots'; node database/run-all-migrations.js; node database/run-seed.js
+npm run build
+$env:PORT='4100'; $env:ALLOWED_ORIGINS='http://localhost:5273'; $env:FRONTEND_URL='http://localhost:5273'
+node dist/index.js                           # leave running
+# 2. in another terminal
+cd frontend
+$env:VITE_API_URL='http://127.0.0.1:4100/api/v1'; npx vite --port 5273 --strictPort   # leave running
+# 3. in a third
+cd frontend
+$env:E2E_BASE_URL='http://localhost:5273'; $env:E2E_API_URL='http://127.0.0.1:4100/api/v1'
+npx playwright test -c playwright.time-off-reason.config.ts
+```
+
+**Pass looks like:** 4 tests pass (each run adds one fake time-off row). Screenshots in `frontend/e2e-screenshots/__screenshots__/time-off-reason-{form,saved}-{desktop,phone}-{light,dark}.png` show the dropdown readable in both themes and the saved row labelled "Vehicle maintenance". (They also show the separate, known one-day-early date display - §59 follow-ups.)
+
+**Manual:** Scheduling → pick an instructor → Time Off → **+ Request Time Off**. Reason starts on "Choose a reason"; Submit without choosing is blocked; choose "Vehicle maintenance" and submit - the row appears with that label.
 
 ---
 
