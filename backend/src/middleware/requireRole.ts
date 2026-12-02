@@ -11,11 +11,11 @@ import { UserRole } from '../types';
 /**
  * requireRole(...roles) - must run after authenticate() and
  * requireTenantContext(). Looks up the caller's CURRENT role and status
- * for the tenant directly from the database (not from the JWT claim,
- * which can be stale for up to JWT_EXPIRE if a role was changed or the
- * membership was suspended since the token was issued) and rejects with
- * 403 if the role isn't one of the allowed roles, or the membership is
- * no longer active.
+ * for the tenant directly from the database and rejects with 403 if the
+ * role isn't one of the allowed roles, or the membership is no longer
+ * active. (Since fix/session-tokens, authenticate() has already refused a
+ * suspended/removed member with 401 and replaced req.user.role with the
+ * database role, so this re-check is belt and braces.)
  */
 export const requireRole = (...roles: UserRole[]) => {
   return async (req: Request, _res: Response, next: NextFunction) => {

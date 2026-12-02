@@ -42,7 +42,7 @@ describe('real-Postgres: self-service profile and invite names', () => {
   const emails: string[] = [];
 
   const tokenFor = (userId: string, tenantId: string, role = 'instructor') =>
-    jwt.sign({ userId, tenantId, email: `${userId}@example.com`, role }, JWT_SECRET, { expiresIn: '1h' });
+    jwt.sign({ userId, tenantId, email: `${userId}@example.com`, role, tv: 0 }, JWT_SECRET, { expiresIn: '1h' });
 
   async function makeUser(key: string, tenantId: string, fullName: string | null, role = 'staff', phone: string | null = null) {
     const email = `profile-${key}-${stamp}@example.com`;
@@ -143,7 +143,11 @@ describe('real-Postgres: self-service profile and invite names', () => {
     expect(await membershipRole(ids.alice, tenantA)).toEqual({ role: 'instructor', status: 'active' });
   });
 
-  it('a token for a tenant the user does not belong to changes nothing (404)', async () => {
+  // fix/session-tokens: authenticate() now refuses a token for a tenant the
+  // user is not an active member of, before the route runs - a 401 (session
+  // over), where the service's own guard used to answer 404. Either way
+  // nothing changes.
+  it('a token for a tenant the user does not belong to changes nothing (401)', async () => {
     if (!TEST_DATABASE_URL) return;
     const before = await userRow(ids.alice);
 
@@ -152,7 +156,7 @@ describe('real-Postgres: self-service profile and invite names', () => {
       .set('Authorization', `Bearer ${tokenFor(ids.alice, tenantB)}`)
       .send({ fullName: 'Cross Tenant' });
 
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(401);
     expect(await userRow(ids.alice)).toEqual(before);
   });
 
@@ -166,7 +170,7 @@ describe('real-Postgres: self-service profile and invite names', () => {
       .set('Authorization', `Bearer ${tokenFor(dave.id, tenantA)}`)
       .send({ fullName: 'Dave Changed' });
 
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(401); // refused by authenticate() (fix/session-tokens)
     expect((await userRow(dave.id)).full_name).toBe('Dave Original');
   });
 

@@ -197,7 +197,9 @@ Plan for about 1-2 hours. Pick a quiet time: the app is briefly unavailable whil
     ```powershell
     node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
     ```
-    Save the printed value in your password manager as "BDP JWT_SECRET (go-live)". It must be at least 32 characters (this is 96). Changing it logs everyone out once - expected.
+    Save the printed value in your password manager as "BDP JWT_SECRET (go-live)". It must be at least 32 characters (this is 96).
+
+    Rotating `JWT_SECRET` at go-live signs **everyone** out once, on every device. That is expected. Every token signed with the old secret stops working, and people simply sign in again.
 
 ### Part 3: Set up the new database from your laptop (before the app uses it)
 
@@ -219,7 +221,7 @@ The migrations and your school are created first, while the live app is still on
     ```powershell
     npm run migrate
     ```
-    **Pass:** `Migration run complete: 8 newly applied, 0 already up to date.` Run it a second time - **pass:** `0 newly applied, 8 already up to date.` If you see an error mentioning SSL or a connection refusal, stop and tell me.
+    **Pass:** `Migration run complete: 9 newly applied, 0 already up to date.` Run it a second time - **pass:** `0 newly applied, 9 already up to date.` If you see an error mentioning SSL or a connection refusal, stop and tell me.
 
 13. **[YOUR LAPTOP] Create your school and owner account** (same PowerShell window):
     ```powershell
@@ -253,10 +255,13 @@ The migrations and your school are created first, while the live app is still on
     | `DB_USER` | `${{Postgres-live.PGUSER}}` |
     | `DB_PASSWORD` | `${{Postgres-live.PGPASSWORD}}` |
     | `JWT_SECRET` | the new value from step 11 |
+    | `JWT_EXPIRE` | **delete the variable** (or set it to `12h`) |
+
+    **About `JWT_EXPIRE`:** logins now last 12 hours, and that is the app's default when the variable is not set. If Railway still has an old `JWT_EXPIRE` (for example `7d`), it overrides the 12-hour default, so remove it. See ARCHITECTURE.md §64.
 
     The `${{...}}` form is a Railway reference: it uses the new database's **private** address (no public internet hop) and follows the database's password automatically. Use your service's exact name inside the braces. **Do not change** anything else - in particular leave `NODE_ENV=production`, `BSV_ENABLED=false`, `FRONTEND_URL` and `ALLOWED_ORIGINS` as they are. The backend reads `DB_*` (it does not use `DATABASE_URL`).
 
-    Before applying: open the backend service's **Settings → Deploy** and check whether the **Start** or **Pre-deploy** command runs `npm run migrate`. If it does, that's fine (it will report "0 newly applied, 8 already up to date"). If you're unsure, tell me what it says.
+    Before applying: open the backend service's **Settings → Deploy** and check whether the **Start** or **Pre-deploy** command runs `npm run migrate`. If it does, that's fine (it will report "0 newly applied, 9 already up to date"). If you're unsure, tell me what it says.
 
 15. **[RAILWAY] Deploy** (apply the staged variable changes) and wait for the deployment to show **Active/Success**. Open the deploy logs and confirm there is no error mentioning the database or `JWT_SECRET`.
 

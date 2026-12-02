@@ -163,7 +163,9 @@ export const config: EnvConfig = {
 
   // JWT
   JWT_SECRET: process.env.JWT_SECRET!,
-  JWT_EXPIRE: process.env.JWT_EXPIRE || '7d',
+  // Login tokens last 12 hours (fix/session-tokens, ARCHITECTURE.md
+  // section 64). Leave the variable unset in Railway so this default applies.
+  JWT_EXPIRE: process.env.JWT_EXPIRE || '12h',
 
   // CORS
   ALLOWED_ORIGINS: (process.env.ALLOWED_ORIGINS || 'http://localhost:5173,http://localhost:3001')

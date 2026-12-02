@@ -48,7 +48,7 @@ export const authApi = {
     return response.data;
   },
 
-  changePassword: async (currentPassword: string, newPassword: string): Promise<ApiResponse<void>> => {
+  changePassword: async (currentPassword: string, newPassword: string): Promise<ApiResponse<{ token?: string }>> => {
     // Capture the session first: this endpoint answers a wrong CURRENT
     // password with a 401, which the shared response interceptor treats as
     // an expired session and clears the stored token for - silently logging
@@ -57,10 +57,17 @@ export const authApi = {
     const savedTenantId = localStorage.getItem(API_CONFIG.STORAGE_KEYS.TENANT_ID);
 
     try {
-      const response = await apiClient.post<ApiResponse<void>>('/auth/change-password', {
+      const response = await apiClient.post<ApiResponse<{ token?: string }>>('/auth/change-password', {
         currentPassword,
         newPassword,
       });
+      // A password change signs out every device, this one included - the
+      // server returns a fresh token so THIS device stays signed in
+      // (fix/session-tokens). An older server sends none: keep the old one.
+      const freshToken = response.data?.data?.token;
+      if (freshToken) {
+        localStorage.setItem(API_CONFIG.STORAGE_KEYS.AUTH_TOKEN, freshToken);
+      }
       return response.data;
     } catch (err) {
       const failure = err as { response?: { status?: number; data?: { error?: string } } };

@@ -45,7 +45,7 @@ describe('real-Postgres: invite cannot take over an existing account', () => {
   const ids: Record<string, string> = {};
 
   const sessionFor = (userId: string, tenantId: string, role = 'admin') =>
-    jwt.sign({ userId, tenantId, email: `${userId}@example.com`, role }, JWT_SECRET, { expiresIn: '1h' });
+    jwt.sign({ userId, tenantId, email: `${userId}@example.com`, role, tv: 0 }, JWT_SECRET, { expiresIn: '1h' });
 
   async function makeUser(key: string, tenantId: string, password: string | null, role = 'admin') {
     const email = `takeover-${key}-${stamp}@example.com`;

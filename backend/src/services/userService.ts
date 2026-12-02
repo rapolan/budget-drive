@@ -221,6 +221,18 @@ export const updateUserMembership = async (
   callerId?: string,
   callerRole?: UserRole
 ): Promise<UserTenantMembership> => {
+  // Whether this change cancels every token the member holds (bump of
+  // users.token_version, in the same statement as the change):
+  //  - deactivating (status set to anything but 'active') - yes;
+  //  - an actual role change - yes. authenticate() already reads the role
+  //    from the database on every request, so the new role applies
+  //    instantly either way; signing the member out as well means their
+  //    open screens (menus and pages chosen for the OLD role) are replaced
+  //    on their next action instead of lingering. This can never sign out
+  //    the admin making the change: changing your own role is refused
+  //    below, before any write.
+  let revokeSessions = updates.status !== undefined && updates.status !== 'active';
+
   if (updates.role !== undefined) {
     if (callerId && userId === callerId) {
       throw new AppError('You cannot change your own role', 403);
@@ -246,6 +258,8 @@ export const updateUserMembership = async (
         throw new AppError('Cannot demote the last owner of this tenant', 400);
       }
     }
+
+    if (updates.role !== currentRole) revokeSessions = true;
   }
 
   const fields: string[] = [];
@@ -270,7 +284,18 @@ export const updateUserMembership = async (
   values.push(userId);
   values.push(tenantId);
 
-  const sql = `UPDATE user_tenant_memberships SET ${fields.join(', ')}, updated_at = NOW() WHERE user_id = $${i++} AND tenant_id = $${i++} RETURNING *`;
+  const update = `UPDATE user_tenant_memberships SET ${fields.join(', ')}, updated_at = NOW() WHERE user_id = $${i++} AND tenant_id = $${i++} RETURNING *`;
+  // One statement either way, so the change and the token cancellation can
+  // never be split. The bump only reaches a user this tenant-scoped UPDATE
+  // actually matched.
+  const sql = revokeSessions
+    ? `WITH updated AS (${update}),
+            revoked AS (
+              UPDATE users SET token_version = token_version + 1, updated_at = NOW()
+               WHERE id IN (SELECT user_id FROM updated)
+            )
+       SELECT * FROM updated`
+    : update;
 
   const res = await query(sql, values);
   if (res.rows.length === 0) throw new AppError('Membership not found', 404);
@@ -352,8 +377,12 @@ export const resetUserPassword = async (
   const temporaryPassword = generateTemporaryPassword();
   const passwordHash = await hashPassword(temporaryPassword);
 
+  // token_version bump in the same UPDATE: every session the member had
+  // (any device) ends now; they sign in again with the temporary password.
   await query(
-    `UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2`,
+    `UPDATE users
+        SET password_hash = $1, token_version = token_version + 1, updated_at = NOW()
+      WHERE id = $2`,
     [passwordHash, targetUserId]
   );
 
@@ -397,7 +426,18 @@ export const removeUserFromTenant = async (
     }
   }
 
-  await query('DELETE FROM user_tenant_memberships WHERE user_id = $1 AND tenant_id = $2', [userId, tenantId]);
+  // Removal and the token cancellation in one statement. Cancelling is per
+  // user, so this also signs them out of any OTHER school on every device;
+  // they sign in again there, and this school's tokens stay refused anyway
+  // (no membership).
+  await query(
+    `WITH removed AS (
+       DELETE FROM user_tenant_memberships WHERE user_id = $1 AND tenant_id = $2 RETURNING user_id
+     )
+     UPDATE users SET token_version = token_version + 1, updated_at = NOW()
+      WHERE id IN (SELECT user_id FROM removed)`,
+    [userId, tenantId]
+  );
 };
 
 /**

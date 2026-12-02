@@ -46,7 +46,7 @@ describe('real-Postgres: settings gate, onboarding save, and time validation', (
   const stamp = Date.now();
 
   const token = (userId: string, role: string) =>
-    jwt.sign({ userId, tenantId, email: `${role}-${stamp}@example.com`, role }, JWT_SECRET, { expiresIn: '1h' });
+    jwt.sign({ userId, tenantId, email: `${role}-${stamp}@example.com`, role, tv: 0 }, JWT_SECRET, { expiresIn: '1h' });
 
   async function storedBuffer(): Promise<number> {
     const r = await pool.query('SELECT buffer_time_between_lessons FROM scheduling_settings WHERE tenant_id = $1', [tenantId]);

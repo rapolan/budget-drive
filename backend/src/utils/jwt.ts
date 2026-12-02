@@ -12,6 +12,13 @@ export interface JwtPayload {
   email: string;
   role?: string;
   instructorId?: string;
+  /**
+   * The user's users.token_version when this token was issued. authenticate()
+   * refuses the token once the column has moved on (logout, password change,
+   * deactivation...) - see services/sessionService.ts. Every token this
+   * server issues sets it; a token without it is refused.
+   */
+  tv?: number;
 }
 
 /**

@@ -78,7 +78,7 @@ describe('real-Postgres: instructor-hours API calls succeed on a migrated databa
     );
     instructorId = instructor.rows[0].id;
     token = jwt.sign(
-      { userId, tenantId, email: `hours-owner-${stamp}@example.com`, role: 'owner' },
+      { userId, tenantId, email: `hours-owner-${stamp}@example.com`, role: 'owner', tv: 0 },
       JWT_SECRET,
       { expiresIn: '1h' }
     );
