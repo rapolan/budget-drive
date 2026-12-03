@@ -7,6 +7,7 @@ import { Router } from 'express';
 import * as studentController from '../controllers/studentController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
+import { requireRole } from '../middleware/requireRole';
 import { validateUUID, validateRequired, validateRequiredOneOf } from '../middleware/validate';
 
 const router = Router();
@@ -90,10 +91,14 @@ router.put(
   studentController.updateStudent
 );
 
-// Delete student (soft delete)
+// Permanently delete a student - HARD delete, allowed only for a student
+// with no history at all; anyone with lesson/payment/certificate/etc.
+// records gets a 409 and must be archived instead (docs/ARCHITECTURE.md
+// Â§66). Owner/admin only, gated per route - never router.use (Â§28).
 router.delete(
   '/students/:id',
   validateUUID('id'),
+  requireRole('owner', 'admin'),
   studentController.deleteStudent
 );
 

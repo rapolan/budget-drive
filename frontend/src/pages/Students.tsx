@@ -5,6 +5,7 @@ import { Plus, Search, Edit, Trash2, Calendar, CheckCircle, Users, LayoutGrid, L
 import { studentsApi, lessonsApi, dashboardApi, searchApi, guardiansApi, enrollmentsApi, feeFlagsApi } from '@/api';
 import type { Student, Guardian, LinkedStudent, Lesson } from '@/types';
 import { StudentModal } from '@/components/students/StudentModal';
+import { DeleteStudentDialog } from '@/components/students/DeleteStudentDialog';
 import { StudentProgressBar } from '@/components/students/StudentProgressBar';
 import { StudentStatusBadge } from '@/components/students/StudentStatusBadge';
 import type { GuardianPrefill } from '@/components/students/StudentModal';
@@ -23,6 +24,7 @@ import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useSessionState } from '@/hooks/useSessionState';
 import { useTenant } from '@/contexts/TenantContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { parseLocalDate, getMonthBoundaries } from '@/utils/timeFormat';
 
 // The BTW/All status-filter bar is exactly 6 chips: all/scheduled/
@@ -50,6 +52,7 @@ const isDeStatusFilter = (v: string): v is DeStatusFilter => (DE_STATUS_FILTER_V
 export const StudentsPage: React.FC = () => {
   const location = useLocation();
   const { tenantNow } = useTenant();
+  const { user } = useAuth();
   // computeStudentStatus/getFollowupReason require an explicit
   // tenant-resolved "now" - falls back to a fixed placeholder only for the
   // brief pre-hydration window before TenantContext's first fetch resolves
@@ -83,8 +86,9 @@ export const StudentsPage: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   // Which tab StudentModal opens on - 'progress' for the list's "Waive"
   // action (routes to the existing waive-with-reason flow there rather
-  // than duplicating it), 'details' for every other entry point.
-  const [modalInitialTab, setModalInitialTab] = useState<'details' | 'progress'>('details');
+  // than duplicating it), 'enrollments' from DeleteStudentDialog's
+  // "Withdraw instead" path, 'details' for every other entry point.
+  const [modalInitialTab, setModalInitialTab] = useState<'details' | 'progress' | 'enrollments'>('details');
   const [isSmartBookingOpen, setIsSmartBookingOpen] = useState(false);
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [studentForBooking, setStudentForBooking] = useState<Student | null>(null);
@@ -202,12 +206,12 @@ export const StudentsPage: React.FC = () => {
     queryFn: () => lessonsApi.getAll(1, 1000),
   });
 
-  const deleteMutation = useMutation({
-    mutationFn: (id: string) => studentsApi.delete(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['students'] });
-    },
-  });
+  // Delete is permanent and only possible for a student with no history;
+  // DeleteStudentDialog confirms, then shows the server's 409 and the next
+  // step that will work (Archive instead / Withdraw) - docs/ARCHITECTURE.md §66.
+  // Owner/admin only, matching the server's route gate.
+  const [deletingStudent, setDeletingStudent] = useState<Student | null>(null);
+  const canDeleteStudents = user?.role === 'owner' || user?.role === 'admin';
 
   const markContactedMutation = useMutation({
     mutationFn: (id: string) =>
@@ -273,10 +277,12 @@ export const StudentsPage: React.FC = () => {
     setIsModalOpen(true);
   };
 
-  const handleDelete = async (id: string) => {
-    if (window.confirm('Are you sure you want to delete this student?')) {
-      await deleteMutation.mutateAsync(id);
-    }
+  // From DeleteStudentDialog's "can't be deleted or archived" state: opens
+  // the record on the Enrollments tab, where the existing Withdraw flow is.
+  const handleOpenStudentRecord = (student: Student) => {
+    setSelectedStudent(student);
+    setModalInitialTab('enrollments');
+    setIsModalOpen(true);
   };
 
   const handleAddNew = () => {
@@ -1661,20 +1667,22 @@ export const StudentsPage: React.FC = () => {
                               )}
                               {/* Delete - visually separated (border +
                                   margin) since it's the one destructive
-                                  action here; window.confirm inside
-                                  handleDelete is its confirmation. */}
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleDelete(student.id);
-                                }}
-                                aria-label="Delete student"
-                                title="Delete student"
-                                className="ml-1 pl-2 border-l border-edge p-1.5 text-tx-muted hover:text-status-danger-text hover:bg-status-danger-bg rounded-lg transition-all"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </button>
+                                  action here; DeleteStudentDialog is its
+                                  confirmation. Owner/admin only. */}
+                              {canDeleteStudents && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setDeletingStudent(student);
+                                  }}
+                                  aria-label="Delete student"
+                                  title="Delete student"
+                                  className="ml-1 pl-2 border-l border-edge p-1.5 text-tx-muted hover:text-status-danger-text hover:bg-status-danger-bg rounded-lg transition-all"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </button>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -1863,6 +1871,12 @@ export const StudentsPage: React.FC = () => {
           initialTab={modalInitialTab}
         />
       )}
+
+      <DeleteStudentDialog
+        student={deletingStudent}
+        onClose={() => setDeletingStudent(null)}
+        onOpenStudentRecord={handleOpenStudentRecord}
+      />
 
       {/* SmartBookingForm - for booking lessons */}
       {isSmartBookingOpen && (

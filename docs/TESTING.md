@@ -2041,6 +2041,52 @@ TZ=UTC TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwawa
 
 **Manual:** on a freshly migrated database (e.g. `npm run local-env`), open `/instructor-earnings` and pick an instructor. **Pass:** the four tiles load, with "BDP Fees" showing $0.00000000 and Net equal to Gross.
 
+### 2.97 Student delete never destroys records (fix/student-delete-safe)
+
+See `docs/ARCHITECTURE.md` §66.
+
+**Backend, real database.** Use a fresh throwaway local Postgres set to UTC, with `npm run migrate` applied first:
+```bash
+cd backend
+TZ=UTC TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwaway_db> \
+  npx vitest run src/__tests__/studentDeleteRealDb.integration.test.ts
+```
+**Pass looks like:** 29 tests. Each blocked case counts rows in 15 tables before and after (students, enrollments, lessons, payments, payment adjustments, certificates, DE attendance, cohort membership, fee flags, invoices, payment plans, lesson invites, follow-ups, converted leads, guardian links), and they must be identical.
+- **Deleted:** a brand-new student made through `createStudent` (student + its one empty enrollment).
+- **Sibling sharing a guardian:** the typo sibling and their link go. The guardian row and the other sibling (with their link) are unchanged.
+- **409 `STUDENT_HAS_RECORDS_CANNOT_ARCHIVE`, nothing deleted:**
+  - a lesson of each status (completed, scheduled, cancelled, no-show), or lessons plus a payment
+  - a payment, or a voided payment (the adjustment is kept too)
+  - a void certificate, cohort membership, DE attendance, or a fee flag
+  - an enrollment that is withdrawn, reopened, has manual hours, external DE, a payment arrangement, or `inactive` status
+  - an invoice, payment plan, follow-up, converted lead, archive hold, archive seal, or lesson invite
+- **409 `STUDENT_HAS_RECORDS_CAN_ARCHIVE`:** a completed enrollment with a certificate.
+- **404:** another school's student (their rows unchanged), and an unknown id.
+- **Lock:** another session inserts a payment and holds it uncommitted. The delete waits (still pending after 300 ms), then returns 409 once that session commits, and the payment and student survive.
+
+**Proof:** with main's `studentService.ts`, 25 of the 29 fail. Lessons, payments, invoices and the rest are erased: the promise resolves instead of rejecting. Certificate, adjustment and converted-lead cases throw a raw foreign-key error instead of a 409. The 4 that pass on main are the deletable, sibling and 404 cases. On `npm run local-env` with main's code, `DELETE /students/:id` as the owner returned 200 for a student with 2 lessons and 1 payment, and all three rows were gone. For a student with a certificate it returned a bare 500.
+
+**Backend, mocked:** `npx vitest run src/__tests__/studentDeleteRoles.test.ts`. **Pass:** 6 tests. Instructor, staff and viewer get **403** and no transaction starts. Owner and admin pass the gate. A blocked student returns 409 with the exact message and `code`, and no `DELETE` statement runs. With `requireRole` removed from the route, the 3 role tests fail.
+
+**Frontend:** run under `TZ=UTC` and `TZ=America/Los_Angeles`:
+```bash
+cd frontend
+npx vitest run src/components/students/DeleteStudentDialog.test.tsx src/pages/Students.test.tsx
+```
+**Pass:**
+- **Confirm step:** "Permanently delete this student? This can't be undone." Nothing is sent before "Delete permanently" is clicked.
+- **409, can archive:** the server message plus **Archive instead**, which calls archive and closes.
+- **409, cannot archive:** the Withdraw guidance plus **Open student record**, and no Archive button.
+- **Other errors:** a 403 or network error is shown, not swallowed. A failing archive is shown, and the dialog stays open.
+- **Delete action:** hidden for staff and viewer.
+
+**Manual (`npm run local-env`):**
+1. Sign in as `owner@example.com`.
+2. Add a student, then delete them from the Students list. **Pass:** they're gone.
+3. Delete a student with lessons. **Pass:** the dialog explains why not, offers **Open student record** (which lands on the Enrollments tab), and the student and their lessons are still there.
+4. Delete a completed student. **Pass:** **Archive instead** archives them (they move to `/archive`).
+5. Sign in as `staff@example.com`. **Pass:** there is no Delete action.
+
 ---
 
 ## 3. Known issues to route around

@@ -49,6 +49,10 @@ const TENANT_NOW = {
   monthBoundaries: { start: '2026-08-01', end: '2026-08-31' },
 };
 
+vi.mock('@/contexts/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 'user-1', role: 'owner' } }),
+}));
+
 vi.mock('@/contexts/TenantContext', () => ({
   useTenant: () => ({
     tenant: null,
