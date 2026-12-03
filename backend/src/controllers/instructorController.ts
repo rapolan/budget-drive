@@ -167,7 +167,7 @@ export const deleteInstructor = asyncHandler(async (req: Request, res: Response)
  * @access  Private
  */
 export const getInstructorEarnings = asyncHandler(async (req: Request, res: Response) => {
-  const tenantId = req.tenantId!;
+  const tenantId = getTenantId(req);
   const { id } = req.params;
   const { startDate, endDate } = req.query;
 
