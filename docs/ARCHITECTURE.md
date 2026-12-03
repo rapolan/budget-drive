@@ -51,6 +51,8 @@ Today, everything — PII, financial records, everything — lives in PostgreSQL
 
 The BRC standards below are what this app's future BSV integration is designed to interoperate with. None of this is wired up while `BSV_ENABLED=false`; §23's `LedgerService` seam is the actual, current landing spot for BSV-shaped calls, and it reserves protocol action types (`BDP_BOOK`, `BDP_PAY`, etc.) matching the fee schedule below for when real anchoring is built.
 
+Direction and research (Dec 2026): see `docs/research/bsv-anchoring-research.md` (data stays in Postgres; salted fingerprints batched daily into one Merkle root per school; verifiable certificates first).
+
 ### Key Standards (Not Yet Implemented)
 - **BRC-100:** Unified Wallet-to-Application Interface. Would be used for user auth and transaction signing.
 - **BRC-52:** Identity & Verifiable Credentials. Would be used for instructor licenses and course completion certificates — see `docs/BLOCKCHAIN.md` §5 for how this differs from the plain operational certificate-tracking feature that IS built today (`docs/ARCHITECTURE.md` §13).

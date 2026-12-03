@@ -19,6 +19,7 @@ BSV blockchain integration exists but is **currently disabled** behind a feature
 - `bsv_transaction_id` columns are nullable by design. Code must tolerate `null` txids everywhere.
 - Do not delete or rewrite `walletService.ts` / `treasuryService.ts` — they are the future real implementation. Wrap, don't remove.
 - Treasury routes return `501 Not Implemented` while the flag is off. Do not remove them.
+- Never write personal data to the chain in any form (including encrypted); only salted fingerprints / Merkle roots. See docs/research/bsv-anchoring-research.md §5.
 
 ## Commands
 
