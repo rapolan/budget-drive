@@ -44,7 +44,12 @@ BDP handles student communication via an automated queue.
 - **24-Hour Reminder:** Sent the day before the lesson.
 - **1-Hour Reminder:** Final "on my way" alert.
 
-**Setup Note:** Phase 1 uses Gmail SMTP. Ensure your `EMAIL_USER` and `EMAIL_PASSWORD` are correctly configured in the environment settings to enable delivery.
+**Email is OFF today (and by default).** Production has no `SMTP_*` variables, so the app sends no email at all. Confirmations and reminders still queue up but stay **pending**, and the school sends them by hand from its own Gmail. The server's startup log shows `Email: OFF`.
+
+- Email turns on only when **all three** of `SMTP_HOST`, `SMTP_USER` and `SMTP_PASS` are set. There is no default mail server.
+- The password variable is `SMTP_PASS`. If `SMTP_PASSWORD` is set instead, startup prints a warning telling you to rename it, and email stays off.
+- When email is on, a queued reminder or confirmation is **never sent late**. If its lesson has already started, or it is more than 1 hour past its send time, it is marked cancelled ("Expired: ...") instead.
+- **Plan:** email will not be turned on through SMTP. Next comes a notification engine with a preview mode (nothing sent to families), then a "Connect Gmail" sender per school. See ARCHITECTURE.md §65.
 
 ---
 
@@ -267,9 +272,11 @@ The migrations and your school are created first, while the live app is still on
 
     The `${{...}}` form is a Railway reference: it uses the new database's **private** address (no public internet hop) and follows the database's password automatically. Use your service's exact name inside the braces. **Do not change** anything else - in particular leave `NODE_ENV=production`, `BSV_ENABLED=false`, `FRONTEND_URL` and `ALLOWED_ORIGINS` as they are. The backend reads `DB_*` (it does not use `DATABASE_URL`).
 
+    **Email stays off:** check the list has **no variable starting with `SMTP_`** (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, `SMTP_PASSWORD`, ...). If one is there, delete it. Go live with email off; see §3.
+
     Before applying: open the backend service's **Settings → Deploy** and check whether the **Start** or **Pre-deploy** command runs `npm run migrate`. If it does, that's fine (it will report "0 newly applied, 9 already up to date"). If you're unsure, tell me what it says.
 
-15. **[RAILWAY] Deploy** (apply the staged variable changes) and wait for the deployment to show **Active/Success**. Open the deploy logs and confirm there is no error mentioning the database or `JWT_SECRET`.
+15. **[RAILWAY] Deploy** (apply the staged variable changes) and wait for the deployment to show **Active/Success**. Open the deploy logs and confirm there is no error mentioning the database or `JWT_SECRET`. The startup banner must show **`Email: OFF`**, with no `WARNING:` line about `SMTP_PASSWORD`. If it shows `Email: ON`, an `SMTP_*` variable is still set: go back to step 14.
 
 16. **[BROWSER] Check the health page:** `https://<your backend address>/health`. Look at the `"database"` field:
     - `"database": "healthy"` (page loads normally, `"status": "UP"`) = **connected and fine.**

@@ -89,10 +89,12 @@ describe('seeding entry points refuse before connecting', () => {
 });
 
 describe('isEmailConfigured (startup "Email: OFF" line)', () => {
-  it('is false without SMTP credentials and true with both', () => {
-    const base = getEmailConfig();
+  it('is false without SMTP credentials and true with host, user and password', () => {
+    const base = { ...getEmailConfig(), host: 'smtp.example.com' };
     expect(isEmailConfigured({ ...base, auth: { user: '', pass: '' } })).toBe(false);
     expect(isEmailConfigured({ ...base, auth: { user: 'someone@example.com', pass: '' } })).toBe(false);
     expect(isEmailConfigured({ ...base, auth: { user: 'someone@example.com', pass: 'x' } })).toBe(true);
+    // No host: off, even with credentials (see emailOffSafe.test.ts).
+    expect(isEmailConfigured({ ...base, host: '', auth: { user: 'someone@example.com', pass: 'x' } })).toBe(false);
   });
 });

@@ -26,6 +26,7 @@ vi.mock('../config/database', () => ({
 }));
 
 vi.mock('../config/email', () => ({
+  isEmailConfigured: () => true,
   getEmailConfig: () => ({ auth: { user: '', pass: '' }, from: { name: 'Test School', email: 'noreply@example.com' } }),
   createEmailTransporter: () => ({ sendMail: vi.fn() }),
 }));

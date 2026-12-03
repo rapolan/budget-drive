@@ -1975,7 +1975,50 @@ Also printed:
 - `npm run seed`, the full-data script and `npm run local-env` are each started as real processes against `DB_HOST=db.invalid` and against `NODE_ENV=production`. Each exits non-zero with **REFUSED** before connecting.
 - The process tests also point at a closed port and a database that doesn't exist, so even a missing guard could never write anything.
 - With main's unguarded `run-seed.js`, its 2 process tests fail.
-- `isEmailConfigured` drives the "Email: OFF" line.
+- `isEmailConfigured` drives the "Email: OFF" line. It needs host, user and password (see §2.95).
+
+### 2.95 Email off is safe: no treasury errors, no stale reminders, no Gmail fallback (fix/email-off-safe)
+
+See `docs/ARCHITECTURE.md` §65. No migration (stale rows use the existing `cancelled` status).
+
+**Backend.** Use a throwaway local Postgres set to UTC, with `npm run migrate` applied first:
+```bash
+cd backend
+TZ=UTC TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwaway_db> \
+  npx vitest run src/__tests__/emailOffSafe.test.ts src/__tests__/emailOffSafeRealDb.integration.test.ts
+```
+**Pass looks like:** 25 tests. Only the SMTP library (`nodemailer`) is mocked. `config/email` runs for real off `SMTP_*` variables, and the database is real.
+
+`emailOffSafe.test.ts` (12 tests):
+- With no `SMTP_*` variables the host is `''` (no `smtp.gmail.com` fallback) and email is OFF. Any one of host/user/password missing means OFF; all three means ON. `createEmailTransporter` refuses while off.
+- `SMTP_PASSWORD` without `SMTP_PASS` gives exactly one warning naming the rename, never the value. No warning when `SMTP_PASS` is set or neither is. `index.ts` prints the warnings.
+- `lessonInviteService` with email off: no lesson lookup, no transport, returns `false`. User and password without a host also sends nothing.
+- `treasuryService.createTransaction` with BSV off returns `null` and runs no query.
+
+`emailOffSafeRealDb.integration.test.ts` (13 tests):
+- **Email off:**
+  - `processQueue` leaves due rows byte-for-byte unchanged (`pending`, `attempt_count` 0), even after 4 runs.
+  - `retryNotification` changes nothing and returns `'email_off'`.
+  - User and password without a host still builds no transport.
+- **Stale (email on):**
+  - A pending 24h reminder for a lesson yesterday is never sent: it becomes `cancelled` with `Expired: ...`, no attempt counted.
+  - A booking confirmation only 10 minutes late is expired once the lesson has started.
+  - A 24h reminder 2 hours late is expired though the lesson is ahead.
+  - A current 1h reminder for a lesson 2 hours ahead in Pacific time **is sent**. Read as UTC that lesson would look past, so this proves the school timezone is used.
+  - A fresh cancellation notice for a started lesson is sent, and a 2-hour-late one is expired.
+  - A manual retry of a stale reminder returns `'expired'` and sends nothing.
+- **Treasury:**
+  - Booking a $75 lesson with BSV off logs no treasury error.
+  - Sending a notification with BSV off logs no treasury error.
+  - With BSV on, the fee insert fails (no table) and the row stays `sent` with no error.
+
+**Proof the tests catch the bugs:** with main's versions of the changed source files and these test files, 22 of 25 fail. Each email-off and stale case fails because `sendMail` was actually called (or the row became `sent`). The booking case fails on the logged `relation "treasury_transactions" does not exist`. All 13 real-database tests fail on main. The 3 that pass on main are config cases whose behavior didn't change: `SMTP_USER` missing, `SMTP_PASS` missing, and all three set.
+
+**Updated existing tests:**
+- `ledger.test.ts`: `NoopLedgerService.recordTreasurySplit` no longer calls `createTransaction`.
+- `seedGuard.test.ts`: a host is now required.
+- The `config/email` mocks in five files gained `isEmailConfigured: () => true`.
+- `notificationProcessorEmailDates.test.ts` stubs the three `SMTP_*` variables.
 
 ---
 

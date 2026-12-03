@@ -184,9 +184,10 @@ export const getNotificationHistory = async (
       totalPending: parseInt(statsRow.total_pending, 10),
       totalNotifications: parseInt(statsRow.total_notifications, 10),
       totalFeesSats,
-      // 1 sat per sent notification, approximate USD conversion - matches
-      // the rate notificationProcessor.recordNotificationFee actually
-      // records per-notification.
+      // 1 sat per sent notification, approximate USD conversion - the rate
+      // notificationProcessor.recordNotificationFee uses. Display only: that
+      // fee is written only when BSV_ENABLED is true (never today), so this
+      // is a nominal figure, not a sum of recorded fees.
       totalFeesUsd: parseFloat((totalFeesSats * 0.0000005).toFixed(10)),
     },
   };

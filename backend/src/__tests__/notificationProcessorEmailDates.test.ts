@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
 
 // email-dates-tenant-time: the reminder/confirmation/cancellation emails
@@ -85,6 +85,14 @@ describe('notificationProcessor emails show the school date and time', () => {
     resetMockQuery();
     mockClientQuery.mockReset();
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    // Email on (the SMTP transporter itself is replaced in sendThrough).
+    vi.stubEnv('SMTP_HOST', 'smtp.example.com');
+    vi.stubEnv('SMTP_USER', 'smtp-user');
+    vi.stubEnv('SMTP_PASS', 'smtp-pass');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it.each(['reminder_24h', 'reminder_1h', 'booking_confirmation', 'cancellation'])(

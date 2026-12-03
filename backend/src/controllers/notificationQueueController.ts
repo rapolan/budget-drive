@@ -83,11 +83,14 @@ export const processQueue = asyncHandler(async (req: Request, res: Response) => 
 
   logger.info('Manual notification processing triggered', { tenantId });
 
-  await notificationProcessor.processQueue(tenantId);
+  const result = await notificationProcessor.processQueue(tenantId);
 
   res.json({
     success: true,
-    message: 'Notification queue processed successfully',
+    data: result,
+    message: result.emailEnabled
+      ? 'Notification queue processed successfully'
+      : 'Email is off - nothing was sent and the queue was left unchanged',
   });
 });
 
@@ -103,11 +106,18 @@ export const retryNotification = asyncHandler(async (req: Request, res: Response
 
   logger.info('Retrying notification', { tenantId, notificationId: id });
 
-  await notificationProcessor.retryNotification(id, tenantId);
+  const outcome = await notificationProcessor.retryNotification(id, tenantId);
+
+  const messages = {
+    sent: 'Notification retried successfully',
+    expired: 'Notification was out of date (its lesson had started or it was over an hour late) and was not sent',
+    email_off: 'Email is off - nothing was sent and the notification was left unchanged',
+  } as const;
 
   res.json({
     success: true,
-    message: 'Notification retried successfully',
+    data: { outcome },
+    message: messages[outcome],
   });
 });
 

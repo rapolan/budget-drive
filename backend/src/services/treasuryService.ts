@@ -98,10 +98,23 @@ class TreasuryService {
 
   /**
    * Create treasury transaction (Dual-write: PG + BSV)
-   * Phase 1: PostgreSQL only (BSV disabled for pilot)
-   * Phase 3: Enable BSV blockchain writes
+   *
+   * Does nothing and returns null unless BSV_ENABLED is true. The
+   * treasury_transactions table is not part of the schema (migrations
+   * 001-009 never create it), so the old unconditional "Phase 1" Postgres
+   * write failed on every booking. It runs again only once BSV is turned on
+   * and the table exists.
    */
-  async createTransaction(data: CreateTreasuryTransactionDTO): Promise<TreasuryTransaction> {
+  async createTransaction(data: CreateTreasuryTransactionDTO): Promise<TreasuryTransaction | null> {
+    if (!config.BSV_ENABLED) {
+      logger.debug('Treasury transaction skipped (BSV disabled)', {
+        tenantId: data.tenant_id,
+        sourceType: data.source_type,
+        sourceId: data.source_id,
+      });
+      return null;
+    }
+
     logger.info('Creating treasury transaction', {
       tenantId: data.tenant_id,
       sourceType: data.source_type,

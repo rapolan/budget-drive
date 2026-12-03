@@ -139,10 +139,9 @@ export class BsvLedgerService implements LedgerService {
     description?: string;
     metadata?: Record<string, unknown>;
   }): Promise<void> {
-    // createTransaction already contains its own BSV_ENABLED branch (Phase
-    // 1 Postgres write always happens; the on-chain broadcast additionally
-    // happens here since this class is only ever selected when the flag is
-    // true) - delegate straight to it rather than re-deriving that logic.
+    // createTransaction contains its own BSV_ENABLED gate (it does nothing
+    // while the flag is off; this class is only ever selected when it is
+    // on) - delegate straight to it rather than re-deriving that logic.
     await treasuryService.createTransaction({
       tenant_id: params.tenantId,
       source_type: params.sourceType,
