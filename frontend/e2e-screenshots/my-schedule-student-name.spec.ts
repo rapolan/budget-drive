@@ -31,7 +31,7 @@ import { test, expect } from '@playwright/test';
  * invite+accept API sequence invite-flow-end-to-end.spec.ts uses.
  */
 
-const ADMIN_EMAIL = 'admin@budgetdrivingschool.com';
+const ADMIN_EMAIL = 'admin@example.com';
 const ADMIN_PASSWORD = 'AdminPassword123!';
 const COVERING_INSTRUCTOR_EMAIL = `covering-instructor-${Date.now()}@example.com`;
 const COVERING_INSTRUCTOR_PASSWORD = 'CoveringInstructor123!';

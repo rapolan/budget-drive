@@ -9,6 +9,7 @@
     "start": "node dist/index.js",
     "migrate": "node database/run-all-migrations.js",
     "seed": "node database/run-seed.js",
+    "local-env": "node tools/local-env.js",
     "bootstrap:tenant": "node database/bootstrap-first-tenant.js",
     "signup:invite": "node dist/scripts/signupInviteCli.js",
     "test": "vitest run --coverage",

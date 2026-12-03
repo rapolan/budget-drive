@@ -1,6 +1,6 @@
 import { test as setup } from '@playwright/test';
 
-const ADMIN_EMAIL = 'admin@budgetdrivingschool.com';
+const ADMIN_EMAIL = 'admin@example.com';
 const ADMIN_PASSWORD = 'AdminPassword123!';
 export const AUTH_FILE = 'e2e-screenshots/.auth/admin.json';
 

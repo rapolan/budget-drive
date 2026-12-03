@@ -88,11 +88,13 @@ This runs every file in `backend/database/seeds/` in order (`000_admin_user.sql`
 **Admin login credentials** (printed by the seed, also documented here):
 
 ```
-Email:    admin@budgetdrivingschool.com
+Email:    admin@example.com
 Password: AdminPassword123!
 ```
 
-Other seeded logins (all use the same password): `InstructorPass123!` for `marcus.webb@budgetdrivingschool.com`, `renee.okafor@budgetdrivingschool.com`, and `devon.ashby@budgetdrivingschool.com`.
+Other seeded logins (all use the same password): `InstructorPass123!` for `marcus.webb@example.com`, `renee.okafor@example.com`, and `devon.ashby@example.com`.
+
+`npm run seed` refuses to run unless `DB_HOST` is this computer (localhost, 127.0.0.1 or ::1) and `NODE_ENV` is not `production`. For hand-testing everything (every role, two schools, driver education, archive, payments), use **`npm run local-env`** instead (§2.94). It builds a fresh database with this seed plus a much fuller fake cast, and starts both servers.
 
 ### 1.5a The seeded cast
 
@@ -174,7 +176,7 @@ npm run dev
 
 ## 2. Manual test checklist
 
-Work through these in order — later steps assume earlier ones passed. Use the admin login (`admin@budgetdrivingschool.com` / `AdminPassword123!`) unless a step says otherwise.
+Work through these in order — later steps assume earlier ones passed. Use the admin login (`admin@example.com` / `AdminPassword123!`) unless a step says otherwise.
 
 ### 2.1 Login
 
@@ -352,7 +354,7 @@ curl http://localhost:4000/api/v1/treasury/status \
 **Pass looks like:** The invite call returns `201`/`200` with the link. Opening the link renders the **Accept Invite** page (`/accept-invite`) with a **Your full name** field plus password + confirm-password fields — not a redirect to `/login` or a blank page. Submitting a name and a matching password pair shows a success message and redirects to `/login` after ~2s. Logging in with the new email + chosen password succeeds and lands on the dashboard, and the header shows the name just entered (see §2.81).
 
 **Also check — role enforcement:**
-- Log in as one of the seeded instructor accounts (`marcus.webb@budgetdrivingschool.com` / `InstructorPass123!`). Confirm the sidebar does **not** show Instructors, Vehicles, Scheduling, Instructor Earnings, Treasury, or Settings nav items (these are restricted to `owner`/`admin`/`staff` per `Sidebar.tsx`'s role filter).
+- Log in as one of the seeded instructor accounts (`marcus.webb@example.com` / `InstructorPass123!`). Confirm the sidebar does **not** show Instructors, Vehicles, Scheduling, Instructor Earnings, Treasury, or Settings nav items (these are restricted to `owner`/`admin`/`staff` per `Sidebar.tsx`'s role filter).
 - With that instructor's token, call `POST /api/v1/users/invite` directly (e.g. via curl or the browser devtools network tab replaying the request) — expect **403**, not 200.
 - **Caveat to be aware of, not a bug to chase:** nav-item hiding is cosmetic/client-side only. If an instructor manually types `/settings` into the URL bar, the Settings page still mounts client-side (there's no route-level role guard, only nav-link hiding) — the actual protection is that its data-fetching API calls will 403. Confirm this is what actually happens (page shell renders, but team data / actions fail or don't load) rather than the page silently leaking admin data.
 
@@ -1882,6 +1884,98 @@ npx vitest run src/api/client.sessionEnded.test.ts src/api/auth.test.ts src/cont
 4. Sign in again on both.
 5. Change the password on the PC. The PC stays signed in, and the phone's next action signs it out with the same message.
 6. As an owner, suspend or remove a team member who is signed in elsewhere. Their next action signs them out.
+
+### 2.94 Local test environment: `npm run local-env` (chore/local-test-env)
+
+One command starts a complete **local** copy of the app with fake data rich enough to test every feature, on this PC and on phones on the same Wi-Fi. It never touches production: every seeding step refuses a database that is not on this computer.
+
+**Before the first run:** Postgres is running locally, `backend/.env` has your local `DB_HOST`/`DB_USER`/`DB_PASSWORD`, and `npm ci` has been run in `backend` and `frontend`.
+
+**Commands (from `backend/`):**
+
+| Command | What it does |
+|---|---|
+| `npm run local-env` | **Fresh every time.** Drops and recreates the `bdp_local_test` database, runs all migrations, loads the standard seed and then the full fake data (`src/scripts/seedLocalTestData.ts`), builds the backend, and starts the backend (port 4100) and frontend (port 5273). Prints the URL, every login, and the team-invite and school-signup links. |
+| `npm run local-env -- --keep` | Reuses `bdp_local_test` and everything you changed in it. Migrations still run (safe to repeat) and nothing is re-seeded. Prints the same logins and links as the run that created it. |
+| `npm run local-env -- --stop` | Stops servers left running by an earlier run (for example if its window was killed). |
+| `npm run local-env -- --clean` | Drops `bdp_local_test` and exits. |
+
+Press **Ctrl+C** to stop both servers. The database is kept, so `--keep` can reuse it.
+
+**Safety:**
+- **Local databases only.** It refuses unless `DB_HOST` is localhost, 127.0.0.1 or ::1, `NODE_ENV` is not `production`, and the database name starts with `bdp_local_`. `npm run seed` and the full-data script refuse the first two on their own (`database/seedGuard.js`). Each refusal prints a clear message and exits non-zero before connecting.
+- **Your files are not edited.** Settings are overridden for its own run only: `DB_NAME`, `PORT`, `ALLOWED_ORIGINS`, `FRONTEND_URL`, `JWT_EXPIRE=12h` and `NODE_ENV=development`. Your `.env` files are never changed.
+- **Email and SMS are off.** Every `SMTP_*` and `TWILIO_*` setting is blanked, and `SMTP_HOST` points at this computer's closed port 9. (A blank host would fall back to smtp.gmail.com.) So no message can leave the machine. The backend prints `Email: OFF - SMTP_USER/SMTP_PASS are not set, so no email will be sent.` at startup. Booking still queues notifications (visible in the app); they just never send.
+- **All data is fake.** Emails are `@example.com`, and phones are 555 numbers.
+
+**Logins** (printed by the command):
+
+| Role | Email | Password | School / notes |
+|---|---|---|---|
+| Admin | `admin@example.com` | `AdminPassword123!` | Budget Driving School |
+| Owner | `owner@example.com` | `LocalTest123!` | Budget Driving School |
+| Staff | `staff@example.com` | `LocalTest123!` | Budget Driving School |
+| Viewer | `viewer@example.com` | `LocalTest123!` | Budget Driving School |
+| Instructor | `marcus.webb@example.com` | `InstructorPass123!` | Instructor A. License expires in 20 days. |
+| Instructor | `renee.okafor@example.com` | `InstructorPass123!` | Instructor B. License expired 10 days ago. Vacation in 2 weeks. |
+| Instructor | `devon.ashby@example.com` | `InstructorPass123!` | Instructor C. Classroom (driver education) teacher. Was off sick yesterday. |
+| Staff in 2 schools | `two.schools@example.com` | `LocalTest123!` | Belongs to both schools. Signs in to Budget Driving School (the oldest membership). |
+| Owner, 2nd school | `coastline.owner@example.com` | `LocalTest123!` | Coastline Driving Academy. Starts in the onboarding wizard. |
+
+Also printed:
+- the **team invite link** (`new.hire@example.com`, staff);
+- a one-use **new-school signup link** (`/signup#code=...`).
+
+**Coverage checklist (feature, then the account or student that exercises it):**
+
+| Feature | Use |
+|---|---|
+| Role-based menus and permissions | Sign in as each role above. A viewer and an instructor see less. Instructors get the My Schedule / My Students / My Profile layout. |
+| Team: invite, accept, roles, suspend, remove, reset password | Owner or admin → Team. The pending invite is `new.hire@example.com`, and the printed invite link accepts it. |
+| Sign out everywhere / session ended (§2.93) | Any login on a phone and a PC. |
+| New-school signup and onboarding wizard | The printed signup link, or `coastline.owner@example.com` |
+| Cross-school isolation | `coastline.owner@example.com` sees only Coastline's 1 student. `two.schools@example.com` is in both schools. |
+| Today's schedule / My Schedule | Ava Mitchell and Marcus Lee have lessons **today** (weekdays only, because the seed instructors work Mon–Fri) |
+| Upcoming lessons, booking, Smart Booking | Ava Mitchell, Mia Torres, Priya Anand, Jordan Vance; Olivia Martin and Benjamin Hayes (next week) |
+| Ready to book (no upcoming lesson) | Marcus Lee (after today), Leo Whitfield |
+| Completed / cancelled / no-show lessons | Nora Quinn (2 completed, 1 cancelled); Diego Fuentes and Priya Anand (no-show) |
+| No-show fee flags ($50 outstanding) | Diego Fuentes, Priya Anand |
+| Minor without a guardian (needs attention) | Chloe Ramirez, Owen Castillo |
+| Guardians; siblings sharing a guardian | Most minors. Victoria and Penelope Simmons share one guardian. |
+| Turning 18 soon | Theo Grant (in 10 days) |
+| Learner permit expiring / expired | Priya Shah (expires in 20 days); Amelia Price and Ella Wallace (expired) |
+| Behind-the-wheel completed | With a certificate: Ethan Brooks, Ruby Sandoval. Without one: Naomi Frasier (adult). |
+| Withdrawn | Julian Ortiz, Caleb Nguyen, Benjamin Hayes (original enrollment) |
+| Classroom driver education: cohorts, attendance, make-ups | Weekday Cohort A: Noah Kim (2/4), Emma Castillo (4/4, awaiting certificate), Isabella Ruiz (completed + certificate), Mason Perry (missed day 4, needs a make-up). Devon's Cohort: Zoe Anderson. Not in a cohort: Lily Nakamura. |
+| Online driver education | Aiden Foster (12 h, in progress), Grace Bennett (completed, awaiting certificate), Lucas Ferreira (completed + certificate) |
+| Dual program / DE discount | Olivia Martin (internal DE, discount applies), Benjamin Hayes (external DE, no discount), Charlotte Reed (both completed, both certificates), Henry Coleman (BTW + DE in progress) |
+| Certificates: worklists, issued log, void | Emma Castillo and Grace Bennett are ready to issue. 6 issued. Serial `LT-VOID-0001` is a voided blank. |
+| Archive, archive worklist, hold | Archived: Ella Wallace (permit expired), Jack Sullivan (DE completed last year). Held: Amelia Price. |
+| Payments: methods, balances, history | Cash, credit, debit, check, Zelle and Venmo across students. Unpaid: Samuel Ward, Layla Cook. Partial: Victoria Simmons. |
+| Payment arrangement | Samuel Ward ("Pays $50 every other Friday") |
+| Refund / voided payment | Ryan Fisher ($50 refund on $300); Layla Cook (one duplicate payment voided) |
+| Instructor license alerts | Marcus Webb (expiring), Renee Okafor (expired) |
+| Instructor time off | Renee Okafor (vacation in 2 weeks), Devon Ashby (sick yesterday) |
+| Availability, service areas, vehicles | Standard seed: 3 instructors Mon–Fri 9–5 (Devon also Saturdays), 3 vehicles |
+| Notification history | Bookings made by the data script queue notifications (never sent) |
+
+**Cannot be fully tested locally:**
+- Google Calendar sync (needs real Google OAuth credentials).
+- Real email and SMS delivery (deliberately off).
+- The blockchain/treasury features (disabled by design, so their routes return 501).
+- Railway-specific behavior.
+
+**Pass looks like:** the command ends with the **LOCAL TEST ENVIRONMENT IS RUNNING** box.
+- Every printed login signs in, with the role shown above.
+- The invite link opens the accept-invite form for `new.hire@example.com`, and the signup link opens the signup form with a valid code.
+- `--keep` reuses the data (no re-seed) and prints the same logins.
+
+**Automated:** `backend/src/__tests__/seedGuard.test.ts` (11 tests).
+- The guard allows localhost, 127.0.0.1, ::1 and an unset host, and refuses non-local hosts and `NODE_ENV=production`. The `bdp_local_` prefix is enforced when required.
+- `npm run seed`, the full-data script and `npm run local-env` are each started as real processes against `DB_HOST=db.invalid` and against `NODE_ENV=production`. Each exits non-zero with **REFUSED** before connecting.
+- The process tests also point at a closed port and a database that doesn't exist, so even a missing guard could never write anything.
+- With main's unguarded `run-seed.js`, its 2 process tests fail.
+- `isEmailConfigured` drives the "Email: OFF" line.
 
 ---
 

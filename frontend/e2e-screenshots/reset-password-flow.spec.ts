@@ -112,7 +112,7 @@ test('a staff-role user never sees the Reset Password action, and the endpoint i
   // leave the shared page logged in as the throwaway staff account for
   // any later test.
   const adminLoginRes = await request.post('/api/v1/auth/login', {
-    data: { email: 'admin@budgetdrivingschool.com', password: 'AdminPassword123!' },
+    data: { email: 'admin@example.com', password: 'AdminPassword123!' },
   });
   const adminLoginBody = await adminLoginRes.json();
   await page.evaluate((token) => localStorage.setItem('auth_token', token), adminLoginBody.data.token);
