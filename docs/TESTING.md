@@ -2020,6 +2020,27 @@ TZ=UTC TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwawa
 - The `config/email` mocks in five files gained `isEmailConfigured: () => true`.
 - `notificationProcessorEmailDates.test.ts` stubs the three `SMTP_*` variables.
 
+### 2.96 Instructor Earnings works without the treasury table (fix/instructor-earnings-no-treasury)
+
+See `docs/ARCHITECTURE.md` §65 ("Instructor earnings").
+
+**Backend.** Use a fresh throwaway local Postgres set to UTC, with `npm run migrate` applied first:
+```bash
+cd backend
+TZ=UTC TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwaway_db> \
+  npx vitest run src/__tests__/instructorEarningsRealDb.integration.test.ts
+```
+**Pass looks like:** 6 tests. They call the real route through the app, with nothing mocked.
+- **Completed lessons only:** $75.00 + $120.50 + $60.00 gives `{ totalLessons: 3, grossEarnings: 255.5, totalFees: 0, netEarnings: 255.5 }`, as numbers. Scheduled, cancelled and no-show lessons (with large costs) are not counted.
+- **Date range:** inclusive on both ends, with start only, end only, and an empty range (zeros).
+- **No lessons:** an instructor with none gets all zeros.
+- **Other school or unknown id:** another school's instructor id gets **404** "Instructor not found" with no data, and so does an unknown id.
+- **School B:** its own request sees only its own lesson.
+
+**Proof:** with main's `instructorService.ts`/`instructorController.ts`, all 6 fail with a 500 caused by `relation "treasury_transactions" does not exist`.
+
+**Manual:** on a freshly migrated database (e.g. `npm run local-env`), open `/instructor-earnings` and pick an instructor. **Pass:** the four tiles load, with "BDP Fees" showing $0.00000000 and Net equal to Gross.
+
 ---
 
 ## 3. Known issues to route around

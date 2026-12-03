@@ -2185,7 +2185,11 @@ Details:
 - `notificationProcessor`'s 1-sat notification fee is written only when `BSV_ENABLED`. It runs *after* the row is marked `sent` and outside the send's error handling, so a fee failure is logged and can never turn a sent notification back into `pending`/`failed`. Booking was already protected by its own try/catch.
 - The table is deliberately not created. The per-notification fee is being retired. The notification history's `totalFeesSats`/`totalFeesUsd` remain a nominal display figure.
 
-**Known gap (not fixed here):** `instructorService.getInstructorEarnings` (`GET /instructors/:id/earnings`, the Instructor Earnings page) `LEFT JOIN`s the missing `treasury_transactions` table, so that query errors on a database built from migrations 001-009. Read-only and unrelated to email; left for its own change.
+**Instructor earnings (fix/instructor-earnings-no-treasury):** `GET /instructors/:id/earnings` no longer joins `treasury_transactions`. It always returns `totalFees: 0` and `netEarnings = grossEarnings`; platform fees return only when the BSV treasury is built. Other details:
+- **Same totals as before:** completed lessons only, the optional date range, and the same response shape.
+- **Starts from the instructor row** (`instructors i ... WHERE i.id = $1 AND i.tenant_id = $2`), so another school's or an unknown instructor id is a **404**. Before, it gave zeros, and in practice a 500 from the missing table.
+- **Numbers, not strings:** `COUNT`/`SUM` strings are coerced to numbers, and an instructor with no lessons gets zeros.
+- See TESTING.md §2.96.
 
 **Next:** a notification engine with **preview mode**: a queue, a scheduler, re-queue on reschedule, send-once, expiry of stale reminders, per-school templates, and a send log with the sent time and a salted content fingerprint. Nothing reaches families in preview. After that, a **connected-Gmail sender** per school ("Connect Gmail", Gmail API with the `gmail.send` scope only). Senders plug in behind the engine; SMTP is not the long-term path.
 

@@ -322,16 +322,30 @@ export const deleteInstructor = async (
   }
 };
 
+export interface InstructorEarnings {
+  totalLessons: number;
+  grossEarnings: number;
+  totalFees: number;
+  netEarnings: number;
+}
+
 /**
- * Get instructor earnings for a date range
- * Calculates total earnings from completed lessons with BDP fees
+ * Get instructor earnings for a date range: completed lessons only.
+ *
+ * There are no platform fees while BSV is off, so totalFees is always 0 and
+ * netEarnings equals grossEarnings. Fees come back only once the BSV
+ * treasury is built (the treasury_transactions table does not exist in
+ * migrations 001-009; the old LEFT JOIN on it made this query fail).
+ *
+ * Starts from the instructor row scoped to the tenant, so another school's
+ * instructor id (or a missing one) is a 404, never zeros.
  */
 export const getInstructorEarnings = async (
   instructorId: string,
   tenantId: string,
   startDate?: string,
   endDate?: string
-) => {
+): Promise<InstructorEarnings> => {
   const startTime = Date.now();
   logger.info('Calculating instructor earnings', {
     tenantId,
@@ -356,28 +370,40 @@ export const getInstructorEarnings = async (
       params.push(endDate);
     }
 
-    // Query lessons and treasury transactions
+    // The instructor row (tenant-scoped) with its completed lessons in range.
+    // Every lesson condition sits in the LEFT JOIN so an instructor with no
+    // matching lessons still returns one row (zeros); no row at all means the
+    // instructor is not in this school.
     const earningsQuery = `
       SELECT
-        COUNT(l.id) as total_lessons,
-        SUM(CAST(l.cost AS NUMERIC)) as gross_earnings,
-        SUM(COALESCE(CAST(t.treasury_split AS NUMERIC), 0)) as total_fees,
-        SUM(CAST(l.cost AS NUMERIC)) - SUM(COALESCE(CAST(t.treasury_split AS NUMERIC), 0)) as net_earnings
-      FROM lessons l
-      LEFT JOIN treasury_transactions t ON t.source_id = l.id AND t.bsv_action = 'BDP_BOOK'
-      WHERE l.instructor_id = $1
-        AND l.tenant_id = $2
+        COUNT(l.id) AS total_lessons,
+        COALESCE(SUM(l.cost), 0) AS gross_earnings
+      FROM instructors i
+      LEFT JOIN lessons l
+        ON l.instructor_id = i.id
+        AND l.tenant_id = i.tenant_id
         AND l.status = 'completed'
         ${dateFilter}
+      WHERE i.id = $1
+        AND i.tenant_id = $2
+      GROUP BY i.id
     `;
 
     const result = await query(earningsQuery, params);
 
-    const earnings = {
-      totalLessons: parseInt(result.rows[0].total_lessons) || 0,
-      grossEarnings: parseFloat(result.rows[0].gross_earnings) || 0,
-      totalFees: parseFloat(result.rows[0].total_fees) || 0,
-      netEarnings: parseFloat(result.rows[0].net_earnings) || 0,
+    if (result.rows.length === 0) {
+      logger.warn('Instructor not found for earnings', { tenantId, instructorId });
+      throw new AppError('Instructor not found', 404);
+    }
+
+    // Postgres COUNT is bigint and SUM(numeric) is numeric: both arrive as
+    // strings, so coerce here.
+    const grossEarnings = Number(result.rows[0].gross_earnings) || 0;
+    const earnings: InstructorEarnings = {
+      totalLessons: Number(result.rows[0].total_lessons) || 0,
+      grossEarnings,
+      totalFees: 0,
+      netEarnings: grossEarnings,
     };
 
     const duration = Date.now() - startTime;
