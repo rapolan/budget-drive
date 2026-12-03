@@ -14,9 +14,14 @@ export interface EmailConfig {
   };
 }
 
+/**
+ * SMTP settings straight from the environment. There is deliberately no
+ * default host: an unset SMTP_HOST means "email is off", never a silent
+ * fallback to some public mail server.
+ */
 export function getEmailConfig(): EmailConfig {
   return {
-    host: process.env.SMTP_HOST || 'smtp.gmail.com',
+    host: process.env.SMTP_HOST || '',
     port: parseInt(process.env.SMTP_PORT || '587'),
     secure: process.env.SMTP_SECURE === 'true', // true for 465, false for other ports
     auth: {
@@ -31,21 +36,41 @@ export function getEmailConfig(): EmailConfig {
 }
 
 /**
- * True when SMTP credentials are present - the same test createEmailTransporter
- * and lessonInviteService already apply. Used for the one startup line that
- * says whether email is on.
+ * Email is ON only when SMTP_HOST, SMTP_USER and SMTP_PASS are all set.
+ * Every sender (notificationProcessor, lessonInviteService) checks this
+ * before doing anything; when it is false they send nothing and change
+ * nothing (queued rows stay 'pending'). Also drives the startup
+ * "Email: ON/OFF" line.
  */
 export function isEmailConfigured(config: EmailConfig = getEmailConfig()): boolean {
-  return Boolean(config.auth.user && config.auth.pass);
+  return Boolean(config.host && config.auth.user && config.auth.pass);
 }
 
+/**
+ * Startup warnings about email environment variables. SMTP_PASS is the
+ * only password name the app reads; SMTP_PASSWORD is a common mistake, so
+ * when it is set without SMTP_PASS we say exactly what to rename.
+ */
+export function getEmailEnvWarnings(env: NodeJS.ProcessEnv = process.env): string[] {
+  const warnings: string[] = [];
+  if (env.SMTP_PASSWORD && !env.SMTP_PASS) {
+    warnings.push(
+      'SMTP_PASSWORD is set but the app reads SMTP_PASS. Rename SMTP_PASSWORD to SMTP_PASS - until then email stays OFF.'
+    );
+  }
+  return warnings;
+}
+
+/**
+ * Builds the SMTP transporter. Callers must check isEmailConfigured() first;
+ * this refuses to build one from an incomplete config rather than trying to
+ * send through an unset host.
+ */
 export function createEmailTransporter() {
   const config = getEmailConfig();
 
-  // Validate configuration
-  if (!config.auth.user || !config.auth.pass) {
-    console.warn('⚠️  Email configuration incomplete. Set SMTP_USER and SMTP_PASS in .env file.');
-    console.warn('⚠️  Emails will not be sent until configuration is complete.');
+  if (!isEmailConfigured(config)) {
+    throw new Error('Email is off: SMTP_HOST, SMTP_USER and SMTP_PASS must all be set.');
   }
 
   return nodemailer.createTransport({
@@ -57,6 +82,9 @@ export function createEmailTransporter() {
 }
 
 export async function verifyEmailConnection(): Promise<boolean> {
+  if (!isEmailConfigured()) {
+    return false;
+  }
   try {
     const transporter = createEmailTransporter();
     await transporter.verify();

@@ -3,7 +3,7 @@
  * Sends email invitations with ICS attachments when lessons are created
  */
 
-import { createEmailTransporter, getEmailConfig } from '../config/email';
+import { createEmailTransporter, getEmailConfig, isEmailConfigured } from '../config/email';
 import { query } from '../config/database';
 import { getTenantSettings } from './tenantService';
 import {
@@ -275,10 +275,9 @@ This is an automated message from ${data.tenantName || 'Budget Driving School'}
 export async function sendLessonInviteEmail(data: LessonInviteData): Promise<boolean> {
   try {
     const config = getEmailConfig();
-    
-    // Check if email is configured
-    if (!config.auth.user || !config.auth.pass) {
-      console.warn('⚠️  [LessonInvite] Email not configured, skipping invite email');
+
+    // Email off (SMTP_HOST/SMTP_USER/SMTP_PASS not all set): send nothing.
+    if (!isEmailConfigured(config)) {
       return false;
     }
 
@@ -355,6 +354,11 @@ export async function sendLessonInviteForLesson(
   lessonId: string,
   tenantId: string
 ): Promise<boolean> {
+  // Email off: do nothing at all, not even the lesson lookup.
+  if (!isEmailConfigured()) {
+    return false;
+  }
+
   try {
     // Get lesson details with student and instructor info
     const result = await query(

@@ -2154,6 +2154,43 @@ Not bumped: re-sending the current role or `status: 'active'`, and changing only
 - **Fake-database tests:** test files that mock `config/database` get a token-trusting stand-in for the session check from `src/__tests__/setup.ts`. They have no database rows to check against, and an extra query would consume their queued mock answers. Every real-database test runs the real check.
 - See TESTING.md §2.93.
 
+## 65. Email is off by default, and off is safe (fix/email-off-safe)
+
+**Email is OFF unless `SMTP_HOST`, `SMTP_USER` and `SMTP_PASS` are all set** (`config/email.ts` `isEmailConfigured()`). There is no default host any more. `getEmailConfig()` used to fall back to `smtp.gmail.com` when `SMTP_HOST` was unset. Production has no `SMTP_*` variables, so email is off there. Startup prints `Email: ON (SMTP)` or `Email: OFF - ...`.
+
+**Variable name:** `SMTP_PASS` is the only password name the app reads. If `SMTP_PASSWORD` is set without `SMTP_PASS`, startup prints one `WARNING:` line saying to rename it (`getEmailEnvWarnings()`). The value is never printed.
+
+**What "off" guarantees:**
+
+| Sender | With email off |
+|---|---|
+| `notificationProcessor.processQueue` (`POST /notifications/process`) | Returns at once without reading or changing any row. Queued rows stay `pending` with `attempt_count` unchanged, so repeated runs never wear them down to `failed`. The response says "Email is off - nothing was sent..." and `data` is `{ emailEnabled: false, sent: 0, expired: 0, failed: 0 }`. |
+| `notificationProcessor.retryNotification` (`POST /notifications/:id/retry`) | Still a 404 for another school's id or a missing id. Otherwise nothing is sent or changed, and `data.outcome` is `'email_off'`. |
+| `lessonInviteService` (instructor invite at booking) | Does nothing: no lesson lookup, no transport, returns `false`. |
+| `createEmailTransporter()` | Refuses (throws) rather than build a transport from an incomplete config. The processor builds its transporter lazily, on the first real send. |
+
+**Stale reminders are never sent.** Before sending, the processor checks each row (on both `processQueue` and manual retry). It marks the row `status = 'cancelled'` with `error_message` `Expired: ...` instead of sending when:
+- it is a `reminder_24h`, `reminder_1h` or `booking_confirmation` and its lesson has **already started**, or
+- it is **more than 1 hour past its `scheduled_send_time`** (any type).
+
+Details:
+- **Status:** `cancelled` is an existing status, so there is no migration. An expiry is not counted as a send attempt.
+- **Where it's computed:** both comparisons run in Postgres against `NOW()`. `scheduled_send_time` is a UTC wall-clock. The lesson start is `(lessons.date + lessons.start_time) AT TIME ZONE <school timezone>`, using the school's timezone (`resolveTenantTimezone`), never the server's.
+- **Cancellations:** a `cancellation` notice is not tied to the lesson start, only to the 1-hour rule.
+- **Already-sent rows:** a manual retry of an already-`sent` row still sends again. Send-once belongs to the notification engine below.
+
+**Treasury writes are skipped unless `BSV_ENABLED`.** `treasury_transactions` is not created by any migration (001-009), so the old unconditional "Phase 1" Postgres writes failed every time:
+- `NoopLedgerService.recordTreasurySplit` (BSV off) now only logs. It no longer calls `treasuryService`, so priced bookings stop logging "Treasury split recording failed". `NoopLedgerService` no longer imports `treasuryService` at all.
+- `treasuryService.createTransaction` returns `null` without touching the database unless `BSV_ENABLED` (defence in depth; with BSV on, `BsvLedgerService` still delegates to it).
+- `notificationProcessor`'s 1-sat notification fee is written only when `BSV_ENABLED`. It runs *after* the row is marked `sent` and outside the send's error handling, so a fee failure is logged and can never turn a sent notification back into `pending`/`failed`. Booking was already protected by its own try/catch.
+- The table is deliberately not created. The per-notification fee is being retired. The notification history's `totalFeesSats`/`totalFeesUsd` remain a nominal display figure.
+
+**Known gap (not fixed here):** `instructorService.getInstructorEarnings` (`GET /instructors/:id/earnings`, the Instructor Earnings page) `LEFT JOIN`s the missing `treasury_transactions` table, so that query errors on a database built from migrations 001-009. Read-only and unrelated to email; left for its own change.
+
+**Next:** a notification engine with **preview mode**: a queue, a scheduler, re-queue on reschedule, send-once, expiry of stale reminders, per-school templates, and a send log with the sent time and a salted content fingerprint. Nothing reaches families in preview. After that, a **connected-Gmail sender** per school ("Connect Gmail", Gmail API with the `gmail.send` scope only). Senders plug in behind the engine; SMTP is not the long-term path.
+
+**Tests:** `emailOffSafe.test.ts` (config, warning, invite sender, treasury guard) and `emailOffSafeRealDb.integration.test.ts` (real Postgres: email-off rows untouched, stale rows expired in the school's timezone, no treasury errors on booking or sending, BSV-on fee failure leaves the row `sent`). See TESTING.md §2.95.
+
 ---
 
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).

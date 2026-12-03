@@ -15,6 +15,7 @@ import {
 const sendMail = vi.fn();
 
 vi.mock('../config/email', () => ({
+  isEmailConfigured: () => true,
   getEmailConfig: () => ({
     auth: { user: 'smtp-user', pass: 'smtp-pass' },
     from: { name: 'Budget Driving School', email: 'noreply@example.com' },

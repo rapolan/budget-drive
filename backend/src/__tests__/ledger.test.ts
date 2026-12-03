@@ -1,16 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-// Regression coverage (bug found via a full codebase health audit):
-// lessonService.ts used to call treasuryService.createTransaction directly,
-// bypassing the ledger seam. Fixed by adding recordTreasurySplit to
-// LedgerService, implemented by both NoopLedgerService and BsvLedgerService
-// as a thin delegate to treasuryService.createTransaction (the one call
-// site exempted to import walletService, per CLAUDE.md/LedgerService.ts's
-// header rule) - createTransaction already contains its own BSV_ENABLED
-// branch internally (Phase 1 Postgres write always happens; the real
-// on-chain broadcast only additionally happens when enabled), so both
-// implementations produce the exact same downstream call rather than
-// re-deriving that branch in the seam itself.
+// recordTreasurySplit is reached only through the ledger seam
+// (lessonService never imports treasuryService). While BSV is off,
+// NoopLedgerService records nothing at all: it used to delegate to
+// treasuryService.createTransaction, whose Postgres write targets the
+// treasury_transactions table that no migration creates, so every priced
+// booking logged "Treasury split recording failed" (fix/email-off-safe).
+// BsvLedgerService (BSV on) still delegates to createTransaction.
 const mockCreateTransaction = vi.fn().mockResolvedValue({ id: 'treasury-tx-1' });
 vi.mock('../services/treasuryService', () => ({
   default: { createTransaction: (...args: unknown[]) => mockCreateTransaction(...args) },
@@ -21,31 +17,25 @@ describe('LedgerService.recordTreasurySplit', () => {
     mockCreateTransaction.mockClear();
   });
 
-  it('NoopLedgerService.recordTreasurySplit delegates to treasuryService.createTransaction with the mapped arguments', async () => {
+  it('NoopLedgerService.recordTreasurySplit (BSV off) never calls treasuryService.createTransaction', async () => {
     const { NoopLedgerService } = await import('../services/Ledger/NoopLedgerService');
     const svc = new NoopLedgerService();
 
-    await svc.recordTreasurySplit({
-      tenantId: 'tenant-1',
-      sourceType: 'lesson_booking',
-      sourceId: 'lesson-1',
-      grossAmount: 75,
-      description: 'Treasury split from lesson booking (behind_wheel)',
-      metadata: { student_id: 'student-1', instructor_id: 'instructor-1' },
-    });
+    await expect(
+      svc.recordTreasurySplit({
+        tenantId: 'tenant-1',
+        sourceType: 'lesson_booking',
+        sourceId: 'lesson-1',
+        grossAmount: 75,
+        description: 'Treasury split from lesson booking (behind_wheel)',
+        metadata: { student_id: 'student-1', instructor_id: 'instructor-1' },
+      })
+    ).resolves.toBeUndefined();
 
-    expect(mockCreateTransaction).toHaveBeenCalledTimes(1);
-    expect(mockCreateTransaction).toHaveBeenCalledWith({
-      tenant_id: 'tenant-1',
-      source_type: 'lesson_booking',
-      source_id: 'lesson-1',
-      gross_amount: 75,
-      description: 'Treasury split from lesson booking (behind_wheel)',
-      metadata: { student_id: 'student-1', instructor_id: 'instructor-1' },
-    });
+    expect(mockCreateTransaction).not.toHaveBeenCalled();
   });
 
-  it('BsvLedgerService.recordTreasurySplit delegates to the exact same treasuryService.createTransaction call as NoopLedgerService', async () => {
+  it('BsvLedgerService.recordTreasurySplit delegates to treasuryService.createTransaction with the mapped arguments', async () => {
     const { BsvLedgerService } = await import('../services/Ledger/BsvLedgerService');
     const svc = new BsvLedgerService();
 
