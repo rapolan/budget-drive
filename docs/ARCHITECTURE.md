@@ -2197,4 +2197,73 @@ Details:
 
 ---
 
+## 66. Students with records are archived, never deleted (fix/student-delete-safe)
+
+**The rule:** a student can be permanently deleted only if they have **no history at all**, such as a typo or an empty duplicate. Any student with records gets a **409**, nothing is touched, and the screen points to Archive (§16) or Withdraw (§11). Instruction records must be kept at least 3 years (VC §11108, 13 CCR §344.32, `docs/research/ca-dmv-recordkeeping.md` §6), and payments are append-only (§41).
+
+**Why:** `DELETE /students/:id` was commented "soft delete" but ran `DELETE FROM students`. The foreign keys cascade:
+- `students` → `enrollments` → `lessons`, `payments`, `fee_flags`, `de_attendance`, `de_cohort_enrollments`
+- `students` → `invoices`, `payment_plans`, `lesson_invites`, `follow_ups`, `recurring_lesson_patterns`, `student_guardians`
+
+So a student with lessons and payments disappeared together with all of them, and the response said "Student deleted successfully". When a non-cascading key blocked it (`certificates.enrollment_id`, `payment_adjustments.payment_id`, `vehicle_mileage_log.lesson_id`, `blockchain_records`, `leads.converted_to_student_id`), the user got a bare 500, and `Students.tsx` swallowed it ("nothing happens"). The route also had no role gate, so any member, viewer included, could delete.
+
+**What counts as history** (`studentService.deleteStudent`). Every student has one enrollment from creation (Constraint A), so an enrollment blocks only when it is not empty. Any one of these gives a 409:
+- **An enrollment that has left its initial state:** `status <> 'active'`, `completed`, `completed_at`, `completion_hash`, `ledger_txid`, `reopened_at`, `withdrawn_at`, `external_de_completed`, non-zero `manual_completed_hours`, or `payment_arrangement_set_at`.
+- **Anything under an enrollment:** lessons (any status, including cancelled and no-show), payments (any status, including voided or refunded), certificates (issued or void), DE attendance, cohort membership, or fee flags.
+- **Anything on the student:** invoices, payment plans, fee flags, lesson invites, follow-ups, recurring lesson patterns, a converted lead (`leads.converted_to_student_id`), or archive history (`archived_at`, `archive_hash`, `archive_held`, `archive_held_at`).
+
+**What is removed** when the student has none of that: the student, its empty enrollment row(s), and its `student_guardians` link rows. Each removal is an explicit tenant-scoped `DELETE`, not a cascade, so this keeps working if the keys are later tightened. **Guardian records are never deleted**, because a guardian may be shared with a sibling.
+
+**One transaction, locked.** The check and the delete run on one client:
+1. `SELECT ... FROM students ... FOR UPDATE`.
+2. `SELECT ... FROM enrollments ... FOR UPDATE`.
+3. The history check.
+4. The deletes.
+
+A foreign-key insert (a lesson, payment, certificate, invite and so on) takes `FOR KEY SHARE` on its parent row, which conflicts with `FOR UPDATE`. So a record being added at the same moment either commits first and is seen by the check, or waits and then fails its foreign key. It is never cascade-deleted unseen. Another school's student id, or an unknown id, gets a **404**, since the first `SELECT` filters by `tenant_id`.
+
+**Response:**
+- 409, with `error` set to *"This student has lesson, payment or certificate records, which must be kept. Archive the student instead."*
+- `code` tells the frontend which next step will work:
+  - `STUDENT_HAS_RECORDS_CAN_ARCHIVE`: the student is not archived and has a completed enrollment, which is what `archiveStudent` accepts.
+  - `STUDENT_HAS_RECORDS_CANNOT_ARCHIVE`: everyone else.
+- Owner/admin only: `requireRole('owner', 'admin')` on the route itself, never `router.use` (§28).
+
+**Frontend** (`components/students/DeleteStudentDialog.tsx`, opened from the Students list):
+- **Delete action:** shown to owner/admin only.
+- **Confirm step:** *"Permanently delete this student? This can't be undone."* Nothing is sent until "Delete permanently" is clicked.
+- **409, can archive:** the server's message plus **Archive instead**, which uses the existing `POST /students/:id/archive`.
+- **409, cannot archive:** the server's message, then: *"This student has records that must be kept, so they can't be deleted or archived yet. If they've stopped training, open the student and Withdraw their enrollment (the reason is recorded). If this is a duplicate, contact support."* Below it, **Open student record**, which opens the record on its Enrollments tab, where the existing Withdraw flow is. There is no Archive button, because the dialog never shows a button that would fail.
+- **Any other error** (403, network) is shown in the dialog. Nothing fails silently.
+
+**Delete audit (every `DELETE FROM` in `backend/src`, and every delete route):**
+
+| Delete | What it does | Can it destroy records that must be kept? | Action |
+|---|---|---|---|
+| `studentService.deleteStudent` (`DELETE /students/:id`) | Hard delete, cascading through enrollments | **Yes**: lessons, payments, fee flags, attendance, invoices and more | **Fixed** (this section) |
+| `paymentService.deletePayment` (`DELETE /payments/:id`) | Always 409, "Use Void instead" | No | None (§41) |
+| `instructorService.deleteInstructor` (`DELETE /instructors/:id`) | `UPDATE ... status = 'terminated'` | No (soft) | None |
+| `vehicleService.deleteVehicle` (`DELETE /vehicles/:id`) | `UPDATE ... status = 'retired'` | No (soft) | None |
+| `availabilityService.deleteAvailability` | `UPDATE ... is_active = false` | No (soft) | None |
+| `guardianService.deleteGuardian` (`DELETE /guardians/:id`) | Hard delete, 409 while linked to any student (and `student_guardians.guardian_id` is `RESTRICT`) | No. Guardian identity is not DMV-required (research §2), and a linked guardian can't be deleted | None |
+| `studentGuardianService.unlinkGuardian` (`DELETE /students/:id/guardians/:gid`) | Deletes the link row only; a minor's only guardian can't be unlinked | No. The guardian record stays | None |
+| `classroomService.removeCohortEnrollment` (`DELETE /classroom/cohorts/:cohortId/enrollments/:enrollmentId`) | Deletes cohort *membership* | No. `de_attendance` has no key to membership, and each attended day keeps its `session_id` → cohort | None |
+| `adjustmentService.clearPaymentArrangement` (`DELETE /enrollments/:id/payment-arrangement`) | `UPDATE` clearing the marker columns | No (a marker, not a record) | None |
+| `availabilityService.deleteTimeOff` | Deletes an instructor time-off row | No (not a student record) | None |
+| `instructorServiceAreaService` | Replaces an instructor's service areas | No | None |
+| `googleCalendarService` / `googleCalendarSyncService` | Removes a calendar connection or mirrored event | No (copies of data held here) | None |
+| `userService.removeUserFromTenant` (`DELETE /users/:id`) | Deletes a membership | No (the user and their `created_by` references remain) | None |
+
+There is no delete path at all for lessons (cancel only), enrollments (outside the empty case above), certificates (void only), fee flags or attendance.
+
+**Recommended later (not in this PR):** a migration changing the cascading keys under `students`/`enrollments`/`lessons`/`payments` (`enrollments.student_id`, `lessons.enrollment_id`, `payments.enrollment_id`, `fee_flags.*`, `de_attendance.enrollment_id`, `invoices.student_id`, `payment_plans.student_id`) to `RESTRICT`. Then the database itself refuses to cascade away records even if a future code path issues a bare `DELETE`. `deleteStudent` already deletes its empty rows explicitly, so it needs no change when that lands.
+
+**Follow-ups (not in this PR):**
+1. Extend Archive to withdrawn (dropout) students, with their own retention/eligibility rule and seal.
+2. A "merge duplicate students" tool that moves lessons and payments onto the right student, append-only and audited.
+
+**Tests:** `studentDeleteRealDb.integration.test.ts` (real Postgres: every history type blocks with row counts unchanged, the typo student is deleted, the sibling's guardian survives, 404 across schools, the concurrent-payment lock), `studentDeleteRoles.test.ts` (403 for instructor/staff/viewer, the 409 shape), `DeleteStudentDialog.test.tsx`, `Students.test.tsx`. See TESTING.md §2.97.
+
+---
+
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).

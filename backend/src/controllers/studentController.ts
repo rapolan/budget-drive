@@ -175,8 +175,9 @@ export const updateStudent = asyncHandler(async (req: Request, res: Response) =>
 
 /**
  * @route   DELETE /api/v1/students/:id
- * @desc    Delete student (hard delete - will be soft delete with blockchain)
- * @access  Private
+ * @desc    Permanently delete a student with no history; 409 for any
+ *          student with records that must be kept (archive instead)
+ * @access  Private (owner, admin)
  */
 export const deleteStudent = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = getTenantId(req);

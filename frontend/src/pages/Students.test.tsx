@@ -10,7 +10,7 @@ vi.mock('@/api', async () => {
   const actual = await vi.importActual<typeof import('@/api')>('@/api');
   return {
     ...actual,
-    studentsApi: { ...actual.studentsApi, getAll: vi.fn(), getById: vi.fn() },
+    studentsApi: { ...actual.studentsApi, getAll: vi.fn(), getById: vi.fn(), delete: vi.fn() },
     lessonsApi: { ...actual.lessonsApi, getAll: vi.fn(), getMostRecentByStudent: vi.fn().mockResolvedValue({ data: null }) },
     dashboardApi: { ...actual.dashboardApi, getNoShowAlerts: vi.fn() },
     guardiansApi: {
@@ -47,7 +47,17 @@ vi.mock('@/contexts/TenantContext', () => ({
   }),
 }));
 
-afterEach(cleanup);
+// The Delete action is owner/admin only (fix/student-delete-safe) - tests
+// default to an owner; the role-gate test below switches it.
+const authState = vi.hoisted(() => ({ role: 'owner' as string }));
+vi.mock('@/contexts/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 'user-1', role: authState.role } }),
+}));
+
+afterEach(() => {
+  cleanup();
+  authState.role = 'owner';
+});
 
 function emptyStudent(overrides: Partial<Student>): Student {
   return {
@@ -937,6 +947,64 @@ describe('Students list - row actions live under the name, not a right-side colu
     expect(screen.getByLabelText('Book a lesson')).toBeInTheDocument();
     expect(screen.getByLabelText('Edit student')).toBeInTheDocument();
     expect(screen.getByLabelText('Delete student')).toBeInTheDocument();
+  });
+});
+
+// fix/student-delete-safe: Delete is owner/admin only (the server gates it
+// too), and it opens DeleteStudentDialog's confirm step instead of a bare
+// window.confirm whose failure was swallowed silently.
+describe('Students list - Delete student', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    (dashboardApi.getNoShowAlerts as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [emptyStudent({ id: 'student-1', fullName: 'Delete Me Student' })],
+      pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
+    });
+  });
+
+  it.each(['staff', 'viewer'])('%s does not see the Delete action', async (role) => {
+    authState.role = role;
+    renderStudentsPage();
+    await waitFor(() => expect(screen.getByText('Delete Me Student')).toBeInTheDocument());
+    expect(screen.queryByLabelText('Delete student')).not.toBeInTheDocument();
+  });
+
+  it('admin clicking Delete gets the permanent-delete confirm, and nothing is sent until they confirm', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    authState.role = 'admin';
+    renderStudentsPage();
+    await waitFor(() => expect(screen.getByText('Delete Me Student')).toBeInTheDocument());
+
+    const user = userEvent.setup();
+    await user.click(screen.getByLabelText('Delete student'));
+
+    expect(await screen.findByText(/permanently delete this student\? this can't be undone\./i)).toBeInTheDocument();
+    expect(studentsApi.delete).not.toHaveBeenCalled();
+  });
+
+  it('a 409 from the server is shown, not swallowed', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    (studentsApi.delete as ReturnType<typeof vi.fn>).mockRejectedValue({
+      response: {
+        status: 409,
+        data: {
+          success: false,
+          error: 'This student has lesson, payment or certificate records, which must be kept. Archive the student instead.',
+          code: 'STUDENT_HAS_RECORDS_CANNOT_ARCHIVE',
+        },
+      },
+    });
+    renderStudentsPage();
+    await waitFor(() => expect(screen.getByText('Delete Me Student')).toBeInTheDocument());
+
+    const user = userEvent.setup();
+    await user.click(screen.getByLabelText('Delete student'));
+    await user.click(await screen.findByRole('button', { name: /delete permanently/i }));
+
+    expect(await screen.findByText(/which must be kept/i)).toBeInTheDocument();
+    expect(studentsApi.delete).toHaveBeenCalledWith('student-1');
   });
 });
 

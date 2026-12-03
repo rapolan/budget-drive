@@ -1276,34 +1276,168 @@ export const updateStudent = async (
   return keysToCamel(result.rows[0]) as Student;
 };
 
+export const STUDENT_HAS_RECORDS_MESSAGE =
+  'This student has lesson, payment or certificate records, which must be kept. Archive the student instead.';
+// Two codes so the frontend never offers a button that would fail:
+// archiveStudent only accepts a student with at least one completed
+// enrollment (docs/ARCHITECTURE.md §16).
+export const STUDENT_HAS_RECORDS_CAN_ARCHIVE = 'STUDENT_HAS_RECORDS_CAN_ARCHIVE';
+export const STUDENT_HAS_RECORDS_CANNOT_ARCHIVE = 'STUDENT_HAS_RECORDS_CANNOT_ARCHIVE';
+
 /**
- * Delete student (hard delete for now, will be soft delete when blockchain is implemented)
- * NOTE: When blockchain is integrated, this will change to set a deleted_at timestamp
- * instead of actually removing the record, since blockchain data is immutable.
+ * Permanently delete a student - ONLY one with no history at all (a typo or
+ * an empty duplicate). Any student with records gets a 409 and nothing is
+ * touched: instruction records must be kept at least 3 years (VC §11108,
+ * 13 CCR §344.32, docs/research/ca-dmv-recordkeeping.md) and payments are
+ * append-only. See docs/ARCHITECTURE.md §66.
+ *
+ * Every student has at least one enrollment from creation (Constraint A),
+ * so an enrollment only blocks when it is not empty. Empty means: still in
+ * its initial state (status 'active', never completed / reopened /
+ * withdrawn, no completion hash or ledger txid, no external-DE completion,
+ * no manual hours, no payment arrangement) AND nothing hangs off it - no
+ * lessons of any status, payments of any status, certificates, DE
+ * attendance, cohort membership or fee flags. Student-level history also
+ * blocks: invoices, payment plans, fee flags, lesson invites, follow-ups,
+ * recurring lesson patterns, a converted lead, or any archive history.
+ *
+ * Check and delete run in one transaction. The student row and all of its
+ * enrollment rows are locked FOR UPDATE first, which conflicts with the
+ * FOR KEY SHARE lock every foreign-key insert takes on its parent row - so
+ * a lesson, payment, certificate (etc.) being added concurrently either
+ * commits before the check (and is seen by it) or waits and then fails its
+ * foreign key. It can never be cascade-deleted unseen.
+ *
+ * Removed with the student: its empty enrollment rows and its
+ * student_guardians link rows. Guardian records themselves are never
+ * deleted (a guardian may be shared with a sibling).
  */
 export const deleteStudent = async (
   id: string,
   tenantId: string
 ): Promise<void> => {
-  logger.info('Deleting student', { tenantId, studentId: id });
+  logger.info('Delete requested for student', { tenantId, studentId: id });
 
+  const client = await getClient();
   try {
-    const result = await query(
-      `DELETE FROM students
+    await client.query('BEGIN');
+
+    const studentResult = await client.query(
+      `SELECT id, archived_at, archive_hash, archive_held, archive_held_at
+       FROM students
        WHERE id = $1 AND tenant_id = $2
-       RETURNING id`,
+       FOR UPDATE`,
+      [id, tenantId]
+    );
+    if (studentResult.rows.length === 0) {
+      throw new AppError('Student not found', 404);
+    }
+    const student = studentResult.rows[0];
+
+    const enrollmentResult = await client.query(
+      `SELECT id, completed
+       FROM enrollments
+       WHERE student_id = $1 AND tenant_id = $2
+       FOR UPDATE`,
       [id, tenantId]
     );
 
-    if (result.rows.length === 0) {
-      logger.warn('Student not found for deletion', { tenantId, studentId: id });
-      throw new AppError('Student not found', 404);
+    const historyResult = await client.query(
+      `SELECT
+         EXISTS (
+           SELECT 1 FROM enrollments e
+           WHERE e.student_id = $1 AND e.tenant_id = $2
+             AND (
+               e.status <> 'active'
+               OR e.completed IS TRUE
+               OR e.completed_at IS NOT NULL
+               OR e.completion_hash IS NOT NULL
+               OR e.ledger_txid IS NOT NULL
+               OR e.reopened_at IS NOT NULL
+               OR e.withdrawn_at IS NOT NULL
+               OR e.external_de_completed IS TRUE
+               OR COALESCE(e.manual_completed_hours, 0) <> 0
+               OR e.payment_arrangement_set_at IS NOT NULL
+             )
+         ) AS non_empty_enrollment,
+         EXISTS (SELECT 1 FROM lessons l JOIN enrollments e ON e.id = l.enrollment_id
+                 WHERE e.student_id = $1 AND e.tenant_id = $2) AS lessons,
+         EXISTS (SELECT 1 FROM payments p JOIN enrollments e ON e.id = p.enrollment_id
+                 WHERE e.student_id = $1 AND e.tenant_id = $2) AS payments,
+         EXISTS (SELECT 1 FROM certificates c JOIN enrollments e ON e.id = c.enrollment_id
+                 WHERE e.student_id = $1 AND e.tenant_id = $2) AS certificates,
+         EXISTS (SELECT 1 FROM de_attendance a JOIN enrollments e ON e.id = a.enrollment_id
+                 WHERE e.student_id = $1 AND e.tenant_id = $2) AS attendance,
+         EXISTS (SELECT 1 FROM de_cohort_enrollments ce JOIN enrollments e ON e.id = ce.enrollment_id
+                 WHERE e.student_id = $1 AND e.tenant_id = $2) AS cohort,
+         EXISTS (SELECT 1 FROM fee_flags f
+                 WHERE f.tenant_id = $2
+                   AND (f.student_id = $1
+                        OR f.enrollment_id IN (SELECT e.id FROM enrollments e
+                                               WHERE e.student_id = $1 AND e.tenant_id = $2))) AS fee_flags,
+         EXISTS (SELECT 1 FROM invoices i WHERE i.student_id = $1 AND i.tenant_id = $2) AS invoices,
+         EXISTS (SELECT 1 FROM payment_plans pp WHERE pp.student_id = $1 AND pp.tenant_id = $2) AS payment_plans,
+         EXISTS (SELECT 1 FROM lesson_invites li WHERE li.student_id = $1 AND li.tenant_id = $2) AS lesson_invites,
+         EXISTS (SELECT 1 FROM follow_ups fu WHERE fu.student_id = $1 AND fu.tenant_id = $2) AS follow_ups,
+         EXISTS (SELECT 1 FROM recurring_lesson_patterns r WHERE r.student_id = $1 AND r.tenant_id = $2) AS recurring_patterns,
+         EXISTS (SELECT 1 FROM leads ld WHERE ld.converted_to_student_id = $1 AND ld.tenant_id = $2) AS converted_lead`,
+      [id, tenantId]
+    );
+
+    const history = historyResult.rows[0] as Record<string, boolean>;
+    const blockers = Object.keys(history).filter((key) => history[key]);
+    const hasArchiveHistory =
+      student.archived_at !== null ||
+      student.archive_hash !== null ||
+      student.archive_held === true ||
+      student.archive_held_at !== null;
+    if (hasArchiveHistory) blockers.push('archive_history');
+
+    if (blockers.length > 0) {
+      // Archive accepts a not-yet-archived student with a completed
+      // enrollment - the same filter archiveStudent applies.
+      const canArchive =
+        student.archived_at === null &&
+        enrollmentResult.rows.some((e) => e.completed === true);
+      logger.info('Student delete blocked: student has records that must be kept', {
+        tenantId,
+        studentId: id,
+        blockers,
+        canArchive,
+      });
+      throw new AppError(
+        STUDENT_HAS_RECORDS_MESSAGE,
+        409,
+        undefined,
+        canArchive ? STUDENT_HAS_RECORDS_CAN_ARCHIVE : STUDENT_HAS_RECORDS_CANNOT_ARCHIVE
+      );
     }
 
-    logger.info('Successfully deleted student', { tenantId, studentId: id });
+    // Explicit deletes rather than relying on ON DELETE CASCADE, so this
+    // keeps working if those foreign keys are later tightened to RESTRICT.
+    await client.query(
+      'DELETE FROM student_guardians WHERE student_id = $1 AND tenant_id = $2',
+      [id, tenantId]
+    );
+    await client.query(
+      'DELETE FROM enrollments WHERE student_id = $1 AND tenant_id = $2',
+      [id, tenantId]
+    );
+    await client.query(
+      'DELETE FROM students WHERE id = $1 AND tenant_id = $2',
+      [id, tenantId]
+    );
+
+    await client.query('COMMIT');
+    logger.info('Permanently deleted student with no history', { tenantId, studentId: id });
   } catch (error) {
-    logger.error('Failed to delete student', error as Error, { tenantId, studentId: id });
+    await client.query('ROLLBACK');
+    if (!(error instanceof AppError)) {
+      logger.error('Failed to delete student', error as Error, { tenantId, studentId: id });
+    }
     throw error;
+  } finally {
+    client.release();
   }
 };
 
