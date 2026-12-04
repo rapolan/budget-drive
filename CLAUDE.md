@@ -35,6 +35,7 @@ BSV blockchain integration exists but is **currently disabled** behind a feature
 - New migrations are **append-only**: add a new numbered `.sql` file; never edit an existing migration. `001_baseline` was squashed pre-production on 2026-07-27 (zero production databases existed at the time). From the first production deployment onward, migrations are append-only with NO exceptions — never squash, renumber, or edit an existing migration again.
 - API responses follow the existing `{ success, data, message }` envelope — match it.
 - Validation happens at the route layer using the hand-rolled middleware in `backend/src/middleware/validate.ts` (`validateRequired`, `validateRequiredOneOf`, `validateDateRangePair`, `validateNumeric`, etc.) — plain closures that throw `AppError(400)`. `express-validator` is a listed dependency but is unused; don't introduce it alongside the existing pattern.
+- Route tests must send the **real frontend payload shape**, copied from the component and `frontend/src/api/*` module that calls the route, including explicit `null`s, empty arrays and `0`. A test body that is tidier than what the UI sends hides real 400s. Optional validators treat `undefined` and `null` as "not provided".
 - No new dependencies without asking first. The dependency list was recently pruned — keep it lean.
 - Frontend data fetching goes through `frontend/src/api/*` modules and TanStack Query. No fetch/axios calls inside components.
 - New buttons use `common/Button`. Do not hand-roll button classes.

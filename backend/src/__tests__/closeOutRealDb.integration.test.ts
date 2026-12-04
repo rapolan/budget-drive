@@ -1326,4 +1326,188 @@ describe('real-Postgres: Close out student (§67)', () => {
     expect(res.status).toBe(400);
     expect(await closeOutRows(studentId)).toHaveLength(0);
   });
+
+  // ---------------------------------------------------------------------
+  // HTTP with the EXACT payloads the real screens send (nulls included).
+  // Copied from CloseOutDialog.tsx, CloseOutPanel.tsx, DeleteStudentDialog.tsx
+  // and frontend/src/api/students.ts - a route test with a tidier body than
+  // the UI sends is how "Keep owed" shipped broken (writeOffReasonCode: null
+  // was rejected by the optional validator).
+  // ---------------------------------------------------------------------
+
+  /** CloseOutDialog's closeOutMutation body, field for field. */
+  function dialogPayload(overrides: Record<string, unknown> = {}) {
+    return {
+      reasonCode: 'moved_away',
+      note: null,
+      balanceAction: 'keep_owed',
+      writeOffReasonCode: null,
+      writeOffNote: null,
+      expectedOutstanding: 0,
+      expectedFutureLessonIds: [] as string[],
+      lateFeeLessonIds: [] as string[],
+      notifyStudent: false,
+      ...overrides,
+    };
+  }
+
+  it('real payload: CloseOutDialog "Keep owed" with null write-off fields and a balance succeeds', async () => {
+    if (!TEST_DATABASE_URL) return;
+    const { studentId, enrollmentId } = await makeStudent();
+    await addLessonOn(enrollmentId, '2026-10-01', '09:00:00', { status: 'completed', cost: 60 });
+    const future = await addLessonFromNow(enrollmentId, 3 * 24 * 60);
+    const auth = `Bearer ${token(ownerId, 'owner')}`;
+
+    const previewRes = await request(app).get(`/api/v1/students/${studentId}/close-out`).set('Authorization', auth);
+    expect(previewRes.status).toBe(200);
+    expect(Number(previewRes.body.data.totalOwed)).toBe(60);
+
+    const res = await request(app)
+      .post(`/api/v1/students/${studentId}/close-out`)
+      .set('Authorization', auth)
+      .send(dialogPayload({ expectedOutstanding: 60, expectedFutureLessonIds: [future] }));
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ success: true, data: { amountKeptOwed: 60, archived: false, lessonsCancelled: 1 } });
+    expect(await writeOffRows(enrollmentId)).toHaveLength(0);
+  });
+
+  it('real payload: nothing owed, no upcoming lessons (expectedOutstanding 0, empty id lists) succeeds and archives', async () => {
+    if (!TEST_DATABASE_URL) return;
+    const { studentId } = await makeStudent();
+    const res = await request(app)
+      .post(`/api/v1/students/${studentId}/close-out`)
+      .set('Authorization', `Bearer ${token(adminId, 'admin')}`)
+      .send(dialogPayload({ reasonCode: 'duplicate_record' }));
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ archived: true, lessonsCancelled: 0, amountKeptOwed: 0 });
+  });
+
+  it('real payload: "Other" with a note, write off with a null write-off note, a ticked late fee, notify on', async () => {
+    if (!TEST_DATABASE_URL) return;
+    const { studentId, enrollmentId } = await makeStudent();
+    await addLessonOn(enrollmentId, '2026-10-01', '09:00:00', { status: 'completed', cost: 80 });
+    const soon = await addLessonFromNow(enrollmentId, 6 * 60);
+    const res = await request(app)
+      .post(`/api/v1/students/${studentId}/close-out`)
+      .set('Authorization', `Bearer ${token(ownerId, 'owner')}`)
+      .send(
+        dialogPayload({
+          reasonCode: 'other',
+          note: 'Family relocating',
+          balanceAction: 'write_off',
+          writeOffReasonCode: 'goodwill',
+          writeOffNote: null,
+          expectedOutstanding: 80,
+          expectedFutureLessonIds: [soon],
+          lateFeeLessonIds: [soon],
+          notifyStudent: true,
+        })
+      );
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ amountWrittenOff: 80, archived: true, feeFlagsCreated: 1, studentNotified: true });
+  });
+
+  it('real payload: a non-allowed or empty write-off reason is still a 400', async () => {
+    if (!TEST_DATABASE_URL) return;
+    const { studentId } = await makeStudent();
+    const auth = `Bearer ${token(ownerId, 'owner')}`;
+    for (const writeOffReasonCode of ['', 'forgiven', 7]) {
+      const res = await request(app)
+        .post(`/api/v1/students/${studentId}/close-out`)
+        .set('Authorization', auth)
+        .send(dialogPayload({ writeOffReasonCode }));
+      expect(res.status).toBe(400);
+    }
+    expect(await closeOutRows(studentId)).toHaveLength(0);
+  });
+
+  it('real payload: CloseOutPanel write-off and reversal (null notes), and the write-offs list', async () => {
+    if (!TEST_DATABASE_URL) return;
+    const { studentId, enrollmentId } = await makeStudent();
+    await addLessonOn(enrollmentId, '2026-10-01', '09:00:00', { status: 'completed', cost: 45 });
+    const auth = `Bearer ${token(ownerId, 'owner')}`;
+    expect(
+      (await request(app).post(`/api/v1/students/${studentId}/close-out`).set('Authorization', auth).send(dialogPayload({ expectedOutstanding: 45 })))
+        .status
+    ).toBe(200);
+
+    const wo = await request(app)
+      .post(`/api/v1/students/${studentId}/write-off`)
+      .set('Authorization', auth)
+      .send({ reasonCode: 'uncollectable', note: null, expectedOutstanding: 45 });
+    expect(wo.status).toBe(200);
+    expect(Number(wo.body.data.amountWrittenOff)).toBe(45);
+
+    const list = await request(app).get(`/api/v1/students/${studentId}/write-offs`).set('Authorization', auth);
+    expect(list.status).toBe(200);
+    expect(list.body.data).toHaveLength(1);
+
+    const rev = await request(app)
+      .post(`/api/v1/write-offs/${list.body.data[0].id}/reverse`)
+      .set('Authorization', auth)
+      .send({ reasonCode: 'family_paid', note: null });
+    expect(rev.status).toBe(200);
+    expect(await writeOffRows(enrollmentId)).toHaveLength(2);
+  });
+
+  it('real payload: DeleteStudentDialog DELETE (no body) - a typo student is deleted, one with history gets the 409 with meta', async () => {
+    if (!TEST_DATABASE_URL) return;
+    const auth = `Bearer ${token(ownerId, 'owner')}`;
+    const typo = await makeStudent();
+    const del = await request(app).delete(`/api/v1/students/${typo.studentId}`).set('Authorization', auth);
+    expect(del.status).toBe(200);
+
+    const kept = await makeStudent();
+    await addLessonOn(kept.enrollmentId, '2026-10-01', '09:00:00', { status: 'completed', cost: 45 });
+    const blocked = await request(app).delete(`/api/v1/students/${kept.studentId}`).set('Authorization', auth);
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.meta).toMatchObject({ canCloseOut: true });
+  });
+
+  // ---------------------------------------------------------------------
+  // closeOutAvailable: the list and the record offer Close out exactly when
+  // the server would accept it (same rule, closeOutUnavailableReasonFor).
+  // ---------------------------------------------------------------------
+
+  it('closeOutAvailable matches the server rule on the record and the list: active yes; completed, closed out, archived no', async () => {
+    if (!TEST_DATABASE_URL) return;
+    const tid = await makeTenant('availability');
+    const admin = await makeUser(tid, 'admin');
+    const active = await makeStudent(tid);
+    const completed = await makeStudent(tid);
+    await pool.query(
+      `UPDATE enrollments SET status = 'completed', completed = true, completed_at = now() WHERE id = $1`,
+      [completed.enrollmentId]
+    );
+    const closedOut = await makeStudent(tid);
+    await closeOut(closedOut.studentId, {}, tid, admin);
+    // Withdrawn the old way (plain Withdraw), then closed out: the close-out
+    // links no enrollment, yet the student is still "already closed out".
+    const legacy = await makeStudent(tid);
+    await pool.query(`UPDATE enrollments SET status = 'withdrawn', withdrawn_at = now() WHERE id = $1`, [legacy.enrollmentId]);
+    const legacyAvailableBefore = (await studentService.getStudentById(legacy.studentId, tid))?.closeOutAvailable;
+    await closeOut(legacy.studentId, {}, tid, admin);
+
+    const expected: Record<string, boolean> = {
+      [active.studentId]: true,
+      [completed.studentId]: false,
+      [closedOut.studentId]: false,
+      [legacy.studentId]: false,
+    };
+    const list = (await studentService.getAllStudents(tid, 1, 50)).students;
+    for (const [id, available] of Object.entries(expected)) {
+      const record = await studentService.getStudentById(id, tid);
+      const serverSays = (await preview(id, tid)).available;
+      expect(record?.closeOutAvailable).toBe(available);
+      expect(serverSays).toBe(available);
+      const row = list.find((s) => s.id === id);
+      if (row) expect(row.closeOutAvailable).toBe(available);
+    }
+    expect(legacyAvailableBefore).toBe(true);
+    // The legacy close-out is now shown on the record (it used to be missed).
+    expect((await studentService.getStudentById(legacy.studentId, tid))?.closeOut?.reasonCode).toBe('moved_away');
+    // The active student is in the (non-archived) list with the flag.
+    expect(list.find((s) => s.id === active.studentId)?.closeOutAvailable).toBe(true);
+  });
 });
+

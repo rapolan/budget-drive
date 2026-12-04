@@ -2163,6 +2163,15 @@ npx vitest run src/components/students/CloseOutDialog.test.tsx src/components/st
 - **`getCloseOutLabel`:** "Closed out - owes $150" / "Closed out - Moved away".
 - **Payment history:** write-off and reversal rows with Balance, and Total Due includes the written-off amount.
 
+**Rule: route tests use the real frontend payload.** Every HTTP test for a route a screen calls must send the body that screen sends, copied from the component and its `frontend/src/api/*` call, including explicit `null`s, empty arrays and `0`. "Keep owed" shipped broken because the route tests sent no `writeOffReasonCode`, while the dialog sends `writeOffReasonCode: null`, which the optional validator rejected. The `real payload:` tests in `closeOutRealDb.integration.test.ts` cover every close-out route this way:
+- close-out with Keep owed (nulls), with nothing owed (`0`, `[]`), and with Other, write-off, a late fee and notify;
+- the write-off and reversal from the panel (`note: null`) and the write-offs list;
+- delete with no body.
+
+Before the fix, the three Keep-owed payloads failed with *"Invalid writeOffReasonCode"*. `validateOneOf.test.ts` covers the validator itself: null and missing are "not provided", while `''` and anything else is a 400.
+
+**Close out is offered only when available:** `closeOutAvailable` on the record and the list equals the preview's `available` for an active student (yes), and for completed, closed-out and old-style-withdrawn-then-closed-out students (no). That last student's close-out is shown on the record. `CloseOutPanel.test.tsx` hides the button when it's unavailable or the role can't close out.
+
 **Manual (`npm run local-env`), as `owner@example.com`:**
 1. Open a student with past and future lessons and a balance. On the Enrollments tab, choose **Close out student**, pick a reason, and read the summary. **Pass:** the numbers match the record.
 2. Confirm with Keep owed. **Pass:** the student shows "Closed out - owes $X" on Students and Payments and in Who owes you. The future lessons are cancelled and the past ones unchanged. Archive shows "1 student waiting on an unpaid balance".

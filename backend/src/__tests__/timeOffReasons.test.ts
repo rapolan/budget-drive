@@ -133,7 +133,14 @@ describe('PUT /availability/time-off/:id - reason', () => {
     expect(res.status).toBe(200);
   });
 
-  it.each([['Vacation'], ['Sick leave'], [''], [null]])('rejects reason %j with the same 400 and saves nothing', async (reason) => {
+  it('reason: null means "not provided" - the reason is left unchanged, never set to NULL', async () => {
+    asStaff();
+    const res = await update({ isApproved: true, reason: null });
+    expect(res.status).toBe(200);
+    expect(service.updateTimeOff).toHaveBeenCalledWith(TIME_OFF_ID, TENANT_ID, { isApproved: true });
+  });
+
+  it.each([['Vacation'], ['Sick leave'], ['']])('rejects reason %j with the same 400 and saves nothing', async (reason) => {
     asStaff();
     const res = await update({ reason });
     expect(res.status).toBe(400);

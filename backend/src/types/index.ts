@@ -411,6 +411,9 @@ export interface Student {
   // lists say "Closed out - owes $150" for a student kept in view because
   // money is still owed.
   closeOut?: StudentCloseOutSummary | null;
+  // Close out (§67) can run for this student right now - the same rule
+  // closeOutService enforces, so the UI never offers what it would refuse.
+  closeOutAvailable?: boolean;
 
   // Blockchain
   codaRowId: string | null;

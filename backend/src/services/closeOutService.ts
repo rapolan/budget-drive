@@ -61,6 +61,7 @@ import {
 import * as feeFlagService from './feeFlagService';
 import { sealAndArchiveStudent } from './studentService';
 import { computeWriteOffLedgerHash } from './receiptService';
+import { closeOutUnavailableReasonFor } from './closeOutRecords';
 
 const logger = createLogger('CloseOutService');
 
@@ -212,17 +213,12 @@ async function loadCloseOutState(
  * rule to decide whether to show "Close out instead".
  */
 function closeOutUnavailableReason(state: CloseOutState): string | null {
-  if (state.student.archivedAt) {
-    return 'This student is archived. Restore them from the Archive first.';
-  }
-  const hasActive = state.enrollments.some((e) => e.status === 'active');
-  const hasLegacyWithdrawn = !state.hasCloseOut && state.enrollments.some((e) => e.status === 'withdrawn' && !e.completed);
-  if (!hasActive && !hasLegacyWithdrawn) {
-    return state.hasCloseOut
-      ? 'This student is already closed out.'
-      : 'This student has no active enrollment to close out. A student who finished can be archived instead.';
-  }
-  return null;
+  return closeOutUnavailableReasonFor({
+    archived: !!state.student.archivedAt,
+    hasActive: state.enrollments.some((e) => e.status === 'active'),
+    hasOpenWithdrawn: state.enrollments.some((e) => e.status === 'withdrawn' && !e.completed),
+    hasCloseOut: state.hasCloseOut,
+  });
 }
 
 // ---------------------------------------------------------------------------

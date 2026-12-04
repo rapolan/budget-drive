@@ -26,6 +26,10 @@ interface CloseOutPanelProps {
   // The student's shared server-side balance, never recomputed here.
   outstanding: number;
   archived: boolean;
+  // The server's own answer (student.closeOutAvailable) - the same rule it
+  // enforces, so the button never appears for a student it would refuse
+  // (completed, already closed out, archived).
+  closeOutAvailable: boolean;
   // Owner/admin: may close out, write off and reverse (the server gates too).
   canManage: boolean;
   onStartCloseOut: () => void;
@@ -91,6 +95,7 @@ export const CloseOutPanel: React.FC<CloseOutPanelProps> = ({
   closeOut,
   outstanding,
   archived,
+  closeOutAvailable,
   canManage,
   onStartCloseOut,
 }) => {
@@ -135,7 +140,7 @@ export const CloseOutPanel: React.FC<CloseOutPanelProps> = ({
   });
 
   if (!closeOut) {
-    if (!canManage || archived) return null;
+    if (!canManage || archived || !closeOutAvailable) return null;
     return (
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-edge p-3">
         <p className="text-sm text-tx-secondary">

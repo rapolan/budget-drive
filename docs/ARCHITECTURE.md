@@ -2363,6 +2363,10 @@ Restore works as before. A re-archive recomputes the seal.
 
 Another school's student or write-off returns **404**.
 
+**Optional fields and null.** The dialog sends explicit nulls (`note`, `writeOffReasonCode`, `writeOffNote`) for fields it isn't using. `validateOneOf(..., { required: false })` treats `undefined` and `null` as "not provided", and removes a null from the body so later layers see a missing field. `''` and any other non-allowed value is still a 400. The only other optional use, `PUT /availability/time-off/:id` `reason`, therefore now accepts `reason: null` and leaves the reason unchanged. It used to be a 400; setting it to NULL would violate `NOT NULL`.
+
+**When Close out is offered.** One rule, `closeOutUnavailableReasonFor` in `closeOutRecords.ts`: available when the student is not archived and either has an active enrollment, or has a withdrawn, uncompleted enrollment and no close-out yet. `closeOutService` uses it to refuse. The student list and record use it for `closeOutAvailable`, from facts selected with the student row (`closeOutFactsColumnsSql`, no extra query), so a completed or already closed-out student is never offered the action. The record's close-out is looked up by student, so closing out an already-withdrawn enrollment, which links no enrollment, still shows.
+
 The §66 delete 409 now:
 - names the blockers, e.g. *"This student has a completed enrollment and 2 lessons, which must be kept, so they can't be deleted."*;
 - returns `meta.blockers` (blocker kinds) and `meta.canCloseOut`. That is true for a non-archived student with an active enrollment, or with a withdrawn, uncompleted enrollment and no close-out yet.

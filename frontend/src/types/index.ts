@@ -299,6 +299,9 @@ export interface Student {
   // closed out and later re-enrolled is no longer "closed out"). null/absent
   // otherwise. Drives the "Closed out - owes $X" label.
   closeOut?: StudentCloseOutSummary | null;
+  // Close out (§67) can run right now - resolved server-side with the same
+  // rule the server enforces. Show the action only when true.
+  closeOutAvailable?: boolean;
 }
 
 export interface StudentCloseOutSummary {

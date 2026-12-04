@@ -22,7 +22,12 @@ import {
   getEnrollmentsForStudent,
 } from './enrollmentService';
 import { loadEnrollmentBalances, combinePaymentSummaries, totalOutstanding, Queryable } from './balanceService';
-import { getLatestCloseOutsBatch } from './closeOutRecords';
+import {
+  getLatestCloseOutsBatch,
+  closeOutUnavailableReasonFor,
+  closeOutFactsColumnsSql,
+  takeCloseOutFacts,
+} from './closeOutRecords';
 
 const logger = createLogger('StudentService');
 
@@ -104,15 +109,21 @@ async function attachProgress(students: Student[], tenantId: string): Promise<St
     list.push(b.summary);
     summariesByStudent.set(b.studentId, list);
   }
-  // A close-out only matters for a student with no active enrollment whose
-  // enrollment a close-out withdrew (close_out_id set), so only those are
-  // looked up - none, for almost every page, and no extra query then.
-  const possiblyClosedOutIds = studentIds.filter(id => {
-    const btw = activeEnrollments.get(id);
-    const de = deEnrollments.get(id);
-    return (btw?.closeOutId || de?.closeOutId) && btw?.status !== 'active' && de?.status !== 'active';
+  // Close out (§67): the availability facts came with each student row
+  // (closeOutFactsColumnsSql - no extra query). Available uses the same
+  // rule the server enforces, so the list never offers Close out to a
+  // student it would refuse. The latest close-out is looked up only for
+  // students that have one and no active enrollment.
+  const closeOutFacts = new Map(students.map(s => [s.id, takeCloseOutFacts(s)]));
+  const closedOutIds = studentIds.filter(id => {
+    const facts = closeOutFacts.get(id);
+    return facts?.hasCloseOut && !facts.hasActive;
   });
-  const closeOutsByStudent = await getLatestCloseOutsBatch(tenantId, possiblyClosedOutIds, timezone);
+  const closeOutsByStudent = await getLatestCloseOutsBatch(tenantId, closedOutIds, timezone);
+  const isCloseOutAvailable = (id: string) => {
+    const facts = closeOutFacts.get(id);
+    return facts !== undefined && closeOutUnavailableReasonFor(facts) === null;
+  };
 
   const minorIds = students
     .filter(s => {
@@ -238,6 +249,7 @@ async function attachProgress(students: Student[], tenantId: string): Promise<St
       deEnrollment,
       paymentSummary,
       closeOut: closeOutsByStudent.get(student.id) ?? null,
+      closeOutAvailable: isCloseOutAvailable(student.id),
       hasOutstandingFee,
       outstandingFeeAmount,
       primaryGuardian: primaryGuardian
@@ -283,7 +295,7 @@ export const getAllStudents = async (
     // column (AuditColumn) - left joins since created_by/updated_by are
     // nullable and users.id ON DELETE SET NULL can leave them null too.
     const result = await query(
-      `SELECT s.*, cu.full_name AS created_by_name, uu.full_name AS updated_by_name
+      `SELECT s.*, cu.full_name AS created_by_name, uu.full_name AS updated_by_name${closeOutFactsColumnsSql('s')}
        FROM students s
        LEFT JOIN users cu ON cu.id = s.created_by
        LEFT JOIN users uu ON uu.id = s.updated_by
@@ -326,7 +338,7 @@ export const getStudentById = async (
   logger.debug('Fetching student by ID', { tenantId, studentId: id });
 
   const result = await query(
-    `SELECT s.*, cu.full_name AS created_by_name, uu.full_name AS updated_by_name
+    `SELECT s.*, cu.full_name AS created_by_name, uu.full_name AS updated_by_name${closeOutFactsColumnsSql('s')}
      FROM students s
      LEFT JOIN users cu ON cu.id = s.created_by
      LEFT JOIN users uu ON uu.id = s.updated_by
@@ -346,6 +358,7 @@ export const getStudentById = async (
   // (see getDisplayDriverTrainingEnrollmentsBatch's doc comment) inside
   // that same enrollments list, rather than querying it twice.
   const student = keysToCamel(result.rows[0]) as Student;
+  const closeOutFacts = takeCloseOutFacts(student);
   const tenantSettings = await getTenantSettings(tenantId);
   const timezone = resolveTenantTimezone(tenantSettings?.timezone);
   const age = calculateAge(student.dateOfBirth, timezone);
@@ -390,11 +403,15 @@ export const getStudentById = async (
   // getEnrollmentsForStudent come from balanceService, the one shared
   // balance calculation - summed here, never recomputed.
   const paymentSummary = combinePaymentSummaries(enrollments.map(e => e.paymentSummary));
-  // Only a student with an enrollment a close-out withdrew, and none
-  // active, has a close-out to show (no extra query otherwise).
-  const closeOut = !enrollments.some(e => e.closeOutId) || enrollments.some(e => e.status === 'active')
-    ? null
-    : (await getLatestCloseOutsBatch(tenantId, [student.id], timezone)).get(student.id) ?? null;
+  // Close out (§67): the facts came with the student row (no extra
+  // query). A student with a close-out and no active enrollment shows it -
+  // looked up by student, so a close-out of an already-withdrawn enrollment
+  // (which links no enrollment) is shown too. Available uses the same rule
+  // the server enforces (closeOutUnavailableReasonFor).
+  const closeOut = closeOutFacts.hasCloseOut && !closeOutFacts.hasActive
+    ? (await getLatestCloseOutsBatch(tenantId, [student.id], timezone)).get(student.id) ?? null
+    : null;
+  const closeOutAvailable = closeOutUnavailableReasonFor(closeOutFacts) === null;
 
   // Payments-adjustments: resolves "who set it" for the arrangement
   // dialog's own "Last set <date> by <name>" display - a single lookup
@@ -416,6 +433,7 @@ export const getStudentById = async (
     enrollments,
     paymentSummary,
     closeOut,
+    closeOutAvailable,
     activeEnrollment: activeDriverTraining
       ? {
           id: activeDriverTraining.id,
@@ -1429,7 +1447,7 @@ export const getStudentsByStatus = async (
   status: 'active' | 'completed' | 'inactive' | 'suspended'
 ): Promise<Student[]> => {
   const result = await query(
-    `SELECT s.*
+    `SELECT s.*${closeOutFactsColumnsSql('s')}
      FROM students s
      JOIN enrollments e ON e.student_id = s.id AND e.program_type = 'driver_training'
      WHERE s.tenant_id = $1 AND e.tenant_id = $1 AND e.status = $2
@@ -1455,7 +1473,7 @@ export const getStudentsByInstructor = async (
 ): Promise<Student[]> => {
   const statusFilter = includeHistory ? '' : " AND e.status = 'active'";
   const result = await query(
-    `SELECT DISTINCT s.*
+    `SELECT DISTINCT s.*${closeOutFactsColumnsSql('s')}
      FROM students s
      JOIN enrollments e ON e.student_id = s.id AND e.program_type = 'driver_training'${statusFilter}
      WHERE s.tenant_id = $1 AND e.tenant_id = $1 AND e.assigned_instructor_id = $2

@@ -3164,6 +3164,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                 closeOut={studentDetailData?.data?.closeOut ?? null}
                 outstanding={Number(studentDetailData?.data?.paymentSummary?.outstandingBalance ?? 0)}
                 archived={Boolean(studentDetailData?.data?.archivedAt)}
+                closeOutAvailable={studentDetailData?.data?.closeOutAvailable === true}
                 canManage={canCloseOut && !!studentDetailData?.data}
                 onStartCloseOut={() => setIsClosingOut(true)}
               />
