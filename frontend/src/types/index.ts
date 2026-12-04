@@ -759,6 +759,13 @@ export interface WhoOwesYouRow {
   // §67: the close-out reason when this enrollment was closed out with the
   // balance kept owed - the row reads "Closed out - owes $X".
   closeOutReasonCode?: string | null;
+  // The student's whole remaining balance (every enrollment) - what a
+  // write-off covers.
+  studentAmountOwed?: number;
+  // Close out / Write off can run for this student now - resolved
+  // server-side with the rules the server enforces.
+  closeOutAvailable?: boolean;
+  writeOffAvailable?: boolean;
 }
 
 export interface ReceiptAdjustmentLine {

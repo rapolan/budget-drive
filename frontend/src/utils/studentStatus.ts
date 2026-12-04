@@ -468,7 +468,7 @@ export function getNeedsAttentionReasons(
  * and reads the SAME classroomAttendance data the Classroom roster and
  * EnrollmentSubPanel already read.
  */
-export type DeComputedStatus = 'no_enrollment' | 'unassigned' | 'enrolled' | 'completed';
+export type DeComputedStatus = 'no_enrollment' | 'unassigned' | 'enrolled' | 'completed' | 'withdrawn';
 
 export interface DeStatusInfo {
   status: DeComputedStatus;
@@ -482,6 +482,16 @@ export function computeDeStatus(deEnrollment: DeEnrollmentSummary | null | undef
       status: 'no_enrollment',
       displayStatus: 'No DE Enrollment',
       reason: 'No driver_education enrollment',
+    };
+  }
+
+  // A withdrawn (or closed-out, §67) DE enrollment is over - never shown as
+  // "N hours logged" / "N/4 days attended" as if still in progress.
+  if (deEnrollment.status === 'withdrawn' && !deEnrollment.completed) {
+    return {
+      status: 'withdrawn',
+      displayStatus: 'Withdrawn',
+      reason: 'Driver education enrollment withdrawn',
     };
   }
 

@@ -61,7 +61,7 @@ import {
 import * as feeFlagService from './feeFlagService';
 import { sealAndArchiveStudent } from './studentService';
 import { computeWriteOffLedgerHash } from './receiptService';
-import { closeOutUnavailableReasonFor } from './closeOutRecords';
+import { closeOutUnavailableReasonFor, writeOffUnavailableReasonFor } from './closeOutRecords';
 
 const logger = createLogger('CloseOutService');
 
@@ -644,15 +644,22 @@ export async function writeOffStudentBalance(
       throw new AppError('This student is archived. Restore them from the Archive first.', 409);
     }
     const enrollments = await client.query(
-      `SELECT id, status FROM enrollments WHERE student_id = $1 AND tenant_id = $2 FOR UPDATE`,
+      `SELECT id, status, completed FROM enrollments WHERE student_id = $1 AND tenant_id = $2 FOR UPDATE`,
       [studentId, tenantId]
     );
     const closeOuts = await client.query(
       `SELECT count(*) AS n FROM student_close_outs WHERE student_id = $1 AND tenant_id = $2`,
       [studentId, tenantId]
     );
-    if (Number(closeOuts.rows[0].n) === 0 || enrollments.rows.some((e) => e.status === 'active')) {
-      throw new AppError('Only a closed-out student\'s balance can be written off here.', 409, undefined, CLOSE_OUT_NOT_AVAILABLE);
+    // The same rule Who owes you uses to offer Write off.
+    const writeOffUnavailable = writeOffUnavailableReasonFor({
+      archived: false,
+      hasActive: enrollments.rows.some((e) => e.status === 'active'),
+      hasOpenWithdrawn: enrollments.rows.some((e) => e.status === 'withdrawn' && !e.completed),
+      hasCloseOut: Number(closeOuts.rows[0].n) > 0,
+    });
+    if (writeOffUnavailable) {
+      throw new AppError(writeOffUnavailable, 409, undefined, CLOSE_OUT_NOT_AVAILABLE);
     }
 
     const balances = await loadEnrollmentBalances(tenantId, { studentId }, client);

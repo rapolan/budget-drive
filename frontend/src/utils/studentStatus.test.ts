@@ -614,3 +614,23 @@ describe('getCloseOutLabel - Close out student (docs/ARCHITECTURE.md section 67)
     expect(info.reason).toBe('Closed out - owes $150');
   });
 });
+
+describe('computeDeStatus - a withdrawn DE enrollment is over, not "in progress"', () => {
+  const base = {
+    id: 'de-1',
+    completed: false,
+    deDeliveryMode: 'online' as const,
+    manualCompletedHours: 12,
+    cohortName: null,
+    awaitingCertificate: false,
+  };
+
+  it('shows "Withdrawn" instead of "12 hours logged"', () => {
+    expect(computeDeStatus({ ...base, status: 'withdrawn' })).toMatchObject({ status: 'withdrawn', displayStatus: 'Withdrawn' });
+  });
+
+  it('an active one still shows its hours', () => {
+    expect(computeDeStatus({ ...base, status: 'active' }).displayStatus).toBe('12 hours logged');
+  });
+});
+

@@ -19,6 +19,7 @@ vi.mock('@/api', async () => {
       archive: vi.fn(),
       archiveHold: vi.fn(),
       clearArchiveHold: vi.fn(),
+      getCloseOutPreview: vi.fn(),
     },
     guardiansApi: {
       ...actual.guardiansApi,
@@ -3016,3 +3017,39 @@ describe('StudentModal - Archive manual overrides (Progress tab)', () => {
     expect(screen.queryByRole('button', { name: /hold active/i })).not.toBeInTheDocument();
   });
 });
+
+describe('StudentModal header - "Close out" (feat/student-close-out)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  async function headerAfterLoad(closeOutAvailable: boolean, canCloseOut: boolean) {
+    (studentsApi.getById as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: { hasCompletedInternalDe: false, closeOutAvailable },
+    });
+    renderModal(editableStudent(), { canCloseOut });
+    // Owner/admin load the detail on open (for this button); others don't need it.
+    if (canCloseOut) await waitFor(() => expect(studentsApi.getById).toHaveBeenCalledWith('student-1'));
+  }
+
+  it('shows Close out to an owner/admin when the server says it is available, and opens the dialog', async () => {
+    (studentsApi.getCloseOutPreview as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
+    await headerAfterLoad(true, true);
+    const button = await screen.findByRole('button', { name: /close out/i });
+    fireEvent.click(button);
+    expect(await screen.findByRole('heading', { name: 'Close out Existing Student' })).toBeInTheDocument();
+  });
+
+  it('hides it when close-out is not available (completed, already closed out, archived)', async () => {
+    await headerAfterLoad(false, true);
+    await screen.findByText('Existing Student');
+    expect(screen.queryByRole('button', { name: /close out/i })).not.toBeInTheDocument();
+  });
+
+  it('hides it from a role that cannot close out, even when available', async () => {
+    await headerAfterLoad(true, false);
+    await screen.findByText('Existing Student');
+    expect(screen.queryByRole('button', { name: /close out/i })).not.toBeInTheDocument();
+  });
+});
+

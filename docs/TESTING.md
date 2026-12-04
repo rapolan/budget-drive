@@ -2172,13 +2172,36 @@ Before the fix, the three Keep-owed payloads failed with *"Invalid writeOffReaso
 
 **Close out is offered only when available:** `closeOutAvailable` on the record and the list equals the preview's `available` for an active student (yes), and for completed, closed-out and old-style-withdrawn-then-closed-out students (no). That last student's close-out is shown on the record. `CloseOutPanel.test.tsx` hides the button when it's unavailable or the role can't close out.
 
+**Student actions menu and Who owes you** (frontend; run under `TZ=UTC` and `TZ=America/Los_Angeles`):
+```bash
+cd frontend
+npx vitest run src/pages/Students.test.tsx src/components/payments/WhoOwesYouList.test.tsx   src/components/students/StudentModal.test.tsx src/components/students/CloseOutPanel.test.tsx
+```
+**Pass:**
+- **Students list, table and card views alike:**
+  - **Menu by role:** owner/admin get Edit, Book lesson, Close out and Delete. Close out is missing when `closeOutAvailable` is false. Staff, instructor and viewer get Edit and Book lesson only.
+  - **One menu per student:** no loose Edit, Book or Delete icons.
+  - **Delete:** opens the confirm, and a 409 is shown. **Close out** opens the dialog.
+  - **Keyboard:** Enter opens on Edit; ↓, End and wrap-around move focus; Escape closes and refocuses the trigger.
+  - **375px phone:** the menu stays inside the screen, the trigger is 40px and the rows are 44px.
+- **Record header:** Close out shows only for owner/admin when available, and opens the dialog.
+- **Who owes you:** no menu for other roles. A still-enrolled student gets Record payment and Close out; a closed-out student gets Record payment and Write off. Write off sends `{ reasonCode, note: null, expectedOutstanding: <student total> }`.
+- **Backend (real DB):** Who owes you flags match the server's own rules, and the write-off of `studentAmountOwed` is accepted.
+- **`ActionMenu.test.tsx`:** the menu stays open and re-anchors when the page scrolls with the trigger still on screen (this failed under the old close-on-any-scroll), and closes once the trigger scrolls off. An outside tap closes it; choosing an item runs it and closes; no items renders nothing.
+- **`studentStatus.test.ts` / `Students.test.tsx`:** a withdrawn, uncompleted DE enrollment is "Withdrawn"; a closed-out DE-only student reads "Closed out" in the list, not "hours logged".
+
 **Manual (`npm run local-env`), as `owner@example.com`:**
-1. Open a student with past and future lessons and a balance. On the Enrollments tab, choose **Close out student**, pick a reason, and read the summary. **Pass:** the numbers match the record.
+1. Open a student with past and future lessons and a balance. Choose **Close out** in the record's header (or from the list's ⋯ menu), pick a reason, and read the summary. **Pass:** the numbers match the record.
 2. Confirm with Keep owed. **Pass:** the student shows "Closed out - owes $X" on Students and Payments and in Who owes you. The future lessons are cancelled and the past ones unchanged. Archive shows "1 student waiting on an unpaid balance".
 3. From the record, use **Write off $X**. **Pass:** the balance is 0, payment history shows the write-off row, and the student appears on the Archive worklist as "Closed out ... - balance settled".
 4. **Reverse** the write-off. **Pass:** the amount is owed again, and both rows are kept.
 5. Try to delete a student with lessons. **Pass:** the dialog lists the blockers and offers **Close out instead**.
-6. Sign in as `staff@example.com`. **Pass:** there is no Close out or write-off action.
+6. In both list views, open a student's ⋯ menu. **Pass:** Edit, Book lesson, Close out (when available) and Delete. Delete a just-created typo student. **Pass:** it is gone.
+7. In Payments → Who owes you, open the ⋯ menu. **Pass:** Close out for a still-enrolled student, and Write off for a closed-out one (this removes them from the list).
+8. At a 375px width, open the menu in both views. **Pass:** it stays inside the screen and an item can be tapped.
+9. Sign in as `staff@example.com`. **Pass:** the list menus show only Edit and Book lesson; the record has no Close out; Who owes you has no ⋯ menu, only Record payment.
+
+Note: the login limiter allows 10 sign-ins per 15 minutes per IP, so a scripted click-through should sign in once per role.
 
 ---
 

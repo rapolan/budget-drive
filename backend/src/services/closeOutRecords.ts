@@ -43,6 +43,21 @@ export function closeOutUnavailableReasonFor(facts: CloseOutAvailabilityFacts): 
 }
 
 /**
+ * THE standalone write-off rule (POST /students/:id/write-off): only a
+ * closed-out student with no active enrollment, not archived. Whether
+ * anything is owed is checked separately against the live balance.
+ */
+export function writeOffUnavailableReasonFor(facts: CloseOutAvailabilityFacts): string | null {
+  if (facts.archived) {
+    return 'This student is archived. Restore them from the Archive first.';
+  }
+  if (!facts.hasCloseOut || facts.hasActive) {
+    return "Only a closed-out student's balance can be written off here.";
+  }
+  return null;
+}
+
+/**
  * Extra columns for a `FROM students <alias>` SELECT that carry the
  * availability facts with the student row itself - no extra query, for a
  * list or a single record. Every subquery is tenant-scoped through the
@@ -59,6 +74,16 @@ export function closeOutFactsColumnsSql(alias = 's'): string {
                  AND cof_e.status = 'withdrawn' AND cof_e.completed IS NOT TRUE) AS close_out_fact_has_open_withdrawn,
        EXISTS (SELECT 1 FROM student_close_outs cof_c
                WHERE cof_c.tenant_id = ${alias}.tenant_id AND cof_c.student_id = ${alias}.id) AS close_out_fact_has_close_out`;
+}
+
+/** The same facts from a raw (snake_case) row that selected those columns. */
+export function closeOutFactsFromRow(row: Record<string, unknown>, archived: boolean): CloseOutAvailabilityFacts {
+  return {
+    archived,
+    hasActive: row.close_out_fact_has_active === true,
+    hasOpenWithdrawn: row.close_out_fact_has_open_withdrawn === true,
+    hasCloseOut: row.close_out_fact_has_close_out === true,
+  };
 }
 
 /**

@@ -10,6 +10,7 @@ import type { DateRangeValue } from '@/components/common';
 import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 import { useSessionState } from '@/hooks/useSessionState';
 import { useTenant } from '@/contexts/TenantContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/useToast';
 import { getMonthBoundaries, formatInstantDateInTenantZone, DEFAULT_TENANT_TIMEZONE } from '@/utils/timeFormat';
 import { formatMoney } from '@/utils/moneyFormat';
@@ -48,6 +49,10 @@ export const PaymentsPage: React.FC = () => {
   useSwipeNavigation();
   const navigate = useNavigate();
   const { tenantNow } = useTenant();
+  // Close out / Write off from Who owes you - owner/admin only (the server
+  // gates both too).
+  const { user } = useAuth();
+  const canManageStudents = user?.role === 'owner' || user?.role === 'admin';
   // The school's IANA zone, for showing a real instant (a payment's
   // createdAt) as the school's calendar day (fix/date-display, section 62).
   const schoolTimezone = tenantNow?.timezone ?? DEFAULT_TENANT_TIMEZONE;
@@ -563,6 +568,7 @@ export const PaymentsPage: React.FC = () => {
       <WhoOwesYouList
         onSelectStudent={handleSelectOwingStudent}
         onRecordPayment={handleRecordPaymentForOwingStudent}
+        canManageStudents={canManageStudents}
       />
 
       {/* Summary Stats - matches Students.tsx's stat-card treatment

@@ -16,6 +16,12 @@
 import { query } from '../config/database';
 import { computeReceiptNumber } from './receiptService';
 import { loadEnrollmentBalances, computeBalance } from './balanceService';
+import {
+  closeOutFactsColumnsSql,
+  closeOutFactsFromRow,
+  closeOutUnavailableReasonFor,
+  writeOffUnavailableReasonFor,
+} from './closeOutRecords';
 import { getTenantSettings } from './tenantService';
 import {
   resolveTenantTimezone,
@@ -194,6 +200,13 @@ export interface WhoOwesYouRow {
   // §67: the close-out reason when this enrollment was closed out with the
   // balance kept owed; null otherwise.
   closeOutReasonCode: string | null;
+  // The student's whole remaining balance (all enrollments) - what a
+  // write-off covers.
+  studentAmountOwed: number;
+  // Close out / Write off can run for this student right now (the same
+  // rules the server enforces).
+  closeOutAvailable: boolean;
+  writeOffAvailable: boolean;
 }
 
 /**
@@ -262,7 +275,7 @@ export async function getWhoOwesYou(tenantId: string): Promise<WhoOwesYouRow[]> 
        -- never a bare column read that pg would parse into a JS Date.
        ${tenantLocalTimestampSql('e.payment_arrangement_set_at', 2)} AS payment_arrangement_set_at_local,
        e.payment_arrangement_note,
-       arr_user.full_name AS payment_arrangement_set_by_name
+       arr_user.full_name AS payment_arrangement_set_by_name${closeOutFactsColumnsSql('s')}
      FROM enrollments e
      JOIN students s ON s.id = e.student_id
      LEFT JOIN oldest_unpaid_completed ouc ON ouc.enrollment_id = e.id
@@ -283,9 +296,20 @@ export async function getWhoOwesYou(tenantId: string): Promise<WhoOwesYouRow[]> 
   // because it's already tomorrow in UTC (or vice versa).
   const todayIso = tenantToday(timezone);
 
+  // A write-off covers the student's whole remaining balance (every
+  // enrollment), so each row also carries that student-level total.
+  const owedByStudent = new Map<string, number>();
+  for (const b of balances.values()) {
+    owedByStudent.set(b.studentId, round2((owedByStudent.get(b.studentId) ?? 0) + (b.summary.outstandingBalance ?? 0)));
+  }
+
   return result.rows
     .map((row) => {
       const amountOwed = balances.get(row.enrollment_id)?.summary.outstandingBalance ?? 0;
+      // Close out / Write off are offered only where the server would
+      // accept them - the same rules it enforces (closeOutRecords.ts).
+      // Archived students never reach this list (s.archived_at IS NULL).
+      const facts = closeOutFactsFromRow(row, false);
       const oldestDate: string = row.oldest_date;
       const ageDays = daysBetweenTenantDates(oldestDate, todayIso);
       const ageBucket: WhoOwesYouRow['ageBucket'] =
@@ -303,6 +327,9 @@ export async function getWhoOwesYou(tenantId: string): Promise<WhoOwesYouRow[]> 
         // §67: set when a close-out withdrew this enrollment and the
         // balance was kept owed - the row reads "Closed out - owes $X".
         closeOutReasonCode: row.close_out_reason_code ?? null,
+        studentAmountOwed: owedByStudent.get(row.student_id) ?? amountOwed,
+        closeOutAvailable: closeOutUnavailableReasonFor(facts) === null,
+        writeOffAvailable: writeOffUnavailableReasonFor(facts) === null,
         // Payments-adjustments: a row on an agreed arrangement shows an
         // amber "Payment arrangement" badge instead of the red age-bucket
         // badge (ageBucket is still computed/returned above regardless -

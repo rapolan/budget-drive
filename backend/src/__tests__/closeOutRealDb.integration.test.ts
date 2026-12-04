@@ -1509,5 +1509,36 @@ describe('real-Postgres: Close out student (§67)', () => {
     // The active student is in the (non-archived) list with the flag.
     expect(list.find((s) => s.id === active.studentId)?.closeOutAvailable).toBe(true);
   });
+
+  it('Who owes you rows offer Close out / Write off exactly as the server would accept them, with the student-level total', async () => {
+    if (!TEST_DATABASE_URL) return;
+    const tid = await makeTenant('owes-menu');
+    const admin = await makeUser(tid, 'admin');
+    // Still enrolled, owing: Close out yes, Write off no.
+    const active = await makeStudent(tid);
+    await addLessonOn(active.enrollmentId, '2026-10-01', '09:00:00', { status: 'completed', cost: 70, tid, instructor: await makeInstructor(tid) });
+    // Closed out with the balance kept owed, on two enrollments: Close out no, Write off yes.
+    const kept = await makeStudent(tid);
+    const keptInstructor = await makeInstructor(tid);
+    await addLessonOn(kept.enrollmentId, '2026-10-01', '09:00:00', { status: 'completed', cost: 50, tid, instructor: keptInstructor });
+    const keptDe = await addDeEnrollment(kept.studentId, 30, tid);
+    await closeOut(kept.studentId, {}, tid, admin);
+
+    const rows = await reporting.getWhoOwesYou(tid);
+    const activeRow = rows.find((r) => r.studentId === active.studentId)!;
+    expect(activeRow).toMatchObject({ closeOutAvailable: true, writeOffAvailable: false, studentAmountOwed: 70 });
+    const keptRows = rows.filter((r) => r.studentId === kept.studentId);
+    expect(keptRows.map((r) => r.enrollmentId).sort()).toEqual([kept.enrollmentId, keptDe].sort());
+    for (const r of keptRows) {
+      expect(r).toMatchObject({ closeOutAvailable: false, writeOffAvailable: true, studentAmountOwed: 80 });
+    }
+    // The server agrees: the write-off of the student-level total is accepted.
+    const { amountWrittenOff } = await closeOutService.writeOffStudentBalance(tid, kept.studentId, admin, {
+      reasonCode: 'goodwill',
+      expectedOutstanding: keptRows[0].studentAmountOwed,
+    });
+    expect(amountWrittenOff).toBe(80);
+    expect((await reporting.getWhoOwesYou(tid)).some((r) => r.studentId === kept.studentId)).toBe(false);
+  });
 });
 

@@ -2381,7 +2381,28 @@ Close-outs and write-offs count as history: a student with either can never be d
   - the lessons, with late-fee checkboxes;
   - the balance choice, with its write-off reason;
   - Notify.
-- `CloseOutPanel` (student record) shows the close-out info, the standalone write-off and the write-off list with **Reverse**.
+- **Where Close out starts** (owner/admin only, and only when `closeOutAvailable`):
+  - the student record's header (**Close out**, next to Book Lesson);
+  - the Students list's per-student **More (⋯)** menu;
+  - Payments → Who owes you;
+  - the blocked-delete dialog (**Close out instead**).
+- `CloseOutPanel` (record, Enrollments tab) is the close-out's history: who, when and why, the standalone write-off, and the write-off list with **Reverse**.
+- **Student actions are one menu** (`common/ActionMenu`, a WAI-ARIA menu button), identical in the card and table views:
+  - Edit and Book lesson (every role that sees the list);
+  - Close out (owner/admin, when available);
+  - Delete (owner/admin).
+
+  It replaced the scattered per-row Edit, Book and Delete icons, and the card view gains Delete. The quick status buttons (mark contacted, mark complete, fees paid or waived) stay on the row. The card keeps its primary **Book** button.
+- **Menu behaviour:**
+  - Keyboard: Enter, Space or ↓ opens it on the first item; ↑ ↓ Home End move; Escape closes and returns focus; Tab closes.
+  - Touch: a 40px trigger and 44px rows. The menu is clamped inside the viewport and flips above when there's no room below.
+  - It's portaled, so table overflow never clips it.
+  - On scroll or resize it re-anchors to its trigger, and closes only once the trigger leaves the screen. Scrolling inside the menu is ignored. (Closing on any scroll made it shut immediately when a page was still settling after a smooth scroll.)
+- **Withdrawn DE enrollments:** `computeDeStatus` returns `withdrawn` ("Withdrawn", muted badge) for a withdrawn, uncompleted DE enrollment. In the Students list, a closed-out student's DE status reads "Closed out" with the close-out label, as the BTW path already did, instead of "12 hours logged".
+- **Who owes you menu** (owner/admin): Record payment; Close out when `closeOutAvailable`; Write off when `writeOffAvailable`. Never Delete.
+  - Write off opens `WriteOffDialog` (the same `ReasonForm` as the record) for `studentAmountOwed`, the student's whole remaining balance across enrollments.
+  - Both flags come from the server, using `closeOutUnavailableReasonFor` / `writeOffUnavailableReasonFor`. The write-off route uses the same rule.
+  - Other roles keep only the Record payment button.
 - Payment history lists write-offs and reversals with the balance after each.
 - Total Due = Paid + Written off + Outstanding.
 - Students, Payments and Who owes you show "Closed out - owes $X" or "Closed out - <reason>".

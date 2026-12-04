@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ReasonForm } from './ReasonForm';
 import { studentsApi } from '@/api';
 import type { WriteOffEntry } from '@/api/students';
 import type { StudentCloseOutSummary } from '@/types';
@@ -11,13 +12,9 @@ import {
   getCloseOutReasonLabel,
   getWriteOffReasonLabel,
   getWriteOffReversalReasonLabel,
-  noteRequired,
 } from '@/utils/closeOutReasons';
 import { formatShortDate } from '@/utils/timeFormat';
 import { formatMoney } from '@/utils/moneyFormat';
-
-const fieldClass =
-  'w-full rounded-lg border border-edge-strong bg-surface px-3 py-2 text-sm text-tx-primary focus:outline-none focus:ring-2 focus:ring-primary';
 
 interface CloseOutPanelProps {
   studentId: string;
@@ -26,67 +23,13 @@ interface CloseOutPanelProps {
   // The student's shared server-side balance, never recomputed here.
   outstanding: number;
   archived: boolean;
-  // The server's own answer (student.closeOutAvailable) - the same rule it
-  // enforces, so the button never appears for a student it would refuse
-  // (completed, already closed out, archived).
-  closeOutAvailable: boolean;
-  // Owner/admin: may close out, write off and reverse (the server gates too).
+  // Owner/admin: may write off and reverse (the server gates too).
   canManage: boolean;
-  onStartCloseOut: () => void;
 }
 
-/** A reason dropdown + note, used for the write-off and the reversal. */
-const ReasonForm: React.FC<{
-  idPrefix: string;
-  reasons: readonly { value: string; label: string }[];
-  label: string;
-  confirmLabel: string;
-  pending: boolean;
-  onCancel: () => void;
-  onConfirm: (reasonCode: string, note: string | null) => void;
-}> = ({ idPrefix, reasons, label, confirmLabel, pending, onCancel, onConfirm }) => {
-  const [reasonCode, setReasonCode] = useState('');
-  const [note, setNote] = useState('');
-  const valid = reasonCode !== '' && (!noteRequired(reasonCode) || note.trim().length > 0);
-  return (
-    <div className="space-y-2 rounded-lg border border-edge p-3">
-      <label htmlFor={`${idPrefix}-reason`} className="block text-xs font-medium text-tx-secondary">
-        {label} (required)
-      </label>
-      <select id={`${idPrefix}-reason`} value={reasonCode} onChange={(e) => setReasonCode(e.target.value)} className={fieldClass}>
-        <option value="">Choose a reason...</option>
-        {reasons.map((r) => (
-          <option key={r.value} value={r.value}>
-            {r.label}
-          </option>
-        ))}
-      </select>
-      <label htmlFor={`${idPrefix}-note`} className="block text-xs font-medium text-tx-secondary">
-        {noteRequired(reasonCode) ? 'Note (required for Other)' : 'Note (optional)'}
-      </label>
-      <textarea id={`${idPrefix}-note`} rows={2} value={note} onChange={(e) => setNote(e.target.value)} className={fieldClass} />
-      <div className="flex gap-2">
-        <Button type="button" variant="secondary" size="sm" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          loading={pending}
-          disabled={!valid || pending}
-          onClick={() => onConfirm(reasonCode, note.trim() || null)}
-        >
-          {confirmLabel}
-        </Button>
-      </div>
-    </div>
-  );
-};
-
 /**
- * The student record's Close out section (docs/ARCHITECTURE.md §67): the
- * "Close out student" entry point, and for a closed-out student the
- * who/when/why, the remaining balance with a full-balance write-off, and
+ * The student record's Close out section (docs/ARCHITECTURE.md §67), for a
+ * closed-out student: the who/when/why, the remaining balance with a full-balance write-off, and
  * every write-off with its reversal. Write-offs are append-only - a
  * reversal is a new row, the original is never changed.
  */
@@ -95,9 +38,7 @@ export const CloseOutPanel: React.FC<CloseOutPanelProps> = ({
   closeOut,
   outstanding,
   archived,
-  closeOutAvailable,
   canManage,
-  onStartCloseOut,
 }) => {
   const queryClient = useQueryClient();
   const [writingOff, setWritingOff] = useState(false);
@@ -139,19 +80,10 @@ export const CloseOutPanel: React.FC<CloseOutPanelProps> = ({
     onError: (err: unknown) => setError(apiErrorMessage(err, 'Could not reverse the write-off. Please try again.')),
   });
 
-  if (!closeOut) {
-    if (!canManage || archived || !closeOutAvailable) return null;
-    return (
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-edge p-3">
-        <p className="text-sm text-tx-secondary">
-          Leaving? Close out withdraws every enrollment, cancels upcoming lessons and records why - in one step.
-        </p>
-        <Button type="button" variant="secondary" size="sm" onClick={onStartCloseOut}>
-          Close out student
-        </Button>
-      </div>
-    );
-  }
+  // Close out itself starts from the record's header (and the Students
+  // list menu); this panel is the close-out's history on the Enrollments
+  // tab: who/when/why, the remaining balance, write-offs and reversals.
+  if (!closeOut) return null;
 
   return (
     <section aria-label="Close-out" className="space-y-3 rounded-lg border border-edge p-4">
