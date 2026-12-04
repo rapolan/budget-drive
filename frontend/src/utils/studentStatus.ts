@@ -12,6 +12,7 @@
 
 import type { Student, Lesson, ActiveEnrollmentSummary, DeEnrollmentSummary } from '@/types';
 import { formatLocalDate, parseLocalDate, toDateOnlyString, daysBetween } from './timeFormat';
+import { getCloseOutReasonLabel } from './closeOutReasons';
 
 export type ComputedStatus = 'scheduled' | 'ready_to_book' | 'needs_attention' | 'completed' | 'inactive';
 
@@ -58,6 +59,20 @@ function byDateDesc(a: Lesson, b: Lesson): number {
 // the plain calendar dates sidesteps the whole instant-vs-instant problem.
 function isUpcomingScheduledLesson(lesson: Lesson, nowDateStr: string): boolean {
   return lesson.status === 'scheduled' && toDateOnlyString(lesson.date) >= nowDateStr;
+}
+
+/**
+ * The one-line label for a closed-out student (docs/ARCHITECTURE.md §67):
+ * "Closed out - owes $150" while money is still owed (they stay in the
+ * working lists until it is paid or written off), else
+ * "Closed out - Moved away". null for a student who isn't closed out. The
+ * amount is the shared server-side balance, never recomputed here.
+ */
+export function getCloseOutLabel(student: Pick<Student, 'closeOut' | 'paymentSummary'>): string | null {
+  if (!student.closeOut) return null;
+  const owed = Number(student.paymentSummary?.outstandingBalance ?? 0);
+  if (owed > 0) return `Closed out - owes $${owed.toFixed(2).replace(/\.00$/, '')}`;
+  return `Closed out - ${getCloseOutReasonLabel(student.closeOut.reasonCode)}`;
 }
 
 export interface StatusInfo {
@@ -120,6 +135,17 @@ export function computeStudentStatus(
   // currently writes `inactive`, so it deliberately gets a neutral label
   // rather than a specific story like "withdrew" (that language belongs
   // to `withdrawn` alone).
+  // A closed-out student (§67) - only ever attached while no enrollment is
+  // active - reads "Closed out", with what is still owed as the reason.
+  const closeOutLabel = getCloseOutLabel(student);
+  if (closeOutLabel) {
+    return {
+      status: 'inactive',
+      displayStatus: 'Closed out',
+      reason: closeOutLabel,
+    };
+  }
+
   if (activeEnrollment?.status === 'withdrawn') {
     return {
       status: 'inactive',

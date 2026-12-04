@@ -15,23 +15,24 @@ describe('computePaymentSummary - creditBalance (additive, outstanding/status un
         { status: 'scheduled', cost: 75 },
         { status: 'scheduled', cost: 75 },
       ],
-      150
-    );
+      150, 0);
     expect(result).toEqual({
       totalPaid: 150,
       outstandingBalance: 0,
       paymentStatus: 'paid',
       creditBalance: 0,
+      writtenOff: 0,
     });
   });
 
   it('a family that pays in full up front, before booking any lessons: totalCost from the enrollment override, full amount shows as credit', () => {
-    const result = computePaymentSummary({ totalCost: 600 }, [], 600);
+    const result = computePaymentSummary({ totalCost: 600 }, [], 600, 0);
     expect(result).toEqual({
       totalPaid: 600,
       outstandingBalance: 0,
       paymentStatus: 'paid',
       creditBalance: 0,
+      writtenOff: 0,
     });
   });
 
@@ -46,13 +47,13 @@ describe('computePaymentSummary - creditBalance (additive, outstanding/status un
     const result = computePaymentSummary(
       { totalCost: 600 },
       [{ status: 'scheduled', cost: 75 }],
-      600
-    );
+      600, 0);
     expect(result).toEqual({
       totalPaid: 600,
       outstandingBalance: 0,
       paymentStatus: 'paid',
       creditBalance: 0,
+      writtenOff: 0,
     });
   });
 
@@ -67,13 +68,13 @@ describe('computePaymentSummary - creditBalance (additive, outstanding/status un
         { status: 'scheduled', cost: 75 },
         { status: 'scheduled', cost: 75 },
       ],
-      225
-    );
+      225, 0);
     expect(result).toEqual({
       totalPaid: 225,
       outstandingBalance: 0,
       paymentStatus: 'paid',
       creditBalance: 75,
+      writtenOff: 0,
     });
   });
 
@@ -86,14 +87,15 @@ describe('computePaymentSummary - creditBalance (additive, outstanding/status un
     const lessonsBeforeReschedule = [{ status: 'scheduled' as const, cost: 100 }];
     const lessonsAfterReschedule = [{ status: 'scheduled' as const, cost: 100 }]; // same cost/status, only date/time would differ in a real row
 
-    const before = computePaymentSummary({ totalCost: null }, lessonsBeforeReschedule, 150);
-    const after = computePaymentSummary({ totalCost: null }, lessonsAfterReschedule, 150);
+    const before = computePaymentSummary({ totalCost: null }, lessonsBeforeReschedule, 150, 0);
+    const after = computePaymentSummary({ totalCost: null }, lessonsAfterReschedule, 150, 0);
     expect(after).toEqual(before);
     expect(after).toEqual({
       totalPaid: 150,
       outstandingBalance: 0,
       paymentStatus: 'paid',
       creditBalance: 50,
+      writtenOff: 0,
     });
   });
 
@@ -101,13 +103,13 @@ describe('computePaymentSummary - creditBalance (additive, outstanding/status un
     const result = computePaymentSummary(
       { totalCost: null },
       [{ status: 'scheduled', cost: 100 }],
-      40
-    );
+      40, 0);
     expect(result).toEqual({
       totalPaid: 40,
       outstandingBalance: 60,
       paymentStatus: 'partial',
       creditBalance: 0,
+      writtenOff: 0,
     });
   });
 
@@ -118,13 +120,13 @@ describe('computePaymentSummary - creditBalance (additive, outstanding/status un
         { status: 'scheduled', cost: 100 },
         { status: 'cancelled', cost: 500 }, // excluded - would otherwise swing this to a huge outstanding balance
       ],
-      100
-    );
+      100, 0);
     expect(result).toEqual({
       totalPaid: 100,
       outstandingBalance: 0,
       paymentStatus: 'paid',
       creditBalance: 0,
+      writtenOff: 0,
     });
   });
 
@@ -135,45 +137,46 @@ describe('computePaymentSummary - creditBalance (additive, outstanding/status un
         { status: 'scheduled', cost: 100 },
         { status: 'no_show', cost: 500 }, // excluded - would otherwise swing this to a huge outstanding balance
       ],
-      100
-    );
+      100, 0);
     const withCancelledInstead = computePaymentSummary(
       { totalCost: null },
       [
         { status: 'scheduled', cost: 100 },
         { status: 'cancelled', cost: 500 },
       ],
-      100
-    );
+      100, 0);
     expect(withNoShow).toEqual({
       totalPaid: 100,
       outstandingBalance: 0,
       paymentStatus: 'paid',
       creditBalance: 0,
+      writtenOff: 0,
     });
     // Identical outcome to the cancelled case - that's the point.
     expect(withNoShow).toEqual(withCancelledInstead);
   });
 
   it('no computable totalCost (no override, no lessons at all): both outstandingBalance and creditBalance are null, status unknown', () => {
-    const result = computePaymentSummary({ totalCost: null }, [], 0);
+    const result = computePaymentSummary({ totalCost: null }, [], 0, 0);
     expect(result).toEqual({
       totalPaid: 0,
       outstandingBalance: null,
       paymentStatus: 'unknown',
       creditBalance: null,
+      writtenOff: 0,
     });
   });
 
   it('no computable totalCost but SOME amount was paid anyway: still null/unknown, not treated as all credit', () => {
     // Nothing to compare 50 against (no override, no lessons), so this
     // stays "not computable" rather than guessing the whole 50 is credit.
-    const result = computePaymentSummary({ totalCost: null }, [], 50);
+    const result = computePaymentSummary({ totalCost: null }, [], 50, 0);
     expect(result).toEqual({
       totalPaid: 50,
       outstandingBalance: null,
       paymentStatus: 'unknown',
       creditBalance: null,
+      writtenOff: 0,
     });
   });
 });

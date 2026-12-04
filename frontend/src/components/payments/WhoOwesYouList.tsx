@@ -4,6 +4,7 @@ import { AlertTriangle, DollarSign, Handshake } from 'lucide-react';
 import { paymentsApi } from '@/api';
 import type { WhoOwesYouRow } from '@/types';
 import { formatMoney } from '@/utils/moneyFormat';
+import { getCloseOutReasonLabel } from '@/utils/closeOutReasons';
 
 interface WhoOwesYouListProps {
   // Opens that student's existing PaymentHistoryModal (Payments.tsx
@@ -91,6 +92,11 @@ export const WhoOwesYouList: React.FC<WhoOwesYouListProps> = ({ onSelectStudent,
           >
             <div className="min-w-0">
               <p className="text-sm font-medium text-tx-primary truncate">{row.studentName}</p>
+              {row.closeOutReasonCode && (
+                <p className="text-xs text-tx-secondary mt-0.5">
+                  Closed out - owes {formatMoney(row.amountOwed)} ({getCloseOutReasonLabel(row.closeOutReasonCode)})
+                </p>
+              )}
               <p className="text-xs text-tx-muted mt-0.5">
                 {row.lastPaymentDate
                   ? `Last paid ${formatMoney(row.lastPaymentAmount ?? 0)} on ${row.lastPaymentDate}`

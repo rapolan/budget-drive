@@ -15,6 +15,7 @@ import {
   generate1HourReminderEmail,
   generateBookingConfirmationEmail,
   generateCancellationEmail,
+  generateCloseOutSummaryEmail,
 } from '../templates/emailTemplates';
 
 const logger = createLogger('NotificationProcessor');
@@ -48,7 +49,10 @@ interface NotificationQueueItem {
   id: string;
   tenantId: string;
   lessonId: string;
-  notificationType: 'reminder_24h' | 'reminder_1h' | 'booking_confirmation' | 'cancellation';
+  notificationType: 'reminder_24h' | 'reminder_1h' | 'booking_confirmation' | 'cancellation' | 'close_out_summary';
+  // Set only for 'close_out_summary' (§67): the close-out whose cancelled
+  // lessons the one summary email lists.
+  closeOutId: string | null;
   recipientEmail: string;
   recipientType: 'student' | 'instructor';
   scheduledSendTime: Date;
@@ -196,6 +200,7 @@ export class NotificationProcessor {
         id: row.id,
         tenantId: row.tenant_id,
         lessonId: row.lesson_id,
+        closeOutId: row.close_out_id ?? null,
         notificationType: row.notification_type,
         recipientEmail: row.recipient_email,
         recipientType: row.recipient_type,
@@ -233,6 +238,18 @@ export class NotificationProcessor {
           reason: staleReason,
         });
         return 'expired';
+      }
+
+      if (notification.notificationType === 'close_out_summary') {
+        const summary = await this.getCloseOutSummaryContent(notification, timezone);
+        await this.sendEmail(notification.recipientEmail, summary.subject, summary.html, summary.text);
+        await this.markNotificationSent(notification.id, notification.tenantId);
+        logger.info('Notification sent', {
+          tenantId: notification.tenantId,
+          notificationId: notification.id,
+          notificationType: notification.notificationType,
+        });
+        return 'sent';
       }
 
       // Fetch lesson details
@@ -389,6 +406,41 @@ export class NotificationProcessor {
     } finally {
       client.release();
     }
+  }
+
+  /**
+   * The one close-out summary email (§67): every lesson that close-out
+   * cancelled (lessons.close_out_id), dates read as text and formatted in
+   * the school's timezone. Tenant-scoped on every table.
+   */
+  private async getCloseOutSummaryContent(
+    notification: NotificationQueueItem,
+    timezone: string
+  ): Promise<{ subject: string; html: string; text: string }> {
+    const result = await this.runQuery(
+      `SELECT l.date::text AS lesson_date, l.start_time, i.full_name AS instructor_name, s.full_name AS student_name
+       FROM lessons l
+       JOIN enrollments e ON e.id = l.enrollment_id AND e.tenant_id = l.tenant_id
+       JOIN students s ON s.id = e.student_id AND s.tenant_id = e.tenant_id
+       LEFT JOIN instructors i ON i.id = l.instructor_id AND i.tenant_id = l.tenant_id
+       WHERE l.close_out_id = $1 AND l.tenant_id = $2
+       ORDER BY l.date, l.start_time, l.id`,
+      [notification.closeOutId, notification.tenantId]
+    );
+    if (result.rows.length === 0) {
+      throw new Error(`No lessons found for close-out: ${notification.closeOutId}`);
+    }
+    return generateCloseOutSummaryEmail(
+      {
+        studentName: result.rows[0].student_name,
+        lessons: result.rows.map((row) => ({
+          lessonDate: formatTenantDateLong(row.lesson_date, timezone),
+          lessonTime: formatWallClockTime12h(row.start_time),
+          instructorName: row.instructor_name ?? '',
+        })),
+      },
+      notification.recipientEmail
+    );
   }
 
   /**
@@ -567,6 +619,7 @@ export class NotificationProcessor {
       id: result.rows[0].id,
       tenantId: result.rows[0].tenant_id,
       lessonId: result.rows[0].lesson_id,
+      closeOutId: result.rows[0].close_out_id ?? null,
       notificationType: result.rows[0].notification_type,
       recipientEmail: result.rows[0].recipient_email,
       recipientType: result.rows[0].recipient_type,

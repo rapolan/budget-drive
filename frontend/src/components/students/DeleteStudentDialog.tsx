@@ -4,7 +4,7 @@ import { X } from 'lucide-react';
 import { studentsApi } from '@/api';
 import { ModalShell, Button } from '@/components/common';
 import type { Student } from '@/types';
-import { apiErrorCode, apiErrorMessage } from '@/utils/apiErrorMessage';
+import { apiErrorCode, apiErrorMessage, apiErrorMeta } from '@/utils/apiErrorMessage';
 
 // Stable codes from studentService.deleteStudent's 409 (docs/ARCHITECTURE.md §66).
 const CAN_ARCHIVE = 'STUDENT_HAS_RECORDS_CAN_ARCHIVE';
@@ -21,9 +21,20 @@ interface DeleteStudentDialogProps {
   // Opens the student's record on the Enrollments tab, where the existing
   // Withdraw flow lives.
   onOpenStudentRecord: (student: Student) => void;
+  // Opens Close out student (§67) for this student. Offered only when the
+  // server says close-out is possible (meta.canCloseOut).
+  onCloseOut?: (student: Student) => void;
 }
 
-type Blocked = { message: string; canArchive: boolean };
+// The 409's structured detail (docs/ARCHITECTURE.md §66, §67): what blocks
+// the delete, and which next steps will work.
+interface DeleteBlockedMeta {
+  blockers?: { kind: string; count: number }[];
+  canArchive?: boolean;
+  canCloseOut?: boolean;
+}
+
+type Blocked = { message: string; canArchive: boolean; canCloseOut: boolean };
 
 /**
  * Delete a student - permanent, and only possible for a student with no
@@ -33,7 +44,12 @@ type Blocked = { message: string; canArchive: boolean };
  * student can be archived, otherwise the Withdraw guidance. It never shows
  * a button that would fail, and never fails silently.
  */
-export const DeleteStudentDialog: React.FC<DeleteStudentDialogProps> = ({ student, onClose, onOpenStudentRecord }) => {
+export const DeleteStudentDialog: React.FC<DeleteStudentDialogProps> = ({
+  student,
+  onClose,
+  onOpenStudentRecord,
+  onCloseOut,
+}) => {
   const queryClient = useQueryClient();
   const [blocked, setBlocked] = useState<Blocked | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +69,8 @@ export const DeleteStudentDialog: React.FC<DeleteStudentDialogProps> = ({ studen
       const code = apiErrorCode(err);
       const message = apiErrorMessage(err, 'Could not delete this student. Please try again.');
       if (code === CAN_ARCHIVE || code === CANNOT_ARCHIVE) {
-        setBlocked({ message, canArchive: code === CAN_ARCHIVE });
+        const meta = apiErrorMeta<DeleteBlockedMeta>(err);
+        setBlocked({ message, canArchive: code === CAN_ARCHIVE, canCloseOut: meta?.canCloseOut === true });
       } else {
         setError(message);
       }
@@ -103,7 +120,13 @@ export const DeleteStudentDialog: React.FC<DeleteStudentDialogProps> = ({ studen
         {blocked && (
           <div className="rounded-lg bg-status-warning-bg p-3 space-y-2">
             <p className="text-sm text-status-warning-text">{blocked.message}</p>
-            {!blocked.canArchive && (
+            {blocked.canCloseOut && onCloseOut && (
+              <p className="text-sm text-status-warning-text">
+                If this student is leaving, close them out instead: their records are kept, upcoming lessons are
+                cancelled and the reason is recorded.
+              </p>
+            )}
+            {!blocked.canArchive && !(blocked.canCloseOut && onCloseOut) && (
               <p className="text-sm text-status-warning-text">{CANNOT_ARCHIVE_GUIDANCE}</p>
             )}
           </div>
@@ -146,7 +169,19 @@ export const DeleteStudentDialog: React.FC<DeleteStudentDialogProps> = ({ studen
               Archive instead
             </Button>
           )}
-          {blocked && !blocked.canArchive && (
+          {blocked?.canCloseOut && onCloseOut && (
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                onClose();
+                onCloseOut(student);
+              }}
+            >
+              Close out instead
+            </Button>
+          )}
+          {blocked && !blocked.canArchive && !(blocked.canCloseOut && onCloseOut) && (
             <Button
               type="button"
               onClick={() => {

@@ -55,7 +55,37 @@ describe('GET /api/v1/students - combined BTW + DE paymentSummary', () => {
       mockQuery.mockResolvedValueOnce(queryResult(opts.btwLessons ?? [])); // lessons for the BTW enrollment
     }
     if (opts.btwEnrollment || opts.deEnrollment) {
-      mockQuery.mockResolvedValueOnce(queryResult(opts.payments ?? [])); // combined BTW+DE payments batch
+      // The shared balance query (balanceService.loadEnrollmentBalances):
+      // one row per enrollment, built from the same inputs.
+      const paidFor = (id: unknown) =>
+        (opts.payments ?? []).find((p) => p.enrollment_id === id)?.total_paid ?? '0';
+      const rows = [];
+      if (opts.btwEnrollment) {
+        const lessons = (opts.btwLessons ?? []).filter((l) => l.status !== 'cancelled' && l.status !== 'no_show');
+        rows.push({
+          enrollment_id: opts.btwEnrollment.id,
+          student_id: STUDENT_ID,
+          program_type: 'driver_training',
+          total_cost_override: opts.btwEnrollment.total_cost ?? null,
+          lesson_cost_sum: String(lessons.reduce((acc, l) => acc + Number(l.cost), 0)),
+          lesson_count: String(lessons.length),
+          total_paid: paidFor(opts.btwEnrollment.id),
+          written_off: '0',
+        });
+      }
+      if (opts.deEnrollment) {
+        rows.push({
+          enrollment_id: opts.deEnrollment.id,
+          student_id: STUDENT_ID,
+          program_type: 'driver_education',
+          total_cost_override: opts.deEnrollment.total_cost ?? null,
+          lesson_cost_sum: '0',
+          lesson_count: '0',
+          total_paid: paidFor(opts.deEnrollment.id),
+          written_off: '0',
+        });
+      }
+      mockQuery.mockResolvedValueOnce(queryResult(rows)); // shared balances for every enrollment
     }
     mockQuery.mockResolvedValueOnce(queryResult([])); // batched guardian counts
     mockQuery.mockResolvedValueOnce(queryResult([])); // batched outstanding fees
@@ -91,6 +121,7 @@ describe('GET /api/v1/students - combined BTW + DE paymentSummary', () => {
       outstandingBalance: 150,
       paymentStatus: 'unpaid',
       creditBalance: 0,
+      writtenOff: 0,
     });
   });
 
@@ -123,6 +154,7 @@ describe('GET /api/v1/students - combined BTW + DE paymentSummary', () => {
       outstandingBalance: 0,
       paymentStatus: 'paid',
       creditBalance: 0,
+      writtenOff: 0,
     });
   });
 
@@ -159,6 +191,7 @@ describe('GET /api/v1/students - combined BTW + DE paymentSummary', () => {
       outstandingBalance: 0,
       paymentStatus: 'paid',
       creditBalance: 50,
+      writtenOff: 0,
     });
   });
 
@@ -204,6 +237,7 @@ describe('GET /api/v1/students - combined BTW + DE paymentSummary', () => {
       outstandingBalance: 300,
       paymentStatus: 'partial',
       creditBalance: 0,
+      writtenOff: 0,
     });
   });
 

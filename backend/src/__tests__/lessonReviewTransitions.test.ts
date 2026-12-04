@@ -112,7 +112,7 @@ describe('lessonService - status transitions record reviewer and timestamp', () 
 
     const [updateSql, updateParams] = mockQuery.mock.calls[1];
     expect(updateSql).toMatch(/reviewed_by\s*=\s*\$3/);
-    expect(updateParams).toEqual([LESSON_ID, TENANT_ID, USER_ID]);
+    expect(updateParams).toEqual([[LESSON_ID], TENANT_ID, USER_ID, null]);
 
     // Cancellation-email recipient lookups are tenant-scoped
     // (fix/notifications-tenant-scoping-and-roles).

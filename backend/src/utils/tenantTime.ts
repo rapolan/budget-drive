@@ -307,3 +307,16 @@ export function tenantLocalTimestampSql(columnExpr: string, timezoneParamIndex: 
 export function utcTimestampParamSql(paramIndex: number): string {
   return `($${paramIndex}::timestamptz AT TIME ZONE 'UTC')`;
 }
+
+/**
+ * SQL for the real instant a school-local wall-clock date + time happens
+ * (a timestamptz), e.g. a lesson's start: `(date + time) AT TIME ZONE tz`
+ * reads the wall-clock in the SCHOOL's timezone, never the server's or the
+ * Postgres session's. Compare it with NOW() to ask "has this started yet?"
+ * - Close out uses it to split past lessons (kept) from future ones
+ * (cancelled), and the notification processor's stale check uses the same
+ * expression.
+ */
+export function tenantWallClockInstantSql(dateExpr: string, timeExpr: string, timezoneParamIndex: number): string {
+  return `((${dateExpr} + ${timeExpr}) AT TIME ZONE $${timezoneParamIndex})`;
+}

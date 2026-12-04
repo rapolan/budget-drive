@@ -1,12 +1,14 @@
 import React from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Archive as ArchiveIcon, PauseCircle, RotateCcw, ExternalLink } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { studentsApi } from '@/api';
 import type { ArchiveReadyEntry, HeldStudentEntry, ArchivedStudentEntry } from '@/api/students';
 import { Button, EmptyState, LoadingSpinner, Tabs } from '@/components/common';
 import type { TabItem } from '@/components/common';
 import { formatShortDate } from '@/utils/timeFormat';
 import { useSessionState } from '@/hooks/useSessionState';
+import { archiveReasonText } from '@/utils/archiveReasonText';
 
 type ArchiveTab = 'worklist' | 'held' | 'sealed';
 const isArchiveTab = (v: string): v is ArchiveTab => v === 'worklist' || v === 'held' || v === 'sealed';
@@ -28,12 +30,6 @@ const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
-
-const REASON_LABEL: Record<ArchiveReadyEntry['reason'], string> = {
-  permit_expired: 'Permit expired',
-  inactivity: 'No activity',
-  de_year_end: 'DE completed',
-};
 
 const PROGRAM_LABEL: Record<string, string> = {
   driver_training: 'BTW',
@@ -75,6 +71,8 @@ export const ArchivePage: React.FC = () => {
   });
 
   const worklist: ArchiveReadyEntry[] = React.useMemo(() => worklistData?.data || [], [worklistData]);
+  // Students who would be ready but still owe - never listed (§67).
+  const waitingOnBalance = worklistData?.waitingOnBalance?.count ?? 0;
   const held: HeldStudentEntry[] = React.useMemo(() => heldData?.data || [], [heldData]);
   const sealed: ArchivedStudentEntry[] = React.useMemo(() => sealedData?.data || [], [sealedData]);
 
@@ -185,11 +183,20 @@ export const ArchivePage: React.FC = () => {
             </div>
           )}
 
+          {!worklistLoading && waitingOnBalance > 0 && (
+            <p className="mb-3 text-sm text-tx-secondary">
+              <Link to="/payments" className="font-medium text-primary hover:underline">
+                {waitingOnBalance} {waitingOnBalance === 1 ? 'student' : 'students'} waiting on an unpaid balance
+              </Link>
+              {' '}- they appear here once it's paid or written off (see Who owes you).
+            </p>
+          )}
+
           {!worklistLoading && worklist.length === 0 && (
             <EmptyState
               icon={<ArchiveIcon className="h-10 w-10" />}
               title="Nothing ready to archive"
-              description="Completed students whose permit has expired, who've gone quiet past the inactivity grace period, or whose DE completion year has rolled over will show up here."
+              description="Completed students whose permit has expired, who've gone quiet past the inactivity grace period, or whose DE completion year has rolled over will show up here - as will withdrawn and closed-out students who owe nothing."
             />
           )}
 
@@ -359,7 +366,7 @@ const ArchiveWorklistRow: React.FC<ArchiveWorklistRowProps> = ({
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-tx-primary truncate">{entry.studentName}</p>
           <p className="text-xs text-tx-muted truncate">
-            {REASON_LABEL[entry.reason]} - {formatShortDate(entry.reasonDate)}
+            {archiveReasonText(entry)}
             {' - '}
             {entry.programTypes.map((p) => PROGRAM_LABEL[p]).join(', ')}
           </p>

@@ -70,7 +70,7 @@ describe('DELETE /students/:id role gate and 409 shape', () => {
       .mockResolvedValueOnce(queryResult([])) // BEGIN
       .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID, archived_at: null, archive_hash: null, archive_held: false, archive_held_at: null }]))
       .mockResolvedValueOnce(queryResult([{ id: 'enr-1', completed: true }])) // enrollments FOR UPDATE
-      .mockResolvedValueOnce(queryResult([{ non_empty_enrollment: true, lessons: true, payments: false }])) // history
+      .mockResolvedValueOnce(queryResult([{ completed_enrollments: '1', lessons: '2', payments: '0' }])) // history counts
       .mockResolvedValueOnce(queryResult([])); // ROLLBACK
 
     const res = await request(app)
@@ -79,10 +79,19 @@ describe('DELETE /students/:id role gate and 409 shape', () => {
 
     expect(res.status).toBe(409);
     expect(res.body.success).toBe(false);
+    // The 409 names exactly what blocks deletion (§66, extended in §67).
     expect(res.body.error).toBe(
-      'This student has lesson, payment or certificate records, which must be kept. Archive the student instead.'
+      "This student has a completed enrollment and 2 lessons, which must be kept, so they can't be deleted."
     );
     expect(res.body.code).toBe('STUDENT_HAS_RECORDS_CAN_ARCHIVE');
+    expect(res.body.meta).toEqual({
+      blockers: [
+        { kind: 'completed_enrollments', count: 1 },
+        { kind: 'lessons', count: 2 },
+      ],
+      canArchive: true,
+      canCloseOut: false,
+    });
     // Never reached a DELETE statement
     const statements = mockClientQuery.mock.calls.map((c) => String(c[0]));
     expect(statements.some((s) => /DELETE\s+FROM/i.test(s))).toBe(false);

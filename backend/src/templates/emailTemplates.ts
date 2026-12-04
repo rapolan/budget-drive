@@ -555,3 +555,80 @@ ${config.from.email}
 
   return { subject, html, text };
 }
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
+ * Close out student (§67): ONE email to the family listing every upcoming
+ * lesson the close-out cancelled, queued only when "Notify the student"
+ * was ticked. Deliberately states no close-out reason (it may be
+ * sensitive) - only what was cancelled. Dates/times arrive already
+ * formatted in the school's timezone.
+ */
+export function generateCloseOutSummaryEmail(
+  data: { studentName: string; lessons: { lessonDate: string; lessonTime: string; instructorName: string }[] },
+  _recipientEmail: string
+): EmailTemplate {
+  const config = getEmailConfig();
+  const count = data.lessons.length;
+  const subject = count === 1 ? 'Your upcoming driving lesson has been cancelled' : `Your ${count} upcoming driving lessons have been cancelled`;
+
+  const rows = data.lessons
+    .map(
+      (l) => `
+          <div class="detail-row">
+            <span class="detail-label">${escapeHtml(l.lessonDate)}, ${escapeHtml(l.lessonTime)}</span>
+            <span class="detail-value">${escapeHtml(l.instructorName)}</span>
+          </div>`
+    )
+    .join('');
+
+  const html = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      ${getBaseStyles()}
+    </head>
+    <body>
+      <div class="header">
+        <h1 style="margin: 0; font-size: 24px;">Lessons cancelled</h1>
+      </div>
+      <div class="content">
+        <p>Hi ${escapeHtml(data.studentName)},</p>
+        <p>${count === 1 ? 'This upcoming lesson has' : 'These upcoming lessons have'} been cancelled:</p>
+        <div class="lesson-details">${rows}
+        </div>
+        <p>If you have any questions, please contact us.</p>
+        <p>Best regards,<br><strong>${escapeHtml(config.from.name)}</strong></p>
+      </div>
+      <div class="footer">
+        <p>${escapeHtml(config.from.name)}<br>Email: ${escapeHtml(config.from.email)}</p>
+      </div>
+    </body>
+    </html>
+  `;
+
+  const text = `
+Hi ${data.studentName},
+
+${count === 1 ? 'This upcoming lesson has' : 'These upcoming lessons have'} been cancelled:
+${data.lessons.map((l) => `- ${l.lessonDate}, ${l.lessonTime} (${l.instructorName})`).join('\n')}
+
+If you have any questions, please contact us.
+
+Best regards,
+${config.from.name}
+${config.from.email}
+  `;
+
+  return { subject, html, text };
+}

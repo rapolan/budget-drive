@@ -406,6 +406,11 @@ export interface Student {
   // payments.amount each read. Undefined (not null) when there's no active
   // enrollment to derive it from, matching `progress`'s own convention.
   paymentSummary?: EnrollmentPaymentSummary;
+  // The student's most recent close-out (docs/ARCHITECTURE.md §67), when
+  // they have one and no active enrollment has started since. Lets the
+  // lists say "Closed out - owes $150" for a student kept in view because
+  // money is still owed.
+  closeOut?: StudentCloseOutSummary | null;
 
   // Blockchain
   codaRowId: string | null;
@@ -468,10 +473,36 @@ export interface Student {
 
 export type ProgramType = 'driver_education' | 'driver_training';
 
+export type CloseOutReasonCode =
+  | 'dropped_out'
+  | 'moved_away'
+  | 'switched_school'
+  | 'finished_elsewhere'
+  | 'duplicate_record'
+  | 'other';
+
+export interface StudentCloseOutSummary {
+  id: string;
+  reasonCode: CloseOutReasonCode;
+  note: string | null;
+  // School-local calendar date (YYYY-MM-DD), resolved in SQL.
+  closedOnDate: string;
+  closedByName: string | null;
+  lessonsCancelled: number;
+  amountWrittenOff: number;
+  amountKeptOwed: number;
+  archived: boolean;
+}
+
 export interface EnrollmentPaymentSummary {
   totalPaid: number;
   outstandingBalance: number | null; // null when totalCost is not computable (no override, no lessons yet)
-  paymentStatus: 'paid' | 'partial' | 'unpaid' | 'overdue' | 'unknown';
+  // 'written_off': nothing left to collect because the rest was written
+  // off (balance_write_offs, docs/ARCHITECTURE.md §67).
+  paymentStatus: 'paid' | 'partial' | 'unpaid' | 'overdue' | 'unknown' | 'written_off';
+  // Net written off (write-offs minus reversals). Already subtracted from
+  // outstandingBalance; never adds to creditBalance.
+  writtenOff: number;
   // Overpayment, surfaced instead of hidden (payments-phase1) - previously
   // an overpayment just clamped outstandingBalance to 0 with no visibility
   // into the extra amount. Same totalCost derivation as outstandingBalance
@@ -552,6 +583,10 @@ export interface Enrollment {
   withdrawnAt: Date | null;
   withdrawnBy: string | null;
   withdrawnReason: string | null;
+  // Set only on an enrollment a "Close out student" withdrew - points at
+  // its student_close_outs row (§67). Optional: rows from narrower SELECTs
+  // may not carry it.
+  closeOutId?: string | null;
 
   // driver_training only: external driver_education prerequisite (display only)
   externalDeCompleted: boolean;

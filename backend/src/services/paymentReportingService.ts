@@ -15,7 +15,7 @@
 
 import { query } from '../config/database';
 import { computeReceiptNumber } from './receiptService';
-import { STUDENT_COST_SQL_CONDITION } from '../utils/lessonCostFilter';
+import { loadEnrollmentBalances, computeBalance } from './balanceService';
 import { getTenantSettings } from './tenantService';
 import {
   resolveTenantTimezone,
@@ -134,69 +134,21 @@ export async function getPaymentPeriodSummary(
     [tenantId, start, end]
   );
 
-  // Point-in-time, tenant-wide outstanding/credit totals - same totalCost
-  // derivation computePaymentSummary already uses per-enrollment (1:
-  // enrollment.total_cost override if set, else 2: sum of non-cancelled
-  // lesson costs, else 3: not computable), just aggregated directly in SQL
-  // across every enrollment at once rather than looping per-enrollment in
-  // application code (this tenant-wide total doesn't need the per-
-  // enrollment progress/classroom-attendance work attachProgressAndPayments
-  // also does, so it isn't reused here).
+  // Point-in-time, tenant-wide outstanding/credit totals from the ONE
+  // shared balance calculation (balanceService.ts, docs/ARCHITECTURE.md
+  // §67) - net paid after refunds/voids, minus write-offs.
   //
-  // Joined to students and filtered to archived_at IS NULL to match
-  // getAllStudents' own scope exactly (studentService.ts) - without this,
-  // an archived student's still-outstanding enrollment balance would be
-  // summed in here but never appear in the Payments page's own
-  // student-list-derived "Total Outstanding" total, producing two
-  // different numbers for what is supposed to be the same figure. This
-  // was found and fixed as a real discrepancy, not a hypothetical: a
-  // seeded archived student with a $150 unpaid enrollment caused exactly
-  // that drift.
-  //
-  // payment_totals now sums NET paid (payments-adjustments) - same
-  // per-payment GREATEST(0, amount - adjustments) floor as
-  // enrollmentService.attachProgressAndPayments's identical query.
-  const balancesResult = await query(
-    `WITH lesson_totals AS (
-       SELECT enrollment_id, SUM(cost) AS lesson_cost_sum
-       FROM lessons
-       WHERE tenant_id = $1 AND ${STUDENT_COST_SQL_CONDITION}
-       GROUP BY enrollment_id
-     ),
-     payment_totals AS (
-       SELECT enrollment_id, SUM(net_paid) AS total_paid
-       FROM (
-         SELECT p.enrollment_id,
-                GREATEST(0, p.amount - COALESCE(adj.total_adjusted, 0)) AS net_paid
-         FROM payments p
-         LEFT JOIN (
-           SELECT payment_id, SUM(amount) AS total_adjusted
-           FROM payment_adjustments
-           GROUP BY payment_id
-         ) adj ON adj.payment_id = p.id
-         WHERE p.tenant_id = $1 AND p.status = 'confirmed'
-       ) net_payments
-       GROUP BY enrollment_id
-     ),
-     enrollment_costs AS (
-       SELECT
-         e.id,
-         COALESCE(e.total_cost, lt.lesson_cost_sum) AS total_cost,
-         COALESCE(pt.total_paid, 0) AS total_paid
-       FROM enrollments e
-       JOIN students s ON s.id = e.student_id
-       LEFT JOIN lesson_totals lt ON lt.enrollment_id = e.id
-       LEFT JOIN payment_totals pt ON pt.enrollment_id = e.id
-       WHERE e.tenant_id = $1 AND s.archived_at IS NULL
-     )
-     SELECT
-       COALESCE(SUM(GREATEST(0, total_cost - total_paid)) FILTER (WHERE total_cost IS NOT NULL), 0) AS outstanding,
-       COALESCE(SUM(GREATEST(0, total_paid - total_cost)) FILTER (WHERE total_cost IS NOT NULL), 0) AS credit
-     FROM enrollment_costs`,
-    [tenantId]
-  );
-
-  const balances = balancesResult.rows[0];
+  // Scoped to students still in the working lists (archived_at IS NULL),
+  // matching getAllStudents exactly, so this total and the Payments page's
+  // student-list total are always the same number (a seeded archived
+  // student with a $150 balance once made them drift).
+  const balances = await loadEnrollmentBalances(tenantId, { notArchived: true });
+  let outstandingTotal = 0;
+  let creditTotal = 0;
+  for (const b of balances.values()) {
+    outstandingTotal += b.summary.outstandingBalance ?? 0;
+    creditTotal += b.summary.creditBalance ?? 0;
+  }
 
   return {
     start,
@@ -212,8 +164,8 @@ export async function getPaymentPeriodSummary(
     net: round2(
       parseFloat(collectedResult.rows[0].amount) - parseFloat(refundedResult.rows[0].amount)
     ),
-    outstanding: round2(parseFloat(balances.outstanding)),
-    paidNotYetScheduled: round2(parseFloat(balances.credit)),
+    outstanding: round2(outstandingTotal),
+    paidNotYetScheduled: round2(creditTotal),
     collectedByMethod: byMethodResult.rows.map((row) => ({
       paymentMethod: row.payment_method,
       amount: round2(parseFloat(row.amount)),
@@ -239,6 +191,9 @@ export interface WhoOwesYouRow {
   // Payments-adjustments: when set, the frontend shows an amber "Payment
   // arrangement" badge instead of the red age-bucket badge for this row.
   paymentArrangement: { setAt: string; setByName: string | null; note: string | null } | null;
+  // §67: the close-out reason when this enrollment was closed out with the
+  // balance kept owed; null otherwise.
+  closeOutReasonCode: string | null;
 }
 
 /**
@@ -259,29 +214,18 @@ export async function getWhoOwesYou(tenantId: string): Promise<WhoOwesYouRow[]> 
   const tenantSettings = await getTenantSettings(tenantId);
   const timezone = resolveTenantTimezone(tenantSettings?.timezone);
 
+  // Who owes what comes from the ONE shared balance calculation
+  // (balanceService.ts, docs/ARCHITECTURE.md §67) - so a write-off removes
+  // a row here exactly as it lowers the student's own balance. The query
+  // below only adds the row details (ages, last payment, arrangement).
+  const balances = await loadEnrollmentBalances(tenantId, { notArchived: true });
+  const owingEnrollmentIds = [...balances.values()]
+    .filter((b) => (b.summary.outstandingBalance ?? 0) > 0)
+    .map((b) => b.enrollmentId);
+  if (owingEnrollmentIds.length === 0) return [];
+
   const result = await query(
-    `WITH lesson_totals AS (
-       SELECT enrollment_id, SUM(cost) AS lesson_cost_sum
-       FROM lessons
-       WHERE tenant_id = $1 AND ${STUDENT_COST_SQL_CONDITION}
-       GROUP BY enrollment_id
-     ),
-     payment_totals AS (
-       SELECT enrollment_id, SUM(net_paid) AS total_paid
-       FROM (
-         SELECT p.enrollment_id,
-                GREATEST(0, p.amount - COALESCE(adj.total_adjusted, 0)) AS net_paid
-         FROM payments p
-         LEFT JOIN (
-           SELECT payment_id, SUM(amount) AS total_adjusted
-           FROM payment_adjustments
-           GROUP BY payment_id
-         ) adj ON adj.payment_id = p.id
-         WHERE p.tenant_id = $1 AND p.status = 'confirmed'
-       ) net_payments
-       GROUP BY enrollment_id
-     ),
-     oldest_unpaid_completed AS (
+    `WITH oldest_unpaid_completed AS (
        SELECT enrollment_id, MIN(date) AS oldest_date
        FROM lessons
        WHERE tenant_id = $1 AND status = 'completed'
@@ -297,8 +241,6 @@ export async function getWhoOwesYou(tenantId: string): Promise<WhoOwesYouRow[]> 
        e.id AS enrollment_id,
        e.student_id,
        s.full_name AS student_name,
-       COALESCE(e.total_cost, lt.lesson_cost_sum) AS total_cost,
-       COALESCE(pt.total_paid, 0) AS total_paid,
        -- lessons.date/payments.date are plain calendar dates (no time
        -- component), already tenant-local by construction - cast to
        -- ::text in SQL so the value is never handed to pg's own
@@ -307,7 +249,11 @@ export async function getWhoOwesYou(tenantId: string): Promise<WhoOwesYouRow[]> 
        -- NODE PROCESS's own local timezone, not UTC - a correctly
        -- stored date can come back as the wrong calendar day entirely
        -- under a hostile process TZ).
-       ouc.oldest_date::text AS oldest_date,
+       -- A closed-out enrollment (§67) is listed even with no completed
+       -- lesson (e.g. a package price), aged from its close-out date - a
+       -- student kept owing at close-out must always appear here.
+       COALESCE(ouc.oldest_date::text, ${tenantLocalDateSql('co.created_at', 2)}) AS oldest_date,
+       co.reason_code AS close_out_reason_code,
        lp.date::text AS last_payment_date,
        lp.amount AS last_payment_amount,
        -- payment_arrangement_set_at IS a real UTC instant (set via
@@ -319,17 +265,16 @@ export async function getWhoOwesYou(tenantId: string): Promise<WhoOwesYouRow[]> 
        arr_user.full_name AS payment_arrangement_set_by_name
      FROM enrollments e
      JOIN students s ON s.id = e.student_id
-     LEFT JOIN lesson_totals lt ON lt.enrollment_id = e.id
-     LEFT JOIN payment_totals pt ON pt.enrollment_id = e.id
      LEFT JOIN oldest_unpaid_completed ouc ON ouc.enrollment_id = e.id
      LEFT JOIN last_payment lp ON lp.enrollment_id = e.id
      LEFT JOIN users arr_user ON arr_user.id = e.payment_arrangement_set_by
+     LEFT JOIN student_close_outs co
+       ON co.id = e.close_out_id AND co.tenant_id = e.tenant_id AND e.status = 'withdrawn'
      WHERE e.tenant_id = $1
        AND s.archived_at IS NULL
-       AND COALESCE(e.total_cost, lt.lesson_cost_sum) IS NOT NULL
-       AND COALESCE(e.total_cost, lt.lesson_cost_sum) - COALESCE(pt.total_paid, 0) > 0
-       AND ouc.oldest_date IS NOT NULL`,
-    [tenantId, timezone]
+       AND e.id = ANY($3::uuid[])
+       AND (ouc.oldest_date IS NOT NULL OR co.id IS NOT NULL)`,
+    [tenantId, timezone, owingEnrollmentIds]
   );
 
   // Age buckets are measured against the TENANT's own "today," never the
@@ -340,7 +285,7 @@ export async function getWhoOwesYou(tenantId: string): Promise<WhoOwesYouRow[]> 
 
   return result.rows
     .map((row) => {
-      const amountOwed = round2(parseFloat(row.total_cost) - parseFloat(row.total_paid));
+      const amountOwed = balances.get(row.enrollment_id)?.summary.outstandingBalance ?? 0;
       const oldestDate: string = row.oldest_date;
       const ageDays = daysBetweenTenantDates(oldestDate, todayIso);
       const ageBucket: WhoOwesYouRow['ageBucket'] =
@@ -355,6 +300,9 @@ export async function getWhoOwesYou(tenantId: string): Promise<WhoOwesYouRow[]> 
         ageBucket,
         lastPaymentDate: row.last_payment_date,
         lastPaymentAmount: row.last_payment_amount !== null ? round2(parseFloat(row.last_payment_amount)) : null,
+        // §67: set when a close-out withdrew this enrollment and the
+        // balance was kept owed - the row reads "Closed out - owes $X".
+        closeOutReasonCode: row.close_out_reason_code ?? null,
         // Payments-adjustments: a row on an agreed arrangement shows an
         // amber "Payment arrangement" badge instead of the red age-bucket
         // badge (ageBucket is still computed/returned above regardless -
@@ -452,29 +400,11 @@ export async function getPaymentReceiptData(
   const row = paymentResult.rows[0];
   const paymentAmount = round2(parseFloat(row.amount));
 
-  const lessonTotalsResult = await query(
-    `SELECT COALESCE(SUM(cost), 0) AS lesson_cost_sum
-     FROM lessons
-     WHERE tenant_id = $1 AND enrollment_id = $2 AND ${STUDENT_COST_SQL_CONDITION}`,
-    [tenantId, row.enrollment_id]
-  );
-  // NET paid across the whole enrollment (payments-adjustments) - same
-  // per-payment GREATEST(0, amount - adjustments) floor as every other
-  // balance computation in this codebase.
-  const paidTotalResult = await query(
-    `SELECT COALESCE(SUM(net_paid), 0) AS total_paid
-     FROM (
-       SELECT GREATEST(0, p.amount - COALESCE(adj.total_adjusted, 0)) AS net_paid
-       FROM payments p
-       LEFT JOIN (
-         SELECT payment_id, SUM(amount) AS total_adjusted
-         FROM payment_adjustments
-         GROUP BY payment_id
-       ) adj ON adj.payment_id = p.id
-       WHERE p.tenant_id = $1 AND p.enrollment_id = $2 AND p.status = 'confirmed'
-     ) net_payments`,
-    [tenantId, row.enrollment_id]
-  );
+  // The enrollment's running totals from the ONE shared balance
+  // calculation (balanceService.ts, docs/ARCHITECTURE.md §67).
+  const enrollmentBalance = (await loadEnrollmentBalances(tenantId, { enrollmentIds: [row.enrollment_id] }))
+    .get(row.enrollment_id);
+
   // This payment's OWN adjustment lines - shown on the receipt in order,
   // with who made each one (for the owner's own records; never shown as
   // a claim about what the student was told). created_at is a real UTC
@@ -493,14 +423,9 @@ export async function getPaymentReceiptData(
     [tenantId, paymentId, timezone]
   );
 
-  const totalCost = row.total_cost !== null
-    ? parseFloat(row.total_cost)
-    : parseFloat(lessonTotalsResult.rows[0].lesson_cost_sum) > 0
-      ? parseFloat(lessonTotalsResult.rows[0].lesson_cost_sum)
-      : null;
-  const totalPaid = round2(parseFloat(paidTotalResult.rows[0].total_paid));
-  const outstandingBalance = totalCost !== null ? round2(Math.max(0, totalCost - totalPaid)) : null;
-  const creditBalance = totalCost !== null ? round2(Math.max(0, totalPaid - totalCost)) : null;
+  const totalPaid = enrollmentBalance?.summary.totalPaid ?? 0;
+  const outstandingBalance = enrollmentBalance?.summary.outstandingBalance ?? null;
+  const creditBalance = enrollmentBalance?.summary.creditBalance ?? null;
 
   const adjustments: ReceiptAdjustmentLine[] = adjustmentsResult.rows.map((a) => ({
     adjustmentType: a.adjustment_type,
@@ -531,38 +456,30 @@ export async function getPaymentReceiptData(
 }
 
 export interface RunningBalanceEvent {
-  // 'payment' | 'adjustment' - lets the caller line this timeline back up
-  // against the payment/adjustment row it belongs to.
-  eventType: 'payment' | 'adjustment';
-  id: string; // payments.id or payment_adjustments.id
-  // The student's combined (across every enrollment they've ever had,
-  // same null-tolerant sum as studentService.combinePaymentSummaries)
+  // Lets the caller line this timeline back up against the payment,
+  // adjustment or write-off row it belongs to.
+  eventType: 'payment' | 'adjustment' | 'write_off';
+  id: string; // payments.id, payment_adjustments.id or balance_write_offs.id
+  // The student's combined (across every enrollment they've ever had)
   // outstanding balance immediately AFTER this event, so it lines up
-  // exactly with the Payments page table's own Balance column - never a
-  // second, independent definition of balance.
+  // exactly with the Payments page table's own Balance column - computed
+  // with balanceService.computeBalance, never a second definition.
   balanceAfter: number;
 }
 
 /**
- * Payment history list-table rows, each payment showing a running balance
- * AFTER it (payments-list-and-history-ux, item 9) - the SAME combined
- * outstanding-balance figure studentService.combinePaymentSummaries
- * already computes (per enrollment: totalCost - netPaid, clamped at 0;
- * summed across every enrollment the student has ever had; null only
- * when NEITHER enrollment has a computable totalCost).
+ * Payment history list-table rows, each showing a running balance AFTER it
+ * (payments-list-and-history-ux, item 9). The balance at every step is
+ * balanceService.computeBalance (the ONE shared formula, docs/ARCHITECTURE.md
+ * §67) for each enrollment, summed across every enrollment the student has
+ * ever had - so the last event's figure equals the student's own balance.
  *
- * Computed server-side in one pass, walking every payment/adjustment
- * event in strict chronological order (by created_at - the real insert
- * instant, not the user-editable `payments.date` label, so two payments/
- * refunds/voids recorded on the same school-local date still resolve to
- * one unambiguous order). A payment's own totalCost per enrollment is a
- * live snapshot (today's lessons/override), applied uniformly at every
- * point in the walk - this is a running total of what was PAID, not a
- * historical reconstruction of what was owed at each past moment (this
- * codebase has no record of a lesson's cost changing after booking, so
- * the two would coincide in practice; stated explicitly since it's the
- * one way this "running balance" differs from a literal bank-statement
- * running balance).
+ * Walks every payment, refund/void and write-off/reversal in strict
+ * created_at order (the real insert instant, not the user-editable
+ * `payments.date` label). Each enrollment's total cost is a live snapshot
+ * (today's lessons/override), applied uniformly at every step - this is a
+ * running total of what was PAID or WRITTEN OFF, not a reconstruction of
+ * what was owed at each past moment.
  */
 export async function getPaymentHistoryRunningBalance(
   tenantId: string,
@@ -570,40 +487,12 @@ export async function getPaymentHistoryRunningBalance(
 ): Promise<Map<string, RunningBalanceEvent>> {
   const byEventId = new Map<string, RunningBalanceEvent>();
 
-  // Every enrollment this student has ever had, with its own computable
-  // totalCost (override, else sum of non-excluded lesson costs, else
-  // null - identical rule to computePaymentSummary/enrollmentService.ts).
-  const enrollmentsResult = await query(
-    `WITH lesson_totals AS (
-       SELECT enrollment_id, SUM(cost) AS lesson_cost_sum
-       FROM lessons
-       WHERE tenant_id = $1 AND ${STUDENT_COST_SQL_CONDITION}
-       GROUP BY enrollment_id
-     )
-     SELECT e.id, COALESCE(e.total_cost, lt.lesson_cost_sum) AS total_cost
-     FROM enrollments e
-     LEFT JOIN lesson_totals lt ON lt.enrollment_id = e.id
-     WHERE e.tenant_id = $1 AND e.student_id = $2`,
-    [tenantId, studentId]
-  );
-
-  const totalCostByEnrollment = new Map<string, number | null>();
-  for (const row of enrollmentsResult.rows) {
-    totalCostByEnrollment.set(
-      row.id,
-      row.total_cost !== null ? round2(parseFloat(row.total_cost)) : null
-    );
-  }
-
-  if (totalCostByEnrollment.size === 0) {
+  const balances = await loadEnrollmentBalances(tenantId, { studentId });
+  if (balances.size === 0) {
     return byEventId;
   }
+  const enrollmentIds = [...balances.keys()];
 
-  const enrollmentIds = [...totalCostByEnrollment.keys()];
-
-  // Every payment this student has ever made, in strict insertion order -
-  // created_at is a real UTC instant (pool-level timezone=UTC), unaffected
-  // by whatever school-local `date` the user picked for the payment.
   const paymentsResult = await query(
     `SELECT id, enrollment_id, amount, status, created_at
      FROM payments
@@ -611,78 +500,90 @@ export async function getPaymentHistoryRunningBalance(
      ORDER BY created_at ASC`,
     [tenantId, enrollmentIds]
   );
-
-  // Every adjustment against any of this student's payments, same
-  // insertion-order reasoning.
   const adjustmentsResult = await query(
-    `SELECT pa.id, pa.payment_id, pa.amount, pa.created_at, p.enrollment_id
+    `SELECT pa.id, pa.payment_id, pa.amount, pa.created_at, p.enrollment_id, p.status AS payment_status
      FROM payment_adjustments pa
-     JOIN payments p ON p.id = pa.payment_id
+     JOIN payments p ON p.id = pa.payment_id AND p.tenant_id = pa.tenant_id
      WHERE pa.tenant_id = $1 AND p.enrollment_id = ANY($2::uuid[])
      ORDER BY pa.created_at ASC`,
     [tenantId, enrollmentIds]
   );
+  const writeOffsResult = await query(
+    `SELECT id, enrollment_id, entry_type, amount, created_at
+     FROM balance_write_offs
+     WHERE tenant_id = $1 AND enrollment_id = ANY($2::uuid[])
+     ORDER BY created_at ASC`,
+    [tenantId, enrollmentIds]
+  );
 
-  type TimelineEvent =
-    | { kind: 'payment'; id: string; enrollmentId: string; amount: number; status: string; createdAt: Date }
-    | { kind: 'adjustment'; id: string; enrollmentId: string; amount: number; createdAt: Date };
+  type TimelineEvent = {
+    kind: RunningBalanceEvent['eventType'];
+    id: string;
+    enrollmentId: string;
+    paidDelta: number;
+    writtenOffDelta: number;
+    createdAt: Date;
+    order: number;
+  };
 
   const timeline: TimelineEvent[] = [
     ...paymentsResult.rows.map((row): TimelineEvent => ({
       kind: 'payment',
       id: row.id,
       enrollmentId: row.enrollment_id,
-      amount: parseFloat(row.amount),
-      status: row.status,
+      // Only confirmed payments ever count toward a balance.
+      paidDelta: row.status === 'confirmed' ? Number(row.amount) : 0,
+      writtenOffDelta: 0,
       createdAt: row.created_at,
+      order: 0,
     })),
     ...adjustmentsResult.rows.map((row): TimelineEvent => ({
       kind: 'adjustment',
       id: row.id,
       enrollmentId: row.enrollment_id,
-      amount: parseFloat(row.amount),
+      paidDelta: row.payment_status === 'confirmed' ? -Number(row.amount) : 0,
+      writtenOffDelta: 0,
       createdAt: row.created_at,
+      order: 1,
     })),
-  ].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    ...writeOffsResult.rows.map((row): TimelineEvent => ({
+      kind: 'write_off',
+      id: row.id,
+      enrollmentId: row.enrollment_id,
+      paidDelta: 0,
+      writtenOffDelta: row.entry_type === 'write_off' ? Number(row.amount) : -Number(row.amount),
+      createdAt: row.created_at,
+      order: 2,
+    })),
+  ].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.order - b.order);
 
-  // Running NET paid per enrollment - only 'confirmed' payments ever
-  // counted toward a balance anywhere in this codebase (same filter
-  // getPaymentPeriodSummary/attachProgressAndPayments both apply); a
-  // pending/failed payment's later adjustment (if any) is still walked in
-  // event order but contributes 0 net change, matching "pending/failed
-  // money was never actually paid" everywhere else.
-  const netPaidByEnrollment = new Map<string, number>();
-  for (const id of enrollmentIds) netPaidByEnrollment.set(id, 0);
+  const paidByEnrollment = new Map<string, number>(enrollmentIds.map((id) => [id, 0]));
+  const writtenOffByEnrollment = new Map<string, number>(enrollmentIds.map((id) => [id, 0]));
 
   for (const event of timeline) {
-    const before = netPaidByEnrollment.get(event.enrollmentId) ?? 0;
-    if (event.kind === 'payment') {
-      if (event.status === 'confirmed') {
-        netPaidByEnrollment.set(event.enrollmentId, before + event.amount);
-      }
-    } else {
-      netPaidByEnrollment.set(event.enrollmentId, Math.max(0, before - event.amount));
-    }
+    paidByEnrollment.set(
+      event.enrollmentId,
+      Math.max(0, (paidByEnrollment.get(event.enrollmentId) ?? 0) + event.paidDelta)
+    );
+    writtenOffByEnrollment.set(
+      event.enrollmentId,
+      Math.max(0, (writtenOffByEnrollment.get(event.enrollmentId) ?? 0) + event.writtenOffDelta)
+    );
 
-    // Combined balance across EVERY enrollment this student has, as of
-    // right after this one event - same null-tolerant sum as
-    // combinePaymentSummaries (each null contributes 0 unless every
-    // enrollment is null, in which case the combined figure is itself
-    // not computable).
-    let anyComputable = false;
     let balanceAfter = 0;
     for (const enrollmentId of enrollmentIds) {
-      const totalCost = totalCostByEnrollment.get(enrollmentId);
-      if (totalCost === null || totalCost === undefined) continue;
-      anyComputable = true;
-      const netPaid = netPaidByEnrollment.get(enrollmentId) ?? 0;
-      balanceAfter += Math.max(0, totalCost - netPaid);
+      const summary = computeBalance({
+        totalCost: balances.get(enrollmentId)?.totalCost ?? null,
+        totalPaid: paidByEnrollment.get(enrollmentId) ?? 0,
+        writtenOff: writtenOffByEnrollment.get(enrollmentId) ?? 0,
+      });
+      balanceAfter += summary.outstandingBalance ?? 0;
     }
 
     byEventId.set(event.id, {
       eventType: event.kind,
       id: event.id,
-      balanceAfter: anyComputable ? round2(balanceAfter) : 0,
+      balanceAfter: round2(balanceAfter),
     });
   }
 

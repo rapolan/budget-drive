@@ -80,6 +80,7 @@ describe('enrollmentService.getDeEnrollmentsBatch', () => {
       classroomAttendance: { attendedCurriculumDays: [1, 2], isComplete: false },
       cohortName: 'Fall Weekend Class',
       certificateExists: false,
+      closeOutId: null,
     });
   });
 
@@ -114,6 +115,7 @@ describe('enrollmentService.getDeEnrollmentsBatch', () => {
       classroomAttendance: undefined,
       cohortName: null,
       certificateExists: false,
+      closeOutId: null,
     });
     expect(mockQuery).toHaveBeenCalledTimes(1);
   });

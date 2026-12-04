@@ -31,6 +31,7 @@
  */
 
 import { query, getClient } from '../config/database';
+import { Queryable, poolQueryable } from './balanceService';
 import { AppError } from '../middleware/errorHandler';
 import { keysToCamel } from '../utils/caseConversion';
 import { createLogger } from '../utils/logger';
@@ -72,11 +73,14 @@ export const createFeeFlag = async (
   enrollmentId: string,
   lessonId: string,
   amount: number,
-  reason: string
+  reason: string,
+  // A transaction client (Close out creates its ticked late-cancellation
+  // flags inside its own transaction). Defaults to the pool.
+  db: Queryable = poolQueryable
 ): Promise<FeeFlag> => {
   logger.info('Creating fee flag', { tenantId, studentId, enrollmentId, lessonId, amount, reason });
 
-  const result = await query(
+  const result = await db.query(
     `INSERT INTO fee_flags (tenant_id, student_id, enrollment_id, lesson_id, amount, reason, status)
      VALUES ($1, $2, $3, $4, $5, $6, 'outstanding')
      RETURNING *`,

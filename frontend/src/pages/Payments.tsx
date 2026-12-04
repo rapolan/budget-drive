@@ -13,6 +13,7 @@ import { useTenant } from '@/contexts/TenantContext';
 import { useToast } from '@/hooks/useToast';
 import { getMonthBoundaries, formatInstantDateInTenantZone, DEFAULT_TENANT_TIMEZONE } from '@/utils/timeFormat';
 import { formatMoney } from '@/utils/moneyFormat';
+import { getCloseOutLabel } from '@/utils/studentStatus';
 
 type ViewMode = 'table' | 'cards';
 const isViewMode = (v: string): v is ViewMode => v === 'table' || v === 'cards';
@@ -210,13 +211,17 @@ export const PaymentsPage: React.FC = () => {
         paid: 0,
         balance: 0,
         credit: 0,
+        writtenOff: 0,
         status: 'unpaid' as const,
       };
     }
 
     const totalPaid = summary.totalPaid;
     const outstandingBalance = summary.outstandingBalance ?? 0;
-    const totalDue = totalPaid + outstandingBalance;
+    // What the lessons cost: paid + still owed + written off (§67). A
+    // write-off is never "paid", so it is added here rather than hidden.
+    const writtenOff = Number(summary.writtenOff ?? 0);
+    const totalDue = totalPaid + outstandingBalance + writtenOff;
 
     // Status derived from the SAME combined figures as balance/credit
     // below, rather than trusting summary.paymentStatus's own 'unknown'
@@ -242,6 +247,7 @@ export const PaymentsPage: React.FC = () => {
       // across BTW+DE by studentService.combinePaymentSummaries exactly
       // like outstandingBalance above. Shown only when positive.
       credit: summary.creditBalance ?? 0,
+      writtenOff,
       status,
     };
   };
@@ -390,6 +396,9 @@ export const PaymentsPage: React.FC = () => {
         return 'bg-surface2 text-tx-primary';
     }
   };
+
+  // 'written_off' (§67) reads as words, not the raw code.
+  const getStatusLabel = (status: string) => (status === 'written_off' ? 'Written off' : status);
 
   const getStatusIcon = (status: string) => {
     switch (status) {
@@ -714,11 +723,14 @@ export const PaymentsPage: React.FC = () => {
                       </div>
                       <div className="min-w-0">
                         <h3 className="font-semibold text-tx-primary truncate">{student.fullName}</h3>
+                        {getCloseOutLabel(student) && (
+                          <p className="text-xs text-tx-muted truncate">{getCloseOutLabel(student)}</p>
+                        )}
                         <span
                           className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold capitalize ${getStatusBadge(payment.status)}`}
                         >
                           {getStatusIcon(payment.status)}
-                          {payment.status}
+                          {getStatusLabel(payment.status)}
                         </span>
                       </div>
                     </div>
@@ -953,6 +965,9 @@ export const PaymentsPage: React.FC = () => {
                         <div className="text-sm font-medium text-tx-primary">
                           {student.fullName}
                         </div>
+                        {getCloseOutLabel(student) && (
+                          <div className="text-xs text-tx-muted">{getCloseOutLabel(student)}</div>
+                        )}
                         {/* Row actions - under the student name, hover-
                             reveal on desktop / always-visible on touch,
                             matching Students.tsx/Lessons.tsx exactly.
@@ -1034,7 +1049,7 @@ export const PaymentsPage: React.FC = () => {
                           )}`}
                         >
                           {getStatusIcon(payment.status)}
-                          {payment.status}
+                          {getStatusLabel(payment.status)}
                         </span>
                       </td>
                     </tr>
@@ -1075,6 +1090,9 @@ export const PaymentsPage: React.FC = () => {
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="text-sm font-medium text-tx-primary truncate">{student.fullName}</div>
+                    {getCloseOutLabel(student) && (
+                      <div className="text-xs text-tx-muted truncate">{getCloseOutLabel(student)}</div>
+                    )}
                     <div className="text-xs text-tx-muted truncate">{student.email || student.phone || '—'}</div>
                   </div>
                   <button
@@ -1116,7 +1134,7 @@ export const PaymentsPage: React.FC = () => {
                       className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold capitalize ${getStatusBadge(payment.status)}`}
                     >
                       {getStatusIcon(payment.status)}
-                      {payment.status}
+                      {getStatusLabel(payment.status)}
                     </span>
                   </div>
                 </div>

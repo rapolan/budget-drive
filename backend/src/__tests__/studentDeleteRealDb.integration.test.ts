@@ -111,7 +111,8 @@ describe('real-Postgres: student delete never destroys records (fix/student-dele
     await expect(studentService.deleteStudent(studentId, tenantId)).rejects.toMatchObject({
       statusCode: 409,
       code,
-      message: studentService.STUDENT_HAS_RECORDS_MESSAGE,
+      message: expect.stringMatching(/^This student has .+, which must be kept, so they can't be deleted\.$/),
+      meta: expect.objectContaining({ blockers: expect.any(Array) }),
     });
     expect(await counts(studentId)).toEqual(before);
     expect(before.students).toBe(1);
@@ -341,8 +342,23 @@ describe('real-Postgres: student delete never destroys records (fix/student-dele
 
   // ---- blocked: the enrollment itself is not empty ---------------------
 
+  // §67: a student whose enrollments are all withdrawn, owing nothing, can
+  // now be archived (and, never closed out, can still be closed out).
+  it('blocks a student whose enrollment is withdrawn, offering Archive and Close out instead', async () => {
+    if (!TEST_DATABASE_URL) return;
+    const { studentId, enrollmentId } = await makeStudent(tenantId);
+    await pool.query(
+      `UPDATE enrollments SET status = 'withdrawn', withdrawn_at = '2026-11-01', withdrawn_reason = 'Moved' WHERE id = $1`,
+      [enrollmentId]
+    );
+    await expectBlocked(studentId, studentService.STUDENT_HAS_RECORDS_CAN_ARCHIVE);
+    await expect(studentService.deleteStudent(studentId, tenantId)).rejects.toMatchObject({
+      message: "This student has a withdrawn enrollment, which must be kept, so they can't be deleted.",
+      meta: { blockers: [{ kind: 'withdrawn_enrollments', count: 1 }], canArchive: true, canCloseOut: true },
+    });
+  });
+
   it.each([
-    ['withdrawn', `status = 'withdrawn', withdrawn_at = '2026-11-01', withdrawn_reason = 'Moved'`],
     ['completed then reopened', `reopened_at = '2026-11-02', completion_hash = 'abc'`],
     ['manual hours recorded', 'manual_completed_hours = 2'],
     ['external DE completed', `external_de_completed = true, external_de_completed_date = '2026-10-01'`],

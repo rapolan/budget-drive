@@ -15,10 +15,100 @@ import type {
 export interface ArchiveReadyEntry {
   studentId: string;
   studentName: string;
-  reason: 'permit_expired' | 'inactivity' | 'de_year_end';
+  // 'withdrawn': a plain Withdraw, cleared after the grace period;
+  // 'closed_out': closed out with nothing owed (§67).
+  reason: 'permit_expired' | 'inactivity' | 'de_year_end' | 'withdrawn' | 'closed_out';
   reasonDate: string;
+  withdrawnReason?: string | null;
+  closeOutReasonCode?: string | null;
+  graceDays?: number;
   programTypes: Array<'driver_training' | 'driver_education'>;
 }
+
+// GET /students/archive-worklist: the rows, plus how many otherwise-eligible
+// students are left off because they still owe (never listed - archiving
+// would hide the debt).
+export interface ArchiveWorklistResponse {
+  success: boolean;
+  data: ArchiveReadyEntry[];
+  count?: number;
+  waitingOnBalance?: { count: number };
+}
+
+// Close out student (docs/ARCHITECTURE.md §67) - mirrors
+// backend closeOutService exactly.
+export interface CloseOutFutureLesson {
+  id: string;
+  enrollmentId: string;
+  instructorId: string;
+  instructorName: string | null;
+  date: string; // school-local YYYY-MM-DD
+  startTime: string; // school-local HH:MM:SS
+  endTime: string;
+  withinLateWindow: boolean;
+}
+
+export interface CloseOutPreview {
+  studentId: string;
+  studentName: string;
+  available: boolean;
+  unavailableReason: string | null;
+  enrollmentsToWithdraw: { id: string; programType: string }[];
+  pastLessonsKept: number;
+  futureLessons: CloseOutFutureLesson[];
+  lateWindowHours: number;
+  lateFeeAmount: number;
+  // The balance as it will stand after the future lessons are cancelled.
+  totalOwed: number;
+  owedByEnrollment: { enrollmentId: string; programType: string; outstanding: number }[];
+  canNotifyStudent: boolean;
+}
+
+export interface CloseOutInput {
+  reasonCode: string;
+  note?: string | null;
+  balanceAction: 'keep_owed' | 'write_off';
+  writeOffReasonCode?: string | null;
+  writeOffNote?: string | null;
+  // What the dialog showed - the server re-checks both under lock.
+  expectedOutstanding: number;
+  expectedFutureLessonIds: string[];
+  lateFeeLessonIds?: string[];
+  notifyStudent?: boolean;
+}
+
+export interface CloseOutResult {
+  closeOutId: string;
+  enrollmentsWithdrawn: number;
+  lessonsCancelled: number;
+  pastLessonsKept: number;
+  amountWrittenOff: number;
+  amountKeptOwed: number;
+  archived: boolean;
+  feeFlagsCreated: number;
+  studentNotified: boolean;
+}
+
+export interface WriteOffEntry {
+  id: string;
+  enrollmentId: string;
+  programType: string;
+  entryType: 'write_off' | 'reversal';
+  amount: number;
+  reasonCode: string;
+  note: string | null;
+  reversesId: string | null;
+  reversedById: string | null;
+  closeOutId: string | null;
+  createdByName: string | null;
+  createdAtDateLocal: string; // school-local YYYY-MM-DD
+  // The enrollment's running balance just after this entry (server-side,
+  // same calculation as the payment history's Balance column).
+  balanceAfter?: number | null;
+}
+
+// Postgres numeric can arrive as a string - coerce at the API boundary.
+const toNumber = (value: unknown): number => Number(value ?? 0);
 
 export interface HeldStudentEntry {
   studentId: string;
@@ -99,7 +189,56 @@ export const studentsApi = {
   // never a background sweep. Sealing itself is always an explicit action
   // (archive/archiveEarly below).
   getArchiveWorklist: async () => {
-    const response = await apiClient.get<ApiResponse<ArchiveReadyEntry[]>>('/students/archive-worklist');
+    const response = await apiClient.get<ArchiveWorklistResponse>('/students/archive-worklist');
+    return response.data;
+  },
+
+  // Close out student (§67) - owner/admin only (server-gated).
+  getCloseOutPreview: async (id: string) => {
+    const response = await apiClient.get<ApiResponse<CloseOutPreview>>(`/students/${id}/close-out`);
+    const data = response.data.data;
+    return {
+      ...response.data,
+      data: data && {
+        ...data,
+        totalOwed: toNumber(data.totalOwed),
+        lateFeeAmount: toNumber(data.lateFeeAmount),
+        owedByEnrollment: data.owedByEnrollment.map((o) => ({ ...o, outstanding: toNumber(o.outstanding) })),
+      },
+    };
+  },
+
+  closeOut: async (id: string, input: CloseOutInput) => {
+    const response = await apiClient.post<ApiResponse<CloseOutResult>>(`/students/${id}/close-out`, input);
+    return response.data;
+  },
+
+  // Write off a closed-out student's full remaining balance.
+  writeOff: async (id: string, input: { reasonCode: string; note?: string | null; expectedOutstanding: number }) => {
+    const response = await apiClient.post<ApiResponse<{ amountWrittenOff: number; writeOffIds: string[] }>>(
+      `/students/${id}/write-off`,
+      input
+    );
+    return response.data;
+  },
+
+  getWriteOffs: async (id: string) => {
+    const response = await apiClient.get<ApiResponse<WriteOffEntry[]>>(`/students/${id}/write-offs`);
+    return {
+      ...response.data,
+      data: (response.data.data ?? []).map((w) => ({
+        ...w,
+        amount: toNumber(w.amount),
+        balanceAfter: w.balanceAfter == null ? null : toNumber(w.balanceAfter),
+      })),
+    };
+  },
+
+  reverseWriteOff: async (writeOffId: string, input: { reasonCode: string; note?: string | null }) => {
+    const response = await apiClient.post<ApiResponse<{ reversalId: string; amount: number }>>(
+      `/write-offs/${writeOffId}/reverse`,
+      input
+    );
     return response.data;
   },
 

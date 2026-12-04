@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { studentNeedsFollowup, getFollowupReason, computeStudentStatus, computeDeStatus, getDisplayStatus, classifyDeCard, getNeedsAttentionReasons } from './studentStatus';
+import { studentNeedsFollowup, getFollowupReason, computeStudentStatus, getCloseOutLabel, computeDeStatus, getDisplayStatus, classifyDeCard, getNeedsAttentionReasons } from './studentStatus';
 import type { Student, Lesson, ActiveEnrollmentSummary, DeEnrollmentSummary } from '@/types';
 import { addCalendarDays, parseLocalDate } from './timeFormat';
 
@@ -569,5 +569,48 @@ describe('getNeedsAttentionReasons', () => {
     const lessons = [lesson({ id: 'l1', date: daysAgo(3), status: 'no_show' })];
     const reasons = getNeedsAttentionReasons(student, lessons, NOW, new Set([student.id]));
     expect(reasons.map(r => r.label)).toEqual(['Follow up', 'Needs guardian', 'Birth date missing', 'Fee due', 'No-show follow-up']);
+  });
+});
+
+describe('getCloseOutLabel - Close out student (docs/ARCHITECTURE.md section 67)', () => {
+  const closeOut = {
+    id: 'co-1',
+    reasonCode: 'moved_away',
+    note: null,
+    closedOnDate: '2026-12-03',
+    closedByName: 'Devon Ashby',
+    lessonsCancelled: 2,
+    amountWrittenOff: 0,
+    amountKeptOwed: 150,
+    archived: false,
+  };
+
+  it('is null for a student who was never closed out', () => {
+    expect(getCloseOutLabel({ closeOut: null, paymentSummary: undefined })).toBeNull();
+  });
+
+  it('shows what is still owed while a balance remains (string numerics coerced, ".00" trimmed)', () => {
+    const paymentSummary = { outstandingBalance: '150.00' as unknown as number } as Student['paymentSummary'];
+    expect(getCloseOutLabel({ closeOut, paymentSummary })).toBe('Closed out - owes $150');
+    expect(
+      getCloseOutLabel({ closeOut, paymentSummary: { outstandingBalance: 42.5 } as Student['paymentSummary'] })
+    ).toBe('Closed out - owes $42.50');
+  });
+
+  it('shows the reason once nothing is owed', () => {
+    expect(
+      getCloseOutLabel({ closeOut, paymentSummary: { outstandingBalance: 0 } as Student['paymentSummary'] })
+    ).toBe('Closed out - Moved away');
+  });
+
+  it('computeStudentStatus reports "Closed out" with the label as the reason', () => {
+    const student = {
+      ...BASE_STUDENT,
+      closeOut,
+      paymentSummary: { outstandingBalance: 150 },
+    } as unknown as Student;
+    const info = computeStudentStatus(student, [], NOW, null);
+    expect(info.displayStatus).toBe('Closed out');
+    expect(info.reason).toBe('Closed out - owes $150');
   });
 });

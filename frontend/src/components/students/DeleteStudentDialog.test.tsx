@@ -28,7 +28,7 @@ const student = {
   updatedAt: new Date('2026-01-01'),
 } as Student;
 
-function renderDialog() {
+function renderDialog(options: { onCloseOut?: (s: Student) => void } = {}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -36,7 +36,12 @@ function renderDialog() {
   const onOpenStudentRecord = vi.fn();
   render(
     <QueryClientProvider client={queryClient}>
-      <DeleteStudentDialog student={student} onClose={onClose} onOpenStudentRecord={onOpenStudentRecord} />
+      <DeleteStudentDialog
+        student={student}
+        onClose={onClose}
+        onOpenStudentRecord={onOpenStudentRecord}
+        onCloseOut={options.onCloseOut}
+      />
     </QueryClientProvider>
   );
   return { onClose, onOpenStudentRecord };
@@ -127,5 +132,51 @@ describe('DeleteStudentDialog', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Student has no completed enrollment to archive');
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  describe('"Close out instead" (docs/ARCHITECTURE.md section 67)', () => {
+    const blockedWithCloseOut = {
+      response: {
+        status: 409,
+        data: {
+          success: false,
+          error: "This student has 2 lessons and 1 payment, which must be kept, so they can't be deleted.",
+          code: 'STUDENT_HAS_RECORDS_CANNOT_ARCHIVE',
+          meta: { canCloseOut: true, blockers: { lessons: 2, payments: 1 } },
+        },
+      },
+    };
+
+    it('lists the blockers and offers Close out instead, which hands the student over', async () => {
+      deleteMock().mockRejectedValue(blockedWithCloseOut);
+      const onCloseOut = vi.fn();
+      const { onClose } = renderDialog({ onCloseOut });
+
+      fireEvent.click(screen.getByRole('button', { name: /delete permanently/i }));
+
+      expect(await screen.findByText(/2 lessons and 1 payment, which must be kept/)).toBeInTheDocument();
+      expect(screen.getByText(/if this student is leaving, close them out instead/i)).toBeInTheDocument();
+      expect(screen.queryByText(CANNOT_ARCHIVE_GUIDANCE)).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /close out instead/i }));
+      expect(onCloseOut).toHaveBeenCalledWith(student);
+      expect(onClose).toHaveBeenCalled();
+    });
+
+    it('never offers Close out instead to a user who cannot close out (no handler)', async () => {
+      deleteMock().mockRejectedValue(blockedWithCloseOut);
+      renderDialog();
+      fireEvent.click(screen.getByRole('button', { name: /delete permanently/i }));
+      expect(await screen.findByText(CANNOT_ARCHIVE_GUIDANCE)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /close out instead/i })).not.toBeInTheDocument();
+    });
+
+    it('never offers it when the server says close-out is not possible', async () => {
+      deleteMock().mockRejectedValue(conflict('STUDENT_HAS_RECORDS_CANNOT_ARCHIVE'));
+      renderDialog({ onCloseOut: vi.fn() });
+      fireEvent.click(screen.getByRole('button', { name: /delete permanently/i }));
+      expect(await screen.findByText(CANNOT_ARCHIVE_GUIDANCE)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /close out instead/i })).not.toBeInTheDocument();
+    });
   });
 });

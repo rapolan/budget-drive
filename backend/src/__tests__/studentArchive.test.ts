@@ -1,7 +1,14 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
+import {
+  mockQuery,
+  resetMockQuery,
+  queryResult,
+  mockGetClient,
+  mockClientQuery,
+  resetMockClient,
+} from './mocks/database';
 
-vi.mock('../config/database', () => ({ query: mockQuery }));
+vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockGetClient }));
 
 const TENANT_ID = 'tenant-abc';
 const STUDENT_ID = 'student-1';
@@ -17,6 +24,9 @@ const USER_ID = 'user-1';
 describe('studentService.getArchiveReadyWorklist', () => {
   beforeEach(() => {
     resetMockQuery();
+    // The trailing shared-balance query (balanceService, §67) - no rows
+    // means nothing is owed, so eligibility alone decides these cases.
+    mockQuery.mockResolvedValue(queryResult([]));
   });
 
   it('surfaces a completed BTW student whose permit has expired, reason=permit_expired', async () => {
@@ -41,7 +51,7 @@ describe('studentService.getArchiveReadyWorklist', () => {
       ) // candidates
       .mockResolvedValueOnce(queryResult([])); // batched last-lesson (no rows needed - permit branch wins first)
 
-    const entries = await getArchiveReadyWorklist(TENANT_ID);
+    const { entries } = await getArchiveReadyWorklist(TENANT_ID);
 
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({
@@ -75,7 +85,7 @@ describe('studentService.getArchiveReadyWorklist', () => {
       )
       .mockResolvedValueOnce(queryResult([]));
 
-    const entries = await getArchiveReadyWorklist(TENANT_ID);
+    const { entries } = await getArchiveReadyWorklist(TENANT_ID);
 
     expect(entries).toHaveLength(0);
   });
@@ -104,7 +114,7 @@ describe('studentService.getArchiveReadyWorklist', () => {
         queryResult([{ enrollment_id: ENROLLMENT_ID, last_date: new Date(oldLessonDate) }])
       ); // batched last-lesson
 
-    const entries = await getArchiveReadyWorklist(TENANT_ID);
+    const { entries } = await getArchiveReadyWorklist(TENANT_ID);
 
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({ reason: 'inactivity', reasonDate: oldLessonDate });
@@ -133,7 +143,7 @@ describe('studentService.getArchiveReadyWorklist', () => {
       )
       .mockResolvedValueOnce(queryResult([{ enrollment_id: ENROLLMENT_ID, last_date: recentLessonDate }]));
 
-    const entries = await getArchiveReadyWorklist(TENANT_ID);
+    const { entries } = await getArchiveReadyWorklist(TENANT_ID);
 
     expect(entries).toHaveLength(0);
   });
@@ -158,7 +168,7 @@ describe('studentService.getArchiveReadyWorklist', () => {
       )
       .mockResolvedValueOnce(queryResult([]));
 
-    const entries = await getArchiveReadyWorklist(TENANT_ID);
+    const { entries } = await getArchiveReadyWorklist(TENANT_ID);
 
     expect(entries).toHaveLength(0);
   });
@@ -183,7 +193,7 @@ describe('studentService.getArchiveReadyWorklist', () => {
       )
       .mockResolvedValueOnce(queryResult([])); // no BTW enrollments -> no batched lesson query needed
 
-    const entries = await getArchiveReadyWorklist(TENANT_ID);
+    const { entries } = await getArchiveReadyWorklist(TENANT_ID);
 
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({ reason: 'de_year_end', reasonDate: '2020-12-15', programTypes: ['driver_education'] });
@@ -211,7 +221,7 @@ describe('studentService.getArchiveReadyWorklist', () => {
       )
       .mockResolvedValueOnce(queryResult([]));
 
-    const entries = await getArchiveReadyWorklist(TENANT_ID);
+    const { entries } = await getArchiveReadyWorklist(TENANT_ID);
 
     expect(entries).toHaveLength(0);
   });
@@ -228,7 +238,7 @@ describe('studentService.getArchiveReadyWorklist', () => {
       .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles', archive_inactivity_grace_days: 90 }]))
       .mockResolvedValueOnce(queryResult([]));
 
-    const entries = await getArchiveReadyWorklist(TENANT_ID);
+    const { entries } = await getArchiveReadyWorklist(TENANT_ID);
 
     expect(entries).toHaveLength(0);
   });
@@ -262,7 +272,7 @@ describe('studentService.getArchiveReadyWorklist', () => {
       )
       .mockResolvedValueOnce(queryResult([]));
 
-    const entries = await getArchiveReadyWorklist(TENANT_ID);
+    const { entries } = await getArchiveReadyWorklist(TENANT_ID);
 
     expect(entries).toHaveLength(0);
   });
@@ -271,25 +281,36 @@ describe('studentService.getArchiveReadyWorklist', () => {
 describe('studentService.archiveStudent', () => {
   beforeEach(() => {
     resetMockQuery();
+    resetMockClient();
   });
 
+  // archiveStudent runs the seal in one transaction on a client (§67:
+  // Close out shares the same sealAndArchiveStudent inside its own).
   it('rejects a student with no completed enrollment', async () => {
     const { archiveStudent } = await import('../services/studentService');
 
-    mockQuery
-      .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID, tenant_id: TENANT_ID, date_of_birth: '2000-01-01' }])) // student
-      .mockResolvedValueOnce(queryResult([])); // getEnrollmentsForStudent - none
+    mockQuery.mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])); // getTenantSettings
+    mockClientQuery
+      .mockResolvedValueOnce(queryResult([])) // BEGIN
+      .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID }])) // student FOR UPDATE
+      .mockResolvedValueOnce(queryResult([])) // enrollments - none
+      .mockResolvedValueOnce(queryResult([])); // ROLLBACK
 
     await expect(archiveStudent(STUDENT_ID, TENANT_ID, USER_ID)).rejects.toMatchObject({ statusCode: 400 });
+    const statements = mockClientQuery.mock.calls.map((c) => String(c[0]));
+    expect(statements[statements.length - 1]).toBe('ROLLBACK');
+    expect(statements.some((sql) => sql.includes('UPDATE students'))).toBe(false);
   });
 
   it('computes a no-PII hash and seals the record, never embedding the student name/email/phone in the hash payload', async () => {
     const { archiveStudent } = await import('../services/studentService');
 
-    mockQuery
+    mockQuery.mockResolvedValueOnce(queryResult([{ license_number: 'E1234', timezone: 'America/Los_Angeles' }])); // getTenantSettings
+    mockClientQuery
+      .mockResolvedValueOnce(queryResult([])) // BEGIN
       .mockResolvedValueOnce(
-        queryResult([{ id: STUDENT_ID, tenant_id: TENANT_ID, full_name: 'Secret Name', email: 'secret@example.com', date_of_birth: '2000-01-01' }])
-      ) // student
+        queryResult([{ id: STUDENT_ID, tenant_id: TENANT_ID, full_name: 'Secret Name', email: 'secret@example.com' }])
+      ) // student FOR UPDATE
       .mockResolvedValueOnce(
         queryResult([
           {
@@ -301,38 +322,36 @@ describe('studentService.archiveStudent', () => {
             completed: true,
             completed_at: '2026-01-01T00:00:00.000Z',
             hours_required: 6,
+            withdrawn_date_local: null,
           },
         ])
-      ) // getEnrollmentsForStudent's own enrollments SELECT
-      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // attachProgressAndPayments -> getTenantSettings
-      .mockResolvedValueOnce(queryResult([])) // attachProgressAndPayments -> batched lessons
-      .mockResolvedValueOnce(queryResult([])) // attachProgressAndPayments -> batched payments
+      ) // enrollments
+      .mockResolvedValueOnce(queryResult([])) // balance_write_offs
+      .mockResolvedValueOnce(queryResult([])) // student_close_outs
       .mockResolvedValueOnce(queryResult([{ serial_number: 'CS0000001' }])) // certificates for enrollment
       .mockResolvedValueOnce(
         queryResult([{ date: new Date('2026-01-01'), duration: 2, instructor_id: 'instructor-1' }])
-      ) // lessons for enrollment (archiveStudent's own hash-building query)
-      .mockResolvedValueOnce(queryResult([{ license_number: 'E1234', timezone: 'America/Los_Angeles' }])) // getTenantSettings (hash payload)
+      ) // lessons for enrollment (hash-building query)
       .mockResolvedValueOnce(
         queryResult([{ id: STUDENT_ID, tenant_id: TENANT_ID, archived_at: new Date().toISOString(), archive_hash: 'abc123' }])
-      ); // UPDATE students
+      ) // UPDATE students
+      .mockResolvedValueOnce(queryResult([])); // COMMIT
 
     const result = await archiveStudent(STUDENT_ID, TENANT_ID, USER_ID);
 
     expect(result.archivedAt).toBeTruthy();
 
-    const updateCall = mockQuery.mock.calls.find(([sql]) => typeof sql === 'string' && sql.includes('UPDATE students'));
+    const updateCall = mockClientQuery.mock.calls.find(([sql]) => typeof sql === 'string' && sql.includes('UPDATE students'));
     expect(updateCall).toBeDefined();
     const hashArg = (updateCall as unknown as [string, unknown[]])[1][1] as string;
-    // The stored hash is a hex SHA-256 digest, not the raw JSON payload -
-    // but assert on the query args passed INTO the hash computation
-    // instead by re-deriving from a students-service-level integration:
-    // simplest robust check here is that the hash is a 64-char hex string
-    // (SHA-256) and that neither the student's name nor email appear
-    // anywhere in the arguments passed to the UPDATE.
+    // The stored hash is a hex SHA-256 digest, and neither the student's
+    // name nor email appear anywhere in the arguments passed to the UPDATE.
     expect(hashArg).toMatch(/^[0-9a-f]{64}$/);
     const allArgsJoined = JSON.stringify(updateCall);
     expect(allArgsJoined).not.toContain('Secret Name');
     expect(allArgsJoined).not.toContain('secret@example.com');
+    const statements = mockClientQuery.mock.calls.map((c) => String(c[0]));
+    expect(statements[statements.length - 1]).toBe('COMMIT');
   });
 });
 

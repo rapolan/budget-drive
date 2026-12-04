@@ -6,6 +6,7 @@ import { studentsApi, lessonsApi, dashboardApi, searchApi, guardiansApi, enrollm
 import type { Student, Guardian, LinkedStudent, Lesson } from '@/types';
 import { StudentModal } from '@/components/students/StudentModal';
 import { DeleteStudentDialog } from '@/components/students/DeleteStudentDialog';
+import { CloseOutDialog } from '@/components/students/CloseOutDialog';
 import { StudentProgressBar } from '@/components/students/StudentProgressBar';
 import { StudentStatusBadge } from '@/components/students/StudentStatusBadge';
 import type { GuardianPrefill } from '@/components/students/StudentModal';
@@ -212,6 +213,9 @@ export const StudentsPage: React.FC = () => {
   // Owner/admin only, matching the server's route gate.
   const [deletingStudent, setDeletingStudent] = useState<Student | null>(null);
   const canDeleteStudents = user?.role === 'owner' || user?.role === 'admin';
+  // Close out student (§67) - reached from the blocked-delete dialog's
+  // "Close out instead" (and from the student record). Owner/admin only.
+  const [closingOutStudent, setClosingOutStudent] = useState<Student | null>(null);
 
   const markContactedMutation = useMutation({
     mutationFn: (id: string) =>
@@ -1869,6 +1873,7 @@ export const StudentsPage: React.FC = () => {
           prefillFromGuardian={selectedStudent ? undefined : guardianPrefill}
           onViewGuardian={handleSelectSearchedGuardian}
           initialTab={modalInitialTab}
+          canCloseOut={canDeleteStudents}
         />
       )}
 
@@ -1876,7 +1881,10 @@ export const StudentsPage: React.FC = () => {
         student={deletingStudent}
         onClose={() => setDeletingStudent(null)}
         onOpenStudentRecord={handleOpenStudentRecord}
+        onCloseOut={canDeleteStudents ? (s) => setClosingOutStudent(s) : undefined}
       />
+
+      <CloseOutDialog student={closingOutStudent} onClose={() => setClosingOutStudent(null)} />
 
       {/* SmartBookingForm - for booking lessons */}
       {isSmartBookingOpen && (
