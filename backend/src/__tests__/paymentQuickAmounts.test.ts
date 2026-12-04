@@ -24,7 +24,26 @@ function mockQuickAmountsSequence(
     .mockResolvedValueOnce(queryResult([{ id: ENROLLMENT_ID, student_id: STUDENT_ID, tenant_id: TENANT_ID, program_type: 'driver_training', status: 'active' }])) // getActiveDriverTrainingEnrollment (resolveTargetEnrollmentForPayment)
     .mockResolvedValueOnce(queryResult([{ id: ENROLLMENT_ID, total_cost: totalCost, student_id: STUDENT_ID, tenant_id: TENANT_ID }])) // getEnrollmentById
     .mockResolvedValueOnce(queryResult(lessons.map((l) => ({ id: l.id, date: l.date, cost: l.cost, status: l.status })))) // lessons
-    .mockResolvedValueOnce(queryResult([{ total_paid: totalPaid }])); // net-paid aggregate
+    .mockResolvedValueOnce(queryResult([balanceRow(lessons, totalPaid, totalCost)])); // shared balance (balanceService)
+}
+
+/** The row balanceService.loadEnrollmentBalances reads for this enrollment. */
+function balanceRow(
+  lessons: { cost: string; status: string }[],
+  totalPaid: string,
+  totalCost: string | null
+) {
+  const counted = lessons.filter((l) => l.status !== 'cancelled' && l.status !== 'no_show');
+  return {
+    enrollment_id: ENROLLMENT_ID,
+    student_id: STUDENT_ID,
+    program_type: 'driver_training',
+    total_cost_override: totalCost,
+    lesson_cost_sum: String(counted.reduce((acc, l) => acc + Number(l.cost), 0)),
+    lesson_count: String(counted.length),
+    total_paid: totalPaid,
+    written_off: '0',
+  };
 }
 
 describe('paymentService.getPaymentQuickAmounts', () => {

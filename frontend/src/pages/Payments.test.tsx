@@ -842,7 +842,7 @@ describe('Payments page - payments-phase1: who owes you', () => {
     });
 
     renderPage();
-    const row = await screen.findByRole('button', { name: /not loaded student/i });
+    const row = await screen.findByRole('button', { name: 'View payment history for Not Loaded Student' });
     fireEvent.click(row);
 
     await waitFor(() => expect(studentsApi.getById).toHaveBeenCalledWith('student-not-loaded'));
@@ -868,7 +868,7 @@ describe('Payments page - payments-phase1: who owes you', () => {
     (studentsApi.getById as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('network error'));
 
     renderPage();
-    const row = await screen.findByRole('button', { name: /gone student/i });
+    const row = await screen.findByRole('button', { name: 'View payment history for Gone Student' });
     fireEvent.click(row);
 
     expect(await screen.findByText('Could not load this student')).toBeInTheDocument();

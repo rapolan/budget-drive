@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'react-router-dom';
-import { Plus, Search, Edit, Trash2, Calendar, CheckCircle, Users, LayoutGrid, LayoutList, Phone, Mail, UserCheck, AlertCircle, TrendingUp, GraduationCap, ChevronDown, X, ArrowUpDown, DollarSign } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, Calendar, LogOut, CheckCircle, Users, LayoutGrid, LayoutList, Phone, Mail, UserCheck, AlertCircle, TrendingUp, GraduationCap, ChevronDown, X, ArrowUpDown, DollarSign } from 'lucide-react';
 import { studentsApi, lessonsApi, dashboardApi, searchApi, guardiansApi, enrollmentsApi, feeFlagsApi } from '@/api';
 import type { Student, Guardian, LinkedStudent, Lesson } from '@/types';
 import { StudentModal } from '@/components/students/StudentModal';
 import { DeleteStudentDialog } from '@/components/students/DeleteStudentDialog';
+import { CloseOutDialog } from '@/components/students/CloseOutDialog';
 import { StudentProgressBar } from '@/components/students/StudentProgressBar';
 import { StudentStatusBadge } from '@/components/students/StudentStatusBadge';
 import type { GuardianPrefill } from '@/components/students/StudentModal';
@@ -13,12 +14,13 @@ import { SmartBookingForm } from '@/components/scheduling/SmartBookingForm';
 import { GuardiansList } from '@/components/guardians/GuardiansList';
 import { GuardianModal } from '@/components/guardians/GuardianModal';
 import { UnifiedSearchResults } from '@/components/guardians/UnifiedSearchResults';
-import { computeStudentStatus, getFollowupReason, computeDeStatus, getDisplayStatus, classifyDeCard, getNeedsAttentionReasons as getNeedsAttentionReasonsShared, type ProgramTab, type DeCardFilter, type AttentionReason } from '@/utils/studentStatus';
+import { computeStudentStatus, getCloseOutLabel, getFollowupReason, computeDeStatus, getDisplayStatus, classifyDeCard, getNeedsAttentionReasons as getNeedsAttentionReasonsShared, type ProgramTab, type DeCardFilter, type AttentionReason } from '@/utils/studentStatus';
 import { getStudentContactDisplay } from '@/utils/studentContact';
 import { isReadyToMarkComplete, isReadyToMarkDeComplete, MARK_COMPLETE_BUTTON_CLASSES } from '@/utils/studentActionEligibility';
 import { bucketTimePreference } from '@/utils/timePreferenceBucket';
 import { needsTurning18Alert } from '@/utils/turning18';
-import { EmptyState, LoadingSpinner, FilterButton, BackButton, ModalShell, Tabs } from '@/components/common';
+import { EmptyState, LoadingSpinner, FilterButton, BackButton, ModalShell, Tabs, ActionMenu } from '@/components/common';
+import type { ActionMenuItem } from '@/components/common';
 import { AuditColumn } from '@/components/common/AuditColumn';
 import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 import { useDebounce } from '@/hooks/useDebounce';
@@ -212,6 +214,9 @@ export const StudentsPage: React.FC = () => {
   // Owner/admin only, matching the server's route gate.
   const [deletingStudent, setDeletingStudent] = useState<Student | null>(null);
   const canDeleteStudents = user?.role === 'owner' || user?.role === 'admin';
+  // Close out student (§67) - reached from the blocked-delete dialog's
+  // "Close out instead" (and from the student record). Owner/admin only.
+  const [closingOutStudent, setClosingOutStudent] = useState<Student | null>(null);
 
   const markContactedMutation = useMutation({
     mutationFn: (id: string) =>
@@ -276,6 +281,23 @@ export const StudentsPage: React.FC = () => {
     setModalInitialTab('details');
     setIsModalOpen(true);
   };
+
+  // The one per-student "More" (⋯) menu - identical in the card and table
+  // views. Only what this role may do is listed: Close out and Delete are
+  // owner/admin only, and Close out appears only when the server says it is
+  // available for this student (student.closeOutAvailable, the same rule it
+  // enforces). The quick status buttons (contacted / complete / fees) stay
+  // on the row itself.
+  const studentMenuItems = (student: Student): ActionMenuItem[] => [
+    { key: 'edit', label: 'Edit', icon: <Edit className="h-4 w-4" />, onSelect: () => handleEdit(student) },
+    { key: 'book', label: 'Book lesson', icon: <Calendar className="h-4 w-4" />, onSelect: () => handleBookLesson(student, null) },
+    ...(canDeleteStudents && student.closeOutAvailable
+      ? [{ key: 'close-out', label: 'Close out', icon: <LogOut className="h-4 w-4" />, onSelect: () => setClosingOutStudent(student) }]
+      : []),
+    ...(canDeleteStudents
+      ? [{ key: 'delete', label: 'Delete', icon: <Trash2 className="h-4 w-4" />, destructive: true, onSelect: () => setDeletingStudent(student) }]
+      : []),
+  ];
 
   // From DeleteStudentDialog's "can't be deleted or archived" state: opens
   // the record on the Enrollments tab, where the existing Withdraw flow is.
@@ -436,6 +458,13 @@ export const StudentsPage: React.FC = () => {
         kind: 'de',
         info: { ...displayStatus.info, displayStatus: 'Not Enrolled', reason: 'No program enrollment yet' },
       };
+    }
+    // A closed-out student (§67) reads the same on either track: "Closed
+    // out - owes $150" / "Closed out - Moved away" (the BTW track gets this
+    // from computeStudentStatus already).
+    const closeOutLabel = getCloseOutLabel(student);
+    if (displayStatus.kind === 'de' && closeOutLabel) {
+      displayStatus = { kind: 'de', info: { status: 'withdrawn', displayStatus: 'Closed out', reason: closeOutLabel } };
     }
     const displayReason = displayStatus.kind === 'de'
       ? displayStatus.info.reason
@@ -1360,14 +1389,6 @@ export const StudentsPage: React.FC = () => {
                       <Calendar className="h-4 w-4" />
                       Book
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleEdit(student)}
-                      className="p-2 text-tx-secondary hover:text-primary hover:bg-status-info-bg rounded-lg transition-colors"
-                      title="Edit"
-                    >
-                      <Edit className="h-4 w-4" />
-                    </button>
                     {statusInfo.status === 'needs_attention' && (
                       <button
                         type="button"
@@ -1420,6 +1441,9 @@ export const StudentsPage: React.FC = () => {
                         </button>
                       </>
                     )}
+                    <div className="ml-auto">
+                      <ActionMenu label={`More actions for ${getDisplayName(student)}`} items={studentMenuItems(student)} />
+                    </div>
                   </div>
 
                   {/* Guided mark-complete confirm - only reachable once the
@@ -1551,26 +1575,19 @@ export const StudentsPage: React.FC = () => {
                               })()}
                             </div>
                             {/* Row actions - under the name, not a
-                                right-side column (item 1's fix: actions on
-                                the far right required scrolling right to
-                                reach regardless of how they appeared; the
-                                name is always on-screen, so actions belong
-                                there). This line's height is reserved
-                                unconditionally (min-h-[28px], not
-                                conditionally rendered) so a hovered row
-                                never reflows the ones around it - only the
-                                icons themselves fade in/out via opacity.
-                                Same (hover: hover)-gated reveal as before:
-                                hidden until the cursor is ANYWHERE on the
-                                row or an action inside receives keyboard
-                                focus, always visible on touch/coarse-
-                                pointer devices (no hover to trigger it
-                                there - instructors will use a touch
-                                build). Delete is visually separated (a
-                                left border + margin) from the routine
-                                actions since it's the one destructive one
-                                in the set. */}
-                            <div className="min-h-[28px] flex items-center gap-1 mt-1 opacity-100 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100">
+                                right-side column (the name is always
+                                on-screen; a far-right column needed
+                                scrolling). The "More" (⋯) menu holds Edit,
+                                Book lesson, Close out and Delete - the same
+                                menu as the card view - and is always
+                                visible. The quick status buttons beside it
+                                keep the (hover: hover)-gated reveal: hidden
+                                until the row is hovered or focused, always
+                                visible on touch devices. min-h-[28px] is
+                                reserved so a hovered row never reflows. */}
+                            <div className="min-h-[28px] flex items-center gap-1 mt-1">
+                              <ActionMenu label={`More actions for ${getDisplayName(student)}`} items={studentMenuItems(student)} />
+                              <div className="flex items-center gap-1 opacity-100 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100">
                               {displayStatus.kind === 'btw' && isReadyToMarkComplete(student, lessonsData?.data || []) && (
                                 <button
                                   type="button"
@@ -1599,30 +1616,6 @@ export const StudentsPage: React.FC = () => {
                                   <GraduationCap className="h-4 w-4" />
                                 </button>
                               )}
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleBookLesson(student, null);
-                                }}
-                                aria-label="Book a lesson"
-                                title="Book lesson"
-                                className="p-1.5 text-status-success-text hover:brightness-75 hover:bg-status-success-bg rounded-lg transition-all hover:scale-110"
-                              >
-                                <Calendar className="h-4 w-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleEdit(student);
-                                }}
-                                aria-label="Edit student"
-                                title="Edit student"
-                                className="p-1.5 text-primary hover:brightness-75 hover:bg-status-info-bg rounded-lg transition-all hover:scale-110"
-                              >
-                                <Edit className="h-4 w-4" />
-                              </button>
                               {student.hasOutstandingFee && (
                                 <>
                                   <button
@@ -1665,24 +1658,7 @@ export const StudentsPage: React.FC = () => {
                                   <CheckCircle className="h-4 w-4" />
                                 </button>
                               )}
-                              {/* Delete - visually separated (border +
-                                  margin) since it's the one destructive
-                                  action here; DeleteStudentDialog is its
-                                  confirmation. Owner/admin only. */}
-                              {canDeleteStudents && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setDeletingStudent(student);
-                                  }}
-                                  aria-label="Delete student"
-                                  title="Delete student"
-                                  className="ml-1 pl-2 border-l border-edge p-1.5 text-tx-muted hover:text-status-danger-text hover:bg-status-danger-bg rounded-lg transition-all"
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </button>
-                              )}
+                              </div>
                             </div>
                           </div>
                         </div>
@@ -1869,6 +1845,7 @@ export const StudentsPage: React.FC = () => {
           prefillFromGuardian={selectedStudent ? undefined : guardianPrefill}
           onViewGuardian={handleSelectSearchedGuardian}
           initialTab={modalInitialTab}
+          canCloseOut={canDeleteStudents}
         />
       )}
 
@@ -1876,7 +1853,10 @@ export const StudentsPage: React.FC = () => {
         student={deletingStudent}
         onClose={() => setDeletingStudent(null)}
         onOpenStudentRecord={handleOpenStudentRecord}
+        onCloseOut={canDeleteStudents ? (s) => setClosingOutStudent(s) : undefined}
       />
+
+      <CloseOutDialog student={closingOutStudent} onClose={() => setClosingOutStudent(null)} />
 
       {/* SmartBookingForm - for booking lessons */}
       {isSmartBookingOpen && (

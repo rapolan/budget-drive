@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { X, DollarSign, Calendar, CreditCard, FileText, Mail, Phone, UserCircle, Wallet, AlertTriangle, Undo2, Handshake, Copy, Check, MessageSquareText, User } from 'lucide-react';
-import { paymentsApi } from '@/api';
+import { paymentsApi, studentsApi } from '@/api';
 import type { Student, Payment } from '@/types';
 import { formatMoney } from '@/utils/moneyFormat';
-import { parseLocalDate } from '@/utils/timeFormat';
+import { parseLocalDate, formatShortDate } from '@/utils/timeFormat';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTenant } from '@/contexts/TenantContext';
 import { PaymentRowMenu } from './PaymentRowMenu';
@@ -12,6 +12,7 @@ import { RefundDialog } from './RefundDialog';
 import { VoidDialog } from './VoidDialog';
 import { PaymentArrangementDialog } from './PaymentArrangementDialog';
 import { ADJUSTMENT_REASON_LABELS } from '@/utils/adjustmentReasons';
+import { getWriteOffReasonLabel, getWriteOffReversalReasonLabel } from '@/utils/closeOutReasons';
 
 interface PaymentHistoryModalProps {
   isOpen: boolean;
@@ -86,6 +87,15 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
 
   const payments = paymentsData?.data || [];
 
+  // Write-offs (docs/ARCHITECTURE.md §67) - append-only entries beside the
+  // payments; a reversal is its own row, never an edit of the original.
+  const { data: writeOffsData } = useQuery({
+    queryKey: ['students', student?.id, 'write-offs'],
+    queryFn: () => studentsApi.getWriteOffs(student!.id),
+    enabled: !!student?.id && isOpen,
+  });
+  const writeOffs = writeOffsData?.data ?? [];
+
   if (!isOpen) return null;
 
   // Same paymentSummary the rest of the Payments page already reads -
@@ -96,7 +106,10 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
   const totalPaid = summary?.totalPaid ?? 0;
   const outstandingBalance = summary?.outstandingBalance ?? 0;
   const creditBalance = summary?.creditBalance ?? 0;
-  const totalDue = totalPaid + outstandingBalance;
+  // Written-off money was charged but will not be collected: it stays in
+  // Total Due so Total Due = Paid + Written off + Outstanding.
+  const writtenOff = summary?.writtenOff ?? 0;
+  const totalDue = totalPaid + outstandingBalance + writtenOff;
 
   // Matches the real payment_method CHECK constraint
   // (backend/database/migrations/001_baseline.sql, widened additively by
@@ -781,6 +794,33 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                       })}
                     </div>
                   </>
+                )}
+
+                {writeOffs.length > 0 && (
+                  <section aria-label="Write-offs" className="mt-6">
+                    <h3 className="mb-2 text-sm font-semibold text-tx-primary">Write-offs</h3>
+                    <ul className="divide-y divide-edge rounded-lg border border-edge">
+                      {writeOffs.map((w) => (
+                        <li key={w.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
+                          <div>
+                            <p className="text-tx-primary">
+                              {w.entryType === 'write_off'
+                                ? `Written off ${formatMoney(w.amount)} - ${getWriteOffReasonLabel(w.reasonCode)}`
+                                : `Reversed ${formatMoney(w.amount)} - ${getWriteOffReversalReasonLabel(w.reasonCode)}`}
+                            </p>
+                            <p className="text-xs text-tx-muted">
+                              {formatShortDate(w.createdAtDateLocal)}
+                              {w.createdByName ? ` - ${w.createdByName}` : ''}
+                              {w.note ? ` - ${w.note}` : ''}
+                            </p>
+                          </div>
+                          {w.balanceAfter != null && (
+                            <p className="text-xs text-tx-secondary">Balance {formatMoney(w.balanceAfter)}</p>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
                 )}
               </>
             )}

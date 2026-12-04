@@ -16,13 +16,24 @@ export class AppError extends Error {
   // caller that only checks `code`). Optional - most AppErrors have none,
   // matching `conflicts`' own already-optional pattern.
   code?: string;
+  // Optional structured facts for the caller (e.g. what blocks a student
+  // delete, §67), sent as `meta` alongside `error`/`code`. Never PII
+  // beyond what the caller can already read.
+  meta?: Record<string, unknown>;
 
-  constructor(message: string, statusCode: number = 500, conflicts?: SchedulingConflict[], code?: string) {
+  constructor(
+    message: string,
+    statusCode: number = 500,
+    conflicts?: SchedulingConflict[],
+    code?: string,
+    meta?: Record<string, unknown>
+  ) {
     super(message);
     this.statusCode = statusCode;
     this.isOperational = true;
     this.conflicts = conflicts;
     this.code = code;
+    this.meta = meta;
 
     Error.captureStackTrace(this, this.constructor);
   }
@@ -42,12 +53,14 @@ export const errorHandler = (
   // Check if it's our custom AppError
   let conflicts: SchedulingConflict[] | undefined;
   let code: string | undefined;
+  let meta: Record<string, unknown> | undefined;
   if (err instanceof AppError) {
     statusCode = err.statusCode;
     message = err.message;
     isOperational = err.isOperational;
     conflicts = err.conflicts;
     code = err.code;
+    meta = err.meta;
   }
 
   // Log error
@@ -65,6 +78,7 @@ export const errorHandler = (
     success: false,
     error: message,
     ...(code && { code }),
+    ...(meta && { meta }),
     ...(conflicts?.length && {
       conflictType: conflicts[0].type,
       conflicts,

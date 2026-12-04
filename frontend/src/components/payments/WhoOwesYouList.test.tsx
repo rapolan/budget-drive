@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { WhoOwesYouList } from './WhoOwesYouList';
-import { paymentsApi } from '@/api';
+import { paymentsApi, studentsApi } from '@/api';
 import type { WhoOwesYouRow } from '@/types';
 
 vi.mock('@/api', async () => {
@@ -10,6 +10,7 @@ vi.mock('@/api', async () => {
   return {
     ...actual,
     paymentsApi: { ...actual.paymentsApi, getWhoOwesYou: vi.fn() },
+    studentsApi: { ...actual.studentsApi, getCloseOutPreview: vi.fn(), writeOff: vi.fn() },
   };
 });
 
@@ -30,13 +31,17 @@ function row(overrides: Partial<WhoOwesYouRow> = {}): WhoOwesYouRow {
   };
 }
 
-function renderList(onSelectStudent = vi.fn(), onRecordPayment = vi.fn()) {
+function renderList(onSelectStudent = vi.fn(), onRecordPayment = vi.fn(), canManageStudents = false) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   render(
     <QueryClientProvider client={queryClient}>
-      <WhoOwesYouList onSelectStudent={onSelectStudent} onRecordPayment={onRecordPayment} />
+      <WhoOwesYouList
+        onSelectStudent={onSelectStudent}
+        onRecordPayment={onRecordPayment}
+        canManageStudents={canManageStudents}
+      />
     </QueryClientProvider>
   );
   return { onSelectStudent, onRecordPayment };
@@ -153,3 +158,101 @@ describe('WhoOwesYouList - payment arrangement badge (payments-adjustments)', ()
     expect(within(rowEl).queryByText('Payment arrangement')).not.toBeInTheDocument();
   });
 });
+
+// feat/student-close-out: owner/admin get a "More" (⋯) menu per row -
+// Record payment, Close out (still enrolled) or Write off (already closed
+// out), each only when the server says it applies. Never Delete here.
+describe('WhoOwesYouList - the owner/admin "More" menu', () => {
+  const stillEnrolled = row({
+    studentId: 's-active',
+    studentName: 'Still Enrolled',
+    enrollmentId: 'e-active',
+    studentAmountOwed: 250,
+    closeOutAvailable: true,
+    writeOffAvailable: false,
+  });
+  const closedOut = row({
+    studentId: 's-closed',
+    studentName: 'Closed Out',
+    enrollmentId: 'e-closed',
+    amountOwed: 50,
+    studentAmountOwed: 80,
+    closeOutReasonCode: 'moved_away',
+    closeOutAvailable: false,
+    writeOffAvailable: true,
+  });
+
+  async function openMenu(name: string) {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: `More actions for ${name}` }));
+    const menu = await screen.findByRole('menu');
+    return { user, menu, items: within(menu).getAllByRole('menuitem').map((i) => i.textContent) };
+  }
+
+  it('is not shown to staff and other roles (they keep the Record payment button only)', async () => {
+    (paymentsApi.getWhoOwesYou as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [stillEnrolled, closedOut] });
+    renderList(vi.fn(), vi.fn(), false);
+    expect(await screen.findAllByRole('button', { name: /record payment/i })).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: /^More actions for/ })).not.toBeInTheDocument();
+  });
+
+  it('still enrolled: Record payment and Close out - no Write off, no Delete', async () => {
+    (paymentsApi.getWhoOwesYou as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [stillEnrolled] });
+    renderList(vi.fn(), vi.fn(), true);
+    const { items } = await openMenu('Still Enrolled');
+    expect(items).toEqual(['Record payment', 'Close out']);
+  });
+
+  it('already closed out: Record payment and Write off - no Close out, no Delete', async () => {
+    (paymentsApi.getWhoOwesYou as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [closedOut] });
+    renderList(vi.fn(), vi.fn(), true);
+    const { items } = await openMenu('Closed Out');
+    expect(items).toEqual(['Record payment', 'Write off']);
+  });
+
+  it('Record payment from the menu calls onRecordPayment, never opens the history', async () => {
+    (paymentsApi.getWhoOwesYou as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [stillEnrolled] });
+    const { onSelectStudent, onRecordPayment } = renderList(vi.fn(), vi.fn(), true);
+    const { user, menu } = await openMenu('Still Enrolled');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Record payment' }));
+    expect(onRecordPayment).toHaveBeenCalledWith(stillEnrolled);
+    expect(onSelectStudent).not.toHaveBeenCalled();
+  });
+
+  it('Close out opens the close-out dialog for that student', async () => {
+    (paymentsApi.getWhoOwesYou as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [stillEnrolled] });
+    (studentsApi.getCloseOutPreview as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
+    const { onSelectStudent } = renderList(vi.fn(), vi.fn(), true);
+    const { user, menu } = await openMenu('Still Enrolled');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Close out' }));
+    expect(await screen.findByRole('heading', { name: 'Close out Still Enrolled' })).toBeInTheDocument();
+    expect(studentsApi.getCloseOutPreview).toHaveBeenCalledWith('s-active');
+    expect(onSelectStudent).not.toHaveBeenCalled();
+  });
+
+  it('Write off opens the write-off form for the student\'s whole balance and sends the real payload', async () => {
+    (paymentsApi.getWhoOwesYou as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [closedOut] });
+    (studentsApi.writeOff as ReturnType<typeof vi.fn>).mockResolvedValue({ success: true, data: { amountWrittenOff: 80, writeOffIds: ['w1'] } });
+    renderList(vi.fn(), vi.fn(), true);
+    const { user, menu } = await openMenu('Closed Out');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Write off' }));
+
+    expect(await screen.findByText(/writes off the full \$80\.00 still owed/i)).toBeInTheDocument();
+    const confirm = screen.getByRole('button', { name: 'Write off $80.00' });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/write-off reason/i), { target: { value: 'uncollectable' } });
+    await user.click(confirm);
+    expect(studentsApi.writeOff).toHaveBeenCalledWith('s-closed', { reasonCode: 'uncollectable', note: null, expectedOutstanding: 80 });
+    await waitFor(() => expect(screen.queryByText(/writes off the full/i)).not.toBeInTheDocument());
+  });
+
+  it('phone width: the row menu trigger is a 40px touch target', async () => {
+    (paymentsApi.getWhoOwesYou as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [stillEnrolled] });
+    renderList(vi.fn(), vi.fn(), true);
+    const trigger = await screen.findByRole('button', { name: 'More actions for Still Enrolled' });
+    expect(trigger.className).toMatch(/\bh-10\b/);
+    expect(trigger.className).toMatch(/\bw-10\b/);
+  });
+});
+

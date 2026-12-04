@@ -1,4 +1,6 @@
 export { Button } from './Button';
+export { ActionMenu } from './ActionMenu';
+export type { ActionMenuItem } from './ActionMenu';
 export type { ButtonVariant, ButtonSize } from './Button';
 export { EmptyState } from './EmptyState';
 export { LoadingSpinner } from './LoadingSpinner';

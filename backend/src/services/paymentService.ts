@@ -9,7 +9,8 @@ import { Payment } from '../types';
 import { AppError } from '../middleware/errorHandler';
 import { createLogger } from '../utils/logger';
 import { ledger } from './Ledger';
-import { getActiveDriverTrainingEnrollment, getEnrollmentById, computePaymentSummary } from './enrollmentService';
+import { getActiveDriverTrainingEnrollment, getEnrollmentById } from './enrollmentService';
+import { computePaymentSummary, loadEnrollmentBalances, Queryable } from './balanceService';
 import { keysToCamel } from '../utils/caseConversion';
 import { isStudentCostCountedStatus } from '../utils/lessonCostFilter';
 import { getTenantSettings } from './tenantService';
@@ -242,6 +243,7 @@ export const resolveTargetEnrollmentForPayment = async (
   // already-settled DE enrollment instead.
   const deEnrollmentResult = await dbQuery(
     `SELECT e.id,
+            e.status,
             e.total_cost,
             COALESCE((
               SELECT SUM(GREATEST(0, p.amount - COALESCE(adj.total_adjusted, 0)))
@@ -267,10 +269,26 @@ export const resolveTargetEnrollmentForPayment = async (
      LIMIT 1`,
     [studentId, tenantId]
   );
-  if (deEnrollmentResult.rows.length === 0) {
+  const deRow = deEnrollmentResult.rows[0];
+
+  // §67: a closed-out student (every enrollment withdrawn) can still owe
+  // money they were allowed to keep owing. With no active DE enrollment to
+  // take the payment, it goes to the enrollment that actually owes - the
+  // largest outstanding balance from the ONE shared calculation - never to
+  // an already-settled enrollment where it would only become credit.
+  if (!deRow || deRow.status !== 'active') {
+    const balances = await loadEnrollmentBalances(tenantId, { studentId }, { query: dbQuery } as unknown as Queryable);
+    const owing = [...balances.values()]
+      .filter((b) => (b.summary.outstandingBalance ?? 0) > 0)
+      .sort((a, b) => (b.summary.outstandingBalance ?? 0) - (a.summary.outstandingBalance ?? 0))[0];
+    if (owing) {
+      return owing.enrollmentId;
+    }
+  }
+
+  if (!deRow) {
     throw new AppError('Student has no active driver_training or driver_education enrollment', 400);
   }
-  const deRow = deEnrollmentResult.rows[0];
   const deTotalCost = deRow.total_cost !== null ? Number(deRow.total_cost) : null;
   const deOutstanding = deTotalCost !== null ? deTotalCost - Number(deRow.total_paid) : null;
   if (deOutstanding !== null && deOutstanding <= 0 && amount !== undefined && amount > 0) {
@@ -359,27 +377,14 @@ export async function getPaymentQuickAmounts(tenantId: string, studentId: string
   }));
   const costCountedLessons = allLessons.filter((l) => isStudentCostCountedStatus(l.status));
 
-  const netPaidResult = await query(
-    `SELECT COALESCE(SUM(net_paid), 0) AS total_paid
-     FROM (
-       SELECT GREATEST(0, p.amount - COALESCE(adj.total_adjusted, 0)) AS net_paid
-       FROM payments p
-       LEFT JOIN (
-         SELECT payment_id, SUM(amount) AS total_adjusted
-         FROM payment_adjustments
-         GROUP BY payment_id
-       ) adj ON adj.payment_id = p.id
-       WHERE p.tenant_id = $1 AND p.enrollment_id = $2 AND p.status = 'confirmed'
-     ) net_payments`,
-    [tenantId, enrollmentId]
-  );
-  const netPaid = parseFloat(netPaidResult.rows[0].total_paid);
-
-  const paymentSummary = computePaymentSummary(
-    { totalCost: enrollment.totalCost },
-    costCountedLessons,
-    netPaid
-  );
+  // The enrollment's balance from the ONE shared calculation
+  // (balanceService.ts, docs/ARCHITECTURE.md §67). Net paid feeds the
+  // lesson-by-lesson walk below; remainingCourse is its outstanding
+  // balance (already net of any write-off).
+  const balance = (await loadEnrollmentBalances(tenantId, { enrollmentIds: [enrollmentId] })).get(enrollmentId);
+  const netPaid = balance?.summary.totalPaid ?? 0;
+  const paymentSummary = balance?.summary
+    ?? computePaymentSummary({ totalCost: enrollment.totalCost }, costCountedLessons, netPaid, 0);
 
   // Oldest-first for completed (most overdue first), soonest-first for
   // scheduled (already the sort order from the query above) - completed
@@ -388,7 +393,9 @@ export async function getPaymentQuickAmounts(tenantId: string, studentId: string
   const completedLessons = costCountedLessons.filter((l) => l.status === 'completed');
   const scheduledLessons = costCountedLessons.filter((l) => l.status === 'scheduled');
 
-  let pool = netPaid;
+  // A write-off forgives the oldest debt first, exactly like a payment, so
+  // the chips never ask for money that was written off.
+  let pool = netPaid + (balance?.summary.writtenOff ?? 0);
   let completedUncoveredAmount = 0;
   let completedUncoveredCount = 0;
   for (const lesson of completedLessons) {

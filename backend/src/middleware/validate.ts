@@ -283,7 +283,14 @@ export const validateOneOf = (
   const { required = true } = options;
   return (req: Request, _res: Response, next: NextFunction) => {
     const value = req.body?.[field];
-    if (value === undefined && !required) {
+    // Optional: undefined AND null both mean "not provided" (the frontend
+    // sends explicit nulls, e.g. CloseOutDialog's writeOffReasonCode for
+    // "Keep owed"). A null is removed from the body so later layers see it
+    // exactly as a missing field - never as "set this to NULL" (a time-off
+    // update with reason: null keeps the reason, it doesn't 500 on NOT NULL).
+    // '' and any other non-allowed value is still rejected below.
+    if ((value === undefined || value === null) && !required) {
+      if (req.body && value === null) delete req.body[field];
       next();
       return;
     }

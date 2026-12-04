@@ -11,7 +11,7 @@ import { AppError } from '../middleware/errorHandler';
 import { keysToCamel } from '../utils/caseConversion';
 import { createLogger } from '../utils/logger';
 import { getTenantSettings } from './tenantService';
-import { resolveTenantTimezone, tenantToday, daysBetweenTenantDates } from '../utils/tenantTime';
+import { resolveTenantTimezone, tenantToday, daysBetweenTenantDates, tenantLocalDateSql } from '../utils/tenantTime';
 import { computeStudentProgress, calculateAge } from './studentProgressService';
 import { countGuardiansForStudentsBatch, getGuardiansForStudentsBatch, getGuardiansForStudent, StudentGuardianLink } from './studentGuardianService';
 import { getOutstandingFlagsForStudentsBatch, getOutstandingFlagsForStudent } from './feeFlagService';
@@ -20,8 +20,14 @@ import {
   getDisplayDriverTrainingEnrollmentsBatch,
   getDeEnrollmentsBatch,
   getEnrollmentsForStudent,
-  computePaymentSummary,
 } from './enrollmentService';
+import { loadEnrollmentBalances, combinePaymentSummaries, totalOutstanding, Queryable } from './balanceService';
+import {
+  getLatestCloseOutsBatch,
+  closeOutUnavailableReasonFor,
+  closeOutFactsColumnsSql,
+  takeCloseOutFacts,
+} from './closeOutRecords';
 
 const logger = createLogger('StudentService');
 
@@ -56,59 +62,6 @@ const emptyToNull = (value: any): any => {
  * guardians) via a second batched query, skipped entirely if no student in
  * the batch is a minor - adults never pay for the guardian-count query.
  */
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
-}
-
-/**
- * Combines a student's BTW and DE per-enrollment payment summaries into
- * one list-level total - a person can owe on either program, or both at
- * once, since payments now attach to whichever enrollment (BTW or DE)
- * the payment is actually for (paymentService.createPayment). Each input
- * is already computed by the identical computePaymentSummary the
- * Enrollments tab uses per-enrollment (enrollmentService.
- * attachProgressAndPayments) - this never recomputes a balance, only
- * sums two already-correct ones.
- *
- * 'unknown'/null only when NEITHER program has a computable total. A
- * computable balance on one program and 'unknown' on the other still
- * yields a real combined total - 'unknown' means "not computable," not
- * "zero," so it contributes nothing to the sum rather than blocking it.
- */
-function combinePaymentSummaries(
-  btw: import('../types').EnrollmentPaymentSummary | null,
-  de: import('../types').EnrollmentPaymentSummary | null
-): import('../types').EnrollmentPaymentSummary | undefined {
-  if (!btw && !de) return undefined;
-
-  const totalPaid = round2((btw?.totalPaid ?? 0) + (de?.totalPaid ?? 0));
-  const btwBalance = btw?.outstandingBalance;
-  const deBalance = de?.outstandingBalance;
-
-  if (btwBalance == null && deBalance == null) {
-    return { totalPaid, outstandingBalance: null, paymentStatus: 'unknown', creditBalance: null };
-  }
-
-  const outstandingBalance = round2((btwBalance ?? 0) + (deBalance ?? 0));
-  let paymentStatus: import('../types').EnrollmentPaymentSummary['paymentStatus'] = 'unpaid';
-  if (outstandingBalance === 0 && totalPaid > 0) {
-    paymentStatus = 'paid';
-  } else if (totalPaid > 0 && outstandingBalance > 0) {
-    paymentStatus = 'partial';
-  }
-
-  // Same null-means-"not computable" convention as outstandingBalance
-  // above - summed across both programs' already-computed credit figures,
-  // never recomputed from scratch here.
-  const btwCredit = btw?.creditBalance;
-  const deCredit = de?.creditBalance;
-  const creditBalance = btwCredit == null && deCredit == null
-    ? null
-    : round2((btwCredit ?? 0) + (deCredit ?? 0));
-
-  return { totalPaid, outstandingBalance, paymentStatus, creditBalance };
-}
-
 async function attachProgress(students: Student[], tenantId: string): Promise<Student[]> {
   if (students.length === 0) return students;
 
@@ -139,44 +92,38 @@ async function attachProgress(students: Student[], tenantId: string): Promise<St
     lessonsByEnrollment.set(row.enrollment_id, list);
   }
 
-  // Batched payment totals per enrollment, for the derived paymentSummary
-  // attached below (mirrors enrollmentService's own derive-don't-cache
-  // computation, reused here so Payments.tsx's list view doesn't need a
-  // per-student detail fetch). Covers BOTH the BTW enrollment ids AND the
-  // DE enrollment ids in one query - a payment can attach to either
-  // program's enrollment (see paymentService.createPayment), so both
-  // must be included for paidByEnrollment to be complete.
+  // Balances from the ONE shared calculation (balanceService.ts), for
+  // EVERY enrollment each student has - not just the display BTW/DE ones -
+  // so this list, the student record, Who owes you and the Payments totals
+  // all add up the same money (docs/ARCHITECTURE.md §67).
+  // Skipped when no student on the page has any enrollment at all (the
+  // display BTW batch returns any-status BTW enrollments, and a student has
+  // at most one DE enrollment).
   const deEnrollmentIds = Array.from(deEnrollments.values()).map(e => e.id);
-  const allPaymentEnrollmentIds = [...enrollmentIds, ...deEnrollmentIds];
-  // NET paid (payments-adjustments) - same per-payment
-  // GREATEST(0, amount - adjustments) floor as
-  // enrollmentService.attachProgressAndPayments's identical query, kept
-  // in sync with it rather than factored into a shared helper (this
-  // repo's own established convention for a well-documented SQL shape
-  // repeated at a few call sites - see paymentReportingService.ts's own
-  // lesson_totals/payment_totals CTEs for the precedent).
-  const paymentsResult = allPaymentEnrollmentIds.length > 0
-    ? await query(
-        `SELECT enrollment_id, COALESCE(SUM(net_paid), 0) AS total_paid
-         FROM (
-           SELECT p.enrollment_id,
-                  GREATEST(0, p.amount - COALESCE(adj.total_adjusted, 0)) AS net_paid
-           FROM payments p
-           LEFT JOIN (
-             SELECT payment_id, SUM(amount) AS total_adjusted
-             FROM payment_adjustments
-             GROUP BY payment_id
-           ) adj ON adj.payment_id = p.id
-           WHERE p.tenant_id = $1 AND p.enrollment_id = ANY($2::uuid[]) AND p.status = 'confirmed'
-         ) net_payments
-         GROUP BY enrollment_id`,
-        [tenantId, allPaymentEnrollmentIds]
-      )
-    : { rows: [] as any[] };
-  const paidByEnrollment = new Map<string, number>();
-  for (const row of paymentsResult.rows) {
-    paidByEnrollment.set(row.enrollment_id, parseFloat(row.total_paid));
+  const balances = enrollmentIds.length + deEnrollmentIds.length > 0
+    ? await loadEnrollmentBalances(tenantId, { studentIds })
+    : new Map();
+  const summariesByStudent = new Map<string, import('../types').EnrollmentPaymentSummary[]>();
+  for (const b of balances.values()) {
+    const list = summariesByStudent.get(b.studentId) ?? [];
+    list.push(b.summary);
+    summariesByStudent.set(b.studentId, list);
   }
+  // Close out (§67): the availability facts came with each student row
+  // (closeOutFactsColumnsSql - no extra query). Available uses the same
+  // rule the server enforces, so the list never offers Close out to a
+  // student it would refuse. The latest close-out is looked up only for
+  // students that have one and no active enrollment.
+  const closeOutFacts = new Map(students.map(s => [s.id, takeCloseOutFacts(s)]));
+  const closedOutIds = studentIds.filter(id => {
+    const facts = closeOutFacts.get(id);
+    return facts?.hasCloseOut && !facts.hasActive;
+  });
+  const closeOutsByStudent = await getLatestCloseOutsBatch(tenantId, closedOutIds, timezone);
+  const isCloseOutAvailable = (id: string) => {
+    const facts = closeOutFacts.get(id);
+    return facts !== undefined && closeOutUnavailableReasonFor(facts) === null;
+  };
 
   const minorIds = students
     .filter(s => {
@@ -267,26 +214,9 @@ async function attachProgress(students: Student[], tenantId: string): Promise<St
 
     const deRow = deEnrollments.get(student.id) ?? null;
 
-    // Derived, not stored (Payments.tsx's list view) - mirrors `progress`:
-    // combines BOTH programs' balances into one summary, since a person
-    // can owe on their BTW enrollment, their DE enrollment, or both at
-    // once. Each program's own totalCost/totalPaid/outstandingBalance is
-    // computed via the identical computePaymentSummary the Enrollments
-    // tab already uses per-enrollment (attachProgressAndPayments) - never
-    // a second/different balance calculation - then summed here. 'unknown'
-    // only when NEITHER program has a computable total (a totalCost-less,
-    // lesson-less BTW enrollment and no DE enrollment at all); a
-    // computable DE balance alongside an unknown BTW one (or vice versa)
-    // still yields a real combined total, since "not computable yet" for
-    // one program isn't the same as "zero" - it just doesn't add anything
-    // knowable to the sum.
-    const btwSummary = enrollment
-      ? computePaymentSummary(enrollment, lessonsByEnrollment.get(enrollment.id) ?? [], paidByEnrollment.get(enrollment.id) ?? 0)
-      : null;
-    const deSummary = deRow
-      ? computePaymentSummary({ totalCost: deRow.totalCost }, [], paidByEnrollment.get(deRow.id) ?? 0)
-      : null;
-    const paymentSummary = combinePaymentSummaries(btwSummary, deSummary);
+    // Derived, not stored (Payments.tsx's list view): every enrollment's
+    // balance from balanceService, summed - never recomputed here.
+    const paymentSummary = combinePaymentSummaries(summariesByStudent.get(student.id) ?? []);
     // Certificate-worklist eligibility mirror (same wasMinorAtCompletion
     // pattern enrollmentService.attachProgressAndPayments already uses):
     // age is evaluated AS OF the enrollment's own completedAt, not today,
@@ -318,6 +248,8 @@ async function attachProgress(students: Student[], tenantId: string): Promise<St
       activeEnrollment,
       deEnrollment,
       paymentSummary,
+      closeOut: closeOutsByStudent.get(student.id) ?? null,
+      closeOutAvailable: isCloseOutAvailable(student.id),
       hasOutstandingFee,
       outstandingFeeAmount,
       primaryGuardian: primaryGuardian
@@ -363,7 +295,7 @@ export const getAllStudents = async (
     // column (AuditColumn) - left joins since created_by/updated_by are
     // nullable and users.id ON DELETE SET NULL can leave them null too.
     const result = await query(
-      `SELECT s.*, cu.full_name AS created_by_name, uu.full_name AS updated_by_name
+      `SELECT s.*, cu.full_name AS created_by_name, uu.full_name AS updated_by_name${closeOutFactsColumnsSql('s')}
        FROM students s
        LEFT JOIN users cu ON cu.id = s.created_by
        LEFT JOIN users uu ON uu.id = s.updated_by
@@ -406,7 +338,7 @@ export const getStudentById = async (
   logger.debug('Fetching student by ID', { tenantId, studentId: id });
 
   const result = await query(
-    `SELECT s.*, cu.full_name AS created_by_name, uu.full_name AS updated_by_name
+    `SELECT s.*, cu.full_name AS created_by_name, uu.full_name AS updated_by_name${closeOutFactsColumnsSql('s')}
      FROM students s
      LEFT JOIN users cu ON cu.id = s.created_by
      LEFT JOIN users uu ON uu.id = s.updated_by
@@ -426,6 +358,7 @@ export const getStudentById = async (
   // (see getDisplayDriverTrainingEnrollmentsBatch's doc comment) inside
   // that same enrollments list, rather than querying it twice.
   const student = keysToCamel(result.rows[0]) as Student;
+  const closeOutFacts = takeCloseOutFacts(student);
   const tenantSettings = await getTenantSettings(tenantId);
   const timezone = resolveTenantTimezone(tenantSettings?.timezone);
   const age = calculateAge(student.dateOfBirth, timezone);
@@ -465,32 +398,20 @@ export const getStudentById = async (
     e => e.programType === 'driver_education' && e.completed
   );
 
-  // Combined paymentSummary (BTW + DE), matching attachProgress's own
-  // combinePaymentSummaries exactly - a single-student read previously
-  // returned no top-level paymentSummary at all, which silently broke any
-  // caller that fetches a student individually (e.g. Payments.tsx
-  // resolving a "who owes you" row for a student not already in its own
-  // loaded list) and then expects the same paymentSummary shape the list
-  // endpoint already provides. Reuses the SAME per-enrollment
-  // paymentSummary objects enrollments already carries (attached by
-  // getEnrollmentsForStudent -> attachProgressAndPayments) - no new
-  // query, no second balance calculation. DE enrollment resolution
-  // mirrors activeDriverTraining's own preference order (active, then
-  // most-recently-completed, then most-recently-updated) for consistency,
-  // applied in-memory to the same enrollments list.
-  const deEnrollments = enrollments.filter(e => e.programType === 'driver_education');
-  const displayDe =
-    deEnrollments.find(e => e.status === 'active') ??
-    deEnrollments
-      .filter(e => e.completedAt !== null)
-      .sort((a, b) => new Date(b.completedAt as Date).getTime() - new Date(a.completedAt as Date).getTime())[0] ??
-    deEnrollments
-      .slice()
-      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())[0];
-  const paymentSummary = combinePaymentSummaries(
-    activeDriverTraining?.paymentSummary ?? null,
-    displayDe?.paymentSummary ?? null
-  );
+  // Combined paymentSummary across EVERY enrollment (same as the list's
+  // attachProgress): the per-enrollment summaries already attached by
+  // getEnrollmentsForStudent come from balanceService, the one shared
+  // balance calculation - summed here, never recomputed.
+  const paymentSummary = combinePaymentSummaries(enrollments.map(e => e.paymentSummary));
+  // Close out (§67): the facts came with the student row (no extra
+  // query). A student with a close-out and no active enrollment shows it -
+  // looked up by student, so a close-out of an already-withdrawn enrollment
+  // (which links no enrollment) is shown too. Available uses the same rule
+  // the server enforces (closeOutUnavailableReasonFor).
+  const closeOut = closeOutFacts.hasCloseOut && !closeOutFacts.hasActive
+    ? (await getLatestCloseOutsBatch(tenantId, [student.id], timezone)).get(student.id) ?? null
+    : null;
+  const closeOutAvailable = closeOutUnavailableReasonFor(closeOutFacts) === null;
 
   // Payments-adjustments: resolves "who set it" for the arrangement
   // dialog's own "Last set <date> by <name>" display - a single lookup
@@ -511,6 +432,8 @@ export const getStudentById = async (
     needsGuardian,
     enrollments,
     paymentSummary,
+    closeOut,
+    closeOutAvailable,
     activeEnrollment: activeDriverTraining
       ? {
           id: activeDriverTraining.id,
@@ -1276,8 +1199,51 @@ export const updateStudent = async (
   return keysToCamel(result.rows[0]) as Student;
 };
 
+/**
+ * Generic fallback wording; the 409 itself names what blocks (e.g. "This
+ * student has 3 lessons and a withdrawn enrollment, which must be kept, so
+ * they can't be deleted.") - see describeDeleteBlockers.
+ */
 export const STUDENT_HAS_RECORDS_MESSAGE =
   'This student has lesson, payment or certificate records, which must be kept. Archive the student instead.';
+
+export interface DeleteBlocker {
+  kind: string;
+  count: number;
+}
+
+const BLOCKER_LABELS: Record<string, [singular: string, plural: string]> = {
+  lessons: ['a lesson', 'lessons'],
+  payments: ['a payment', 'payments'],
+  write_offs: ['a written-off balance', 'written-off balance entries'],
+  certificates: ['a certificate', 'certificates'],
+  completed_enrollments: ['a completed enrollment', 'completed enrollments'],
+  withdrawn_enrollments: ['a withdrawn enrollment', 'withdrawn enrollments'],
+  other_enrollments: ['an enrollment with recorded history', 'enrollments with recorded history'],
+  attendance: ['a classroom attendance record', 'classroom attendance records'],
+  cohort: ['a classroom cohort place', 'classroom cohort places'],
+  fee_flags: ['a fee flag', 'fee flags'],
+  invoices: ['an invoice', 'invoices'],
+  payment_plans: ['a payment plan', 'payment plans'],
+  lesson_invites: ['a lesson invite', 'lesson invites'],
+  follow_ups: ['a follow-up', 'follow-ups'],
+  recurring_patterns: ['a recurring lesson pattern', 'recurring lesson patterns'],
+  converted_lead: ['a converted lead', 'converted leads'],
+  close_outs: ['a close-out record', 'close-out records'],
+  archive_history: ['archive history', 'archive history'],
+};
+
+/** "3 lessons, a payment and a withdrawn enrollment". */
+export function describeDeleteBlockers(blockers: DeleteBlocker[]): string {
+  const parts = blockers.map(({ kind, count }) => {
+    const [singular, plural] = BLOCKER_LABELS[kind] ?? ['a record', 'records'];
+    if (kind === 'archive_history') return singular;
+    return count === 1 ? singular : `${count} ${plural}`;
+  });
+  if (parts.length === 0) return 'records';
+  if (parts.length === 1) return parts[0];
+  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
 // Two codes so the frontend never offers a button that would fail:
 // archiveStudent only accepts a student with at least one completed
 // enrollment (docs/ARCHITECTURE.md §16).
@@ -1335,81 +1301,108 @@ export const deleteStudent = async (
     const student = studentResult.rows[0];
 
     const enrollmentResult = await client.query(
-      `SELECT id, completed
+      `SELECT id, completed, status
        FROM enrollments
        WHERE student_id = $1 AND tenant_id = $2
        FOR UPDATE`,
       [id, tenantId]
     );
 
+    // Counts, not just yes/no, so the 409 can say exactly what must be kept
+    // ("3 lessons and a withdrawn enrollment").
     const historyResult = await client.query(
       `SELECT
-         EXISTS (
-           SELECT 1 FROM enrollments e
-           WHERE e.student_id = $1 AND e.tenant_id = $2
-             AND (
-               e.status <> 'active'
-               OR e.completed IS TRUE
-               OR e.completed_at IS NOT NULL
-               OR e.completion_hash IS NOT NULL
-               OR e.ledger_txid IS NOT NULL
-               OR e.reopened_at IS NOT NULL
-               OR e.withdrawn_at IS NOT NULL
-               OR e.external_de_completed IS TRUE
-               OR COALESCE(e.manual_completed_hours, 0) <> 0
-               OR e.payment_arrangement_set_at IS NOT NULL
-             )
-         ) AS non_empty_enrollment,
-         EXISTS (SELECT 1 FROM lessons l JOIN enrollments e ON e.id = l.enrollment_id
-                 WHERE e.student_id = $1 AND e.tenant_id = $2) AS lessons,
-         EXISTS (SELECT 1 FROM payments p JOIN enrollments e ON e.id = p.enrollment_id
-                 WHERE e.student_id = $1 AND e.tenant_id = $2) AS payments,
-         EXISTS (SELECT 1 FROM certificates c JOIN enrollments e ON e.id = c.enrollment_id
-                 WHERE e.student_id = $1 AND e.tenant_id = $2) AS certificates,
-         EXISTS (SELECT 1 FROM de_attendance a JOIN enrollments e ON e.id = a.enrollment_id
-                 WHERE e.student_id = $1 AND e.tenant_id = $2) AS attendance,
-         EXISTS (SELECT 1 FROM de_cohort_enrollments ce JOIN enrollments e ON e.id = ce.enrollment_id
-                 WHERE e.student_id = $1 AND e.tenant_id = $2) AS cohort,
-         EXISTS (SELECT 1 FROM fee_flags f
-                 WHERE f.tenant_id = $2
-                   AND (f.student_id = $1
-                        OR f.enrollment_id IN (SELECT e.id FROM enrollments e
-                                               WHERE e.student_id = $1 AND e.tenant_id = $2))) AS fee_flags,
-         EXISTS (SELECT 1 FROM invoices i WHERE i.student_id = $1 AND i.tenant_id = $2) AS invoices,
-         EXISTS (SELECT 1 FROM payment_plans pp WHERE pp.student_id = $1 AND pp.tenant_id = $2) AS payment_plans,
-         EXISTS (SELECT 1 FROM lesson_invites li WHERE li.student_id = $1 AND li.tenant_id = $2) AS lesson_invites,
-         EXISTS (SELECT 1 FROM follow_ups fu WHERE fu.student_id = $1 AND fu.tenant_id = $2) AS follow_ups,
-         EXISTS (SELECT 1 FROM recurring_lesson_patterns r WHERE r.student_id = $1 AND r.tenant_id = $2) AS recurring_patterns,
-         EXISTS (SELECT 1 FROM leads ld WHERE ld.converted_to_student_id = $1 AND ld.tenant_id = $2) AS converted_lead`,
+         (SELECT count(*) FROM enrollments e
+          WHERE e.student_id = $1 AND e.tenant_id = $2 AND e.completed IS TRUE) AS completed_enrollments,
+         (SELECT count(*) FROM enrollments e
+          WHERE e.student_id = $1 AND e.tenant_id = $2 AND e.completed IS NOT TRUE AND e.status = 'withdrawn') AS withdrawn_enrollments,
+         (SELECT count(*) FROM enrollments e
+          WHERE e.student_id = $1 AND e.tenant_id = $2
+            AND e.completed IS NOT TRUE AND e.status <> 'withdrawn'
+            AND (
+              e.status <> 'active'
+              OR e.completed_at IS NOT NULL
+              OR e.completion_hash IS NOT NULL
+              OR e.ledger_txid IS NOT NULL
+              OR e.reopened_at IS NOT NULL
+              OR e.withdrawn_at IS NOT NULL
+              OR e.external_de_completed IS TRUE
+              OR COALESCE(e.manual_completed_hours, 0) <> 0
+              OR e.payment_arrangement_set_at IS NOT NULL
+              OR e.close_out_id IS NOT NULL
+            )) AS other_enrollments,
+         (SELECT count(*) FROM lessons l JOIN enrollments e ON e.id = l.enrollment_id
+          WHERE e.student_id = $1 AND e.tenant_id = $2) AS lessons,
+         (SELECT count(*) FROM payments p JOIN enrollments e ON e.id = p.enrollment_id
+          WHERE e.student_id = $1 AND e.tenant_id = $2) AS payments,
+         (SELECT count(*) FROM balance_write_offs w JOIN enrollments e ON e.id = w.enrollment_id
+          WHERE e.student_id = $1 AND e.tenant_id = $2 AND w.tenant_id = $2) AS write_offs,
+         (SELECT count(*) FROM certificates c JOIN enrollments e ON e.id = c.enrollment_id
+          WHERE e.student_id = $1 AND e.tenant_id = $2) AS certificates,
+         (SELECT count(*) FROM de_attendance a JOIN enrollments e ON e.id = a.enrollment_id
+          WHERE e.student_id = $1 AND e.tenant_id = $2) AS attendance,
+         (SELECT count(*) FROM de_cohort_enrollments ce JOIN enrollments e ON e.id = ce.enrollment_id
+          WHERE e.student_id = $1 AND e.tenant_id = $2) AS cohort,
+         (SELECT count(*) FROM fee_flags f
+          WHERE f.tenant_id = $2
+            AND (f.student_id = $1
+                 OR f.enrollment_id IN (SELECT e.id FROM enrollments e
+                                        WHERE e.student_id = $1 AND e.tenant_id = $2))) AS fee_flags,
+         (SELECT count(*) FROM invoices i WHERE i.student_id = $1 AND i.tenant_id = $2) AS invoices,
+         (SELECT count(*) FROM payment_plans pp WHERE pp.student_id = $1 AND pp.tenant_id = $2) AS payment_plans,
+         (SELECT count(*) FROM lesson_invites li WHERE li.student_id = $1 AND li.tenant_id = $2) AS lesson_invites,
+         (SELECT count(*) FROM follow_ups fu WHERE fu.student_id = $1 AND fu.tenant_id = $2) AS follow_ups,
+         (SELECT count(*) FROM recurring_lesson_patterns r WHERE r.student_id = $1 AND r.tenant_id = $2) AS recurring_patterns,
+         (SELECT count(*) FROM leads ld WHERE ld.converted_to_student_id = $1 AND ld.tenant_id = $2) AS converted_lead,
+         (SELECT count(*) FROM student_close_outs co WHERE co.student_id = $1 AND co.tenant_id = $2) AS close_outs`,
       [id, tenantId]
     );
 
-    const history = historyResult.rows[0] as Record<string, boolean>;
-    const blockers = Object.keys(history).filter((key) => history[key]);
+    const history = historyResult.rows[0] as Record<string, string | number>;
+    const blockers: DeleteBlocker[] = Object.entries(history)
+      .map(([kind, value]) => ({ kind, count: Number(value) }))
+      .filter((b) => b.count > 0);
     const hasArchiveHistory =
       student.archived_at !== null ||
       student.archive_hash !== null ||
       student.archive_held === true ||
       student.archive_held_at !== null;
-    if (hasArchiveHistory) blockers.push('archive_history');
+    if (hasArchiveHistory) blockers.push({ kind: 'archive_history', count: 1 });
 
     if (blockers.length > 0) {
       // Archive accepts a not-yet-archived student with a completed
       // enrollment - the same filter archiveStudent applies.
+      const enrollments = enrollmentResult.rows as { completed: boolean; status: string }[];
+      // Archive accepts (sealAndArchiveStudent): a completed enrollment, or
+      // every enrollment completed/withdrawn with nothing owed (§67).
+      const allClosed =
+        enrollments.length > 0 &&
+        enrollments.every((e) => e.completed === true || e.status === 'withdrawn');
       const canArchive =
         student.archived_at === null &&
-        enrollmentResult.rows.some((e) => e.completed === true);
+        (enrollments.some((e) => e.completed === true) ||
+          (allClosed &&
+            totalOutstanding((await loadEnrollmentBalances(tenantId, { studentId: id }, client)).values()) === 0));
+      // Close out (§67) is offered for a student still in the working
+      // lists who has an active enrollment, or a withdrawn one that was
+      // never closed out.
+      const canCloseOut =
+        student.archived_at === null &&
+        (enrollments.some((e) => e.status === 'active') ||
+          (Number(history.close_outs) === 0 && enrollments.some((e) => e.status === 'withdrawn' && !e.completed)));
       logger.info('Student delete blocked: student has records that must be kept', {
         tenantId,
         studentId: id,
-        blockers,
+        blockers: blockers.map((b) => b.kind),
         canArchive,
+        canCloseOut,
       });
       throw new AppError(
-        STUDENT_HAS_RECORDS_MESSAGE,
+        `This student has ${describeDeleteBlockers(blockers)}, which must be kept, so they can't be deleted.`,
         409,
         undefined,
-        canArchive ? STUDENT_HAS_RECORDS_CAN_ARCHIVE : STUDENT_HAS_RECORDS_CANNOT_ARCHIVE
+        canArchive ? STUDENT_HAS_RECORDS_CAN_ARCHIVE : STUDENT_HAS_RECORDS_CANNOT_ARCHIVE,
+        { blockers, canArchive, canCloseOut }
       );
     }
 
@@ -1454,7 +1447,7 @@ export const getStudentsByStatus = async (
   status: 'active' | 'completed' | 'inactive' | 'suspended'
 ): Promise<Student[]> => {
   const result = await query(
-    `SELECT s.*
+    `SELECT s.*${closeOutFactsColumnsSql('s')}
      FROM students s
      JOIN enrollments e ON e.student_id = s.id AND e.program_type = 'driver_training'
      WHERE s.tenant_id = $1 AND e.tenant_id = $1 AND e.status = $2
@@ -1480,7 +1473,7 @@ export const getStudentsByInstructor = async (
 ): Promise<Student[]> => {
   const statusFilter = includeHistory ? '' : " AND e.status = 'active'";
   const result = await query(
-    `SELECT DISTINCT s.*
+    `SELECT DISTINCT s.*${closeOutFactsColumnsSql('s')}
      FROM students s
      JOIN enrollments e ON e.student_id = s.id AND e.program_type = 'driver_training'${statusFilter}
      WHERE s.tenant_id = $1 AND e.tenant_id = $1 AND e.assigned_instructor_id = $2
@@ -1498,12 +1491,27 @@ export const getStudentsByInstructor = async (
 export interface ArchiveReadyEntry {
   studentId: string;
   studentName: string;
-  reason: 'permit_expired' | 'inactivity' | 'de_year_end';
+  reason: 'permit_expired' | 'inactivity' | 'de_year_end' | 'withdrawn' | 'closed_out';
   // The date the reason is anchored to - permit expiration date,
-  // last-activity date, or DE completedAt - so the worklist can show
-  // "why" concretely instead of just a label.
+  // last-activity date, DE completedAt, withdrawal date or close-out date
+  // (school-local) - so the worklist can show "why" concretely.
   reasonDate: string;
+  // 'withdrawn': the withdrawal reason as recorded (free text from the
+  // plain Withdraw button). 'closed_out': the close-out reason code.
+  withdrawnReason?: string | null;
+  closeOutReasonCode?: string | null;
+  // 'withdrawn': the grace period it cleared, so the row can say
+  // "Withdrawn Mar 3 - Moved away, 90+ days ago".
+  graceDays?: number;
   programTypes: Array<'driver_training' | 'driver_education'>;
+}
+
+export interface ArchiveWorklist {
+  entries: ArchiveReadyEntry[];
+  // Students who would otherwise be listed but still owe money - never
+  // listed (archiving would hide the debt), only counted, so the Archive
+  // page can say "3 students waiting on an unpaid balance".
+  waitingOnBalance: { count: number };
 }
 
 /**
@@ -1511,17 +1519,22 @@ export interface ArchiveReadyEntry {
  * pattern dashboardService.getInstructorsWithExpiringLicenses uses (fetch
  * tenant settings/timezone, compute todayStr, compare fresh - zero
  * persisted "pending" state). Never writes anything; archiving itself is
- * always a separate, explicit admin action (archiveStudent below) - this
+ * always a separate, explicit admin action (archiveStudent) - this
  * function only ever answers "who is eligible right now and why."
  *
- * A student is eligible when EVERY enrollment they have is either
- * completed-and-at-rest by its own program's rule, or doesn't exist - a
- * student with even one active/incomplete-but-not-stalled enrollment is
- * never eligible. Held students (archive_held) are excluded entirely; see
- * getHeldStudents for the review list that keeps holds from disappearing
- * unaccounted-for.
+ * A student is eligible when EVERY enrollment clears its own rule (§16,
+ * §67) - one active (or incomplete, not withdrawn) enrollment blocks:
+ *  - completed driver_training: permit expired, else archive_inactivity_
+ *    grace_days since the last lesson (or completion);
+ *  - completed driver_education: calendar-year rollover;
+ *  - withdrawn by a close-out: right away (the close-out was the decision);
+ *  - withdrawn by the plain Withdraw button: archive_inactivity_grace_days
+ *    since withdrawn_at, counted in school-local days.
+ * AND nothing is owed: a student who otherwise qualifies but still owes is
+ * not listed, only counted in waitingOnBalance. Held students
+ * (archive_held) are excluded entirely; see getHeldStudents.
  */
-export const getArchiveReadyWorklist = async (tenantId: string): Promise<ArchiveReadyEntry[]> => {
+export const getArchiveReadyWorklist = async (tenantId: string): Promise<ArchiveWorklist> => {
   const tenantSettings = await getTenantSettings(tenantId);
   const timezone = resolveTenantTimezone(tenantSettings?.timezone);
   const todayStr = tenantToday(timezone);
@@ -1530,11 +1543,16 @@ export const getArchiveReadyWorklist = async (tenantId: string): Promise<Archive
   const candidatesResult = await query(
     `SELECT s.id AS student_id, s.full_name AS student_name,
        s.learner_permit_expiration,
-       e.id AS enrollment_id, e.program_type, e.completed, e.completed_at
+       e.id AS enrollment_id, e.program_type, e.completed, e.completed_at, e.status,
+       e.withdrawn_reason, e.close_out_id,
+       ${tenantLocalDateSql('e.withdrawn_at', 2)} AS withdrawn_date_local,
+       co.reason_code AS close_out_reason_code,
+       ${tenantLocalDateSql('co.created_at', 2)} AS close_out_date_local
      FROM students s
-     JOIN enrollments e ON e.student_id = s.id
+     JOIN enrollments e ON e.student_id = s.id AND e.tenant_id = s.tenant_id
+     LEFT JOIN student_close_outs co ON co.id = e.close_out_id AND co.tenant_id = s.tenant_id
      WHERE s.tenant_id = $1 AND s.archived_at IS NULL AND s.archive_held = false`,
-    [tenantId]
+    [tenantId, timezone]
   );
 
   type CandidateRow = {
@@ -1545,6 +1563,12 @@ export const getArchiveReadyWorklist = async (tenantId: string): Promise<Archive
     program_type: 'driver_training' | 'driver_education';
     completed: boolean;
     completed_at: Date | null;
+    status: string;
+    withdrawn_reason: string | null;
+    close_out_id: string | null;
+    withdrawn_date_local: string | null;
+    close_out_reason_code: string | null;
+    close_out_date_local: string | null;
   };
 
   const byStudent = new Map<string, { studentName: string; permitExpiration: Date | null; enrollments: CandidateRow[] }>();
@@ -1562,10 +1586,7 @@ export const getArchiveReadyWorklist = async (tenantId: string): Promise<Archive
   }
 
   // Batched "most recent lesson date per driver_training enrollment" -
-  // one query for every candidate BTW enrollment, not N+1
-  // (getMostRecentLessonForStudent is per-student; this scans the whole
-  // candidate set at once, matching this codebase's established batched-
-  // query convention over per-item stitching).
+  // one query for every candidate BTW enrollment, not N+1.
   const btwEnrollmentIds = Array.from(byStudent.values())
     .flatMap((s) => s.enrollments)
     .filter((e) => e.program_type === 'driver_training' && e.completed)
@@ -1585,25 +1606,45 @@ export const getArchiveReadyWorklist = async (tenantId: string): Promise<Archive
     }
   }
 
-  const entries: ArchiveReadyEntry[] = [];
+  const eligible: ArchiveReadyEntry[] = [];
 
   for (const [studentId, student] of byStudent.entries()) {
-    // Every enrollment must independently clear its own program's
-    // at-rest rule for the student to be eligible - one active or
-    // "incomplete, not stalled" enrollment blocks the whole student.
-    let eligible = true;
-    let reason: ArchiveReadyEntry['reason'] | null = null;
-    let reasonDate: string | null = null;
+    // Every enrollment must independently clear its own rule for the
+    // student to be eligible - one that doesn't blocks the whole student.
+    let isEligible = true;
+    let entry: Omit<ArchiveReadyEntry, 'studentId' | 'studentName' | 'programTypes'> | null = null;
     const programTypes = new Set<'driver_training' | 'driver_education'>();
 
     for (const enrollment of student.enrollments) {
       programTypes.add(enrollment.program_type);
 
+      if (!enrollment.completed && enrollment.status === 'withdrawn') {
+        if (enrollment.close_out_id && enrollment.close_out_date_local) {
+          entry = entry ?? {
+            reason: 'closed_out',
+            reasonDate: enrollment.close_out_date_local,
+            closeOutReasonCode: enrollment.close_out_reason_code,
+          };
+          continue;
+        }
+        const withdrawnDate = enrollment.withdrawn_date_local;
+        if (withdrawnDate && daysBetweenTenantDates(withdrawnDate, todayStr) >= graceDays) {
+          entry = entry ?? {
+            reason: 'withdrawn',
+            reasonDate: withdrawnDate,
+            withdrawnReason: enrollment.withdrawn_reason,
+            graceDays,
+          };
+          continue;
+        }
+        isEligible = false;
+        break;
+      }
+
       if (!enrollment.completed) {
         // An incomplete enrollment of either program blocks archiving
-        // outright - "stalled, may renew and return" stays active,
-        // never surfaced here regardless of permit/inactivity.
-        eligible = false;
+        // outright - "stalled, may renew and return" stays active.
+        isEligible = false;
         break;
       }
 
@@ -1613,8 +1654,7 @@ export const getArchiveReadyWorklist = async (tenantId: string): Promise<Archive
           : null;
 
         if (permitExpiration && daysBetweenTenantDates(permitExpiration, todayStr) > 0) {
-          reason = 'permit_expired';
-          reasonDate = permitExpiration;
+          entry = { reason: 'permit_expired', reasonDate: permitExpiration };
           continue;
         }
 
@@ -1624,44 +1664,53 @@ export const getArchiveReadyWorklist = async (tenantId: string): Promise<Archive
             (enrollment.completed_at ? enrollment.completed_at.toISOString().split('T')[0] : null);
 
           if (lastActivity && daysBetweenTenantDates(lastActivity, todayStr) >= graceDays) {
-            reason = reason ?? 'inactivity';
-            reasonDate = reasonDate ?? lastActivity;
+            entry = entry ?? { reason: 'inactivity', reasonDate: lastActivity };
             continue;
           }
         }
 
-        eligible = false;
+        isEligible = false;
         break;
       }
 
-      // driver_education: pure calendar-year rollover - eligible once
-      // tenantToday's year is later than completed_at's year, not a
-      // rolling 365-day clock (matches the archive browse view's own
-      // year -> month grouping - a whole year's completions seal together).
+      // driver_education: pure calendar-year rollover.
       const completedYear = enrollment.completed_at ? enrollment.completed_at.getUTCFullYear() : null;
       const todayYear = parseInt(todayStr.slice(0, 4), 10);
       if (completedYear !== null && todayYear > completedYear) {
-        reason = reason ?? 'de_year_end';
-        reasonDate = reasonDate ?? (enrollment.completed_at as Date).toISOString().split('T')[0];
+        entry = entry ?? {
+          reason: 'de_year_end',
+          reasonDate: (enrollment.completed_at as Date).toISOString().split('T')[0],
+        };
         continue;
       }
 
-      eligible = false;
+      isEligible = false;
       break;
     }
 
-    if (eligible && reason && reasonDate) {
-      entries.push({
+    if (isEligible && entry) {
+      eligible.push({
         studentId,
         studentName: student.studentName,
-        reason,
-        reasonDate,
+        ...entry,
         programTypes: Array.from(programTypes),
       });
     }
   }
 
-  return entries.sort((a, b) => a.reasonDate.localeCompare(b.reasonDate));
+  // Never list a student who still owes (the shared balance calculation,
+  // balanceService.ts) - archiving would hide the debt from Who owes you.
+  const balances = await loadEnrollmentBalances(tenantId, { studentIds: eligible.map((e) => e.studentId) });
+  const owedByStudent = new Map<string, number>();
+  for (const b of balances.values()) {
+    owedByStudent.set(b.studentId, (owedByStudent.get(b.studentId) ?? 0) + (b.summary.outstandingBalance ?? 0));
+  }
+  const entries = eligible.filter((e) => (owedByStudent.get(e.studentId) ?? 0) <= 0);
+
+  return {
+    entries: entries.sort((a, b) => a.reasonDate.localeCompare(b.reasonDate)),
+    waitingOnBalance: { count: eligible.length - entries.length },
+  };
 };
 
 export interface HeldStudentEntry {
@@ -1769,94 +1818,227 @@ export const archiveStudent = async (
   tenantId: string,
   userId: string
 ): Promise<Student> => {
-  const studentResult = await query(
-    `SELECT * FROM students WHERE id = $1 AND tenant_id = $2`,
+  const client = await getClient();
+  try {
+    await client.query('BEGIN');
+    const student = await sealAndArchiveStudent(client, tenantId, studentId, userId);
+    await client.query('COMMIT');
+    return student;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
+export const STUDENT_STILL_OWES_CODE = 'STUDENT_STILL_OWES';
+
+/**
+ * The seal-and-archive write, shared by archiveStudent (worklist row, bulk
+ * "Archive all eligible", "Archive early") and Close out (closeOutService,
+ * inside its transaction). Runs entirely on the given client; locks the
+ * student row first.
+ *
+ * Who can be archived:
+ *  - a student with at least one completed enrollment (unchanged, §16 -
+ *    "Archive early" may precede the worklist trigger), or
+ *  - a student whose enrollments are ALL completed or withdrawn, with at
+ *    least one withdrawn (§67) - only while nothing is owed: a student who
+ *    still owes stays in the working lists until it is paid or written off
+ *    (409 STUDENT_STILL_OWES otherwise).
+ *
+ * The seal (archive_hash) is SHA-256 over IDs, dates, numbers and enums
+ * only - never a name, email, phone, address or free-text note:
+ *  - each completed enrollment exactly as before (§16) - so a student with
+ *    no withdrawn enrollment, close-out or write-off seals byte-for-byte as
+ *    it always did;
+ *  - each withdrawn enrollment (§67): enrollmentId, programType,
+ *    status 'withdrawn', withdrawnDate (school-local), withdrawalReasonCode
+ *    (the close-out reason code, null for a plain Withdraw), closeOutId,
+ *    lessonsTaught [{date, durationMinutes, instructorId}] (completed
+ *    lessons only), hoursTaught, the DE cohort/attended days, and any
+ *    certificate serials;
+ *  - writeOffs per enrollment [{id, entryType, amount, reasonCode,
+ *    reversesId, closeOutId}] when there are any;
+ *  - closeOuts [{id, reasonCode, closedDate, lessonsCancelled,
+ *    amountWrittenOff}] when there are any;
+ *  - the school's license number and the archive date.
+ */
+export async function sealAndArchiveStudent(
+  db: Queryable,
+  tenantId: string,
+  studentId: string,
+  userId: string
+): Promise<Student> {
+  const studentResult = await db.query(
+    `SELECT id FROM students WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
     [studentId, tenantId]
   );
   if (studentResult.rows.length === 0) {
     throw new AppError('Student not found', 404);
   }
-  const studentRow = keysToCamel(studentResult.rows[0]) as Student;
-
-  const enrollments = await getEnrollmentsForStudent(studentId, tenantId, { dateOfBirth: studentRow.dateOfBirth });
-  const completedEnrollments = enrollments.filter((e) => e.completed);
-  if (completedEnrollments.length === 0) {
-    throw new AppError('Student has no completed enrollment to archive', 400);
-  }
 
   const tenantSettings = await getTenantSettings(tenantId);
+  const timezone = resolveTenantTimezone(tenantSettings?.timezone);
 
-  const enrollmentPayloads = [];
-  for (const enrollment of completedEnrollments) {
-    const certificatesResult = await query(
+  const enrollmentsResult = await db.query(
+    `SELECT *, ${tenantLocalDateSql('withdrawn_at', 3)} AS withdrawn_date_local
+     FROM enrollments WHERE student_id = $1 AND tenant_id = $2
+     ORDER BY created_at ASC`,
+    [studentId, tenantId, timezone]
+  );
+  const enrollments = enrollmentsResult.rows.map((row) => ({
+    ...(keysToCamel(row) as import('../types').Enrollment),
+    withdrawnDateLocal: row.withdrawn_date_local as string | null,
+  }));
+
+  const completedEnrollments = enrollments.filter((e) => e.completed);
+  const withdrawnEnrollments = enrollments.filter((e) => !e.completed && e.status === 'withdrawn');
+  const allDone = enrollments.length > 0 && enrollments.every((e) => e.completed || e.status === 'withdrawn');
+
+  if (completedEnrollments.length === 0) {
+    if (!allDone || withdrawnEnrollments.length === 0) {
+      throw new AppError(
+        'Student has no completed or withdrawn enrollment to archive - an active enrollment must be completed or withdrawn first',
+        400
+      );
+    }
+    const balances = await loadEnrollmentBalances(tenantId, { studentId }, db);
+    const owed = totalOutstanding(balances.values());
+    if (owed > 0) {
+      throw new AppError(
+        `This student still owes $${owed.toFixed(2)}. Record the payment or write it off before archiving, so the balance stays in your lists.`,
+        409,
+        undefined,
+        STUDENT_STILL_OWES_CODE
+      );
+    }
+  }
+
+  const writeOffsResult = await db.query(
+    `SELECT id, enrollment_id, entry_type, amount, reason_code, reverses_id, close_out_id
+     FROM balance_write_offs WHERE tenant_id = $1 AND enrollment_id = ANY($2::uuid[])
+     ORDER BY created_at ASC, id ASC`,
+    [tenantId, enrollments.map((e) => e.id)]
+  );
+  const writeOffsByEnrollment = new Map<string, unknown[]>();
+  for (const row of writeOffsResult.rows) {
+    const list = writeOffsByEnrollment.get(row.enrollment_id) ?? [];
+    list.push({
+      id: row.id,
+      entryType: row.entry_type,
+      amount: Number(row.amount),
+      reasonCode: row.reason_code,
+      reversesId: row.reverses_id,
+      closeOutId: row.close_out_id,
+    });
+    writeOffsByEnrollment.set(row.enrollment_id, list);
+  }
+  const closeOutReasonById = new Map<string, string>();
+  const closeOutsResult = await db.query(
+    `SELECT id, reason_code, ${tenantLocalDateSql('created_at', 3)} AS closed_date,
+            lessons_cancelled, amount_written_off
+     FROM student_close_outs WHERE tenant_id = $1 AND student_id = $2
+     ORDER BY created_at ASC, id ASC`,
+    [tenantId, studentId, timezone]
+  );
+  for (const row of closeOutsResult.rows) closeOutReasonById.set(row.id, row.reason_code);
+
+  const enrollmentPayloads: Record<string, unknown>[] = [];
+  for (const enrollment of [...completedEnrollments, ...withdrawnEnrollments]) {
+    const certificatesResult = await db.query(
       `SELECT serial_number FROM certificates WHERE enrollment_id = $1 AND tenant_id = $2 ORDER BY serial_number`,
       [enrollment.id, tenantId]
     );
     const certificateSerials = certificatesResult.rows.map((r) => r.serial_number);
+    const writeOffs = writeOffsByEnrollment.get(enrollment.id) ?? [];
+    let payload: Record<string, unknown>;
 
-    if (enrollment.programType === 'driver_training') {
-      const lessonsResult = await query(
-        `SELECT date, duration, instructor_id FROM lessons
-         WHERE enrollment_id = $1 AND tenant_id = $2 AND status = 'completed'
-         ORDER BY date, start_time`,
-        [enrollment.id, tenantId]
-      );
-      enrollmentPayloads.push({
-        enrollmentId: enrollment.id,
-        programType: enrollment.programType,
-        totalHours: enrollment.hoursRequired,
-        completedAt: enrollment.completedAt,
-        lessons: lessonsResult.rows.map((r) => ({
-          date: r.date instanceof Date ? r.date.toISOString().split('T')[0] : r.date,
-          durationMinutes: Number(r.duration) * 60,
-          instructorId: r.instructor_id,
-        })),
-        certificateSerials,
-      });
+    if (enrollment.completed) {
+      // Unchanged from §16 so existing seals reproduce exactly.
+      if (enrollment.programType === 'driver_training') {
+        const lessonsResult = await db.query(
+          `SELECT date, duration, instructor_id FROM lessons
+           WHERE enrollment_id = $1 AND tenant_id = $2 AND status = 'completed'
+           ORDER BY date, start_time`,
+          [enrollment.id, tenantId]
+        );
+        payload = {
+          enrollmentId: enrollment.id,
+          programType: enrollment.programType,
+          totalHours: enrollment.hoursRequired,
+          completedAt: enrollment.completedAt,
+          lessons: lessonsResult.rows.map((r) => ({
+            date: r.date instanceof Date ? r.date.toISOString().split('T')[0] : r.date,
+            durationMinutes: Number(r.duration) * 60,
+            instructorId: r.instructor_id,
+          })),
+          certificateSerials,
+        };
+      } else {
+        payload = {
+          enrollmentId: enrollment.id,
+          programType: enrollment.programType,
+          totalHours: enrollment.manualCompletedHours ?? enrollment.hoursRequired,
+          completedAt: enrollment.completedAt,
+          cohort: await getCohortSealFacts(db, tenantId, enrollment.id),
+          certificateSerials,
+        };
+      }
     } else {
-      const cohortResult = await query(
-        `SELECT dc.id AS cohort_id, dc.teacher_instructor_id
-         FROM de_cohort_enrollments dce
-         JOIN de_cohorts dc ON dc.id = dce.cohort_id
-         WHERE dce.enrollment_id = $1 AND dce.tenant_id = $2`,
+      // Withdrawn (§67). Dates read as text in SQL, never via a JS Date.
+      const lessonsResult = await db.query(
+        `SELECT date::text AS date, duration, instructor_id FROM lessons
+         WHERE enrollment_id = $1 AND tenant_id = $2 AND status = 'completed'
+         ORDER BY date, start_time, id`,
         [enrollment.id, tenantId]
       );
-      const attendanceResult = await query(
-        `SELECT DISTINCT s.curriculum_day
-         FROM de_attendance a
-         JOIN de_cohort_sessions s ON s.id = a.session_id
-         WHERE a.enrollment_id = $1 AND a.tenant_id = $2 AND a.present = true
-         ORDER BY s.curriculum_day`,
-        [enrollment.id, tenantId]
-      );
-
-      enrollmentPayloads.push({
+      const lessonsTaught = lessonsResult.rows.map((r) => ({
+        date: r.date as string,
+        durationMinutes: Math.round(Number(r.duration) * 60),
+        instructorId: r.instructor_id as string,
+      }));
+      const closeOutId = (enrollment as { closeOutId?: string | null }).closeOutId ?? null;
+      payload = {
         enrollmentId: enrollment.id,
         programType: enrollment.programType,
-        totalHours: enrollment.manualCompletedHours ?? enrollment.hoursRequired,
-        completedAt: enrollment.completedAt,
-        cohort: cohortResult.rows[0]
-          ? {
-              cohortId: cohortResult.rows[0].cohort_id,
-              teacherInstructorId: cohortResult.rows[0].teacher_instructor_id,
-              attendedCurriculumDays: attendanceResult.rows.map((r) => r.curriculum_day),
-            }
+        status: 'withdrawn',
+        withdrawnDate: enrollment.withdrawnDateLocal,
+        withdrawalReasonCode: closeOutId ? closeOutReasonById.get(closeOutId) ?? null : null,
+        closeOutId,
+        lessonsTaught,
+        hoursTaught: Math.round(lessonsTaught.reduce((sum, l) => sum + l.durationMinutes, 0) / 60 * 100) / 100,
+        cohort: enrollment.programType === 'driver_education'
+          ? await getCohortSealFacts(db, tenantId, enrollment.id)
           : null,
         certificateSerials,
-      });
+      };
     }
+
+    if (writeOffs.length > 0) payload.writeOffs = writeOffs;
+    enrollmentPayloads.push(payload);
   }
 
-  const hashPayload = {
+  const hashPayload: Record<string, unknown> = {
     studentId,
     enrollments: enrollmentPayloads,
     schoolLicenseNumber: tenantSettings?.licenseNumber ?? null,
-    archiveDate: tenantToday(resolveTenantTimezone(tenantSettings?.timezone)),
+    archiveDate: tenantToday(timezone),
   };
+  if (closeOutsResult.rows.length > 0) {
+    hashPayload.closeOuts = closeOutsResult.rows.map((row) => ({
+      id: row.id,
+      reasonCode: row.reason_code,
+      closedDate: row.closed_date,
+      lessonsCancelled: Number(row.lessons_cancelled),
+      amountWrittenOff: Number(row.amount_written_off),
+    }));
+  }
 
   const archiveHash = crypto.createHash('sha256').update(JSON.stringify(hashPayload)).digest('hex');
 
-  const result = await query(
+  const result = await db.query(
     `UPDATE students
      SET archived_at = now(), archived_by = $1, archive_hash = $2, archive_ledger_txid = NULL
      WHERE id = $3 AND tenant_id = $4
@@ -1864,10 +2046,41 @@ export const archiveStudent = async (
     [userId, archiveHash, studentId, tenantId]
   );
 
-  logger.info('Archived student', { tenantId, studentId, enrollmentCount: completedEnrollments.length });
+  logger.info('Archived student', {
+    tenantId,
+    studentId,
+    completedEnrollments: completedEnrollments.length,
+    withdrawnEnrollments: withdrawnEnrollments.length,
+  });
 
   return keysToCamel(result.rows[0]) as Student;
-};
+}
+
+/** DE classroom facts for the seal: cohort, teacher and attended days. */
+async function getCohortSealFacts(db: Queryable, tenantId: string, enrollmentId: string) {
+  const cohortResult = await db.query(
+    `SELECT dc.id AS cohort_id, dc.teacher_instructor_id
+     FROM de_cohort_enrollments dce
+     JOIN de_cohorts dc ON dc.id = dce.cohort_id
+     WHERE dce.enrollment_id = $1 AND dce.tenant_id = $2`,
+    [enrollmentId, tenantId]
+  );
+  const attendanceResult = await db.query(
+    `SELECT DISTINCT s.curriculum_day
+     FROM de_attendance a
+     JOIN de_cohort_sessions s ON s.id = a.session_id
+     WHERE a.enrollment_id = $1 AND a.tenant_id = $2 AND a.present = true
+     ORDER BY s.curriculum_day`,
+    [enrollmentId, tenantId]
+  );
+  return cohortResult.rows[0]
+    ? {
+        cohortId: cohortResult.rows[0].cohort_id,
+        teacherInstructorId: cohortResult.rows[0].teacher_instructor_id,
+        attendedCurriculumDays: attendanceResult.rows.map((r) => r.curriculum_day),
+      }
+    : null;
+}
 
 /**
  * Restore an archived student back to the working view. Deliberately

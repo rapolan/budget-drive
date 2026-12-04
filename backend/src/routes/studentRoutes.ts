@@ -8,7 +8,8 @@ import * as studentController from '../controllers/studentController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
 import { requireRole } from '../middleware/requireRole';
-import { validateUUID, validateRequired, validateRequiredOneOf } from '../middleware/validate';
+import { validateUUID, validateRequired, validateRequiredOneOf, validateOneOf, validateNumeric } from '../middleware/validate';
+import { CLOSE_OUT_REASONS, WRITE_OFF_REASONS, WRITE_OFF_REVERSAL_REASONS } from '../utils/closeOutReasons';
 
 const router = Router();
 
@@ -155,6 +156,58 @@ router.post(
   '/students/:id/restore',
   validateUUID('id'),
   studentController.restoreStudent
+);
+
+// Close out student (docs/ARCHITECTURE.md §67) - owner/admin only, gated
+// per route (never router.use, §28). The service re-validates everything
+// (reason codes, "Other" needs a note, balance/lessons unchanged since the
+// preview) inside its transaction; these validators turn an obviously bad
+// request into a clear 400 first.
+router.get(
+  '/students/:id/close-out',
+  validateUUID('id'),
+  requireRole('owner', 'admin'),
+  studentController.getCloseOutPreview
+);
+
+router.post(
+  '/students/:id/close-out',
+  validateUUID('id'),
+  requireRole('owner', 'admin'),
+  validateOneOf('reasonCode', CLOSE_OUT_REASONS),
+  validateOneOf('balanceAction', ['keep_owed', 'write_off']),
+  validateOneOf('writeOffReasonCode', WRITE_OFF_REASONS, { required: false }),
+  validateRequired(['expectedOutstanding', 'expectedFutureLessonIds']),
+  validateNumeric(['expectedOutstanding']),
+  studentController.closeOutStudent
+);
+
+// Write off a closed-out student's full remaining balance later.
+router.post(
+  '/students/:id/write-off',
+  validateUUID('id'),
+  requireRole('owner', 'admin'),
+  validateOneOf('reasonCode', WRITE_OFF_REASONS),
+  validateRequired(['expectedOutstanding']),
+  validateNumeric(['expectedOutstanding']),
+  studentController.writeOffStudentBalance
+);
+
+// A student's write-offs and reversals - same audience as payment history.
+router.get(
+  '/students/:id/write-offs',
+  validateUUID('id'),
+  requireRole('owner', 'admin', 'staff'),
+  studentController.getWriteOffsForStudent
+);
+
+// Reverse a write-off (a new reversal row; the write-off itself is kept).
+router.post(
+  '/write-offs/:id/reverse',
+  validateUUID('id'),
+  requireRole('owner', 'admin'),
+  validateOneOf('reasonCode', WRITE_OFF_REVERSAL_REASONS),
+  studentController.reverseWriteOff
 );
 
 // Get guardians linked to a student

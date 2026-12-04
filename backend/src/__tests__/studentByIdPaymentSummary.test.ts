@@ -18,6 +18,20 @@ function signToken(userId: string, role = 'staff') {
   );
 }
 
+/** A row as balanceService.loadEnrollmentBalances reads it (no lessons). */
+function balanceRow(enrollmentId: string, programType: string, totalCost: string, totalPaid: string) {
+  return {
+    enrollment_id: enrollmentId,
+    student_id: STUDENT_ID,
+    program_type: programType,
+    total_cost_override: totalCost,
+    lesson_cost_sum: '0',
+    lesson_count: '0',
+    total_paid: totalPaid,
+    written_off: '0',
+  };
+}
+
 const adultDob = new Date();
 adultDob.setFullYear(adultDob.getFullYear() - 30);
 
@@ -60,8 +74,8 @@ describe('GET /api/v1/students/:id - paymentSummary attachment (payments-actions
     mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])); // tenant settings (attachProgressAndPayments)
     mockQuery.mockResolvedValueOnce(queryResult([])); // lessons for enrollment (none)
     mockQuery.mockResolvedValueOnce(
-      queryResult([{ enrollment_id: ENROLLMENT_ID, total_paid: '100.00' }])
-    ); // payments for enrollment - $100 confirmed
+      queryResult([balanceRow(ENROLLMENT_ID, 'driver_training', '300.00', '100.00')])
+    ); // shared balance - $100 confirmed
 
     const res = await request(app)
       .get(`/api/v1/students/${STUDENT_ID}`)
@@ -113,10 +127,10 @@ describe('GET /api/v1/students/:id - paymentSummary attachment (payments-actions
     mockQuery.mockResolvedValueOnce(queryResult([])); // lessons (none for either enrollment)
     mockQuery.mockResolvedValueOnce(
       queryResult([
-        { enrollment_id: ENROLLMENT_ID, total_paid: '100.00' },
-        { enrollment_id: DE_ENROLLMENT_ID, total_paid: '150.00' },
+        balanceRow(ENROLLMENT_ID, 'driver_training', '300.00', '100.00'),
+        balanceRow(DE_ENROLLMENT_ID, 'driver_education', '150.00', '150.00'),
       ])
-    ); // payments - BTW partially paid, DE paid in full
+    ); // shared balances - BTW partially paid, DE paid in full
 
     const res = await request(app)
       .get(`/api/v1/students/${STUDENT_ID}`)

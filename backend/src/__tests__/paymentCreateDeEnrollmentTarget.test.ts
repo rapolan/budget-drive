@@ -39,7 +39,7 @@ describe('paymentService.createPayment - DE enrollment fallback target', () => {
       .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID }])) // student exists
       .mockResolvedValueOnce(queryResult([])) // getActiveDriverTrainingEnrollment - none active
       .mockResolvedValueOnce(
-        queryResult([{ id: DE_ENROLLMENT_ID, total_cost: '150.00', total_paid: '0' }])
+        queryResult([{ id: DE_ENROLLMENT_ID, status: 'active', total_cost: '150.00', total_paid: '0' }])
       ) // DE enrollment lookup (outstanding balance)
       .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // getTenantSettings (no data.date passed)
       .mockResolvedValueOnce(
@@ -58,11 +58,60 @@ describe('paymentService.createPayment - DE enrollment fallback target', () => {
     mockQuery
       .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID }])) // student exists
       .mockResolvedValueOnce(queryResult([])) // getActiveDriverTrainingEnrollment - none active
-      .mockResolvedValueOnce(queryResult([])); // DE enrollment lookup - none at all
+      .mockResolvedValueOnce(queryResult([])) // DE enrollment lookup - none at all
+      .mockResolvedValueOnce(queryResult([])); // shared balances (§67 closed-out fallback) - nothing owed
 
     await expect(
       createPayment(TENANT_ID, { studentId: STUDENT_ID, amount: 50, paymentMethod: 'cash' }, 'user-1')
     ).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  // §67: a closed-out student (every enrollment withdrawn) who was allowed
+  // to keep owing must still be able to pay it off - the payment goes to
+  // the enrollment that owes, not to a settled DE enrollment as credit.
+  it('attaches to the withdrawn enrollment that still owes when no enrollment is active (closed out, kept owed)', async () => {
+    const { createPayment } = await import('../services/paymentService');
+
+    mockQuery
+      .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID }])) // student exists
+      .mockResolvedValueOnce(queryResult([])) // getActiveDriverTrainingEnrollment - none active
+      .mockResolvedValueOnce(
+        queryResult([{ id: DE_ENROLLMENT_ID, status: 'withdrawn', total_cost: '150.00', total_paid: '150.00' }])
+      ) // DE enrollment lookup - withdrawn, already paid
+      .mockResolvedValueOnce(
+        queryResult([
+          {
+            enrollment_id: 'btw-withdrawn-1',
+            student_id: STUDENT_ID,
+            program_type: 'driver_training',
+            total_cost_override: null,
+            lesson_cost_sum: '200.00',
+            lesson_count: '2',
+            total_paid: '50.00',
+            written_off: '0',
+          },
+          {
+            enrollment_id: DE_ENROLLMENT_ID,
+            student_id: STUDENT_ID,
+            program_type: 'driver_education',
+            total_cost_override: '150.00',
+            lesson_cost_sum: '0',
+            lesson_count: '0',
+            total_paid: '150.00',
+            written_off: '0',
+          },
+        ])
+      ) // shared balances - the withdrawn BTW owes $150
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // getTenantSettings
+      .mockResolvedValueOnce(
+        queryResult([{ id: 'payment-3', tenant_id: TENANT_ID, enrollment_id: 'btw-withdrawn-1' }])
+      ); // INSERT ... RETURNING
+
+    await createPayment(TENANT_ID, { studentId: STUDENT_ID, amount: 150, paymentMethod: 'cash' }, 'user-1');
+
+    const [, insertParams] = mockQuery.mock.calls[5];
+    expect(insertParams).toContain('btw-withdrawn-1');
+    expect(insertParams).not.toContain(DE_ENROLLMENT_ID);
   });
 
   it('still 400s a lesson-linked payment when there is no active driver_training enrollment, even if a DE enrollment exists', async () => {

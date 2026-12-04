@@ -149,7 +149,21 @@ describe('GET /payments/period-summary - tenant isolation and response shape', (
     mockQuery.mockResolvedValueOnce(queryResult([{ amount: '500.00', count: '3' }]));
     mockQuery.mockResolvedValueOnce(queryResult([{ amount: '50.00', count: '1' }]));
     mockQuery.mockResolvedValueOnce(queryResult([{ payment_method: 'cash', amount: '500.00', count: '3' }]));
-    mockQuery.mockResolvedValueOnce(queryResult([{ outstanding: '120.00', credit: '0' }]));
+    // The shared balance query (balanceService, §67): one row per enrollment.
+    mockQuery.mockResolvedValueOnce(
+      queryResult([
+        {
+          enrollment_id: 'enrollment-1',
+          student_id: 'student-1',
+          program_type: 'driver_training',
+          total_cost_override: '300.00',
+          lesson_cost_sum: '0',
+          lesson_count: '0',
+          total_paid: '180.00',
+          written_off: '0',
+        },
+      ])
+    );
 
     const res = await request(app)
       .get('/api/v1/payments/period-summary?start=2026-01-01&end=2026-01-31')
@@ -198,6 +212,41 @@ describe('GET /payments/who-owes-you - response shape', () => {
     const oldDate = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10); // > 60 days -> '61+'
     const recentDate = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10); // <= 30 days -> '0-30'
 
+    // The shared balance query (balanceService, §67) decides who owes what.
+    mockQuery.mockResolvedValueOnce(
+      queryResult([
+        {
+          enrollment_id: 'enrollment-small',
+          student_id: 'student-small',
+          program_type: 'driver_training',
+          total_cost_override: '100.00',
+          lesson_cost_sum: '0',
+          lesson_count: '0',
+          total_paid: '90.00',
+          written_off: '0',
+        },
+        {
+          enrollment_id: 'enrollment-big',
+          student_id: 'student-big',
+          program_type: 'driver_training',
+          total_cost_override: '500.00',
+          lesson_cost_sum: '0',
+          lesson_count: '0',
+          total_paid: '50.00',
+          written_off: '0',
+        },
+        {
+          enrollment_id: 'enrollment-settled',
+          student_id: 'student-settled',
+          program_type: 'driver_training',
+          total_cost_override: '100.00',
+          lesson_cost_sum: '0',
+          lesson_count: '0',
+          total_paid: '100.00',
+          written_off: '0',
+        },
+      ])
+    );
     mockQuery.mockResolvedValueOnce(
       queryResult([
         {
@@ -244,6 +293,9 @@ describe('GET /payments/who-owes-you - response shape', () => {
       lastPaymentAmount: 90,
     });
     expect(res.body.data[0].lastPaymentDate).toBeNull();
+    // Only owing enrollments (from the shared balance) reach the row query.
+    const rowQuery = mockQuery.mock.calls.find(([sql]) => typeof sql === 'string' && sql.includes('oldest_unpaid_completed'));
+    expect((rowQuery as unknown as [string, unknown[]])[1][2]).toEqual(['enrollment-small', 'enrollment-big']);
   });
 });
 
@@ -288,8 +340,20 @@ describe('GET /payments/:id/receipt - not found and tenant scoping', () => {
         },
       ])
     );
-    mockQuery.mockResolvedValueOnce(queryResult([{ lesson_cost_sum: '0' }])); // lesson totals (unused - total_cost override present)
-    mockQuery.mockResolvedValueOnce(queryResult([{ total_paid: '75.00' }])); // NET paid total (payments-adjustments)
+    mockQuery.mockResolvedValueOnce(
+      queryResult([
+        {
+          enrollment_id: 'enrollment-1',
+          student_id: 'student-1',
+          program_type: 'driver_training',
+          total_cost_override: '300.00',
+          lesson_cost_sum: '0',
+          lesson_count: '0',
+          total_paid: '75.00',
+          written_off: '0',
+        },
+      ])
+    ); // the shared balance (balanceService, §67) - NET paid, cost override present
     mockQuery.mockResolvedValueOnce(queryResult([])); // this payment's own adjustment lines (none)
 
     const res = await request(app)

@@ -17,13 +17,13 @@
  */
 
 import { query, getClient } from '../config/database';
-import { Enrollment, EnrollmentPaymentSummary, Student, Lesson, ProgramType } from '../types';
+import { Enrollment, Student, Lesson, ProgramType } from '../types';
 import { AppError } from '../middleware/errorHandler';
 import { keysToCamel } from '../utils/caseConversion';
 import { createLogger } from '../utils/logger';
 import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone } from '../utils/tenantTime';
-import { isStudentCostCountedStatus } from '../utils/lessonCostFilter';
+import { computePaymentSummary, loadEnrollmentBalances, Queryable, poolQueryable } from './balanceService';
 import { requireDateOfBirth } from '../utils/dobRequired';
 import { computeStudentProgress, calculateAge } from './studentProgressService';
 import { getClassroomAttendanceSummaries, getClassroomAttendanceSummary } from './classroomAttendanceService';
@@ -64,36 +64,10 @@ async function attachProgressAndPayments(
     lessonsByEnrollment.set(row.enrollment_id, list);
   }
 
-  // "Paid" here means NET paid - a confirmed payment's own amount minus
-  // the sum of its append-only adjustments (refund/void), floored at 0
-  // per payment (payments-adjustments; see adjustmentService.ts's own
-  // doc comment on why this floor is defensive, not expected to bind -
-  // a payment's adjustments can never exceed its amount, enforced at
-  // write time). GREATEST(0, ...) is applied per-payment, inside the
-  // subquery, before the outer SUM - never summed first and floored
-  // after, which would let one payment's negative-after-adjustment
-  // figure (impossible today, but not provably so in SQL alone) silently
-  // cancel out part of a different payment's balance.
-  const paymentsResult = await query(
-    `SELECT enrollment_id, COALESCE(SUM(net_paid), 0) AS total_paid
-     FROM (
-       SELECT p.enrollment_id,
-              GREATEST(0, p.amount - COALESCE(adj.total_adjusted, 0)) AS net_paid
-       FROM payments p
-       LEFT JOIN (
-         SELECT payment_id, SUM(amount) AS total_adjusted
-         FROM payment_adjustments
-         GROUP BY payment_id
-       ) adj ON adj.payment_id = p.id
-       WHERE p.tenant_id = $1 AND p.enrollment_id = ANY($2::uuid[]) AND p.status = 'confirmed'
-     ) net_payments
-     GROUP BY enrollment_id`,
-    [tenantId, enrollmentIds]
-  );
-  const paidByEnrollment = new Map<string, number>();
-  for (const row of paymentsResult.rows) {
-    paidByEnrollment.set(row.enrollment_id, parseFloat(row.total_paid));
-  }
+  // Balances come from the ONE shared calculation (balanceService.ts):
+  // net paid after refunds/voids, minus net write-offs. Never a second copy
+  // of that SQL or arithmetic here (docs/ARCHITECTURE.md §67).
+  const balancesByEnrollment = await loadEnrollmentBalances(tenantId, { enrollmentIds });
 
   // classroom driver_education has no lesson-derived progress at all - its
   // completion signal is per-curriculum-day attendance instead. Batched
@@ -120,7 +94,8 @@ async function attachProgressAndPayments(
       timezone
     );
 
-    const paymentSummary = computePaymentSummary(enrollment, lessons, paidByEnrollment.get(enrollment.id) ?? 0);
+    const paymentSummary = balancesByEnrollment.get(enrollment.id)?.summary
+      ?? computePaymentSummary(enrollment, lessons, 0, 0);
 
     // Certificate-worklist eligibility mirror: was this person a minor AS
     // OF this enrollment's completion date, not today's date - computed
@@ -141,57 +116,9 @@ async function attachProgressAndPayments(
   });
 }
 
-/**
- * total_cost derivation, in priority order: (1) enrollment.totalCost if
- * explicitly set - a quoted package-price override; (2) sum of this
- * enrollment's STUDENT-COST-COUNTED lessons.cost (see
- * utils/lessonCostFilter.ts - excludes 'cancelled' AND 'no_show': a
- * no-show lesson's cost returns to the student's credit the same as a
- * cancelled one, a deliberate owner decision - the no-show fee is a
- * separate cash matter between student and instructor via fee_flags,
- * never derived from this sum) - the actual charge, since
- * tenant_settings.default_lesson_cost is confirmed to be only a
- * booking-wizard prefill, not an enforced formula (lessons.cost is freely
- * edited per lesson and that's what's actually persisted); (3) null - "not
- * computable yet" - when neither is available, rather than guessing 0.
- */
-export function computePaymentSummary(
-  enrollment: Pick<Enrollment, 'totalCost'>,
-  lessons: { status: Lesson['status']; cost: number }[],
-  totalPaid: number
-): EnrollmentPaymentSummary {
-  let totalCost: number | null = enrollment.totalCost;
-  if (totalCost === null || totalCost === undefined) {
-    const costCounted = lessons.filter(l => isStudentCostCountedStatus(l.status));
-    totalCost = costCounted.length > 0
-      ? round2(costCounted.reduce((sum, l) => sum + l.cost, 0))
-      : null;
-  }
-
-  if (totalCost === null) {
-    return { totalPaid: round2(totalPaid), outstandingBalance: null, paymentStatus: 'unknown', creditBalance: null };
-  }
-
-  const outstandingBalance = round2(Math.max(0, totalCost - totalPaid));
-  // Overpayment, surfaced instead of hidden (payments-phase1) - the
-  // existing outstandingBalance clamp already hid this entirely (a family
-  // that pays for 2 lessons' worth before booking either one used to show
-  // $0 outstanding with no sign anything was paid ahead). Same totalCost,
-  // opposite clamp direction - never both nonzero at once.
-  const creditBalance = round2(Math.max(0, totalPaid - totalCost));
-  let paymentStatus: EnrollmentPaymentSummary['paymentStatus'] = 'unpaid';
-  if (outstandingBalance === 0 && totalPaid > 0) {
-    paymentStatus = 'paid';
-  } else if (totalPaid > 0 && outstandingBalance > 0) {
-    paymentStatus = 'partial';
-  }
-
-  return { totalPaid: round2(totalPaid), outstandingBalance, paymentStatus, creditBalance };
-}
-
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
-}
+// computePaymentSummary now lives in balanceService.ts (the one shared
+// balance calculation) and is re-exported here for existing importers.
+export { computePaymentSummary };
 
 /**
  * Get every enrollment for a student, with progress + payment summary
@@ -381,6 +308,8 @@ interface DeEnrollmentBatchRow {
   classroomAttendance?: { attendedCurriculumDays: number[]; isComplete: boolean };
   cohortName: string | null;
   certificateExists: boolean;
+  /** Set when a Close out withdrew this enrollment (§67). */
+  closeOutId: string | null;
   // One flat course fee (see createEnrollment/createStudent's DE-cost
   // defaulting) - null only for a pre-DE-pricing enrollment that predates
   // this column being populated.
@@ -400,7 +329,8 @@ export const getDeEnrollmentsBatch = async (
   // DE "Awaiting Cert" card can never disagree with the worklist itself.
   const result = await query(
     `SELECT e.id, e.student_id, e.status, e.completed, e.completed_at, e.de_delivery_mode,
-            e.manual_completed_hours, e.total_cost, c.name AS cohort_name, cert.id AS certificate_id
+            e.manual_completed_hours, e.total_cost, e.close_out_id,
+            c.name AS cohort_name, cert.id AS certificate_id
      FROM enrollments e
      LEFT JOIN de_cohort_enrollments dce ON dce.enrollment_id = e.id AND dce.tenant_id = e.tenant_id
      LEFT JOIN de_cohorts c ON c.id = dce.cohort_id
@@ -423,6 +353,7 @@ export const getDeEnrollmentsBatch = async (
     de_delivery_mode: 'classroom' | 'online' | null;
     manual_completed_hours: string | null;
     total_cost: string | null;
+    close_out_id?: string | null;
     cohort_name: string | null;
     certificate_id: string | null;
   }[]) {
@@ -437,6 +368,7 @@ export const getDeEnrollmentsBatch = async (
       classroomAttendance: attendanceByEnrollment.get(row.id),
       cohortName: row.cohort_name,
       certificateExists: row.certificate_id !== null,
+      closeOutId: row.close_out_id ?? null,
     });
   }
   return map;
@@ -1043,20 +975,44 @@ export const withdrawEnrollment = async (
     throw new AppError(`Cannot withdraw an enrollment with status '${enrollment.status}' - only an active enrollment can be withdrawn`, 409);
   }
 
-  const result = await query(
+  const [withdrawn] = await markEnrollmentsWithdrawn(poolQueryable, tenantId, [id], {
+    userId: userId || null,
+    reason: data.reason,
+    closeOutId: null,
+  });
+
+  logger.info('Successfully withdrew enrollment', { tenantId, enrollmentId: id });
+  return withdrawn;
+};
+
+/**
+ * The one withdraw write, shared by the plain Withdraw button above and by
+ * Close out (closeOutService, inside its transaction). Records who, when
+ * and why (withdrawn_by/withdrawn_at/withdrawn_reason); a close-out also
+ * links each enrollment to its close-out record. Only 'active' rows change
+ * - the status guard is in the WHERE clause, so an enrollment completed or
+ * withdrawn meanwhile is never overwritten.
+ */
+export async function markEnrollmentsWithdrawn(
+  db: Queryable,
+  tenantId: string,
+  enrollmentIds: string[],
+  audit: { userId: string | null; reason: string; closeOutId: string | null }
+): Promise<Enrollment[]> {
+  if (enrollmentIds.length === 0) return [];
+  const result = await db.query(
     `UPDATE enrollments
      SET status = 'withdrawn',
          withdrawn_at = NOW(),
          withdrawn_by = $1,
-         withdrawn_reason = $2
-     WHERE id = $3 AND tenant_id = $4
+         withdrawn_reason = $2,
+         close_out_id = $3
+     WHERE id = ANY($4::uuid[]) AND tenant_id = $5 AND status = 'active'
      RETURNING *`,
-    [userId || null, data.reason, id, tenantId]
+    [audit.userId, audit.reason, audit.closeOutId, enrollmentIds, tenantId]
   );
-
-  logger.info('Successfully withdrew enrollment', { tenantId, enrollmentId: id });
-  return keysToCamel(result.rows[0]) as Enrollment;
-};
+  return result.rows.map(keysToCamel) as Enrollment[];
+}
 
 export interface UpdateEnrollmentInput {
   hoursRequired?: number;

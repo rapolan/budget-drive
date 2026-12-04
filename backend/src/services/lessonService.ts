@@ -7,6 +7,7 @@
  */
 
 import { query } from '../config/database';
+import { Queryable, poolQueryable } from './balanceService';
 import { Lesson, SchedulingConflict } from '../types';
 import { AppError } from '../middleware/errorHandler';
 import { ledger } from './Ledger';
@@ -1259,6 +1260,115 @@ export const noShowLesson = async (
   }
 };
 
+/**
+ * The cancel write, shared by POST /lessons/:id/cancel (cancelLesson below)
+ * and Close out (closeOutService, inside its transaction). Records who and
+ * when (reviewed_by/reviewed_at); a close-out also links each lesson to its
+ * close-out record, which holds the reason. Pass a transaction client to
+ * run inside a transaction.
+ */
+export async function markLessonsCancelled(
+  db: Queryable,
+  tenantId: string,
+  lessonIds: string[],
+  audit: { userId: string | null; closeOutId: string | null }
+): Promise<Lesson[]> {
+  if (lessonIds.length === 0) return [];
+  const result = await db.query(
+    `UPDATE lessons
+     SET status = 'cancelled',
+         reviewed_by = $3,
+         reviewed_at = NOW(),
+         close_out_id = COALESCE($4, close_out_id)
+     WHERE id = ANY($1::uuid[]) AND tenant_id = $2
+     RETURNING *, (SELECT e.student_id FROM enrollments e WHERE e.id = lessons.enrollment_id) AS student_id`,
+    [lessonIds, tenantId, audit.userId, audit.closeOutId]
+  );
+  return result.rows.map(keysToCamel) as Lesson[];
+}
+
+/**
+ * Queues the per-lesson 'cancellation' email(s) for a cancelled lesson -
+ * the same rows the normal cancel path has always queued. Close out queues
+ * only the instructor's (the student gets at most one summary instead).
+ * Email is off in production; this only decides what is queued, and the
+ * queue's stale-row rules (§65) still apply when it is sent.
+ */
+export async function queueLessonCancellationNotices(
+  db: Queryable,
+  tenantId: string,
+  lesson: Pick<Lesson, 'id' | 'studentId' | 'instructorId'>,
+  recipients: { student: boolean; instructor: boolean }
+): Promise<void> {
+  // Both recipient lookups first, then the inserts - the same query order
+  // the normal cancel path has always used.
+  const studentEmail: string | undefined = recipients.student
+    ? (await db.query('SELECT email FROM students WHERE id = $1 AND tenant_id = $2', [lesson.studentId, tenantId]))
+        .rows[0]?.email
+    : undefined;
+  const instructorEmail: string | undefined = recipients.instructor
+    ? (
+        await db.query('SELECT email FROM instructors WHERE id = $1 AND tenant_id = $2', [
+          lesson.instructorId,
+          tenantId,
+        ])
+      ).rows[0]?.email
+    : undefined;
+
+  if (studentEmail) {
+    await db.query(
+      `INSERT INTO notification_queue (
+        tenant_id, lesson_id, notification_type, recipient_email, recipient_type,
+        scheduled_send_time, status, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, NOW(), 'pending', NOW(), NOW())`,
+      [tenantId, lesson.id, 'cancellation', studentEmail, 'student']
+    );
+  }
+
+  if (instructorEmail) {
+    await db.query(
+      `INSERT INTO notification_queue (
+        tenant_id, lesson_id, notification_type, recipient_email, recipient_type,
+        scheduled_send_time, status, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, NOW(), 'pending', NOW(), NOW())`,
+      [tenantId, lesson.id, 'cancellation', instructorEmail, 'instructor']
+    );
+  }
+}
+
+/** Cancels any still-pending reminders for these lessons. */
+export async function cancelPendingLessonReminders(
+  db: Queryable,
+  tenantId: string,
+  lessonIds: string[]
+): Promise<void> {
+  if (lessonIds.length === 0) return;
+  await db.query(
+    `UPDATE notification_queue
+     SET status = 'cancelled'
+     WHERE lesson_id = ANY($1::uuid[])
+     AND tenant_id = $2
+     AND status = 'pending'
+     AND notification_type IN ('reminder_24h', 'reminder_1h')`,
+    [lessonIds, tenantId]
+  );
+}
+
+/**
+ * After a cancel has COMMITTED: update each instructor's Google Calendar
+ * event to cancelled (fire-and-forget, as the normal cancel path does). The
+ * ICS feed needs nothing - it reads lessons.status live and emits
+ * STATUS:CANCELLED.
+ */
+export function syncCancelledLessonsToCalendar(
+  lessons: Pick<Lesson, 'id' | 'instructorId'>[],
+  tenantId: string
+): void {
+  for (const lesson of lessons) {
+    triggerGoogleCalendarSync(lesson.id, lesson.instructorId, tenantId);
+  }
+}
+
 export const cancelLesson = async (
   id: string,
   tenantId: string,
@@ -1270,70 +1380,20 @@ export const cancelLesson = async (
   try {
     await assertLessonReviewable(id, tenantId, allowCorrection);
 
-    const result = await query(
-      `UPDATE lessons
-       SET status = 'cancelled',
-           reviewed_by = $3,
-           reviewed_at = NOW()
-       WHERE id = $1 AND tenant_id = $2
-       RETURNING *, (SELECT e.student_id FROM enrollments e WHERE e.id = lessons.enrollment_id) AS student_id`,
-      [id, tenantId, userId || null]
-    );
+    const [lesson] = await markLessonsCancelled(poolQueryable, tenantId, [id], {
+      userId: userId || null,
+      closeOutId: null,
+    });
 
-    if (result.rows.length === 0) {
+    if (!lesson) {
       logger.warn('Lesson not found for cancellation', { tenantId, lessonId: id });
       throw new AppError('Lesson not found', 404);
     }
 
-    const lesson = keysToCamel(result.rows[0]) as Lesson;
-
     // BDP Phase 2A: Queue cancellation notifications
     try {
-      // Get student and instructor emails
-      const studentResult = await query(
-        'SELECT email FROM students WHERE id = $1 AND tenant_id = $2',
-        [lesson.studentId, tenantId]
-      );
-      const instructorResult = await query(
-        'SELECT email FROM instructors WHERE id = $1 AND tenant_id = $2',
-        [lesson.instructorId, tenantId]
-      );
-
-      const studentEmail = studentResult.rows[0]?.email;
-      const instructorEmail = instructorResult.rows[0]?.email;
-
-      // Queue cancellation notification for student
-      if (studentEmail) {
-        await query(
-          `INSERT INTO notification_queue (
-            tenant_id, lesson_id, notification_type, recipient_email, recipient_type,
-            scheduled_send_time, status, created_at, updated_at
-          ) VALUES ($1, $2, $3, $4, $5, NOW(), 'pending', NOW(), NOW())`,
-          [tenantId, id, 'cancellation', studentEmail, 'student']
-        );
-      }
-
-      // Queue cancellation notification for instructor
-      if (instructorEmail) {
-        await query(
-          `INSERT INTO notification_queue (
-            tenant_id, lesson_id, notification_type, recipient_email, recipient_type,
-            scheduled_send_time, status, created_at, updated_at
-          ) VALUES ($1, $2, $3, $4, $5, NOW(), 'pending', NOW(), NOW())`,
-          [tenantId, id, 'cancellation', instructorEmail, 'instructor']
-        );
-      }
-
-      // Delete any pending reminder notifications for this lesson
-      await query(
-        `UPDATE notification_queue
-         SET status = 'cancelled'
-         WHERE lesson_id = $1
-         AND tenant_id = $2
-         AND status = 'pending'
-         AND notification_type IN ('reminder_24h', 'reminder_1h')`,
-        [id, tenantId]
-      );
+      await queueLessonCancellationNotices(poolQueryable, tenantId, lesson, { student: true, instructor: true });
+      await cancelPendingLessonReminders(poolQueryable, tenantId, [id]);
 
       logger.info('Cancellation notifications queued successfully', {
         tenantId,

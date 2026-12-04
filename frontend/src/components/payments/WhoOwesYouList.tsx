@@ -1,9 +1,14 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, DollarSign, Handshake } from 'lucide-react';
+import { AlertTriangle, DollarSign, Handshake, LogOut, MinusCircle } from 'lucide-react';
+import { ActionMenu } from '@/components/common';
+import type { ActionMenuItem } from '@/components/common';
+import { CloseOutDialog } from '@/components/students/CloseOutDialog';
+import { WriteOffDialog } from '@/components/students/WriteOffDialog';
 import { paymentsApi } from '@/api';
 import type { WhoOwesYouRow } from '@/types';
 import { formatMoney } from '@/utils/moneyFormat';
+import { getCloseOutReasonLabel } from '@/utils/closeOutReasons';
 
 interface WhoOwesYouListProps {
   // Opens that student's existing PaymentHistoryModal (Payments.tsx
@@ -17,6 +22,10 @@ interface WhoOwesYouListProps {
   // visible, row-level action for the exact list whose entire purpose is
   // "here's who to collect from."
   onRecordPayment: (row: WhoOwesYouRow) => void;
+  // Owner/admin: each row also gets a "More" (⋯) menu - Record payment,
+  // Close out (still enrolled) or Write off (already closed out), each only
+  // when the server says it applies. Never Delete here.
+  canManageStudents?: boolean;
 }
 
 const AGE_BUCKET_LABELS: Record<string, string> = {
@@ -42,13 +51,49 @@ const AGE_BUCKET_STYLES: Record<string, string> = {
  * in months - both can show the same amount owed, but one has a recent
  * last-payment date and the other doesn't.
  */
-export const WhoOwesYouList: React.FC<WhoOwesYouListProps> = ({ onSelectStudent, onRecordPayment }) => {
+export const WhoOwesYouList: React.FC<WhoOwesYouListProps> = ({
+  onSelectStudent,
+  onRecordPayment,
+  canManageStudents = false,
+}) => {
+  const [closingOut, setClosingOut] = useState<{ id: string; fullName: string } | null>(null);
+  const [writingOff, setWritingOff] = useState<{ id: string; fullName: string; owed: number } | null>(null);
   const { data, isLoading } = useQuery({
     queryKey: ['payments', 'who-owes-you'],
     queryFn: () => paymentsApi.getWhoOwesYou(),
   });
 
   const rows = data?.data ?? [];
+
+  const rowMenuItems = (row: WhoOwesYouRow): ActionMenuItem[] => [
+    {
+      key: 'record-payment',
+      label: 'Record payment',
+      icon: <DollarSign className="h-4 w-4" />,
+      onSelect: () => onRecordPayment(row),
+    },
+    ...(row.closeOutAvailable
+      ? [
+          {
+            key: 'close-out',
+            label: 'Close out',
+            icon: <LogOut className="h-4 w-4" />,
+            onSelect: () => setClosingOut({ id: row.studentId, fullName: row.studentName }),
+          },
+        ]
+      : []),
+    ...(row.writeOffAvailable
+      ? [
+          {
+            key: 'write-off',
+            label: 'Write off',
+            icon: <MinusCircle className="h-4 w-4" />,
+            onSelect: () =>
+              setWritingOff({ id: row.studentId, fullName: row.studentName, owed: row.studentAmountOwed ?? row.amountOwed }),
+          },
+        ]
+      : []),
+  ];
 
   if (isLoading) {
     return (
@@ -91,6 +136,11 @@ export const WhoOwesYouList: React.FC<WhoOwesYouListProps> = ({ onSelectStudent,
           >
             <div className="min-w-0">
               <p className="text-sm font-medium text-tx-primary truncate">{row.studentName}</p>
+              {row.closeOutReasonCode && (
+                <p className="text-xs text-tx-secondary mt-0.5">
+                  Closed out - owes {formatMoney(row.amountOwed)} ({getCloseOutReasonLabel(row.closeOutReasonCode)})
+                </p>
+              )}
               <p className="text-xs text-tx-muted mt-0.5">
                 {row.lastPaymentDate
                   ? `Last paid ${formatMoney(row.lastPaymentAmount ?? 0)} on ${row.lastPaymentDate}`
@@ -133,6 +183,9 @@ export const WhoOwesYouList: React.FC<WhoOwesYouListProps> = ({ onSelectStudent,
                 <DollarSign className="h-3.5 w-3.5" />
                 Record payment
               </button>
+              {canManageStudents && (
+                <ActionMenu label={`More actions for ${row.studentName}`} items={rowMenuItems(row)} />
+              )}
               {/* Reserved for phase 2 refund/void actions (payments-actions,
                   item 6) - deliberately not built here, just a layout slot
                   so adding them later doesn't require re-flowing this row. */}
@@ -140,6 +193,8 @@ export const WhoOwesYouList: React.FC<WhoOwesYouListProps> = ({ onSelectStudent,
           </div>
         ))}
       </div>
+      <CloseOutDialog student={closingOut} onClose={() => setClosingOut(null)} />
+      <WriteOffDialog student={writingOff} onClose={() => setWritingOff(null)} />
     </div>
   );
 };

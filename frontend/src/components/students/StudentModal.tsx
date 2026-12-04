@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient, useQuery, useQueries } from '@tanstack/react-query';
 import {
   X, User, TrendingUp, History, Phone, Mail, MapPin,
-  CheckCircle, AlertCircle, FileText, Users, Plus, Search, GraduationCap, DollarSign, UserCheck
+  CheckCircle, AlertCircle, FileText, Users, Plus, Search, GraduationCap, DollarSign, UserCheck, LogOut
 } from 'lucide-react';
 import { studentsApi, lessonsApi, instructorsApi, guardiansApi, feeFlagsApi, enrollmentsApi, certificatesApi, classroomApi, dashboardApi } from '@/api';
 import type { Student, CreateStudentInput, Guardian, GuardianCandidate, GuardianRelationship, Lesson, ProgramType } from '@/types';
@@ -11,8 +11,11 @@ import { StudentProgressCard } from './StudentProgressCard';
 import { LessonHistoryTimeline } from './LessonHistoryTimeline';
 import { GuardianSubPanel, type DisplayGuardian } from './GuardianSubPanel';
 import { EnrollmentSubPanel } from './EnrollmentSubPanel';
+import { CloseOutPanel } from './CloseOutPanel';
+import { CloseOutDialog } from './CloseOutDialog';
 import { DuplicateGuardianConfirm } from '@/components/guardians/DuplicateGuardianConfirm';
 import { ModalShell } from '@/components/common/ModalShell';
+import { Button } from '@/components/common/Button';
 import { useTenant } from '@/contexts/TenantContext';
 import { formatPhoneNumber } from '@/utils/phoneFormat';
 import { formatShortDate, parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
@@ -106,9 +109,13 @@ interface StudentModalProps {
   // so it lands directly on the existing waive-with-reason flow there,
   // instead of duplicating that flow inline in the list.
   initialTab?: 'details' | 'progress' | 'enrollments' | 'history';
+  // Owner/admin (the page knows the role): shows "Close out student" and the
+  // write-off/reversal actions on the Enrollments tab (§67). The server
+  // gates every one of these routes too.
+  canCloseOut?: boolean;
 }
 
-export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, onBookLesson, initialEnrollmentPreset, prefillFromGuardian, onViewGuardian, initialTab }) => {
+export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, onBookLesson, initialEnrollmentPreset, prefillFromGuardian, onViewGuardian, initialTab, canCloseOut = false }) => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { settings, tenantNow } = useTenant();
@@ -250,9 +257,15 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   const { data: studentDetailData } = useQuery({
     queryKey: ['students', student?.id, 'detail'],
     queryFn: () => studentsApi.getById(student!.id),
-    enabled: isEditing && activeTab === 'enrollments' && !!student,
+    // Owner/admin also need it on open, for the header's Close out button
+    // (closeOutAvailable) - refreshed by CloseOutDialog's ['students']
+    // invalidation, so it never offers Close out twice.
+    enabled: isEditing && !!student && (activeTab === 'enrollments' || canCloseOut),
   });
+  const closeOutAvailable = (studentDetailData?.data ?? student)?.closeOutAvailable === true;
   const hasCompletedInternalDe = studentDetailData?.data?.hasCompletedInternalDe ?? false;
+  // Close out student (§67) - opened from the Enrollments tab.
+  const [isClosingOut, setIsClosingOut] = useState(false);
 
   const studentLessons = lessonsData?.data?.filter(l => l.studentId === student?.id) || [];
   const instructors = instructorsData?.data || [];
@@ -1458,6 +1471,17 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   <span className="hidden sm:inline">Book Lesson</span>
                   <span className="sm:hidden">Book</span>
                 </button>
+              )}
+              {/* Close out (§67) - owner/admin only, and only when the
+                  server says it is available for this student (the same
+                  rule it enforces: never for a completed, closed-out or
+                  archived student). */}
+              {isEditing && student && canCloseOut && closeOutAvailable && (
+                <Button type="button" variant="secondary" onClick={() => setIsClosingOut(true)}>
+                  <LogOut className="h-4 w-4" aria-hidden="true" />
+                  <span className="hidden sm:inline">Close out</span>
+                  <span className="sr-only sm:hidden">Close out</span>
+                </Button>
               )}
               <button
                 type="button"
@@ -3151,6 +3175,13 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
               actions on the shared sub-panel. */}
           {activeTab === 'enrollments' && isEditing && student && (
             <div className="space-y-4">
+              <CloseOutPanel
+                studentId={student.id}
+                closeOut={studentDetailData?.data?.closeOut ?? null}
+                outstanding={Number(studentDetailData?.data?.paymentSummary?.outstandingBalance ?? 0)}
+                archived={Boolean(studentDetailData?.data?.archivedAt)}
+                canManage={canCloseOut && !!studentDetailData?.data}
+              />
               {reopenedCertificateNotice && (
                 <div className="bg-status-warning-bg border border-status-warning-border rounded-lg p-3 flex items-start gap-2">
                   <AlertCircle className="h-4 w-4 text-status-warning-text mt-0.5 flex-shrink-0" />
@@ -3442,6 +3473,14 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
             </div>
           )}
         </div>
+
+        {/* Close out (§67), opened from the header's Close out button. */}
+        {isEditing && student && (
+          <CloseOutDialog
+            student={isClosingOut ? { id: student.id, fullName: student.fullName } : null}
+            onClose={() => setIsClosingOut(false)}
+          />
+        )}
     </ModalShell>
   );
 };

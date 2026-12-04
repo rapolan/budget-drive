@@ -19,3 +19,12 @@ export function apiErrorMessage(err: unknown, fallback: string): string {
 export function apiErrorCode(err: unknown): string | undefined {
   return (err as { response?: { data?: { code?: string } } })?.response?.data?.code;
 }
+
+/**
+ * The optional structured `meta` the backend sends with some errors (e.g.
+ * the §66/§67 blocked-delete 409's { blockers, canArchive, canCloseOut }).
+ * Never PII. undefined when absent.
+ */
+export function apiErrorMeta<T = Record<string, unknown>>(err: unknown): T | undefined {
+  return (err as { response?: { data?: { meta?: T } } })?.response?.data?.meta;
+}

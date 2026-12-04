@@ -3,7 +3,7 @@ import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PaymentHistoryModal } from './PaymentHistoryModal';
-import { paymentsApi } from '@/api';
+import { paymentsApi, studentsApi } from '@/api';
 import type { Student, Payment } from '@/types';
 
 vi.mock('@/api', async () => {
@@ -14,6 +14,10 @@ vi.mock('@/api', async () => {
       ...actual.paymentsApi,
       getByStudent: vi.fn(),
       createAdjustment: vi.fn(),
+    },
+    studentsApi: {
+      ...actual.studentsApi,
+      getWriteOffs: vi.fn(),
     },
   };
 });
@@ -35,6 +39,7 @@ vi.mock('@/contexts/TenantContext', () => ({
 
 beforeEach(() => {
   mockRole = 'admin';
+  (studentsApi.getWriteOffs as ReturnType<typeof vi.fn>).mockResolvedValue({ success: true, data: [] });
 });
 
 afterEach(() => {
@@ -761,5 +766,56 @@ describe('PaymentHistoryModal - Copy phone and Text link (payments-list-and-hist
     await screen.findByText(STUDENT.email!);
     expect(screen.queryByRole('button', { name: /copy phone number/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /^text$/i })).not.toBeInTheDocument();
+  });
+});
+
+describe('PaymentHistoryModal - write-offs (docs/ARCHITECTURE.md section 67)', () => {
+  const closedOutStudent = {
+    ...STUDENT,
+    paymentSummary: { totalPaid: 100, outstandingBalance: 0, writtenOff: 150, paymentStatus: 'written_off', creditBalance: 0 },
+  } as unknown as Student;
+
+  it('lists each write-off and reversal as its own row with reason, date, who and the balance after', async () => {
+    (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [payment()] });
+    (studentsApi.getWriteOffs as ReturnType<typeof vi.fn>).mockResolvedValue({
+      success: true,
+      data: [
+        {
+          id: 'wo-1', enrollmentId: 'enrollment-1', programType: 'driver_training', entryType: 'write_off',
+          amount: 150, reasonCode: 'uncollectable', note: null, reversesId: null, reversedById: 'wo-2',
+          closeOutId: 'co-1', createdByName: 'Devon Ashby', createdAtDateLocal: '2026-12-03', balanceAfter: 0,
+        },
+        {
+          id: 'wo-2', enrollmentId: 'enrollment-1', programType: 'driver_training', entryType: 'reversal',
+          amount: 150, reasonCode: 'family_paid', note: 'Called back', reversesId: 'wo-1', reversedById: null,
+          closeOutId: null, createdByName: 'Devon Ashby', createdAtDateLocal: '2026-12-10', balanceAfter: 150,
+        },
+      ],
+    });
+
+    renderModal({ student: closedOutStudent });
+
+    const section = await screen.findByRole('region', { name: 'Write-offs' });
+    expect(within(section).getByText('Written off $150.00 - Uncollectable')).toBeInTheDocument();
+    expect(within(section).getByText('Reversed $150.00 - The family is paying after all')).toBeInTheDocument();
+    expect(within(section).getByText('Thu, Dec 3 - Devon Ashby')).toBeInTheDocument();
+    expect(within(section).getByText('Thu, Dec 10 - Devon Ashby - Called back')).toBeInTheDocument();
+    expect(within(section).getByText('Balance $0.00')).toBeInTheDocument();
+    expect(within(section).getByText('Balance $150.00')).toBeInTheDocument();
+  });
+
+  it('Total Due still counts written-off money: Paid + Written off + Outstanding', async () => {
+    (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [payment()] });
+    renderModal({ student: closedOutStudent });
+    const totalDue = (await screen.findByText('Total Due')).parentElement!;
+    expect(within(totalDue).getByText('$250.00')).toBeInTheDocument();
+  });
+
+  it('shows no write-off section when there are none', async () => {
+    (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [payment()] });
+    renderModal();
+    expect((await screen.findAllByText('Lesson Payment')).length).toBeGreaterThan(0);
+    await waitFor(() => expect(studentsApi.getWriteOffs).toHaveBeenCalledWith('student-1'));
+    expect(screen.queryByRole('region', { name: 'Write-offs' })).not.toBeInTheDocument();
   });
 });

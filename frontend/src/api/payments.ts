@@ -123,7 +123,14 @@ export const paymentsApi = {
 
   getWhoOwesYou: async () => {
     const response = await apiClient.get<ApiResponse<WhoOwesYouRow[]>>('/payments/who-owes-you');
-    return response.data;
+    return {
+      ...response.data,
+      data: (response.data.data ?? []).map((r) => ({
+        ...r,
+        amountOwed: Number(r.amountOwed),
+        studentAmountOwed: r.studentAmountOwed == null ? undefined : Number(r.studentAmountOwed),
+      })),
+    };
   },
 
   getReceipt: async (id: string) => {

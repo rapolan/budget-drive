@@ -8,6 +8,8 @@ import { asyncHandler } from '../middleware/errorHandler';
 import * as studentService from '../services/studentService';
 import * as studentGuardianService from '../services/studentGuardianService';
 import * as enrollmentService from '../services/enrollmentService';
+import * as paymentReportingService from '../services/paymentReportingService';
+import * as closeOutService from '../services/closeOutService';
 import { getTenantId } from '../middleware/tenantContext';
 import { AppError } from '../middleware/errorHandler';
 
@@ -406,12 +408,15 @@ export const enrollInBtw = asyncHandler(async (req: Request, res: Response) => {
 export const getArchiveWorklist = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = getTenantId(req);
 
-  const entries = await studentService.getArchiveReadyWorklist(tenantId);
+  const { entries, waitingOnBalance } = await studentService.getArchiveReadyWorklist(tenantId);
 
+  // data stays the plain list of eligible students; waitingOnBalance counts
+  // the ones held back only because money is still owed (§67).
   res.json({
     success: true,
     data: entries,
     count: entries.length,
+    waitingOnBalance,
   });
 });
 
@@ -532,4 +537,95 @@ export const restoreStudent = asyncHandler(async (req: Request, res: Response) =
     data: student,
     message: 'Student restored successfully',
   });
+});
+
+// =====================================================
+// CLOSE OUT (docs/ARCHITECTURE.md §67)
+// =====================================================
+
+/**
+ * @route   GET /api/v1/students/:id/close-out
+ * @desc    What a close-out would do right now (lessons kept/cancelled,
+ *          late-window lessons, balance) - the confirm dialog's summary
+ * @access  owner, admin
+ */
+export const getCloseOutPreview = asyncHandler(async (req: Request, res: Response) => {
+  const tenantId = getTenantId(req);
+  const preview = await closeOutService.getCloseOutPreview(tenantId, req.params.id);
+  res.json({ success: true, data: preview });
+});
+
+/**
+ * @route   POST /api/v1/students/:id/close-out
+ * @desc    Close out a student: reason, withdraw, cancel future lessons,
+ *          keep owed or write off, archive when nothing is owed - one
+ *          transaction
+ * @access  owner, admin
+ */
+export const closeOutStudent = asyncHandler(async (req: Request, res: Response) => {
+  const tenantId = getTenantId(req);
+  const userId = req.user?.userId;
+  if (!userId) {
+    throw new AppError('User context required', 401);
+  }
+  const result = await closeOutService.closeOutStudent(tenantId, req.params.id, userId, req.body);
+  res.json({
+    success: true,
+    data: result,
+    message: result.archived
+      ? 'Student closed out and archived'
+      : 'Student closed out - they stay in your lists until the balance is paid or written off',
+  });
+});
+
+/**
+ * @route   POST /api/v1/students/:id/write-off
+ * @desc    Write off a closed-out student's full remaining balance
+ * @access  owner, admin
+ */
+export const writeOffStudentBalance = asyncHandler(async (req: Request, res: Response) => {
+  const tenantId = getTenantId(req);
+  const userId = req.user?.userId;
+  if (!userId) {
+    throw new AppError('User context required', 401);
+  }
+  const result = await closeOutService.writeOffStudentBalance(tenantId, req.params.id, userId, req.body);
+  res.json({ success: true, data: result, message: 'Balance written off' });
+});
+
+/**
+ * @route   GET /api/v1/students/:id/write-offs
+ * @desc    A student's write-offs and reversals, oldest first
+ * @access  owner, admin, staff (same as payment history)
+ */
+export const getWriteOffsForStudent = asyncHandler(async (req: Request, res: Response) => {
+  const tenantId = getTenantId(req);
+  const student = await studentService.getStudentById(req.params.id, tenantId);
+  if (!student) {
+    throw new AppError('Student not found', 404);
+  }
+  const entries = await closeOutService.getWriteOffsForStudent(tenantId, req.params.id);
+  // The student's balance right after each entry - the same server-side
+  // running balance the payment history rows carry, so the two line up.
+  const runningBalance = await paymentReportingService.getPaymentHistoryRunningBalance(tenantId, req.params.id);
+  const withBalance = entries.map((entry) => ({
+    ...entry,
+    balanceAfter: runningBalance.get(entry.id)?.balanceAfter ?? null,
+  }));
+  res.json({ success: true, data: withBalance, count: withBalance.length });
+});
+
+/**
+ * @route   POST /api/v1/write-offs/:id/reverse
+ * @desc    Reverse a write-off with a new, same-amount reversal row
+ * @access  owner, admin
+ */
+export const reverseWriteOff = asyncHandler(async (req: Request, res: Response) => {
+  const tenantId = getTenantId(req);
+  const userId = req.user?.userId;
+  if (!userId) {
+    throw new AppError('User context required', 401);
+  }
+  const result = await closeOutService.reverseWriteOff(tenantId, req.params.id, userId, req.body);
+  res.json({ success: true, data: result, message: 'Write-off reversed - the amount is owed again' });
 });

@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import { ArchivePage } from './Archive';
+import { archiveReasonText } from '@/utils/archiveReasonText';
 import { studentsApi } from '@/api';
 import type { ArchiveReadyEntry, HeldStudentEntry, ArchivedStudentEntry } from '@/api/students';
 
@@ -62,7 +64,9 @@ function renderArchivePage() {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ArchivePage />
+      <MemoryRouter>
+        <ArchivePage />
+      </MemoryRouter>
     </QueryClientProvider>
   );
 }
@@ -225,5 +229,49 @@ describe('Archive - sealed archive tab', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /confirm restore/i }));
     await waitFor(() => expect(studentsApi.restore).toHaveBeenCalledWith('student-3'));
+  });
+});
+
+describe('Archive - withdrawn and closed-out students (docs/ARCHITECTURE.md section 67)', () => {
+  it('row text: withdrawn with its reason and grace, closed out with "balance settled"', () => {
+    expect(
+      archiveReasonText(
+        worklistEntry({ reason: 'withdrawn', reasonDate: '2027-03-03', withdrawnReason: 'Moved away', graceDays: 90 })
+      )
+    ).toBe('Withdrawn Wed, Mar 3 - Moved away, 90+ days ago');
+    expect(
+      archiveReasonText(worklistEntry({ reason: 'withdrawn', reasonDate: '2027-03-03', withdrawnReason: null, graceDays: 120 }))
+    ).toBe('Withdrawn Wed, Mar 3, 120+ days ago');
+    expect(
+      archiveReasonText(worklistEntry({ reason: 'closed_out', reasonDate: '2026-12-03', closeOutReasonCode: 'moved_away' }))
+    ).toBe('Closed out Thu, Dec 3 - Moved away - balance settled');
+  });
+
+  it('shows the closed-out row and "N students waiting on an unpaid balance" linking to Payments', async () => {
+    (studentsApi.getArchiveWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [worklistEntry({ reason: 'closed_out', reasonDate: '2026-12-03', closeOutReasonCode: 'switched_school' })],
+      waitingOnBalance: { count: 2 },
+    });
+
+    renderArchivePage();
+
+    expect(await screen.findByText('Closed out Thu, Dec 3 - Switched to another school - balance settled - BTW')).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: '2 students waiting on an unpaid balance' });
+    expect(link).toHaveAttribute('href', '/payments');
+  });
+
+  it('says "1 student" in the singular, and shows nothing when nobody is waiting', async () => {
+    (studentsApi.getArchiveWorklist as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      data: [],
+      waitingOnBalance: { count: 1 },
+    });
+    renderArchivePage();
+    expect(await screen.findByRole('link', { name: '1 student waiting on an unpaid balance' })).toBeInTheDocument();
+    cleanup();
+
+    (studentsApi.getArchiveWorklist as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ data: [], waitingOnBalance: { count: 0 } });
+    renderArchivePage();
+    await waitFor(() => expect(studentsApi.getArchiveWorklist).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(/waiting on an unpaid balance/i)).not.toBeInTheDocument();
   });
 });

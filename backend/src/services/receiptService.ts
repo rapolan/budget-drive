@@ -83,3 +83,26 @@ export function computeAdjustmentLedgerHash(payload: {
     .update(JSON.stringify(payload))
     .digest('hex');
 }
+
+/**
+ * Groundwork-only hash for a balance write-off or reversal (§67), the same
+ * pattern as computeAdjustmentLedgerHash: SHA-256 via Node's crypto, no
+ * network, no wallet; balance_write_offs.ledger_txid stays NULL. The
+ * payload is IDs, the amount, the codes and the created_at instant only -
+ * never the free-text note or any name.
+ */
+export function computeWriteOffLedgerHash(payload: {
+  writeOffId: string;
+  enrollmentId: string;
+  entryType: 'write_off' | 'reversal';
+  amount: number;
+  reasonCode: string;
+  reversesId: string | null;
+  closeOutId: string | null;
+  createdAt: string;
+}): string {
+  return crypto
+    .createHash('sha256')
+    .update(JSON.stringify(payload))
+    .digest('hex');
+}

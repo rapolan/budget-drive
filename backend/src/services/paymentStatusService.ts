@@ -49,7 +49,7 @@
  */
 
 import { query } from '../config/database';
-import { computePaymentSummary } from './enrollmentService';
+import { computePaymentSummary, loadEnrollmentBalances } from './balanceService';
 
 export interface PaymentStatusResult {
   // Whether the enrollment's current credit covers a lesson of the given
@@ -72,7 +72,11 @@ export function evaluatePaymentStatus(
   enrollment: { totalCost: number | null; paymentArrangementSetAt: Date | string | null },
   existingLessons: { status: 'scheduled' | 'completed' | 'cancelled' | 'no_show'; cost: number }[],
   netPaid: number,
-  lessonCost: number
+  lessonCost: number,
+  // Net written off (balance_write_offs). It lowers what is owed but never
+  // adds credit, so it can't make a new lesson "covered" - passed through
+  // so this stays the shared formula (balanceService.computeBalance).
+  writtenOff = 0
 ): PaymentStatusResult {
   if (enrollment.paymentArrangementSetAt) {
     return { covered: true, hasPaymentArrangement: true };
@@ -81,7 +85,8 @@ export function evaluatePaymentStatus(
   const summary = computePaymentSummary(
     { totalCost: enrollment.totalCost },
     existingLessons,
-    netPaid
+    netPaid,
+    writtenOff
   );
 
   // computePaymentSummary returns a null creditBalance when totalCost
@@ -127,30 +132,17 @@ export async function checkPaymentStatus(
     cost: parseFloat(row.cost as string),
   }));
 
-  // Same net-paid SQL as enrollmentService.ts's attachProgressAndPayments -
-  // a confirmed payment's own amount minus the sum of its append-only
-  // adjustments (refund/void), floored at 0 per payment, summed across the
-  // enrollment.
-  const paidResult = await query(
-    `SELECT COALESCE(SUM(net_paid), 0) AS total_paid
-     FROM (
-       SELECT GREATEST(0, p.amount - COALESCE(adj.total_adjusted, 0)) AS net_paid
-       FROM payments p
-       LEFT JOIN (
-         SELECT payment_id, SUM(amount) AS total_adjusted
-         FROM payment_adjustments
-         GROUP BY payment_id
-       ) adj ON adj.payment_id = p.id
-       WHERE p.tenant_id = $1 AND p.enrollment_id = $2 AND p.status = 'confirmed'
-     ) net_payments`,
-    [tenantId, enrollmentId]
-  );
-  const netPaid = parseFloat(paidResult.rows[0].total_paid as string);
+  // Net paid and written off from the ONE shared balance calculation
+  // (balanceService.ts, docs/ARCHITECTURE.md §67).
+  const balance = (await loadEnrollmentBalances(tenantId, { enrollmentIds: [enrollmentId] })).get(enrollmentId);
+  const netPaid = balance?.summary.totalPaid ?? 0;
+  const writtenOff = balance?.summary.writtenOff ?? 0;
 
   return evaluatePaymentStatus(
     { totalCost: enrollmentRow.total_cost === null ? null : parseFloat(enrollmentRow.total_cost), paymentArrangementSetAt: enrollmentRow.payment_arrangement_set_at },
     lessons,
     netPaid,
-    lessonCost
+    lessonCost,
+    writtenOff
   );
 }

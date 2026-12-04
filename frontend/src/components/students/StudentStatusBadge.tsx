@@ -65,7 +65,7 @@ function deStatusClasses(status: DeComputedStatus): string {
   if (status === 'completed') {
     return 'bg-status-success-bg text-status-success-text';
   }
-  if (status === 'no_enrollment') {
+  if (status === 'no_enrollment' || status === 'withdrawn') {
     return 'bg-surface2 text-tx-muted';
   }
   return 'bg-status-info-bg text-status-info-text';

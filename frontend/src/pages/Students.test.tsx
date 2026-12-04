@@ -10,7 +10,7 @@ vi.mock('@/api', async () => {
   const actual = await vi.importActual<typeof import('@/api')>('@/api');
   return {
     ...actual,
-    studentsApi: { ...actual.studentsApi, getAll: vi.fn(), getById: vi.fn(), delete: vi.fn() },
+    studentsApi: { ...actual.studentsApi, getAll: vi.fn(), getById: vi.fn(), delete: vi.fn(), getCloseOutPreview: vi.fn() },
     lessonsApi: { ...actual.lessonsApi, getAll: vi.fn(), getMostRecentByStudent: vi.fn().mockResolvedValue({ data: null }) },
     dashboardApi: { ...actual.dashboardApi, getNoShowAlerts: vi.fn() },
     guardiansApi: {
@@ -874,137 +874,151 @@ describe('Students page - "Book Lesson" duration coercion', () => {
   });
 });
 
-// The dedicated right-side Actions column was removed entirely - actions
-// now live UNDER the student's name (item 1 of the Students-list actions
-// rework), since the name is always on-screen while a far-right column
-// requires scrolling right regardless of how it's revealed. Same per-row
-// hover-reveal mechanics as before (Gmail/Linear/Notion pattern), just
-// relocated: hidden by default, faded in via opacity in a height that's
-// unconditionally reserved (so a hovered row never reflows its neighbors)
-// when hovering ANYWHERE on the row or when a row's action receives
-// keyboard focus, and always visible on a touch/coarse-pointer device (no
-// hover to trigger the reveal there). jsdom doesn't evaluate
-// @media(hover:hover) or actually run :hover/:focus-within, so this is a
-// structural check on the className contract itself, not a rendered-
-// computed-style assertion (that's covered live via Playwright instead -
-// see e2e-screenshots/).
-describe('Students list - row actions live under the name, not a right-side column', () => {
+// feat/student-close-out: ONE "More" (⋯) menu per student - Edit, Book
+// lesson, Close out (only when the server says it is available) and Delete
+// (owner/admin) - identical in the card and table views, replacing the
+// scattered per-row icons. The quick status buttons stay on the row.
+describe.each(['table', 'cards'] as const)('Students list (%s view) - the "More" menu', (view) => {
+  const menuButton = (name: string) => screen.getByRole('button', { name: `More actions for ${name}` });
+
   beforeEach(() => {
     vi.clearAllMocks();
+    sessionStorage.setItem('students-view-mode', view);
     (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
     (dashboardApi.getNoShowAlerts as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
     (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [emptyStudent({ id: 'student-1', fullName: 'Hover Test Student' })],
-      pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
+      data: [
+        emptyStudent({ id: 'student-1', fullName: 'Active Student', closeOutAvailable: true }),
+        emptyStudent({ id: 'student-2', fullName: 'Finished Student', closeOutAvailable: false }),
+      ],
+      pagination: { page: 1, limit: 50, total: 2, totalPages: 1 },
     });
   });
+  afterEach(() => sessionStorage.clear());
 
-  it('there is no dedicated Actions column - the Edit action lives in the same cell as the student name, not a separate sticky cell', async () => {
+  async function openMenu(name: string) {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    const user = userEvent.setup();
+    await waitFor(() => expect(screen.getByText(name)).toBeInTheDocument());
+    await user.click(menuButton(name));
+    const menu = await screen.findByRole('menu', { name: `More actions for ${name}` });
+    return { user, menu, items: within(menu).getAllByRole('menuitem').map((i) => i.textContent) };
+  }
+
+  it('owner/admin: Edit, Book lesson, Close out and Delete for a student close-out applies to', async () => {
+    authState.role = 'admin';
     renderStudentsPage();
-    await waitFor(() => expect(screen.getByText('Hover Test Student')).toBeInTheDocument());
-
-    const nameCell = screen.getByText('Hover Test Student').closest('td')!;
-    const editButton = screen.getByLabelText('Edit student');
-    const actionsCell = editButton.closest('td')!;
-
-    expect(actionsCell).toBe(nameCell);
-    expect(actionsCell.className).not.toMatch(/\bsticky\b/);
-
-    const row = actionsCell.closest('tr')!;
-    expect(row.className).toMatch(/\bgroup\b/);
-
-    // No table column is headed "Actions" any more.
-    expect(screen.queryByRole('columnheader', { name: 'Actions' })).not.toBeInTheDocument();
+    const { items } = await openMenu('Active Student');
+    expect(items).toEqual(['Edit', 'Book lesson', 'Close out', 'Delete']);
   });
 
-  it('the actions wrapper is hidden-by-default and reveals on hover/focus only behind a (hover: hover) media guard, with a base opacity-100 fallback for touch', async () => {
+  it('owner/admin: no Close out for a student the server says it does not apply to', async () => {
+    authState.role = 'owner';
     renderStudentsPage();
-    await waitFor(() => expect(screen.getByText('Hover Test Student')).toBeInTheDocument());
-
-    const editButton = screen.getByLabelText('Edit student');
-    const actionsWrapper = editButton.closest('div')!;
-
-    // Touch/no-hover fallback: visible unconditionally by default.
-    expect(actionsWrapper.className).toMatch(/(^|\s)opacity-100(\s|$)/);
-    // A fixed min-height is reserved unconditionally (not only when
-    // actions are shown), so a hovered row never reflows its neighbors.
-    expect(actionsWrapper.className).toMatch(/min-h-\[/);
-    // The hide/reveal behavior is gated behind an explicit hover-capable
-    // media guard - never applied unconditionally, which is what would
-    // make it invisible on a touch device with no hover.
-    expect(actionsWrapper.className).toContain('[@media(hover:hover)]:opacity-0');
-    expect(actionsWrapper.className).toContain('[@media(hover:hover)]:group-hover:opacity-100');
-    // Keyboard accessibility: focusing any action inside the row must
-    // reveal it the same way hover does - group-focus-within, not
-    // group-hover alone.
-    expect(actionsWrapper.className).toContain('[@media(hover:hover)]:group-focus-within:opacity-100');
+    const { items } = await openMenu('Finished Student');
+    expect(items).toEqual(['Edit', 'Book lesson', 'Delete']);
   });
 
-  it('every icon-only action has an accessible label', async () => {
-    renderStudentsPage();
-    await waitFor(() => expect(screen.getByText('Hover Test Student')).toBeInTheDocument());
-
-    expect(screen.getByLabelText('Book a lesson')).toBeInTheDocument();
-    expect(screen.getByLabelText('Edit student')).toBeInTheDocument();
-    expect(screen.getByLabelText('Delete student')).toBeInTheDocument();
-  });
-});
-
-// fix/student-delete-safe: Delete is owner/admin only (the server gates it
-// too), and it opens DeleteStudentDialog's confirm step instead of a bare
-// window.confirm whose failure was swallowed silently.
-describe('Students list - Delete student', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
-    (dashboardApi.getNoShowAlerts as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
-    (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [emptyStudent({ id: 'student-1', fullName: 'Delete Me Student' })],
-      pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
-    });
-  });
-
-  it.each(['staff', 'viewer'])('%s does not see the Delete action', async (role) => {
+  it.each(['staff', 'instructor', 'viewer'])('%s: only Edit and Book lesson - never Close out or Delete', async (role) => {
     authState.role = role;
     renderStudentsPage();
-    await waitFor(() => expect(screen.getByText('Delete Me Student')).toBeInTheDocument());
+    const { items } = await openMenu('Active Student');
+    expect(items).toEqual(['Edit', 'Book lesson']);
+  });
+
+  it('there is exactly one menu per student and no loose Edit/Book/Delete icons on the row', async () => {
+    renderStudentsPage();
+    await waitFor(() => expect(screen.getByText('Active Student')).toBeInTheDocument());
+    expect(screen.getAllByRole('button', { name: /^More actions for / })).toHaveLength(2);
+    expect(screen.queryByLabelText('Edit student')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Book a lesson')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Delete student')).not.toBeInTheDocument();
   });
 
-  it('admin clicking Delete gets the permanent-delete confirm, and nothing is sent until they confirm', async () => {
-    const { default: userEvent } = await import('@testing-library/user-event');
-    authState.role = 'admin';
+  it('Delete opens the permanent-delete confirm, and nothing is sent until confirmed', async () => {
     renderStudentsPage();
-    await waitFor(() => expect(screen.getByText('Delete Me Student')).toBeInTheDocument());
-
-    const user = userEvent.setup();
-    await user.click(screen.getByLabelText('Delete student'));
-
+    const { user, menu } = await openMenu('Active Student');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Delete' }));
     expect(await screen.findByText(/permanently delete this student\? this can't be undone\./i)).toBeInTheDocument();
     expect(studentsApi.delete).not.toHaveBeenCalled();
   });
 
-  it('a 409 from the server is shown, not swallowed', async () => {
-    const { default: userEvent } = await import('@testing-library/user-event');
+  it('a 409 from Delete is shown, not swallowed', async () => {
     (studentsApi.delete as ReturnType<typeof vi.fn>).mockRejectedValue({
       response: {
         status: 409,
         data: {
           success: false,
-          error: 'This student has lesson, payment or certificate records, which must be kept. Archive the student instead.',
+          error: "This student has 2 lessons, which must be kept, so they can't be deleted.",
           code: 'STUDENT_HAS_RECORDS_CANNOT_ARCHIVE',
         },
       },
     });
     renderStudentsPage();
-    await waitFor(() => expect(screen.getByText('Delete Me Student')).toBeInTheDocument());
-
-    const user = userEvent.setup();
-    await user.click(screen.getByLabelText('Delete student'));
+    const { user, menu } = await openMenu('Active Student');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Delete' }));
     await user.click(await screen.findByRole('button', { name: /delete permanently/i }));
-
     expect(await screen.findByText(/which must be kept/i)).toBeInTheDocument();
     expect(studentsApi.delete).toHaveBeenCalledWith('student-1');
+  });
+
+  it('Close out opens the close-out dialog for that student', async () => {
+    (studentsApi.getCloseOutPreview as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
+    renderStudentsPage();
+    const { user, menu } = await openMenu('Active Student');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Close out' }));
+    expect(await screen.findByRole('heading', { name: 'Close out Active Student' })).toBeInTheDocument();
+    expect(studentsApi.getCloseOutPreview).toHaveBeenCalledWith('student-1');
+  });
+
+  it('keyboard: Enter opens with focus on the first item, arrows move, Escape closes and returns focus', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    const user = userEvent.setup();
+    renderStudentsPage();
+    await waitFor(() => expect(screen.getByText('Active Student')).toBeInTheDocument());
+    const trigger = menuButton('Active Student');
+    expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+    trigger.focus();
+    await user.keyboard('{Enter}');
+    const menu = await screen.findByRole('menu');
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(within(menu).getByRole('menuitem', { name: 'Edit' })).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(within(menu).getByRole('menuitem', { name: 'Book lesson' })).toHaveFocus();
+    await user.keyboard('{End}');
+    expect(within(menu).getByRole('menuitem', { name: 'Delete' })).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(within(menu).getByRole('menuitem', { name: 'Edit' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('phone width (375px): the trigger is a 40px touch target and the menu stays inside the screen', async () => {
+    const original = { width: window.innerWidth, height: window.innerHeight };
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 667 });
+    try {
+      renderStudentsPage();
+      await waitFor(() => expect(screen.getByText('Active Student')).toBeInTheDocument());
+      const trigger = menuButton('Active Student');
+      expect(trigger.className).toMatch(/\bh-10\b/);
+      expect(trigger.className).toMatch(/\bw-10\b/);
+      // A trigger near the left edge of a phone screen.
+      trigger.getBoundingClientRect = () => ({ left: 16, right: 56, top: 200, bottom: 240, width: 40, height: 40, x: 16, y: 200, toJSON: () => ({}) });
+      const { default: userEvent } = await import('@testing-library/user-event');
+      await userEvent.setup().click(trigger);
+      const menu = await screen.findByRole('menu');
+      const left = parseFloat(menu.style.left);
+      expect(left).toBeGreaterThanOrEqual(8);
+      expect(left + 192).toBeLessThanOrEqual(375 - 8);
+      for (const item of within(menu).getAllByRole('menuitem')) {
+        expect(item.className).toMatch(/min-h-\[44px\]/);
+      }
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: original.width });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: original.height });
+    }
   });
 });
 
@@ -1446,3 +1460,38 @@ describe('Students list - "openStudentId" deep-link opens that student\'s record
     });
   });
 });
+
+describe('Students list - a closed-out DE-only student reads "Closed out - owes $X" (feat/student-close-out)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    (dashboardApi.getNoShowAlerts as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+  });
+
+  it('shows the close-out label, not "N hours logged"', async () => {
+    (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [
+        emptyStudent({
+          id: 'student-de',
+          fullName: 'Package Student',
+          activeEnrollment: null,
+          deEnrollment: {
+            id: 'de-1', status: 'withdrawn', completed: false, deDeliveryMode: 'online',
+            manualCompletedHours: 12, cohortName: null, awaitingCertificate: false,
+          },
+          paymentSummary: { totalPaid: 0, outstandingBalance: 150, paymentStatus: 'unpaid', creditBalance: 0 },
+          closeOut: {
+            id: 'co-1', reasonCode: 'moved_away', note: null, closedOnDate: '2026-12-04', closedByName: 'Sam Owner',
+            lessonsCancelled: 0, amountWrittenOff: 0, amountKeptOwed: 150, archived: false,
+          },
+        } as Partial<Student>),
+      ],
+      pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
+    });
+    renderStudentsPage();
+    await waitFor(() => expect(screen.getByText('Package Student')).toBeInTheDocument());
+    expect(screen.getAllByText('Closed out').length).toBeGreaterThan(0);
+    expect(screen.queryByText('12 hours logged')).not.toBeInTheDocument();
+  });
+});
+

@@ -293,6 +293,28 @@ export interface Student {
   archiveHoldReason?: string | null;
   archiveHeldAt?: string | null;
   archiveHeldBy?: string | null;
+
+  // Close out student (docs/ARCHITECTURE.md §67): the latest close-out,
+  // attached only while the student has no active enrollment (a student
+  // closed out and later re-enrolled is no longer "closed out"). null/absent
+  // otherwise. Drives the "Closed out - owes $X" label.
+  closeOut?: StudentCloseOutSummary | null;
+  // Close out (§67) can run right now - resolved server-side with the same
+  // rule the server enforces. Show the action only when true.
+  closeOutAvailable?: boolean;
+}
+
+export interface StudentCloseOutSummary {
+  id: string;
+  reasonCode: string;
+  note: string | null;
+  // School-local YYYY-MM-DD, resolved server-side - render, never convert.
+  closedOnDate: string;
+  closedByName: string | null;
+  lessonsCancelled: number;
+  amountWrittenOff: number;
+  amountKeptOwed: number;
+  archived: boolean;
 }
 
 // =====================================================
@@ -304,11 +326,17 @@ export type ProgramType = 'driver_education' | 'driver_training';
 export interface EnrollmentPaymentSummary {
   totalPaid: number;
   outstandingBalance: number | null; // null when totalCost is not computable (no override, no lessons yet)
-  paymentStatus: 'paid' | 'partial' | 'unpaid' | 'overdue' | 'unknown';
+  // 'written_off': nothing left to collect because the rest was written off
+  // (Close out, §67).
+  paymentStatus: 'paid' | 'partial' | 'unpaid' | 'overdue' | 'unknown' | 'written_off';
   // Overpayment, surfaced instead of hidden (payments-phase1) - same null
   // convention as outstandingBalance. At most one of
   // outstandingBalance/creditBalance is ever positive at once.
   creditBalance: number | null;
+  // Written off minus reversed (§67). outstanding = max(0, cost - paid -
+  // writtenOff); a write-off never creates credit. Optional so older
+  // fixtures without it read as 0.
+  writtenOff?: number;
 }
 
 // Small, explicit lifecycle view attached to Student.activeEnrollment - just
@@ -728,6 +756,16 @@ export interface WhoOwesYouRow {
   // Payments-adjustments: when set, show an amber "Payment arrangement"
   // badge instead of the red age-bucket badge for this row.
   paymentArrangement: { setAt: string; setByName: string | null; note: string | null } | null;
+  // §67: the close-out reason when this enrollment was closed out with the
+  // balance kept owed - the row reads "Closed out - owes $X".
+  closeOutReasonCode?: string | null;
+  // The student's whole remaining balance (every enrollment) - what a
+  // write-off covers.
+  studentAmountOwed?: number;
+  // Close out / Write off can run for this student now - resolved
+  // server-side with the rules the server enforces.
+  closeOutAvailable?: boolean;
+  writeOffAvailable?: boolean;
 }
 
 export interface ReceiptAdjustmentLine {

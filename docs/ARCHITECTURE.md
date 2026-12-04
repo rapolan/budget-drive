@@ -2264,6 +2264,162 @@ There is no delete path at all for lessons (cancel only), enrollments (outside t
 
 **Tests:** `studentDeleteRealDb.integration.test.ts` (real Postgres: every history type blocks with row counts unchanged, the typo student is deleted, the sibling's guardian survives, 404 across schools, the concurrent-payment lock), `studentDeleteRoles.test.ts` (403 for instructor/staff/viewer, the 409 shape), `DeleteStudentDialog.test.tsx`, `Students.test.tsx`. See TESTING.md §2.97.
 
+
+## 67. Close out student (feat/student-close-out)
+
+**What it is:** one guided, owner/admin-only action for a student who is leaving before finishing. It is reachable from the student record (Enrollments tab, `CloseOutPanel`) and from the §66 blocked-delete dialog (**Close out instead**). In **one transaction** it:
+1. records a `student_close_outs` row (who, when, why);
+2. withdraws every active enrollment through the shared withdraw write (`markEnrollmentsWithdrawn`), with `withdrawal_reason` "Closed out: Moved away" and `close_out_id` set;
+3. cancels every **future** scheduled lesson through the shared cancel write (`markLessonsCancelled`), cancels their pending reminders, queues an instructor cancellation notice per lesson, and creates a fee flag only for lessons the user ticked. Google Calendar events are cancelled after commit. **Past lessons are never touched**;
+4. keeps the balance owed (default) or writes off the full remaining balance;
+5. archives and seals the student only if nothing is left owed.
+
+**Future vs past** is decided on the school clock: a lesson is future when its school-local start (`date + start_time` in the tenant timezone, `tenantTime.ts`) is after `NOW()`. A 9:00 lesson later today is future, one at 8:00 this morning is past. Never a calendar-date or server-local comparison.
+
+### Schema (migration `010_student_close_out.sql`)
+
+- **`student_close_outs`** (append-only: `UPDATE`/`DELETE` raise via `reject_append_only_mutation()` triggers). `tenant_id`, `student_id`, `reason_code` (CHECK: `dropped_out`, `moved_away`, `switched_school`, `finished_elsewhere`, `duplicate_record`, `other`), `note` (required for `other`, CHECK), `enrollments_withdrawn`, `lessons_cancelled`, `amount_written_off`, `amount_kept_owed`, `archived` (CHECK `NOT archived OR amount_kept_owed = 0`), `student_notified`, `created_by`, `created_at`.
+- **`balance_write_offs`** (append-only, same triggers). `tenant_id`, `enrollment_id`, `entry_type` (`write_off` | `reversal`), `amount > 0`, `reason_code`, `note`, `reverses_id`, `close_out_id`, `created_by`, `created_at`.
+  - Write-off reasons: `uncollectable`, `goodwill`, `billing_error`, `other`.
+  - Reversal reasons: `written_off_by_mistake`, `family_paid`, `other`.
+  - `other` needs a note.
+  - `reverses_id` is set exactly for reversals (CHECK).
+  - The `check_balance_write_off_reversal()` BEFORE INSERT trigger enforces that a reversal names a write-off of the same tenant and enrollment, for the same amount, not already reversed.
+- **`enrollments.close_out_id`**, **`lessons.close_out_id`**: nullable FKs (`ON DELETE RESTRICT`). They link what a close-out changed.
+- **`notification_queue.close_out_id`** plus the new `notification_type` value **`close_out_summary`** (CHECK: a summary must carry its `close_out_id`). This is extra to the original schema sketch. It lets one summary email list every cancelled lesson, rendered from `lessons.close_out_id` at send time.
+- The reason lists live in three places: the CHECKs, `backend/src/utils/closeOutReasons.ts` and `frontend/src/utils/closeOutReasons.ts`. `closeOutReasons.test.ts` fails if they ever disagree in values, order or labels.
+
+### Balances: one calculation, write-offs included
+
+Balances stay **derived, never stored**. `balanceService.loadEnrollmentBalances` + `computeBalance` is the single calculation:
+
+`outstanding = max(0, total cost - net paid - written off)`, where `written off = write-offs - reversals`. When the outstanding is 0 because of a write-off, the status is `written_off`.
+
+The sites that use it, which must agree:
+- the student list (`studentService.attachProgress`) and student record
+- the enrollment list (`enrollmentService.attachProgressAndPayments`)
+- Who owes you (`getWhoOwesYou`), the period summary (`getPaymentPeriodSummary`), receipts (`getPaymentReceiptData`), and the payment-history running balance (`getPaymentHistoryRunningBalance`)
+- quick amounts (`getPaymentQuickAmounts`, pool = net paid + written off)
+- payment status (`paymentStatusService`), and the payment target fallback below
+- the archive worklist and the archive seal
+- the delete check (§66), and the close-out preview, close-out and standalone write-off
+
+The student-level balance now sums **all** of a student's enrollments (BTW + DE), not only the display enrollments.
+
+**The close-out balance excludes the lessons being cancelled** (`excludeLessonIds`). A scheduled future lesson's cost is part of the normal total. If the close-out counted it, it would keep owed, or write off, money for lessons that are about to be cancelled. Preview, close-out and archive therefore use the balance as it will stand after the cancellations.
+
+### Money rules
+
+- **Keep owed (default):** the student is **not** archived. Their lists show "Closed out - owes $150", and the dialog says *"Because $150 is still owed, this student stays in your lists until it's paid or written off."*
+- **Write off:** always the full remaining balance, one row per owing enrollment. There is no partial amount: collect part first, then write off the rest.
+- **Re-check under lock:** the preview's `expectedOutstanding` and `expectedFutureLessonIds` are re-checked after `SELECT ... FOR UPDATE` on the student, enrollments and lessons. A difference returns **409 `BALANCE_CHANGED`** ("The balance changed - please review again") or **409 `LESSONS_CHANGED`**, and the dialog reloads its summary.
+  - A concurrent payment insert takes `FOR KEY SHARE` on the enrollment, so it either commits first and is seen, or waits for the close-out.
+- **Standalone write-off** (`POST /students/:id/write-off`): for a closed-out student who still owes, with the same full-balance and re-check rules. Owner/admin.
+- **Reversal** (`POST /write-offs/:id/reverse`): a new `reversal` row; the write-off itself is never edited. Refused while the student is archived (restore first). Owner/admin.
+- **Later payment from a closed-out student:** `resolveTargetEnrollmentForPayment` used to require an active DE enrollment. Now, when the DE enrollment is missing or not active, the payment goes to the enrollment with the largest outstanding balance. The old behaviour is unchanged otherwise, including the 400 when no DE enrollment exists and nothing is owed.
+- **Who owes you** also lists an owing withdrawn enrollment that belongs to a close-out, even with no unpaid completed lesson (a package student). The row shows "Closed out - owes $X (reason)". `oldest_date` falls back to the school-local close-out date.
+
+### Archive
+
+Archive eligibility is extended: a student whose enrollments are **all completed or withdrawn**, with at least one withdrawn, can be archived **only while nothing is owed** (`409 STUDENT_STILL_OWES` otherwise). The rules for a completed enrollment (§16) are unchanged.
+
+Worklist (`getArchiveWorklist`):
+- **Withdrawn:** listed once *every* enrollment clears its own rule. A withdrawn enrollment clears `archive_inactivity_grace_days` after its school-local withdrawn date. Row: "Withdrawn Wed, Mar 3 - Moved away, 90+ days ago". The server sends `graceDays`.
+- **Closed out, balance now settled:** listed right away. Row: "Closed out Thu, Dec 3 - Moved away - balance settled".
+- **Owing students are never listed.** The response carries `waitingOnBalance.count`, and the Archive page shows "N students waiting on an unpaid balance", linked to Payments.
+- Completed students who owe are also kept off the worklist. A manual archive of an owing *completed* student is still allowed, as before (pre-existing; only the withdrawn path checks owing).
+
+**Seal (no PII):** SHA-256 over IDs, dates, numbers and enums only. No name, email, phone, address or free-text note.
+- A student with no withdrawn enrollment, close-out or write-off seals **byte-for-byte as before** (§16).
+- Each withdrawn enrollment adds:
+  ```
+  { enrollmentId, programType, status: 'withdrawn', withdrawnDate (school-local),
+    withdrawalReasonCode (close-out reason code, or null for a plain Withdraw), closeOutId,
+    lessonsTaught: [{ date, durationMinutes, instructorId }] (completed lessons only),
+    hoursTaught, cohort (DE), certificateSerials }
+  ```
+- Per enrollment, when any: `writeOffs: [{ id, entryType, amount, reasonCode, reversesId, closeOutId }]`.
+- Top level, when any: `closeOuts: [{ id, reasonCode, closedDate, lessonsCancelled, amountWrittenOff }]`.
+
+Restore works as before. A re-archive recomputes the seal.
+
+### Notifications
+
+- Instructors get a cancellation notice per lesson, and the calendar event is cancelled.
+- **Notify student** is off by default and sends **one** `close_out_summary` email listing the cancelled lessons with school-local dates ("Monday, March 1, 2027"). The reason is never included.
+  - It is hidden and refused for `duplicate_record`, or when neither the student nor a guardian has an email.
+- Pending reminders for the cancelled lessons are cancelled.
+- **Fee flags are never automatic.** Each lesson inside the late-cancellation window gets an unticked checkbox.
+
+### API (role gates on each route, §28)
+
+| Route | Roles | Purpose |
+|---|---|---|
+| `GET /students/:id/close-out` | owner, admin | Preview: enrollments to withdraw, future lessons (late-window flag), past lessons kept, balance after cancellations, `canNotifyStudent` |
+| `POST /students/:id/close-out` | owner, admin | Do it. 409 `CLOSE_OUT_NOT_AVAILABLE` / `BALANCE_CHANGED` / `LESSONS_CHANGED` |
+| `POST /students/:id/write-off` | owner, admin | Standalone full-balance write-off |
+| `GET /students/:id/write-offs` | owner, admin, staff | Write-offs and reversals, with `balanceAfter` |
+| `POST /write-offs/:id/reverse` | owner, admin | Reversal entry |
+
+Another school's student or write-off returns **404**.
+
+**Optional fields and null.** The dialog sends explicit nulls (`note`, `writeOffReasonCode`, `writeOffNote`) for fields it isn't using. `validateOneOf(..., { required: false })` treats `undefined` and `null` as "not provided", and removes a null from the body so later layers see a missing field. `''` and any other non-allowed value is still a 400. The only other optional use, `PUT /availability/time-off/:id` `reason`, therefore now accepts `reason: null` and leaves the reason unchanged. It used to be a 400; setting it to NULL would violate `NOT NULL`.
+
+**When Close out is offered.** One rule, `closeOutUnavailableReasonFor` in `closeOutRecords.ts`: available when the student is not archived and either has an active enrollment, or has a withdrawn, uncompleted enrollment and no close-out yet. `closeOutService` uses it to refuse. The student list and record use it for `closeOutAvailable`, from facts selected with the student row (`closeOutFactsColumnsSql`, no extra query), so a completed or already closed-out student is never offered the action. The record's close-out is looked up by student, so closing out an already-withdrawn enrollment, which links no enrollment, still shows.
+
+The §66 delete 409 now:
+- names the blockers, e.g. *"This student has a completed enrollment and 2 lessons, which must be kept, so they can't be deleted."*;
+- returns `meta.blockers` (blocker kinds) and `meta.canCloseOut`. That is true for a non-archived student with an active enrollment, or with a withdrawn, uncompleted enrollment and no close-out yet.
+
+Close-outs and write-offs count as history: a student with either can never be deleted.
+
+### Frontend
+
+- `CloseOutDialog` shows, in order:
+  - the reason (and a note for Other);
+  - the summary ("This will: Withdraw ..., Cancel N upcoming lessons, Keep N past lessons, Keep $X owed / Write off $X, Archive / Not archive");
+  - the lessons, with late-fee checkboxes;
+  - the balance choice, with its write-off reason;
+  - Notify.
+- **Where Close out starts** (owner/admin only, and only when `closeOutAvailable`):
+  - the student record's header (**Close out**, next to Book Lesson);
+  - the Students list's per-student **More (⋯)** menu;
+  - Payments → Who owes you;
+  - the blocked-delete dialog (**Close out instead**).
+- `CloseOutPanel` (record, Enrollments tab) is the close-out's history: who, when and why, the standalone write-off, and the write-off list with **Reverse**.
+- **Student actions are one menu** (`common/ActionMenu`, a WAI-ARIA menu button), identical in the card and table views:
+  - Edit and Book lesson (every role that sees the list);
+  - Close out (owner/admin, when available);
+  - Delete (owner/admin).
+
+  It replaced the scattered per-row Edit, Book and Delete icons, and the card view gains Delete. The quick status buttons (mark contacted, mark complete, fees paid or waived) stay on the row. The card keeps its primary **Book** button.
+- **Menu behaviour:**
+  - Keyboard: Enter, Space or ↓ opens it on the first item; ↑ ↓ Home End move; Escape closes and returns focus; Tab closes.
+  - Touch: a 40px trigger and 44px rows. The menu is clamped inside the viewport and flips above when there's no room below.
+  - It's portaled, so table overflow never clips it.
+  - On scroll or resize it re-anchors to its trigger, and closes only once the trigger leaves the screen. Scrolling inside the menu is ignored. (Closing on any scroll made it shut immediately when a page was still settling after a smooth scroll.)
+- **Withdrawn DE enrollments:** `computeDeStatus` returns `withdrawn` ("Withdrawn", muted badge) for a withdrawn, uncompleted DE enrollment. In the Students list, a closed-out student's DE status reads "Closed out" with the close-out label, as the BTW path already did, instead of "12 hours logged".
+- **Who owes you menu** (owner/admin): Record payment; Close out when `closeOutAvailable`; Write off when `writeOffAvailable`. Never Delete.
+  - Write off opens `WriteOffDialog` (the same `ReasonForm` as the record) for `studentAmountOwed`, the student's whole remaining balance across enrollments.
+  - Both flags come from the server, using `closeOutUnavailableReasonFor` / `writeOffUnavailableReasonFor`. The write-off route uses the same rule.
+  - Other roles keep only the Record payment button.
+- Payment history lists write-offs and reversals with the balance after each.
+- Total Due = Paid + Written off + Outstanding.
+- Students, Payments and Who owes you show "Closed out - owes $X" or "Closed out - <reason>".
+
+**Known gaps (not in this PR):**
+- `archive`, `archive-hold` and `restore` routes still have no `requireRole`.
+- Who owes you counts unpaid *completed* lessons, so scheduled future lesson costs appear in a student's total but not in Who owes you (pre-existing).
+- Some archive worklist/seal dates for completed enrollments still go through `toISOString` (pre-existing, §16 path).
+
+**Tests:**
+- `closeOutRealDb.integration.test.ts` (34, real Postgres)
+- `closeOutReasons.test.ts`
+- the updated mocked suites
+- `CloseOutDialog.test.tsx`, plus close-out cases in `DeleteStudentDialog.test.tsx`, `Archive.test.tsx`, `studentStatus.test.ts` and `PaymentHistoryModal.test.tsx`
+
+See TESTING.md §2.98.
+
 ---
 
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).

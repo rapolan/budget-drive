@@ -245,7 +245,8 @@ describe('checkPaymentStatus - net-paid SQL and tenant isolation (purely informa
     await checkPaymentStatus(TENANT_ID, ENROLLMENT_ID, 50);
 
     const netPaidCall = mockQuery.mock.calls[2];
+    // The shared balance query (balanceService) - tenant-scoped on every table.
     expect(netPaidCall[0]).toMatch(/p\.tenant_id = \$1/);
-    expect(netPaidCall[1]).toEqual([TENANT_ID, ENROLLMENT_ID]);
+    expect(netPaidCall[1]).toEqual([TENANT_ID, [ENROLLMENT_ID]]);
   });
 });

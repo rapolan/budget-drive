@@ -2087,6 +2087,122 @@ npx vitest run src/components/students/DeleteStudentDialog.test.tsx src/pages/St
 4. Delete a completed student. **Pass:** **Archive instead** archives them (they move to `/archive`).
 5. Sign in as `staff@example.com`. **Pass:** there is no Delete action.
 
+
+### 2.98 Close out student (feat/student-close-out)
+
+See `docs/ARCHITECTURE.md` §67.
+
+**Backend, real database.** Use a fresh throwaway local Postgres set to UTC, with `npm run migrate` applied first:
+```bash
+cd backend
+TZ=UTC TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwaway_db> \
+  npx vitest run src/__tests__/closeOutRealDb.integration.test.ts src/__tests__/closeOutReasons.test.ts
+```
+
+**Pass looks like:** 34 + 3 tests.
+
+Close-out:
+- **Full close-out:** every active enrollment is withdrawn with `close_out_id`. Future lessons are cancelled and past lessons are unchanged. Nothing is owed, so the student is archived.
+- **Seal:** recomputing it gives the stored hash. The payload contains no name, email, phone or note.
+- **Future vs past at school-local midnight:** for a Los Angeles school and an Auckland school, a lesson a few minutes after "now" on the school clock is cancelled, and one a few minutes before is kept.
+
+Balances and write-offs:
+- **Keep owed:** the student is not archived and is listed in Who owes you, including a package student with no completed lesson. A later payment reaches the closed-out enrollment, settles it, and the student moves onto the worklist.
+- **Write off:** the amount is exactly the remainder. Its own reason is required, and Other needs a note.
+- **Balance re-check:** a stale `expectedOutstanding` gets 409 `BALANCE_CHANGED`.
+- **Payment arriving mid-close-out:** another session holds an uncommitted payment. The close-out waits, then returns `BALANCE_CHANGED`, and nothing is written.
+- **Lessons changed:** a lesson booked after the preview gets `LESSONS_CHANGED`.
+- **Standalone write-off and reversal:** a reversal is a new row, and the original is unchanged. The database refuses `UPDATE`/`DELETE` and a bad reversal (wrong amount, double reversal, cross-enrollment). Reversal is refused while the student is archived.
+- **Never writes off future lessons:** the preview and the write-off exclude the cost of lessons being cancelled.
+- **All balance sites agree:** list, record, Who owes you, preview and payment history agree (BTW 170, total 270, preview 270 − 100).
+
+Fees and notifications:
+- **Fee flags:** none by default; only the ticked lessons get one.
+- **Notices:** one instructor notice per lesson, reminders cancelled, and no per-lesson student email.
+- **Notify student:** one `close_out_summary` row, sent through `processQueue` as a single email with "Monday, March 1, 2027"-style dates, the name escaped, and no reason. A duplicate record never emails.
+
+Archive:
+- **Worklist:** a withdrawn student is absent on day 89 and listed on day 90, at the school-local midnight edge. A mixed or active enrollment keeps the student off. An owing student is never listed, and the count and totals match (210).
+- **Restore** works.
+
+Delete, roles and validation:
+- **Delete §66:** close-outs and write-offs block deletion. The 409 carries `meta.canCloseOut`.
+- **HTTP:** instructor, staff and viewer get 403 on close-out, write-off and reverse. Another school's student or write-off gets 404. A bad body gets 400.
+
+**Proof (each check put back to the old or naive behaviour, one at a time; every one is caught):**
+1. Future lessons judged by calendar date: the midnight tests fail.
+2. No balance re-check under lock: the mid-close-out payment test fails.
+3. Cancelled lessons' cost kept in the balance: the never-writes-off-future test fails.
+4. Worklist lists owing students: the keep-owed tests fail.
+5. Archived while owed: keep-owed fails.
+6. Withdrawn date taken as the UTC date: 89 vs 90 fails.
+7. Old payment target (active DE only): the later-payment test fails.
+8. Old Who owes you filter: the package-student test fails.
+9. Automatic fee flags: the fee test fails.
+10. A student email per lesson: the notices test fails.
+11. Delete ignores close-outs: the §66 test fails.
+
+**Backend, full suite:** run under `TZ=UTC` and under `TZ=America/Los_Angeles`. With the test database above:
+- **UTC:** 1663 pass.
+- **Los Angeles:** the same three files fail on clean main too, because they assume a UTC process clock: `tenantTimeHostileClock`, `inviteTakeoverRealDb` (expired invite) and `migration006RealBackfill`. Nothing else fails.
+
+**Frontend:** run under `TZ=UTC`, `TZ=America/Los_Angeles` and `TZ=Pacific/Auckland`:
+```bash
+cd frontend
+npx vitest run src/components/students/CloseOutDialog.test.tsx src/components/students/DeleteStudentDialog.test.tsx \
+  src/pages/Archive.test.tsx src/utils/studentStatus.test.ts src/components/payments/PaymentHistoryModal.test.tsx
+```
+**Pass:**
+- **Dialog summary:** withdrawals, "Cancel 2 upcoming lessons", past lessons kept, "Keep $150.00 owed" and "Not archive the student yet", with lesson dates shown as sent.
+- **Dialog validation:** a reason is required, and Other needs a note.
+- **What the dialog sends:** keep owed sends what was shown. A late-fee box appears only inside the window and starts unticked. Write-off needs its reason.
+- **Notify:** off by default, and hidden for a duplicate or when there is no email.
+- **`BALANCE_CHANGED`:** shows the message and reloads the summary.
+- **Delete dialog:** **Close out instead** appears only with `meta.canCloseOut` and a handler.
+- **Archive:** row texts, plus "2 students waiting on an unpaid balance" linking to /payments.
+- **`getCloseOutLabel`:** "Closed out - owes $150" / "Closed out - Moved away".
+- **Payment history:** write-off and reversal rows with Balance, and Total Due includes the written-off amount.
+
+**Rule: route tests use the real frontend payload.** Every HTTP test for a route a screen calls must send the body that screen sends, copied from the component and its `frontend/src/api/*` call, including explicit `null`s, empty arrays and `0`. "Keep owed" shipped broken because the route tests sent no `writeOffReasonCode`, while the dialog sends `writeOffReasonCode: null`, which the optional validator rejected. The `real payload:` tests in `closeOutRealDb.integration.test.ts` cover every close-out route this way:
+- close-out with Keep owed (nulls), with nothing owed (`0`, `[]`), and with Other, write-off, a late fee and notify;
+- the write-off and reversal from the panel (`note: null`) and the write-offs list;
+- delete with no body.
+
+Before the fix, the three Keep-owed payloads failed with *"Invalid writeOffReasonCode"*. `validateOneOf.test.ts` covers the validator itself: null and missing are "not provided", while `''` and anything else is a 400.
+
+**Close out is offered only when available:** `closeOutAvailable` on the record and the list equals the preview's `available` for an active student (yes), and for completed, closed-out and old-style-withdrawn-then-closed-out students (no). That last student's close-out is shown on the record. `CloseOutPanel.test.tsx` hides the button when it's unavailable or the role can't close out.
+
+**Student actions menu and Who owes you** (frontend; run under `TZ=UTC` and `TZ=America/Los_Angeles`):
+```bash
+cd frontend
+npx vitest run src/pages/Students.test.tsx src/components/payments/WhoOwesYouList.test.tsx   src/components/students/StudentModal.test.tsx src/components/students/CloseOutPanel.test.tsx
+```
+**Pass:**
+- **Students list, table and card views alike:**
+  - **Menu by role:** owner/admin get Edit, Book lesson, Close out and Delete. Close out is missing when `closeOutAvailable` is false. Staff, instructor and viewer get Edit and Book lesson only.
+  - **One menu per student:** no loose Edit, Book or Delete icons.
+  - **Delete:** opens the confirm, and a 409 is shown. **Close out** opens the dialog.
+  - **Keyboard:** Enter opens on Edit; ↓, End and wrap-around move focus; Escape closes and refocuses the trigger.
+  - **375px phone:** the menu stays inside the screen, the trigger is 40px and the rows are 44px.
+- **Record header:** Close out shows only for owner/admin when available, and opens the dialog.
+- **Who owes you:** no menu for other roles. A still-enrolled student gets Record payment and Close out; a closed-out student gets Record payment and Write off. Write off sends `{ reasonCode, note: null, expectedOutstanding: <student total> }`.
+- **Backend (real DB):** Who owes you flags match the server's own rules, and the write-off of `studentAmountOwed` is accepted.
+- **`ActionMenu.test.tsx`:** the menu stays open and re-anchors when the page scrolls with the trigger still on screen (this failed under the old close-on-any-scroll), and closes once the trigger scrolls off. An outside tap closes it; choosing an item runs it and closes; no items renders nothing.
+- **`studentStatus.test.ts` / `Students.test.tsx`:** a withdrawn, uncompleted DE enrollment is "Withdrawn"; a closed-out DE-only student reads "Closed out" in the list, not "hours logged".
+
+**Manual (`npm run local-env`), as `owner@example.com`:**
+1. Open a student with past and future lessons and a balance. Choose **Close out** in the record's header (or from the list's ⋯ menu), pick a reason, and read the summary. **Pass:** the numbers match the record.
+2. Confirm with Keep owed. **Pass:** the student shows "Closed out - owes $X" on Students and Payments and in Who owes you. The future lessons are cancelled and the past ones unchanged. Archive shows "1 student waiting on an unpaid balance".
+3. From the record, use **Write off $X**. **Pass:** the balance is 0, payment history shows the write-off row, and the student appears on the Archive worklist as "Closed out ... - balance settled".
+4. **Reverse** the write-off. **Pass:** the amount is owed again, and both rows are kept.
+5. Try to delete a student with lessons. **Pass:** the dialog lists the blockers and offers **Close out instead**.
+6. In both list views, open a student's ⋯ menu. **Pass:** Edit, Book lesson, Close out (when available) and Delete. Delete a just-created typo student. **Pass:** it is gone.
+7. In Payments → Who owes you, open the ⋯ menu. **Pass:** Close out for a still-enrolled student, and Write off for a closed-out one (this removes them from the list).
+8. At a 375px width, open the menu in both views. **Pass:** it stays inside the screen and an item can be tapped.
+9. Sign in as `staff@example.com`. **Pass:** the list menus show only Edit and Book lesson; the record has no Close out; Who owes you has no ⋯ menu, only Record payment.
+
+Note: the login limiter allows 10 sign-ins per 15 minutes per IP, so a scripted click-through should sign in once per role.
+
 ---
 
 ## 3. Known issues to route around
