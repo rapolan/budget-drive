@@ -7,6 +7,8 @@
 
 ## 1. Integration Progress
 
+Direction and research (Dec 2026): see docs/research/bsv-anchoring-research.md - data stays in Postgres, salted fingerprints batched daily into one Merkle root per school, verifiable certificates first.
+
 ### Implemented
 - Hash fields and reserved ledger columns (`enrollments.completion_hash`, `certificates.completion_hash`, `students.archive_hash`; `ledger_txid`/`archive_ledger_txid`, written nowhere today).
 - The `LedgerService` seam, with `BSV_ENABLED=false` (the current/default state) selecting the no-op implementation.
@@ -35,6 +37,8 @@ BDP uses **fixed satoshi-level fees**, not percentage-based splits, to align wit
 | `BDP_CERT` | Certificate | 10 | High-value identity/completion proof. |
 | `BDP_NOTIFY`| Notification | 1 | Micro-cost for communication logs. |
 | `BDP_QUERY` | AI Search | 0.5 | Passive income from market data queries. |
+
+Under review: research recommends daily batch anchoring instead of per-action fees (docs/research/bsv-anchoring-research.md §6.3, decision pending).
 
 ---
 
