@@ -300,6 +300,7 @@ describe('real-Postgres: receipt/export/who-owes-you dates agree with the tenant
           const { paymentId } = await makeStudentEnrollmentPayment(300, 300);
           const adjustment = await adjustmentService.createAdjustment(realTenantId, paymentId, adminUserId, {
             adjustmentType: 'refund',
+            refundMethod: 'cash',
             amount: 30,
             reasonCode: 'overpaid',
           });
@@ -332,6 +333,7 @@ describe('real-Postgres: receipt/export/who-owes-you dates agree with the tenant
           const { paymentId } = await makeStudentEnrollmentPayment(300, 100);
           const adjustment = await adjustmentService.createAdjustment(realTenantId, paymentId, adminUserId, {
             adjustmentType: 'refund',
+            refundMethod: 'cash',
             amount: 30,
             reasonCode: 'overpaid',
           });

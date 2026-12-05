@@ -5,16 +5,17 @@ import { studentsApi } from '@/api';
 import type { CloseOutPreview, CloseOutResult } from '@/api/students';
 import { ModalShell, Button, LoadingSpinner } from '@/components/common';
 import { apiErrorCode, apiErrorMessage } from '@/utils/apiErrorMessage';
-import { CLOSE_OUT_REASONS, WRITE_OFF_REASONS, noteRequired } from '@/utils/closeOutReasons';
+import { CLOSE_OUT_REASONS, noteRequired } from '@/utils/closeOutReasons';
 import { formatShortDate, format12Hour } from '@/utils/timeFormat';
 import { formatMoney } from '@/utils/moneyFormat';
+import { dropMoneyLine } from '@/utils/balanceText';
 
-interface CloseOutDialogProps {
-  // The student to close out; null renders nothing.
+interface DropStudentDialogProps {
+  // The student to drop; null renders nothing.
   student: { id: string; fullName: string } | null;
   onClose: () => void;
-  // Called after a successful close-out, with what it did.
-  onClosedOut?: (result: CloseOutResult) => void;
+  // Called after a successful drop, with what it did.
+  onDropped?: (result: CloseOutResult) => void;
 }
 
 const fieldClass =
@@ -24,25 +25,22 @@ const programLabel = (programType: string) =>
   programType === 'driver_education' ? 'Driver Education' : 'Behind-the-wheel';
 
 /**
- * Close out student (docs/ARCHITECTURE.md §67) - owner/admin only. One
- * guided action: a required reason, then a summary of exactly what will
- * happen (enrollments withdrawn, future lessons cancelled, past lessons
- * kept, the balance kept owed or written off, archived or not) before the
- * user confirms. The server does it all in one transaction and re-checks
- * the balance and the lesson list; if either changed since this dialog
- * loaded it refuses, and the dialog reloads its summary.
+ * Drop student (docs/ARCHITECTURE.md §67; internally "close-out" - the API
+ * path is /students/:id/close-out) - owner/admin only. Only the leaving
+ * part: a required reason, the upcoming lessons that will be cancelled
+ * (each inside the late window with an unticked fee box), "Notify the
+ * student" (off by default, never for a duplicate record), and one
+ * read-only money line. A drop never writes off and never archives - the
+ * money is settled any time later from the Balance box.
  *
- * Fee flags are never automatic: each lesson inside the late window gets an
- * unticked checkbox. "Notify the student" is off by default and never
- * offered for a duplicate record or when there is no email on file.
+ * The server does it all in one transaction and re-checks the balance and
+ * the lesson list; if either changed since this dialog loaded it refuses,
+ * and the dialog reloads its summary.
  */
-export const CloseOutDialog: React.FC<CloseOutDialogProps> = ({ student, onClose, onClosedOut }) => {
+export const DropStudentDialog: React.FC<DropStudentDialogProps> = ({ student, onClose, onDropped }) => {
   const queryClient = useQueryClient();
   const [reasonCode, setReasonCode] = useState('');
   const [note, setNote] = useState('');
-  const [balanceAction, setBalanceAction] = useState<'keep_owed' | 'write_off'>('keep_owed');
-  const [writeOffReasonCode, setWriteOffReasonCode] = useState('');
-  const [writeOffNote, setWriteOffNote] = useState('');
   const [lateFeeLessonIds, setLateFeeLessonIds] = useState<string[]>([]);
   const [notifyStudent, setNotifyStudent] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,9 +48,6 @@ export const CloseOutDialog: React.FC<CloseOutDialogProps> = ({ student, onClose
   useEffect(() => {
     setReasonCode('');
     setNote('');
-    setBalanceAction('keep_owed');
-    setWriteOffReasonCode('');
-    setWriteOffNote('');
     setLateFeeLessonIds([]);
     setNotifyStudent(false);
     setError(null);
@@ -72,25 +67,16 @@ export const CloseOutDialog: React.FC<CloseOutDialogProps> = ({ student, onClose
     if (!canOfferNotify) setNotifyStudent(false);
   }, [canOfferNotify]);
 
-  const owed = preview?.totalOwed ?? 0;
-  const willArchive = owed === 0 || balanceAction === 'write_off';
   const lateLessons = useMemo(() => preview?.futureLessons.filter((l) => l.withinLateWindow) ?? [], [preview]);
-
   const reasonValid = reasonCode !== '' && (!noteRequired(reasonCode) || note.trim().length > 0);
-  const writeOffValid =
-    balanceAction === 'keep_owed' ||
-    owed === 0 ||
-    (writeOffReasonCode !== '' && (!noteRequired(writeOffReasonCode) || writeOffNote.trim().length > 0));
 
-  const closeOutMutation = useMutation({
+  const dropMutation = useMutation({
     mutationFn: () =>
       studentsApi.closeOut(student!.id, {
         reasonCode,
         note: note.trim() || null,
-        balanceAction: owed > 0 ? balanceAction : 'keep_owed',
-        writeOffReasonCode: owed > 0 && balanceAction === 'write_off' ? writeOffReasonCode : null,
-        writeOffNote: owed > 0 && balanceAction === 'write_off' ? writeOffNote.trim() || null : null,
-        expectedOutstanding: owed,
+        expectedOutstanding: preview?.totalOwed ?? 0,
+        expectedCredit: preview?.totalCredit ?? 0,
         expectedFutureLessonIds: preview?.futureLessons.map((l) => l.id) ?? [],
         lateFeeLessonIds,
         notifyStudent: canOfferNotify && notifyStudent,
@@ -101,12 +87,12 @@ export const CloseOutDialog: React.FC<CloseOutDialogProps> = ({ student, onClose
       queryClient.invalidateQueries({ queryKey: ['lessons'] });
       queryClient.invalidateQueries({ queryKey: ['payments'] });
       queryClient.invalidateQueries({ queryKey: ['archive'] });
-      if (response.data) onClosedOut?.(response.data);
+      if (response.data) onDropped?.(response.data);
       onClose();
     },
     onError: (err: unknown) => {
       const code = apiErrorCode(err);
-      setError(apiErrorMessage(err, 'Could not close out this student. Please try again.'));
+      setError(apiErrorMessage(err, 'Could not drop this student. Please try again.'));
       // The money or the lessons changed since this loaded: show the new
       // summary so the user reviews it again before confirming.
       if (code === 'BALANCE_CHANGED' || code === 'LESSONS_CHANGED') {
@@ -124,12 +110,12 @@ export const CloseOutDialog: React.FC<CloseOutDialogProps> = ({ student, onClose
   return (
     <ModalShell maxWidth="max-w-lg">
       <div className="flex items-center justify-between border-b border-edge-glass/40 px-6 py-4">
-        <h2 className="text-lg font-semibold text-tx-primary">Close out {student.fullName}</h2>
+        <h2 className="text-lg font-semibold text-tx-primary">Drop {student.fullName}</h2>
         <button
           type="button"
           onClick={onClose}
           className="rounded-lg p-1.5 text-tx-muted hover:bg-surface2 hover:text-tx-secondary transition-all"
-          aria-label="Close the close-out dialog"
+          aria-label="Close the drop student dialog"
         >
           <X className="h-5 w-5" />
         </button>
@@ -155,11 +141,11 @@ export const CloseOutDialog: React.FC<CloseOutDialogProps> = ({ student, onClose
           <>
             {/* 1. Reason */}
             <div className="space-y-2">
-              <label htmlFor="close-out-reason" className="block text-sm font-medium text-tx-primary">
+              <label htmlFor="drop-reason" className="block text-sm font-medium text-tx-primary">
                 Why is this student leaving? (required)
               </label>
               <select
-                id="close-out-reason"
+                id="drop-reason"
                 value={reasonCode}
                 onChange={(e) => setReasonCode(e.target.value)}
                 className={fieldClass}
@@ -171,11 +157,11 @@ export const CloseOutDialog: React.FC<CloseOutDialogProps> = ({ student, onClose
                   </option>
                 ))}
               </select>
-              <label htmlFor="close-out-note" className="block text-xs font-medium text-tx-secondary">
+              <label htmlFor="drop-note" className="block text-xs font-medium text-tx-secondary">
                 {noteRequired(reasonCode) ? 'Note (required for Other)' : 'Note (optional)'}
               </label>
               <textarea
-                id="close-out-note"
+                id="drop-note"
                 rows={2}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
@@ -183,7 +169,7 @@ export const CloseOutDialog: React.FC<CloseOutDialogProps> = ({ student, onClose
               />
             </div>
 
-            {/* 2. Summary of what will happen */}
+            {/* 2. What leaving does */}
             <div className="rounded-lg border border-edge p-3 space-y-2" aria-label="What will happen">
               <p className="text-sm font-medium text-tx-primary">This will:</p>
               <ul className="list-disc pl-5 text-sm text-tx-secondary space-y-1">
@@ -203,14 +189,6 @@ export const CloseOutDialog: React.FC<CloseOutDialogProps> = ({ student, onClose
                   Keep {preview.pastLessonsKept} past {preview.pastLessonsKept === 1 ? 'lesson' : 'lessons'} on record,
                   unchanged
                 </li>
-                <li>
-                  {owed === 0
-                    ? 'Nothing is owed'
-                    : balanceAction === 'write_off'
-                      ? `Write off ${formatMoney(owed)}`
-                      : `Keep ${formatMoney(owed)} owed`}
-                </li>
-                <li>{willArchive ? 'Archive the student' : 'Not archive the student yet'}</li>
               </ul>
             </div>
 
@@ -245,79 +223,18 @@ export const CloseOutDialog: React.FC<CloseOutDialogProps> = ({ student, onClose
               </div>
             )}
 
-            {/* 3. Balance */}
-            {owed > 0 && (
-              <fieldset className="space-y-2">
-                <legend className="text-sm font-medium text-tx-primary">
-                  Unpaid balance: {formatMoney(owed)}
-                </legend>
-                <label className="flex items-center gap-2 text-sm text-tx-secondary">
-                  <input
-                    type="radio"
-                    name="balance-action"
-                    checked={balanceAction === 'keep_owed'}
-                    onChange={() => setBalanceAction('keep_owed')}
-                  />
-                  Keep owed
-                </label>
-                <label className="flex items-center gap-2 text-sm text-tx-secondary">
-                  <input
-                    type="radio"
-                    name="balance-action"
-                    checked={balanceAction === 'write_off'}
-                    onChange={() => setBalanceAction('write_off')}
-                  />
-                  Write off the full {formatMoney(owed)}
-                </label>
-                {balanceAction === 'keep_owed' && (
-                  <p className="rounded-lg bg-status-warning-bg p-2 text-sm text-status-warning-text">
-                    Because {formatMoney(owed)} is still owed, this student stays in your lists until it's paid or
-                    written off.
-                  </p>
-                )}
-                {balanceAction === 'write_off' && (
-                  <div className="space-y-2 pl-6">
-                    <label htmlFor="write-off-reason" className="block text-xs font-medium text-tx-secondary">
-                      Write-off reason (required)
-                    </label>
-                    <select
-                      id="write-off-reason"
-                      value={writeOffReasonCode}
-                      onChange={(e) => setWriteOffReasonCode(e.target.value)}
-                      className={fieldClass}
-                    >
-                      <option value="">Choose a reason...</option>
-                      {WRITE_OFF_REASONS.map((r) => (
-                        <option key={r.value} value={r.value}>
-                          {r.label}
-                        </option>
-                      ))}
-                    </select>
-                    <label htmlFor="write-off-note" className="block text-xs font-medium text-tx-secondary">
-                      {noteRequired(writeOffReasonCode) ? 'Note (required for Other)' : 'Note (optional)'}
-                    </label>
-                    <textarea
-                      id="write-off-note"
-                      rows={2}
-                      value={writeOffNote}
-                      onChange={(e) => setWriteOffNote(e.target.value)}
-                      className={fieldClass}
-                    />
-                    <p className="text-xs text-tx-muted">
-                      If part of it was collected, record that payment first - the write-off is always the full
-                      remainder. A write-off can be reversed later.
-                    </p>
-                  </div>
-                )}
-              </fieldset>
-            )}
-
             {canOfferNotify && (
               <label className="flex items-center gap-2 text-sm text-tx-secondary">
                 <input type="checkbox" checked={notifyStudent} onChange={(e) => setNotifyStudent(e.target.checked)} />
                 Notify the student (one email listing the cancelled lessons)
               </label>
             )}
+
+            {/* 3. Money: read-only. A drop never writes off or archives. */}
+            <div className="rounded-lg bg-surface2 p-3" aria-label="Balance after the drop">
+              <p className="text-sm font-medium text-tx-primary">{dropMoneyLine(preview)}</p>
+              <p className="text-xs text-tx-muted">Settle it any time from the Balance box.</p>
+            </div>
           </>
         )}
 
@@ -335,14 +252,14 @@ export const CloseOutDialog: React.FC<CloseOutDialogProps> = ({ student, onClose
             <Button
               type="button"
               variant="destructive"
-              loading={closeOutMutation.isPending}
-              disabled={!reasonValid || !writeOffValid || closeOutMutation.isPending || previewQuery.isFetching}
+              loading={dropMutation.isPending}
+              disabled={!reasonValid || dropMutation.isPending || previewQuery.isFetching}
               onClick={() => {
                 setError(null);
-                closeOutMutation.mutate();
+                dropMutation.mutate();
               }}
             >
-              Close out student
+              Drop student
             </Button>
           )}
         </div>

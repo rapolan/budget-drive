@@ -10,26 +10,52 @@ import * as studentGuardianService from '../services/studentGuardianService';
 import * as enrollmentService from '../services/enrollmentService';
 import * as paymentReportingService from '../services/paymentReportingService';
 import * as closeOutService from '../services/closeOutService';
+import * as creditRefundService from '../services/creditRefundService';
 import { getTenantId } from '../middleware/tenantContext';
 import { AppError } from '../middleware/errorHandler';
 
 /**
- * @route   GET /api/v1/students
- * @desc    Get all students for current tenant (paginated)
+ * Payment/balance data stays admin-only - never shown to instructors. One
+ * helper so every student read strips the same fields (paymentSummary, the
+ * fee badge, and the Balance box's balance).
+ */
+function withoutMoney<T extends { paymentSummary?: unknown; hasOutstandingFee?: unknown; outstandingFeeAmount?: unknown; balance?: unknown }>(
+  student: T
+): Omit<T, 'paymentSummary' | 'hasOutstandingFee' | 'outstandingFeeAmount' | 'balance'> {
+  const {
+    paymentSummary: _paymentSummary,
+    hasOutstandingFee: _hasOutstandingFee,
+    outstandingFeeAmount: _outstandingFeeAmount,
+    balance: _balance,
+    ...rest
+  } = student;
+  return rest;
+}
+
+const LIFECYCLE_FILTERS = ['active', 'dropped', 'completed', 'archived'] as const;
+
+/**
+ * @route   GET /api/v1/students?status=active|dropped|completed|archived
+ * @desc    Get all students for current tenant (paginated). With `status`,
+ *          only students in that state (filtered in the database, so the
+ *          pages and total are right) plus `statusCounts` for the chips;
+ *          without it, every student not archived (unchanged).
  * @access  Private
  */
 export const getAllStudents = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = getTenantId(req);
   const page = parseInt(req.query.page as string) || 1;
   const limit = parseInt(req.query.limit as string) || 50;
+  const statusParam = req.query.status;
+  if (statusParam !== undefined && !(LIFECYCLE_FILTERS as readonly unknown[]).includes(statusParam)) {
+    throw new AppError(`Invalid status. Choose one of: ${LIFECYCLE_FILTERS.join(', ')}.`, 400);
+  }
+  const status = statusParam as (typeof LIFECYCLE_FILTERS)[number] | undefined;
 
   // Enforce role-based data isolation for instructors
   if (req.user?.role === 'instructor' && req.user?.instructorId) {
     const students = await studentService.getStudentsByInstructor(tenantId, req.user.instructorId);
-    // Payment/balance data stays admin-only - never shown to instructors.
-    const safeStudents = students.map(
-      ({ paymentSummary: _paymentSummary, hasOutstandingFee: _hasOutstandingFee, outstandingFeeAmount: _outstandingFeeAmount, ...rest }) => rest
-    );
+    const safeStudents = students.map(withoutMoney);
     res.json({
       success: true,
       data: safeStudents,
@@ -43,7 +69,7 @@ export const getAllStudents = asyncHandler(async (req: Request, res: Response) =
     return;
   }
 
-  const result = await studentService.getAllStudents(tenantId, page, limit);
+  const result = await studentService.getAllStudents(tenantId, page, limit, status);
 
   res.json({
     success: true,
@@ -54,6 +80,7 @@ export const getAllStudents = asyncHandler(async (req: Request, res: Response) =
       total: result.total,
       totalPages: result.totalPages,
     },
+    ...(result.statusCounts ? { statusCounts: result.statusCounts } : {}),
   });
 });
 
@@ -92,10 +119,9 @@ export const getStudent = asyncHandler(async (req: Request, res: Response) => {
 
   // Payment/balance data stays admin-only - never shown to instructors.
   if (req.user?.role === 'instructor') {
-    const { paymentSummary: _paymentSummary, hasOutstandingFee: _hasOutstandingFee, outstandingFeeAmount: _outstandingFeeAmount, ...safeStudent } = student;
     res.json({
       success: true,
-      data: safeStudent,
+      data: withoutMoney(student),
     });
     return;
   }
@@ -239,7 +265,7 @@ export const getStudentsByInstructor = asyncHandler(async (req: Request, res: Re
   // calling this same endpoint (e.g. viewing another instructor's roster)
   // still needs the full financial picture.
   const safeStudents = req.user?.role === 'instructor'
-    ? students.map(({ paymentSummary: _paymentSummary, hasOutstandingFee: _hasOutstandingFee, outstandingFeeAmount: _outstandingFeeAmount, ...rest }) => rest)
+    ? students.map(withoutMoney)
     : students;
 
   res.json({
@@ -408,15 +434,19 @@ export const enrollInBtw = asyncHandler(async (req: Request, res: Response) => {
 export const getArchiveWorklist = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = getTenantId(req);
 
-  const { entries, waitingOnBalance } = await studentService.getArchiveReadyWorklist(tenantId);
+  const { entries, waitingOnBalance, waitingOnRefund, waitingOnUnknownBalance } =
+    await studentService.getArchiveReadyWorklist(tenantId);
 
-  // data stays the plain list of eligible students; waitingOnBalance counts
-  // the ones held back only because money is still owed (§67).
+  // data stays the plain list of eligible students; the waiting counts are
+  // the ones held back only by money (§67): still owed, credit to refund,
+  // or a balance that can't be worked out.
   res.json({
     success: true,
     data: entries,
     count: entries.length,
     waitingOnBalance,
+    waitingOnRefund,
+    waitingOnUnknownBalance,
   });
 });
 
@@ -540,13 +570,14 @@ export const restoreStudent = asyncHandler(async (req: Request, res: Response) =
 });
 
 // =====================================================
-// CLOSE OUT (docs/ARCHITECTURE.md §67)
+// DROP STUDENT (internally "close-out", docs/ARCHITECTURE.md §67)
 // =====================================================
 
 /**
  * @route   GET /api/v1/students/:id/close-out
- * @desc    What a close-out would do right now (lessons kept/cancelled,
- *          late-window lessons, balance) - the confirm dialog's summary
+ * @desc    What dropping this student would do right now (lessons
+ *          kept/cancelled, late-window lessons, the money line) - the Drop
+ *          dialog's summary
  * @access  owner, admin
  */
 export const getCloseOutPreview = asyncHandler(async (req: Request, res: Response) => {
@@ -557,9 +588,9 @@ export const getCloseOutPreview = asyncHandler(async (req: Request, res: Respons
 
 /**
  * @route   POST /api/v1/students/:id/close-out
- * @desc    Close out a student: reason, withdraw, cancel future lessons,
- *          keep owed or write off, archive when nothing is owed - one
- *          transaction
+ * @desc    Drop a student: reason, withdraw, cancel future lessons - one
+ *          transaction. Never writes off, never archives; the balance is
+ *          left as it is and settled later from the Balance box.
  * @access  owner, admin
  */
 export const closeOutStudent = asyncHandler(async (req: Request, res: Response) => {
@@ -572,15 +603,30 @@ export const closeOutStudent = asyncHandler(async (req: Request, res: Response) 
   res.json({
     success: true,
     data: result,
-    message: result.archived
-      ? 'Student closed out and archived'
-      : 'Student closed out - they stay in your lists until the balance is paid or written off',
+    message: 'Student dropped. Settle any balance from the Balance box.',
   });
 });
 
 /**
+ * @route   POST /api/v1/students/:id/refund-credit
+ * @desc    Refund a student's credit against their own payments - one
+ *          refund row per payment, all-or-nothing, every cap re-checked
+ *          under lock. Records only (no card processor call).
+ * @access  owner, admin
+ */
+export const refundStudentCredit = asyncHandler(async (req: Request, res: Response) => {
+  const tenantId = getTenantId(req);
+  const userId = req.user?.userId;
+  if (!userId) {
+    throw new AppError('User context required', 401);
+  }
+  const result = await creditRefundService.refundStudentCredit(tenantId, req.params.id, userId, req.body);
+  res.status(201).json({ success: true, data: result, message: 'Credit refunded' });
+});
+
+/**
  * @route   POST /api/v1/students/:id/write-off
- * @desc    Write off a closed-out student's full remaining balance
+ * @desc    Write off a dropped or completed student's full remaining balance
  * @access  owner, admin
  */
 export const writeOffStudentBalance = asyncHandler(async (req: Request, res: Response) => {

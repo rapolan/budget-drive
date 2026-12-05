@@ -688,7 +688,7 @@ const GeneralSettings: React.FC = () => {
         <div>
           <span id="settings-lesson-completion-mode-label" className="block text-sm font-medium text-tx-secondary mb-1">Lesson Completion Mode</span>
           <p className="text-xs text-tx-muted mb-3">
-            Manual: staff review and close out each past lesson from the Review Queue. Auto: reserved for a future automated job
+            Manual: staff review and mark the outcome of each past lesson from the Review Queue. Auto: reserved for a future automated job
             &mdash; selecting it only saves the setting, nothing acts on it yet.
           </p>
           <div role="group" aria-labelledby="settings-lesson-completion-mode-label" className="flex gap-2">

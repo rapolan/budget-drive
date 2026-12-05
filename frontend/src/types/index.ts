@@ -294,14 +294,34 @@ export interface Student {
   archiveHeldAt?: string | null;
   archiveHeldBy?: string | null;
 
-  // Close out student (docs/ARCHITECTURE.md §67): the latest close-out,
-  // attached only while the student has no active enrollment (a student
-  // closed out and later re-enrolled is no longer "closed out"). null/absent
-  // otherwise. Drives the "Closed out - owes $X" label.
+  // Drop student (docs/ARCHITECTURE.md §67; internally "close-out"): the
+  // latest drop record, attached only while the student has no active
+  // enrollment (a student dropped and later re-enrolled is no longer
+  // "dropped"). null/absent otherwise.
   closeOut?: StudentCloseOutSummary | null;
-  // Close out (§67) can run right now - resolved server-side with the same
-  // rule the server enforces. Show the action only when true.
+  // Drop student (§67) can run right now - resolved server-side with the
+  // same rule the server enforces. Show the action only when true.
   closeOutAvailable?: boolean;
+  // Active / Dropped / Completed / Archived - resolved server-side (one
+  // rule for the list filter, its counts and the record).
+  lifecycleStatus?: StudentLifecycleStatus;
+  // Write off can run (status rule only: Dropped or Completed, not
+  // archived). The Balance box also needs balance.owed > 0.
+  writeOffAvailable?: boolean;
+  // The Balance box: the student's whole money position from the ONE
+  // shared balance calculation. Absent for instructors.
+  balance?: StudentBalance;
+}
+
+export type StudentLifecycleStatus = 'active' | 'dropped' | 'completed' | 'archived';
+
+export interface StudentBalance {
+  owed: number;
+  credit: number;
+  // Some enrollment's cost can't be worked out yet.
+  unknown: boolean;
+  // Any payment or write-off on record - the Balance box shows only then.
+  hasMoneyHistory: boolean;
 }
 
 export interface StudentCloseOutSummary {
@@ -327,7 +347,7 @@ export interface EnrollmentPaymentSummary {
   totalPaid: number;
   outstandingBalance: number | null; // null when totalCost is not computable (no override, no lessons yet)
   // 'written_off': nothing left to collect because the rest was written off
-  // (Close out, §67).
+  // (Balance box, §67).
   paymentStatus: 'paid' | 'partial' | 'unpaid' | 'overdue' | 'unknown' | 'written_off';
   // Overpayment, surfaced instead of hidden (payments-phase1) - same null
   // convention as outstandingBalance. At most one of
@@ -694,6 +714,9 @@ export interface PaymentAdjustment {
   amount: number;
   reasonCode: AdjustmentReasonCode;
   note: string | null;
+  // How a refund went back (migration 011). null for voids and for refunds
+  // recorded before the method was captured ("Method not recorded").
+  refundMethod?: string | null;
   createdBy: string | null;
   createdByName: string | null;
   createdAt: Date;
@@ -756,16 +779,42 @@ export interface WhoOwesYouRow {
   // Payments-adjustments: when set, show an amber "Payment arrangement"
   // badge instead of the red age-bucket badge for this row.
   paymentArrangement: { setAt: string; setByName: string | null; note: string | null } | null;
-  // §67: the close-out reason when this enrollment was closed out with the
-  // balance kept owed - the row reads "Closed out - owes $X".
+  // §67: the drop reason when this student was dropped owing - the row
+  // reads "Dropped - owes $X".
   closeOutReasonCode?: string | null;
   // The student's whole remaining balance (every enrollment) - what a
   // write-off covers.
   studentAmountOwed?: number;
-  // Close out / Write off can run for this student now - resolved
+  // Drop student / Write off can run for this student now - resolved
   // server-side with the rules the server enforces.
   closeOutAvailable?: boolean;
   writeOffAvailable?: boolean;
+}
+
+// GET /payments/credits-to-refund (§67): students holding credit, any
+// status, with the payments each enrollment's credit can be refunded from.
+export interface CreditToRefundPayment {
+  paymentId: string;
+  date: string; // school-local YYYY-MM-DD
+  paymentMethod: string;
+  amount: number;
+  alreadyRefunded: number;
+  remaining: number;
+}
+
+export interface CreditToRefundEnrollment {
+  enrollmentId: string;
+  programType: ProgramType;
+  credit: number;
+  payments: CreditToRefundPayment[]; // newest first
+}
+
+export interface CreditToRefundRow {
+  studentId: string;
+  studentName: string;
+  lifecycleStatus: StudentLifecycleStatus;
+  credit: number;
+  enrollments: CreditToRefundEnrollment[];
 }
 
 export interface ReceiptAdjustmentLine {

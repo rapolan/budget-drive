@@ -24,6 +24,8 @@ import { PaymentAdjustment } from '../types';
 import { computeReceiptNumber, computeAdjustmentLedgerHash } from './receiptService';
 import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone, tenantLocalDateSql } from '../utils/tenantTime';
+import { PAYMENT_METHODS, PaymentMethod, isPaymentMethod } from '../utils/paymentMethods';
+import type { Queryable } from './balanceService';
 
 const logger = createLogger('AdjustmentService');
 
@@ -38,7 +40,7 @@ export type AdjustmentReasonCode =
   | 'student_withdrew'
   | 'other';
 
-const VALID_REASON_CODES: AdjustmentReasonCode[] = [
+export const VALID_REASON_CODES: AdjustmentReasonCode[] = [
   'duplicate_payment',
   'entered_in_error',
   'wrong_student',
@@ -168,6 +170,97 @@ interface CreateAdjustmentInput {
   amount?: number;
   reasonCode: AdjustmentReasonCode;
   note?: string | null;
+  // How the money went back (migration 011) - required for a refund (400
+  // otherwise), refused for a void (a void pays nothing back).
+  refundMethod?: string | null;
+}
+
+/** The reason/note/method rules every new adjustment row must meet. */
+export function assertAdjustmentFields(input: {
+  adjustmentType: AdjustmentType;
+  reasonCode: unknown;
+  note?: string | null;
+  refundMethod?: unknown;
+}): void {
+  if (!VALID_REASON_CODES.includes(input.reasonCode as AdjustmentReasonCode)) {
+    throw new AppError('Invalid reason code', 400);
+  }
+  if (input.reasonCode === 'other' && (!input.note || input.note.trim().length === 0)) {
+    throw new AppError('A note is required when the reason is "Other"', 400);
+  }
+  if (input.adjustmentType === 'refund') {
+    if (!isPaymentMethod(input.refundMethod)) {
+      throw new AppError(
+        `A refund needs the method the money went back by. Choose one of: ${PAYMENT_METHODS.join(', ')}.`,
+        400
+      );
+    }
+  } else if (input.refundMethod !== undefined && input.refundMethod !== null) {
+    throw new AppError('A void has no refund method', 400);
+  }
+}
+
+/**
+ * Writes ONE payment_adjustments row on the caller's transaction client,
+ * hash and created_at from Postgres's own now() (see the long comment in
+ * createAdjustment). The caller has already locked the payment and checked
+ * every cap - this only inserts. Shared by createAdjustment and Refund
+ * credit (creditRefundService), so both write identical rows.
+ */
+export async function insertAdjustmentRow(
+  db: Queryable,
+  tenantId: string,
+  entry: {
+    paymentId: string;
+    adjustmentType: AdjustmentType;
+    amount: number;
+    reasonCode: AdjustmentReasonCode;
+    note: string | null;
+    refundMethod: PaymentMethod | null;
+    userId: string;
+    timezone: string;
+  }
+): Promise<PaymentAdjustment> {
+  const adjustmentId = crypto.randomUUID();
+  const nowResult = await db.query(
+    `SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at_iso`
+  );
+  const createdAtIso: string = nowResult.rows[0].created_at_iso;
+  const receiptNumber = computeReceiptNumber(tenantId, entry.paymentId);
+  const ledgerHash = computeAdjustmentLedgerHash({
+    adjustmentId,
+    receiptNumber,
+    adjustmentType: entry.adjustmentType,
+    amount: entry.amount,
+    reasonCode: entry.reasonCode,
+    createdAt: createdAtIso,
+  });
+
+  const insertResult = await db.query(
+    `INSERT INTO payment_adjustments (id, tenant_id, payment_id, adjustment_type, amount, reason_code, note, refund_method, created_by, created_at, ledger_hash)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::timestamp, $11)
+     RETURNING *, ${tenantLocalDateSql('created_at', 12)} AS created_at_date_local`,
+    [
+      adjustmentId,
+      tenantId,
+      entry.paymentId,
+      entry.adjustmentType,
+      entry.amount,
+      entry.reasonCode,
+      entry.note?.trim() || null,
+      entry.refundMethod,
+      entry.userId,
+      createdAtIso,
+      ledgerHash,
+      entry.timezone,
+    ]
+  );
+  const adjustmentRow = insertResult.rows[0];
+  return {
+    ...(keysToCamel(adjustmentRow) as PaymentAdjustment),
+    amount: entry.amount,
+    createdAtDateLocal: adjustmentRow.created_at_date_local,
+  };
 }
 
 /**
@@ -197,12 +290,7 @@ export async function createAdjustment(
   userId: string,
   input: CreateAdjustmentInput
 ): Promise<PaymentAdjustment> {
-  if (!VALID_REASON_CODES.includes(input.reasonCode)) {
-    throw new AppError('Invalid reason code', 400);
-  }
-  if (input.reasonCode === 'other' && (!input.note || input.note.trim().length === 0)) {
-    throw new AppError('A note is required when the reason is "Other"', 400);
-  }
+  assertAdjustmentFields(input);
 
   const client = await getClient();
   try {
@@ -281,44 +369,21 @@ export async function createAdjustment(
     // connection pool's own `options: '-c timezone=UTC'` (database.ts)
     // making every `timestamp without time zone DEFAULT now()` column's
     // stored convention unambiguously UTC, confirmed already true in
-    // production.
-    const adjustmentId = crypto.randomUUID();
-    const nowResult = await client.query(
-      `SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at_iso`
-    );
-    const createdAtIso: string = nowResult.rows[0].created_at_iso;
-    const receiptNumber = computeReceiptNumber(tenantId, paymentId);
-    const ledgerHash = computeAdjustmentLedgerHash({
-      adjustmentId,
-      receiptNumber,
-      adjustmentType: input.adjustmentType,
-      amount: adjustmentAmount,
-      reasonCode: input.reasonCode,
-      createdAt: createdAtIso,
-    });
-
+    // production. The write itself is insertAdjustmentRow (shared with
+    // Refund credit).
     const tenantSettings = await getTenantSettings(tenantId);
     const timezone = resolveTenantTimezone(tenantSettings?.timezone);
 
-    const insertResult = await client.query(
-      `INSERT INTO payment_adjustments (id, tenant_id, payment_id, adjustment_type, amount, reason_code, note, created_by, created_at, ledger_hash)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamp, $10)
-       RETURNING *, ${tenantLocalDateSql('created_at', 11)} AS created_at_date_local`,
-      [
-        adjustmentId,
-        tenantId,
-        paymentId,
-        input.adjustmentType,
-        adjustmentAmount,
-        input.reasonCode,
-        input.note?.trim() || null,
-        userId,
-        createdAtIso,
-        ledgerHash,
-        timezone,
-      ]
-    );
-    const adjustmentRow = insertResult.rows[0];
+    const adjustment = await insertAdjustmentRow(client, tenantId, {
+      paymentId,
+      adjustmentType: input.adjustmentType,
+      amount: adjustmentAmount,
+      reasonCode: input.reasonCode,
+      note: input.note ?? null,
+      refundMethod: input.adjustmentType === 'refund' ? (input.refundMethod as PaymentMethod) : null,
+      userId,
+      timezone,
+    });
 
     await client.query('COMMIT');
 
@@ -329,11 +394,7 @@ export async function createAdjustment(
       amount: adjustmentAmount,
     });
 
-    return {
-      ...(keysToCamel(adjustmentRow) as PaymentAdjustment),
-      amount: adjustmentAmount,
-      createdAtDateLocal: adjustmentRow.created_at_date_local,
-    };
+    return adjustment;
   } catch (err) {
     await client.query('ROLLBACK');
     throw err;

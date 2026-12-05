@@ -61,18 +61,22 @@ function isUpcomingScheduledLesson(lesson: Lesson, nowDateStr: string): boolean 
   return lesson.status === 'scheduled' && toDateOnlyString(lesson.date) >= nowDateStr;
 }
 
+const shortMoney = (n: number) => `$${n.toFixed(2).replace(/\.00$/, '')}`;
+
 /**
- * The one-line label for a closed-out student (docs/ARCHITECTURE.md §67):
- * "Closed out - owes $150" while money is still owed (they stay in the
- * working lists until it is paid or written off), else
- * "Closed out - Moved away". null for a student who isn't closed out. The
- * amount is the shared server-side balance, never recomputed here.
+ * The one-line label for a dropped student (docs/ARCHITECTURE.md §67;
+ * internally "close-out"): "Dropped - owes $150" while money is still owed,
+ * "Dropped - $200 credit to refund" while the school holds credit, else
+ * "Dropped - Moved away". null for a student who isn't dropped. Amounts are
+ * the shared server-side balance, never recomputed here.
  */
-export function getCloseOutLabel(student: Pick<Student, 'closeOut' | 'paymentSummary'>): string | null {
+export function getCloseOutLabel(student: Pick<Student, 'closeOut' | 'paymentSummary' | 'balance'>): string | null {
   if (!student.closeOut) return null;
-  const owed = Number(student.paymentSummary?.outstandingBalance ?? 0);
-  if (owed > 0) return `Closed out - owes $${owed.toFixed(2).replace(/\.00$/, '')}`;
-  return `Closed out - ${getCloseOutReasonLabel(student.closeOut.reasonCode)}`;
+  const owed = Number(student.balance?.owed ?? student.paymentSummary?.outstandingBalance ?? 0);
+  if (owed > 0) return `Dropped - owes ${shortMoney(owed)}`;
+  const credit = Number(student.balance?.credit ?? 0);
+  if (credit > 0) return `Dropped - ${shortMoney(credit)} credit to refund`;
+  return `Dropped - ${getCloseOutReasonLabel(student.closeOut.reasonCode)}`;
 }
 
 export interface StatusInfo {
@@ -135,13 +139,13 @@ export function computeStudentStatus(
   // currently writes `inactive`, so it deliberately gets a neutral label
   // rather than a specific story like "withdrew" (that language belongs
   // to `withdrawn` alone).
-  // A closed-out student (§67) - only ever attached while no enrollment is
-  // active - reads "Closed out", with what is still owed as the reason.
+  // A dropped student (§67) - the drop record is only ever attached while
+  // no enrollment is active - reads "Dropped", with the money as the reason.
   const closeOutLabel = getCloseOutLabel(student);
   if (closeOutLabel) {
     return {
       status: 'inactive',
-      displayStatus: 'Closed out',
+      displayStatus: 'Dropped',
       reason: closeOutLabel,
     };
   }
@@ -485,7 +489,7 @@ export function computeDeStatus(deEnrollment: DeEnrollmentSummary | null | undef
     };
   }
 
-  // A withdrawn (or closed-out, §67) DE enrollment is over - never shown as
+  // A withdrawn (or dropped, §67) DE enrollment is over - never shown as
   // "N hours logged" / "N/4 days attended" as if still in progress.
   if (deEnrollment.status === 'withdrawn' && !deEnrollment.completed) {
     return {

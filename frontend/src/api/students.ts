@@ -7,7 +7,16 @@ import type {
   CreateStudentWithGuardianInput,
   ApiResponse,
   PaginatedResponse,
+  StudentLifecycleStatus,
 } from '@/types';
+
+// Refund credit (Balance box, §67): RefundCreditDialog's body. One row per
+// payment; every refund needs its method. An empty note is sent as null.
+export interface RefundCreditInput {
+  reasonCode: string;
+  note: string | null;
+  refunds: { paymentId: string; amount: number; refundMethod: string }[];
+}
 
 // Archive (Phase 4 of docs/compliance-records-build-plan.md) - mirrors
 // backend studentService's ArchiveReadyEntry/HeldStudentEntry/
@@ -16,7 +25,7 @@ export interface ArchiveReadyEntry {
   studentId: string;
   studentName: string;
   // 'withdrawn': a plain Withdraw, cleared after the grace period;
-  // 'closed_out': closed out with nothing owed (§67).
+  // 'closed_out': dropped (§67) and settled - eligible at once.
   reason: 'permit_expired' | 'inactivity' | 'de_year_end' | 'withdrawn' | 'closed_out';
   reasonDate: string;
   withdrawnReason?: string | null;
@@ -26,17 +35,20 @@ export interface ArchiveReadyEntry {
 }
 
 // GET /students/archive-worklist: the rows, plus how many otherwise-eligible
-// students are left off because they still owe (never listed - archiving
-// would hide the debt).
+// students are left off because money is not settled (never listed -
+// archiving would hide it): still owing, holding credit to refund, or a
+// balance that can't be worked out.
 export interface ArchiveWorklistResponse {
   success: boolean;
   data: ArchiveReadyEntry[];
   count?: number;
   waitingOnBalance?: { count: number };
+  waitingOnRefund?: { count: number };
+  waitingOnUnknownBalance?: { count: number };
 }
 
-// Close out student (docs/ARCHITECTURE.md §67) - mirrors
-// backend closeOutService exactly.
+// Drop student (docs/ARCHITECTURE.md §67; internally close-out: the API
+// paths are /close-out) - mirrors backend closeOutService exactly.
 export interface CloseOutFutureLesson {
   id: string;
   enrollmentId: string;
@@ -58,20 +70,22 @@ export interface CloseOutPreview {
   futureLessons: CloseOutFutureLesson[];
   lateWindowHours: number;
   lateFeeAmount: number;
-  // The balance as it will stand after the future lessons are cancelled.
+  // The balance as it will stand after the drop (future lessons cancelled,
+  // unknown cost counted as $0).
   totalOwed: number;
+  totalCredit: number;
+  balanceUnknown: boolean;
   owedByEnrollment: { enrollmentId: string; programType: string; outstanding: number }[];
   canNotifyStudent: boolean;
 }
 
 export interface CloseOutInput {
   reasonCode: string;
-  note?: string | null;
-  balanceAction: 'keep_owed' | 'write_off';
-  writeOffReasonCode?: string | null;
-  writeOffNote?: string | null;
-  // What the dialog showed - the server re-checks both under lock.
+  note: string | null;
+  // What the dialog showed - the server re-checks all three under lock.
+  // A drop never writes off: there is no balance choice.
   expectedOutstanding: number;
+  expectedCredit: number;
   expectedFutureLessonIds: string[];
   lateFeeLessonIds?: string[];
   notifyStudent?: boolean;
@@ -82,9 +96,8 @@ export interface CloseOutResult {
   enrollmentsWithdrawn: number;
   lessonsCancelled: number;
   pastLessonsKept: number;
-  amountWrittenOff: number;
-  amountKeptOwed: number;
-  archived: boolean;
+  amountOwed: number;
+  amountCredit: number;
   feeFlagsCreated: number;
   studentNotified: boolean;
 }
@@ -128,10 +141,13 @@ export interface ArchivedStudentEntry {
 }
 
 export const studentsApi = {
-  getAll: async (page = 1, limit = 50) => {
-    const response = await apiClient.get<PaginatedResponse<Student>>(
-      `/students?page=${page}&limit=${limit}`
-    );
+  // With status, only students in that state, plus statusCounts for
+  // the filter chips. Without it, every student not archived.
+  getAll: async (page = 1, limit = 50, status?: StudentLifecycleStatus) => {
+    const qs = status ? `&status=${status}` : '';
+    const response = await apiClient.get<
+      PaginatedResponse<Student> & { statusCounts?: Record<StudentLifecycleStatus, number> }
+    >(`/students?page=${page}&limit=${limit}${qs}`);
     return response.data;
   },
 
@@ -193,7 +209,7 @@ export const studentsApi = {
     return response.data;
   },
 
-  // Close out student (§67) - owner/admin only (server-gated).
+  // Drop student (§67) - owner/admin only (server-gated).
   getCloseOutPreview: async (id: string) => {
     const response = await apiClient.get<ApiResponse<CloseOutPreview>>(`/students/${id}/close-out`);
     const data = response.data.data;
@@ -202,6 +218,7 @@ export const studentsApi = {
       data: data && {
         ...data,
         totalOwed: toNumber(data.totalOwed),
+        totalCredit: toNumber(data.totalCredit),
         lateFeeAmount: toNumber(data.lateFeeAmount),
         owedByEnrollment: data.owedByEnrollment.map((o) => ({ ...o, outstanding: toNumber(o.outstanding) })),
       },
@@ -213,12 +230,21 @@ export const studentsApi = {
     return response.data;
   },
 
-  // Write off a closed-out student's full remaining balance.
+  // Write off a dropped or completed student's full remaining balance.
   writeOff: async (id: string, input: { reasonCode: string; note?: string | null; expectedOutstanding: number }) => {
     const response = await apiClient.post<ApiResponse<{ amountWrittenOff: number; writeOffIds: string[] }>>(
       `/students/${id}/write-off`,
       input
     );
+    return response.data;
+  },
+
+  // Refund credit (Balance box): one refund row per payment, all or
+  // nothing, owner/admin only (server-gated).
+  refundCredit: async (id: string, input: RefundCreditInput) => {
+    const response = await apiClient.post<
+      ApiResponse<{ adjustments: unknown[]; totalRefunded: number; creditAfter: number }>
+    >(`/students/${id}/refund-credit`, input);
     return response.data;
   },
 

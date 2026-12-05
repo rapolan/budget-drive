@@ -159,9 +159,9 @@ describe('WhoOwesYouList - payment arrangement badge (payments-adjustments)', ()
   });
 });
 
-// feat/student-close-out: owner/admin get a "More" (⋯) menu per row -
-// Record payment, Close out (still enrolled) or Write off (already closed
-// out), each only when the server says it applies. Never Delete here.
+// owner/admin get a "More" (⋯) menu per row - Record payment, Drop student
+// (still enrolled) or Write off (already dropped or completed), each only
+// when the server says it applies. Never Delete here.
 describe('WhoOwesYouList - the owner/admin "More" menu', () => {
   const stillEnrolled = row({
     studentId: 's-active',
@@ -197,14 +197,14 @@ describe('WhoOwesYouList - the owner/admin "More" menu', () => {
     expect(screen.queryByRole('button', { name: /^More actions for/ })).not.toBeInTheDocument();
   });
 
-  it('still enrolled: Record payment and Close out - no Write off, no Delete', async () => {
+  it('still enrolled: Record payment and Drop student - no Write off, no Delete', async () => {
     (paymentsApi.getWhoOwesYou as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [stillEnrolled] });
     renderList(vi.fn(), vi.fn(), true);
     const { items } = await openMenu('Still Enrolled');
-    expect(items).toEqual(['Record payment', 'Close out']);
+    expect(items).toEqual(['Record payment', 'Drop student']);
   });
 
-  it('already closed out: Record payment and Write off - no Close out, no Delete', async () => {
+  it('already dropped: Record payment and Write off - no Drop student, no Delete', async () => {
     (paymentsApi.getWhoOwesYou as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [closedOut] });
     renderList(vi.fn(), vi.fn(), true);
     const { items } = await openMenu('Closed Out');
@@ -220,13 +220,13 @@ describe('WhoOwesYouList - the owner/admin "More" menu', () => {
     expect(onSelectStudent).not.toHaveBeenCalled();
   });
 
-  it('Close out opens the close-out dialog for that student', async () => {
+  it('Drop student opens the drop dialog for that student', async () => {
     (paymentsApi.getWhoOwesYou as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [stillEnrolled] });
     (studentsApi.getCloseOutPreview as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
     const { onSelectStudent } = renderList(vi.fn(), vi.fn(), true);
     const { user, menu } = await openMenu('Still Enrolled');
-    await user.click(within(menu).getByRole('menuitem', { name: 'Close out' }));
-    expect(await screen.findByRole('heading', { name: 'Close out Still Enrolled' })).toBeInTheDocument();
+    await user.click(within(menu).getByRole('menuitem', { name: 'Drop student' }));
+    expect(await screen.findByRole('heading', { name: 'Drop Still Enrolled' })).toBeInTheDocument();
     expect(studentsApi.getCloseOutPreview).toHaveBeenCalledWith('s-active');
     expect(onSelectStudent).not.toHaveBeenCalled();
   });

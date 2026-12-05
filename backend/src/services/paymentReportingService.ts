@@ -21,7 +21,9 @@ import {
   closeOutFactsFromRow,
   closeOutUnavailableReasonFor,
   writeOffUnavailableReasonFor,
+  studentLifecycleFor,
 } from './closeOutRecords';
+import { StudentLifecycleStatus } from '../types';
 import { getTenantSettings } from './tenantService';
 import {
   resolveTenantTimezone,
@@ -325,7 +327,7 @@ export async function getWhoOwesYou(tenantId: string): Promise<WhoOwesYouRow[]> 
         lastPaymentDate: row.last_payment_date,
         lastPaymentAmount: row.last_payment_amount !== null ? round2(parseFloat(row.last_payment_amount)) : null,
         // §67: set when a close-out withdrew this enrollment and the
-        // balance was kept owed - the row reads "Closed out - owes $X".
+        // balance was kept owed - the row reads "Dropped - owes $X".
         closeOutReasonCode: row.close_out_reason_code ?? null,
         studentAmountOwed: owedByStudent.get(row.student_id) ?? amountOwed,
         closeOutAvailable: closeOutUnavailableReasonFor(facts) === null,
@@ -345,6 +347,118 @@ export async function getWhoOwesYou(tenantId: string): Promise<WhoOwesYouRow[]> 
       };
     })
     .sort((a, b) => b.amountOwed - a.amountOwed);
+}
+
+export interface CreditToRefundPayment {
+  paymentId: string;
+  date: string; // the payment's own calendar date (YYYY-MM-DD)
+  paymentMethod: string;
+  amount: number;
+  alreadyRefunded: number;
+  // What can still be refunded on this payment (amount - refunds/voids).
+  remaining: number;
+}
+
+export interface CreditToRefundEnrollment {
+  enrollmentId: string;
+  programType: 'driver_training' | 'driver_education';
+  credit: number;
+  // Confirmed payments on THIS enrollment with something left, newest
+  // first - the Refund credit dialog's rows.
+  payments: CreditToRefundPayment[];
+}
+
+export interface CreditToRefundRow {
+  studentId: string;
+  studentName: string;
+  lifecycleStatus: StudentLifecycleStatus;
+  // The student's whole credit (every enrollment).
+  credit: number;
+  enrollments: CreditToRefundEnrollment[];
+}
+
+/**
+ * "Credits to refund" (Payments page, docs/ARCHITECTURE.md §67): every
+ * student still in the working lists whose credit is above $0, any status
+ * (Active, Dropped or Completed), with each enrollment's credit and the
+ * payments it can be refunded from. The credit is the ONE shared balance
+ * calculation (balanceService) - after a drop, an unknown cost counts as
+ * $0, so money prepaid for cancelled lessons is listed here. Archived
+ * students are not listed (the same scope as Who owes you); restore one to
+ * refund it.
+ *
+ * Also feeds the Refund credit dialog for a single student (studentId).
+ */
+export async function getCreditsToRefund(tenantId: string, studentId?: string): Promise<CreditToRefundRow[]> {
+  const balances = await loadEnrollmentBalances(
+    tenantId,
+    studentId ? { studentId } : { notArchived: true }
+  );
+  const creditEnrollments = [...balances.values()].filter((b) => (b.summary.creditBalance ?? 0) > 0);
+  if (creditEnrollments.length === 0) return [];
+  const enrollmentIds = creditEnrollments.map((b) => b.enrollmentId);
+
+  const studentsResult = await query(
+    `SELECT DISTINCT s.id, s.full_name, s.archived_at${closeOutFactsColumnsSql('s')}
+     FROM students s
+     JOIN enrollments e ON e.student_id = s.id AND e.tenant_id = s.tenant_id
+     WHERE s.tenant_id = $1 AND e.id = ANY($2::uuid[]) AND s.archived_at IS NULL`,
+    [tenantId, enrollmentIds]
+  );
+
+  // payments.date is a plain calendar date - cast to text so pg never
+  // turns it into a JS Date (same reason as getWhoOwesYou).
+  const paymentsResult = await query(
+    `SELECT p.id, p.enrollment_id, p.date::text AS date, p.payment_method, p.amount,
+            COALESCE(adj.total_adjusted, 0) AS total_adjusted
+     FROM payments p
+     LEFT JOIN (
+       SELECT payment_id, SUM(amount) AS total_adjusted
+       FROM payment_adjustments
+       WHERE tenant_id = $1
+       GROUP BY payment_id
+     ) adj ON adj.payment_id = p.id
+     WHERE p.tenant_id = $1 AND p.enrollment_id = ANY($2::uuid[]) AND p.status = 'confirmed'
+     ORDER BY p.date DESC, p.created_at DESC, p.id`,
+    [tenantId, enrollmentIds]
+  );
+  const paymentsByEnrollment = new Map<string, CreditToRefundPayment[]>();
+  for (const row of paymentsResult.rows) {
+    const amount = round2(Number(row.amount));
+    const alreadyRefunded = round2(Number(row.total_adjusted));
+    const remaining = round2(amount - alreadyRefunded);
+    if (remaining <= 0) continue;
+    const list = paymentsByEnrollment.get(row.enrollment_id) ?? [];
+    list.push({
+      paymentId: row.id,
+      date: row.date,
+      paymentMethod: row.payment_method,
+      amount,
+      alreadyRefunded,
+      remaining,
+    });
+    paymentsByEnrollment.set(row.enrollment_id, list);
+  }
+
+  const rows: CreditToRefundRow[] = [];
+  for (const s of studentsResult.rows) {
+    const enrollments = creditEnrollments
+      .filter((b) => b.studentId === s.id)
+      .map((b) => ({
+        enrollmentId: b.enrollmentId,
+        programType: b.programType,
+        credit: b.summary.creditBalance ?? 0,
+        payments: paymentsByEnrollment.get(b.enrollmentId) ?? [],
+      }));
+    rows.push({
+      studentId: s.id,
+      studentName: s.full_name,
+      lifecycleStatus: studentLifecycleFor(closeOutFactsFromRow(s, false)),
+      credit: round2(enrollments.reduce((sum, e) => sum + e.credit, 0)),
+      enrollments,
+    });
+  }
+  return rows.sort((a, b) => b.credit - a.credit || a.studentName.localeCompare(b.studentName));
 }
 
 export interface ReceiptAdjustmentLine {

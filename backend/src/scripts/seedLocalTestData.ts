@@ -6,7 +6,8 @@
  * everything that seed leaves out, so every feature can be tried by hand:
  * owner/staff/viewer logins, a second school and a person in both, a pending
  * team invite, a signup code, driver-education classroom cohorts and online
- * students, dual-program students, archived/held students, payment
+ * students, dual-program students, archived/held students, dropped
+ * students (one holding credit to refund, one still owing), payment
  * adjustments and arrangements, cancelled lessons and lessons today, time
  * off, instructor licenses expiring/expired, permits expiring, a student
  * turning 18, voided certificates.
@@ -74,6 +75,7 @@ async function main(): Promise<void> {
   const certificateService = await import('../services/certificateService');
   const paymentService = await import('../services/paymentService');
   const adjustmentService = await import('../services/adjustmentService');
+  const closeOutService = await import('../services/closeOutService');
   const instructorService = await import('../services/instructorService');
   const lessonService = await import('../services/lessonService');
   const availabilityService = await import('../services/availabilityService');
@@ -272,6 +274,44 @@ async function main(): Promise<void> {
   await minorStudent('Theo', 'Grant', yearsAgo(18, 10));
   log('Behind-the-wheel students: lessons today, ready to book, no guardian, no-show fee, cancelled + completed lessons, certificate, withdrawn, permit expiring, turning 18');
 
+  // ============ DROPPED STUDENTS (docs/ARCHITECTURE.md §67) ============
+  // Dropped through the real drop (closeOutService), with the preview's own
+  // figures as the expected values - exactly what the Drop dialog sends.
+  const dropViaService = async (studentId: string) => {
+    const preview = await closeOutService.getCloseOutPreview(SCHOOL_A_ID, studentId);
+    await closeOutService.closeOutStudent(SCHOOL_A_ID, studentId, adminId, {
+      reasonCode: 'moved_away',
+      note: null,
+      expectedOutstanding: preview.totalOwed,
+      expectedCredit: preview.totalCredit,
+      expectedFutureLessonIds: preview.futureLessons.map((l) => l.id),
+      lateFeeLessonIds: [],
+      notifyStudent: false,
+    });
+  };
+  // Prepaid, then dropped before the first lesson: the drop cancels both
+  // lessons, the unknown cost counts as $0, so all $200 is credit -> Credits
+  // to refund, Balance box "You owe them $200.00 credit", Archive "waiting
+  // on a refund".
+  const paige = await adultStudent('Paige', 'Prepaid', 23);
+  await paymentService.createPayment(SCHOOL_A_ID, { studentId: paige.id, amount: 120, paymentMethod: 'cash', paymentType: 'lesson_payment' }, adminId);
+  await paymentService.createPayment(SCHOOL_A_ID, { studentId: paige.id, amount: 80, paymentMethod: 'zelle', paymentType: 'lesson_payment' }, adminId);
+  await book(paige.id, 4);
+  await book(paige.id, 8);
+  await dropViaService(paige.id);
+  // Two completed lessons, $50 paid, then dropped: still owes -> Who owes
+  // you, Balance box "Owes you ..." with Write off, Archive "waiting on an
+  // unpaid balance".
+  const owen = await adultStudent('Owen', 'Owes', 26);
+  for (const offset of [-12, -5]) {
+    const l = await book(owen.id, offset);
+    if (l) await lessonService.completeLesson(l.id, SCHOOL_A_ID, adminId);
+  }
+  await book(owen.id, 6);
+  await paymentService.createPayment(SCHOOL_A_ID, { studentId: owen.id, amount: 50, paymentMethod: 'cash', paymentType: 'lesson_payment' }, adminId);
+  await dropViaService(owen.id);
+  log('Dropped students: Paige Prepaid ($200 credit to refund), Owen Owes (dropped, still owes)');
+
   // ============ DRIVER EDUCATION: CLASSROOM ============
   const cohortA = await classroomService.createCohort(SCHOOL_A_ID, {
     name: 'Weekday Cohort A', capacity: 20,
@@ -359,10 +399,22 @@ async function main(): Promise<void> {
   log('Dual program: DE internal + BTW discount, external DE (no discount), both completed, BTW + DE in progress');
 
   // ============ ARCHIVE ============
+  // Archiving needs the money settled (docs/ARCHITECTURE.md §67): nothing
+  // owed, no credit held, and a known cost. So each archived student first
+  // pays exactly what the shared balance says they owe.
+  const payWhatIsOwed = async (studentId: string) => {
+    const owed = (await studentService.getStudentById(studentId, SCHOOL_A_ID))?.balance?.owed ?? 0;
+    if (owed > 0) {
+      await paymentService.createPayment(SCHOOL_A_ID, { studentId, amount: owed, paymentMethod: 'cash', paymentType: 'lesson_payment' }, adminId);
+    }
+  };
   const ella = await minorStudent('Ella', 'Wallace', yearsAgo(17), { programType: 'driver_training' }, {
     learnerPermitNumber: 'LT-PMT-0002', learnerPermitIssueDate: asDate(day(-400)), learnerPermitExpiration: asDate(day(-10)),
   });
+  const ellaLesson = await book(ella.student.id, -30);
+  if (ellaLesson) await lessonService.completeLesson(ellaLesson.id, SCHOOL_A_ID, adminId);
   await enrollmentService.markEnrollmentCompleted(await enrollmentOf(ella.student.id, 'driver_training'), SCHOOL_A_ID, {}, adminId);
+  await payWhatIsOwed(ella.student.id);
   await studentService.archiveStudent(ella.student.id, SCHOOL_A_ID, adminId);
 
   const jack = await minorStudent('Jack', 'Sullivan', yearsAgo(16), online);
@@ -373,6 +425,7 @@ async function main(): Promise<void> {
   // a past year; markEnrollmentCompleted always stamps now, so this one field
   // is backdated directly (same as the original manual roster script).
   await query(`UPDATE enrollments SET completed_at = (date_trunc('year', NOW()) - interval '6 months') WHERE id = $1 AND tenant_id = $2`, [jackDe, SCHOOL_A_ID]);
+  await payWhatIsOwed(jack.student.id);
   await studentService.archiveStudent(jack.student.id, SCHOOL_A_ID, adminId);
 
   const amelia = await minorStudent('Amelia', 'Price', yearsAgo(17), { programType: 'driver_training' }, {
@@ -391,7 +444,7 @@ async function main(): Promise<void> {
   await minorStudent('Penelope', 'Simmons', yearsAgo(15), { programType: 'driver_training' }, {}, { existingId: victoria.guardians[0].guardian.id });
   const ryan = await adultStudent('Ryan', 'Fisher', 27);
   const ryanPay = await paymentService.createPayment(SCHOOL_A_ID, { studentId: ryan.id, amount: 300, paymentMethod: 'debit', paymentType: 'lesson_payment' }, adminId);
-  await adjustmentService.createAdjustment(SCHOOL_A_ID, ryanPay.id, adminId, { adjustmentType: 'refund', amount: 50, reasonCode: 'entered_in_error', note: 'Overcharged by $50 (test data)' });
+  await adjustmentService.createAdjustment(SCHOOL_A_ID, ryanPay.id, adminId, { adjustmentType: 'refund', amount: 50, reasonCode: 'entered_in_error', note: 'Overcharged by $50 (test data)', refundMethod: 'zelle' });
   const layla = await adultStudent('Layla', 'Cook', 20);
   const laylaDup = await paymentService.createPayment(SCHOOL_A_ID, { studentId: layla.id, amount: 75, paymentMethod: 'venmo', paymentType: 'lesson_payment' }, adminId);
   await paymentService.createPayment(SCHOOL_A_ID, { studentId: layla.id, amount: 75, paymentMethod: 'venmo', paymentType: 'lesson_payment' }, adminId);

@@ -9,19 +9,19 @@ import { formatMoney } from '@/utils/moneyFormat';
 import { ReasonForm } from './ReasonForm';
 
 interface WriteOffDialogProps {
-  // The closed-out student and their whole remaining balance (every
-  // enrollment, from the server); null renders nothing.
+  // A dropped or completed student and their whole remaining balance
+  // (every enrollment, from the server); null renders nothing.
   student: { id: string; fullName: string; owed: number } | null;
   onClose: () => void;
 }
 
 /**
- * The standalone write-off (docs/ARCHITECTURE.md §67) outside the student
- * record - opened from Payments -> Who owes you. Same form as the record's
- * Close out panel (ReasonForm) and the same rules: always the full
- * remaining balance, its own reason ("Other" needs a note), and the server
- * re-checks the balance; if it changed, the lists refresh and the user
- * reopens it to review the new amount.
+ * Write off (docs/ARCHITECTURE.md §67) - opened from the student record's
+ * Balance box and from Payments -> Who owes you; owner/admin only, for a
+ * Dropped or Completed student who owes. Always the full remaining
+ * balance, its own reason ("Other" needs a note), and the server re-checks
+ * the balance; if it changed, the lists refresh and the user reopens it to
+ * review the new amount.
  */
 export const WriteOffDialog: React.FC<WriteOffDialogProps> = ({ student, onClose }) => {
   const queryClient = useQueryClient();

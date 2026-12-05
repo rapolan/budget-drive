@@ -71,8 +71,12 @@ export const ArchivePage: React.FC = () => {
   });
 
   const worklist: ArchiveReadyEntry[] = React.useMemo(() => worklistData?.data || [], [worklistData]);
-  // Students who would be ready but still owe - never listed (§67).
+  // Students who would be ready but whose money isn't settled - never
+  // listed (§67): still owing, holding credit to refund, or a balance that
+  // can't be worked out.
   const waitingOnBalance = worklistData?.waitingOnBalance?.count ?? 0;
+  const waitingOnRefund = worklistData?.waitingOnRefund?.count ?? 0;
+  const waitingOnUnknown = worklistData?.waitingOnUnknownBalance?.count ?? 0;
   const held: HeldStudentEntry[] = React.useMemo(() => heldData?.data || [], [heldData]);
   const sealed: ArchivedStudentEntry[] = React.useMemo(() => sealedData?.data || [], [sealedData]);
 
@@ -191,12 +195,26 @@ export const ArchivePage: React.FC = () => {
               {' '}- they appear here once it's paid or written off (see Who owes you).
             </p>
           )}
+          {!worklistLoading && waitingOnRefund > 0 && (
+            <p className="mb-3 text-sm text-tx-secondary">
+              <Link to="/payments" className="font-medium text-primary hover:underline">
+                {waitingOnRefund} {waitingOnRefund === 1 ? 'student' : 'students'} waiting on a refund
+              </Link>
+              {' '}- they appear here once their credit is refunded (see Credits to refund).
+            </p>
+          )}
+          {!worklistLoading && waitingOnUnknown > 0 && (
+            <p className="mb-3 text-sm text-tx-secondary">
+              {waitingOnUnknown} {waitingOnUnknown === 1 ? 'student' : 'students'} waiting on an unknown balance - check
+              the enrollment cost on their record.
+            </p>
+          )}
 
           {!worklistLoading && worklist.length === 0 && (
             <EmptyState
               icon={<ArchiveIcon className="h-10 w-10" />}
               title="Nothing ready to archive"
-              description="Completed students whose permit has expired, who've gone quiet past the inactivity grace period, or whose DE completion year has rolled over will show up here - as will withdrawn and closed-out students who owe nothing."
+              description="Completed students whose permit has expired, who've gone quiet past the inactivity grace period, or whose DE completion year has rolled over will show up here - as will withdrawn and dropped students whose balance is settled."
             />
           )}
 

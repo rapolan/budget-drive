@@ -3,10 +3,10 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'react-router-dom';
 import { Plus, Search, Edit, Trash2, Calendar, LogOut, CheckCircle, Users, LayoutGrid, LayoutList, Phone, Mail, UserCheck, AlertCircle, TrendingUp, GraduationCap, ChevronDown, X, ArrowUpDown, DollarSign } from 'lucide-react';
 import { studentsApi, lessonsApi, dashboardApi, searchApi, guardiansApi, enrollmentsApi, feeFlagsApi } from '@/api';
-import type { Student, Guardian, LinkedStudent, Lesson } from '@/types';
+import type { Student, Guardian, LinkedStudent, Lesson, StudentLifecycleStatus } from '@/types';
 import { StudentModal } from '@/components/students/StudentModal';
 import { DeleteStudentDialog } from '@/components/students/DeleteStudentDialog';
-import { CloseOutDialog } from '@/components/students/CloseOutDialog';
+import { DropStudentDialog } from '@/components/students/DropStudentDialog';
 import { StudentProgressBar } from '@/components/students/StudentProgressBar';
 import { StudentStatusBadge } from '@/components/students/StudentStatusBadge';
 import type { GuardianPrefill } from '@/components/students/StudentModal';
@@ -50,6 +50,15 @@ const BTW_STATUS_FILTER_VALUES: BtwStatusFilter[] = ['all', 'scheduled', 'ready_
 const isBtwStatusFilter = (v: string): v is BtwStatusFilter => (BTW_STATUS_FILTER_VALUES as string[]).includes(v);
 const DE_STATUS_FILTER_VALUES: DeStatusFilter[] = ['all', 'in_class', 'unassigned', 'completed', 'awaiting_cert', 'online_in_progress', 'no_enrollment'];
 const isDeStatusFilter = (v: string): v is DeStatusFilter => (DE_STATUS_FILTER_VALUES as string[]).includes(v);
+// Active / Dropped / Completed / Archived (§67) - resolved and filtered
+// server-side (GET /students?status=), so pages and counts are right.
+const LIFECYCLE_CHIPS: { value: StudentLifecycleStatus; label: string }[] = [
+  { value: 'active', label: 'Active' },
+  { value: 'dropped', label: 'Dropped' },
+  { value: 'completed', label: 'Completed' },
+  { value: 'archived', label: 'Archived' },
+];
+const isLifecycleStatus = (v: string): v is StudentLifecycleStatus => LIFECYCLE_CHIPS.some((c) => c.value === v);
 
 export const StudentsPage: React.FC = () => {
   const location = useLocation();
@@ -105,6 +114,17 @@ export const StudentsPage: React.FC = () => {
     pickupAddress: string;
   } | undefined>(undefined);
   const [currentPage, setCurrentPage] = useState(1);
+  // Defaults to Active: dropped, completed and archived students are one
+  // click away, not mixed into the daily working list.
+  const [lifecycle, setLifecycleState] = useSessionState<StudentLifecycleStatus>(
+    'students-lifecycle',
+    'active',
+    isLifecycleStatus
+  );
+  const setLifecycle = (value: StudentLifecycleStatus) => {
+    setLifecycleState(value);
+    setCurrentPage(1);
+  };
   const [comparisonMode, setComparisonMode] = useState<'month' | 'year'>('month');
   const [sortBy, setSortBy] = useState<SortOption>('name');
   const [isGuardianModalOpen, setIsGuardianModalOpen] = useState(false);
@@ -173,9 +193,10 @@ export const StudentsPage: React.FC = () => {
   }, [location.state]);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['students', currentPage],
-    queryFn: () => studentsApi.getAll(currentPage, 50),
+    queryKey: ['students', currentPage, lifecycle],
+    queryFn: () => studentsApi.getAll(currentPage, 50, lifecycle),
   });
+  const lifecycleCounts = data?.statusCounts;
 
   // Unified cross-type search: typing 2+ characters overlays mixed
   // student+guardian results regardless of the active tab (Constraint B -
@@ -214,8 +235,11 @@ export const StudentsPage: React.FC = () => {
   // Owner/admin only, matching the server's route gate.
   const [deletingStudent, setDeletingStudent] = useState<Student | null>(null);
   const canDeleteStudents = user?.role === 'owner' || user?.role === 'admin';
-  // Close out student (§67) - reached from the blocked-delete dialog's
-  // "Close out instead" (and from the student record). Owner/admin only.
+  // Owner/admin/staff see money (the Balance box); instructors never do.
+  const canSeeMoney = canDeleteStudents || user?.role === 'staff';
+  // Drop student (§67; internally close-out) - from the ⋯ menu, the
+  // blocked-delete dialog's "Drop instead" and the student record.
+  // Owner/admin only.
   const [closingOutStudent, setClosingOutStudent] = useState<Student | null>(null);
 
   const markContactedMutation = useMutation({
@@ -283,16 +307,16 @@ export const StudentsPage: React.FC = () => {
   };
 
   // The one per-student "More" (⋯) menu - identical in the card and table
-  // views. Only what this role may do is listed: Close out and Delete are
-  // owner/admin only, and Close out appears only when the server says it is
-  // available for this student (student.closeOutAvailable, the same rule it
-  // enforces). The quick status buttons (contacted / complete / fees) stay
-  // on the row itself.
+  // views. Only what this role may do is listed: Drop student and Delete
+  // are owner/admin only, and Drop student appears only when the server
+  // says it is available for this student (student.closeOutAvailable, the
+  // same rule it enforces). The quick status buttons (contacted / complete
+  // / fees) stay on the row itself.
   const studentMenuItems = (student: Student): ActionMenuItem[] => [
     { key: 'edit', label: 'Edit', icon: <Edit className="h-4 w-4" />, onSelect: () => handleEdit(student) },
     { key: 'book', label: 'Book lesson', icon: <Calendar className="h-4 w-4" />, onSelect: () => handleBookLesson(student, null) },
     ...(canDeleteStudents && student.closeOutAvailable
-      ? [{ key: 'close-out', label: 'Close out', icon: <LogOut className="h-4 w-4" />, onSelect: () => setClosingOutStudent(student) }]
+      ? [{ key: 'close-out', label: 'Drop student', icon: <LogOut className="h-4 w-4" />, onSelect: () => setClosingOutStudent(student) }]
       : []),
     ...(canDeleteStudents
       ? [{ key: 'delete', label: 'Delete', icon: <Trash2 className="h-4 w-4" />, destructive: true, onSelect: () => setDeletingStudent(student) }]
@@ -459,12 +483,12 @@ export const StudentsPage: React.FC = () => {
         info: { ...displayStatus.info, displayStatus: 'Not Enrolled', reason: 'No program enrollment yet' },
       };
     }
-    // A closed-out student (§67) reads the same on either track: "Closed
-    // out - owes $150" / "Closed out - Moved away" (the BTW track gets this
-    // from computeStudentStatus already).
+    // A dropped student (§67) reads the same on either track: "Dropped -
+    // owes $150" / "Dropped - Moved away" (the BTW track gets this from
+    // computeStudentStatus already).
     const closeOutLabel = getCloseOutLabel(student);
     if (displayStatus.kind === 'de' && closeOutLabel) {
-      displayStatus = { kind: 'de', info: { status: 'withdrawn', displayStatus: 'Closed out', reason: closeOutLabel } };
+      displayStatus = { kind: 'de', info: { status: 'withdrawn', displayStatus: 'Dropped', reason: closeOutLabel } };
     }
     const displayReason = displayStatus.kind === 'de'
       ? displayStatus.info.reason
@@ -856,6 +880,23 @@ export const StudentsPage: React.FC = () => {
 
       {activeView === 'students' && (
       <>
+      {/* Status (§67): Active / Dropped / Completed / Archived. Filtered
+          on the server; every count below (program tabs, cards, chips)
+          follows it, because it counts only the students loaded here. */}
+      <div role="group" aria-label="Student status" className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-medium text-tx-secondary">Show:</span>
+        {LIFECYCLE_CHIPS.map((chip) => (
+          <FilterButton
+            key={chip.value}
+            label={chip.label}
+            isActive={lifecycle === chip.value}
+            onClick={() => setLifecycle(chip.value)}
+            count={lifecycleCounts?.[chip.value]}
+            variant="default"
+          />
+        ))}
+      </div>
+
       {/* Program tabs - Notion-style views. Behind-the-Wheel / Driver
           Education / All each swap their own cards + status filters +
           columns as one coherent presentation, not a filter narrowing an
@@ -1578,7 +1619,7 @@ export const StudentsPage: React.FC = () => {
                                 right-side column (the name is always
                                 on-screen; a far-right column needed
                                 scrolling). The "More" (⋯) menu holds Edit,
-                                Book lesson, Close out and Delete - the same
+                                Book lesson, Drop student and Delete - the same
                                 menu as the card view - and is always
                                 visible. The quick status buttons beside it
                                 keep the (hover: hover)-gated reveal: hidden
@@ -1846,6 +1887,7 @@ export const StudentsPage: React.FC = () => {
           onViewGuardian={handleSelectSearchedGuardian}
           initialTab={modalInitialTab}
           canCloseOut={canDeleteStudents}
+          canSeeMoney={canSeeMoney}
         />
       )}
 
@@ -1856,7 +1898,7 @@ export const StudentsPage: React.FC = () => {
         onCloseOut={canDeleteStudents ? (s) => setClosingOutStudent(s) : undefined}
       />
 
-      <CloseOutDialog student={closingOutStudent} onClose={() => setClosingOutStudent(null)} />
+      <DropStudentDialog student={closingOutStudent} onClose={() => setClosingOutStudent(null)} />
 
       {/* SmartBookingForm - for booking lessons */}
       {isSmartBookingOpen && (

@@ -1,33 +1,40 @@
 /**
- * Read helpers for close-out records (docs/ARCHITECTURE.md §67). Kept apart
- * from closeOutService so studentService can attach a student's close-out
- * without importing the whole close-out flow (which itself uses
- * studentService's archive seal).
+ * Read helpers for drop records (docs/ARCHITECTURE.md §67). "Drop student"
+ * is the user-facing name; internally it is still a "close-out" (the
+ * /close-out API paths and the student_close_outs table). Kept apart from
+ * closeOutService so studentService can attach a student's drop without
+ * importing the whole drop flow.
  */
 
 import { query } from '../config/database';
-import { StudentCloseOutSummary } from '../types';
+import { StudentCloseOutSummary, StudentLifecycleStatus } from '../types';
 import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone, tenantLocalDateSql } from '../utils/tenantTime';
 
-/** The facts the close-out availability rule needs, per student. */
+/** The facts the drop / write-off / status rules need, per student. */
 export interface CloseOutAvailabilityFacts {
   archived: boolean;
   // Any enrollment with status 'active'.
   hasActive: boolean;
   // Any enrollment withdrawn and not completed (a plain Withdraw, before
-  // Close out existed, can still be closed out once).
+  // Drop student existed, can still be dropped once).
   hasOpenWithdrawn: boolean;
   // Any student_close_outs row for this student.
   hasCloseOut: boolean;
+  // Any completed enrollment.
+  hasCompleted: boolean;
+  // Any payment (any status) or write-off on record - read only where the
+  // facts came from closeOutFactsColumnsSql (the Balance box's "money
+  // history"); not part of any rule above.
+  hasMoneyRecords?: boolean;
 }
 
 /**
- * THE close-out availability rule (docs/ARCHITECTURE.md §67): null when
- * Close out can run, otherwise the reason it can't. closeOutService uses it
- * to refuse, and the student list/detail use it to decide whether to offer
- * the action at all - one rule, so the button is never shown for a student
- * the server would refuse.
+ * THE drop availability rule (docs/ARCHITECTURE.md §67): null when Drop
+ * student can run, otherwise the reason it can't. closeOutService uses it to
+ * refuse, and the student list/detail use it to decide whether to offer the
+ * action at all - one rule, so the button is never shown for a student the
+ * server would refuse.
  */
 export function closeOutUnavailableReasonFor(facts: CloseOutAvailabilityFacts): string | null {
   if (facts.archived) {
@@ -36,33 +43,50 @@ export function closeOutUnavailableReasonFor(facts: CloseOutAvailabilityFacts): 
   const hasLegacyWithdrawn = !facts.hasCloseOut && facts.hasOpenWithdrawn;
   if (!facts.hasActive && !hasLegacyWithdrawn) {
     return facts.hasCloseOut
-      ? 'This student is already closed out.'
-      : 'This student has no active enrollment to close out. A student who finished can be archived instead.';
+      ? 'This student is already dropped.'
+      : 'This student has no active enrollment to drop. A student who finished can be archived instead.';
   }
   return null;
 }
 
 /**
- * THE standalone write-off rule (POST /students/:id/write-off): only a
- * closed-out student with no active enrollment, not archived. Whether
+ * THE student status shown on chips and used by the Students list filter:
+ * archived, else active (any active enrollment), else dropped (a withdrawn,
+ * not-completed enrollment), else completed (a completed enrollment), else
+ * active (a new student with no enrollment yet). studentLifecycleSql is the
+ * same rule in SQL - dropBalanceRealDb.integration.test.ts ("lifecycle
+ * filter") proves they agree on every status.
+ */
+export function studentLifecycleFor(facts: CloseOutAvailabilityFacts): StudentLifecycleStatus {
+  if (facts.archived) return 'archived';
+  if (facts.hasActive) return 'active';
+  if (facts.hasOpenWithdrawn) return 'dropped';
+  if (facts.hasCompleted) return 'completed';
+  return 'active';
+}
+
+/**
+ * THE standalone write-off rule (POST /students/:id/write-off): any student
+ * who is not active - Dropped or Completed - and not archived. Whether
  * anything is owed is checked separately against the live balance.
  */
 export function writeOffUnavailableReasonFor(facts: CloseOutAvailabilityFacts): string | null {
   if (facts.archived) {
     return 'This student is archived. Restore them from the Archive first.';
   }
-  if (!facts.hasCloseOut || facts.hasActive) {
-    return "Only a closed-out student's balance can be written off here.";
+  const status = studentLifecycleFor(facts);
+  if (status !== 'dropped' && status !== 'completed') {
+    return "Only a dropped or completed student's balance can be written off.";
   }
   return null;
 }
 
 /**
- * Extra columns for a `FROM students <alias>` SELECT that carry the
- * availability facts with the student row itself - no extra query, for a
- * list or a single record. Every subquery is tenant-scoped through the
- * student row (which the caller's WHERE already filters by tenant_id).
- * Read them back with takeCloseOutFacts.
+ * Extra columns for a `FROM students <alias>` SELECT that carry the facts
+ * with the student row itself - no extra query, for a list or a single
+ * record. Every subquery is tenant-scoped through the student row (which
+ * the caller's WHERE already filters by tenant_id). Read them back with
+ * takeCloseOutFacts.
  */
 export function closeOutFactsColumnsSql(alias = 's'): string {
   return `,
@@ -73,7 +97,38 @@ export function closeOutFactsColumnsSql(alias = 's'): string {
                WHERE cof_e.tenant_id = ${alias}.tenant_id AND cof_e.student_id = ${alias}.id
                  AND cof_e.status = 'withdrawn' AND cof_e.completed IS NOT TRUE) AS close_out_fact_has_open_withdrawn,
        EXISTS (SELECT 1 FROM student_close_outs cof_c
-               WHERE cof_c.tenant_id = ${alias}.tenant_id AND cof_c.student_id = ${alias}.id) AS close_out_fact_has_close_out`;
+               WHERE cof_c.tenant_id = ${alias}.tenant_id AND cof_c.student_id = ${alias}.id) AS close_out_fact_has_close_out,
+       EXISTS (SELECT 1 FROM enrollments cof_e
+               WHERE cof_e.tenant_id = ${alias}.tenant_id AND cof_e.student_id = ${alias}.id
+                 AND cof_e.completed IS TRUE) AS close_out_fact_has_completed,
+       (EXISTS (SELECT 1 FROM payments cof_p
+                JOIN enrollments cof_e ON cof_e.id = cof_p.enrollment_id AND cof_e.tenant_id = cof_p.tenant_id
+                WHERE cof_p.tenant_id = ${alias}.tenant_id AND cof_e.student_id = ${alias}.id)
+        OR EXISTS (SELECT 1 FROM balance_write_offs cof_w
+                   JOIN enrollments cof_e ON cof_e.id = cof_w.enrollment_id AND cof_e.tenant_id = cof_w.tenant_id
+                   WHERE cof_w.tenant_id = ${alias}.tenant_id AND cof_e.student_id = ${alias}.id)
+       ) AS close_out_fact_has_money_records`;
+}
+
+/**
+ * studentLifecycleFor as one SQL expression over a `students <alias>` row,
+ * for filtering and counting the Students list in the database (so the
+ * pages and totals are right, not filtered one page at a time).
+ */
+export function studentLifecycleSql(alias = 's'): string {
+  return `CASE
+    WHEN ${alias}.archived_at IS NOT NULL THEN 'archived'
+    WHEN EXISTS (SELECT 1 FROM enrollments lc_e
+                 WHERE lc_e.tenant_id = ${alias}.tenant_id AND lc_e.student_id = ${alias}.id
+                   AND lc_e.status = 'active') THEN 'active'
+    WHEN EXISTS (SELECT 1 FROM enrollments lc_e
+                 WHERE lc_e.tenant_id = ${alias}.tenant_id AND lc_e.student_id = ${alias}.id
+                   AND lc_e.status = 'withdrawn' AND lc_e.completed IS NOT TRUE) THEN 'dropped'
+    WHEN EXISTS (SELECT 1 FROM enrollments lc_e
+                 WHERE lc_e.tenant_id = ${alias}.tenant_id AND lc_e.student_id = ${alias}.id
+                   AND lc_e.completed IS TRUE) THEN 'completed'
+    ELSE 'active'
+  END`;
 }
 
 /** The same facts from a raw (snake_case) row that selected those columns. */
@@ -83,6 +138,8 @@ export function closeOutFactsFromRow(row: Record<string, unknown>, archived: boo
     hasActive: row.close_out_fact_has_active === true,
     hasOpenWithdrawn: row.close_out_fact_has_open_withdrawn === true,
     hasCloseOut: row.close_out_fact_has_close_out === true,
+    hasCompleted: row.close_out_fact_has_completed === true,
+    hasMoneyRecords: row.close_out_fact_has_money_records === true,
   };
 }
 
@@ -97,18 +154,22 @@ export function takeCloseOutFacts(student: object): CloseOutAvailabilityFacts {
     hasActive: row.closeOutFactHasActive === true,
     hasOpenWithdrawn: row.closeOutFactHasOpenWithdrawn === true,
     hasCloseOut: row.closeOutFactHasCloseOut === true,
+    hasCompleted: row.closeOutFactHasCompleted === true,
+    hasMoneyRecords: row.closeOutFactHasMoneyRecords === true,
   };
   delete row.closeOutFactHasActive;
   delete row.closeOutFactHasOpenWithdrawn;
   delete row.closeOutFactHasCloseOut;
+  delete row.closeOutFactHasCompleted;
+  delete row.closeOutFactHasMoneyRecords;
   return facts;
 }
 
 /**
- * Each student's most recent close-out - only for students with no active
- * enrollment now (a student closed out and later re-enrolled is no longer
- * "closed out"). Tenant-scoped on every table. One query for the whole
- * list, not N+1.
+ * Each student's most recent drop - only for students with no active
+ * enrollment now (a student dropped and later re-enrolled is no longer
+ * "dropped"). Tenant-scoped on every table. One query for the whole list,
+ * not N+1.
  */
 export async function getLatestCloseOutsBatch(
   tenantId: string,

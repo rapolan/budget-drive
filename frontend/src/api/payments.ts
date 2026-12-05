@@ -11,6 +11,7 @@ import type {
   AdjustmentReasonCode,
   PaymentQuickAmounts,
   DuplicatePaymentCheck,
+  CreditToRefundRow,
 } from '@/types';
 
 export interface CreateAdjustmentInput {
@@ -20,6 +21,9 @@ export interface CreateAdjustmentInput {
   amount?: number;
   reasonCode: AdjustmentReasonCode;
   note?: string;
+  // Required for 'refund' (how the money went back - one of the payment
+  // methods); never sent for 'void'.
+  refundMethod?: string;
 }
 
 export const paymentsApi = {
@@ -129,6 +133,32 @@ export const paymentsApi = {
         ...r,
         amountOwed: Number(r.amountOwed),
         studentAmountOwed: r.studentAmountOwed == null ? undefined : Number(r.studentAmountOwed),
+      })),
+    };
+  },
+
+  // Credits to refund (§67): students holding credit, any status. With a
+  // studentId, just that student (the Refund credit dialog).
+  getCreditsToRefund: async (studentId?: string) => {
+    const response = await apiClient.get<ApiResponse<CreditToRefundRow[]>>('/payments/credits-to-refund', {
+      params: studentId ? { studentId } : undefined,
+    });
+    const n = (v: unknown) => Number(v ?? 0);
+    return {
+      ...response.data,
+      data: (response.data.data ?? []).map((r) => ({
+        ...r,
+        credit: n(r.credit),
+        enrollments: r.enrollments.map((e) => ({
+          ...e,
+          credit: n(e.credit),
+          payments: e.payments.map((p) => ({
+            ...p,
+            amount: n(p.amount),
+            alreadyRefunded: n(p.alreadyRefunded),
+            remaining: n(p.remaining),
+          })),
+        })),
       })),
     };
   },

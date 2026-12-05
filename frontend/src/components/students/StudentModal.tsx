@@ -12,7 +12,8 @@ import { LessonHistoryTimeline } from './LessonHistoryTimeline';
 import { GuardianSubPanel, type DisplayGuardian } from './GuardianSubPanel';
 import { EnrollmentSubPanel } from './EnrollmentSubPanel';
 import { CloseOutPanel } from './CloseOutPanel';
-import { CloseOutDialog } from './CloseOutDialog';
+import { DropStudentDialog } from './DropStudentDialog';
+import { BalanceBox } from './BalanceBox';
 import { DuplicateGuardianConfirm } from '@/components/guardians/DuplicateGuardianConfirm';
 import { ModalShell } from '@/components/common/ModalShell';
 import { Button } from '@/components/common/Button';
@@ -109,13 +110,16 @@ interface StudentModalProps {
   // so it lands directly on the existing waive-with-reason flow there,
   // instead of duplicating that flow inline in the list.
   initialTab?: 'details' | 'progress' | 'enrollments' | 'history';
-  // Owner/admin (the page knows the role): shows "Close out student" and the
-  // write-off/reversal actions on the Enrollments tab (§67). The server
-  // gates every one of these routes too.
+  // Owner/admin (the page knows the role): shows "Drop student" in the
+  // header, Refund credit / Write off in the Balance box and write-off
+  // reversal on the Enrollments tab (§67; internally "close-out"). The
+  // server gates every one of these routes too.
   canCloseOut?: boolean;
+  // Owner/admin/staff: the Balance box (and Record payment / History).
+  canSeeMoney?: boolean;
 }
 
-export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, onBookLesson, initialEnrollmentPreset, prefillFromGuardian, onViewGuardian, initialTab, canCloseOut = false }) => {
+export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, onBookLesson, initialEnrollmentPreset, prefillFromGuardian, onViewGuardian, initialTab, canCloseOut = false, canSeeMoney = false }) => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { settings, tenantNow } = useTenant();
@@ -257,14 +261,15 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   const { data: studentDetailData } = useQuery({
     queryKey: ['students', student?.id, 'detail'],
     queryFn: () => studentsApi.getById(student!.id),
-    // Owner/admin also need it on open, for the header's Close out button
-    // (closeOutAvailable) - refreshed by CloseOutDialog's ['students']
-    // invalidation, so it never offers Close out twice.
-    enabled: isEditing && !!student && (activeTab === 'enrollments' || canCloseOut),
+    // Owner/admin also need it on open, for the header's Drop student button
+    // (closeOutAvailable), and owner/admin/staff for the Balance box -
+    // refreshed by every money/drop action's ['students'] invalidation, so
+    // it never offers Drop twice or shows a stale balance.
+    enabled: isEditing && !!student && (activeTab === 'enrollments' || canCloseOut || canSeeMoney),
   });
   const closeOutAvailable = (studentDetailData?.data ?? student)?.closeOutAvailable === true;
   const hasCompletedInternalDe = studentDetailData?.data?.hasCompletedInternalDe ?? false;
-  // Close out student (§67) - opened from the Enrollments tab.
+  // Drop student (§67) - opened from the header.
   const [isClosingOut, setIsClosingOut] = useState(false);
 
   const studentLessons = lessonsData?.data?.filter(l => l.studentId === student?.id) || [];
@@ -1472,15 +1477,15 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   <span className="sm:hidden">Book</span>
                 </button>
               )}
-              {/* Close out (§67) - owner/admin only, and only when the
+              {/* Drop student (§67) - owner/admin only, and only when the
                   server says it is available for this student (the same
-                  rule it enforces: never for a completed, closed-out or
+                  rule it enforces: never for a completed, dropped or
                   archived student). */}
               {isEditing && student && canCloseOut && closeOutAvailable && (
                 <Button type="button" variant="secondary" onClick={() => setIsClosingOut(true)}>
                   <LogOut className="h-4 w-4" aria-hidden="true" />
-                  <span className="hidden sm:inline">Close out</span>
-                  <span className="sr-only sm:hidden">Close out</span>
+                  <span className="hidden sm:inline">Drop student</span>
+                  <span className="sr-only sm:hidden">Drop student</span>
                 </Button>
               )}
               <button
@@ -1627,6 +1632,18 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
               onCreateSeparate={handleCreateSeparateFromDuplicate}
               onCancel={() => setShowDuplicateConfirm(false)}
             />
+          )}
+
+          {/* The Balance box (§67) - first thing on the main tab, for any
+              student with money history. */}
+          {activeTab === 'details' && !showDuplicateConfirm && isEditing && student && (
+            <div className="mb-6">
+              <BalanceBox
+                student={studentDetailData?.data ?? student}
+                canSeeMoney={canSeeMoney}
+                canManageMoney={canCloseOut}
+              />
+            </div>
           )}
 
           {activeTab === 'details' && !showDuplicateConfirm && (
@@ -3178,7 +3195,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
               <CloseOutPanel
                 studentId={student.id}
                 closeOut={studentDetailData?.data?.closeOut ?? null}
-                outstanding={Number(studentDetailData?.data?.paymentSummary?.outstandingBalance ?? 0)}
+                hasMoneyHistory={canSeeMoney && studentDetailData?.data?.balance?.hasMoneyHistory === true}
                 archived={Boolean(studentDetailData?.data?.archivedAt)}
                 canManage={canCloseOut && !!studentDetailData?.data}
               />
@@ -3474,9 +3491,9 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
           )}
         </div>
 
-        {/* Close out (§67), opened from the header's Close out button. */}
+        {/* Drop student (§67), opened from the header's Drop student button. */}
         {isEditing && student && (
-          <CloseOutDialog
+          <DropStudentDialog
             student={isClosingOut ? { id: student.id, fullName: student.fullName } : null}
             onClose={() => setIsClosingOut(false)}
           />

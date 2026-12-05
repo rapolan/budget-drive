@@ -191,6 +191,7 @@ describe('real-Postgres: payment_adjustments (payments-adjustments)', () => {
 
     const first = await adjustmentService.createAdjustment(realTenantId, paymentId, adminUserId, {
       adjustmentType: 'refund',
+      refundMethod: 'cash',
       amount: 60,
       reasonCode: 'overpaid',
     });
@@ -199,6 +200,7 @@ describe('real-Postgres: payment_adjustments (payments-adjustments)', () => {
     await expect(
       adjustmentService.createAdjustment(realTenantId, paymentId, adminUserId, {
         adjustmentType: 'refund',
+        refundMethod: 'cash',
         amount: 41, // only $40 remains
         reasonCode: 'overpaid',
       })
@@ -222,11 +224,13 @@ describe('real-Postgres: payment_adjustments (payments-adjustments)', () => {
     const results = await Promise.allSettled([
       adjustmentService.createAdjustment(realTenantId, paymentId, adminUserId, {
         adjustmentType: 'refund',
+        refundMethod: 'cash',
         amount: 70,
         reasonCode: 'overpaid',
       }),
       adjustmentService.createAdjustment(realTenantId, paymentId, adminUserId, {
         adjustmentType: 'refund',
+        refundMethod: 'cash',
         amount: 70,
         reasonCode: 'overpaid',
       }),
@@ -250,6 +254,7 @@ describe('real-Postgres: payment_adjustments (payments-adjustments)', () => {
 
     await adjustmentService.createAdjustment(realTenantId, paymentId, adminUserId, {
       adjustmentType: 'refund',
+      refundMethod: 'cash',
       amount: 20,
       reasonCode: 'overpaid',
     });
@@ -265,6 +270,7 @@ describe('real-Postgres: payment_adjustments (payments-adjustments)', () => {
     await expect(
       adjustmentService.createAdjustment(realTenantId, paymentId, adminUserId, {
         adjustmentType: 'refund',
+        refundMethod: 'cash',
         amount: 1,
         reasonCode: 'overpaid',
       })
@@ -293,6 +299,7 @@ describe('real-Postgres: payment_adjustments (payments-adjustments)', () => {
     await expect(
       adjustmentService.createAdjustment(realTenantId, pendingPaymentId, adminUserId, {
         adjustmentType: 'refund',
+        refundMethod: 'cash',
         amount: 10,
         reasonCode: 'overpaid',
       })
@@ -305,6 +312,7 @@ describe('real-Postgres: payment_adjustments (payments-adjustments)', () => {
     const { paymentId } = await makeStudentEnrollmentPayment(realTenantId, 300, 100);
     const adjustment = await adjustmentService.createAdjustment(realTenantId, paymentId, adminUserId, {
       adjustmentType: 'refund',
+      refundMethod: 'cash',
       amount: 25,
       reasonCode: 'overpaid',
     });
@@ -331,6 +339,7 @@ describe('real-Postgres: payment_adjustments (payments-adjustments)', () => {
     await expect(
       adjustmentService.createAdjustment(realTenantId, paymentId, adminUserId, {
         adjustmentType: 'refund',
+        refundMethod: 'cash',
         amount: 10,
         reasonCode: 'overpaid',
       })
@@ -353,6 +362,7 @@ describe('real-Postgres: payment_adjustments (payments-adjustments)', () => {
     // Refund $50 - net paid should drop to $250, re-opening a $50 outstanding balance.
     await adjustmentService.createAdjustment(realTenantId, paymentId, adminUserId, {
       adjustmentType: 'refund',
+      refundMethod: 'cash',
       amount: 50,
       reasonCode: 'overpaid',
     });
@@ -435,6 +445,7 @@ describe('real-Postgres: payment_adjustments (payments-adjustments)', () => {
 
       const adjustment = await adjustmentService.createAdjustment(realTenantId, paymentId, adminUserId, {
         adjustmentType: 'refund',
+        refundMethod: 'cash',
         amount: 30,
         reasonCode: 'overpaid',
       });
@@ -505,6 +516,7 @@ describe('real-Postgres: payment_adjustments (payments-adjustments)', () => {
 
       const adjustment = await adjustmentService.createAdjustment(realTenantId, paymentId, adminUserId, {
         adjustmentType: 'refund',
+        refundMethod: 'cash',
         amount: 30,
         reasonCode: 'overpaid',
       });
@@ -551,6 +563,7 @@ describe('real-Postgres: payment_adjustments (payments-adjustments)', () => {
       const { paymentId } = await makeStudentEnrollmentPayment(realTenantId, 300, 300);
       const adjustment = await adjustmentService.createAdjustment(realTenantId, paymentId, adminUserId, {
         adjustmentType: 'refund',
+        refundMethod: 'cash',
         amount: 30,
         reasonCode: 'overpaid',
       });
@@ -579,6 +592,7 @@ describe('real-Postgres: payment_adjustments (payments-adjustments)', () => {
     const { paymentId } = await makeStudentEnrollmentPayment(realTenantId, 300, 100);
     const adjustment = await adjustmentService.createAdjustment(realTenantId, paymentId, adminUserId, {
       adjustmentType: 'refund',
+      refundMethod: 'cash',
       amount: 30,
       reasonCode: 'overpaid',
     });

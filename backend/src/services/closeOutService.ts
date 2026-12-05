@@ -1,24 +1,30 @@
 /**
- * Close out student (docs/ARCHITECTURE.md §67).
+ * Drop student (docs/ARCHITECTURE.md §67). "Drop student" is the
+ * user-facing name; internally it is still a close-out (the /close-out API
+ * paths, the student_close_outs table) - see ARCHITECTURE §67's mapping.
  *
- * One guided, all-or-nothing action for a student who is leaving:
- *   1. a required close-out reason (closed list; a note for "Other"),
+ * One all-or-nothing action for a student who is leaving - ONLY the leaving
+ * part:
+ *   1. a required reason (closed list; a note for "Other"),
  *   2. withdraw every active enrollment with that reason,
  *   3. cancel every FUTURE scheduled lesson (start still ahead, by the
  *      school's clock) through the shared cancel write - past lessons are
- *      never touched,
- *   4. keep the derived unpaid balance owed, or write it all off with its
- *      own reason (append-only balance_write_offs rows),
- *   5. archive - only when nothing is left owed.
+ *      never touched; late-fee flags only where ticked.
+ * The balance is left exactly as it is: a drop NEVER writes off and NEVER
+ * archives. Money is settled later from the Balance box (record a payment,
+ * refund credit, or write off), and the student reaches Ready to Archive
+ * once owed and credit are both $0.
+ *
  * Every step records who and when, and links to ONE student_close_outs row
  * that holds the reason. Everything runs in one transaction with the
  * student, its enrollments and its future lessons locked; the dialog's
  * numbers are re-checked inside it, so a payment or booking that lands
- * between the preview and the confirm rejects the close-out (409) instead
- * of writing a stale amount.
+ * between the preview and the confirm rejects the drop (409) instead of
+ * recording a stale amount.
  *
- * Also here: writing off a closed-out student's remaining balance later
- * (from the student record), reversing a write-off, and listing them.
+ * Also here: writing off a dropped or completed student's remaining
+ * balance (from the Balance box / Who owes you), reversing a write-off, and
+ * listing them.
  */
 
 import crypto from 'crypto';
@@ -48,6 +54,7 @@ import {
   poolQueryable,
   loadEnrollmentBalances,
   totalOutstanding,
+  studentMoney,
   round2,
   EnrollmentBalance,
 } from './balanceService';
@@ -59,7 +66,6 @@ import {
   syncCancelledLessonsToCalendar,
 } from './lessonService';
 import * as feeFlagService from './feeFlagService';
-import { sealAndArchiveStudent } from './studentService';
 import { computeWriteOffLedgerHash } from './receiptService';
 import { closeOutUnavailableReasonFor, writeOffUnavailableReasonFor } from './closeOutRecords';
 
@@ -94,6 +100,8 @@ interface CloseOutState {
   pastLessonsKept: number;
   balances: Map<string, EnrollmentBalance>;
   totalOwed: number;
+  totalCredit: number;
+  balanceUnknown: boolean;
   lateWindowHours: number;
   lateFeeAmount: number;
   contactEmail: string | null;
@@ -162,12 +170,16 @@ async function loadCloseOutState(
     [tenantId, studentId]
   );
 
-  // The balance as it will stand once this close-out cancels the future
-  // lessons (a scheduled lesson counts toward cost until cancelled) - what
-  // the dialog shows, what keep-owed records and what a write-off forgives.
+  // The balance as it will stand once the drop has run: its future lessons
+  // cancelled (a scheduled lesson counts toward cost until cancelled) and
+  // the student no longer active (so "unknown cost counts as $0" applies,
+  // balanceService.costUnknownCountsAsZero) - the dialog's read-only money
+  // line, and what the confirm re-checks.
   const balances = await loadEnrollmentBalances(tenantId, { studentId }, db, {
     excludeLessonIds: futureLessons.map((l) => l.id),
+    asDroppedStudentId: studentId,
   });
+  const money = studentMoney(balances.values());
 
   const settings = await getTenantSettings(tenantId);
   const lateWindowHours = settings?.cancellationFeeWindowHours != null ? Number(settings.cancellationFeeWindowHours) : 0;
@@ -200,6 +212,8 @@ async function loadCloseOutState(
     pastLessonsKept: Number(allLessonsResult.rows[0].n) - futureLessons.length,
     balances,
     totalOwed: totalOutstanding(balances.values()),
+    totalCredit: money.credit,
+    balanceUnknown: money.unknown,
     lateWindowHours,
     lateFeeAmount,
     contactEmail,
@@ -207,10 +221,10 @@ async function loadCloseOutState(
 }
 
 /**
- * Close out is offered for a student still in the working lists who has an
- * active enrollment, or a withdrawn one that was never closed out (a plain
+ * Drop is offered for a student still in the working lists who has an
+ * active enrollment, or a withdrawn one that was never dropped (a plain
  * Withdraw from before this feature). The §66 delete dialog uses the same
- * rule to decide whether to show "Close out instead".
+ * rule to decide whether to show "Drop instead".
  */
 function closeOutUnavailableReason(state: CloseOutState): string | null {
   return closeOutUnavailableReasonFor({
@@ -218,6 +232,7 @@ function closeOutUnavailableReason(state: CloseOutState): string | null {
     hasActive: state.enrollments.some((e) => e.status === 'active'),
     hasOpenWithdrawn: state.enrollments.some((e) => e.status === 'withdrawn' && !e.completed),
     hasCloseOut: state.hasCloseOut,
+    hasCompleted: state.enrollments.some((e) => e.completed),
   });
 }
 
@@ -235,7 +250,12 @@ export interface CloseOutPreview {
   futureLessons: (Omit<FutureLesson, 'hoursUntilStart'> & { withinLateWindow: boolean })[];
   lateWindowHours: number;
   lateFeeAmount: number;
+  // The money as it will stand right after the drop (the dialog's one
+  // read-only line: "Owes you $X" / "You owe them $X credit" / "Balance
+  // settled"). The drop itself never changes it.
   totalOwed: number;
+  totalCredit: number;
+  balanceUnknown: boolean;
   owedByEnrollment: { enrollmentId: string; programType: string; outstanding: number }[];
   // The family has an email on file for the optional summary.
   canNotifyStudent: boolean;
@@ -262,6 +282,8 @@ export async function getCloseOutPreview(tenantId: string, studentId: string): P
     lateWindowHours: state.lateWindowHours,
     lateFeeAmount: state.lateFeeAmount,
     totalOwed: state.totalOwed,
+    totalCredit: state.totalCredit,
+    balanceUnknown: state.balanceUnknown,
     owedByEnrollment: [...state.balances.values()]
       .filter((b) => (b.summary.outstandingBalance ?? 0) > 0)
       .map((b) => ({
@@ -357,21 +379,23 @@ function sameAmount(a: number, b: number): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Close out
+// Drop student
 // ---------------------------------------------------------------------------
 
 export interface CloseOutInput {
   reasonCode: string;
   note?: string | null;
-  balanceAction: 'keep_owed' | 'write_off';
-  writeOffReasonCode?: string | null;
-  writeOffNote?: string | null;
-  // What the dialog showed - re-checked under lock.
+  // What the dialog showed - re-checked under lock. expectedCredit is
+  // optional (null/absent = not checked).
   expectedOutstanding: number;
+  expectedCredit?: number | null;
   expectedFutureLessonIds: string[];
   // Late-window lessons the user ticked "Flag late-cancellation fee" for.
   lateFeeLessonIds?: string[];
   notifyStudent?: boolean;
+  // Removed with the keep-owed/write-off choice: a drop never writes off.
+  // Any request that still asks for one is refused (400), never ignored.
+  balanceAction?: unknown;
 }
 
 export interface CloseOutResult {
@@ -379,9 +403,9 @@ export interface CloseOutResult {
   enrollmentsWithdrawn: number;
   lessonsCancelled: number;
   pastLessonsKept: number;
-  amountWrittenOff: number;
-  amountKeptOwed: number;
-  archived: boolean;
+  // The money left as it is, for the toast/summary.
+  amountOwed: number;
+  amountCredit: number;
   feeFlagsCreated: number;
   studentNotified: boolean;
 }
@@ -392,14 +416,22 @@ export async function closeOutStudent(
   userId: string,
   input: CloseOutInput
 ): Promise<CloseOutResult> {
-  const reasonCode = assertReason<CloseOutReason>(input.reasonCode, CLOSE_OUT_REASONS, 'close-out reason', input.note);
+  const reasonCode = assertReason<CloseOutReason>(input.reasonCode, CLOSE_OUT_REASONS, 'drop reason', input.note);
   const note = cleanNote(input.note);
-  if (input.balanceAction !== 'keep_owed' && input.balanceAction !== 'write_off') {
-    throw new AppError('Invalid balanceAction. Choose one of: keep_owed, write_off.', 400);
+  if (input.balanceAction !== undefined && input.balanceAction !== null && input.balanceAction !== 'keep_owed') {
+    throw new AppError(
+      'Dropping a student never writes off the balance. Drop first, then settle it from the Balance box.',
+      400
+    );
   }
   const expectedOutstanding = Number(input.expectedOutstanding);
   if (!Number.isFinite(expectedOutstanding)) {
     throw new AppError('expectedOutstanding must be a number', 400);
+  }
+  const expectedCredit =
+    input.expectedCredit === undefined || input.expectedCredit === null ? null : Number(input.expectedCredit);
+  if (expectedCredit !== null && !Number.isFinite(expectedCredit)) {
+    throw new AppError('expectedCredit must be a number', 400);
   }
   if (!Array.isArray(input.expectedFutureLessonIds)) {
     throw new AppError('expectedFutureLessonIds must be a list', 400);
@@ -429,9 +461,13 @@ export async function closeOutStudent(
     }
 
     // Re-check what the dialog showed, now that everything is locked.
-    if (!sameAmount(state.totalOwed, expectedOutstanding)) {
+    if (
+      !sameAmount(state.totalOwed, expectedOutstanding) ||
+      (expectedCredit !== null && !sameAmount(state.totalCredit, expectedCredit))
+    ) {
       throw new AppError(BALANCE_CHANGED_MESSAGE, 409, undefined, BALANCE_CHANGED, {
         totalOwed: state.totalOwed,
+        totalCredit: state.totalCredit,
       });
     }
     const futureIds = state.futureLessons.map((l) => l.id).sort();
@@ -450,28 +486,6 @@ export async function closeOutStudent(
       }
     }
 
-    let writeOffReasonCode: WriteOffReason | null = null;
-    let writeOffNote: string | null = null;
-    const owingEnrollments = [...state.balances.values()].filter((b) => (b.summary.outstandingBalance ?? 0) > 0);
-    if (input.balanceAction === 'write_off' && state.totalOwed > 0) {
-      writeOffReasonCode = assertReason<WriteOffReason>(
-        input.writeOffReasonCode,
-        WRITE_OFF_REASONS,
-        'write-off reason',
-        input.writeOffNote
-      );
-      writeOffNote = cleanNote(input.writeOffNote);
-    }
-    const amountWrittenOff = writeOffReasonCode ? state.totalOwed : 0;
-    const amountKeptOwed = round2(state.totalOwed - amountWrittenOff);
-    // Archive needs every enrollment completed or withdrawn once this runs
-    // (or one completed, §16). An enrollment left 'inactive'/'suspended'
-    // (nothing writes those today) just means no archive, never a failure.
-    const sealable =
-      state.enrollments.some((e) => e.completed) ||
-      state.enrollments.every((e) => e.completed || e.status === 'active' || e.status === 'withdrawn');
-    const willArchive = amountKeptOwed === 0 && sealable;
-
     if (notifyStudent && state.futureLessons.length > 0 && !state.contactEmail) {
       throw new AppError('There is no email on file for this student or their guardian.', 400);
     }
@@ -480,7 +494,10 @@ export async function closeOutStudent(
     const activeEnrollmentIds = state.enrollments.filter((e) => e.status === 'active').map((e) => e.id);
     const closeOutId = crypto.randomUUID();
 
-    // 1. The close-out record (its id is what every later step points at).
+    // 1. The drop record (its id is what every later step points at). A
+    //    drop never writes off or archives: amount_written_off is 0,
+    //    archived is false, and amount_kept_owed records what was owed at
+    //    the moment of the drop (left exactly as it is).
     await client.query(
       `INSERT INTO student_close_outs
          (id, tenant_id, student_id, reason_code, note, enrollments_withdrawn, lessons_cancelled,
@@ -494,9 +511,9 @@ export async function closeOutStudent(
         note,
         activeEnrollmentIds.length,
         state.futureLessons.length,
-        amountWrittenOff,
-        amountKeptOwed,
-        willArchive,
+        0,
+        state.totalOwed,
+        false,
         studentNotified,
         userId,
       ]
@@ -527,7 +544,7 @@ export async function closeOutStudent(
         lesson.enrollmentId,
         lesson.id,
         state.lateFeeAmount,
-        `Late cancellation (closed out: ${CLOSE_OUT_REASON_LABELS[reasonCode]})`,
+        `Late cancellation (dropped: ${CLOSE_OUT_REASON_LABELS[reasonCode]})`,
         client
       );
     }
@@ -543,26 +560,8 @@ export async function closeOutStudent(
       );
     }
 
-    // 4. Write off (full remaining balance, per owing enrollment).
-    if (writeOffReasonCode) {
-      for (const b of owingEnrollments) {
-        await insertWriteOff(client, tenantId, {
-          enrollmentId: b.enrollmentId,
-          entryType: 'write_off',
-          amount: b.summary.outstandingBalance ?? 0,
-          reasonCode: writeOffReasonCode,
-          note: writeOffNote,
-          reversesId: null,
-          closeOutId,
-          userId,
-        });
-      }
-    }
-
-    // 5. Archive only when nothing is left owed.
-    if (willArchive) {
-      await sealAndArchiveStudent(client, tenantId, studentId, userId);
-    }
+    // No write-off and no archive here, ever - the balance is settled
+    // later from the Balance box.
 
     await client.query('COMMIT');
 
@@ -572,9 +571,8 @@ export async function closeOutStudent(
       enrollmentsWithdrawn: activeEnrollmentIds.length,
       lessonsCancelled: cancelled.length,
       pastLessonsKept: state.pastLessonsKept,
-      amountWrittenOff,
-      amountKeptOwed,
-      archived: willArchive,
+      amountOwed: state.totalOwed,
+      amountCredit: state.totalCredit,
       feeFlagsCreated: feeLessonIds.length,
       studentNotified,
     };
@@ -589,19 +587,18 @@ export async function closeOutStudent(
   // cancelled, exactly as the normal cancel path does.
   syncCancelledLessonsToCalendar(cancelledLessons, tenantId);
 
-  logger.info('Student closed out', {
+  logger.info('Student dropped', {
     tenantId,
     studentId,
     closeOutId: result.closeOutId,
     reasonCode,
     lessonsCancelled: result.lessonsCancelled,
-    archived: result.archived,
   });
   return result;
 }
 
 // ---------------------------------------------------------------------------
-// Write off a closed-out student's remaining balance later
+// Write off a dropped or completed student's remaining balance
 // ---------------------------------------------------------------------------
 
 export interface WriteOffInput {
@@ -611,11 +608,11 @@ export interface WriteOffInput {
 }
 
 /**
- * Writes off the FULL remaining balance of a closed-out student (no partial
- * amounts), per owing enrollment. Allowed only for a student who is closed
- * out (has a close-out and no active enrollment) and still in the working
- * lists. Does not archive: with the balance settled the student appears on
- * Ready to Archive straight away.
+ * Writes off the FULL remaining balance (no partial amounts), per owing
+ * enrollment, for any student who is not active - Dropped or Completed -
+ * and still in the working lists (writeOffUnavailableReasonFor). Does not
+ * archive: with the balance settled the student appears on Ready to
+ * Archive under their usual rule.
  */
 export async function writeOffStudentBalance(
   tenantId: string,
@@ -651,12 +648,13 @@ export async function writeOffStudentBalance(
       `SELECT count(*) AS n FROM student_close_outs WHERE student_id = $1 AND tenant_id = $2`,
       [studentId, tenantId]
     );
-    // The same rule Who owes you uses to offer Write off.
+    // The same rule the Balance box and Who owes you use to offer Write off.
     const writeOffUnavailable = writeOffUnavailableReasonFor({
       archived: false,
       hasActive: enrollments.rows.some((e) => e.status === 'active'),
       hasOpenWithdrawn: enrollments.rows.some((e) => e.status === 'withdrawn' && !e.completed),
       hasCloseOut: Number(closeOuts.rows[0].n) > 0,
+      hasCompleted: enrollments.rows.some((e) => e.completed === true),
     });
     if (writeOffUnavailable) {
       throw new AppError(writeOffUnavailable, 409, undefined, CLOSE_OUT_NOT_AVAILABLE);
@@ -689,7 +687,7 @@ export async function writeOffStudentBalance(
       );
     }
     await client.query('COMMIT');
-    logger.info('Closed-out balance written off', { tenantId, studentId, amount: owed });
+    logger.info('Balance written off', { tenantId, studentId, amount: owed });
     return { amountWrittenOff: owed, writeOffIds };
   } catch (error) {
     await client.query('ROLLBACK');

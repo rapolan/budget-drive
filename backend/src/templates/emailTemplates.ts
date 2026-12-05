@@ -566,9 +566,9 @@ function escapeHtml(value: string): string {
 }
 
 /**
- * Close out student (§67): ONE email to the family listing every upcoming
- * lesson the close-out cancelled, queued only when "Notify the student"
- * was ticked. Deliberately states no close-out reason (it may be
+ * Drop student (§67, internally a close-out): ONE email to the family
+ * listing every upcoming lesson the drop cancelled, queued only when
+ * "Notify the student" was ticked. Deliberately states no reason (it may be
  * sensitive) - only what was cancelled. Dates/times arrive already
  * formatted in the school's timezone.
  */

@@ -7,6 +7,7 @@ import type { Payment, AdjustmentReasonCode } from '@/types';
 import { formatMoney } from '@/utils/moneyFormat';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { ADJUSTMENT_REASON_LABELS, ADJUSTMENT_REASON_CODES } from '@/utils/adjustmentReasons';
+import { defaultRefundMethod, refundMethodOptions } from '@/utils/paymentMethods';
 
 interface RefundDialogProps {
   isOpen: boolean;
@@ -21,7 +22,9 @@ interface RefundDialogProps {
 /**
  * Refund dialog (payments-adjustments) - amount defaults to and is capped
  * at the full remaining amount, shows what's already been refunded,
- * requires a reason (note required for "Other"), and explains plainly
+ * requires how the money went back ("Refunded by", defaulting to the
+ * payment's own method - migration 011) and a reason (note required for
+ * "Other"), and explains plainly
  * that the original payment stays on record - this is a NEW row, never an
  * edit to the original. Submits via POST /payments/:id/adjustments
  * (adjustmentType: 'refund').
@@ -31,6 +34,7 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({ isOpen, onClose, pay
   const [amount, setAmount] = useState(remainingAmount);
   const [reasonCode, setReasonCode] = useState<AdjustmentReasonCode>('overpaid');
   const [note, setNote] = useState('');
+  const [refundMethod, setRefundMethod] = useState(defaultRefundMethod(payment?.paymentMethod));
   const [error, setError] = useState<string | null>(null);
 
   // Reset to the full remaining amount every time the dialog opens for a
@@ -41,9 +45,10 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({ isOpen, onClose, pay
       setAmount(remainingAmount);
       setReasonCode('overpaid');
       setNote('');
+      setRefundMethod(defaultRefundMethod(payment?.paymentMethod));
       setError(null);
     }
-  }, [isOpen, remainingAmount]);
+  }, [isOpen, remainingAmount, payment?.paymentMethod]);
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -52,6 +57,7 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({ isOpen, onClose, pay
         amount,
         reasonCode,
         note: note.trim() || undefined,
+        refundMethod,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['payments'] });
@@ -67,7 +73,8 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({ isOpen, onClose, pay
 
   const alreadyRefunded = payment.amount - remainingAmount;
   const noteRequired = reasonCode === 'other';
-  const canSubmit = amount > 0 && amount <= remainingAmount && (!noteRequired || note.trim().length > 0);
+  const canSubmit =
+    amount > 0 && amount <= remainingAmount && refundMethod !== '' && (!noteRequired || note.trim().length > 0);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -124,6 +131,24 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({ isOpen, onClose, pay
           {amount > remainingAmount && (
             <p className="mt-1 text-xs text-status-danger-text">Cannot exceed the remaining amount.</p>
           )}
+        </div>
+
+        <div>
+          <label htmlFor="refund-method" className="block text-sm font-medium text-tx-secondary mb-1">
+            Refunded by
+          </label>
+          <select
+            id="refund-method"
+            value={refundMethod}
+            onChange={(e) => setRefundMethod(e.target.value)}
+            className="block w-full rounded-lg border border-edge-strong py-2 px-3 bg-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+          >
+            {refundMethodOptions(payment.paymentMethod).map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </select>
         </div>
 
         <div>
