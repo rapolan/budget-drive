@@ -572,7 +572,7 @@ describe('getNeedsAttentionReasons', () => {
   });
 });
 
-describe('getCloseOutLabel - Close out student (docs/ARCHITECTURE.md section 67)', () => {
+describe('getCloseOutLabel - Drop student (docs/ARCHITECTURE.md section 67)', () => {
   const closeOut = {
     id: 'co-1',
     reasonCode: 'moved_away',
@@ -591,27 +591,37 @@ describe('getCloseOutLabel - Close out student (docs/ARCHITECTURE.md section 67)
 
   it('shows what is still owed while a balance remains (string numerics coerced, ".00" trimmed)', () => {
     const paymentSummary = { outstandingBalance: '150.00' as unknown as number } as Student['paymentSummary'];
-    expect(getCloseOutLabel({ closeOut, paymentSummary })).toBe('Closed out - owes $150');
+    expect(getCloseOutLabel({ closeOut, paymentSummary })).toBe('Dropped - owes $150');
     expect(
       getCloseOutLabel({ closeOut, paymentSummary: { outstandingBalance: 42.5 } as Student['paymentSummary'] })
-    ).toBe('Closed out - owes $42.50');
+    ).toBe('Dropped - owes $42.50');
+  });
+
+  it('prefers the Balance box figures when present, and names a credit to refund', () => {
+    const paymentSummary = { outstandingBalance: 0 } as Student['paymentSummary'];
+    expect(
+      getCloseOutLabel({ closeOut, paymentSummary, balance: { owed: 0, credit: 200, unknown: false, hasMoneyHistory: true } })
+    ).toBe('Dropped - $200 credit to refund');
+    expect(
+      getCloseOutLabel({ closeOut, paymentSummary, balance: { owed: 75, credit: 0, unknown: false, hasMoneyHistory: true } })
+    ).toBe('Dropped - owes $75');
   });
 
   it('shows the reason once nothing is owed', () => {
     expect(
       getCloseOutLabel({ closeOut, paymentSummary: { outstandingBalance: 0 } as Student['paymentSummary'] })
-    ).toBe('Closed out - Moved away');
+    ).toBe('Dropped - Moved away');
   });
 
-  it('computeStudentStatus reports "Closed out" with the label as the reason', () => {
+  it('computeStudentStatus reports "Dropped" with the label as the reason', () => {
     const student = {
       ...BASE_STUDENT,
       closeOut,
       paymentSummary: { outstandingBalance: 150 },
     } as unknown as Student;
     const info = computeStudentStatus(student, [], NOW, null);
-    expect(info.displayStatus).toBe('Closed out');
-    expect(info.reason).toBe('Closed out - owes $150');
+    expect(info.displayStatus).toBe('Dropped');
+    expect(info.reason).toBe('Dropped - owes $150');
   });
 });
 

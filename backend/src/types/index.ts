@@ -4,6 +4,9 @@
  */
 
 import type { TimeOffReason } from '../utils/timeOffReasons';
+import type { PaymentMethod } from '../utils/paymentMethods';
+
+export type { PaymentMethod };
 
 // =====================================================
 // TENANT SYSTEM TYPES
@@ -406,14 +409,22 @@ export interface Student {
   // payments.amount each read. Undefined (not null) when there's no active
   // enrollment to derive it from, matching `progress`'s own convention.
   paymentSummary?: EnrollmentPaymentSummary;
-  // The student's most recent close-out (docs/ARCHITECTURE.md §67), when
-  // they have one and no active enrollment has started since. Lets the
-  // lists say "Closed out - owes $150" for a student kept in view because
-  // money is still owed.
+  // The student's most recent drop (internally a "close-out",
+  // docs/ARCHITECTURE.md §67), when they have one and no active enrollment
+  // has started since. Lets the lists say "Dropped - owes $150".
   closeOut?: StudentCloseOutSummary | null;
-  // Close out (§67) can run for this student right now - the same rule
+  // Drop student (§67) can run for this student right now - the same rule
   // closeOutService enforces, so the UI never offers what it would refuse.
   closeOutAvailable?: boolean;
+  // Active / Dropped / Completed / Archived (closeOutRecords.studentLifecycleFor).
+  lifecycleStatus?: StudentLifecycleStatus;
+  // Write off can run for this student (not active, not archived) - the
+  // same rule POST /students/:id/write-off enforces. Whether anything is
+  // owed is read from balance.
+  writeOffAvailable?: boolean;
+  // The Balance box (§67): owed / credit / unknown across every enrollment,
+  // from balanceService. Attached by the student list and detail reads.
+  balance?: StudentBalance;
 
   // Blockchain
   codaRowId: string | null;
@@ -483,6 +494,18 @@ export type CloseOutReasonCode =
   | 'finished_elsewhere'
   | 'duplicate_record'
   | 'other';
+
+export type StudentLifecycleStatus = 'active' | 'dropped' | 'completed' | 'archived';
+
+export interface StudentBalance {
+  owed: number;
+  credit: number;
+  // Some enrollment's balance can't be worked out yet (cost unknown).
+  unknown: boolean;
+  // Any payment, refund/void or write-off on record - the Balance box
+  // shows for a student with money history.
+  hasMoneyHistory: boolean;
+}
 
 export interface StudentCloseOutSummary {
   id: string;
@@ -997,7 +1020,7 @@ export interface Payment {
 
   date: Date;
   amount: number;
-  paymentMethod: 'bsv' | 'mnee' | 'stripe_card' | 'paypal' | 'cash' | 'check' | 'debit' | 'credit' | 'venmo' | 'zelle';
+  paymentMethod: PaymentMethod;
   paymentType: string;
 
   status: 'pending' | 'confirmed' | 'failed' | 'refunded';
@@ -1060,6 +1083,9 @@ export interface PaymentAdjustment {
     | 'student_withdrew'
     | 'other';
   note: string | null;
+  // How the money went back (migration 011). Required on every new
+  // refund; null for a void and for refunds recorded before 011.
+  refundMethod: PaymentMethod | null;
   createdBy: string | null;
   createdByName: string | null;
   createdAt: Date;

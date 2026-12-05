@@ -3018,7 +3018,7 @@ describe('StudentModal - Archive manual overrides (Progress tab)', () => {
   });
 });
 
-describe('StudentModal header - "Close out" (feat/student-close-out)', () => {
+describe('StudentModal header - "Drop student" (docs/ARCHITECTURE.md section 67)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -3032,24 +3032,24 @@ describe('StudentModal header - "Close out" (feat/student-close-out)', () => {
     if (canCloseOut) await waitFor(() => expect(studentsApi.getById).toHaveBeenCalledWith('student-1'));
   }
 
-  it('shows Close out to an owner/admin when the server says it is available, and opens the dialog', async () => {
+  it('shows Drop student to an owner/admin when the server says it is available, and opens the dialog', async () => {
     (studentsApi.getCloseOutPreview as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
     await headerAfterLoad(true, true);
-    const button = await screen.findByRole('button', { name: /close out/i });
+    const button = await screen.findByRole('button', { name: /drop student/i });
     fireEvent.click(button);
-    expect(await screen.findByRole('heading', { name: 'Close out Existing Student' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Drop Existing Student' })).toBeInTheDocument();
   });
 
-  it('hides it when close-out is not available (completed, already closed out, archived)', async () => {
+  it('hides it when a drop is not available (completed, already dropped, archived)', async () => {
     await headerAfterLoad(false, true);
     await screen.findByText('Existing Student');
-    expect(screen.queryByRole('button', { name: /close out/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /drop student/i })).not.toBeInTheDocument();
   });
 
-  it('hides it from a role that cannot close out, even when available', async () => {
+  it('hides it from a role that cannot drop students, even when available', async () => {
     await headerAfterLoad(true, false);
     await screen.findByText('Existing Student');
-    expect(screen.queryByRole('button', { name: /close out/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /drop student/i })).not.toBeInTheDocument();
   });
 });
 

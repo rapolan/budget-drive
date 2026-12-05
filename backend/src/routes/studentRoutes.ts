@@ -158,11 +158,12 @@ router.post(
   studentController.restoreStudent
 );
 
-// Close out student (docs/ARCHITECTURE.md §67) - owner/admin only, gated
-// per route (never router.use, §28). The service re-validates everything
-// (reason codes, "Other" needs a note, balance/lessons unchanged since the
-// preview) inside its transaction; these validators turn an obviously bad
-// request into a clear 400 first.
+// Drop student (docs/ARCHITECTURE.md §67; the API path keeps its internal
+// name, /close-out) - owner/admin only, gated per route (never router.use,
+// §28). The service re-validates everything (reason codes, "Other" needs a
+// note, balance/lessons unchanged since the preview, never a write-off)
+// inside its transaction; these validators turn an obviously bad request
+// into a clear 400 first.
 router.get(
   '/students/:id/close-out',
   validateUUID('id'),
@@ -175,14 +176,24 @@ router.post(
   validateUUID('id'),
   requireRole('owner', 'admin'),
   validateOneOf('reasonCode', CLOSE_OUT_REASONS),
-  validateOneOf('balanceAction', ['keep_owed', 'write_off']),
-  validateOneOf('writeOffReasonCode', WRITE_OFF_REASONS, { required: false }),
   validateRequired(['expectedOutstanding', 'expectedFutureLessonIds']),
-  validateNumeric(['expectedOutstanding']),
+  validateNumeric(['expectedOutstanding', 'expectedCredit']),
   studentController.closeOutStudent
 );
 
-// Write off a closed-out student's full remaining balance later.
+// Refund credit (§67 Balance box): one or more refunds against the
+// student's own payments, capped at each payment's remaining amount and at
+// each enrollment's credit, all-or-nothing. owner/admin only - the same
+// gate as every other refund (paymentRoutes adjustmentsOnly).
+router.post(
+  '/students/:id/refund-credit',
+  validateUUID('id'),
+  requireRole('owner', 'admin'),
+  validateRequired(['reasonCode', 'refunds']),
+  studentController.refundStudentCredit
+);
+
+// Write off a dropped or completed student's full remaining balance.
 router.post(
   '/students/:id/write-off',
   validateUUID('id'),

@@ -9,6 +9,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useTenant } from '@/contexts/TenantContext';
 import { PaymentRowMenu } from './PaymentRowMenu';
 import { RefundDialog } from './RefundDialog';
+import { getPaymentMethodLabel as refundMethodLabel } from '@/utils/paymentMethods';
 import { VoidDialog } from './VoidDialog';
 import { PaymentArrangementDialog } from './PaymentArrangementDialog';
 import { ADJUSTMENT_REASON_LABELS } from '@/utils/adjustmentReasons';
@@ -652,6 +653,7 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                                           <span>
                                             {adjustment.adjustmentType === 'void' ? 'Voided' : 'Refunded'} -{' '}
                                             {ADJUSTMENT_REASON_LABELS[adjustment.reasonCode]}
+                                            {adjustment.adjustmentType === 'refund' ? ` (${refundMethodLabel(adjustment.refundMethod)})` : ''}
                                             {adjustment.createdByName ? ` by ${adjustment.createdByName}` : ''} on{' '}
                                             {parseLocalDate(adjustment.createdAtDateLocal).toLocaleDateString()}
                                           </span>
@@ -773,6 +775,7 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                                       <span>
                                         {adjustment.adjustmentType === 'void' ? 'Voided' : 'Refunded'} -{' '}
                                         {ADJUSTMENT_REASON_LABELS[adjustment.reasonCode]}
+                                            {adjustment.adjustmentType === 'refund' ? ` (${refundMethodLabel(adjustment.refundMethod)})` : ''}
                                         {adjustment.createdByName ? ` by ${adjustment.createdByName}` : ''} on{' '}
                                         {parseLocalDate(adjustment.createdAtDateLocal).toLocaleDateString()}
                                       </span>

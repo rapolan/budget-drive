@@ -9,6 +9,7 @@ import * as paymentService from '../services/paymentService';
 import * as paymentReportingService from '../services/paymentReportingService';
 import * as adjustmentService from '../services/adjustmentService';
 import { getTenantId } from '../middleware/tenantContext';
+import { isValidUUID } from '../middleware/validate';
 import { csvCell } from '../utils/csvFormatting';
 
 /**
@@ -300,7 +301,7 @@ export const createPaymentAdjustment = asyncHandler(async (req: Request, res: Re
   const tenantId = getTenantId(req);
   const { id } = req.params;
   const userId = req.user!.userId;
-  const { adjustmentType, amount, reasonCode, note } = req.body;
+  const { adjustmentType, amount, reasonCode, note, refundMethod } = req.body;
 
   if (adjustmentType !== 'refund' && adjustmentType !== 'void') {
     throw new AppError('adjustmentType must be "refund" or "void"', 400);
@@ -311,6 +312,7 @@ export const createPaymentAdjustment = asyncHandler(async (req: Request, res: Re
     amount,
     reasonCode,
     note,
+    refundMethod,
   });
 
   res.status(201).json({
@@ -335,13 +337,14 @@ export const refundPayment = asyncHandler(async (req: Request, res: Response) =>
   const tenantId = getTenantId(req);
   const { id } = req.params;
   const userId = req.user!.userId;
-  const { amount, reasonCode, note } = req.body;
+  const { amount, reasonCode, note, refundMethod } = req.body;
 
   const adjustment = await adjustmentService.createAdjustment(tenantId, id, userId, {
     adjustmentType: 'refund',
     amount,
     reasonCode,
     note,
+    refundMethod,
   });
 
   res.json({
@@ -382,6 +385,28 @@ export const getWhoOwesYou = asyncHandler(async (req: Request, res: Response) =>
   const tenantId = getTenantId(req);
 
   const rows = await paymentReportingService.getWhoOwesYou(tenantId);
+
+  res.json({
+    success: true,
+    data: rows,
+  });
+});
+
+/**
+ * @route   GET /api/v1/payments/credits-to-refund[?studentId=]
+ * @desc    Students holding credit (> $0, any status), each enrollment's
+ *          credit and the payments it can be refunded from. With
+ *          studentId, just that student (the Refund credit dialog).
+ * @access  Private (owner/admin/staff)
+ */
+export const getCreditsToRefund = asyncHandler(async (req: Request, res: Response) => {
+  const tenantId = getTenantId(req);
+  const studentId = req.query.studentId;
+  if (studentId !== undefined && (typeof studentId !== 'string' || !isValidUUID(studentId))) {
+    throw new AppError('Invalid UUID format for studentId', 400);
+  }
+
+  const rows = await paymentReportingService.getCreditsToRefund(tenantId, studentId as string | undefined);
 
   res.json({
     success: true,

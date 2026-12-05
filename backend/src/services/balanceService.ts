@@ -14,6 +14,15 @@
  *   credit      = max(0, net paid - total cost)   (a write-off never creates
  *                 credit - it only forgives money that was owed)
  *
+ * After a drop, unknown cost counts as $0 (costUnknownCountsAsZero): once a
+ * student has NO active enrollment, a withdrawn, not-completed enrollment
+ * whose cost would be "not computable" (no total_cost, no cost-counted
+ * lesson - e.g. paid up front, then dropped before the first lesson, so the
+ * drop cancelled every lesson) costs $0, so everything paid on it is
+ * credit. Active and completed enrollments keep "unknown" exactly as
+ * before. An unknown balance never counts as settled for archiving
+ * (archiveMoneyBlocker).
+ *
  * Every screen that shows a balance reads it through this file: the
  * student record (enrollmentService.attachProgressAndPayments), the
  * Students and Payments lists (studentService.attachProgress), the
@@ -145,13 +154,106 @@ export function combinePaymentSummaries(
   return { totalPaid, outstandingBalance, paymentStatus, creditBalance, writtenOff };
 }
 
+/**
+ * THE "after a drop, unknown cost counts as $0" rule (docs/ARCHITECTURE.md
+ * §67): only for a withdrawn, not-completed enrollment of a student with no
+ * active enrollment. Everything else keeps an unknown cost unknown.
+ */
+export function costUnknownCountsAsZero(facts: {
+  status: string;
+  completed: boolean;
+  studentHasActive: boolean;
+}): boolean {
+  return facts.status === 'withdrawn' && !facts.completed && !facts.studentHasActive;
+}
+
 export interface EnrollmentBalance {
   enrollmentId: string;
   studentId: string;
   programType: 'driver_training' | 'driver_education';
-  /** The derived total cost (null = not computable yet). */
+  /**
+   * The derived total cost (null = not computable yet). $0 when the cost
+   * was unknown and costUnknownCountsAsZero applies.
+   */
   totalCost: number | null;
   summary: EnrollmentPaymentSummary;
+}
+
+/** A student's money across every enrollment, from the shared balances. */
+export interface StudentMoney {
+  owed: number;
+  credit: number;
+  // Some enrollment's balance can't be worked out (cost unknown).
+  unknown: boolean;
+}
+
+export function studentMoney(balances: Iterable<EnrollmentBalance>): StudentMoney {
+  return studentMoneyFromSummaries([...balances].map((b) => b.summary));
+}
+
+/**
+ * The same sum from per-enrollment summaries already computed by
+ * loadEnrollmentBalances (the student record has them attached to its
+ * enrollments) - never recomputes a balance, only adds them up.
+ */
+export function studentMoneyFromSummaries(summaries: (EnrollmentPaymentSummary | null | undefined)[]): StudentMoney {
+  let owed = 0;
+  let credit = 0;
+  let unknown = false;
+  for (const s of summaries) {
+    if (!s) continue;
+    if (s.outstandingBalance === null) {
+      unknown = true;
+      continue;
+    }
+    owed += s.outstandingBalance;
+    credit += s.creditBalance ?? 0;
+  }
+  return { owed: round2(owed), credit: round2(credit), unknown };
+}
+
+/** studentMoney per student, for a list. */
+export function studentMoneyByStudent(balances: Iterable<EnrollmentBalance>): Map<string, StudentMoney> {
+  const grouped = new Map<string, EnrollmentBalance[]>();
+  for (const b of balances) {
+    const list = grouped.get(b.studentId) ?? [];
+    list.push(b);
+    grouped.set(b.studentId, list);
+  }
+  const map = new Map<string, StudentMoney>();
+  for (const [studentId, list] of grouped) map.set(studentId, studentMoney(list));
+  return map;
+}
+
+export const STUDENT_STILL_OWES_CODE = 'STUDENT_STILL_OWES';
+export const STUDENT_HAS_CREDIT_CODE = 'STUDENT_HAS_CREDIT';
+export const BALANCE_UNKNOWN_CODE = 'BALANCE_UNKNOWN';
+
+/**
+ * THE archive money rule, for every student (Ready to Archive and every
+ * manual archive): nothing owed, no credit held, and a balance that can be
+ * worked out. Returns why not, or null when settled.
+ */
+export function archiveMoneyBlocker(money: StudentMoney): { code: string; message: string } | null {
+  if (money.owed > 0) {
+    return {
+      code: STUDENT_STILL_OWES_CODE,
+      message: `Still owes $${money.owed.toFixed(2)}: record a payment or write it off first.`,
+    };
+  }
+  if (money.credit > 0) {
+    return {
+      code: STUDENT_HAS_CREDIT_CODE,
+      message: `You owe them $${money.credit.toFixed(2)} credit: refund it first.`,
+    };
+  }
+  if (money.unknown) {
+    return {
+      code: BALANCE_UNKNOWN_CODE,
+      message: 'Balance unknown: check the enrollment cost.',
+    };
+  }
+  return null;
 }
 
 export type BalanceScope =
@@ -172,12 +274,18 @@ export type BalanceScope =
  * lesson counts toward cost until it is cancelled, so without this the
  * dialog would ask to keep owed (or write off) money for lessons it is
  * about to cancel. Same formula, same query - only the lesson set differs.
+ *
+ * options.asDroppedStudentId: read that student as though the drop had
+ * already run - their active, not-completed enrollments count as withdrawn
+ * and they have no active enrollment - so costUnknownCountsAsZero applies
+ * exactly as it will right after the drop. Drop student uses it (with
+ * excludeLessonIds) for the dialog's money line and its re-check.
  */
 export async function loadEnrollmentBalances(
   tenantId: string,
   scope: BalanceScope,
   db: Queryable = poolQueryable,
-  options: { excludeLessonIds?: string[] } = {}
+  options: { excludeLessonIds?: string[]; asDroppedStudentId?: string } = {}
 ): Promise<Map<string, EnrollmentBalance>> {
   const params: unknown[] = [tenantId];
   let scopeSql: string;
@@ -204,6 +312,10 @@ export async function loadEnrollmentBalances(
 
   const result = await db.query(
     `SELECT e.id AS enrollment_id, e.student_id, e.program_type, e.total_cost AS total_cost_override,
+            e.status, e.completed,
+            EXISTS (SELECT 1 FROM enrollments ae
+                    WHERE ae.tenant_id = e.tenant_id AND ae.student_id = e.student_id
+                      AND ae.status = 'active') AS student_has_active,
             COALESCE(lt.lesson_cost_sum, 0) AS lesson_cost_sum,
             COALESCE(lt.lesson_count, 0) AS lesson_count,
             COALESCE(pt.total_paid, 0) AS total_paid,
@@ -241,7 +353,14 @@ export async function loadEnrollmentBalances(
 
   const map = new Map<string, EnrollmentBalance>();
   for (const row of result.rows) {
-    const totalCost = deriveTotalCost(row.total_cost_override, Number(row.lesson_cost_sum), Number(row.lesson_count));
+    const completed = row.completed === true;
+    const asDropped = options.asDroppedStudentId !== undefined && row.student_id === options.asDroppedStudentId;
+    const status = asDropped && row.status === 'active' && !completed ? 'withdrawn' : row.status;
+    const studentHasActive = asDropped ? false : row.student_has_active === true;
+    let totalCost = deriveTotalCost(row.total_cost_override, Number(row.lesson_cost_sum), Number(row.lesson_count));
+    if (totalCost === null && costUnknownCountsAsZero({ status, completed, studentHasActive })) {
+      totalCost = 0;
+    }
     const summary = computeBalance({
       totalCost,
       totalPaid: Number(row.total_paid),

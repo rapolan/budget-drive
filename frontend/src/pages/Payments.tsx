@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { DollarSign, Search, Plus, Check, X, LayoutGrid, LayoutList, Mail, Phone, History, ArrowUpDown, ArrowUp, ArrowDown, Users, TrendingUp, Download, Wallet } from 'lucide-react';
 import { studentsApi, paymentsApi } from '@/api';
-import { PaymentModal, PaymentHistoryModal, PaymentPeriodSummaryPanel, WhoOwesYouList, PaymentRowActionsSheet } from '@/components/payments';
+import { PaymentModal, PaymentHistoryModal, PaymentPeriodSummaryPanel, WhoOwesYouList, CreditsToRefundList, PaymentRowActionsSheet } from '@/components/payments';
 import type { Student, WhoOwesYouRow } from '@/types';
 import { EmptyState, LoadingSpinner, BackButton, ToastContainer } from '@/components/common';
 import type { DateRangeValue } from '@/components/common';
@@ -49,8 +49,8 @@ export const PaymentsPage: React.FC = () => {
   useSwipeNavigation();
   const navigate = useNavigate();
   const { tenantNow } = useTenant();
-  // Close out / Write off from Who owes you - owner/admin only (the server
-  // gates both too).
+  // Drop student / Write off from Who owes you, Refund credit from Credits
+  // to refund - owner/admin only (the server gates all three too).
   const { user } = useAuth();
   const canManageStudents = user?.role === 'owner' || user?.role === 'admin';
   // The school's IANA zone, for showing a real instant (a payment's
@@ -570,6 +570,10 @@ export const PaymentsPage: React.FC = () => {
         onRecordPayment={handleRecordPaymentForOwingStudent}
         canManageStudents={canManageStudents}
       />
+
+      {/* "Credits to refund" (§67) - money the school holds for a student,
+          any status; shown only when there is some. */}
+      <CreditsToRefundList onOpenStudent={handleViewStudentRecord} canRefund={canManageStudents} />
 
       {/* Summary Stats - matches Students.tsx's stat-card treatment
           (tokens, rounded-xl/border-edge/shadow-sm, icon chip + value

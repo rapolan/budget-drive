@@ -2267,14 +2267,17 @@ There is no delete path at all for lessons (cancel only), enrollments (outside t
 **Tests:** `studentDeleteRealDb.integration.test.ts` (real Postgres: every history type blocks with row counts unchanged, the typo student is deleted, the sibling's guardian survives, 404 across schools, the concurrent-payment lock), `studentDeleteRoles.test.ts` (403 for instructor/staff/viewer, the 409 shape), `DeleteStudentDialog.test.tsx`, `Students.test.tsx`. See TESTING.md §2.97.
 
 
-## 67. Close out student (feat/student-close-out)
+## 67. Drop student (feat/student-close-out, reworked in feat/drop-student-balance-box)
 
-**What it is:** one guided, owner/admin-only action for a student who is leaving before finishing. It is reachable from the student record (Enrollments tab, `CloseOutPanel`) and from the §66 blocked-delete dialog (**Close out instead**). In **one transaction** it:
+**Name mapping.** Users see **Drop student** / **Dropped** everywhere. The internal names are unchanged and stay that way: the API path `/students/:id/close-out`, the table `student_close_outs`, the `close_out_id` columns, the `close_out_summary` notification type, the `closed_out` archive-worklist reason, and code names such as `closeOutService`, `CloseOutPanel` and `closeOutAvailable`. Rows written before the rename keep their stored `withdrawal_reason` text ("Closed out: Moved away"); new drops write "Dropped: Moved away". `userFacingText.test.ts` (backend and frontend) fails if "Close out" / "Closed out" appears anywhere outside a comment.
+
+**What it is:** one guided, owner/admin-only action for a student who is leaving before finishing. In **one transaction** it:
 1. records a `student_close_outs` row (who, when, why);
-2. withdraws every active enrollment through the shared withdraw write (`markEnrollmentsWithdrawn`), with `withdrawal_reason` "Closed out: Moved away" and `close_out_id` set;
+2. withdraws every active enrollment through the shared withdraw write (`markEnrollmentsWithdrawn`), with `withdrawal_reason` "Dropped: Moved away" and `close_out_id` set;
 3. cancels every **future** scheduled lesson through the shared cancel write (`markLessonsCancelled`), cancels their pending reminders, queues an instructor cancellation notice per lesson, and creates a fee flag only for lessons the user ticked. Google Calendar events are cancelled after commit. **Past lessons are never touched**;
-4. keeps the balance owed (default) or writes off the full remaining balance;
-5. archives and seals the student only if nothing is left owed.
+4. **never writes off and never archives** (since feat/drop-student-balance-box). The money is settled afterwards, any time, from the Balance box (see "Drop student + Balance box" below). `amount_written_off` is therefore always 0 and `archived` always false on new `student_close_outs` rows; the columns stay for older rows.
+
+The parts of this section written for feat/student-close-out that describe a balance choice inside the dialog (Keep owed / Write off) or an archive at close-out time describe the **old** behaviour; "Drop student + Balance box" at the end of the section is authoritative where they differ.
 
 **Future vs past** is decided on the school clock: a lesson is future when its school-local start (`date + start_time` in the tenant timezone, `tenantTime.ts`) is after `NOW()`. A 9:00 lesson later today is future, one at 8:00 this morning is past. Never a calendar-date or server-local comparison.
 
@@ -2329,7 +2332,7 @@ Worklist (`getArchiveWorklist`):
 - **Withdrawn:** listed once *every* enrollment clears its own rule. A withdrawn enrollment clears `archive_inactivity_grace_days` after its school-local withdrawn date. Row: "Withdrawn Wed, Mar 3 - Moved away, 90+ days ago". The server sends `graceDays`.
 - **Closed out, balance now settled:** listed right away. Row: "Closed out Thu, Dec 3 - Moved away - balance settled".
 - **Owing students are never listed.** The response carries `waitingOnBalance.count`, and the Archive page shows "N students waiting on an unpaid balance", linked to Payments.
-- Completed students who owe are also kept off the worklist. A manual archive of an owing *completed* student is still allowed, as before (pre-existing; only the withdrawn path checks owing).
+- Completed students who owe are also kept off the worklist. ~~A manual archive of an owing *completed* student is still allowed~~ - **changed in feat/drop-student-balance-box:** a manual archive now returns 409 for *every* student whose money is not settled (see "Archive: money must be settled, for everyone" below).
 
 **Seal (no PII):** SHA-256 over IDs, dates, numbers and enums only. No name, email, phone, address or free-text note.
 - A student with no withdrawn enrollment, close-out or write-off seals **byte-for-byte as before** (§16).
@@ -2421,6 +2424,70 @@ Close-outs and write-offs count as history: a student with either can never be d
 - `CloseOutDialog.test.tsx`, plus close-out cases in `DeleteStudentDialog.test.tsx`, `Archive.test.tsx`, `studentStatus.test.ts` and `PaymentHistoryModal.test.tsx`
 
 See TESTING.md §2.98.
+
+### Drop student + Balance box (feat/drop-student-balance-box)
+
+The leaving flow was split in two: **dropping** a student (lessons and enrollments) and **settling their money** (the Balance box), which can happen any time afterwards.
+
+**The Drop dialog** (`DropStudentDialog`, replacing `CloseOutDialog`) has only:
+- a required reason (a note is required for Other);
+- the upcoming lessons that will be cancelled, each inside the late window with an **unticked** late-fee box;
+- **Notify student** (off by default; hidden and refused for Duplicate record);
+- one read-only money line, from the preview's balance after the cancellations: "Owes you $150" / "You owe them $200 credit" / "Balance settled" (or "Balance unknown: check the enrollment cost"), followed by "Settle it any time from the Balance box."
+
+The payload is exactly `{ reasonCode, note, expectedOutstanding, expectedCredit, expectedFutureLessonIds, lateFeeLessonIds, notifyStudent }` (`note: null` when unused). `expectedCredit` is re-checked under lock like `expectedOutstanding` (409 `BALANCE_CHANGED`). An old client's `balanceAction: 'write_off'` is refused with 400 - the drop never writes off. The result is `{ closeOutId, enrollmentsWithdrawn, lessonsCancelled, pastLessonsKept, amountOwed, amountCredit, feeFlagsCreated, studentNotified }`, message "Student dropped. Settle any balance from the Balance box."
+
+**Unknown cost after a drop counts as $0** (`balanceService`, `costUnknownCountsAsZero`). Once a student has **no active enrollment**, a withdrawn, not-completed enrollment whose cost is not computable (no `total_cost` and no cost-counted lesson - typically paid up front, then dropped before the first lesson, so the drop cancelled every lesson) costs $0, so everything paid on it becomes credit. Active and completed enrollments keep "unknown" exactly as before. **An unknown balance never counts as settled for archiving.**
+
+**Lifecycle status** (`studentLifecycleFor` in `closeOutRecords.ts`, and the same rule in SQL, `studentLifecycleSql`): archived, else **active** (any active enrollment), else **dropped** (a withdrawn, not-completed enrollment), else **completed**, else active (a new student with no enrollment). Every student in the list and record carries `lifecycleStatus`.
+
+**Students list filter.** Chips **Active / Dropped / Completed / Archived** above the program tabs, defaulting to **Active** (kept per session). The filter runs on the server: `GET /students?status=active|dropped|completed|archived` filters and paginates in SQL and returns `statusCounts: { active, dropped, completed, archived }` for the chips. Any other `status` value is a 400. Without `status` the route behaves exactly as before (non-archived students, no `statusCounts`). Every other count on the page (program tabs, cards, status chips) follows the filter, because it counts only the students loaded. Under the default Active filter the BTW "Completed" card and chip are therefore mostly empty: completed students live under the Completed lifecycle chip.
+
+**The Balance box** (`BalanceBox`) is the first thing on the record's main tab, for any student with money history (`balance.hasMoneyHistory`: any payment or write-off), for owner/admin/staff. Its headline comes from `student.balance = { owed, credit, unknown, hasMoneyHistory }`, which the server computes with the one balance calculation. Actions:
+- **Record payment** (owner/admin/staff);
+- **Refund credit** (owner/admin, when `credit > 0`);
+- **Write off** (owner/admin, when the server's `writeOffAvailable` is true, i.e. Dropped or Completed, and `owed > 0`);
+- **History** (the payment history modal).
+
+An archived student's balance still shows, with History only (restore first; the server refuses the actions too). `CloseOutPanel` now shows only the drop record ("Dropped {date} - reason") and the write-off list with **Reverse**; its write-off button moved to the Balance box. Write off (`POST /students/:id/write-off`) is now allowed for **any non-active owing student** (dropped or completed), not only a closed-out one.
+
+**Refund credit** (`POST /students/:id/refund-credit`, owner/admin; `creditRefundService.refundStudentCredit`). Body: `{ reasonCode, note, refunds: [{ paymentId, amount, refundMethod }] }`. Records only - no card processor is called. Each row becomes an ordinary append-only `payment_adjustments` refund (the same write as a single-payment refund, `adjustmentService.insertAdjustmentRow`). Rules, all re-checked under `SELECT ... FOR UPDATE` on the student, their enrollments and every named payment (locked in id order):
+- each amount > 0 and no more than that payment's remaining (unrefunded) amount;
+- a payment may only be refunded toward **its own enrollment's** credit (refunding a payment of an enrollment with no credit would make it owe: 400);
+- per enrollment, the refunds add up to no more than its credit;
+- a payment named twice, a bad method or reason, or Other without a note: 400;
+- all rows are written or none. Two clicks, or two admins at once, can never refund more than is held (the second gets 400).
+
+A cross-tenant student or payment returns **404**; staff, instructor and viewer get **403**; an archived student gets 409. The dialog (`RefundCreditDialog`) groups the student's payments by enrollment (only enrollments holding credit, newest payment first), prefills newest-first up to the credit (`prefillRefunds`), shows each enrollment's running total "Refunding $X of $Y credit", and disables Save while anything is over a cap, the total is $0, or Other has no note.
+
+**Refund method (migration `011_refund_method.sql`).** `payment_adjustments.refund_method text`, nullable, with a CHECK: NULL, or a refund row with one of the `payments.payment_method` values. No backfill: older refunds and every void stay NULL, and history shows **"Method not recorded"** for them. Every new refund (Refund credit and the single-payment Refund dialog's new **Refunded by** field, which defaults to the payment's own method) must carry a method. ADD COLUMN is DDL, so the append-only triggers on `payment_adjustments` are untouched, and the ledger hash payload is unchanged.
+
+**Payments page.**
+- **Credits to refund** (`GET /payments/credits-to-refund[?studentId=]`, owner/admin/staff; `paymentReportingService.getCreditsToRefund`): every non-archived student with credit, with `lifecycleStatus`, `credit` and the per-enrollment payment breakdown the dialog uses. Each row's ⋯ menu: **Refund credit** (owner/admin) and **Open student**. The list is hidden when empty.
+- **Who owes you** ⋯ (owner/admin): Record payment; **Drop student** (when `closeOutAvailable`, i.e. still enrolled, or withdrawn and not yet dropped); **Write off** (when `writeOffAvailable`).
+
+**Archive: money must be settled, for everyone.** Ready to Archive requires **not Active AND owed = 0 AND credit = 0 AND the balance is known**. `balanceService.archiveMoneyBlocker` is the one rule, used by the worklist, the manual archive and the seal. A manual archive (`archiveStudent`) of **any** student - including a completed one, which used to be allowed - returns 409 with:
+- `STUDENT_STILL_OWES`: "Still owes $X: record a payment or write it off first."
+- `STUDENT_HAS_CREDIT`: "You owe them $X credit: refund it first."
+- `BALANCE_UNKNOWN`: "Balance unknown: check the enrollment cost."
+
+The worklist response carries `waitingOnBalance`, `waitingOnRefund` and `waitingOnUnknownBalance` counts. The Archive page shows "N students waiting on an unpaid balance" (linked to Payments, see Who owes you), "N students waiting on a refund" (linked to Payments, see Credits to refund) and "N students waiting on an unknown balance" (check the enrollment cost). Dropped rows read "Dropped Thu, Dec 3 - Moved away - balance settled".
+
+**Behaviour changes:**
+- A completed student who owes can no longer be archived until settled (paid or written off); one holding credit, until it is refunded; one with an unknown balance, until the cost is fixed.
+- The drop never writes off or archives; both are separate, later steps.
+- Write off is offered for completed owing students too.
+- `/students` without `status` is unchanged; the UI now always sends one.
+
+**Where Drop student starts** (owner/admin, when `closeOutAvailable`): the record header (**Drop student**), the Students list ⋯ menu, Payments → Who owes you ⋯, and the §66 blocked-delete dialog (**Drop instead**).
+
+**Tests:**
+- `dropBalanceRealDb.integration.test.ts` (real Postgres): prepaid drop → credit → refund → archive; the unknown-cost rule (dropped vs active vs completed); refund caps, split payments, partial and over-refunds, other enrollment / other school, roles, bad input, double submit (sequential and concurrent), archived; Credits to refund over HTTP with roles; completed owing → 409 → write off → archive; completed credit → refund → archive; the lifecycle filter and `statusCounts` over HTTP; the balance field per role.
+- `closeOutRealDb.integration.test.ts`, rewritten for the new payload: the drop never archives or writes off; write-off and archive are separate steps; `expectedCredit` stale → 409; old `balanceAction: 'write_off'` → 400.
+- `userFacingText.test.ts` (backend and frontend).
+- Frontend: `DropStudentDialog`, `BalanceBox`, `RefundCreditDialog`, `CreditsToRefundList`, the `RefundDialog` method field, the Students lifecycle filter, the Archive waiting counts, and the renamed labels throughout.
+
+See TESTING.md §2.99.
 
 ---
 

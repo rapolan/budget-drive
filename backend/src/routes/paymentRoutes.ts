@@ -49,6 +49,15 @@ router.get(
   paymentController.getWhoOwesYou
 );
 
+// "Credits to refund" (§67, must be before /:id) - viewing is
+// owner/admin/staff like Who owes you; the refund itself
+// (POST /students/:id/refund-credit) is owner/admin only.
+router.get(
+  '/payments/credits-to-refund',
+  paymentsOnly,
+  paymentController.getCreditsToRefund
+);
+
 // CSV export for a date range - payments-phase1 (must be before /:id)
 router.get(
   '/payments/export',

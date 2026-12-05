@@ -326,6 +326,25 @@ describe('studentService.archiveStudent', () => {
           },
         ])
       ) // enrollments
+      // The archive money check (balanceService) now runs for EVERY
+      // student, completed included: paid in full - $240 cost, $240 paid.
+      .mockResolvedValueOnce(
+        queryResult([
+          {
+            enrollment_id: ENROLLMENT_ID,
+            student_id: STUDENT_ID,
+            program_type: 'driver_training',
+            total_cost_override: null,
+            status: 'active',
+            completed: true,
+            student_has_active: true,
+            lesson_cost_sum: '240.00',
+            lesson_count: '3',
+            total_paid: '240.00',
+            written_off: '0',
+          },
+        ])
+      ) // loadEnrollmentBalances
       .mockResolvedValueOnce(queryResult([])) // balance_write_offs
       .mockResolvedValueOnce(queryResult([])) // student_close_outs
       .mockResolvedValueOnce(queryResult([{ serial_number: 'CS0000001' }])) // certificates for enrollment

@@ -94,9 +94,28 @@ describe('RefundDialog', () => {
         amount: 40,
         reasonCode: 'duplicate_payment',
         note: undefined,
+        refundMethod: 'cash',
       })
     );
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it('"Refunded by" defaults to how the payment came in, and sends the method picked (migration 011)', async () => {
+    (paymentsApi.createAdjustment as ReturnType<typeof vi.fn>).mockResolvedValue({ data: {} });
+    renderDialog({ payment: payment({ id: 'payment-zelle', paymentMethod: 'zelle' }), remainingAmount: 100 });
+
+    const method = screen.getByLabelText('Refunded by') as HTMLSelectElement;
+    expect(method.value).toBe('zelle');
+    fireEvent.change(method, { target: { value: 'check' } });
+    fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '25' } });
+    fireEvent.click(screen.getByRole('button', { name: /refund \$25\.00/i }));
+
+    await waitFor(() =>
+      expect(paymentsApi.createAdjustment).toHaveBeenCalledWith(
+        'payment-zelle',
+        expect.objectContaining({ adjustmentType: 'refund', amount: 25, refundMethod: 'check' })
+      )
+    );
   });
 
   it('shows a server error message on failure and does not close', async () => {

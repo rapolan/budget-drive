@@ -5,19 +5,22 @@ import request from 'supertest';
 import jwt from 'jsonwebtoken';
 
 /**
- * Real-Postgres proof for "Close out student" (feat/student-close-out,
- * docs/ARCHITECTURE.md §67). Fake school, fake names and emails only.
+ * Real-Postgres proof for "Drop student" (internally still close-out:
+ * /close-out routes, student_close_outs; docs/ARCHITECTURE.md §67). Fake
+ * school, fake names and emails only.
  *
- * Covers: the full close-out in one transaction; future vs past lessons at
- * the school's own midnight; keep owed vs write off (always the full
- * remainder, re-checked under lock); write-off reversal and the
- * database's append-only guards; fee flags only where ticked; notices
- * (instructor yes, student summary only when ticked, never for a duplicate
- * record); reminders and calendar events cancelled; owing students never
- * archived and never on Ready to Archive; the withdrawn worklist rule at
- * 89 vs 90 school-local days; restore keeps every close-out row; the §66
- * delete check treats close-outs and write-offs as history; every balance
- * screen agrees; role gates and cross-tenant 404s over HTTP.
+ * Covers: the full drop in one transaction; future vs past lessons at the
+ * school's own midnight; a drop NEVER writes off and NEVER archives (the
+ * balance is left as it is and settled later from the Balance box); the
+ * standalone write-off (always the full remainder, re-checked under lock);
+ * write-off reversal and the database's append-only guards; fee flags only
+ * where ticked; notices (instructor yes, student summary only when ticked,
+ * never for a duplicate record); reminders and calendar events cancelled;
+ * owing students never archived and never on Ready to Archive; the
+ * withdrawn worklist rule at 89 vs 90 school-local days; restore keeps
+ * every drop row; the §66 delete check treats drops and write-offs as
+ * history; every balance screen agrees; role gates and cross-tenant 404s
+ * over HTTP.
  *
  * Only the Google Calendar call is replaced (with a spy) - the database is
  * never mocked. Gated behind TEST_DATABASE_URL via an early return per
@@ -210,7 +213,10 @@ describe('real-Postgres: Close out student (§67)', () => {
     return closeOutService.getCloseOutPreview(tid, studentId);
   }
 
-  /** Close out exactly as the dialog would after showing its preview. */
+  /**
+   * Drop exactly as DropStudentDialog does after showing its preview (its
+   * payload, field for field: no balance choice - a drop never writes off).
+   */
   async function closeOut(
     studentId: string,
     input: Partial<import('../services/closeOutService').CloseOutInput> = {},
@@ -220,11 +226,27 @@ describe('real-Postgres: Close out student (§67)', () => {
     const p = await preview(studentId, tid);
     return closeOutService.closeOutStudent(tid, studentId, userId, {
       reasonCode: 'moved_away',
-      balanceAction: 'keep_owed',
+      note: null,
       expectedOutstanding: p.totalOwed,
+      expectedCredit: p.totalCredit,
       expectedFutureLessonIds: p.futureLessons.map((l) => l.id),
+      lateFeeLessonIds: [],
+      notifyStudent: false,
       ...input,
     });
+  }
+
+  /** The Balance box's Write off, for whatever the shared balance says is owed now. */
+  async function writeOff(
+    studentId: string,
+    reasonCode = 'goodwill',
+    tid = tenantId,
+    userId = adminId,
+    note: string | null = null
+  ) {
+    const { loadEnrollmentBalances, totalOutstanding } = await import('../services/balanceService');
+    const owed = totalOutstanding((await loadEnrollmentBalances(tid, { studentId })).values());
+    return closeOutService.writeOffStudentBalance(tid, studentId, userId, { reasonCode, note, expectedOutstanding: owed });
   }
 
   async function studentRow(studentId: string) {
@@ -313,7 +335,7 @@ describe('real-Postgres: Close out student (§67)', () => {
   // The full close-out
   // ---------------------------------------------------------------------
 
-  it('full close-out: withdraws every active enrollment, cancels only future lessons, records who/when/why, archives with a seal when nothing is owed', async () => {
+  it('full drop: withdraws every active enrollment, cancels only future lessons, records who/when/why, and does NOT archive even when nothing is owed', async () => {
     if (!TEST_DATABASE_URL) return;
     const { studentId, enrollmentId } = await makeStudent();
     const deId = await addDeEnrollment(studentId, 150);
@@ -330,14 +352,13 @@ describe('real-Postgres: Close out student (§67)', () => {
       enrollmentsWithdrawn: 2,
       lessonsCancelled: 2,
       pastLessonsKept: 1,
-      amountWrittenOff: 0,
-      amountKeptOwed: 0,
-      archived: true,
+      amountOwed: 0,
+      amountCredit: 0,
       feeFlagsCreated: 0,
       studentNotified: false,
     });
 
-    // One close-out record holding who, when, why and the snapshot.
+    // One drop record holding who, when, why and the snapshot.
     const [record] = await closeOutRows(studentId);
     expect(record).toMatchObject({
       tenant_id: tenantId,
@@ -345,7 +366,7 @@ describe('real-Postgres: Close out student (§67)', () => {
       note: 'Family relocating abroad',
       enrollments_withdrawn: 2,
       lessons_cancelled: 2,
-      archived: true,
+      archived: false,
       student_notified: false,
       created_by: adminId,
     });
@@ -361,7 +382,7 @@ describe('real-Postgres: Close out student (§67)', () => {
       expect(e).toMatchObject({
         status: 'withdrawn',
         withdrawn_by: adminId,
-        withdrawn_reason: 'Closed out: Other - Family relocating abroad',
+        withdrawn_reason: 'Dropped: Other - Family relocating abroad',
         close_out_id: record.id,
       });
       expect(e.withdrawn_at).toBeInstanceOf(Date);
@@ -373,11 +394,19 @@ describe('real-Postgres: Close out student (§67)', () => {
     }
     expect(await lessonStatus(pastDone)).toEqual({ status: 'completed', close_out_id: null, reviewed_by: null });
 
-    // Archived, sealed, and the instructors' calendar events cancelled after commit.
+    // NOT archived (that is a separate, explicit step), and the instructors'
+    // calendar events cancelled after commit.
     const student = await studentRow(studentId);
-    expect(student.archived_at).toBeInstanceOf(Date);
-    expect(student.archive_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(student.archived_at).toBeNull();
+    expect(student.archive_hash).toBeNull();
     expect(calendarSync.mock.calls.map((c) => (c as unknown[])[0]).sort()).toEqual([future1, future2].sort());
+
+    // Dropped + settled: on Ready to Archive at once (no grace days), and
+    // the explicit archive seals them.
+    const worklist = await studentService.getArchiveReadyWorklist(tenantId);
+    expect(worklist.entries.find((e) => e.studentId === studentId)).toBeDefined();
+    await studentService.archiveStudent(studentId, tenantId, adminId);
+    expect((await studentRow(studentId)).archive_hash).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it('the withdrawn seal is IDs, dates, amounts and codes only - recomputable from the documented payload, no name/email/note', async () => {
@@ -386,16 +415,15 @@ describe('real-Postgres: Close out student (§67)', () => {
     await addLessonOn(enrollmentId, '2026-10-01', '09:00:00', { status: 'completed', cost: 120 });
     await addPayment(enrollmentId, 20);
 
-    const result = await closeOut(studentId, {
-      reasonCode: 'dropped_out',
-      note: 'Secret family note',
-      balanceAction: 'write_off',
-      writeOffReasonCode: 'goodwill',
-    });
-    expect(result).toMatchObject({ amountWrittenOff: 100, amountKeptOwed: 0, archived: true });
+    // Drop (leaves the $100 owed), write it off from the Balance box, then
+    // archive explicitly.
+    const result = await closeOut(studentId, { reasonCode: 'dropped_out', note: 'Secret family note' });
+    expect(result).toMatchObject({ amountOwed: 100, amountCredit: 0 });
+    expect((await writeOff(studentId)).amountWrittenOff).toBe(100);
+    await studentService.archiveStudent(studentId, tenantId, adminId);
 
     const [record] = await closeOutRows(studentId);
-    const [writeOff] = await writeOffRows(enrollmentId);
+    const [woRow] = await writeOffRows(enrollmentId);
     const local = (
       await pool.query(
         `SELECT ((e.withdrawn_at AT TIME ZONE 'UTC') AT TIME ZONE $2)::date::text AS withdrawn_date,
@@ -424,12 +452,12 @@ describe('real-Postgres: Close out student (§67)', () => {
           certificateSerials: [],
           writeOffs: [
             {
-              id: writeOff.id,
+              id: woRow.id,
               entryType: 'write_off',
               amount: 100,
               reasonCode: 'goodwill',
               reversesId: null,
-              closeOutId: record.id,
+              closeOutId: null, // a standalone write-off, not part of the drop
             },
           ],
         },
@@ -437,7 +465,7 @@ describe('real-Postgres: Close out student (§67)', () => {
       schoolLicenseNumber: 'E0000',
       archiveDate: local.archive_date,
       closeOuts: [
-        { id: record.id, reasonCode: 'dropped_out', closedDate: local.closed_date, lessonsCancelled: 0, amountWrittenOff: 100 },
+        { id: record.id, reasonCode: 'dropped_out', closedDate: local.closed_date, lessonsCancelled: 0, amountWrittenOff: 0 },
       ],
     };
     const json = JSON.stringify(expectedPayload);
@@ -485,10 +513,10 @@ describe('real-Postgres: Close out student (§67)', () => {
   });
 
   // ---------------------------------------------------------------------
-  // Keep owed vs write off
+  // The balance is left as it is; settled later from the Balance box
   // ---------------------------------------------------------------------
 
-  it('keep owed: does everything else but does not archive; the student stays in Who owes you and the totals', async () => {
+  it('drop with money owed: leaves it owed, does not archive; the student stays in Who owes you and the totals', async () => {
     if (!TEST_DATABASE_URL) return;
     const tid = await makeTenant('keep-owed');
     const instructor = await makeInstructor(tid);
@@ -499,7 +527,7 @@ describe('real-Postgres: Close out student (§67)', () => {
     const future = await addLessonFromNow(enrollmentId, 3 * 24 * 60, { tid, instructor });
 
     const result = await closeOut(studentId, {}, tid, adminOfTid);
-    expect(result).toMatchObject({ amountKeptOwed: 150, amountWrittenOff: 0, archived: false, lessonsCancelled: 1 });
+    expect(result).toMatchObject({ amountOwed: 150, amountCredit: 0, lessonsCancelled: 1 });
     expect((await lessonStatus(future)).status).toBe('cancelled');
     expect((await studentRow(studentId)).archived_at).toBeNull();
     const [record] = await closeOutRows(studentId);
@@ -507,10 +535,15 @@ describe('real-Postgres: Close out student (§67)', () => {
     expect(record.archived).toBe(false);
     expect(await writeOffRows(enrollmentId)).toHaveLength(0);
 
-    // Still in the working lists, labelled as closed out and owing.
+    // Still in the working lists, labelled as dropped and owing.
     const fromList = (await studentService.getAllStudents(tid, 1, 50)).students.find((s) => s.id === studentId);
     expect(fromList?.paymentSummary?.outstandingBalance).toBe(150);
     expect(fromList?.closeOut).toMatchObject({ reasonCode: 'moved_away', amountKeptOwed: 150, archived: false });
+    expect(fromList).toMatchObject({
+      lifecycleStatus: 'dropped',
+      writeOffAvailable: true,
+      balance: { owed: 150, credit: 0, unknown: false, hasMoneyHistory: true },
+    });
     const owes = await reporting.getWhoOwesYou(tid);
     expect(owes).toHaveLength(1);
     expect(owes[0]).toMatchObject({ studentId, amountOwed: 150, closeOutReasonCode: 'moved_away' });
@@ -565,25 +598,26 @@ describe('real-Postgres: Close out student (§67)', () => {
     expect(worklist.waitingOnBalance.count).toBe(0);
     expect(worklist.entries).toHaveLength(1);
     expect(worklist.entries[0]).toMatchObject({ studentId, reason: 'closed_out', closeOutReasonCode: 'moved_away' });
+    expect(worklist.waitingOnRefund.count).toBe(0);
     expect(await reporting.getWhoOwesYou(tid)).toHaveLength(0);
     // Archiving is still an explicit action, and now succeeds.
     const archived = await studentService.archiveStudent(studentId, tid, adminOfTid);
     expect(archived.archivedAt).toBeTruthy();
   });
 
-  it('write-off: the full remainder, recomputed in the transaction - payment first means the write-off is only what is left', async () => {
+  it('write-off after the drop: the full remainder, recomputed in the transaction - payment first means the write-off is only what is left', async () => {
     if (!TEST_DATABASE_URL) return;
     const { studentId, enrollmentId } = await makeStudent();
     await addLessonOn(enrollmentId, '2026-10-01', '09:00:00', { status: 'completed', cost: 200 });
     await addLessonOn(enrollmentId, '2026-10-08', '09:00:00', { status: 'completed', cost: 100 });
     await addPayment(enrollmentId, 120); // part collected, recorded first
 
-    const result = await closeOut(studentId, {
-      balanceAction: 'write_off',
-      writeOffReasonCode: 'other',
-      writeOffNote: 'Family hardship',
-    });
-    expect(result).toMatchObject({ amountWrittenOff: 180, amountKeptOwed: 0, archived: true });
+    const dropped = await closeOut(studentId);
+    expect(dropped.amountOwed).toBe(180);
+    expect(await writeOffRows(enrollmentId)).toHaveLength(0); // the drop itself never writes off
+    const result = await writeOff(studentId, 'other', tenantId, adminId, 'Family hardship');
+    expect(result.amountWrittenOff).toBe(180);
+    expect((await studentRow(studentId)).archived_at).toBeNull(); // nor does the write-off archive
     const rows = await writeOffRows(enrollmentId);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
@@ -591,7 +625,7 @@ describe('real-Postgres: Close out student (§67)', () => {
       reason_code: 'other',
       note: 'Family hardship',
       created_by: adminId,
-      close_out_id: (await closeOutRows(studentId))[0].id,
+      close_out_id: null,
     });
     expect(Number(rows[0].amount)).toBe(180);
     expect(rows[0].ledger_hash).toMatch(/^[0-9a-f]{64}$/);
@@ -607,18 +641,22 @@ describe('real-Postgres: Close out student (§67)', () => {
     });
   });
 
-  it('a write-off needs a valid reason, and "Other" needs a note (server-side); nothing is written on a bad request', async () => {
+  it('a drop needs a valid reason ("Other" needs a note) and refuses any write-off request; nothing is written on a bad request', async () => {
     if (!TEST_DATABASE_URL) return;
     const { studentId, enrollmentId } = await makeStudent();
     await addLessonOn(enrollmentId, '2026-10-01', '09:00:00', { status: 'completed', cost: 100 });
 
+    // The old keep-owed/write-off choice is gone: asking the drop to write
+    // off is refused, never silently ignored.
     await expect(closeOut(studentId, { balanceAction: 'write_off' })).rejects.toMatchObject({ statusCode: 400 });
-    await expect(closeOut(studentId, { balanceAction: 'write_off', writeOffReasonCode: 'other' })).rejects.toMatchObject({
-      statusCode: 400,
-    });
     await expect(closeOut(studentId, { reasonCode: 'not_a_reason' })).rejects.toMatchObject({ statusCode: 400 });
     await expect(closeOut(studentId, { reasonCode: 'other', note: '   ' })).rejects.toMatchObject({ statusCode: 400 });
     expect(await closeOutRows(studentId)).toHaveLength(0);
+
+    // The standalone write-off: a valid reason, and "Other" needs a note.
+    await closeOut(studentId);
+    await expect(writeOff(studentId, 'not_a_reason')).rejects.toMatchObject({ statusCode: 400 });
+    await expect(writeOff(studentId, 'other')).rejects.toMatchObject({ statusCode: 400 });
     expect(await writeOffRows(enrollmentId)).toHaveLength(0);
   });
 
@@ -635,9 +673,8 @@ describe('real-Postgres: Close out student (§67)', () => {
     await expect(
       closeOutService.closeOutStudent(tenantId, studentId, adminId, {
         reasonCode: 'moved_away',
-        balanceAction: 'write_off',
-        writeOffReasonCode: 'uncollectable',
         expectedOutstanding: p.totalOwed,
+        expectedCredit: p.totalCredit,
         expectedFutureLessonIds: p.futureLessons.map((l) => l.id),
       })
     ).rejects.toMatchObject({ statusCode: 409, code: 'BALANCE_CHANGED', message: 'The balance changed - please review again.' });
@@ -669,9 +706,8 @@ describe('real-Postgres: Close out student (§67)', () => {
       const attempt = closeOutService
         .closeOutStudent(tenantId, studentId, adminId, {
           reasonCode: 'moved_away',
-          balanceAction: 'write_off',
-          writeOffReasonCode: 'uncollectable',
           expectedOutstanding: p.totalOwed,
+          expectedCredit: p.totalCredit,
           expectedFutureLessonIds: p.futureLessons.map((l) => l.id),
         })
         .finally(() => {
@@ -679,8 +715,8 @@ describe('real-Postgres: Close out student (§67)', () => {
         });
       attempt.catch(() => {}); // asserted below
 
-      // The close-out is blocked on the enrollment lock the payment's
-      // foreign key holds - it can't write a stale write-off meanwhile.
+      // The drop is blocked on the enrollment lock the payment's foreign
+      // key holds - it can't record a stale amount meanwhile.
       await new Promise((r) => setTimeout(r, 500));
       expect(settled).toBe(false);
 
@@ -694,9 +730,28 @@ describe('real-Postgres: Close out student (§67)', () => {
     expect(await writeOffRows(enrollmentId)).toHaveLength(0);
     expect((await lessonStatus(future)).status).toBe('scheduled');
 
-    // Reviewing again shows the new remainder, and the write-off is exactly that.
-    const result = await closeOut(studentId, { balanceAction: 'write_off', writeOffReasonCode: 'uncollectable' });
-    expect(result.amountWrittenOff).toBe(125);
+    // Reviewing again shows the new remainder, the drop records exactly
+    // that, and a later write-off is exactly that.
+    const result = await closeOut(studentId);
+    expect(result.amountOwed).toBe(125);
+    expect((await writeOff(studentId, 'uncollectable')).amountWrittenOff).toBe(125);
+  });
+
+  it('a credit that changed since the dialog loaded is rejected too (expectedCredit), and nothing is written', async () => {
+    if (!TEST_DATABASE_URL) return;
+    const { studentId, enrollmentId } = await makeStudent();
+    await pool.query('UPDATE enrollments SET total_cost = 300 WHERE id = $1', [enrollmentId]);
+    await addPayment(enrollmentId, 400); // $100 credit
+    const p = await preview(studentId);
+    expect(p).toMatchObject({ totalOwed: 0, totalCredit: 100 });
+    await addPayment(enrollmentId, 50); // now $150 credit
+
+    await expect(closeOut(studentId, { expectedOutstanding: 0, expectedCredit: 100 })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'BALANCE_CHANGED',
+    });
+    expect(await closeOutRows(studentId)).toHaveLength(0);
+    expect((await closeOut(studentId)).amountCredit).toBe(150);
   });
 
   it('a lesson booked since the dialog loaded is rejected (LESSONS_CHANGED) and nothing is written', async () => {
@@ -707,15 +762,15 @@ describe('real-Postgres: Close out student (§67)', () => {
     await expect(
       closeOutService.closeOutStudent(tenantId, studentId, adminId, {
         reasonCode: 'moved_away',
-        balanceAction: 'keep_owed',
         expectedOutstanding: p.totalOwed,
+        expectedCredit: p.totalCredit,
         expectedFutureLessonIds: [],
       })
     ).rejects.toMatchObject({ statusCode: 409, code: 'LESSONS_CHANGED' });
     expect(await closeOutRows(studentId)).toHaveLength(0);
   });
 
-  it('a standalone write-off later (closed-out student only): full balance, same rules, no archive - then they are Ready to Archive', async () => {
+  it('a standalone write-off later (not-active student only): full balance, same rules, no archive - then they are Ready to Archive', async () => {
     if (!TEST_DATABASE_URL) return;
     const tid = await makeTenant('standalone-wo');
     const instructor = await makeInstructor(tid);
@@ -723,7 +778,7 @@ describe('real-Postgres: Close out student (§67)', () => {
     const { studentId, enrollmentId } = await makeStudent(tid);
     await addLessonOn(enrollmentId, '2026-10-01', '09:00:00', { status: 'completed', cost: 150, tid, instructor });
 
-    // Not closed out yet: refused.
+    // Still active: refused.
     await expect(
       closeOutService.writeOffStudentBalance(tid, studentId, adminOfTid, { reasonCode: 'goodwill', expectedOutstanding: 150 })
     ).rejects.toMatchObject({ statusCode: 409, code: 'CLOSE_OUT_NOT_AVAILABLE' });
@@ -798,12 +853,13 @@ describe('real-Postgres: Close out student (§67)', () => {
     if (!TEST_DATABASE_URL) return;
     const { studentId, enrollmentId } = await makeStudent();
     await addLessonOn(enrollmentId, '2026-10-01', '09:00:00', { status: 'completed', cost: 90 });
-    await closeOut(studentId, { balanceAction: 'write_off', writeOffReasonCode: 'billing_error' });
-    const [writeOff] = await writeOffRows(enrollmentId);
+    await closeOut(studentId);
+    await writeOff(studentId, 'billing_error');
+    const [woRow] = await writeOffRows(enrollmentId);
     const [record] = await closeOutRows(studentId);
 
-    await expect(pool.query('UPDATE balance_write_offs SET amount = 1 WHERE id = $1', [writeOff.id])).rejects.toThrow(/append-only/);
-    await expect(pool.query('DELETE FROM balance_write_offs WHERE id = $1', [writeOff.id])).rejects.toThrow(/append-only/);
+    await expect(pool.query('UPDATE balance_write_offs SET amount = 1 WHERE id = $1', [woRow.id])).rejects.toThrow(/append-only/);
+    await expect(pool.query('DELETE FROM balance_write_offs WHERE id = $1', [woRow.id])).rejects.toThrow(/append-only/);
     await expect(pool.query(`UPDATE student_close_outs SET note = 'x' WHERE id = $1`, [record.id])).rejects.toThrow(/append-only/);
     await expect(pool.query('DELETE FROM student_close_outs WHERE id = $1', [record.id])).rejects.toThrow(/append-only/);
 
@@ -813,10 +869,10 @@ describe('real-Postgres: Close out student (§67)', () => {
          VALUES ($1, $2, 'reversal', $3, 'family_paid', $4) RETURNING id`,
         [tid, enrollmentId, amount, reversesId]
       );
-    await expect(insertReversal(10, writeOff.id)).rejects.toThrow(/same amount/);
-    await expect(insertReversal(90, writeOff.id, otherTenantId)).rejects.toThrow(/same school and enrollment/);
-    const ok = await insertReversal(90, writeOff.id);
-    await expect(insertReversal(90, writeOff.id)).rejects.toThrow(/unique|duplicate/i);
+    await expect(insertReversal(10, woRow.id)).rejects.toThrow(/same amount/);
+    await expect(insertReversal(90, woRow.id, otherTenantId)).rejects.toThrow(/same school and enrollment/);
+    const ok = await insertReversal(90, woRow.id);
+    await expect(insertReversal(90, woRow.id)).rejects.toThrow(/unique|duplicate/i);
     await expect(insertReversal(90, ok.rows[0].id)).rejects.toThrow(/only reverse a write-off/);
 
     // RESTRICT foreign keys: the student and enrollment can't be deleted underneath.
@@ -851,7 +907,7 @@ describe('real-Postgres: Close out student (§67)', () => {
     expect(result.feeFlagsCreated).toBe(1);
     const flags = (await pool.query('SELECT lesson_id, amount, reason, status FROM fee_flags WHERE student_id = $1', [studentId])).rows;
     expect(flags).toEqual([
-      { lesson_id: lateA, amount: '40.00', reason: 'Late cancellation (closed out: Moved away)', status: 'outstanding' },
+      { lesson_id: lateA, amount: '40.00', reason: 'Late cancellation (dropped: Moved away)', status: 'outstanding' },
     ]);
   });
 
@@ -1071,11 +1127,13 @@ describe('real-Postgres: Close out student (§67)', () => {
   // Restore, delete
   // ---------------------------------------------------------------------
 
-  it('restore from archive works and never removes the close-out or write-off rows', async () => {
+  it('restore from archive works and never removes the drop or write-off rows', async () => {
     if (!TEST_DATABASE_URL) return;
     const { studentId, enrollmentId } = await makeStudent();
     await addLessonOn(enrollmentId, '2026-10-01', '09:00:00', { status: 'completed', cost: 70 });
-    await closeOut(studentId, { balanceAction: 'write_off', writeOffReasonCode: 'goodwill' });
+    await closeOut(studentId);
+    await writeOff(studentId, 'goodwill');
+    await studentService.archiveStudent(studentId, tenantId, adminId);
     const sealed = await studentRow(studentId);
     expect(sealed.archived_at).toBeInstanceOf(Date);
 
@@ -1089,11 +1147,12 @@ describe('real-Postgres: Close out student (§67)', () => {
       'withdrawn'
     );
 
-    // Back in the lists as closed out, and a write-off can now be reversed.
+    // Back in the lists as dropped, and a write-off can now be reversed.
     const student = await studentService.getStudentById(studentId, tenantId);
-    expect(student?.closeOut).toMatchObject({ reasonCode: 'moved_away', amountWrittenOff: 70, archived: true });
-    const [writeOff] = await writeOffRows(enrollmentId);
-    await closeOutService.reverseWriteOff(tenantId, writeOff.id, adminId, { reasonCode: 'family_paid' });
+    expect(student?.closeOut).toMatchObject({ reasonCode: 'moved_away', amountKeptOwed: 70, archived: false });
+    expect(student?.lifecycleStatus).toBe('dropped');
+    const [woRow] = await writeOffRows(enrollmentId);
+    await closeOutService.reverseWriteOff(tenantId, woRow.id, adminId, { reasonCode: 'family_paid' });
     expect(student && (await studentService.getStudentById(studentId, tenantId))?.paymentSummary?.outstandingBalance).toBe(70);
   });
 
@@ -1101,20 +1160,22 @@ describe('real-Postgres: Close out student (§67)', () => {
     if (!TEST_DATABASE_URL) return;
     const { studentId, enrollmentId } = await makeStudent();
     await addLessonOn(enrollmentId, '2026-10-01', '09:00:00', { status: 'completed', cost: 70 });
-    await closeOut(studentId, { balanceAction: 'write_off', writeOffReasonCode: 'goodwill' });
-    const [writeOff] = await writeOffRows(enrollmentId);
+    await closeOut(studentId);
+    await writeOff(studentId, 'goodwill');
+    await studentService.archiveStudent(studentId, tenantId, adminId);
+    const [row] = await writeOffRows(enrollmentId);
     await expect(
-      closeOutService.reverseWriteOff(tenantId, writeOff.id, adminId, { reasonCode: 'family_paid' })
+      closeOutService.reverseWriteOff(tenantId, row.id, adminId, { reasonCode: 'family_paid' })
     ).rejects.toMatchObject({ statusCode: 409 });
     expect(await writeOffRows(enrollmentId)).toHaveLength(1);
   });
 
-  it('§66 delete: close-outs and write-offs are history - a closed-out student can never be deleted, and the 409 names them', async () => {
+  it('§66 delete: drops and write-offs are history - a dropped student can never be deleted, and the 409 names them', async () => {
     if (!TEST_DATABASE_URL) return;
-    // A brand-new student closed out as a duplicate: no lessons, no payments.
+    // A brand-new student dropped as a duplicate: no lessons, no payments.
     const dup = await makeStudent();
     await closeOut(dup.studentId, { reasonCode: 'duplicate_record' });
-    await studentService.restoreStudent(dup.studentId, tenantId);
+    expect((await studentRow(dup.studentId)).archived_at).toBeNull(); // the drop didn't archive
     await expect(studentService.deleteStudent(dup.studentId, tenantId)).rejects.toMatchObject({
       statusCode: 409,
       meta: expect.objectContaining({
@@ -1130,7 +1191,8 @@ describe('real-Postgres: Close out student (§67)', () => {
     // Write-offs are named too.
     const wo = await makeStudent();
     await addLessonOn(wo.enrollmentId, '2026-10-01', '09:00:00', { status: 'completed', cost: 50 });
-    await closeOut(wo.studentId, { balanceAction: 'write_off', writeOffReasonCode: 'goodwill' });
+    await closeOut(wo.studentId);
+    await writeOff(wo.studentId, 'goodwill');
     await expect(studentService.deleteStudent(wo.studentId, tenantId)).rejects.toMatchObject({
       statusCode: 409,
       message: expect.stringContaining('a written-off balance'),
@@ -1138,7 +1200,7 @@ describe('real-Postgres: Close out student (§67)', () => {
     expect(await writeOffRows(wo.enrollmentId)).toHaveLength(1);
   });
 
-  it('the §66 blocked-delete 409 offers "Close out instead" for a student with an active enrollment and history', async () => {
+  it('the §66 blocked-delete 409 offers "Drop instead" for a student with an active enrollment and history', async () => {
     if (!TEST_DATABASE_URL) return;
     const { studentId, enrollmentId } = await makeStudent();
     await addLessonOn(enrollmentId, '2026-10-01', '09:00:00', { status: 'completed', cost: 50 });
@@ -1203,7 +1265,7 @@ describe('real-Postgres: Close out student (§67)', () => {
     expect((await closeOutService.getCloseOutPreview(tid, studentId)).totalOwed).toBe(total - 100);
   });
 
-  it('close-out never keeps owed or writes off the cost of the future lessons it cancels', async () => {
+  it('a drop never leaves owed (or lets a write-off cover) the cost of the future lessons it cancels', async () => {
     if (!TEST_DATABASE_URL) return;
     const { studentId, enrollmentId } = await makeStudent();
     await addLessonOn(enrollmentId, '2026-10-01', '09:00:00', { status: 'completed', cost: 100 });
@@ -1215,8 +1277,10 @@ describe('real-Postgres: Close out student (§67)', () => {
 
     const p = await preview(studentId);
     expect(p.totalOwed).toBe(100);
-    const result = await closeOut(studentId, { balanceAction: 'write_off', writeOffReasonCode: 'uncollectable' });
-    expect(result).toMatchObject({ amountWrittenOff: 100, lessonsCancelled: 2, archived: true });
+    const result = await closeOut(studentId);
+    expect(result).toMatchObject({ amountOwed: 100, lessonsCancelled: 2 });
+    expect((await studentService.getStudentById(studentId, tenantId))?.balance).toMatchObject({ owed: 100, credit: 0 });
+    expect((await writeOff(studentId, 'uncollectable')).amountWrittenOff).toBe(100);
     expect((await writeOffRows(enrollmentId)).map((r) => Number(r.amount))).toEqual([100]);
   });
 
@@ -1224,7 +1288,7 @@ describe('real-Postgres: Close out student (§67)', () => {
   // HTTP: role gates and cross-tenant 404
   // ---------------------------------------------------------------------
 
-  it('role gates: owner/admin can preview and close out; staff and instructor get 403 and nothing changes', async () => {
+  it('role gates: owner/admin can preview and drop; staff and instructor get 403 and nothing changes', async () => {
     if (!TEST_DATABASE_URL) return;
     const { studentId, enrollmentId } = await makeStudent();
     const future = await addLessonFromNow(enrollmentId, 3 * 24 * 60);
@@ -1235,7 +1299,7 @@ describe('real-Postgres: Close out student (§67)', () => {
       const post = await request(app)
         .post(`/api/v1/students/${studentId}/close-out`)
         .set('Authorization', auth)
-        .send({ reasonCode: 'moved_away', balanceAction: 'keep_owed', expectedOutstanding: 0, expectedFutureLessonIds: [future] });
+        .send(dialogPayload({ expectedFutureLessonIds: [future] }));
       expect(post.status).toBe(403);
       const wo = await request(app)
         .post(`/api/v1/students/${studentId}/write-off`)
@@ -1268,17 +1332,19 @@ describe('real-Postgres: Close out student (§67)', () => {
     const res = await request(app)
       .post(`/api/v1/students/${studentId}/close-out`)
       .set('Authorization', `Bearer ${token(adminId, 'admin')}`)
-      .send({ reasonCode: 'switched_school', balanceAction: 'keep_owed', expectedOutstanding: 0, expectedFutureLessonIds: [future] });
+      .send(dialogPayload({ reasonCode: 'switched_school', expectedFutureLessonIds: [future] }));
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ success: true, data: { archived: true, lessonsCancelled: 1 } });
+    expect(res.body).toMatchObject({ success: true, data: { amountOwed: 0, amountCredit: 0, lessonsCancelled: 1 } });
+    expect(res.body.message).toBe('Student dropped. Settle any balance from the Balance box.');
     expect(await closeOutRows(studentId)).toHaveLength(1);
+    expect((await studentRow(studentId)).archived_at).toBeNull();
   });
 
   it('cross-tenant: another school\'s admin gets 404 (never 403) on every close-out route, and nothing changes', async () => {
     if (!TEST_DATABASE_URL) return;
     const { studentId, enrollmentId } = await makeStudent();
     await addLessonOn(enrollmentId, '2026-10-01', '09:00:00', { status: 'completed', cost: 60 });
-    await closeOut(studentId); // keep owed: $60
+    await closeOut(studentId); // leaves $60 owed
     const { writeOffIds } = await closeOutService.writeOffStudentBalance(tenantId, studentId, adminId, {
       reasonCode: 'uncollectable',
       expectedOutstanding: 60,
@@ -1291,7 +1357,7 @@ describe('real-Postgres: Close out student (§67)', () => {
         await request(app)
           .post(`/api/v1/students/${studentId}/close-out`)
           .set('Authorization', auth)
-          .send({ reasonCode: 'moved_away', balanceAction: 'keep_owed', expectedOutstanding: 0, expectedFutureLessonIds: [] })
+          .send(dialogPayload())
       ).status
     ).toBe(404);
     expect(
@@ -1322,28 +1388,26 @@ describe('real-Postgres: Close out student (§67)', () => {
     const res = await request(app)
       .post(`/api/v1/students/${studentId}/close-out`)
       .set('Authorization', `Bearer ${token(adminId, 'admin')}`)
-      .send({ reasonCode: 'graduated', balanceAction: 'keep_owed', expectedOutstanding: 0, expectedFutureLessonIds: [] });
+      .send(dialogPayload({ reasonCode: 'graduated' }));
     expect(res.status).toBe(400);
     expect(await closeOutRows(studentId)).toHaveLength(0);
   });
 
   // ---------------------------------------------------------------------
   // HTTP with the EXACT payloads the real screens send (nulls included).
-  // Copied from CloseOutDialog.tsx, CloseOutPanel.tsx, DeleteStudentDialog.tsx
-  // and frontend/src/api/students.ts - a route test with a tidier body than
-  // the UI sends is how "Keep owed" shipped broken (writeOffReasonCode: null
-  // was rejected by the optional validator).
+  // Copied from DropStudentDialog.tsx, WriteOffDialog.tsx,
+  // DeleteStudentDialog.tsx and frontend/src/api/students.ts - a route test
+  // with a tidier body than the UI sends is how "Keep owed" once shipped
+  // broken (writeOffReasonCode: null was rejected by the optional validator).
   // ---------------------------------------------------------------------
 
-  /** CloseOutDialog's closeOutMutation body, field for field. */
+  /** DropStudentDialog's dropMutation body, field for field. */
   function dialogPayload(overrides: Record<string, unknown> = {}) {
     return {
       reasonCode: 'moved_away',
       note: null,
-      balanceAction: 'keep_owed',
-      writeOffReasonCode: null,
-      writeOffNote: null,
       expectedOutstanding: 0,
+      expectedCredit: 0,
       expectedFutureLessonIds: [] as string[],
       lateFeeLessonIds: [] as string[],
       notifyStudent: false,
@@ -1351,7 +1415,7 @@ describe('real-Postgres: Close out student (§67)', () => {
     };
   }
 
-  it('real payload: CloseOutDialog "Keep owed" with null write-off fields and a balance succeeds', async () => {
+  it('real payload: DropStudentDialog with money owed succeeds, leaves it owed, writes nothing off and does not archive', async () => {
     if (!TEST_DATABASE_URL) return;
     const { studentId, enrollmentId } = await makeStudent();
     await addLessonOn(enrollmentId, '2026-10-01', '09:00:00', { status: 'completed', cost: 60 });
@@ -1367,11 +1431,12 @@ describe('real-Postgres: Close out student (§67)', () => {
       .set('Authorization', auth)
       .send(dialogPayload({ expectedOutstanding: 60, expectedFutureLessonIds: [future] }));
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ success: true, data: { amountKeptOwed: 60, archived: false, lessonsCancelled: 1 } });
+    expect(res.body).toMatchObject({ success: true, data: { amountOwed: 60, amountCredit: 0, lessonsCancelled: 1 } });
     expect(await writeOffRows(enrollmentId)).toHaveLength(0);
+    expect((await studentRow(studentId)).archived_at).toBeNull();
   });
 
-  it('real payload: nothing owed, no upcoming lessons (expectedOutstanding 0, empty id lists) succeeds and archives', async () => {
+  it('real payload: nothing owed, no upcoming lessons (expectedOutstanding 0, empty id lists) succeeds and does NOT archive', async () => {
     if (!TEST_DATABASE_URL) return;
     const { studentId } = await makeStudent();
     const res = await request(app)
@@ -1379,10 +1444,50 @@ describe('real-Postgres: Close out student (§67)', () => {
       .set('Authorization', `Bearer ${token(adminId, 'admin')}`)
       .send(dialogPayload({ reasonCode: 'duplicate_record' }));
     expect(res.status).toBe(200);
-    expect(res.body.data).toMatchObject({ archived: true, lessonsCancelled: 0, amountKeptOwed: 0 });
+    expect(res.body.data).toMatchObject({ lessonsCancelled: 0, amountOwed: 0, amountCredit: 0 });
+    expect((await studentRow(studentId)).archived_at).toBeNull();
   });
 
-  it('real payload: "Other" with a note, write off with a null write-off note, a ticked late fee, notify on', async () => {
+  it('real payload: a prepaid student dropped before any lesson shows the credit, and expectedCredit is checked', async () => {
+    if (!TEST_DATABASE_URL) return;
+    const { studentId, enrollmentId } = await makeStudent();
+    await addPayment(enrollmentId, 200);
+    await addLessonFromNow(enrollmentId, 3 * 24 * 60);
+    const auth = `Bearer ${token(ownerId, 'owner')}`;
+    const previewRes = await request(app).get(`/api/v1/students/${studentId}/close-out`).set('Authorization', auth);
+    expect(previewRes.body.data).toMatchObject({ totalOwed: 0, totalCredit: 200, balanceUnknown: false });
+    const ids = previewRes.body.data.futureLessons.map((l: { id: string }) => l.id);
+
+    // A stale credit figure (the string Postgres would send is fine too).
+    const stale = await request(app)
+      .post(`/api/v1/students/${studentId}/close-out`)
+      .set('Authorization', auth)
+      .send(dialogPayload({ expectedCredit: '150.00', expectedFutureLessonIds: ids }));
+    expect(stale.status).toBe(409);
+    expect(await closeOutRows(studentId)).toHaveLength(0);
+
+    const res = await request(app)
+      .post(`/api/v1/students/${studentId}/close-out`)
+      .set('Authorization', auth)
+      .send(dialogPayload({ expectedCredit: 200, expectedFutureLessonIds: ids }));
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ amountOwed: 0, amountCredit: 200, lessonsCancelled: 1 });
+  });
+
+  it('real payload: an old client still sending balanceAction "write_off" is refused (400) and nothing is written', async () => {
+    if (!TEST_DATABASE_URL) return;
+    const { studentId, enrollmentId } = await makeStudent();
+    await addLessonOn(enrollmentId, '2026-10-01', '09:00:00', { status: 'completed', cost: 80 });
+    const res = await request(app)
+      .post(`/api/v1/students/${studentId}/close-out`)
+      .set('Authorization', `Bearer ${token(ownerId, 'owner')}`)
+      .send(dialogPayload({ balanceAction: 'write_off', writeOffReasonCode: 'goodwill', writeOffNote: null, expectedOutstanding: 80 }));
+    expect(res.status).toBe(400);
+    expect(await closeOutRows(studentId)).toHaveLength(0);
+    expect(await writeOffRows(enrollmentId)).toHaveLength(0);
+  });
+
+  it('real payload: "Other" with a note, a ticked late fee, notify on', async () => {
     if (!TEST_DATABASE_URL) return;
     const { studentId, enrollmentId } = await makeStudent();
     await addLessonOn(enrollmentId, '2026-10-01', '09:00:00', { status: 'completed', cost: 80 });
@@ -1394,9 +1499,6 @@ describe('real-Postgres: Close out student (§67)', () => {
         dialogPayload({
           reasonCode: 'other',
           note: 'Family relocating',
-          balanceAction: 'write_off',
-          writeOffReasonCode: 'goodwill',
-          writeOffNote: null,
           expectedOutstanding: 80,
           expectedFutureLessonIds: [soon],
           lateFeeLessonIds: [soon],
@@ -1404,24 +1506,26 @@ describe('real-Postgres: Close out student (§67)', () => {
         })
       );
     expect(res.status).toBe(200);
-    expect(res.body.data).toMatchObject({ amountWrittenOff: 80, archived: true, feeFlagsCreated: 1, studentNotified: true });
+    expect(res.body.data).toMatchObject({ amountOwed: 80, feeFlagsCreated: 1, studentNotified: true });
   });
 
-  it('real payload: a non-allowed or empty write-off reason is still a 400', async () => {
+  it('real payload: a non-allowed or empty write-off reason on the Balance box write-off is a 400', async () => {
     if (!TEST_DATABASE_URL) return;
-    const { studentId } = await makeStudent();
+    const { studentId, enrollmentId } = await makeStudent();
+    await addLessonOn(enrollmentId, '2026-10-01', '09:00:00', { status: 'completed', cost: 30 });
+    await closeOut(studentId);
     const auth = `Bearer ${token(ownerId, 'owner')}`;
-    for (const writeOffReasonCode of ['', 'forgiven', 7]) {
+    for (const reasonCode of ['', 'forgiven', 7]) {
       const res = await request(app)
-        .post(`/api/v1/students/${studentId}/close-out`)
+        .post(`/api/v1/students/${studentId}/write-off`)
         .set('Authorization', auth)
-        .send(dialogPayload({ writeOffReasonCode }));
+        .send({ reasonCode, note: null, expectedOutstanding: 30 });
       expect(res.status).toBe(400);
     }
-    expect(await closeOutRows(studentId)).toHaveLength(0);
+    expect(await writeOffRows(enrollmentId)).toHaveLength(0);
   });
 
-  it('real payload: CloseOutPanel write-off and reversal (null notes), and the write-offs list', async () => {
+  it('real payload: WriteOffDialog write-off and reversal (null notes), and the write-offs list', async () => {
     if (!TEST_DATABASE_URL) return;
     const { studentId, enrollmentId } = await makeStudent();
     await addLessonOn(enrollmentId, '2026-10-01', '09:00:00', { status: 'completed', cost: 45 });

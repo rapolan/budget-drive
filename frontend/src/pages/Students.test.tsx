@@ -238,8 +238,14 @@ describe('Students list - filter bar is exactly 6 chips', () => {
     renderStudentsPage();
     await waitFor(() => expect(screen.getByText('Solo Student')).toBeInTheDocument());
 
+    // The Active / Dropped / Completed / Archived status group (§67) is a
+    // separate row; the 6 program chips are everything outside it.
+    const statusGroup = screen.getByRole('group', { name: 'Student status' });
+    const programChips = screen
+      .getAllByRole('button')
+      .filter((b) => !statusGroup.contains(b));
     for (const label of ['All', 'Scheduled', 'Ready to Book', 'Needs Attention', 'Completed', 'Inactive']) {
-      expect(screen.getByRole('button', { name: new RegExp(`^${label}`, 'i') })).toBeInTheDocument();
+      expect(programChips.filter((b) => new RegExp(`^${label}`, 'i').test(b.textContent ?? ''))).toHaveLength(1);
     }
 
     expect(screen.queryByRole('button', { name: /^new$/i })).not.toBeInTheDocument();
@@ -875,7 +881,7 @@ describe('Students page - "Book Lesson" duration coercion', () => {
 });
 
 // feat/student-close-out: ONE "More" (⋯) menu per student - Edit, Book
-// lesson, Close out (only when the server says it is available) and Delete
+// lesson, Drop student (only when the server says it is available) and Delete
 // (owner/admin) - identical in the card and table views, replacing the
 // scattered per-row icons. The quick status buttons stay on the row.
 describe.each(['table', 'cards'] as const)('Students list (%s view) - the "More" menu', (view) => {
@@ -905,21 +911,21 @@ describe.each(['table', 'cards'] as const)('Students list (%s view) - the "More"
     return { user, menu, items: within(menu).getAllByRole('menuitem').map((i) => i.textContent) };
   }
 
-  it('owner/admin: Edit, Book lesson, Close out and Delete for a student close-out applies to', async () => {
+  it('owner/admin: Edit, Book lesson, Drop student and Delete for a student a drop applies to', async () => {
     authState.role = 'admin';
     renderStudentsPage();
     const { items } = await openMenu('Active Student');
-    expect(items).toEqual(['Edit', 'Book lesson', 'Close out', 'Delete']);
+    expect(items).toEqual(['Edit', 'Book lesson', 'Drop student', 'Delete']);
   });
 
-  it('owner/admin: no Close out for a student the server says it does not apply to', async () => {
+  it('owner/admin: no Drop student for a student the server says it does not apply to', async () => {
     authState.role = 'owner';
     renderStudentsPage();
     const { items } = await openMenu('Finished Student');
     expect(items).toEqual(['Edit', 'Book lesson', 'Delete']);
   });
 
-  it.each(['staff', 'instructor', 'viewer'])('%s: only Edit and Book lesson - never Close out or Delete', async (role) => {
+  it.each(['staff', 'instructor', 'viewer'])('%s: only Edit and Book lesson - never Drop student or Delete', async (role) => {
     authState.role = role;
     renderStudentsPage();
     const { items } = await openMenu('Active Student');
@@ -962,12 +968,12 @@ describe.each(['table', 'cards'] as const)('Students list (%s view) - the "More"
     expect(studentsApi.delete).toHaveBeenCalledWith('student-1');
   });
 
-  it('Close out opens the close-out dialog for that student', async () => {
+  it('Drop student opens the drop dialog for that student', async () => {
     (studentsApi.getCloseOutPreview as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
     renderStudentsPage();
     const { user, menu } = await openMenu('Active Student');
-    await user.click(within(menu).getByRole('menuitem', { name: 'Close out' }));
-    expect(await screen.findByRole('heading', { name: 'Close out Active Student' })).toBeInTheDocument();
+    await user.click(within(menu).getByRole('menuitem', { name: 'Drop student' }));
+    expect(await screen.findByRole('heading', { name: 'Drop Active Student' })).toBeInTheDocument();
     expect(studentsApi.getCloseOutPreview).toHaveBeenCalledWith('student-1');
   });
 
@@ -1461,14 +1467,58 @@ describe('Students list - "openStudentId" deep-link opens that student\'s record
   });
 });
 
-describe('Students list - a closed-out DE-only student reads "Closed out - owes $X" (feat/student-close-out)', () => {
+describe('Students list - Active / Dropped / Completed / Archived status filter (docs/ARCHITECTURE.md section 67)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+    (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    (dashboardApi.getNoShowAlerts as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [emptyStudent({ id: 'student-1', fullName: 'Solo Student' })],
+      pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
+      statusCounts: { active: 7, dropped: 2, completed: 4, archived: 1 },
+    });
+  });
+  afterEach(() => sessionStorage.clear());
+
+  it('defaults to Active - the first request asks the server for active students only', async () => {
+    renderStudentsPage();
+    await waitFor(() => expect(screen.getByText('Solo Student')).toBeInTheDocument());
+    expect(studentsApi.getAll).toHaveBeenCalledWith(1, 50, 'active');
+    expect(studentsApi.getAll).not.toHaveBeenCalledWith(1, 50, undefined);
+  });
+
+  it('shows the four chips with the server counts, in order', async () => {
+    renderStudentsPage();
+    await waitFor(() => expect(screen.getByText('Solo Student')).toBeInTheDocument());
+    const group = screen.getByRole('group', { name: 'Student status' });
+    expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Active7',
+      'Dropped2',
+      'Completed4',
+      'Archived1',
+    ]);
+  });
+
+  it('picking Dropped re-asks the server with status=dropped, from page 1', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    const user = userEvent.setup();
+    renderStudentsPage();
+    await waitFor(() => expect(screen.getByText('Solo Student')).toBeInTheDocument());
+    const group = screen.getByRole('group', { name: 'Student status' });
+    await user.click(within(group).getByRole('button', { name: /^Dropped/ }));
+    await waitFor(() => expect(studentsApi.getAll).toHaveBeenCalledWith(1, 50, 'dropped'));
+  });
+});
+
+describe('Students list - a dropped DE-only student reads "Dropped - owes $X" (feat/drop-student-balance-box)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
     (dashboardApi.getNoShowAlerts as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
   });
 
-  it('shows the close-out label, not "N hours logged"', async () => {
+  it('shows the Dropped label, not "N hours logged"', async () => {
     (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [
         emptyStudent({
@@ -1490,7 +1540,9 @@ describe('Students list - a closed-out DE-only student reads "Closed out - owes 
     });
     renderStudentsPage();
     await waitFor(() => expect(screen.getByText('Package Student')).toBeInTheDocument());
-    expect(screen.getAllByText('Closed out').length).toBeGreaterThan(0);
+    const studentRow = screen.getByText('Package Student').closest('tr') as HTMLElement;
+    expect(studentRow).not.toBeNull();
+    expect(within(studentRow).getAllByText('Dropped').length).toBeGreaterThan(0);
     expect(screen.queryByText('12 hours logged')).not.toBeInTheDocument();
   });
 });

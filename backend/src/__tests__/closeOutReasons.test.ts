@@ -71,8 +71,8 @@ describe('close-out reason lists agree everywhere', () => {
     expect(checkCodes(/entry_type = 'reversal' AND reason_code IN \(([^)]*)\)/)).toEqual([...WRITE_OFF_REVERSAL_REASONS]);
   });
 
-  it('the withdrawal reason a close-out writes reads as plain language', () => {
-    expect(closeOutWithdrawnReasonText('moved_away', null)).toBe('Closed out: Moved away');
-    expect(closeOutWithdrawnReasonText('other', '  Family relocating  ')).toBe('Closed out: Other - Family relocating');
+  it('the withdrawal reason a drop writes reads as plain language', () => {
+    expect(closeOutWithdrawnReasonText('moved_away', null)).toBe('Dropped: Moved away');
+    expect(closeOutWithdrawnReasonText('other', '  Family relocating  ')).toBe('Dropped: Other - Family relocating');
   });
 });

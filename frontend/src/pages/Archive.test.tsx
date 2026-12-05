@@ -232,8 +232,8 @@ describe('Archive - sealed archive tab', () => {
   });
 });
 
-describe('Archive - withdrawn and closed-out students (docs/ARCHITECTURE.md section 67)', () => {
-  it('row text: withdrawn with its reason and grace, closed out with "balance settled"', () => {
+describe('Archive - withdrawn and dropped students (docs/ARCHITECTURE.md section 67)', () => {
+  it('row text: withdrawn with its reason and grace, dropped with "balance settled"', () => {
     expect(
       archiveReasonText(
         worklistEntry({ reason: 'withdrawn', reasonDate: '2027-03-03', withdrawnReason: 'Moved away', graceDays: 90 })
@@ -244,10 +244,10 @@ describe('Archive - withdrawn and closed-out students (docs/ARCHITECTURE.md sect
     ).toBe('Withdrawn Wed, Mar 3, 120+ days ago');
     expect(
       archiveReasonText(worklistEntry({ reason: 'closed_out', reasonDate: '2026-12-03', closeOutReasonCode: 'moved_away' }))
-    ).toBe('Closed out Thu, Dec 3 - Moved away - balance settled');
+    ).toBe('Dropped Thu, Dec 3 - Moved away - balance settled');
   });
 
-  it('shows the closed-out row and "N students waiting on an unpaid balance" linking to Payments', async () => {
+  it('shows the dropped row and "N students waiting on an unpaid balance" linking to Payments', async () => {
     (studentsApi.getArchiveWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [worklistEntry({ reason: 'closed_out', reasonDate: '2026-12-03', closeOutReasonCode: 'switched_school' })],
       waitingOnBalance: { count: 2 },
@@ -255,9 +255,25 @@ describe('Archive - withdrawn and closed-out students (docs/ARCHITECTURE.md sect
 
     renderArchivePage();
 
-    expect(await screen.findByText('Closed out Thu, Dec 3 - Switched to another school - balance settled - BTW')).toBeInTheDocument();
+    expect(await screen.findByText('Dropped Thu, Dec 3 - Switched to another school - balance settled - BTW')).toBeInTheDocument();
     const link = screen.getByRole('link', { name: '2 students waiting on an unpaid balance' });
     expect(link).toHaveAttribute('href', '/payments');
+  });
+
+  it('shows "N waiting on a refund" linking to Payments, and the unknown-balance count', async () => {
+    (studentsApi.getArchiveWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [],
+      waitingOnBalance: { count: 0 },
+      waitingOnRefund: { count: 3 },
+      waitingOnUnknownBalance: { count: 1 },
+    });
+
+    renderArchivePage();
+
+    const link = await screen.findByRole('link', { name: '3 students waiting on a refund' });
+    expect(link).toHaveAttribute('href', '/payments');
+    expect(screen.getByText(/1 student waiting on an unknown balance/)).toBeInTheDocument();
+    expect(screen.queryByText(/waiting on an unpaid balance/i)).not.toBeInTheDocument();
   });
 
   it('says "1 student" in the singular, and shows nothing when nobody is waiting', async () => {

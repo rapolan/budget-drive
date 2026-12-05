@@ -187,6 +187,7 @@ describe('real-Postgres: Payment History running balance (payments-list-and-hist
 
     const refund = await adjustmentService.createAdjustment(realTenantId, p1.id, adminUserId, {
       adjustmentType: 'refund',
+      refundMethod: 'cash',
       amount: 50,
       reasonCode: 'overpaid',
     });
@@ -214,6 +215,7 @@ describe('real-Postgres: Payment History running balance (payments-list-and-hist
     const p2 = await paymentService.createPayment(realTenantId, { studentId, amount: 200, paymentMethod: 'cash' });
     const refund = await adjustmentService.createAdjustment(realTenantId, p1.id, adminUserId, {
       adjustmentType: 'refund',
+      refundMethod: 'cash',
       amount: 40,
       reasonCode: 'overpaid',
     });
@@ -254,6 +256,7 @@ describe('real-Postgres: Payment History running balance (payments-list-and-hist
     const p1 = await paymentService.createPayment(realTenantId, { studentId, amount: 200, paymentMethod: 'cash' });
     await adjustmentService.createAdjustment(realTenantId, p1.id, adminUserId, {
       adjustmentType: 'refund',
+      refundMethod: 'cash',
       amount: 50,
       reasonCode: 'overpaid',
     });

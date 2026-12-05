@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { CloseOutDialog } from './CloseOutDialog';
+import { DropStudentDialog } from './DropStudentDialog';
 import { studentsApi } from '@/api';
 import type { CloseOutPreview } from '@/api/students';
 
@@ -14,7 +14,7 @@ vi.mock('@/api', async () => {
 });
 
 const previewMock = () => studentsApi.getCloseOutPreview as ReturnType<typeof vi.fn>;
-const closeOutMock = () => studentsApi.closeOut as ReturnType<typeof vi.fn>;
+const dropMock = () => studentsApi.closeOut as ReturnType<typeof vi.fn>;
 
 function preview(overrides: Partial<CloseOutPreview> = {}): CloseOutPreview {
   return {
@@ -53,6 +53,8 @@ function preview(overrides: Partial<CloseOutPreview> = {}): CloseOutPreview {
     lateWindowHours: 24,
     lateFeeAmount: 40,
     totalOwed: 150,
+    totalCredit: 0,
+    balanceUnknown: false,
     owedByEnrollment: [{ enrollmentId: 'enr-btw', programType: 'driver_training', outstanding: 150 }],
     canNotifyStudent: true,
     ...overrides,
@@ -64,39 +66,52 @@ function renderDialog() {
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   const onClose = vi.fn();
-  const onClosedOut = vi.fn();
+  const onDropped = vi.fn();
   render(
     <QueryClientProvider client={queryClient}>
-      <CloseOutDialog student={{ id: 'student-1', fullName: 'Pat Example' }} onClose={onClose} onClosedOut={onClosedOut} />
+      <DropStudentDialog student={{ id: 'student-1', fullName: 'Pat Example' }} onClose={onClose} onDropped={onDropped} />
     </QueryClientProvider>
   );
-  return { onClose, onClosedOut };
+  return { onClose, onDropped };
 }
 
-const confirmButton = () => screen.getByRole('button', { name: /^close out student$/i });
+const confirmButton = () => screen.getByRole('button', { name: /^drop student$/i });
 const chooseReason = (value: string) =>
   fireEvent.change(screen.getByLabelText(/why is this student leaving/i), { target: { value } });
 
 beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);
 
-describe('CloseOutDialog', () => {
-  it('summarises everything before confirming: withdrawals, cancellations, kept past lessons, owed, not archived', async () => {
+describe('DropStudentDialog', () => {
+  it('shows only the leaving part: withdrawals, cancellations, kept past lessons, and one read-only money line', async () => {
     previewMock().mockResolvedValue({ success: true, data: preview() });
     renderDialog();
 
+    expect(await screen.findByRole('heading', { name: 'Drop Pat Example' })).toBeInTheDocument();
     expect(await screen.findByText(/withdraw behind-the-wheel and driver education enrollments/i)).toBeInTheDocument();
     expect(screen.getByText(/cancel 2 upcoming lessons/i)).toBeInTheDocument();
     expect(screen.getByText(/keep 3 past lessons on record, unchanged/i)).toBeInTheDocument();
-    expect(screen.getByText('Keep $150.00 owed')).toBeInTheDocument();
-    expect(screen.getByText('Not archive the student yet')).toBeInTheDocument();
-    expect(
-      screen.getByText("Because $150.00 is still owed, this student stays in your lists until it's paid or written off.")
-    ).toBeInTheDocument();
+    expect(screen.getByText('Owes you $150.00')).toBeInTheDocument();
+    expect(screen.getByText('Settle it any time from the Balance box.')).toBeInTheDocument();
+    // No keep-owed/write-off choice, no archive promise.
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(screen.queryByText(/write off/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/archive/i)).not.toBeInTheDocument();
     // The lessons show the server's school-local date and time as-is.
     expect(screen.getByText(/Mon, Mar 1, 9:00 AM - Dana Coach/)).toBeInTheDocument();
     expect(screen.getByText(/Mon, Mar 15, 2:30 PM - Dana Coach/)).toBeInTheDocument();
-    expect(closeOutMock()).not.toHaveBeenCalled();
+    expect(dropMock()).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ totalOwed: 0, totalCredit: 200 }, 'You owe them $200.00 credit'],
+    [{ totalOwed: 0, totalCredit: 0 }, 'Balance settled'],
+    [{ totalOwed: 0, totalCredit: 0, balanceUnknown: true }, 'Balance unknown: check the enrollment cost'],
+  ])('money line for %o reads "%s"', async (money, line) => {
+    previewMock().mockResolvedValue({ success: true, data: preview(money) });
+    renderDialog();
+    expect(await screen.findByText(line)).toBeInTheDocument();
+    expect(screen.getByText('Settle it any time from the Balance box.')).toBeInTheDocument();
   });
 
   it('requires a reason, and a note for Other', async () => {
@@ -112,35 +127,52 @@ describe('CloseOutDialog', () => {
     expect(confirmButton()).toBeEnabled();
   });
 
-  it('keep owed (the default): sends keep_owed, no fee flags, no email, what the dialog showed', async () => {
-    previewMock().mockResolvedValue({ success: true, data: preview() });
-    closeOutMock().mockResolvedValue({ success: true, data: { closeOutId: 'co-1', archived: false } });
-    const { onClose, onClosedOut } = renderDialog();
+  it('sends exactly what the dialog showed: no balance choice, no fee flags, no email by default', async () => {
+    previewMock().mockResolvedValue({ success: true, data: preview({ totalCredit: 0 }) });
+    dropMock().mockResolvedValue({ success: true, data: { closeOutId: 'co-1', amountOwed: 150, amountCredit: 0 } });
+    const { onClose, onDropped } = renderDialog();
     await screen.findByText(/cancel 2 upcoming lessons/i);
 
     chooseReason('moved_away');
     fireEvent.click(confirmButton());
 
+    // The exact body (the backend route test sends this same shape).
     await waitFor(() =>
-      expect(closeOutMock()).toHaveBeenCalledWith('student-1', {
+      expect(dropMock()).toHaveBeenCalledWith('student-1', {
         reasonCode: 'moved_away',
         note: null,
-        balanceAction: 'keep_owed',
-        writeOffReasonCode: null,
-        writeOffNote: null,
         expectedOutstanding: 150,
+        expectedCredit: 0,
         expectedFutureLessonIds: ['lesson-soon', 'lesson-later'],
         lateFeeLessonIds: [],
         notifyStudent: false,
       })
     );
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(onClosedOut).toHaveBeenCalledWith({ closeOutId: 'co-1', archived: false });
+    expect(onDropped).toHaveBeenCalledWith({ closeOutId: 'co-1', amountOwed: 150, amountCredit: 0 });
+  });
+
+  it('a prepaid student: sends the credit it showed, so a stale credit is refused', async () => {
+    previewMock().mockResolvedValue({
+      success: true,
+      data: preview({ totalOwed: 0, totalCredit: 200, owedByEnrollment: [] }),
+    });
+    dropMock().mockResolvedValue({ success: true, data: { closeOutId: 'co-1' } });
+    renderDialog();
+    await screen.findByText('You owe them $200.00 credit');
+    chooseReason('switched_school');
+    fireEvent.click(confirmButton());
+    await waitFor(() =>
+      expect(dropMock()).toHaveBeenCalledWith(
+        'student-1',
+        expect.objectContaining({ expectedOutstanding: 0, expectedCredit: 200 })
+      )
+    );
   });
 
   it('only lessons inside the late window get an (unticked) fee checkbox; ticking one sends it', async () => {
     previewMock().mockResolvedValue({ success: true, data: preview() });
-    closeOutMock().mockResolvedValue({ success: true, data: { closeOutId: 'co-1' } });
+    dropMock().mockResolvedValue({ success: true, data: { closeOutId: 'co-1' } });
     renderDialog();
     await screen.findByText(/cancel 2 upcoming lessons/i);
 
@@ -153,42 +185,8 @@ describe('CloseOutDialog', () => {
     chooseReason('dropped_out');
     fireEvent.click(confirmButton());
     await waitFor(() =>
-      expect(closeOutMock()).toHaveBeenCalledWith('student-1', expect.objectContaining({ lateFeeLessonIds: ['lesson-soon'] }))
+      expect(dropMock()).toHaveBeenCalledWith('student-1', expect.objectContaining({ lateFeeLessonIds: ['lesson-soon'] }))
     );
-  });
-
-  it('write off: needs its own reason, then sends the full balance and says it will archive', async () => {
-    previewMock().mockResolvedValue({ success: true, data: preview() });
-    closeOutMock().mockResolvedValue({ success: true, data: { closeOutId: 'co-1', archived: true } });
-    renderDialog();
-    await screen.findByText(/cancel 2 upcoming lessons/i);
-
-    chooseReason('switched_school');
-    fireEvent.click(screen.getByLabelText(/write off the full \$150\.00/i));
-    expect(screen.getByText('Write off $150.00')).toBeInTheDocument();
-    expect(screen.getByText('Archive the student')).toBeInTheDocument();
-    expect(confirmButton()).toBeDisabled();
-
-    fireEvent.change(screen.getByLabelText(/write-off reason/i), { target: { value: 'goodwill' } });
-    fireEvent.click(confirmButton());
-    await waitFor(() =>
-      expect(closeOutMock()).toHaveBeenCalledWith(
-        'student-1',
-        expect.objectContaining({
-          balanceAction: 'write_off',
-          writeOffReasonCode: 'goodwill',
-          expectedOutstanding: 150,
-        })
-      )
-    );
-  });
-
-  it('nothing owed: no balance choice, and the summary says it will archive', async () => {
-    previewMock().mockResolvedValue({ success: true, data: preview({ totalOwed: 0, owedByEnrollment: [] }) });
-    renderDialog();
-    expect(await screen.findByText('Nothing is owed')).toBeInTheDocument();
-    expect(screen.getByText('Archive the student')).toBeInTheDocument();
-    expect(screen.queryByText(/keep owed/i)).not.toBeInTheDocument();
   });
 
   it('"Notify the student" is off by default and hidden for a duplicate record', async () => {
@@ -214,7 +212,7 @@ describe('CloseOutDialog', () => {
     previewMock()
       .mockResolvedValueOnce({ success: true, data: preview() })
       .mockResolvedValueOnce({ success: true, data: preview({ totalOwed: 90 }) });
-    closeOutMock().mockRejectedValue({
+    dropMock().mockRejectedValue({
       response: {
         status: 409,
         data: { success: false, error: 'The balance changed - please review again', code: 'BALANCE_CHANGED' },
@@ -227,18 +225,18 @@ describe('CloseOutDialog', () => {
     fireEvent.click(confirmButton());
 
     expect(await screen.findByRole('alert')).toHaveTextContent('The balance changed - please review again');
-    expect(await screen.findByText('Keep $90.00 owed')).toBeInTheDocument();
+    expect(await screen.findByText('Owes you $90.00')).toBeInTheDocument();
     expect(previewMock()).toHaveBeenCalledTimes(2);
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('shows why close-out is not available, with no confirm button', async () => {
+  it('shows why a drop is not available, with no confirm button', async () => {
     previewMock().mockResolvedValue({
       success: true,
-      data: preview({ available: false, unavailableReason: 'This student is archived.' }),
+      data: preview({ available: false, unavailableReason: 'This student is already dropped.' }),
     });
     renderDialog();
-    expect(await screen.findByText('This student is archived.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^close out student$/i })).not.toBeInTheDocument();
+    expect(await screen.findByText('This student is already dropped.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^drop student$/i })).not.toBeInTheDocument();
   });
 });

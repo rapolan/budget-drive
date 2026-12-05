@@ -83,6 +83,7 @@ describe('adjustmentService.createAdjustment', () => {
     await expect(
       createAdjustment(TENANT_ID, PAYMENT_ID, USER_ID, {
         adjustmentType: 'refund',
+        refundMethod: 'cash',
         amount: 10,
         reasonCode: 'other',
       })
@@ -101,6 +102,7 @@ describe('adjustmentService.createAdjustment', () => {
     await expect(
       createAdjustment(TENANT_ID, PAYMENT_ID, USER_ID, {
         adjustmentType: 'refund',
+        refundMethod: 'cash',
         amount: 10,
         reasonCode: 'overpaid',
       })
@@ -122,6 +124,7 @@ describe('adjustmentService.createAdjustment', () => {
     await expect(
       createAdjustment(TENANT_ID, PAYMENT_ID, USER_ID, {
         adjustmentType: 'refund',
+        refundMethod: 'cash',
         amount: 10,
         reasonCode: 'overpaid',
       })
@@ -140,6 +143,7 @@ describe('adjustmentService.createAdjustment', () => {
     await expect(
       createAdjustment(TENANT_ID, PAYMENT_ID, USER_ID, {
         adjustmentType: 'refund',
+        refundMethod: 'cash',
         amount: 61,
         reasonCode: 'overpaid',
       })
@@ -164,6 +168,7 @@ describe('adjustmentService.createAdjustment', () => {
     await expect(
       createAdjustment(TENANT_ID, PAYMENT_ID, USER_ID, {
         adjustmentType: 'refund',
+        refundMethod: 'cash',
         amount: 31,
         reasonCode: 'overpaid',
       })
@@ -208,6 +213,7 @@ describe('adjustmentService.createAdjustment', () => {
 
     const adjustment = await createAdjustment(TENANT_ID, PAYMENT_ID, USER_ID, {
       adjustmentType: 'refund',
+      refundMethod: 'cash',
       amount: 40,
       reasonCode: 'overpaid',
     });
@@ -270,6 +276,7 @@ describe('adjustmentService.createAdjustment', () => {
 
     const adjustment = await createAdjustment(TENANT_ID, PAYMENT_ID, USER_ID, {
       adjustmentType: 'refund',
+      refundMethod: 'cash',
       amount: 10,
       reasonCode: 'other',
       note: 'called and asked',

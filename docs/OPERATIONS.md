@@ -232,7 +232,7 @@ The migrations and your school are created first, while the live app is still on
     ```powershell
     npm run migrate
     ```
-    **Pass:** `Migration run complete: 9 newly applied, 0 already up to date.` Run it a second time - **pass:** `0 newly applied, 9 already up to date.` If you see an error mentioning SSL or a connection refusal, stop and tell me.
+    **Pass:** `Migration run complete: 11 newly applied, 0 already up to date.` Run it a second time - **pass:** `0 newly applied, 11 already up to date.` If you see an error mentioning SSL or a connection refusal, stop and tell me.
 
 13. **[YOUR LAPTOP] Create your school and owner account** (same PowerShell window):
     ```powershell
@@ -274,7 +274,7 @@ The migrations and your school are created first, while the live app is still on
 
     **Email stays off:** check the list has **no variable starting with `SMTP_`** (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, `SMTP_PASSWORD`, ...). If one is there, delete it. Go live with email off; see §3.
 
-    Before applying: open the backend service's **Settings → Deploy** and check whether the **Start** or **Pre-deploy** command runs `npm run migrate`. If it does, that's fine (it will report "0 newly applied, 9 already up to date"). If you're unsure, tell me what it says.
+    Before applying: open the backend service's **Settings → Deploy** and check whether the **Start** or **Pre-deploy** command runs `npm run migrate`. If it does, that's fine (it will report "0 newly applied, 11 already up to date"). If you're unsure, tell me what it says.
 
 15. **[RAILWAY] Deploy** (apply the staged variable changes) and wait for the deployment to show **Active/Success**. Open the deploy logs and confirm there is no error mentioning the database or `JWT_SECRET`. The startup banner must show **`Email: OFF`**, with no `WARNING:` line about `SMTP_PASSWORD`. If it shows `Email: ON`, an `SMTP_*` variable is still set: go back to step 14.
 
@@ -295,7 +295,7 @@ Use an obviously fake student name so it is easy to find and tidy up afterwards.
 21. **[BROWSER] Book a lesson** for that student with that instructor (Lessons → Add Lesson), a few days out, inside the hours from step 19. **Pass:** it appears on the Lessons page on the right day and time.
 22. **[BROWSER] Record a payment** (Payments → Record payment) for the student, method Cash, equal to the lesson cost. **Pass:** the student's balance shows **$0.00 / Paid**.
 23. **[BROWSER] Log out and log back in.** **Pass:** works.
-24. **[BROWSER] Tidy up:** cancel the test lesson, and **Void** the test payment (reason "Entered by mistake"). Payments are never deleted - the void stays on record by design. The test student can stay (or be archived later).
+24. **[BROWSER] Tidy up:** cancel the test lesson, and **Void** the test payment (reason "Entered by mistake"). Payments are never deleted - the void stays on record by design. The test student can stay. To file it away: open it, choose **Drop student** (reason "Duplicate record"), then archive it from **Archive → Ready to Archive** (after a drop its balance is settled - nothing paid, nothing owed). Archiving needs the balance settled, so it can't be archived while it is still active.
 
 If any step 17-23 fails: note exactly what you saw and tell me. To roll back, put the six old values from step 14 back and redeploy - the app is then on the old database again (anything entered into the new one in the meantime stays only in the new one).
 
@@ -323,7 +323,7 @@ If any step 17-23 fails: note exactly what you saw and tell me. To roll back, pu
     pg_restore --no-owner --no-privileges -h localhost -U postgres -d restore_check "C:\BDP-backups\live-YYYY-MM-DD.dump"
     psql -h localhost -U postgres -d restore_check -c "SELECT (SELECT count(*) FROM schema_migrations) AS migrations, (SELECT count(*) FROM tenants) AS schools, (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM students) AS students, (SELECT count(*) FROM payments) AS payments;"
     ```
-    **Pass:** no errors; `migrations` = 8, `schools` = 1, and the other counts match what you see in the app.
+    **Pass:** no errors; `migrations` = 11 (one per file in `backend/database/migrations`, `001` to `011`), `schools` = 1, and the other counts match what you see in the app.
 30. **[YOUR LAPTOP] Optional, stronger check - log in to the restored copy.** In a **new** PowerShell window in `backend`, run `$env:DB_HOST = "localhost"; $env:DB_NAME = "restore_check"; $env:PORT = "4100"; npm run dev`, then log in through a local frontend pointed at port 4100 with your owner email. Stop it with Ctrl+C.
 31. **[YOUR LAPTOP] Clean up:** `dropdb -h localhost -U postgres restore_check`. Repeat steps 29-31 once a month with the newest file - a backup you have never restored is a hope, not a backup.
 

@@ -1950,7 +1950,8 @@ Also printed:
 | Online driver education | Aiden Foster (12 h, in progress), Grace Bennett (completed, awaiting certificate), Lucas Ferreira (completed + certificate) |
 | Dual program / DE discount | Olivia Martin (internal DE, discount applies), Benjamin Hayes (external DE, no discount), Charlotte Reed (both completed, both certificates), Henry Coleman (BTW + DE in progress) |
 | Certificates: worklists, issued log, void | Emma Castillo and Grace Bennett are ready to issue. 6 issued. Serial `LT-VOID-0001` is a voided blank. |
-| Archive, archive worklist, hold | Archived: Ella Wallace (permit expired), Jack Sullivan (DE completed last year). Held: Amelia Price. |
+| Archive, archive worklist, hold | Archived: Ella Wallace (permit expired), Jack Sullivan (DE completed last year) - each pays what is owed first, since archiving needs a settled balance (§2.99). Held: Amelia Price. |
+| Dropped students, Balance box, Refund credit, Credits to refund (§2.99) | Paige Prepaid (prepaid $120 cash + $80 Zelle, dropped before any lesson: $200 credit to refund). Owen Owes (2 completed lessons, $50 paid, dropped: still owes, Write off offered). Both show under the **Dropped** chip and on Archive as "waiting on a refund" / "waiting on an unpaid balance". |
 | Payments: methods, balances, history | Cash, credit, debit, check, Zelle and Venmo across students. Unpaid: Samuel Ward, Layla Cook. Partial: Victoria Simmons. |
 | Payment arrangement | Samuel Ward ("Pays $50 every other Friday") |
 | Refund / voided payment | Ryan Fisher ($50 refund on $300); Layla Cook (one duplicate payment voided) |
@@ -2090,7 +2091,7 @@ npx vitest run src/components/students/DeleteStudentDialog.test.tsx src/pages/St
 
 ### 2.98 Close out student (feat/student-close-out)
 
-See `docs/ARCHITECTURE.md` §67.
+See `docs/ARCHITECTURE.md` §67. **Superseded in part by §2.99:** the action is now called **Drop student** in the UI, the dialog no longer offers Keep owed / Write off or archives, and money is settled afterwards from the Balance box. The checks below that expect a write-off or an archive *during* the close-out, the "Closed out" wording, or `CloseOutDialog` describe the old behaviour; §2.99 lists what replaced them.
 
 **Backend, real database.** Use a fresh throwaway local Postgres set to UTC, with `npm run migrate` applied first:
 ```bash
@@ -2202,6 +2203,63 @@ npx vitest run src/pages/Students.test.tsx src/components/payments/WhoOwesYouLis
 9. Sign in as `staff@example.com`. **Pass:** the list menus show only Edit and Book lesson; the record has no Close out; Who owes you has no ⋯ menu, only Record payment.
 
 Note: the login limiter allows 10 sign-ins per 15 minutes per IP, so a scripted click-through should sign in once per role.
+
+
+### 2.99 Drop student + Balance box (feat/drop-student-balance-box)
+
+See `docs/ARCHITECTURE.md` §67, "Drop student + Balance box". Migration `011_refund_method.sql`.
+
+**Backend, real database.** A fresh throwaway local Postgres set to UTC, `npm run migrate` applied first (also check a database migrated to `010` and then upgraded, so `011` applies on top of existing data):
+```bash
+cd backend
+TZ=UTC TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwaway_db> \
+  npx vitest run src/__tests__/dropBalanceRealDb.integration.test.ts src/__tests__/closeOutRealDb.integration.test.ts \
+  src/__tests__/closeOutReasons.test.ts src/__tests__/userFacingText.test.ts
+```
+**Pass:**
+- **Unknown cost after a drop:** a student who prepaid $200 and was dropped before any lesson shows $200 credit (not "unknown"). The same enrollment while still active stays unknown; a completed one with no cost stays unknown and is refused archiving with `BALANCE_UNKNOWN`.
+- **The drop never archives or writes off:** with money owed, with credit, and with nothing either way. `amount_written_off` is 0 and `archived` is false. An old client's `balanceAction: 'write_off'` gets 400. A stale `expectedCredit` gets 409 `BALANCE_CHANGED`.
+- **Refund credit:** the exact dialog payload. A $120 + $80 split across two payments; a partial refund leaves the rest as credit; over a payment's remaining amount, over the enrollment's credit, or a payment of another enrollment → 400; another school's student or payment → 404; staff, instructor and viewer → 403; bad method, bad reason, Other without a note, a payment named twice → 400; an archived student → 409. Double submit, sequential and concurrent: exactly one succeeds `[201, 400]`, and the credit is never refunded twice.
+- **Refund method:** each new refund row stores its method; older rows stay NULL.
+- **Credits to refund** (`GET /payments/credits-to-refund`): the row shape, owner/admin/staff only (instructor and viewer 403), archived students excluded.
+- **Archive, all students:** a completed student who owes → 409 "Still owes $X: record a payment or write it off first." → write off → archive 200. A completed student holding credit → 409 "You owe them $X credit: refund it first." → refund → archive 200. A write-off on an active student → 409. The worklist counts `waitingOnBalance`, `waitingOnRefund` and `waitingOnUnknownBalance`.
+- **Lifecycle filter:** `GET /students?status=` returns only that status, paginated in SQL, with `statusCounts` (active 2, dropped 2, completed 1, archived 1 in the fixture), and every row's `lifecycleStatus` matches the filter (JS and SQL agree). No `status`: old behaviour, no counts. A bad `status` → 400.
+- **`userFacingText.test.ts`:** no "Close out" / "Closed out" in any backend source outside a comment.
+
+**Backend, full suite (TZ=UTC):** 1711 pass, against both a fresh database and one upgraded from `010`.
+
+**Frontend** (run under `TZ=UTC` and `TZ=America/Los_Angeles`):
+```bash
+cd frontend
+npx vitest run src/components/students/DropStudentDialog.test.tsx src/components/students/BalanceBox.test.tsx \
+  src/components/payments/RefundCreditDialog.test.tsx src/components/payments/CreditsToRefundList.test.tsx \
+  src/components/payments/RefundDialog.test.tsx src/pages/Students.test.tsx src/pages/Archive.test.tsx \
+  src/userFacingText.test.ts
+```
+**Pass:**
+- **Drop dialog:** sends exactly `{ reasonCode, note: null, expectedOutstanding, expectedCredit, expectedFutureLessonIds, lateFeeLessonIds: [], notifyStudent: false }`. The money line reads "Owes you $150.00" / "You owe them $200.00 credit" / "Balance settled", plus "Settle it any time from the Balance box." No write-off or archive choice. Late-fee boxes start unticked; Notify is off and hidden for Duplicate record.
+- **Balance box:** nothing without money history, and nothing for instructor or viewer. Owner/admin: Refund credit when there is credit, Write off when dropped/completed and owing. Staff: Record payment and History only. Archived: the balance with History only.
+- **Refund credit dialog:** prefills newest-first up to the credit ($120 + $80), shows "Refunding $X of $Y credit" per enrollment, disables Save over a cap, at $0 or for Other without a note, sends the exact payload (blank rows left out), and keeps the dialog open with the server's message on an error.
+- **Credits to refund:** rows with status and amount; ⋯ is Refund credit + Open student for owner/admin, Open student only for staff; hidden when empty.
+- **Refund dialog:** "Refunded by" defaults to the payment's own method and is sent as `refundMethod`.
+- **Students:** the first request is `status=active`; the four chips show the server counts; picking Dropped asks for `status=dropped` from page 1. Menus and the record header say **Drop student**; the delete dialog offers **Drop instead**.
+- **Archive:** "N students waiting on a refund" links to /payments; the unknown-balance count shows.
+- **`userFacingText.test.ts`:** no "Close out" text in any frontend source outside a comment.
+
+**Click-through (Playwright, against `npm run local-env`):**
+```bash
+cd backend && npm run local-env        # one window; fresh data each run
+cd frontend && npx playwright test --config=playwright.drop-student.config.ts
+```
+`e2e-screenshots/drop-student-balance-box.spec.ts` signs in as owner and staff (once each) and runs at 375px and 1280px:
+- Students defaults to Active (Paige Prepaid not listed); Dropped lists Paige Prepaid and Owen Owes; no sideways scrolling at 375px.
+- Paige's Balance box: "You owe them $200.00 credit" with Refund credit, no Write off, no Drop student; the refund dialog prefills $200.
+- Payments → Credits to refund ⋯: Refund credit and Open student (owner); Open student only (staff).
+- Archive: "waiting on a refund" and "waiting on an unpaid balance" links.
+- Staff on Owen: Balance box buttons are exactly Record payment and History; no Drop student.
+- Desktop owner, writing: refund Paige's credit → "Balance settled"; write off Owen's debt → "Balance settled"; both appear on Ready to Archive as "Dropped ... - balance settled" and neither was archived automatically; drop Ava Mitchell from the ⋯ menu (dialog shows the money line and no write-off), and she appears under Dropped.
+
+**Pass:** 7 passed. Screenshots are written to `e2e-screenshots/__screenshots__/` (or `E2E_SHOTS_DIR`). Re-run with a fresh `npm run local-env`, because the last test records a refund, a write-off and a drop.
 
 ---
 

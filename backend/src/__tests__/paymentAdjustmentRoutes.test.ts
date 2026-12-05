@@ -77,20 +77,45 @@ describe('POST /payments/:id/adjustments - role gating (owner/admin only, staff 
       .mockResolvedValueOnce(
         queryResult([{
           id: 'adj-1', tenant_id: TENANT_ID, payment_id: PAYMENT_ID, adjustment_type: 'refund',
-          amount: '25.00', reason_code: 'overpaid', note: null, created_by: 'admin-1',
+          amount: '25.00', reason_code: 'overpaid', note: null, refund_method: 'zelle', created_by: 'admin-1',
           created_at: '2026-01-01T00:00:00.000Z', ledger_hash: 'abc', ledger_txid: null,
           created_at_date_local: '2025-12-31',
         }])
       )
       .mockResolvedValueOnce(queryResult([])); // COMMIT
 
+    // RefundDialog's real payload (an empty note is sent as undefined,
+    // so JSON leaves it out).
     const res = await request(app)
       .post(`/api/v1/payments/${PAYMENT_ID}/adjustments`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ adjustmentType: 'refund', amount: 25, reasonCode: 'overpaid' });
+      .send({ adjustmentType: 'refund', amount: 25, reasonCode: 'overpaid', refundMethod: 'zelle' });
 
     expect(res.status).toBe(201);
     expect(res.body.data.amount).toBe(25);
+    expect(res.body.data.refundMethod).toBe('zelle');
+    // The method is written with the row.
+    const insert = mockClientQuery.mock.calls.find(([sql]) => String(sql).includes('INSERT INTO payment_adjustments'));
+    expect(insert?.[1]).toContain('zelle');
+  });
+
+  it.each([
+    ['missing', {}],
+    ['null', { refundMethod: null }],
+    ['not a payment method', { refundMethod: 'bitcoin' }],
+  ])('a refund with its method %s is a 400 and nothing is written', async (_label, extra) => {
+    const { default: app } = await import('../app');
+    const token = signToken('admin-1', 'admin');
+    asRole('admin');
+
+    const res = await request(app)
+      .post(`/api/v1/payments/${PAYMENT_ID}/adjustments`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ adjustmentType: 'refund', amount: 25, reasonCode: 'overpaid', ...extra });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/method/i);
+    expect(mockGetClient).not.toHaveBeenCalled();
   });
 
   it('owner can reach the endpoint', async () => {

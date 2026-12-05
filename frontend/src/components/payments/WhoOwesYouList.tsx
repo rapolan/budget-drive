@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, DollarSign, Handshake, LogOut, MinusCircle } from 'lucide-react';
 import { ActionMenu } from '@/components/common';
 import type { ActionMenuItem } from '@/components/common';
-import { CloseOutDialog } from '@/components/students/CloseOutDialog';
+import { DropStudentDialog } from '@/components/students/DropStudentDialog';
 import { WriteOffDialog } from '@/components/students/WriteOffDialog';
 import { paymentsApi } from '@/api';
 import type { WhoOwesYouRow } from '@/types';
@@ -23,8 +23,8 @@ interface WhoOwesYouListProps {
   // "here's who to collect from."
   onRecordPayment: (row: WhoOwesYouRow) => void;
   // Owner/admin: each row also gets a "More" (⋯) menu - Record payment,
-  // Close out (still enrolled) or Write off (already closed out), each only
-  // when the server says it applies. Never Delete here.
+  // Drop student (still active) or Write off (Dropped or Completed), each
+  // only when the server says it applies. Never Delete here.
   canManageStudents?: boolean;
 }
 
@@ -76,7 +76,7 @@ export const WhoOwesYouList: React.FC<WhoOwesYouListProps> = ({
       ? [
           {
             key: 'close-out',
-            label: 'Close out',
+            label: 'Drop student',
             icon: <LogOut className="h-4 w-4" />,
             onSelect: () => setClosingOut({ id: row.studentId, fullName: row.studentName }),
           },
@@ -138,7 +138,7 @@ export const WhoOwesYouList: React.FC<WhoOwesYouListProps> = ({
               <p className="text-sm font-medium text-tx-primary truncate">{row.studentName}</p>
               {row.closeOutReasonCode && (
                 <p className="text-xs text-tx-secondary mt-0.5">
-                  Closed out - owes {formatMoney(row.amountOwed)} ({getCloseOutReasonLabel(row.closeOutReasonCode)})
+                  Dropped - owes {formatMoney(row.amountOwed)} ({getCloseOutReasonLabel(row.closeOutReasonCode)})
                 </p>
               )}
               <p className="text-xs text-tx-muted mt-0.5">
@@ -193,7 +193,7 @@ export const WhoOwesYouList: React.FC<WhoOwesYouListProps> = ({
           </div>
         ))}
       </div>
-      <CloseOutDialog student={closingOut} onClose={() => setClosingOut(null)} />
+      <DropStudentDialog student={closingOut} onClose={() => setClosingOut(null)} />
       <WriteOffDialog student={writingOff} onClose={() => setWritingOff(null)} />
     </div>
   );

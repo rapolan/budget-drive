@@ -134,7 +134,7 @@ describe('DeleteStudentDialog', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  describe('"Close out instead" (docs/ARCHITECTURE.md section 67)', () => {
+  describe('"Drop instead" (docs/ARCHITECTURE.md section 67)', () => {
     const blockedWithCloseOut = {
       response: {
         status: 409,
@@ -147,7 +147,7 @@ describe('DeleteStudentDialog', () => {
       },
     };
 
-    it('lists the blockers and offers Close out instead, which hands the student over', async () => {
+    it('lists the blockers and offers Drop instead, which hands the student over', async () => {
       deleteMock().mockRejectedValue(blockedWithCloseOut);
       const onCloseOut = vi.fn();
       const { onClose } = renderDialog({ onCloseOut });
@@ -155,28 +155,28 @@ describe('DeleteStudentDialog', () => {
       fireEvent.click(screen.getByRole('button', { name: /delete permanently/i }));
 
       expect(await screen.findByText(/2 lessons and 1 payment, which must be kept/)).toBeInTheDocument();
-      expect(screen.getByText(/if this student is leaving, close them out instead/i)).toBeInTheDocument();
+      expect(screen.getByText(/if this student is leaving, drop them instead/i)).toBeInTheDocument();
       expect(screen.queryByText(CANNOT_ARCHIVE_GUIDANCE)).not.toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole('button', { name: /close out instead/i }));
+      fireEvent.click(screen.getByRole('button', { name: /^drop instead/i }));
       expect(onCloseOut).toHaveBeenCalledWith(student);
       expect(onClose).toHaveBeenCalled();
     });
 
-    it('never offers Close out instead to a user who cannot close out (no handler)', async () => {
+    it('never offers Drop instead to a user who cannot drop students (no handler)', async () => {
       deleteMock().mockRejectedValue(blockedWithCloseOut);
       renderDialog();
       fireEvent.click(screen.getByRole('button', { name: /delete permanently/i }));
       expect(await screen.findByText(CANNOT_ARCHIVE_GUIDANCE)).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /close out instead/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^drop instead/i })).not.toBeInTheDocument();
     });
 
-    it('never offers it when the server says close-out is not possible', async () => {
+    it('never offers it when the server says a drop is not possible', async () => {
       deleteMock().mockRejectedValue(conflict('STUDENT_HAS_RECORDS_CANNOT_ARCHIVE'));
       renderDialog({ onCloseOut: vi.fn() });
       fireEvent.click(screen.getByRole('button', { name: /delete permanently/i }));
       expect(await screen.findByText(CANNOT_ARCHIVE_GUIDANCE)).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /close out instead/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^drop instead/i })).not.toBeInTheDocument();
     });
   });
 });

@@ -21,8 +21,8 @@ interface DeleteStudentDialogProps {
   // Opens the student's record on the Enrollments tab, where the existing
   // Withdraw flow lives.
   onOpenStudentRecord: (student: Student) => void;
-  // Opens Close out student (§67) for this student. Offered only when the
-  // server says close-out is possible (meta.canCloseOut).
+  // Opens Drop student (§67; internally close-out) for this student.
+  // Offered only when the server says a drop is possible (meta.canCloseOut).
   onCloseOut?: (student: Student) => void;
 }
 
@@ -122,7 +122,7 @@ export const DeleteStudentDialog: React.FC<DeleteStudentDialogProps> = ({
             <p className="text-sm text-status-warning-text">{blocked.message}</p>
             {blocked.canCloseOut && onCloseOut && (
               <p className="text-sm text-status-warning-text">
-                If this student is leaving, close them out instead: their records are kept, upcoming lessons are
+                If this student is leaving, drop them instead: their records are kept, upcoming lessons are
                 cancelled and the reason is recorded.
               </p>
             )}
@@ -178,7 +178,7 @@ export const DeleteStudentDialog: React.FC<DeleteStudentDialogProps> = ({
                 onCloseOut(student);
               }}
             >
-              Close out instead
+              Drop instead
             </Button>
           )}
           {blocked && !blocked.canArchive && !(blocked.canCloseOut && onCloseOut) && (

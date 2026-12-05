@@ -1,5 +1,5 @@
 /**
- * Closed lists for Close out student (docs/ARCHITECTURE.md §67).
+ * Closed lists for Drop student (internally "close-out", docs/ARCHITECTURE.md §67).
  *
  * Each list must match its database CHECK constraint in
  * 010_student_close_out.sql exactly, and the frontend's copy in
@@ -56,12 +56,13 @@ export function hasNote(note: unknown): note is string {
 }
 
 /**
- * The withdrawal reason text a close-out writes into
- * enrollments.withdrawn_reason, so every screen that already shows that
- * column (Students list "Dropped" reason, the withdrawal transcript) shows
- * the close-out reason with no change.
+ * The withdrawal reason text a drop writes into enrollments.withdrawn_reason,
+ * so every screen that already shows that column (Students list "Dropped"
+ * reason, the withdrawal transcript) shows the drop reason with no change.
+ * Rows written before the rename keep their "Closed out: ..." text - stored
+ * history is never rewritten.
  */
 export function closeOutWithdrawnReasonText(reasonCode: CloseOutReason, note: string | null): string {
   const label = CLOSE_OUT_REASON_LABELS[reasonCode];
-  return note && note.trim() ? `Closed out: ${label} - ${note.trim()}` : `Closed out: ${label}`;
+  return note && note.trim() ? `Dropped: ${label} - ${note.trim()}` : `Dropped: ${label}`;
 }

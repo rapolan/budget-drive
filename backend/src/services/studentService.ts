@@ -21,15 +21,61 @@ import {
   getDeEnrollmentsBatch,
   getEnrollmentsForStudent,
 } from './enrollmentService';
-import { loadEnrollmentBalances, combinePaymentSummaries, totalOutstanding, Queryable } from './balanceService';
+import {
+  loadEnrollmentBalances,
+  combinePaymentSummaries,
+  studentMoney,
+  studentMoneyFromSummaries,
+  studentMoneyByStudent,
+  archiveMoneyBlocker,
+  StudentMoney,
+  Queryable,
+  STUDENT_STILL_OWES_CODE,
+  STUDENT_HAS_CREDIT_CODE,
+} from './balanceService';
 import {
   getLatestCloseOutsBatch,
   closeOutUnavailableReasonFor,
   closeOutFactsColumnsSql,
   takeCloseOutFacts,
+  studentLifecycleFor,
+  studentLifecycleSql,
+  writeOffUnavailableReasonFor,
+  CloseOutAvailabilityFacts,
 } from './closeOutRecords';
+import { StudentBalance, StudentLifecycleStatus } from '../types';
 
 const logger = createLogger('StudentService');
+
+/**
+ * The Balance box's numbers for one student (docs/ARCHITECTURE.md §67):
+ * owed / credit / unknown straight from balanceService, plus whether there
+ * is any money history to show at all.
+ */
+function studentBalanceFrom(money: StudentMoney | undefined, facts: CloseOutAvailabilityFacts): StudentBalance {
+  const m = money ?? { owed: 0, credit: 0, unknown: false };
+  return {
+    owed: m.owed,
+    credit: m.credit,
+    unknown: m.unknown,
+    hasMoneyHistory: facts.hasMoneyRecords === true || m.owed > 0 || m.credit > 0,
+  };
+}
+
+/** Status, drop/write-off availability and the Balance box, per student. */
+function lifecycleFields(facts: CloseOutAvailabilityFacts, money: StudentMoney | undefined): {
+  lifecycleStatus: StudentLifecycleStatus;
+  closeOutAvailable: boolean;
+  writeOffAvailable: boolean;
+  balance: StudentBalance;
+} {
+  return {
+    lifecycleStatus: studentLifecycleFor(facts),
+    closeOutAvailable: closeOutUnavailableReasonFor(facts) === null,
+    writeOffAvailable: writeOffUnavailableReasonFor(facts) === null,
+    balance: studentBalanceFrom(money, facts),
+  };
+}
 
 /**
  * Helper to convert empty strings to null (for date fields)
@@ -109,10 +155,11 @@ async function attachProgress(students: Student[], tenantId: string): Promise<St
     list.push(b.summary);
     summariesByStudent.set(b.studentId, list);
   }
-  // Close out (§67): the availability facts came with each student row
+  const moneyByStudent = studentMoneyByStudent(balances.values());
+  // Drop (§67): the availability facts came with each student row
   // (closeOutFactsColumnsSql - no extra query). Available uses the same
-  // rule the server enforces, so the list never offers Close out to a
-  // student it would refuse. The latest close-out is looked up only for
+  // rule the server enforces, so the list never offers Drop student to a
+  // student it would refuse. The latest drop is looked up only for
   // students that have one and no active enrollment.
   const closeOutFacts = new Map(students.map(s => [s.id, takeCloseOutFacts(s)]));
   const closedOutIds = studentIds.filter(id => {
@@ -120,10 +167,6 @@ async function attachProgress(students: Student[], tenantId: string): Promise<St
     return facts?.hasCloseOut && !facts.hasActive;
   });
   const closeOutsByStudent = await getLatestCloseOutsBatch(tenantId, closedOutIds, timezone);
-  const isCloseOutAvailable = (id: string) => {
-    const facts = closeOutFacts.get(id);
-    return facts !== undefined && closeOutUnavailableReasonFor(facts) === null;
-  };
 
   const minorIds = students
     .filter(s => {
@@ -249,7 +292,10 @@ async function attachProgress(students: Student[], tenantId: string): Promise<St
       deEnrollment,
       paymentSummary,
       closeOut: closeOutsByStudent.get(student.id) ?? null,
-      closeOutAvailable: isCloseOutAvailable(student.id),
+      ...lifecycleFields(
+        closeOutFacts.get(student.id) ?? takeCloseOutFacts(student),
+        moneyByStudent.get(student.id)
+      ),
       hasOutstandingFee,
       outstandingFeeAmount,
       primaryGuardian: primaryGuardian
@@ -271,22 +317,36 @@ async function attachProgress(students: Student[], tenantId: string): Promise<St
 export const getAllStudents = async (
   tenantId: string,
   page: number = 1,
-  limit: number = 50
-): Promise<{ students: Student[]; total: number; page: number; totalPages: number }> => {
+  limit: number = 50,
+  status?: StudentLifecycleStatus
+): Promise<{
+  students: Student[];
+  total: number;
+  page: number;
+  totalPages: number;
+  statusCounts?: Record<StudentLifecycleStatus, number>;
+}> => {
   const startTime = Date.now();
-  logger.info('Fetching all students', { tenantId, page, limit });
+  logger.info('Fetching all students', { tenantId, page, limit, status });
 
   try {
     const offset = (page - 1) * limit;
 
-    // Get total count. archived_at IS NULL is the entire "exclude from
-    // working views" mechanism (Phase 4 archive) - an archived student
-    // stays fully intact in the DB and remains reachable via
-    // getStudentById/searchPeople (neither filters on it), just off this
-    // default list.
+    // Without a status: every student not archived (archived_at IS NULL is
+    // the "exclude from working views" mechanism, Phase 4 archive - an
+    // archived student stays fully intact and reachable via
+    // getStudentById/searchPeople). With a status (the Students list's
+    // Active / Dropped / Completed / Archived chips): exactly the students
+    // in that state, filtered here in SQL by studentLifecycleSql - the same
+    // rule as studentLifecycleFor - so pages and totals are right.
+    const lifecycle = studentLifecycleSql('s');
+    const statusFilterSql = (param: string) =>
+      status ? `s.tenant_id = $1 AND (${lifecycle}) = ${param}` : 's.tenant_id = $1 AND s.archived_at IS NULL';
+    const whereSql = statusFilterSql('$4');
+
     const countResult = await query(
-      'SELECT COUNT(*) FROM students WHERE tenant_id = $1 AND archived_at IS NULL',
-      [tenantId]
+      `SELECT COUNT(*) FROM students s WHERE ${statusFilterSql('$2')}`,
+      status ? [tenantId, status] : [tenantId]
     );
     const total = parseInt(countResult.rows[0].count);
 
@@ -299,11 +359,26 @@ export const getAllStudents = async (
        FROM students s
        LEFT JOIN users cu ON cu.id = s.created_by
        LEFT JOIN users uu ON uu.id = s.updated_by
-       WHERE s.tenant_id = $1 AND s.archived_at IS NULL
+       WHERE ${whereSql}
        ORDER BY s.created_at DESC
        LIMIT $2 OFFSET $3`,
-      [tenantId, limit, offset]
+      status ? [tenantId, limit, offset, status] : [tenantId, limit, offset]
     );
+
+    // The chip counts - every state, one grouped query.
+    let statusCounts: Record<StudentLifecycleStatus, number> | undefined;
+    if (status) {
+      const countsResult = await query(
+        `SELECT lifecycle, COUNT(*) AS n
+         FROM (SELECT ${lifecycle} AS lifecycle FROM students s WHERE s.tenant_id = $1) t
+         GROUP BY lifecycle`,
+        [tenantId]
+      );
+      statusCounts = { active: 0, dropped: 0, completed: 0, archived: 0 };
+      for (const row of countsResult.rows) {
+        statusCounts[row.lifecycle as StudentLifecycleStatus] = Number(row.n);
+      }
+    }
 
     const duration = Date.now() - startTime;
     logger.info('Successfully fetched students', {
@@ -321,6 +396,7 @@ export const getAllStudents = async (
       total,
       page,
       totalPages: Math.ceil(total / limit),
+      ...(statusCounts ? { statusCounts } : {}),
     };
   } catch (error) {
     logger.error('Failed to fetch students', error as Error, { tenantId, page, limit });
@@ -403,15 +479,16 @@ export const getStudentById = async (
   // getEnrollmentsForStudent come from balanceService, the one shared
   // balance calculation - summed here, never recomputed.
   const paymentSummary = combinePaymentSummaries(enrollments.map(e => e.paymentSummary));
-  // Close out (§67): the facts came with the student row (no extra
-  // query). A student with a close-out and no active enrollment shows it -
-  // looked up by student, so a close-out of an already-withdrawn enrollment
-  // (which links no enrollment) is shown too. Available uses the same rule
-  // the server enforces (closeOutUnavailableReasonFor).
+  // Drop (§67): the facts came with the student row (no extra query). A
+  // student with a drop and no active enrollment shows it - looked up by
+  // student, so a drop of an already-withdrawn enrollment (which links no
+  // enrollment) is shown too. Available uses the same rule the server
+  // enforces (closeOutUnavailableReasonFor). The Balance box reads the
+  // student's money from balanceService, like every other site.
   const closeOut = closeOutFacts.hasCloseOut && !closeOutFacts.hasActive
     ? (await getLatestCloseOutsBatch(tenantId, [student.id], timezone)).get(student.id) ?? null
     : null;
-  const closeOutAvailable = closeOutUnavailableReasonFor(closeOutFacts) === null;
+  const money = studentMoneyFromSummaries(enrollments.map(e => e.paymentSummary));
 
   // Payments-adjustments: resolves "who set it" for the arrangement
   // dialog's own "Last set <date> by <name>" display - a single lookup
@@ -433,7 +510,7 @@ export const getStudentById = async (
     enrollments,
     paymentSummary,
     closeOut,
-    closeOutAvailable,
+    ...lifecycleFields(closeOutFacts, money),
     activeEnrollment: activeDriverTraining
       ? {
           id: activeDriverTraining.id,
@@ -1229,7 +1306,7 @@ const BLOCKER_LABELS: Record<string, [singular: string, plural: string]> = {
   follow_ups: ['a follow-up', 'follow-ups'],
   recurring_patterns: ['a recurring lesson pattern', 'recurring lesson patterns'],
   converted_lead: ['a converted lead', 'converted leads'],
-  close_outs: ['a close-out record', 'close-out records'],
+  close_outs: ['a drop record', 'drop records'],
   archive_history: ['archive history', 'archive history'],
 };
 
@@ -1374,18 +1451,20 @@ export const deleteStudent = async (
       // enrollment - the same filter archiveStudent applies.
       const enrollments = enrollmentResult.rows as { completed: boolean; status: string }[];
       // Archive accepts (sealAndArchiveStudent): a completed enrollment, or
-      // every enrollment completed/withdrawn with nothing owed (§67).
+      // every enrollment completed/withdrawn - and, for everyone, the money
+      // settled: nothing owed, no credit, balance known (§67).
       const allClosed =
         enrollments.length > 0 &&
         enrollments.every((e) => e.completed === true || e.status === 'withdrawn');
+      const sealable = enrollments.some((e) => e.completed === true) || allClosed;
       const canArchive =
         student.archived_at === null &&
-        (enrollments.some((e) => e.completed === true) ||
-          (allClosed &&
-            totalOutstanding((await loadEnrollmentBalances(tenantId, { studentId: id }, client)).values()) === 0));
-      // Close out (§67) is offered for a student still in the working
+        sealable &&
+        archiveMoneyBlocker(studentMoney((await loadEnrollmentBalances(tenantId, { studentId: id }, client)).values())) ===
+          null;
+      // Drop student (§67) is offered for a student still in the working
       // lists who has an active enrollment, or a withdrawn one that was
-      // never closed out.
+      // never dropped.
       const canCloseOut =
         student.archived_at === null &&
         (enrollments.some((e) => e.status === 'active') ||
@@ -1508,10 +1587,14 @@ export interface ArchiveReadyEntry {
 
 export interface ArchiveWorklist {
   entries: ArchiveReadyEntry[];
-  // Students who would otherwise be listed but still owe money - never
-  // listed (archiving would hide the debt), only counted, so the Archive
-  // page can say "3 students waiting on an unpaid balance".
+  // Students who would otherwise be listed but whose money isn't settled -
+  // never listed (archiving would hide it), only counted, so the Archive
+  // page can say "3 waiting on an unpaid balance" / "2 waiting on a
+  // refund" and link to Payments. A student counts in the first that
+  // applies: still owed, else credit held, else balance unknown.
   waitingOnBalance: { count: number };
+  waitingOnRefund: { count: number };
+  waitingOnUnknownBalance: { count: number };
 }
 
 /**
@@ -1527,12 +1610,15 @@ export interface ArchiveWorklist {
  *  - completed driver_training: permit expired, else archive_inactivity_
  *    grace_days since the last lesson (or completion);
  *  - completed driver_education: calendar-year rollover;
- *  - withdrawn by a close-out: right away (the close-out was the decision);
+ *  - withdrawn by Drop student (a close-out): right away (the drop was the
+ *    decision);
  *  - withdrawn by the plain Withdraw button: archive_inactivity_grace_days
  *    since withdrawn_at, counted in school-local days.
- * AND nothing is owed: a student who otherwise qualifies but still owes is
- * not listed, only counted in waitingOnBalance. Held students
- * (archive_held) are excluded entirely; see getHeldStudents.
+ * AND the money is settled, for everyone (balanceService.archiveMoneyBlocker
+ * - the same rule a manual archive enforces): owed = 0, credit = 0 and the
+ * balance known (unknown never counts as settled). A student who otherwise
+ * qualifies but isn't settled is not listed, only counted (waitingOn*).
+ * Held students (archive_held) are excluded entirely; see getHeldStudents.
  */
 export const getArchiveReadyWorklist = async (tenantId: string): Promise<ArchiveWorklist> => {
   const tenantSettings = await getTenantSettings(tenantId);
@@ -1698,18 +1784,28 @@ export const getArchiveReadyWorklist = async (tenantId: string): Promise<Archive
     }
   }
 
-  // Never list a student who still owes (the shared balance calculation,
-  // balanceService.ts) - archiving would hide the debt from Who owes you.
+  // Never list a student whose money isn't settled (the shared balance
+  // calculation, balanceService.ts) - archiving would hide a debt from Who
+  // owes you, or credit from Credits to refund.
   const balances = await loadEnrollmentBalances(tenantId, { studentIds: eligible.map((e) => e.studentId) });
-  const owedByStudent = new Map<string, number>();
-  for (const b of balances.values()) {
-    owedByStudent.set(b.studentId, (owedByStudent.get(b.studentId) ?? 0) + (b.summary.outstandingBalance ?? 0));
+  const moneyByStudent = studentMoneyByStudent(balances.values());
+  const entries: ArchiveReadyEntry[] = [];
+  let owing = 0;
+  let refund = 0;
+  let unknown = 0;
+  for (const e of eligible) {
+    const blocker = archiveMoneyBlocker(moneyByStudent.get(e.studentId) ?? { owed: 0, credit: 0, unknown: false });
+    if (!blocker) entries.push(e);
+    else if (blocker.code === STUDENT_STILL_OWES_CODE) owing += 1;
+    else if (blocker.code === STUDENT_HAS_CREDIT_CODE) refund += 1;
+    else unknown += 1;
   }
-  const entries = eligible.filter((e) => (owedByStudent.get(e.studentId) ?? 0) <= 0);
 
   return {
     entries: entries.sort((a, b) => a.reasonDate.localeCompare(b.reasonDate)),
-    waitingOnBalance: { count: eligible.length - entries.length },
+    waitingOnBalance: { count: owing },
+    waitingOnRefund: { count: refund },
+    waitingOnUnknownBalance: { count: unknown },
   };
 };
 
@@ -1832,21 +1928,27 @@ export const archiveStudent = async (
   }
 };
 
-export const STUDENT_STILL_OWES_CODE = 'STUDENT_STILL_OWES';
+// Re-exported for existing importers; the rule lives in balanceService.
+export { STUDENT_STILL_OWES_CODE };
 
 /**
- * The seal-and-archive write, shared by archiveStudent (worklist row, bulk
- * "Archive all eligible", "Archive early") and Close out (closeOutService,
- * inside its transaction). Runs entirely on the given client; locks the
- * student row first.
+ * The seal-and-archive write behind archiveStudent (worklist row, bulk
+ * "Archive all eligible", "Archive early"). Runs entirely on the given
+ * client; locks the student row first. Drop student never calls it - a
+ * drop never archives.
  *
  * Who can be archived:
- *  - a student with at least one completed enrollment (unchanged, §16 -
- *    "Archive early" may precede the worklist trigger), or
+ *  - a student with at least one completed enrollment (§16 - "Archive
+ *    early" may precede the worklist trigger), or
  *  - a student whose enrollments are ALL completed or withdrawn, with at
- *    least one withdrawn (§67) - only while nothing is owed: a student who
- *    still owes stays in the working lists until it is paid or written off
- *    (409 STUDENT_STILL_OWES otherwise).
+ *    least one withdrawn (§67);
+ *  - and, for EVERY student, only once the money is settled
+ *    (balanceService.archiveMoneyBlocker): nothing owed, no credit held,
+ *    and a balance that can be worked out. Otherwise 409 with the reason
+ *    (STUDENT_STILL_OWES / STUDENT_HAS_CREDIT / BALANCE_UNKNOWN), so the
+ *    student stays in the lists where the money is collected or refunded.
+ *    Behavior change (feat/drop-student-balance-box): a completed student
+ *    who owes can no longer be archived until settled.
  *
  * The seal (archive_hash) is SHA-256 over IDs, dates, numbers and enums
  * only - never a name, email, phone, address or free-text note:
@@ -1897,23 +1999,15 @@ export async function sealAndArchiveStudent(
   const withdrawnEnrollments = enrollments.filter((e) => !e.completed && e.status === 'withdrawn');
   const allDone = enrollments.length > 0 && enrollments.every((e) => e.completed || e.status === 'withdrawn');
 
-  if (completedEnrollments.length === 0) {
-    if (!allDone || withdrawnEnrollments.length === 0) {
-      throw new AppError(
-        'Student has no completed or withdrawn enrollment to archive - an active enrollment must be completed or withdrawn first',
-        400
-      );
-    }
-    const balances = await loadEnrollmentBalances(tenantId, { studentId }, db);
-    const owed = totalOutstanding(balances.values());
-    if (owed > 0) {
-      throw new AppError(
-        `This student still owes $${owed.toFixed(2)}. Record the payment or write it off before archiving, so the balance stays in your lists.`,
-        409,
-        undefined,
-        STUDENT_STILL_OWES_CODE
-      );
-    }
+  if (completedEnrollments.length === 0 && (!allDone || withdrawnEnrollments.length === 0)) {
+    throw new AppError(
+      'Student has no completed or withdrawn enrollment to archive - an active enrollment must be completed or withdrawn first',
+      400
+    );
+  }
+  const moneyBlocker = archiveMoneyBlocker(studentMoney((await loadEnrollmentBalances(tenantId, { studentId }, db)).values()));
+  if (moneyBlocker) {
+    throw new AppError(moneyBlocker.message, 409, undefined, moneyBlocker.code);
   }
 
   const writeOffsResult = await db.query(
