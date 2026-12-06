@@ -2515,7 +2515,7 @@ Frontend placement and wording only, plus one list filter. Balances are unchange
 
 **Credits to refund leaves out active students.** `getCreditsToRefund` without `studentId` skips `lifecycleStatus === 'active'`, so the Payments list holds exactly the students the Archive page counts as "waiting on a refund". With `studentId` (the Refund credit dialog) it still returns that student at any status, because Refund credit stays available for an active student who has paid ahead. Nothing else calls it.
 
-**Not changed (for UX review):** the Students list's workflow status (`StudentStatusBadge`, and the BTW status filter chips: Scheduled / Ready to Book / Needs Attention / Completed / Inactive) sits beside the lifecycle chips and overlaps in wording: two different "Completed" chips (lifecycle *Completed* = no active enrollment, at least one completed; BTW filter *Completed* = the workflow bucket), and the BTW *Inactive* bucket vs lifecycle *Dropped*.
+**Not changed (for UX review):** the Students list's workflow status (`StudentStatusBadge`, and the BTW status filter chips: Scheduled / Ready to Book / Needs Attention / Completed / Inactive) sits beside the lifecycle chips and overlaps in wording: two different "Completed" chips (lifecycle *Completed* = no active enrollment, at least one completed; BTW filter *Completed* = the workflow bucket), the BTW *Inactive* bucket (dropped, suspended or quiet for 60+ days) vs lifecycle *Dropped*, and the badge's own muted "Dropped" (computed in the browser by `utils/studentStatus.ts` from enrollment status) vs the amber lifecycle *Dropped* chip (server rule), which can disagree.
 
 See TESTING.md §2.100.
 
