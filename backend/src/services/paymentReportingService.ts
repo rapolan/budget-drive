@@ -14,6 +14,7 @@
  */
 
 import { query } from '../config/database';
+import { AppError } from '../middleware/errorHandler';
 import { computeReceiptNumber } from './receiptService';
 import { loadEnrollmentBalances, computeBalance } from './balanceService';
 import {
@@ -391,9 +392,16 @@ export interface CreditToRefundRow {
  *
  * With studentId it feeds the Refund credit dialog for that one student,
  * whatever their status: Refund credit stays available for an active
- * student who has paid ahead (the Balance box offers it).
+ * student who has paid ahead (the Balance box offers it). A studentId that
+ * is not a student of this tenant (another school's, or made up) is 404,
+ * the same answer for both - never an empty 200 that would let a caller
+ * tell them apart.
  */
 export async function getCreditsToRefund(tenantId: string, studentId?: string): Promise<CreditToRefundRow[]> {
+  if (studentId) {
+    const exists = await query('SELECT 1 FROM students WHERE id = $1 AND tenant_id = $2', [studentId, tenantId]);
+    if (exists.rows.length === 0) throw new AppError('Student not found', 404);
+  }
   const balances = await loadEnrollmentBalances(
     tenantId,
     studentId ? { studentId } : { notArchived: true }

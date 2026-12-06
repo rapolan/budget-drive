@@ -17,9 +17,11 @@ import { AppError } from '../middleware/errorHandler';
 /**
  * Payment/balance data stays admin-only - never shown to instructors. One
  * helper so every student read strips the same fields (paymentSummary, the
- * fee badge, and the Balance box's balance).
+ * fee badge, and the Balance box's balance) - including each enrollment's
+ * own paymentSummary on the single-student read, which carries the same
+ * owed/credit/paid figures per enrollment.
  */
-function withoutMoney<T extends { paymentSummary?: unknown; hasOutstandingFee?: unknown; outstandingFeeAmount?: unknown; balance?: unknown }>(
+function withoutMoney<T extends { paymentSummary?: unknown; hasOutstandingFee?: unknown; outstandingFeeAmount?: unknown; balance?: unknown; enrollments?: unknown }>(
   student: T
 ): Omit<T, 'paymentSummary' | 'hasOutstandingFee' | 'outstandingFeeAmount' | 'balance'> {
   const {
@@ -29,6 +31,15 @@ function withoutMoney<T extends { paymentSummary?: unknown; hasOutstandingFee?: 
     balance: _balance,
     ...rest
   } = student;
+  if (Array.isArray(rest.enrollments)) {
+    return {
+      ...rest,
+      enrollments: rest.enrollments.map((e: { paymentSummary?: unknown }) => {
+        const { paymentSummary: _enrollmentMoney, ...enrollment } = e;
+        return enrollment;
+      }),
+    };
+  }
   return rest;
 }
 
@@ -52,9 +63,14 @@ export const getAllStudents = asyncHandler(async (req: Request, res: Response) =
   }
   const status = statusParam as (typeof LIFECYCLE_FILTERS)[number] | undefined;
 
-  // Enforce role-based data isolation for instructors
-  if (req.user?.role === 'instructor' && req.user?.instructorId) {
-    const students = await studentService.getStudentsByInstructor(tenantId, req.user.instructorId);
+  // Enforce role-based data isolation for instructors: only their own
+  // students, never money. An instructor membership not yet linked to an
+  // instructor record has no students - it must never fall through to the
+  // whole school's list (with balances) below.
+  if (req.user?.role === 'instructor') {
+    const students = req.user.instructorId
+      ? await studentService.getStudentsByInstructor(tenantId, req.user.instructorId)
+      : [];
     const safeStudents = students.map(withoutMoney);
     res.json({
       success: true,

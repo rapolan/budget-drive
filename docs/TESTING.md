@@ -2276,6 +2276,15 @@ npx vitest run src/__tests__/dropBalanceRealDb.integration.test.ts
 
 - **Credits to refund over HTTP:** only the dropped student is listed; an active student with $30 credit is not. The same active student with `?studentId=` still returns `{ lifecycleStatus: 'active', credit: 30 }` (Refund credit stays available). The list size equals the Archive worklist's `waitingOnRefund` count.
 - **Completed with credit:** listed as `completed` until refunded, then gone.
+- **Credits to refund access:**
+  - Instructor and viewer get 403 on the list and on `?studentId=`, with no data.
+  - Staff get 200 on both.
+  - Another school's `studentId`, or a made-up one, is 404 for owner, admin and staff.
+- **Balance chip data:**
+  - Staff get `balance` on `GET /students/:id`.
+  - An assigned instructor gets the record with no money field at any depth (no `enrollments[].paymentSummary`), and the same holds on `GET /students` and `GET /students/instructor/:id`.
+  - Another school's id is 404 for owner, staff and instructor.
+  - An instructor membership not linked to an instructor record gets `[]` from `GET /students`.
 
 **Frontend** (run under `TZ=UTC` and `TZ=America/Los_Angeles`):
 

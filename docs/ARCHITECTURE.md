@@ -2517,6 +2517,13 @@ Frontend placement and wording only, plus one list filter. Balances are unchange
 
 **Not changed (for UX review):** the Students list's workflow status (`StudentStatusBadge`, and the BTW status filter chips: Scheduled / Ready to Book / Needs Attention / Completed / Inactive) sits beside the lifecycle chips and overlaps in wording: two different "Completed" chips (lifecycle *Completed* = no active enrollment, at least one completed; BTW filter *Completed* = the workflow bucket), the BTW *Inactive* bucket (dropped, suspended or quiet for 60+ days) vs lifecycle *Dropped*, and the badge's own muted "Dropped" (computed in the browser by `utils/studentStatus.ts` from enrollment status) vs the amber lifecycle *Dropped* chip (server rule), which can disagree.
 
+**Access control for the credit and balance data** (checked before merge, with real-database tests):
+
+- `GET /payments/credits-to-refund` (the list and `?studentId=`): owner/admin/staff only (`requireRole`, per route). Instructor and viewer get 403 on both. Every query is filtered by the caller's `tenant_id`. **Fixed:** a `studentId` that isn't a student of the caller's school (another school's, or made up) used to answer 200 with an empty list. It now answers **404**, the same for both cases, so a caller can't tell them apart.
+- **The Balance chip's data** (`student.balance` on `GET /students/:id` and `GET /students`) goes only to roles that see money. Another school's id is 404 for every role. Instructors get the record with no money field at any depth. Two leaks were found and fixed in `studentController`:
+  - `withoutMoney` now also removes each `enrollments[].paymentSummary` from the single-student read. Before, an instructor opening an assigned student's record still received each enrollment's owed / credit / paid figures.
+  - An instructor membership that isn't linked to an instructor record (`user_tenant_memberships.instructor_id` NULL) used to fall through on `GET /students` to the whole school's list, money included. It now gets an empty list.
+
 See TESTING.md §2.100.
 
 ---

@@ -794,4 +794,113 @@ describe('real-Postgres: Drop student + Balance box (§67)', () => {
       expect(res.body.data.balance).toMatchObject({ hasMoneyHistory: true });
     }
   });
+
+  // ---------------------------------------------------------------------
+  // Access control for the credit / balance data (fix/balance-placement)
+  // ---------------------------------------------------------------------
+
+  /** Every money field name a response could carry, at any depth. */
+  const MONEY_KEYS = new Set([
+    'balance', 'paymentSummary', 'hasOutstandingFee', 'outstandingFeeAmount',
+    'credit', 'creditBalance', 'owed', 'outstandingBalance', 'totalPaid', 'amountPaid',
+  ]);
+  function moneyKeysIn(value: unknown, path = '$', found: string[] = []): string[] {
+    if (Array.isArray(value)) value.forEach((v, i) => moneyKeysIn(v, `${path}[${i}]`, found));
+    else if (value && typeof value === 'object') {
+      for (const [k, v] of Object.entries(value)) {
+        if (MONEY_KEYS.has(k)) found.push(`${path}.${k}`);
+        moneyKeysIn(v, `${path}.${k}`, found);
+      }
+    }
+    return found;
+  }
+
+  /** A school whose instructor user is linked to an instructor, with one assigned dropped student holding credit. */
+  async function schoolWithAssignedCredit(label: string) {
+    const { s, studentId } = await droppedWithTwoPayments(label);
+    await pool.query('UPDATE user_tenant_memberships SET instructor_id = $1 WHERE user_id = $2 AND tenant_id = $3', [
+      s.instructor, s.instructorUser, s.tid,
+    ]);
+    await pool.query('UPDATE enrollments SET assigned_instructor_id = $1 WHERE student_id = $2 AND tenant_id = $3', [
+      s.instructor, studentId, s.tid,
+    ]);
+    return { s, studentId };
+  }
+
+  it('Credits to refund access: instructor and viewer 403 on the list and ?studentId=; staff 200 on both; another school\'s studentId is 404, never data', async () => {
+    if (!TEST_DATABASE_URL) return;
+    const { s, studentId } = await schoolWithAssignedCredit('credits-access');
+    const other = await droppedWithTwoPayments('credits-access-other');
+    const get = (path: string, userId: string, role: string, tid = s.tid) =>
+      request(app).get(`/api/v1/payments/credits-to-refund${path}`).set('Authorization', `Bearer ${token(userId, role, tid)}`);
+
+    for (const path of ['', `?studentId=${studentId}`]) {
+      const instructorRes = await get(path, s.instructorUser, 'instructor');
+      expect(instructorRes.status, `instructor ${path || 'list'}`).toBe(403);
+      expect(instructorRes.body.data).toBeUndefined();
+      const viewerRes = await get(path, s.viewer, 'viewer');
+      expect(viewerRes.status, `viewer ${path || 'list'}`).toBe(403);
+      expect(viewerRes.body.data).toBeUndefined();
+
+      const staffRes = await get(path, s.staff, 'staff');
+      expect(staffRes.status, `staff ${path || 'list'}`).toBe(200);
+      expect(staffRes.body.data.map((r: { studentId: string }) => r.studentId)).toEqual([studentId]);
+    }
+
+    // Another school's student, asked for by every money role of this school: 404, no data.
+    for (const [userId, role] of [[s.owner, 'owner'], [s.admin, 'admin'], [s.staff, 'staff']]) {
+      const res = await get(`?studentId=${other.studentId}`, userId, role);
+      expect(res.status, role).toBe(404);
+      expect(res.body.data).toBeUndefined();
+    }
+    // A made-up id is 404 too (same answer, so the two are indistinguishable).
+    expect((await get(`?studentId=${crypto.randomUUID()}`, s.owner, 'owner')).status).toBe(404);
+    // The list never carries the other school's student.
+    const list = await get('', s.owner, 'owner');
+    expect(list.body.data.map((r: { studentId: string }) => r.studentId)).not.toContain(other.studentId);
+  });
+
+  it('Balance chip data (GET /students/:id, GET /students, GET /students/instructor/:id): staff get it; an instructor never gets any money field; another school\'s id is 404', async () => {
+    if (!TEST_DATABASE_URL) return;
+    const { s, studentId } = await schoolWithAssignedCredit('chip-access');
+    const other = await droppedWithTwoPayments('chip-access-other');
+    const as = (userId: string, role: string) => `Bearer ${token(userId, role, s.tid)}`;
+
+    // Staff: the record carries the balance the chip reads.
+    const staffRes = await request(app).get(`/api/v1/students/${studentId}`).set('Authorization', as(s.staff, 'staff'));
+    expect(staffRes.status).toBe(200);
+    expect(staffRes.body.data.balance).toMatchObject({ credit: 200, hasMoneyHistory: true });
+
+    // Instructor assigned to the student: the record opens, with no money anywhere in it.
+    const instructorRes = await request(app).get(`/api/v1/students/${studentId}`).set('Authorization', as(s.instructorUser, 'instructor'));
+    expect(instructorRes.status).toBe(200);
+    expect(instructorRes.body.data.lifecycleStatus).toBe('dropped');
+    expect(moneyKeysIn(instructorRes.body.data).join(', ')).toBe('');
+
+    // Instructor's lists: no money anywhere either.
+    const list = await request(app).get('/api/v1/students').set('Authorization', as(s.instructorUser, 'instructor'));
+    expect(list.status).toBe(200);
+    expect(moneyKeysIn(list.body.data).join(', ')).toBe('');
+    const roster = await request(app)
+      .get(`/api/v1/students/instructor/${s.instructor}?includeHistory=true`)
+      .set('Authorization', as(s.instructorUser, 'instructor'));
+    expect(roster.status).toBe(200);
+    expect(moneyKeysIn(roster.body.data).join(', ')).toBe('');
+
+    // Another school's student id: 404 for every role, never data.
+    for (const [userId, role] of [[s.owner, 'owner'], [s.staff, 'staff'], [s.instructorUser, 'instructor']]) {
+      const res = await request(app).get(`/api/v1/students/${other.studentId}`).set('Authorization', as(userId, role));
+      expect(res.status, role).toBe(404);
+      expect(res.body.data).toBeUndefined();
+    }
+  });
+
+  it('an instructor membership not linked to an instructor gets no students and no money from GET /students', async () => {
+    if (!TEST_DATABASE_URL) return;
+    const { s } = await droppedWithTwoPayments('chip-unlinked'); // makeUser leaves instructor_id NULL
+    const res = await request(app).get('/api/v1/students').set('Authorization', `Bearer ${token(s.instructorUser, 'instructor', s.tid)}`);
+    expect(res.status).toBe(200);
+    expect(moneyKeysIn(res.body.data).join(', ')).toBe('');
+    expect(res.body.data).toEqual([]);
+  });
 });
