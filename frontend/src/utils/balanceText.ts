@@ -2,18 +2,65 @@
 // credit (docs/ARCHITECTURE.md §67). Every figure comes from the server's
 // ONE shared balance calculation - nothing is recomputed here.
 import type { CloseOutPreview } from '@/api/students';
-import type { CreditToRefundEnrollment, StudentBalance } from '@/types';
+import type { CreditToRefundEnrollment, StudentBalance, StudentLifecycleStatus } from '@/types';
 import { formatMoney } from './moneyFormat';
 import { defaultRefundMethod } from './paymentMethods';
 
-export type BalanceTone = 'owes' | 'credit' | 'unknown' | 'settled';
+export type BalanceTone = 'owes' | 'credit' | 'paidAhead' | 'unknown' | 'settled';
+
+/**
+ * Credit held for an ACTIVE student is money paid ahead for lessons still
+ * to come - "Paid ahead $X". Once they are Dropped or Completed (or
+ * Archived) it is money to give back - "You owe them $X credit". The
+ * status comes from the server; when it is missing, the credit wording is
+ * kept.
+ */
+const isPaidAhead = (lifecycleStatus: StudentLifecycleStatus | undefined) => lifecycleStatus === 'active';
 
 /** The Balance box's one-line money position. */
-export function balanceHeadline(balance: StudentBalance): { text: string; tone: BalanceTone } {
+export function balanceHeadline(
+  balance: StudentBalance,
+  lifecycleStatus?: StudentLifecycleStatus
+): { text: string; tone: BalanceTone } {
   if (balance.owed > 0) return { text: `Owes you ${formatMoney(balance.owed)}`, tone: 'owes' };
-  if (balance.credit > 0) return { text: `You owe them ${formatMoney(balance.credit)} credit`, tone: 'credit' };
+  if (balance.credit > 0) {
+    return isPaidAhead(lifecycleStatus)
+      ? { text: `Paid ahead ${formatMoney(balance.credit)}`, tone: 'paidAhead' }
+      : { text: `You owe them ${formatMoney(balance.credit)} credit`, tone: 'credit' };
+  }
   if (balance.unknown) return { text: 'Balance unknown: check the enrollment cost', tone: 'unknown' };
   return { text: 'Balance settled', tone: 'settled' };
+}
+
+export type BalanceChipTone = 'danger' | 'warning' | 'neutral' | 'muted';
+
+/**
+ * The record header's compact Balance chip - the same server figures as the
+ * Balance box (student.balance, balanceService), nothing recomputed. No
+ * money history: no chip. `ariaLabel` is the chip button's accessible name.
+ */
+export function balanceChip(
+  balance: StudentBalance | undefined,
+  lifecycleStatus?: StudentLifecycleStatus
+): { text: string; tone: BalanceChipTone; ariaLabel: string } | null {
+  if (!balance || !balance.hasMoneyHistory) return null;
+  const chip = (text: string, tone: BalanceChipTone, spoken: string) => ({
+    text,
+    tone,
+    ariaLabel: `Balance: ${spoken}, open balance`,
+  });
+  if (balance.owed > 0) {
+    const amount = formatMoney(balance.owed);
+    return chip(`Owes ${amount}`, 'danger', `owes ${amount}`);
+  }
+  if (balance.credit > 0) {
+    const amount = formatMoney(balance.credit);
+    return isPaidAhead(lifecycleStatus)
+      ? chip(`Paid ahead ${amount}`, 'neutral', `paid ahead ${amount}`)
+      : chip(`Credit ${amount}`, 'warning', `credit ${amount} to refund`);
+  }
+  if (balance.unknown) return chip('Balance unknown', 'warning', 'unknown');
+  return chip('Settled', 'muted', 'settled');
 }
 
 /** The Drop dialog's read-only money line: the balance right after the drop. */

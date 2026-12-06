@@ -14,6 +14,7 @@ import { EnrollmentSubPanel } from './EnrollmentSubPanel';
 import { CloseOutPanel } from './CloseOutPanel';
 import { DropStudentDialog } from './DropStudentDialog';
 import { BalanceBox } from './BalanceBox';
+import { BalanceChip, LifecycleStatusChip } from './StudentHeaderChips';
 import { DuplicateGuardianConfirm } from '@/components/guardians/DuplicateGuardianConfirm';
 import { ModalShell } from '@/components/common/ModalShell';
 import { Button } from '@/components/common/Button';
@@ -271,6 +272,29 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   const hasCompletedInternalDe = studentDetailData?.data?.hasCompletedInternalDe ?? false;
   // Drop student (§67) - opened from the header.
   const [isClosingOut, setIsClosingOut] = useState(false);
+
+  // Header chips (§67): the lifecycle status for every role, and the
+  // Balance chip only for roles that see money (never instructors) - both
+  // straight from the server's student row, the detail one once loaded.
+  const headerStudent = studentDetailData?.data ?? student;
+  const headerLifecycle = headerStudent?.lifecycleStatus;
+  const showBalanceChip = canSeeMoney && headerStudent?.balance?.hasMoneyHistory === true;
+  // The Balance chip opens the Enrollments tab and moves focus to the
+  // Balance box once it has rendered there.
+  const balanceBoxRef = React.useRef<HTMLElement>(null);
+  const [focusBalanceBox, setFocusBalanceBox] = useState(false);
+  const openBalanceBox = () => {
+    setActiveTab('enrollments');
+    setFocusBalanceBox(true);
+  };
+  useEffect(() => {
+    if (!focusBalanceBox || activeTab !== 'enrollments' || !balanceBoxRef.current) return;
+    const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    balanceBoxRef.current.scrollIntoView?.({ behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'start' });
+    balanceBoxRef.current.focus({ preventScroll: true });
+    setFocusBalanceBox(false);
+    // studentDetailData: the box may render a moment later, once the record loads.
+  }, [focusBalanceBox, activeTab, studentDetailData]);
 
   const studentLessons = lessonsData?.data?.filter(l => l.studentId === student?.id) || [];
   const instructors = instructorsData?.data || [];
@@ -1428,32 +1452,6 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                 {isEditing && student?.email && (
                   <p className="text-sm text-tx-muted truncate">{student.email}</p>
                 )}
-                {/* Needs-attention summary - same reasons/labels as the
-                    Students list row flag (studentStatus.ts's
-                    getNeedsAttentionReasons), surfaced here instead of only
-                    a hover tooltip. Renders nothing when there are no
-                    reasons, so a student with none gets no layout shift. */}
-                {attentionReasons.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                    {attentionReasons.map((reason) => {
-                      const Icon = reason.label === 'Needs guardian'
-                        ? UserCheck
-                        : reason.label === 'Fee due'
-                        ? DollarSign
-                        : Phone;
-                      return (
-                        <span
-                          key={reason.label}
-                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold leading-none bg-status-warning-bg text-status-warning-text"
-                          title={reason.title}
-                        >
-                          <Icon className="h-3 w-3" />
-                          {reason.label}
-                        </span>
-                      );
-                    })}
-                  </div>
-                )}
               </div>
             </div>
             <div className="flex items-center gap-2 flex-shrink-0">
@@ -1498,6 +1496,39 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
               </button>
             </div>
           </div>
+          {/* Chip row: the lifecycle status (every role), the Balance chip
+              (roles that see money; it jumps to the Balance box on the
+              Enrollments tab), then the needs-attention summary - same
+              reasons/labels as the Students list row flag (studentStatus.ts's
+              getNeedsAttentionReasons), surfaced here instead of only a hover
+              tooltip. Its own full-width line under the name row, so on a
+              phone the header buttons never cover it (indented under the
+              name from sm up). Renders nothing when there is no chip. */}
+          {isEditing && student && (headerLifecycle || showBalanceChip || attentionReasons.length > 0) && (
+            <div className="flex flex-wrap items-center gap-1.5 mt-2 sm:pl-[60px]">
+              <LifecycleStatusChip status={headerLifecycle} />
+              {showBalanceChip && (
+                <BalanceChip balance={headerStudent?.balance} lifecycleStatus={headerLifecycle} onOpen={openBalanceBox} />
+              )}
+              {attentionReasons.map((reason) => {
+                const Icon = reason.label === 'Needs guardian'
+                  ? UserCheck
+                  : reason.label === 'Fee due'
+                  ? DollarSign
+                  : Phone;
+                return (
+                  <span
+                    key={reason.label}
+                    className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold leading-none bg-status-warning-bg text-status-warning-text"
+                    title={reason.title}
+                  >
+                    <Icon className="h-3 w-3" />
+                    {reason.label}
+                  </span>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Tabs - Only show for existing students - Minimal pill style */}
@@ -1632,18 +1663,6 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
               onCreateSeparate={handleCreateSeparateFromDuplicate}
               onCancel={() => setShowDuplicateConfirm(false)}
             />
-          )}
-
-          {/* The Balance box (§67) - first thing on the main tab, for any
-              student with money history. */}
-          {activeTab === 'details' && !showDuplicateConfirm && isEditing && student && (
-            <div className="mb-6">
-              <BalanceBox
-                student={studentDetailData?.data ?? student}
-                canSeeMoney={canSeeMoney}
-                canManageMoney={canCloseOut}
-              />
-            </div>
           )}
 
           {activeTab === 'details' && !showDuplicateConfirm && (
@@ -3192,6 +3211,15 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
               actions on the shared sub-panel. */}
           {activeTab === 'enrollments' && isEditing && student && (
             <div className="space-y-4">
+              {/* The Balance box (§67) - first on this tab, above the
+                  enrollment cards, for any student with money history. The
+                  header's Balance chip scrolls to and focuses it. */}
+              <BalanceBox
+                ref={balanceBoxRef}
+                student={studentDetailData?.data ?? student}
+                canSeeMoney={canSeeMoney}
+                canManageMoney={canCloseOut}
+              />
               <CloseOutPanel
                 studentId={student.id}
                 closeOut={studentDetailData?.data?.closeOut ?? null}

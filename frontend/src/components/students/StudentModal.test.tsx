@@ -20,6 +20,7 @@ vi.mock('@/api', async () => {
       archiveHold: vi.fn(),
       clearArchiveHold: vi.fn(),
       getCloseOutPreview: vi.fn(),
+      getWriteOffs: vi.fn().mockResolvedValue({ data: [] }),
     },
     guardiansApi: {
       ...actual.guardiansApi,
@@ -3053,3 +3054,106 @@ describe('StudentModal header - "Drop student" (docs/ARCHITECTURE.md section 67)
   });
 });
 
+
+// fix/balance-placement (docs/ARCHITECTURE.md section 67): the record header
+// shows the lifecycle status chip (every role) and the Balance chip (roles
+// that see money), on every tab; the Balance box lives on the Enrollments tab.
+describe('StudentModal header - status chip, Balance chip, and the Balance box on Enrollments', () => {
+  const balance = (b: Partial<NonNullable<Student['balance']>> = {}) => ({
+    owed: 0,
+    credit: 0,
+    unknown: false,
+    hasMoneyHistory: true,
+    ...b,
+  });
+
+  function openRecord(overrides: Partial<Student>, props: Partial<ComponentProps<typeof StudentModal>> = {}) {
+    const s = editableStudent(overrides);
+    (studentsApi.getById as ReturnType<typeof vi.fn>).mockResolvedValue({ data: { hasCompletedInternalDe: false, ...s } });
+    renderModal(s, props);
+    return s;
+  }
+
+  const statusChip = () => screen.queryByTestId('lifecycle-status-chip');
+  const balanceChipEl = () => screen.queryByTestId('balance-chip');
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (studentsApi.getWriteOffs as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+  });
+
+  it.each([
+    ['active', 'Active', 'default'],
+    ['dropped', 'Dropped', 'warning'],
+    ['completed', 'Completed', 'success'],
+    ['archived', 'Archived', 'info'],
+  ] as const)('status chip for %s reads "%s" with the list chip colour (%s)', async (status, label, tone) => {
+    openRecord({ lifecycleStatus: status });
+    const chip = await screen.findByTestId('lifecycle-status-chip');
+    expect(chip).toHaveTextContent(label);
+    expect(chip).toHaveAttribute('data-tone', tone);
+  });
+
+  it.each([
+    [{ owed: 150 }, 'dropped', 'Owes $150.00', 'danger', 'Balance: owes $150.00, open balance'],
+    [{ credit: 200 }, 'dropped', 'Credit $200.00', 'warning', 'Balance: credit $200.00 to refund, open balance'],
+    [{ credit: 200 }, 'completed', 'Credit $200.00', 'warning', 'Balance: credit $200.00 to refund, open balance'],
+    [{ credit: 75 }, 'active', 'Paid ahead $75.00', 'neutral', 'Balance: paid ahead $75.00, open balance'],
+    [{ unknown: true }, 'active', 'Balance unknown', 'warning', 'Balance: unknown, open balance'],
+    [{}, 'active', 'Settled', 'muted', 'Balance: settled, open balance'],
+  ] as const)('Balance chip %o (%s): "%s", %s tone', async (b, status, text, tone, name) => {
+    openRecord({ lifecycleStatus: status, balance: balance(b) }, { canSeeMoney: true, canCloseOut: true });
+    const chip = await screen.findByRole('button', { name });
+    expect(chip).toHaveTextContent(text);
+    expect(chip).toHaveAttribute('data-tone', tone);
+  });
+
+  it('no Balance chip without money history', async () => {
+    openRecord({ lifecycleStatus: 'active', balance: balance({ hasMoneyHistory: false }) }, { canSeeMoney: true });
+    expect(await screen.findByTestId('lifecycle-status-chip')).toHaveTextContent('Active');
+    expect(balanceChipEl()).not.toBeInTheDocument();
+  });
+
+  it('instructor (no money access): the status chip shows, the Balance chip never does', async () => {
+    openRecord({ lifecycleStatus: 'dropped', balance: balance({ owed: 150 }) }, { canSeeMoney: false, canCloseOut: false });
+    expect(await screen.findByTestId('lifecycle-status-chip')).toHaveTextContent('Dropped');
+    expect(balanceChipEl()).not.toBeInTheDocument();
+    expect(screen.queryByText(/Owes/)).not.toBeInTheDocument();
+  });
+
+  it('both chips stay in the header on every tab', async () => {
+    openRecord({ lifecycleStatus: 'dropped', balance: balance({ owed: 150 }) }, { canSeeMoney: true });
+    await screen.findByTestId('balance-chip');
+    const tabs = screen.getByRole('navigation', { name: 'Tabs' });
+    for (const tab of ['Progress', 'Enrollments', 'History', 'Details']) {
+      fireEvent.click(within(tabs).getByRole('button', { name: tab }));
+      expect(statusChip()).toHaveTextContent('Dropped');
+      expect(balanceChipEl()).toHaveTextContent('Owes $150.00');
+    }
+  });
+
+  it('the Balance box is not on the Details tab; it is first on the Enrollments tab', async () => {
+    openRecord({ lifecycleStatus: 'dropped', balance: balance({ owed: 150 }) }, { canSeeMoney: true, canCloseOut: true });
+    await screen.findByTestId('balance-chip');
+    expect(screen.queryByRole('region', { name: 'Balance' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Enrollments' }));
+    expect(await screen.findByRole('region', { name: 'Balance' })).toHaveTextContent('Owes you $150.00');
+  });
+
+  it('clicking the Balance chip opens the Enrollments tab and focuses the Balance box', async () => {
+    openRecord({ lifecycleStatus: 'dropped', balance: balance({ credit: 200 }) }, { canSeeMoney: true, canCloseOut: true });
+    fireEvent.click(await screen.findByRole('button', { name: 'Balance: credit $200.00 to refund, open balance' }));
+    const box = await screen.findByRole('region', { name: 'Balance' });
+    await waitFor(() => expect(box).toHaveFocus());
+    expect(box).toHaveTextContent('You owe them $200.00 credit');
+  });
+
+  it('active student with credit: the box says "Paid ahead", and owner/admin can still Refund credit', async () => {
+    openRecord({ lifecycleStatus: 'active', balance: balance({ credit: 75 }) }, { canSeeMoney: true, canCloseOut: true });
+    fireEvent.click(await screen.findByRole('button', { name: 'Balance: paid ahead $75.00, open balance' }));
+    const box = await screen.findByRole('region', { name: 'Balance' });
+    expect(box).toHaveTextContent('Paid ahead $75.00');
+    expect(box).not.toHaveTextContent('You owe them');
+    expect(within(box).getByRole('button', { name: 'Refund credit' })).toBeInTheDocument();
+  });
+});

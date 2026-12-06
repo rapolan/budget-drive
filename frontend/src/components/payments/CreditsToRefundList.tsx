@@ -4,8 +4,9 @@ import { ExternalLink, Undo2, Wallet } from 'lucide-react';
 import { ActionMenu } from '@/components/common';
 import type { ActionMenuItem } from '@/components/common';
 import { paymentsApi } from '@/api';
-import type { CreditToRefundRow, StudentLifecycleStatus } from '@/types';
+import type { CreditToRefundRow } from '@/types';
 import { formatMoney } from '@/utils/moneyFormat';
+import { lifecycleInfo } from '@/utils/studentLifecycle';
 import { RefundCreditDialog } from './RefundCreditDialog';
 
 interface CreditsToRefundListProps {
@@ -15,20 +16,16 @@ interface CreditsToRefundListProps {
   canRefund: boolean;
 }
 
-const LIFECYCLE_LABELS: Record<StudentLifecycleStatus, string> = {
-  active: 'Active',
-  dropped: 'Dropped',
-  completed: 'Completed',
-  archived: 'Archived',
-};
-
 /**
- * "Credits to refund" (docs/ARCHITECTURE.md §67) - every student the school
- * holds credit for (credit > $0, any status), from the ONE shared balance
- * calculation. A dropped student who prepaid for lessons the drop cancelled
- * lands here (after a drop an unknown cost counts as $0). Each row's ⋯
- * menu: Refund credit (owner/admin) and Open student. A student with
- * credit is never Ready to Archive until it is refunded.
+ * "Credits to refund" (docs/ARCHITECTURE.md §67) - every Dropped or
+ * Completed student the school holds credit for, from the ONE shared balance
+ * calculation; the server leaves out active students (their credit is
+ * money paid ahead, not a refund to make), so this matches the Archive
+ * page's "waiting on a refund" count. A dropped student who prepaid for
+ * lessons the drop cancelled lands here (after a drop an unknown cost
+ * counts as $0). Each row's ⋯ menu: Refund credit (owner/admin) and Open
+ * student. A student with credit is never Ready to Archive until it is
+ * refunded.
  */
 export const CreditsToRefundList: React.FC<CreditsToRefundListProps> = ({ onOpenStudent, canRefund }) => {
   const [refunding, setRefunding] = useState<{ id: string; fullName: string } | null>(null);
@@ -76,7 +73,7 @@ export const CreditsToRefundList: React.FC<CreditsToRefundListProps> = ({ onOpen
             <div className="min-w-0">
               <p className="text-sm font-medium text-tx-primary truncate">{row.studentName}</p>
               <p className="text-xs text-tx-muted mt-0.5">
-                {LIFECYCLE_LABELS[row.lifecycleStatus]} - you owe them {formatMoney(row.credit)} credit
+                {lifecycleInfo(row.lifecycleStatus).label} - you owe them {formatMoney(row.credit)} credit
               </p>
             </div>
             <div className="flex items-center gap-3 flex-shrink-0">

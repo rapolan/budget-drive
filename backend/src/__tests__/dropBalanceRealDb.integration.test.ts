@@ -591,10 +591,10 @@ describe('real-Postgres: Drop student + Balance box (§67)', () => {
     expect(await adjustmentRows([newer])).toEqual([]);
   });
 
-  it('Credits to refund over HTTP: owner/admin/staff read it, instructor 403; only this school, any status, credit > 0', async () => {
+  it('Credits to refund over HTTP: owner/admin/staff read it, instructor 403; only this school, never an active student, credit > 0', async () => {
     if (!TEST_DATABASE_URL) return;
     const { s, studentId } = await droppedWithTwoPayments('credits-list');
-    // An ACTIVE student holding credit is listed too (any status).
+    // An ACTIVE student holding credit (paid ahead) is NOT on the list...
     const active = await makeStudent(s.tid);
     await pool.query('UPDATE enrollments SET total_cost = 100 WHERE id = $1', [active.enrollmentId]);
     await addPayment(s.tid, active.enrollmentId, 130);
@@ -607,13 +607,20 @@ describe('real-Postgres: Drop student + Balance box (§67)', () => {
     for (const [userId, role] of [[s.owner, 'owner'], [s.admin, 'admin'], [s.staff, 'staff']]) {
       const res = await request(app).get('/api/v1/payments/credits-to-refund').set('Authorization', `Bearer ${token(userId, role, s.tid)}`);
       expect(res.status).toBe(200);
-      expect(res.body.data.map((r: { studentId: string; lifecycleStatus: string; credit: number }) => [r.studentId, r.lifecycleStatus, r.credit]).sort()).toEqual(
-        [
-          [studentId, 'dropped', 200],
-          [active.studentId, 'active', 30],
-        ].sort()
-      );
+      expect(res.body.data.map((r: { studentId: string; lifecycleStatus: string; credit: number }) => [r.studentId, r.lifecycleStatus, r.credit])).toEqual([
+        [studentId, 'dropped', 200],
+      ]);
     }
+    // ...but the Refund credit dialog (studentId) still gets their credit:
+    // Refund credit stays available for an active student.
+    const one = await request(app)
+      .get(`/api/v1/payments/credits-to-refund?studentId=${active.studentId}`)
+      .set('Authorization', `Bearer ${token(s.owner, 'owner', s.tid)}`);
+    expect(one.status).toBe(200);
+    expect(one.body.data).toHaveLength(1);
+    expect(one.body.data[0]).toMatchObject({ studentId: active.studentId, lifecycleStatus: 'active', credit: 30 });
+    // And the list matches the Archive page's "waiting on a refund" count.
+    expect((await studentService.getArchiveReadyWorklist(s.tid)).waitingOnRefund.count).toBe(1);
     const instructorRes = await request(app)
       .get('/api/v1/payments/credits-to-refund')
       .set('Authorization', `Bearer ${token(s.instructorUser, 'instructor', s.tid)}`);
@@ -683,9 +690,14 @@ describe('real-Postgres: Drop student + Balance box (§67)', () => {
     await expect(
       closeOutService.writeOffStudentBalance(s.tid, credit.studentId, s.admin, { reasonCode: 'goodwill', expectedOutstanding: 0 })
     ).rejects.toMatchObject({ statusCode: 409 });
+    // A COMPLETED student's credit is on Credits to refund (only active ones are left out).
+    expect((await reporting.getCreditsToRefund(s.tid)).map((r) => [r.studentId, r.lifecycleStatus, r.credit])).toEqual([
+      [credit.studentId, 'completed', 30],
+    ]);
 
     const res = await refundCredit(s, credit.studentId, refundPayload([{ paymentId, amount: 30, refundMethod: 'zelle' }]));
     expect(res.status).toBe(201);
+    expect(await reporting.getCreditsToRefund(s.tid)).toEqual([]);
     expect(await onWorklist(s, credit.studentId)).toBe(true);
     await studentService.archiveStudent(credit.studentId, s.tid, s.admin);
     await studentService.archiveStudent(settled.studentId, s.tid, s.admin);

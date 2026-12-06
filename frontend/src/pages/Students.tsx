@@ -28,6 +28,7 @@ import { useSessionState } from '@/hooks/useSessionState';
 import { useTenant } from '@/contexts/TenantContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { parseLocalDate, getMonthBoundaries } from '@/utils/timeFormat';
+import { LIFECYCLE_STATUSES, isLifecycleStatus } from '@/utils/studentLifecycle';
 
 // The BTW/All status-filter bar is exactly 6 chips: all/scheduled/
 // ready_to_book/needs_attention/completed/inactive. turning_18 stays a
@@ -52,13 +53,8 @@ const DE_STATUS_FILTER_VALUES: DeStatusFilter[] = ['all', 'in_class', 'unassigne
 const isDeStatusFilter = (v: string): v is DeStatusFilter => (DE_STATUS_FILTER_VALUES as string[]).includes(v);
 // Active / Dropped / Completed / Archived (§67) - resolved and filtered
 // server-side (GET /students?status=), so pages and counts are right.
-const LIFECYCLE_CHIPS: { value: StudentLifecycleStatus; label: string }[] = [
-  { value: 'active', label: 'Active' },
-  { value: 'dropped', label: 'Dropped' },
-  { value: 'completed', label: 'Completed' },
-  { value: 'archived', label: 'Archived' },
-];
-const isLifecycleStatus = (v: string): v is StudentLifecycleStatus => LIFECYCLE_CHIPS.some((c) => c.value === v);
+// Labels and colours are shared with the record header's status chip
+// (utils/studentLifecycle.ts).
 
 export const StudentsPage: React.FC = () => {
   const location = useLocation();
@@ -885,14 +881,14 @@ export const StudentsPage: React.FC = () => {
           follows it, because it counts only the students loaded here. */}
       <div role="group" aria-label="Student status" className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-medium text-tx-secondary">Show:</span>
-        {LIFECYCLE_CHIPS.map((chip) => (
+        {LIFECYCLE_STATUSES.map((chip) => (
           <FilterButton
             key={chip.value}
             label={chip.label}
             isActive={lifecycle === chip.value}
             onClick={() => setLifecycle(chip.value)}
             count={lifecycleCounts?.[chip.value]}
-            variant="default"
+            variant={chip.tone}
           />
         ))}
       </div>
