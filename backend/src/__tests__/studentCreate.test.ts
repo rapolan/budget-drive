@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
-import { mockQuery, resetMockQuery, queryResult, mockGetClient, mockClientQuery, resetMockClient } from './mocks/database';
+import { mockQuery, resetMockQuery, queryResult, mockGetClient, mockClientQuery, resetMockClient, mockRoleLookup } from './mocks/database';
 
 vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockGetClient }));
 
@@ -57,6 +57,7 @@ describe('POST /api/v1/students', () => {
   it('creates a student and initial driver_training enrollment when licenseType is omitted from the form payload', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     const adultDob = new Date();
     adultDob.setFullYear(adultDob.getFullYear() - 25);
@@ -126,6 +127,7 @@ describe('POST /api/v1/students', () => {
   it('creates a driver_education enrollment instead of driver_training when initialEnrollment is provided', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce(queryResult([])); // getTenantSettings (pre-transaction)
 
@@ -184,6 +186,7 @@ describe('POST /api/v1/students', () => {
   it('uses the tenant-configured default_de_hours_required instead of 30 when set', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, default_de_hours_required: 24 }])); // getTenantSettings (pre-transaction)
 

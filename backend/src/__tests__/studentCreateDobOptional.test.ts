@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
-import { mockQuery, resetMockQuery, mockGetClient, mockClientQuery, resetMockClient } from './mocks/database';
+import { mockQuery, resetMockQuery, mockGetClient, mockClientQuery, resetMockClient, mockRoleLookup } from './mocks/database';
 
 vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockGetClient }));
 
@@ -35,6 +35,7 @@ describe('POST /api/v1/students - date of birth is optional', () => {
   it('creates a student with no dateOfBirth at all - never touches age/email-required logic since calculateAge(null) is null', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     // getTenantSettings (age check, pre-transaction) - calculateAge(null)
     // short-circuits to null before this result is even used for an
@@ -79,6 +80,7 @@ describe('POST /api/v1/students - date of birth is optional', () => {
   it('creates a student with an empty-string dateOfBirth exactly like one with none at all (both resolve to null)', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce({ rows: [{ id: 'tenant-1', default_hours_required: 6 }], rowCount: 1 });
 
@@ -113,6 +115,7 @@ describe('POST /api/v1/students - date of birth is optional', () => {
   it('still requires email for an adult once a DOB making them 18+ is actually provided', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce({ rows: [{ id: 'tenant-1', default_hours_required: 6 }], rowCount: 1 });
 
@@ -130,6 +133,7 @@ describe('POST /api/v1/students - date of birth is optional', () => {
   it('accepts a valid dateOfBirth for a minor with no email, unchanged from before', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce({
       rows: [{ id: 'tenant-1', default_hours_required: 6 }],

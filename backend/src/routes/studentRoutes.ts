@@ -7,7 +7,7 @@ import { Router } from 'express';
 import * as studentController from '../controllers/studentController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
-import { requireRole } from '../middleware/requireRole';
+import { requireRole, allowAnyRole, NOT_INSTRUCTOR } from '../middleware/requireRole';
 import { validateUUID, validateRequired, validateRequiredOneOf, validateOneOf, validateNumeric } from '../middleware/validate';
 import { CLOSE_OUT_REASONS, WRITE_OFF_REASONS, WRITE_OFF_REVERSAL_REASONS } from '../utils/closeOutReasons';
 
@@ -17,16 +17,30 @@ const router = Router();
 router.use(authenticate);
 router.use(requireTenantContext);
 
+// Every route below names who may call it (docs/ARCHITECTURE.md §69) - deny
+// by default: studentRoutePermissions.test.ts fails CI for a /students route
+// without a requireRole rule. Instructors see only their own assigned
+// students, never money, and change no student, guardian, enrollment,
+// archive or fee record:
+//   anyRole       - every role; the controller narrows an instructor to
+//                   their own assigned students and strips money.
+//   notInstructor - owner/admin/staff/viewer, exactly as before; an
+//                   instructor gets 403 before any handler runs.
+const anyRole = allowAnyRole();
+const notInstructor = requireRole(...NOT_INSTRUCTOR);
+
 // Get students by instructor
 router.get(
   '/students/instructor/:instructorId',
   validateUUID('instructorId'),
+  anyRole,
   studentController.getStudentsByInstructor
 );
 
 // Get all students (paginated)
 router.get(
   '/students',
+  anyRole,
   studentController.getAllStudents
 );
 
@@ -34,16 +48,19 @@ router.get(
 // /students/:id route below, same ordering reason as /students/instructor above.
 router.get(
   '/students/archive-worklist',
+  notInstructor,
   studentController.getArchiveWorklist
 );
 
 router.get(
   '/students/archive-held',
+  notInstructor,
   studentController.getHeldStudents
 );
 
 router.get(
   '/students/archive',
+  notInstructor,
   studentController.getArchivedStudents
 );
 
@@ -57,6 +74,7 @@ router.get(
 // allowed either.
 router.post(
   '/students',
+  notInstructor,
   validateRequired(['fullName']),
   validateRequiredOneOf([['phone'], ['emergencyContactPhone']]),
   studentController.createStudent
@@ -68,6 +86,7 @@ router.post(
 // guardian setup.
 router.post(
   '/students/with-guardian',
+  notInstructor,
   validateRequired(['student', 'guardians']),
   studentController.createStudentWithGuardian
 );
@@ -76,6 +95,7 @@ router.post(
 router.get(
   '/students/:id',
   validateUUID('id'),
+  anyRole,
   studentController.getStudent
 );
 
@@ -83,6 +103,7 @@ router.get(
 router.put(
   '/students/:id',
   validateUUID('id'),
+  notInstructor,
   studentController.updateStudent
 );
 
@@ -101,6 +122,7 @@ router.delete(
 router.get(
   '/students/:id/enrollments',
   validateUUID('id'),
+  anyRole,
   studentController.getEnrollmentsForStudent
 );
 
@@ -108,6 +130,7 @@ router.get(
 router.post(
   '/students/:id/enrollments',
   validateUUID('id'),
+  notInstructor,
   validateRequired(['programType']),
   studentController.createEnrollmentForStudent
 );
@@ -118,6 +141,7 @@ router.post(
 router.post(
   '/students/:id/enroll-in-btw',
   validateUUID('id'),
+  notInstructor,
   studentController.enrollInBtw
 );
 
@@ -127,6 +151,7 @@ router.post(
 router.post(
   '/students/:id/archive',
   validateUUID('id'),
+  notInstructor,
   studentController.archiveStudent
 );
 
@@ -135,6 +160,7 @@ router.post(
 router.post(
   '/students/:id/archive-hold',
   validateUUID('id'),
+  notInstructor,
   validateRequired(['reason']),
   studentController.holdStudentFromArchive
 );
@@ -142,6 +168,7 @@ router.post(
 router.post(
   '/students/:id/archive-hold/clear',
   validateUUID('id'),
+  notInstructor,
   studentController.clearArchiveHold
 );
 
@@ -149,6 +176,7 @@ router.post(
 router.post(
   '/students/:id/restore',
   validateUUID('id'),
+  notInstructor,
   studentController.restoreStudent
 );
 
@@ -219,6 +247,7 @@ router.post(
 router.get(
   '/students/:id/guardians',
   validateUUID('id'),
+  anyRole,
   studentController.getGuardiansForStudent
 );
 
@@ -226,6 +255,7 @@ router.get(
 router.post(
   '/students/:id/guardians',
   validateUUID('id'),
+  notInstructor,
   validateRequired(['guardianId']),
   studentController.linkGuardian
 );
@@ -235,6 +265,7 @@ router.delete(
   '/students/:id/guardians/:guardianId',
   validateUUID('id'),
   validateUUID('guardianId'),
+  notInstructor,
   studentController.unlinkGuardian
 );
 
@@ -243,6 +274,7 @@ router.put(
   '/students/:id/guardians/:guardianId/primary',
   validateUUID('id'),
   validateUUID('guardianId'),
+  notInstructor,
   studentController.setPrimaryGuardian
 );
 
@@ -252,6 +284,7 @@ router.put(
   '/students/:id/guardians/:guardianId',
   validateUUID('id'),
   validateUUID('guardianId'),
+  notInstructor,
   studentController.updateGuardianRelationship
 );
 

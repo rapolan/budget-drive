@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
-import { mockQuery, resetMockQuery, queryResult, mockGetClient, mockClientQuery, resetMockClient } from './mocks/database';
+import { mockQuery, resetMockQuery, queryResult, mockGetClient, mockClientQuery, resetMockClient, mockRoleLookup } from './mocks/database';
 
 vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockGetClient }));
 
@@ -75,6 +75,7 @@ describe('student email optional for minors, required for adults', () => {
   it('creates a minor student with no email', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockCreateStudentSequence('student-1');
 
@@ -93,6 +94,7 @@ describe('student email optional for minors, required for adults', () => {
   it('creates a second minor sibling with no email under the same tenant', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockCreateStudentSequence('student-1');
 
@@ -102,6 +104,7 @@ describe('student email optional for minors, required for adults', () => {
       .send(minorPayload({ fullName: 'Sibling One' }));
     expect(res1.status).toBe(201);
 
+    mockRoleLookup('staff');
     mockCreateStudentSequence('student-2');
 
     const res2 = await request(app)
@@ -114,6 +117,7 @@ describe('student email optional for minors, required for adults', () => {
   it('rejects creating an adult student with no email', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce(queryResult([])); // getTenantSettings - resolves the tenant's timezone for the age check
 
@@ -128,6 +132,7 @@ describe('student email optional for minors, required for adults', () => {
   it('two adult students cannot share an email within a tenant', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce(queryResult([])); // getTenantSettings (pre-transaction)
     mockClientQuery
@@ -146,6 +151,7 @@ describe('student email optional for minors, required for adults', () => {
   it('two students of any age sharing a non-null email are rejected (the partial index does not special-case age)', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce(queryResult([])); // getTenantSettings (pre-transaction)
     mockClientQuery

@@ -17,8 +17,17 @@ import { UserRole } from '../types';
  * suspended/removed member with 401 and replaced req.user.role with the
  * database role, so this re-check is belt and braces.)
  */
-export const requireRole = (...roles: UserRole[]) => {
-  return async (req: Request, _res: Response, next: NextFunction) => {
+/**
+ * The middleware requireRole returns carries the roles it allows, so a test
+ * can read every route's permission rule straight from the router
+ * (studentRoutePermissions.test.ts: a /students route with no rule fails CI).
+ */
+export type RoleRuleMiddleware = ((req: Request, res: Response, next: NextFunction) => Promise<void>) & {
+  allowedRoles: readonly UserRole[];
+};
+
+export const requireRole = (...roles: UserRole[]): RoleRuleMiddleware => {
+  const middleware = async (req: Request, _res: Response, next: NextFunction) => {
     try {
       const userId = req.user?.userId;
       const tenantId = req.tenantId;
@@ -56,4 +65,36 @@ export const requireRole = (...roles: UserRole[]) => {
       next(new AppError('Role authorization check failed', 403));
     }
   };
+  return Object.assign(middleware, { allowedRoles: Object.freeze([...roles]) });
 };
+
+/**
+ * Every role that can sign in. For a route instructors may call, the
+ * controller then narrows an instructor to their own assigned students and
+ * strips money (studentController).
+ */
+export const ANY_ROLE: readonly UserRole[] = ['owner', 'admin', 'staff', 'viewer', 'instructor'];
+
+/**
+ * The explicit "every signed-in role" rule (ANY_ROLE). There is nothing to
+ * look up: authenticate() has already loaded the caller's current role
+ * from the database and refused an inactive member. It exists so the route
+ * still names its rule (deny by default - see RoleRuleMiddleware) and the
+ * controller's own instructor narrowing is visible at the route.
+ */
+export const allowAnyRole = (): RoleRuleMiddleware => {
+  const middleware = async (req: Request, _res: Response, next: NextFunction) => {
+    if (!req.user?.userId || !req.tenantId) {
+      next(new AppError('Authentication required before checking role', 401));
+      return;
+    }
+    next();
+  };
+  return Object.assign(middleware, { allowedRoles: Object.freeze([...ANY_ROLE]) });
+};
+
+/**
+ * Everyone except instructors: what owner/admin/staff (and viewer) could
+ * already do, unchanged. Instructors get 403 before any handler runs.
+ */
+export const NOT_INSTRUCTOR: readonly UserRole[] = ['owner', 'admin', 'staff', 'viewer'];

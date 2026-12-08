@@ -11,7 +11,7 @@ import { Router } from 'express';
 import * as enrollmentController from '../controllers/enrollmentController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
-import { requireRole } from '../middleware/requireRole';
+import { requireRole, NOT_INSTRUCTOR } from '../middleware/requireRole';
 import { validateUUID, validateRequired } from '../middleware/validate';
 
 const router = Router();
@@ -26,10 +26,12 @@ router.get(
   enrollmentController.getEnrollment
 );
 
-// Update an enrollment's program fields
+// Update an enrollment's program fields. Instructors never change
+// enrollment records (docs/ARCHITECTURE.md §69); everyone else unchanged.
 router.patch(
   '/enrollments/:id',
   validateUUID('id'),
+  requireRole(...NOT_INSTRUCTOR),
   enrollmentController.updateEnrollment
 );
 

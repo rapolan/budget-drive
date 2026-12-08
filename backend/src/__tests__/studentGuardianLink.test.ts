@@ -7,8 +7,7 @@ import {
   queryResult,
   mockGetClient,
   mockClientQuery,
-  resetMockClient,
-} from './mocks/database';
+  resetMockClient, mockRoleLookup, ROLE_LOOKUP_SQL } from './mocks/database';
 
 vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockGetClient }));
 
@@ -35,6 +34,7 @@ describe('student-guardian linking', () => {
   it('links a guardian to a student with relationship and isPrimary=false', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     // 1. student existence check 2. guardian existence check 3. the INSERT
     mockQuery
@@ -64,6 +64,7 @@ describe('student-guardian linking', () => {
   it('setting isPrimary=true on link creation demotes the previously-primary guardian in one transaction', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery
       .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID }])) // student check
@@ -113,6 +114,7 @@ describe('student-guardian linking', () => {
   it('rejects linking when guardianId is missing from the body', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     const res = await request(app)
       .post(`/api/v1/students/${STUDENT_ID}/guardians`)
@@ -120,12 +122,15 @@ describe('student-guardian linking', () => {
       .send({ relationship: 'mother' });
 
     expect(res.status).toBe(400);
-    expect(mockQuery).not.toHaveBeenCalled();
+    // Only the role lookup ran - the validator refused before any write.
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+    expect(mockQuery.mock.calls[0][0]).toMatch(ROLE_LOOKUP_SQL);
   });
 
   it('updates the relationship on an existing student-guardian link (a property of the link, not the guardian)', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce(
       queryResult([{
@@ -146,7 +151,8 @@ describe('student-guardian linking', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.relationship).toBe('father');
 
-    const [sql, params] = mockQuery.mock.calls[0];
+    expect(mockQuery.mock.calls[0][0]).toMatch(ROLE_LOOKUP_SQL);
+    const [sql, params] = mockQuery.mock.calls[1];
     expect(sql).toMatch(/UPDATE student_guardians/);
     expect(sql).toMatch(/SET relationship/);
     expect(params).toEqual(['father', STUDENT_ID, GUARDIAN_ID, TENANT_ID]);

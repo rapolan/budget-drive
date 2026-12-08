@@ -5,8 +5,10 @@ import { test, expect, type Page, type Browser } from '@playwright/test';
  * an instructor's own screens (Today, My Students, Profile) still work at
  * phone (375) and desktop (1280) after the server stopped sending them
  * enrollment money and refusing unassigned students' enrollments. Every API
- * call those screens make must succeed, and no money is shown. The owner's
- * Enrollments tab is checked too (unchanged).
+ * call those screens make must succeed, and no money is shown.
+ * fix/instructor-permissions (§69) added the office side: owner and staff
+ * still get the students list, a student's fee flags and Enrollments tab,
+ * and every Archive tab, each call answered 200 (unchanged).
  *
  * Runs against `npm run local-env` only (playwright.instructor-access.config.ts,
  * docs/TESTING.md section 2.101). Uses its fake instructor Marcus Webb.
@@ -16,6 +18,7 @@ import { test, expect, type Page, type Browser } from '@playwright/test';
 const API = process.env.E2E_API_URL || 'http://127.0.0.1:4100/api/v1';
 const INSTRUCTOR = { email: 'marcus.webb@example.com', password: 'InstructorPass123!' };
 const OWNER = { email: 'owner@example.com', password: 'LocalTest123!' };
+const STAFF = { email: 'staff@example.com', password: 'LocalTest123!' };
 const SHOTS = process.env.E2E_SHOTS_DIR || 'e2e-screenshots/__screenshots__';
 
 type Session = { token: string; tenantId: string };
@@ -24,7 +27,7 @@ const sessions: Record<string, Session> = {};
 test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async ({ request }) => {
-  for (const login of [INSTRUCTOR, OWNER]) {
+  for (const login of [INSTRUCTOR, OWNER, STAFF]) {
     const res = await request.post(`${API}/auth/login`, { data: login });
     expect(res.ok(), `${login.email} login`).toBeTruthy();
     const body = await res.json();
@@ -52,6 +55,15 @@ async function openAs(browser: Browser, email: string, width: number, path: stri
   });
   await page.goto(path);
   return { page, failures };
+}
+
+/** Every API GET answered 200, without its query string. */
+function okCalls(page: Page) {
+  const urls: string[] = [];
+  page.on('response', (r) => {
+    if (r.request().method() === 'GET' && r.status() === 200 && r.url().includes('/api/v1/')) urls.push(r.url().split('?')[0]);
+  });
+  return urls;
 }
 
 const shot = (page: Page, name: string) => page.screenshot({ path: `${SHOTS}/instructor-${name}.png`, fullPage: true });
@@ -107,15 +119,34 @@ for (const width of [375, 1280]) {
     await page.context().close();
   });
 
-  test(`${vp} / owner: a student's Enrollments tab still loads (unchanged for owner/admin/staff)`, async ({ browser }) => {
-    const { page, failures } = await openAs(browser, OWNER.email, width, '/students');
-    await expect(page.getByRole('group', { name: 'Student status' })).toBeVisible();
-    await page.getByText('Ava Mitchell', { exact: true }).first().click();
-    await page.getByRole('navigation', { name: 'Tabs' }).getByRole('button', { name: 'Enrollments' }).click();
-    await expect(page.getByText(/Driver Training|Behind-the-wheel/i).first()).toBeVisible();
-    await page.waitForLoadState('networkidle');
-    await shot(page, `owner-enrollments-${vp}`);
-    expect(failures, 'failed API calls').toEqual([]);
-    await page.context().close();
-  });
+  for (const office of [OWNER, STAFF]) {
+    const who = office === OWNER ? 'owner' : 'staff';
+
+    test(`${vp} / ${who}: students, a student's fee flags and Enrollments tab, and every Archive tab still work (unchanged)`, async ({ browser }) => {
+      const { page, failures } = await openAs(browser, office.email, width, '/students');
+      const ok = okCalls(page);
+      await expect(page.getByRole('group', { name: 'Student status' })).toBeVisible();
+      await page.getByText('Ava Mitchell', { exact: true }).first().click();
+      await page.getByRole('navigation', { name: 'Tabs' }).getByRole('button', { name: 'Enrollments' }).click();
+      await expect(page.getByText(/Driver Training|Behind-the-wheel/i).first()).toBeVisible();
+      await page.waitForLoadState('networkidle');
+      await shot(page, `${who}-enrollments-${vp}`);
+
+      await page.goto('/archive');
+      await expect(page.getByRole('heading', { name: 'Archive', exact: true })).toBeVisible();
+      for (const tab of ['Ready to Archive', 'Held', 'Sealed Archive']) {
+        await page.getByRole('tab', { name: tab }).click();
+        await page.waitForLoadState('networkidle');
+        await expect(page.getByRole('main').getByRole('status', { name: 'Loading' }), `${tab} finished loading`).toHaveCount(0);
+        await shot(page, `${who}-archive-${tab.replace(/ /g, '-').toLowerCase()}-${vp}`);
+      }
+
+      for (const call of [/\/students$|\/students\?/, /\/students\/[^/]+\/fee-flags$/, /\/students\/[^/]+\/enrollments$/,
+        /\/students\/archive-worklist$/, /\/students\/archive-held$/, /\/students\/archive$/]) {
+        expect(ok.some((u) => call.test(u)), `${who} got 200 for ${call}`).toBeTruthy();
+      }
+      expect(failures, 'failed API calls').toEqual([]);
+      await page.context().close();
+    });
+  }
 }

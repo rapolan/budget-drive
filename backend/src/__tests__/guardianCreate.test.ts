@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
-import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
+import { mockQuery, resetMockQuery, queryResult, mockRoleLookup, ROLE_LOOKUP_SQL } from './mocks/database';
 
 vi.mock('../config/database', () => ({ query: mockQuery }));
 
@@ -24,6 +24,7 @@ describe('POST /api/v1/guardians', () => {
   it('creates a guardian with email only', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce(
       queryResult([{
@@ -48,6 +49,7 @@ describe('POST /api/v1/guardians', () => {
   it('creates a guardian with phone only', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce(
       queryResult([{
@@ -72,6 +74,7 @@ describe('POST /api/v1/guardians', () => {
   it('rejects a guardian with neither email nor phone', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     const res = await request(app)
       .post('/api/v1/guardians')
@@ -79,12 +82,15 @@ describe('POST /api/v1/guardians', () => {
       .send({ firstName: 'Jane', lastName: 'Doe' });
 
     expect(res.status).toBe(400);
-    expect(mockQuery).not.toHaveBeenCalled();
+    // Only the role lookup ran - the validator refused before any write.
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+    expect(mockQuery.mock.calls[0][0]).toMatch(ROLE_LOOKUP_SQL);
   });
 
   it('creates two guardians with the same email without error (Constraint B: no auto-dedup at write time)', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: 'guardian-3', tenant_id: TENANT_ID, first_name: 'Jane', last_name: 'Doe', email: 'shared@example.com', phone: null }])
@@ -95,6 +101,7 @@ describe('POST /api/v1/guardians', () => {
       .send({ firstName: 'Jane', lastName: 'Doe', email: 'shared@example.com' });
     expect(res1.status).toBe(201);
 
+    mockRoleLookup('staff');
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: 'guardian-4', tenant_id: TENANT_ID, first_name: 'John', last_name: 'Doe', email: 'shared@example.com', phone: null }])
     );
