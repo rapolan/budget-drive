@@ -2443,7 +2443,7 @@ The payload is exactly `{ reasonCode, note, expectedOutstanding, expectedCredit,
 
 **Students list filter.** Chips **Active / Dropped / Completed / Archived** above the program tabs, defaulting to **Active** (kept per session). The filter runs on the server: `GET /students?status=active|dropped|completed|archived` filters and paginates in SQL and returns `statusCounts: { active, dropped, completed, archived }` for the chips. Any other `status` value is a 400. Without `status` the route behaves exactly as before (non-archived students, no `statusCounts`). Every other count on the page (program tabs, cards, status chips) follows the filter, because it counts only the students loaded. Under the default Active filter the BTW "Completed" card and chip are therefore mostly empty: completed students live under the Completed lifecycle chip.
 
-**The Balance box** (`BalanceBox`) is the first thing on the record's main tab, for any student with money history (`balance.hasMoneyHistory`: any payment or write-off), for owner/admin/staff. Its headline comes from `student.balance = { owed, credit, unknown, hasMoneyHistory }`, which the server computes with the one balance calculation. Actions:
+**The Balance box** (`BalanceBox`) is the first thing on the record's **Enrollments** tab (moved from the Details tab in fix/balance-placement, see below), for any student with money history (`balance.hasMoneyHistory`: any payment or write-off), for owner/admin/staff. Its headline comes from `student.balance = { owed, credit, unknown, hasMoneyHistory }`, which the server computes with the one balance calculation. Actions:
 - **Record payment** (owner/admin/staff);
 - **Refund credit** (owner/admin, when `credit > 0`);
 - **Write off** (owner/admin, when the server's `writeOffAvailable` is true, i.e. Dropped or Completed, and `owed > 0`);
@@ -2463,7 +2463,7 @@ A cross-tenant student or payment returns **404**; staff, instructor and viewer 
 **Refund method (migration `011_refund_method.sql`).** `payment_adjustments.refund_method text`, nullable, with a CHECK: NULL, or a refund row with one of the `payments.payment_method` values. No backfill: older refunds and every void stay NULL, and history shows **"Method not recorded"** for them. Every new refund (Refund credit and the single-payment Refund dialog's new **Refunded by** field, which defaults to the payment's own method) must carry a method. ADD COLUMN is DDL, so the append-only triggers on `payment_adjustments` are untouched, and the ledger hash payload is unchanged.
 
 **Payments page.**
-- **Credits to refund** (`GET /payments/credits-to-refund[?studentId=]`, owner/admin/staff; `paymentReportingService.getCreditsToRefund`): every non-archived student with credit, with `lifecycleStatus`, `credit` and the per-enrollment payment breakdown the dialog uses. Each row's ⋯ menu: **Refund credit** (owner/admin) and **Open student**. The list is hidden when empty.
+- **Credits to refund** (`GET /payments/credits-to-refund[?studentId=]`, owner/admin/staff; `paymentReportingService.getCreditsToRefund`): every non-archived **Dropped or Completed** student with credit (active students left out since fix/balance-placement; with `?studentId=` any status, for the Refund credit dialog), with `lifecycleStatus`, `credit` and the per-enrollment payment breakdown the dialog uses. Each row's ⋯ menu: **Refund credit** (owner/admin) and **Open student**. The list is hidden when empty.
 - **Who owes you** ⋯ (owner/admin): Record payment; **Drop student** (when `closeOutAvailable`, i.e. still enrolled, or withdrawn and not yet dropped); **Write off** (when `writeOffAvailable`).
 
 **Archive: money must be settled, for everyone.** Ready to Archive requires **not Active AND owed = 0 AND credit = 0 AND the balance is known**. `balanceService.archiveMoneyBlocker` is the one rule, used by the worklist, the manual archive and the seal. A manual archive (`archiveStudent`) of **any** student - including a completed one, which used to be allowed - returns 409 with:
@@ -2488,6 +2488,43 @@ The worklist response carries `waitingOnBalance`, `waitingOnRefund` and `waiting
 - Frontend: `DropStudentDialog`, `BalanceBox`, `RefundCreditDialog`, `CreditsToRefundList`, the `RefundDialog` method field, the Students lifecycle filter, the Archive waiting counts, and the renamed labels throughout.
 
 See TESTING.md §2.99.
+
+### Balance chip, Balance box on Enrollments, "Paid ahead" (fix/balance-placement)
+
+Frontend placement and wording only, plus one list filter. Balances are unchanged: every figure is still `student.balance` from `balanceService`, and nothing is recomputed in the browser. No migration.
+
+**Record header chips.** A full-width chip row under the name, on every tab, at desktop and 375px. It is its own line so the header buttons (Book, Drop student, Close) never cover it; from `sm` up it is indented under the name. In order:
+- **Status chip** (`LifecycleStatusChip`): Active / Dropped / Completed / Archived from the server's `student.lifecycleStatus`. Labels and colours come from **one** shared constant, `frontend/src/utils/studentLifecycle.ts` (`LIFECYCLE_STATUSES`), which the Students list filter chips and Credits to refund also use. Tones: Active neutral (so it doesn't shout), Dropped warning, Completed success, Archived info. Shown to every role that can open the record; status is not money.
+- **Balance chip** (`BalanceChip`, wording from `balanceChip()` in `utils/balanceText.ts`):
+
+  | Server balance | Chip | Tone |
+  |---|---|---|
+  | owed > 0 | "Owes $X" | danger |
+  | credit > 0, Dropped / Completed / Archived | "Credit $X" | warning |
+  | credit > 0, Active | "Paid ahead $X" | neutral |
+  | unknown | "Balance unknown" | warning |
+  | settled, with money history | "Settled" | muted |
+  | no money history | no chip | - |
+
+  Shown only to roles that see money (owner/admin/staff, `canSeeMoney`); never to instructors or viewers. It is a button: it switches to the Enrollments tab and scrolls to and focuses the Balance box (`tabIndex=-1`, `scroll-mt` clears the sticky header). Accessible name, e.g. "Balance: owes $150.00, open balance".
+- then the existing needs-attention chips.
+
+**Balance box moved** from the top of the Details tab to the top of the Enrollments tab, above the drop record and the enrollment cards. Details is student information only. The actions and role rules are unchanged.
+
+**"Paid ahead".** For an **active** student holding credit, the box headline reads "Paid ahead $X" (neutral), not "You owe them $X credit": it is money paid for lessons still to come. Refund credit stays available to owner/admin. Dropped, Completed and Archived students keep "You owe them $X credit".
+
+**Credits to refund leaves out active students.** `getCreditsToRefund` without `studentId` skips `lifecycleStatus === 'active'`, so the Payments list holds exactly the students the Archive page counts as "waiting on a refund". With `studentId` (the Refund credit dialog) it still returns that student at any status, because Refund credit stays available for an active student who has paid ahead. Nothing else calls it.
+
+**Not changed (for UX review):** the Students list's workflow status (`StudentStatusBadge`, and the BTW status filter chips: Scheduled / Ready to Book / Needs Attention / Completed / Inactive) sits beside the lifecycle chips and overlaps in wording: two different "Completed" chips (lifecycle *Completed* = no active enrollment, at least one completed; BTW filter *Completed* = the workflow bucket), the BTW *Inactive* bucket (dropped, suspended or quiet for 60+ days) vs lifecycle *Dropped*, and the badge's own muted "Dropped" (computed in the browser by `utils/studentStatus.ts` from enrollment status) vs the amber lifecycle *Dropped* chip (server rule), which can disagree.
+
+**Access control for the credit and balance data** (checked before merge, with real-database tests):
+
+- `GET /payments/credits-to-refund` (the list and `?studentId=`): owner/admin/staff only (`requireRole`, per route). Instructor and viewer get 403 on both. Every query is filtered by the caller's `tenant_id`. **Fixed:** a `studentId` that isn't a student of the caller's school (another school's, or made up) used to answer 200 with an empty list. It now answers **404**, the same for both cases, so a caller can't tell them apart.
+- **The Balance chip's data** (`student.balance` on `GET /students/:id` and `GET /students`) goes only to roles that see money. Another school's id is 404 for every role. Instructors get the record with no money field at any depth. Two leaks were found and fixed in `studentController`:
+  - `withoutMoney` now also removes each `enrollments[].paymentSummary` from the single-student read. Before, an instructor opening an assigned student's record still received each enrollment's owed / credit / paid figures.
+  - An instructor membership that isn't linked to an instructor record (`user_tenant_memberships.instructor_id` NULL) used to fall through on `GET /students` to the whole school's list, money included. It now gets an empty list.
+
+See TESTING.md §2.100.
 
 ---
 

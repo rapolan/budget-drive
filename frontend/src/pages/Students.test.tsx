@@ -1547,3 +1547,46 @@ describe('Students list - a dropped DE-only student reads "Dropped - owes $X" (f
   });
 });
 
+
+describe('Students - the record header status chip matches the list status chip (docs/ARCHITECTURE.md section 67)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+    (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    (dashboardApi.getNoShowAlerts as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+  });
+  afterEach(() => sessionStorage.clear());
+
+  it.each(['dropped', 'completed', 'archived', 'active'] as const)(
+    'a %s student: same label and colour in the record header as on the list filter chip',
+    async (status) => {
+      const s = emptyStudent({ id: 'chip-student', fullName: 'Chip Student', lifecycleStatus: status } as Partial<Student>);
+      (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
+        data: [s],
+        pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
+        statusCounts: { active: 1, dropped: 1, completed: 1, archived: 1 },
+      });
+      (studentsApi.getById as ReturnType<typeof vi.fn>).mockResolvedValue({ data: s });
+
+      renderStudentsPage({ openStudentId: 'chip-student' });
+      const headerChip = await screen.findByTestId('lifecycle-status-chip');
+
+      const label = { active: 'Active', dropped: 'Dropped', completed: 'Completed', archived: 'Archived' }[status];
+      const toneText = {
+        active: 'text-tx-secondary',
+        dropped: 'text-status-warning-text',
+        completed: 'text-status-success-text',
+        archived: 'text-primary',
+      }[status];
+      expect(headerChip).toHaveTextContent(label);
+      expect(headerChip.className).toContain(toneText);
+
+      const listChip = within(screen.getByRole('group', { name: 'Student status' })).getByRole('button', {
+        name: new RegExp(`^${label}`),
+      });
+      // The list chip is selected (solid) only for Active, the default filter;
+      // unselected it carries the same text colour as the header chip.
+      if (status !== 'active') expect(listChip.className).toContain(toneText);
+    }
+  );
+});

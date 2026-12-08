@@ -63,6 +63,8 @@ async function showDropped(page: Page) {
 
 async function openStudent(page: Page, name: string) {
   await page.getByText(name, { exact: true }).first().click();
+  // The Balance box lives on the Enrollments tab (fix/balance-placement).
+  await page.getByRole('navigation', { name: 'Tabs' }).getByRole('button', { name: 'Enrollments' }).click();
   await expect(page.getByRole('region', { name: 'Balance' })).toBeVisible();
 }
 

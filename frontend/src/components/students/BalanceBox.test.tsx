@@ -60,6 +60,15 @@ const ROLES = {
 } as const;
 
 describe('balanceHeadline (docs/ARCHITECTURE.md section 67)', () => {
+  it('credit reads "Paid ahead" for an active student, "You owe them ... credit" once they leave', () => {
+    expect(balanceHeadline(balance({ credit: 75 }), 'active')).toEqual({ text: 'Paid ahead $75.00', tone: 'paidAhead' });
+    for (const status of ['dropped', 'completed', 'archived'] as const) {
+      expect(balanceHeadline(balance({ credit: 200 }), status)).toEqual({ text: 'You owe them $200.00 credit', tone: 'credit' });
+    }
+    // Owing always wins, whatever the status.
+    expect(balanceHeadline(balance({ owed: 20 }), 'active').text).toBe('Owes you $20.00');
+  });
+
   it('owes / credit / unknown / settled', () => {
     expect(balanceHeadline(balance({ owed: 150 })).text).toBe('Owes you $150.00');
     expect(balanceHeadline(balance({ credit: 200 })).text).toBe('You owe them $200.00 credit');
@@ -77,6 +86,13 @@ describe('BalanceBox - states and roles (docs/ARCHITECTURE.md section 67)', () =
   it.each(['instructor', 'viewer'] as const)('%s: never sees the Balance box', (role) => {
     renderBox(student({ balance: balance({ credit: 200 }) }), ROLES[role].see, ROLES[role].manage);
     expect(screen.queryByRole('region', { name: 'Balance' })).not.toBeInTheDocument();
+  });
+
+  it('active student with credit: "Paid ahead $75.00", Refund credit still offered to owner/admin', () => {
+    renderBox(student({ lifecycleStatus: 'active', balance: balance({ credit: 75 }) }), true, true);
+    expect(screen.getByText('Paid ahead $75.00')).toBeInTheDocument();
+    expect(screen.queryByText(/You owe them/)).not.toBeInTheDocument();
+    expect(buttonNames()).toEqual(['Record payment', 'Refund credit', 'History']);
   });
 
   it.each(['owner', 'admin'] as const)('%s: credit held -> Record payment, Refund credit, History', (role) => {

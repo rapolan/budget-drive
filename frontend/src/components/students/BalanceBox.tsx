@@ -20,16 +20,20 @@ interface BalanceBoxProps {
 const TONE_CLASSES: Record<BalanceTone, string> = {
   owes: 'text-status-danger-text',
   credit: 'text-status-warning-text',
+  paidAhead: 'text-tx-primary',
   unknown: 'text-tx-secondary',
   settled: 'text-status-success-text',
 };
 
 /**
  * The Balance box (docs/ARCHITECTURE.md §67) - first thing on the student
- * record's main tab, for any student with money history. Owes / credit /
- * settled come straight from the server (balanceService, the ONE shared
- * calculation) - nothing is recomputed here. This is where a dropped (or
- * completed) student's money is settled after they leave:
+ * record's Enrollments tab, for any student with money history; the
+ * header's Balance chip jumps here (the ref is the focusable section).
+ * Owes / credit / settled come straight from the server (balanceService,
+ * the ONE shared calculation) - nothing is recomputed here. Credit reads
+ * "Paid ahead $X" for an active student and "You owe them $X credit" once
+ * they are Dropped or Completed. This is where a dropped (or completed)
+ * student's money is settled after they leave:
  *   - Record payment (owner/admin/staff);
  *   - Refund credit, when credit is held (owner/admin);
  *   - Write off, when the student is Dropped or Completed and owes
@@ -38,7 +42,10 @@ const TONE_CLASSES: Record<BalanceTone, string> = {
  * An archived student's balance still shows; the actions do not (restore
  * first - the server refuses them too).
  */
-export const BalanceBox: React.FC<BalanceBoxProps> = ({ student, canSeeMoney, canManageMoney }) => {
+export const BalanceBox = React.forwardRef<HTMLElement, BalanceBoxProps>(function BalanceBox(
+  { student, canSeeMoney, canManageMoney },
+  ref
+) {
   const [recording, setRecording] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [refunding, setRefunding] = useState(false);
@@ -48,12 +55,17 @@ export const BalanceBox: React.FC<BalanceBoxProps> = ({ student, canSeeMoney, ca
   if (!canSeeMoney || !balance || !balance.hasMoneyHistory) return null;
 
   const archived = Boolean(student.archivedAt);
-  const headline = balanceHeadline(balance);
+  const headline = balanceHeadline(balance, student.lifecycleStatus);
   const canRefund = canManageMoney && !archived && balance.credit > 0;
   const canWriteOff = canManageMoney && !archived && student.writeOffAvailable === true && balance.owed > 0;
 
   return (
-    <section aria-label="Balance" className="rounded-xl border border-edge bg-surface2/40 p-4 space-y-3">
+    <section
+      ref={ref}
+      tabIndex={-1}
+      aria-label="Balance"
+      className="scroll-mt-40 rounded-xl border border-edge bg-surface2/40 p-4 space-y-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+    >
       <div className="flex items-start gap-3">
         <Wallet className="mt-0.5 h-5 w-5 flex-shrink-0 text-tx-muted" aria-hidden="true" />
         <div className="min-w-0">
@@ -115,4 +127,4 @@ export const BalanceBox: React.FC<BalanceBoxProps> = ({ student, canSeeMoney, ca
       )}
     </section>
   );
-};
+});

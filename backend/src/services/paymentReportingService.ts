@@ -14,6 +14,7 @@
  */
 
 import { query } from '../config/database';
+import { AppError } from '../middleware/errorHandler';
 import { computeReceiptNumber } from './receiptService';
 import { loadEnrollmentBalances, computeBalance } from './balanceService';
 import {
@@ -379,17 +380,28 @@ export interface CreditToRefundRow {
 
 /**
  * "Credits to refund" (Payments page, docs/ARCHITECTURE.md §67): every
- * student still in the working lists whose credit is above $0, any status
- * (Active, Dropped or Completed), with each enrollment's credit and the
- * payments it can be refunded from. The credit is the ONE shared balance
- * calculation (balanceService) - after a drop, an unknown cost counts as
- * $0, so money prepaid for cancelled lessons is listed here. Archived
- * students are not listed (the same scope as Who owes you); restore one to
- * refund it.
+ * Dropped or Completed student whose credit is above $0, with each
+ * enrollment's credit and the payments it can be refunded from - the same
+ * students the Archive page counts as "waiting on a refund". An ACTIVE
+ * student's credit is money paid ahead for lessons still to come, not a
+ * refund to make, so the list leaves them out. The credit is the ONE shared
+ * balance calculation (balanceService) - after a drop, an unknown cost
+ * counts as $0, so money prepaid for cancelled lessons is listed here.
+ * Archived students are not listed (the same scope as Who owes you);
+ * restore one to refund it.
  *
- * Also feeds the Refund credit dialog for a single student (studentId).
+ * With studentId it feeds the Refund credit dialog for that one student,
+ * whatever their status: Refund credit stays available for an active
+ * student who has paid ahead (the Balance box offers it). A studentId that
+ * is not a student of this tenant (another school's, or made up) is 404,
+ * the same answer for both - never an empty 200 that would let a caller
+ * tell them apart.
  */
 export async function getCreditsToRefund(tenantId: string, studentId?: string): Promise<CreditToRefundRow[]> {
+  if (studentId) {
+    const exists = await query('SELECT 1 FROM students WHERE id = $1 AND tenant_id = $2', [studentId, tenantId]);
+    if (exists.rows.length === 0) throw new AppError('Student not found', 404);
+  }
   const balances = await loadEnrollmentBalances(
     tenantId,
     studentId ? { studentId } : { notArchived: true }
@@ -442,6 +454,9 @@ export async function getCreditsToRefund(tenantId: string, studentId?: string): 
 
   const rows: CreditToRefundRow[] = [];
   for (const s of studentsResult.rows) {
+    const lifecycleStatus = studentLifecycleFor(closeOutFactsFromRow(s, false));
+    // The list is the refund worklist: never an active student's paid-ahead money.
+    if (!studentId && lifecycleStatus === 'active') continue;
     const enrollments = creditEnrollments
       .filter((b) => b.studentId === s.id)
       .map((b) => ({
@@ -453,7 +468,7 @@ export async function getCreditsToRefund(tenantId: string, studentId?: string): 
     rows.push({
       studentId: s.id,
       studentName: s.full_name,
-      lifecycleStatus: studentLifecycleFor(closeOutFactsFromRow(s, false)),
+      lifecycleStatus,
       credit: round2(enrollments.reduce((sum, e) => sum + e.credit, 0)),
       enrollments,
     });

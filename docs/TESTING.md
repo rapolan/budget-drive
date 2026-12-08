@@ -2259,7 +2259,63 @@ cd frontend && npx playwright test --config=playwright.drop-student.config.ts
 - Staff on Owen: Balance box buttons are exactly Record payment and History; no Drop student.
 - Desktop owner, writing: refund Paige's credit → "Balance settled"; write off Owen's debt → "Balance settled"; both appear on Ready to Archive as "Dropped ... - balance settled" and neither was archived automatically; drop Ava Mitchell from the ⋯ menu (dialog shows the money line and no write-off), and she appears under Dropped.
 
-**Pass:** 7 passed. Screenshots are written to `e2e-screenshots/__screenshots__/` (or `E2E_SHOTS_DIR`). Re-run with a fresh `npm run local-env`, because the last test records a refund, a write-off and a drop.
+**Pass:** 7 passed. Screenshots are written to `e2e-screenshots/__screenshots__/` (or `E2E_SHOTS_DIR`). Re-run with a fresh `npm run local-env`, because the last test records a refund, a write-off and a drop. (Since fix/balance-placement the spec opens the Enrollments tab to reach the Balance box.)
+
+### 2.100 Balance chip, Balance box on Enrollments, "Paid ahead" (fix/balance-placement)
+
+See `docs/ARCHITECTURE.md` §67, "Balance chip, Balance box on Enrollments, 'Paid ahead'".
+
+**Backend, real database** (`TZ=UTC`, `TEST_DATABASE_URL` as in §2.99):
+
+```bash
+cd backend
+npx vitest run src/__tests__/dropBalanceRealDb.integration.test.ts
+```
+
+**Pass:**
+
+- **Credits to refund over HTTP:** only the dropped student is listed; an active student with $30 credit is not. The same active student with `?studentId=` still returns `{ lifecycleStatus: 'active', credit: 30 }` (Refund credit stays available). The list size equals the Archive worklist's `waitingOnRefund` count.
+- **Completed with credit:** listed as `completed` until refunded, then gone.
+- **Credits to refund access:**
+  - Instructor and viewer get 403 on the list and on `?studentId=`, with no data.
+  - Staff get 200 on both.
+  - Another school's `studentId`, or a made-up one, is 404 for owner, admin and staff.
+- **Balance chip data:**
+  - Staff get `balance` on `GET /students/:id`.
+  - An assigned instructor gets the record with no money field at any depth (no `enrollments[].paymentSummary`), and the same holds on `GET /students` and `GET /students/instructor/:id`.
+  - Another school's id is 404 for owner, staff and instructor.
+  - An instructor membership not linked to an instructor record gets `[]` from `GET /students`.
+
+**Frontend** (run under `TZ=UTC` and `TZ=America/Los_Angeles`):
+
+```bash
+cd frontend
+npx vitest run src/components/students/StudentModal.test.tsx src/components/students/BalanceBox.test.tsx src/pages/Students.test.tsx
+```
+
+**Pass:**
+
+- **Status chip:** "Active" / "Dropped" / "Completed" / "Archived" with tones default / warning / success / info. On the Students page it has the same label and text colour as that status's list filter chip. Shown for an instructor (no money access).
+- **Balance chip:** "Owes $150.00" (danger), "Credit $200.00" (warning) for dropped and completed, "Paid ahead $75.00" (neutral) for active, "Balance unknown" (warning), "Settled" (muted). The accessible name is e.g. "Balance: owes $150.00, open balance". There is no chip without money history and none for an instructor. Both chips stay in the header on every tab.
+- **Balance box:** not on the Details tab; first on the Enrollments tab. Clicking the chip opens Enrollments and focuses the box.
+- **"Paid ahead":** an active student with credit reads "Paid ahead $75.00", never "You owe them", and owner/admin still get Refund credit. Dropped, completed and archived students keep "You owe them $X credit".
+
+**Click-through (Playwright, against `npm run local-env`):**
+
+```bash
+cd frontend && npx playwright test --config=playwright.balance-placement.config.ts
+```
+
+`e2e-screenshots/balance-placement.spec.ts` is read-only. It runs as owner and staff at 375px and 1280px:
+
+- **Paige Prepaid** (dropped): "Dropped" + "Credit $200.00" on every tab. The Details tab has no Balance box; the chip opens Enrollments with the box focused and on screen, reading "You owe them $200.00 credit" with Refund credit.
+- **Owen Owes:** "Owes $…"; the box has Write off.
+- **Nora Quinn** (active, paid $75 ahead): "Active" + "Paid ahead $75.00"; the box reads "Paid ahead $75.00" with Refund credit.
+- **Credits to refund:** lists Paige; no "Active - …" rows, and no Nora.
+- **Staff:** chips show; the box's buttons are exactly Record payment and History.
+- **Every run:** no sideways scrolling at 375px, and the chips never overlap the Book / Drop student / Close buttons (bounding-box check; the first version of the header failed this at 375px).
+
+**Pass:** 8 passed. The §2.99 spec also passes on this branch (7 passed).
 
 ---
 
