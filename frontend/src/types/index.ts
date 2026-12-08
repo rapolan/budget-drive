@@ -605,6 +605,9 @@ export interface Lesson {
   lessonNumber?: number | null;
   lessonType: 'behind_wheel' | 'classroom' | 'observation' | 'road_test';
   status: 'scheduled' | 'completed' | 'cancelled' | 'no_show';
+  // Why it was cancelled (§71), on a cancelled lesson; null when no reason
+  // was given (office cancels, lessons cancelled before reasons existed).
+  cancelReason?: 'student_requested' | 'instructor_or_school' | null;
   cost: number;
   // Set at booking time when the student had a completed INTERNAL
   // driver_education enrollment; the amount already subtracted from

@@ -8,7 +8,8 @@ import * as lessonController from '../controllers/lessonController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
 import { allowRoles, allowAnyRole, NOT_INSTRUCTOR, OFFICE, OFFICE_AND_OWN_INSTRUCTOR } from '../middleware/requireRole';
-import { validateUUID, validateUUIDQuery, validateRequired, validateRequiredOneOf } from '../middleware/validate';
+import { validateUUID, validateUUIDQuery, validateRequired, validateRequiredOneOf, validateOneOf } from '../middleware/validate';
+import { CANCEL_REASONS } from '../utils/cancelReasons';
 
 const router = Router();
 
@@ -120,6 +121,10 @@ router.post(
   '/lessons/:id/cancel',
   validateUUID('id'),
   ownLessonAction,
+  // Why (§71): optional here - the office's flow does not ask - but if
+  // sent it must be one of the two codes. An instructor must send one; the
+  // controller enforces that after its own-lesson check.
+  validateOneOf('cancelReason', CANCEL_REASONS, { required: false }),
   lessonController.cancelLesson
 );
 

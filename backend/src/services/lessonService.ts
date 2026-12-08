@@ -15,6 +15,7 @@ import lessonInviteService from './lessonInviteService';
 import { validateLessonBooking } from './schedulingService';
 import { getTenantSettings } from './tenantService';
 import { keysToCamel } from '../utils/caseConversion';
+import { type CancelReason, cancelReasonWaivesFee } from '../utils/cancelReasons';
 import { createLogger } from '../utils/logger';
 import * as notificationService from './notificationService';
 import * as feeFlagService from './feeFlagService';
@@ -1148,7 +1149,8 @@ export const completeLesson = async (
        SET status = 'completed',
            completion_verified = true,
            reviewed_by = $3,
-           reviewed_at = NOW()
+           reviewed_at = NOW(),
+           cancel_reason = NULL
        WHERE id = $1 AND tenant_id = $2
        RETURNING *, (SELECT e.student_id FROM enrollments e WHERE e.id = lessons.enrollment_id) AS student_id`,
       [id, tenantId, userId || null]
@@ -1203,7 +1205,8 @@ export const noShowLesson = async (
       `UPDATE lessons
        SET status = 'no_show',
            reviewed_by = $3,
-           reviewed_at = NOW()
+           reviewed_at = NOW(),
+           cancel_reason = NULL
        WHERE id = $1 AND tenant_id = $2
        RETURNING *, (SELECT e.student_id FROM enrollments e WHERE e.id = lessons.enrollment_id) AS student_id`,
       [id, tenantId, userId || null]
@@ -1271,18 +1274,21 @@ export async function markLessonsCancelled(
   db: Queryable,
   tenantId: string,
   lessonIds: string[],
-  audit: { userId: string | null; closeOutId: string | null }
+  audit: { userId: string | null; closeOutId: string | null; cancelReason?: CancelReason | null }
 ): Promise<Lesson[]> {
   if (lessonIds.length === 0) return [];
+  // cancel_reason (§71): set from this cancel - NULL when none was given
+  // (an office cancel, or Close out), never left over from an earlier one.
   const result = await db.query(
     `UPDATE lessons
      SET status = 'cancelled',
          reviewed_by = $3,
          reviewed_at = NOW(),
-         close_out_id = COALESCE($4, close_out_id)
+         close_out_id = COALESCE($4, close_out_id),
+         cancel_reason = $5
      WHERE id = ANY($1::uuid[]) AND tenant_id = $2
      RETURNING *, (SELECT e.student_id FROM enrollments e WHERE e.id = lessons.enrollment_id) AS student_id`,
-    [lessonIds, tenantId, audit.userId, audit.closeOutId]
+    [lessonIds, tenantId, audit.userId, audit.closeOutId, audit.cancelReason ?? null]
   );
   return result.rows.map(keysToCamel) as Lesson[];
 }
@@ -1373,9 +1379,13 @@ export const cancelLesson = async (
   id: string,
   tenantId: string,
   userId?: string,
-  allowCorrection = false
+  allowCorrection = false,
+  // Why it was cancelled (§71) - required from an instructor (the
+  // controller enforces that), optional from the office. Stored on the
+  // lesson; 'instructor_or_school' never creates a late-cancellation fee.
+  cancelReason: CancelReason | null = null
 ): Promise<Lesson> => {
-  logger.info('Cancelling lesson', { tenantId, lessonId: id, allowCorrection });
+  logger.info('Cancelling lesson', { tenantId, lessonId: id, allowCorrection, cancelReason });
 
   try {
     await assertLessonReviewable(id, tenantId, allowCorrection);
@@ -1383,6 +1393,7 @@ export const cancelLesson = async (
     const [lesson] = await markLessonsCancelled(poolQueryable, tenantId, [id], {
       userId: userId || null,
       closeOutId: null,
+      cancelReason,
     });
 
     if (!lesson) {
@@ -1413,8 +1424,11 @@ export const cancelLesson = async (
     // tenant_settings.cancellation_fee_window_hours - a queue correction on
     // an already-past lesson naturally produces no flag ("hours until
     // start" is negative). Non-blocking, same rationale as the
-    // notification side-effect above.
-    try {
+    // notification side-effect above. Never when the instructor or the
+    // school cancelled (§71) - the student is not charged for that.
+    if (cancelReasonWaivesFee(cancelReason)) {
+      logger.info('Lesson cancelled by instructor/school - no late-cancellation fee', { tenantId, lessonId: id });
+    } else try {
       const settings = await getTenantSettings(tenantId);
       const timezone = resolveTenantTimezone(settings?.timezone);
       const windowHours =

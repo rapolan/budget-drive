@@ -3,6 +3,7 @@ import { CheckCircle, Clock, XCircle, Calendar, MapPin } from 'lucide-react';
 import type { Lesson, Instructor } from '@/types';
 import { format12Hour, formatShortDate } from '@/utils/timeFormat';
 import { Button } from '@/components/common';
+import { cancelReasonLabel } from '@/utils/cancelReasons';
 
 const COLLAPSED_COUNT = 3;
 
@@ -131,6 +132,13 @@ export const LessonHistoryTimeline: React.FC<LessonHistoryTimelineProps> = ({
                     {lesson.lessonType.replace(/_/g, ' ')}
                   </span>
                 </div>
+
+                {/* Why it was cancelled (§71), when a reason was given */}
+                {lesson.status === 'cancelled' && cancelReasonLabel(lesson.cancelReason) && (
+                  <p className="mb-2 text-sm text-status-danger-text">
+                    Reason: {cancelReasonLabel(lesson.cancelReason)}
+                  </p>
+                )}
 
                 {/* Instructor */}
                 <div className="flex items-center gap-2 text-sm text-tx-secondary mb-2">

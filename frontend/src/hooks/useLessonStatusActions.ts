@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { lessonsApi } from '@/api';
+import type { CancelReason } from '@/utils/cancelReasons';
 
 // Complete/No-show/Cancel - the same three status-transition mutations
 // Dashboard.tsx, Lessons.tsx, and ReviewQueue.tsx each define inline.
@@ -36,8 +37,8 @@ export function useLessonStatusActions() {
   });
 
   const cancelLessonMutation = useMutation({
-    mutationFn: ({ id, allowCorrection }: { id: string; allowCorrection?: boolean }) =>
-      lessonsApi.cancel(id, allowCorrection),
+    mutationFn: ({ id, allowCorrection, cancelReason }: { id: string; allowCorrection?: boolean; cancelReason?: CancelReason }) =>
+      lessonsApi.cancel(id, allowCorrection, cancelReason),
     onSuccess: invalidateAllLessonQueries,
   });
 
@@ -59,10 +60,17 @@ export function useLessonStatusActions() {
     }
   };
 
+  // The instructor's cancel (§71): no confirm here - CancelLessonDialog is
+  // the confirmation, and it has already required a reason.
+  const cancelLessonWithReason = (id: string, cancelReason: CancelReason, allowCorrection = false) =>
+    cancelLessonMutation.mutateAsync({ id, allowCorrection, cancelReason });
+
   return {
     handleCompleteLesson,
     handleNoShowLesson,
     handleCancelLesson,
+    cancelLessonWithReason,
+    isCancelling: cancelLessonMutation.isPending,
     isPending:
       completeLessonMutation.isPending ||
       noShowLessonMutation.isPending ||

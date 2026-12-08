@@ -4,8 +4,9 @@
  */
 
 import { Request, Response } from 'express';
-import { asyncHandler } from '../middleware/errorHandler';
+import { asyncHandler, AppError } from '../middleware/errorHandler';
 import * as lessonService from '../services/lessonService';
+import type { CancelReason } from '../utils/cancelReasons';
 import { getTenantId } from '../middleware/tenantContext';
 import { createLogger } from '../utils/logger';
 
@@ -194,12 +195,22 @@ export const cancelLesson = asyncHandler(async (req: Request, res: Response) => 
   const userId = req.user?.userId;
   const { id } = req.params;
   const allowCorrection = req.body?.allowCorrection === true;
+  // Already checked against CANCEL_REASONS by the route (validateOneOf).
+  const cancelReason = (req.body?.cancelReason ?? null) as CancelReason | null;
 
   if (!(await loadLessonForOwnerCheck(req, res, id, tenantId))) {
     return;
   }
 
-  const lesson = await lessonService.cancelLesson(id, tenantId, userId, allowCorrection);
+  // An instructor must say why (§71): "Student asked to cancel" keeps the
+  // late-cancellation fee rule; "Instructor / school cancelled" never
+  // charges the student. The office's cancel flow is unchanged and may
+  // omit it.
+  if (req.user?.role === 'instructor' && !cancelReason) {
+    throw new AppError('Choose why this lesson is being cancelled', 400);
+  }
+
+  const lesson = await lessonService.cancelLesson(id, tenantId, userId, allowCorrection, cancelReason);
 
   res.json({
     success: true,
