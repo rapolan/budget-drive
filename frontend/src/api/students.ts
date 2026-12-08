@@ -184,11 +184,6 @@ export const studentsApi = {
     return response.data;
   },
 
-  getByStatus: async (status: 'active' | 'completed' | 'dropped' | 'suspended') => {
-    const response = await apiClient.get<ApiResponse<Student[]>>(`/students/status/${status}`);
-    return response.data;
-  },
-
   // This instructor's own assigned students (via their active
   // driver_training enrollment). For an instructor-role caller this is
   // ownership-checked server-side and never includes payment/balance

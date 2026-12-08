@@ -116,7 +116,7 @@ Progress is derived live, never stored as a running total. `enrollments` has no 
 - **Lesson-equivalent view** (`tenant_settings.standard_lesson_length_minutes`, integer, default 120): `computeStudentProgress` uses it to derive `lessonsRequired = ceil(hoursRequired * 60 / standardLessonLengthMinutes)` for minors, attached to the `StudentProgress` payload alongside the existing hours fields. Adults' `lessonsRequired` is simply an alias for their existing `lessonsBooked`. `percentComplete` is derived from the lesson-count view on both tracks.
 - **Completion**: `enrollments.completed`/`completed_at`/`completed_by`/`completion_reason` are the sole source of truth for program completion on that enrollment — not an hours-threshold auto-derivation. `POST /api/v1/enrollments/:id/complete` sets these columns and computes `completion_hash` (see §12). The minor-needs-guardian gate (§8) still evaluates against the **person**, resolved from the enrollment's `student_id`.
 - **Reopen is a guarded write**, not a plain undo: `POST /api/v1/enrollments/:id/reopen` requires a non-empty `reason` in the body and is restricted to `owner`/`admin` roles (`requireRole`). It records `reopened_at`/`reopened_by`/`reopened_reason` — a new event, not an erasure — and deliberately never clears `completion_hash`, since the historical fact "a completion occurred" must survive a later reopen. It returns `certificateExists: boolean` (a lookup against `certificates.student_id` — see the TODO in §11 on why this is person-scoped, not yet enrollment-scoped) so the caller can warn the user; the endpoint itself does not touch the certificate row.
-- **Read-path attachment**: every student list/detail read (`getAllStudents`, `getStudentById`, `getStudentsByStatus`, `getStudentsByInstructor`) attaches a `progress` object derived from that student's **active** `driver_training` enrollment, via one batched query (not N+1). A student with no active `driver_training` enrollment (their prior one completed and no new one has started — a legitimate, common state, not an error) gets `progress: undefined`; `StudentProgressBar` renders "No active enrollment" for it, distinct from the zero-progress state.
+- **Read-path attachment**: every student list/detail read (`getAllStudents`, `getStudentById`, `getStudentsByInstructor`) attaches a `progress` object derived from that student's **active** `driver_training` enrollment, via one batched query (not N+1). A student with no active `driver_training` enrollment (their prior one completed and no new one has started — a legitimate, common state, not an error) gets `progress: undefined`; `StudentProgressBar` renders "No active enrollment" for it, distinct from the zero-progress state.
 - **Notifications**: the `notifications` table (fully defined in the baseline schema, previously unused) is now live. `backend/src/services/notificationService.ts` creates a `follow_up_due` notification when a lesson is marked `no_show`, auto-dismissed when that student's next lesson is booked. `backend/src/services/dashboardService.ts` — the first dedicated backend aggregation service — joins `lessons.status='no_show'` against active notifications to surface a no-show follow-up alert list.
 - **New endpoints**: `POST /api/v1/enrollments/:id/complete`, `POST /api/v1/enrollments/:id/reopen`, `GET /api/v1/dashboard/no-show-alerts`, `POST /api/v1/dashboard/alerts/:notificationId/dismiss`.
 
@@ -2525,6 +2525,43 @@ Frontend placement and wording only, plus one list filter. Balances are unchange
   - An instructor membership that isn't linked to an instructor record (`user_tenant_memberships.instructor_id` NULL) used to fall through on `GET /students` to the whole school's list, money included. It now gets an empty list.
 
 See TESTING.md §2.100.
+
+## 68. Instructor data access: student enrollments, and the removed status route (fix/instructor-data-leaks)
+
+Two student routes gave instructors data they must not have. Fixed in `studentController`:
+
+| Route | Before | After |
+|---|---|---|
+| `GET /students/status/:status` | No role handling: an instructor got every student with that enrollment status, money included. Nothing called it (the frontend's `studentsApi.getByStatus` was never used). | **Removed**, with its handler, `studentService.getStudentsByStatus`, its tenant-isolation unit test and the unused frontend API function. The path now answers 404. |
+| `GET /students/:id/enrollments` | Any instructor could read any student's enrollments, with price (`totalCost`), balance (`paymentSummary`) and the payment arrangement. | **Instructors:** only students they are assigned to (at least one enrollment names them; an instructor login not linked to an instructor record is assigned to no one), otherwise **403**, the same as `GET /students/:id`. The response has no `totalCost`, `paymentSummary` or `paymentArrangement*` (`enrollmentWithoutMoney`). **Owner, admin and staff:** unchanged. Another school's student id is 404 for every role. |
+
+The instructor's own screens (Today, My Students, Profile) never call either route; they use `GET /students/instructor/:id` and lessons. A click-through confirms they are unchanged.
+
+**Still open (found in the audit, not fixed here).** Checked against a real database as a linked instructor, using a student assigned to a different instructor:
+
+- **Money still sent to instructors:**
+  - `GET /students` and `GET /students/:id` still send `activeEnrollment.paymentArrangement{SetAt,SetBy,Note}`.
+  - `GET /students/:id` still sends `enrollments[].totalCost` and `enrollments[].paymentArrangement*`. `withoutMoney` removes only `paymentSummary` there.
+- **Unassigned students' data an instructor can read:**
+  - `GET /students/archive`: every archived student.
+  - `GET /students/archive-held`: every held student.
+  - `GET /students/archive-worklist`: the whole school's worklist and waiting counts.
+  - `GET /students/:id/guardians`: any student's guardians.
+  - `GET /students/:studentId/fee-flags`: any student's fee amounts.
+- **Writes an instructor can make on any student** (no role gate and no assignment check):
+  - `PUT /students/:id`. Its response is the updated student, without money.
+  - `POST /students` and `/students/with-guardian`.
+  - `POST /students/:id/enrollments`. Its response includes `totalCost` and the payment arrangement.
+  - `POST /students/:id/enroll-in-btw`.
+  - `POST /students/:id/archive`, `/archive-hold`, `/archive-hold/clear` and `/restore`.
+  - The guardian link, unlink and edit routes.
+  - `POST /students/:studentId/fee-flags/mark-paid`. Its response includes fee amounts.
+- **Already correct:**
+  - `GET /students/:id` gives an unassigned student 403.
+  - `GET /students/instructor/:otherInstructor` gives 403.
+  - `/write-offs` and `/close-out` give 403 via `requireRole`.
+
+See TESTING.md §2.101.
 
 ---
 
