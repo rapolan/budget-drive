@@ -96,11 +96,19 @@ describe('1. scheduling settings: writes owner/admin only, reads unchanged', () 
     expect(res.body.success).toBe(true);
   });
 
-  it.each(['instructor', 'staff', 'viewer', 'owner'])('%s can still READ scheduling settings (no role gate on GET)', async (role) => {
-    // No membership mock: a role gate would consume this as the membership row.
+  it.each(['staff', 'viewer', 'owner'])('%s can still READ scheduling settings (no membership lookup on GET)', async (role) => {
+    // No membership mock: requireRole would consume this as the membership row.
     const res = await call('get', SETTINGS, role);
     expect(res.status).toBe(200);
     expect(service.getSchedulingSettings).toHaveBeenCalledWith(TENANT_ID);
+  });
+
+  // No instructor screen reads scheduling settings: 403 since
+  // fix/permissions-rest-of-api (docs/ARCHITECTURE.md §70).
+  it('instructor gets 403 reading scheduling settings, and the service is never called', async () => {
+    const res = await call('get', SETTINGS, 'instructor');
+    expect(res.status).toBe(403);
+    expect(service.getSchedulingSettings).not.toHaveBeenCalled();
   });
 });
 

@@ -8,7 +8,7 @@ import * as guardianController from '../controllers/guardianController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
 import { validateUUID, validateRequiredOneOf } from '../middleware/validate';
-import { requireRole, NOT_INSTRUCTOR } from '../middleware/requireRole';
+import { requireRole, allowAnyRole, OFFICE } from '../middleware/requireRole';
 
 const router = Router();
 
@@ -16,14 +16,19 @@ const router = Router();
 router.use(authenticate);
 router.use(requireTenantContext);
 
-// Instructors never change guardian records (docs/ARCHITECTURE.md §69):
-// create, edit and delete are 403 for them. Owner/admin/staff/viewer
-// unchanged.
-const notInstructor = requireRole(...NOT_INSTRUCTOR);
+// Only the office changes guardian records: create, edit and delete are
+// 403 for instructors (docs/ARCHITECTURE.md §69) and for viewer, which is
+// read-only (§70). Owner/admin/staff unchanged.
+const officeWrite = requireRole(...OFFICE);
+// Guardian reads: every role, as before - instructors are narrowed in the
+// follow-up PR (Step 1 of fix/permissions-rest-of-api). Named here so every
+// route has an explicit rule (§70).
+const guardianReaders = allowAnyRole();
 
 // Get all guardians (paginated)
 router.get(
   '/guardians',
+  guardianReaders,
   guardianController.getAllGuardians
 );
 
@@ -32,19 +37,21 @@ router.get(
 // by the :id param route.
 router.get(
   '/guardians/candidates',
+  guardianReaders,
   guardianController.findCandidates
 );
 
 // Exact-match check on email or phone
 router.get(
   '/guardians/exact-match',
+  guardianReaders,
   guardianController.findExactMatch
 );
 
 // Create new guardian
 router.post(
   '/guardians',
-  notInstructor,
+  officeWrite,
   validateRequiredOneOf([['email'], ['phone']]),
   guardianController.createGuardian
 );
@@ -53,6 +60,7 @@ router.post(
 router.get(
   '/guardians/:id',
   validateUUID('id'),
+  guardianReaders,
   guardianController.getGuardian
 );
 
@@ -60,7 +68,7 @@ router.get(
 router.put(
   '/guardians/:id',
   validateUUID('id'),
-  notInstructor,
+  officeWrite,
   guardianController.updateGuardian
 );
 
@@ -68,7 +76,7 @@ router.put(
 router.delete(
   '/guardians/:id',
   validateUUID('id'),
-  notInstructor,
+  officeWrite,
   guardianController.deleteGuardian
 );
 
@@ -76,6 +84,7 @@ router.delete(
 router.get(
   '/guardians/:id/students',
   validateUUID('id'),
+  guardianReaders,
   guardianController.getStudentsForGuardian
 );
 

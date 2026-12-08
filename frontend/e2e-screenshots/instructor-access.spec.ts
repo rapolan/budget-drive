@@ -19,6 +19,7 @@ const API = process.env.E2E_API_URL || 'http://127.0.0.1:4100/api/v1';
 const INSTRUCTOR = { email: 'marcus.webb@example.com', password: 'InstructorPass123!' };
 const OWNER = { email: 'owner@example.com', password: 'LocalTest123!' };
 const STAFF = { email: 'staff@example.com', password: 'LocalTest123!' };
+const VIEWER = { email: 'viewer@example.com', password: 'LocalTest123!' };
 const SHOTS = process.env.E2E_SHOTS_DIR || 'e2e-screenshots/__screenshots__';
 
 type Session = { token: string; tenantId: string };
@@ -27,7 +28,7 @@ const sessions: Record<string, Session> = {};
 test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async ({ request }) => {
-  for (const login of [INSTRUCTOR, OWNER, STAFF]) {
+  for (const login of [INSTRUCTOR, OWNER, STAFF, VIEWER]) {
     const res = await request.post(`${API}/auth/login`, { data: login });
     expect(res.ok(), `${login.email} login`).toBeTruthy();
     const body = await res.json();
@@ -148,5 +149,66 @@ for (const width of [375, 1280]) {
       expect(failures, 'failed API calls').toEqual([]);
       await page.context().close();
     });
+
+    // fix/permissions-rest-of-api (§70): the office Dashboard is unchanged -
+    // every write button is there and the money calls still answer 200.
+    // The fake school's owner has not finished onboarding, so "/" shows the
+    // set-up wizard for them (unchanged); "Finish later" would write, and
+    // this spec is read-only, so the owner check stops at the wizard loading
+    // cleanly and staff covers the Dashboard itself.
+    test(`${vp} / ${who}: ${who === 'owner' ? 'home (set-up wizard) loads' : 'Dashboard keeps its write buttons and revenue'} (unchanged)`, async ({ browser }) => {
+      const { page, failures } = await openAs(browser, office.email, width, '/');
+      const ok = okCalls(page);
+      if (who === 'owner') {
+        await expect(page.getByRole('heading', { name: 'Set up your school' })).toBeVisible();
+        await page.waitForLoadState('networkidle');
+        await shot(page, `owner-home-${vp}`);
+        expect(failures, 'failed API calls').toEqual([]);
+        await page.context().close();
+        return;
+      }
+      await expect(page.getByRole('heading', { name: "Today's Schedule" })).toBeVisible();
+      await page.waitForLoadState('networkidle');
+      for (const name of [/^student$/i, /^schedule lesson$/i, /^payment$/i]) {
+        await expect(page.getByRole('button', { name }), `${who} sees ${name}`).toBeVisible();
+      }
+      await expect(page.getByText('Revenue This Month')).toBeVisible();
+      await shot(page, `${who}-dashboard-${vp}`);
+      expect(ok.some((u) => /\/payments\/period-summary$/.test(u)), `${who} got 200 for the period summary`).toBeTruthy();
+      expect(failures, 'failed API calls').toEqual([]);
+      await page.context().close();
+    });
   }
+
+  // fix/permissions-rest-of-api (§70): viewer is read-only. Its two screens
+  // (Dashboard, Profile) load with every call answered, and show no write
+  // button that the server would refuse.
+  test(`${vp} / viewer: Dashboard and Profile load with no failed calls and no write buttons`, async ({ browser }) => {
+    const { page, failures } = await openAs(browser, VIEWER.email, width, '/');
+    const ok = okCalls(page);
+    await expect(page.getByRole('heading', { name: "Today's Schedule" })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    for (const name of [/^student$/i, /schedule (a )?lesson/i, /^payment$/i, /mark lesson as/i, /^cancel lesson$/i, /dismiss/i]) {
+      await expect(page.getByRole('button', { name }), `viewer sees no ${name} button`).toHaveCount(0);
+    }
+    await expect(page.getByText('Correct', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Revenue This Month')).toHaveCount(0);
+    await noHorizontalScroll(page);
+    await shot(page, `viewer-dashboard-${vp}`);
+    for (const call of [/\/lessons$/, /\/students$/, /\/instructors$/, /\/dashboard\/no-show-alerts$/]) {
+      expect(ok.some((u) => call.test(u)), `viewer got 200 for ${call}`).toBeTruthy();
+    }
+
+    await page.goto('/profile');
+    await page.waitForLoadState('networkidle');
+    // Own name/phone and own password stay editable for a viewer (own
+    // account, allowed by the server); nothing else on the page writes.
+    await expect(page.getByRole('main')).toContainText('viewer@example.com');
+    await expect(page.getByRole('main')).toContainText('Viewer');
+    await noHorizontalScroll(page);
+    await shot(page, `viewer-profile-${vp}`);
+
+    expect(failures, 'failed API calls').toEqual([]);
+    await page.context().close();
+  });
 }

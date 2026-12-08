@@ -10,6 +10,7 @@ import morgan from 'morgan';
 import { config } from './config/env';
 import { query } from './config/database';
 import { errorHandler } from './middleware/errorHandler';
+import { publicRoute } from './middleware/requireRole';
 import { sanitizeBody, validateRequired } from './middleware/validate';
 import { apiLimiter, signupCodeLimiter, signupLimiter } from './middleware/rateLimiter';
 import {
@@ -105,7 +106,7 @@ app.use(apiLimiter);
 // account, so a clean production database reported "degraded" forever, and
 // it returned HTTP 200 even when the database was unreachable
 // (fix/health-check-and-small-fixes, docs/ARCHITECTURE.md section 56).
-app.get('/health', async (_req: Request, res: Response) => {
+app.get('/health', publicRoute(), async (_req: Request, res: Response) => {
   let dbStatus: 'healthy' | 'unreachable' = 'healthy';
   try {
     await query('SELECT 1');
@@ -133,7 +134,7 @@ const API_PREFIX = `/api/${config.API_VERSION}`;
 // PUBLIC: ICS calendar feed — no auth required, token IS the credential
 // Registered FIRST so no router-level auth middleware can intercept it
 // -----------------------------------------------------------------------
-app.get(`${API_PREFIX}/calendar-feed/:token.ics`, async (req: Request, res: Response) => {
+app.get(`${API_PREFIX}/calendar-feed/:token.ics`, publicRoute(), async (req: Request, res: Response) => {
   try {
     const { token } = req.params;
     const instructor = await calendarFeedService.getInstructorByFeedToken(token);
@@ -178,9 +179,10 @@ app.get(`${API_PREFIX}/calendar-feed/:token.ics`, async (req: Request, res: Resp
 // Google OAuth callback above — never via a Router, so no router-level
 // middleware can ever apply here, by construction.
 // -----------------------------------------------------------------------
-app.post(`${API_PREFIX}/signup/validate-code`, signupCodeLimiter, signupController.validateCode);
+app.post(`${API_PREFIX}/signup/validate-code`, publicRoute(), signupCodeLimiter, signupController.validateCode);
 app.post(
   `${API_PREFIX}/signup`,
+  publicRoute(),
   signupLimiter,
   validateRequired(['code', 'schoolName', 'ownerFullName', 'ownerEmail', 'ownerPassword']),
   signupController.signup
@@ -207,7 +209,7 @@ app.post(
 // No token provided."} after the instructor approved on Google's own
 // consent screen.
 // -----------------------------------------------------------------------
-app.get(`${API_PREFIX}/google-calendar/oauth-callback`, googleCalendarController.oauthCallback);
+app.get(`${API_PREFIX}/google-calendar/oauth-callback`, publicRoute(), googleCalendarController.oauthCallback);
 
 app.use(`${API_PREFIX}/auth`, authRoutes); // Auth routes (authLimiter applied per-route in authRoutes.ts, credential endpoints only)
 app.use(API_PREFIX, tenantRoutes);

@@ -475,6 +475,35 @@ describe('TodaysScheduleWidget - Completed Today section with the "Correct" affo
   });
 });
 
+describe('TodaysScheduleWidget - readOnly (viewer, fix/permissions-rest-of-api)', () => {
+  it('shows Now, Needs marking and Completed Today with no Complete/No-show/Cancel buttons and no "Correct" menu', () => {
+    render(
+      <TodaysScheduleWidget
+        lessons={[
+          lesson({ id: 'now-1', startTime: '09:30', endTime: '10:30', studentId: 'now' }),
+          lesson({ id: 'overdue-1', startTime: '08:00', endTime: '09:00', studentId: 'overdue' }),
+          lesson({ id: 'done-1', status: 'completed', startTime: '07:00', endTime: '08:00', studentId: 'done' }),
+        ]}
+        onViewLesson={noop}
+        onCompleteLesson={noopStr}
+        onNoShowLesson={noopStr}
+        onCancelLesson={noopStr}
+        getStudentName={(id) => `Student ${id}`}
+        getInstructorName={() => 'Test Instructor'}
+        readOnly
+      />
+    );
+
+    expect(screen.getByText('Now')).toBeInTheDocument();
+    expect(screen.getByText(/needs marking/i)).toBeInTheDocument();
+    expect(screen.getByText(/^completed today$/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /mark lesson as completed/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /mark lesson as no-show/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /cancel lesson/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('Correct')).not.toBeInTheDocument();
+  });
+});
+
 describe('TodaysScheduleWidget - progress bar and all-done celebration (both reachable)', () => {
   it('fires the "All done!" celebration once every actionable lesson (scheduled+completed, excluding cancelled/no-show) is completed', () => {
     const completed1 = lesson({ id: 'c1', status: 'completed', startTime: '08:00', endTime: '09:00' });

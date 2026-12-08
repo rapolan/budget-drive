@@ -12,6 +12,17 @@ import { createLogger } from '../utils/logger';
 const logger = createLogger('LessonController');
 
 /**
+ * A lesson as an instructor may see it: no price (cost) and no DE discount
+ * (deDiscountApplied, an amount off that price) - money never goes to an
+ * instructor (docs/ARCHITECTURE.md §70). Everyone else gets it unchanged.
+ */
+function lessonForCaller<T extends object>(req: Request, lesson: T): T | Omit<T, 'cost' | 'deDiscountApplied'> {
+  if (req.user?.role !== 'instructor') return lesson;
+  const { cost: _cost, deDiscountApplied: _discount, ...rest } = lesson as T & { cost?: unknown; deDiscountApplied?: unknown };
+  return rest as Omit<T, 'cost' | 'deDiscountApplied'>;
+}
+
+/**
  * Enforces that an instructor-role caller can only act on their own
  * assigned lessons. Returns the lesson if the caller may proceed, or
  * null after already sending a 404/403 response.
@@ -192,7 +203,7 @@ export const cancelLesson = asyncHandler(async (req: Request, res: Response) => 
 
   res.json({
     success: true,
-    data: lesson,
+    data: lessonForCaller(req, lesson),
     message: 'Lesson cancelled successfully',
   });
 });
@@ -277,7 +288,7 @@ export const getLessonsByInstructor = asyncHandler(async (req: Request, res: Res
 
   res.json({
     success: true,
-    data: lessons,
+    data: lessons.map((lesson) => lessonForCaller(req, lesson)),
     count: lessons.length,
   });
 });
@@ -352,7 +363,7 @@ export const completeLesson = asyncHandler(async (req: Request, res: Response) =
 
   res.json({
     success: true,
-    data: lesson,
+    data: lessonForCaller(req, lesson),
     message: 'Lesson marked as completed',
   });
 });
@@ -371,7 +382,7 @@ export const noShowLesson = asyncHandler(async (req: Request, res: Response) => 
 
   res.json({
     success: true,
-    data: lesson,
+    data: lessonForCaller(req, lesson),
     message: 'Lesson marked as no-show',
   });
 });

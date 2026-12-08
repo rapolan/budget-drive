@@ -7,6 +7,7 @@ import { Router } from 'express';
 import * as lessonController from '../controllers/lessonController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
+import { allowRoles, allowAnyRole, NOT_INSTRUCTOR, OFFICE, OFFICE_AND_OWN_INSTRUCTOR } from '../middleware/requireRole';
 import { validateUUID, validateUUIDQuery, validateRequired, validateRequiredOneOf } from '../middleware/validate';
 
 const router = Router();
@@ -15,15 +16,26 @@ const router = Router();
 router.use(authenticate);
 router.use(requireTenantContext);
 
+// Every route names its rule (docs/ARCHITECTURE.md §70). An instructor's
+// screens read only their own lesson list and mark their own lessons
+// complete / no-show / cancelled (the controller refuses anyone else's with
+// 403 and strips the price). Every other lesson read is 403 for them, and
+// only the office (never viewer) books or edits lessons.
+const officeRead = allowRoles(...NOT_INSTRUCTOR);
+const officeWrite = allowRoles(...OFFICE);
+const ownLessonAction = allowRoles(...OFFICE_AND_OWN_INSTRUCTOR);
+
 // Get lessons by date range (must be before /:id)
 router.get(
   '/lessons/date-range',
+  officeRead,
   lessonController.getLessonsByDateRange
 );
 
 // Get lessons by status (must be before /:id)
 router.get(
   '/lessons/status/:status',
+  officeRead,
   lessonController.getLessonsByStatus
 );
 
@@ -32,6 +44,7 @@ router.get(
 router.get(
   '/lessons/student/:studentId/most-recent',
   validateUUID('studentId'),
+  officeRead,
   lessonController.getMostRecentLessonByStudent
 );
 
@@ -41,6 +54,7 @@ router.get(
 router.get(
   '/lessons/student/:studentId/last-completed-note',
   validateUUID('studentId'),
+  officeRead,
   validateUUIDQuery('excludeLessonId'),
   lessonController.getLastCompletedLessonNoteByStudent
 );
@@ -49,19 +63,23 @@ router.get(
 router.get(
   '/lessons/student/:studentId',
   validateUUID('studentId'),
+  officeRead,
   lessonController.getLessonsByStudent
 );
 
-// Get lessons by instructor (must be before /:id)
+// Get lessons by instructor (must be before /:id) - the instructor's My
+// Schedule: their own id only (403 otherwise), no price.
 router.get(
   '/lessons/instructor/:instructorId',
   validateUUID('instructorId'),
+  allowAnyRole(),
   lessonController.getLessonsByInstructor
 );
 
 // Get all lessons (paginated)
 router.get(
   '/lessons',
+  officeRead,
   lessonController.getAllLessons
 );
 
@@ -70,6 +88,7 @@ router.get(
 // createLesson already supports both shapes)
 router.post(
   '/lessons',
+  officeWrite,
   validateRequired(['studentId', 'instructorId']),
   validateRequiredOneOf([
     ['scheduledStart', 'scheduledEnd'],
@@ -82,6 +101,7 @@ router.post(
 router.post(
   '/lessons/:id/complete',
   validateUUID('id'),
+  ownLessonAction,
   lessonController.completeLesson
 );
 
@@ -89,6 +109,7 @@ router.post(
 router.post(
   '/lessons/:id/no-show',
   validateUUID('id'),
+  ownLessonAction,
   lessonController.noShowLesson
 );
 
@@ -98,6 +119,7 @@ router.post(
 router.post(
   '/lessons/:id/cancel',
   validateUUID('id'),
+  ownLessonAction,
   lessonController.cancelLesson
 );
 
@@ -105,6 +127,7 @@ router.post(
 router.get(
   '/lessons/:id',
   validateUUID('id'),
+  officeRead,
   lessonController.getLesson
 );
 
@@ -112,6 +135,7 @@ router.get(
 router.put(
   '/lessons/:id',
   validateUUID('id'),
+  officeWrite,
   lessonController.updateLesson
 );
 

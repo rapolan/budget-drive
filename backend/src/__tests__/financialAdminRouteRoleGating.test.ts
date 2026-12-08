@@ -115,21 +115,23 @@ describe('role gating on financial/admin routers', () => {
     const { default: app } = await import('../app');
     const token = signToken('user-1', 'instructor', INSTRUCTOR_A);
 
-    // GET /lessons is mounted before payments/certificates and has no role
-    // gate of its own - confirms payments'/certificates' new requireRole
-    // additions (applied per-route, not via router.use()) don't leak onto
-    // unrelated routes sharing the generic API_PREFIX mount. A first attempt
-    // at this fix used router.use(requireRole(...)) on these two
-    // generically-mounted routers, which incorrectly intercepted every
-    // OTHER route mounted afterward at the same prefix (dashboard,
-    // calendar-feed, classroom, etc.) - caught by this exact test failing
-    // against that version.
-    mockQuery.mockResolvedValueOnce(queryResult([]));
+    // An instructor's own calendar-feed status is mounted AFTER
+    // payments/certificates and is open to an instructor for their own id -
+    // confirms payments'/certificates' requireRole additions (applied
+    // per-route, not via router.use()) don't leak onto unrelated routes
+    // sharing the generic API_PREFIX mount. A first attempt at this fix used
+    // router.use(requireRole(...)) on these two generically-mounted routers,
+    // which incorrectly intercepted every OTHER route mounted afterward at
+    // the same prefix (dashboard, calendar-feed, classroom, etc.) - caught
+    // by this exact test failing against that version. (It used GET
+    // /lessons until §70 closed that to instructors on purpose.)
+    mockQuery.mockResolvedValueOnce(queryResult([])); // no feed token yet
 
     const res = await request(app)
-      .get('/api/v1/lessons')
+      .get(`/api/v1/calendar-feed/feed/status/${INSTRUCTOR_A}`)
       .set('Authorization', `Bearer ${token}`);
 
     expect(res.status).toBe(200);
+    expect(res.body.hasCalendarFeed).toBe(false);
   });
 });

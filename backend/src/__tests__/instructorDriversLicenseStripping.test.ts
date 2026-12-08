@@ -31,38 +31,22 @@ describe('driversLicenseNumber/driversLicenseExpiration stripping for instructor
     resetMockQuery();
   });
 
-  it('GET /instructors strips driversLicenseNumber/driversLicenseExpiration for an instructor-role caller', async () => {
+  // Since fix/permissions-rest-of-api (docs/ARCHITECTURE.md §70) an
+  // instructor cannot read other instructors' records at all - GET
+  // /instructors and /instructors/:id are 403 for them before any query
+  // runs; their own record comes from GET /instructors/me. The controller's
+  // stripping stays as a second line of defence.
+  it('GET /instructors is 403 for an instructor-role caller, before any query (no colleague record at all)', async () => {
     const { default: app } = await import('../app');
     const token = signToken('user-1', 'instructor', INSTRUCTOR_A);
-
-    mockQuery.mockResolvedValueOnce(
-      queryResult([
-        {
-          id: INSTRUCTOR_A,
-          tenant_id: TENANT_ID,
-          full_name: 'Self',
-          drivers_license_number: 'DL-SELF-1',
-          drivers_license_expiration: '2030-01-01',
-        },
-        {
-          id: INSTRUCTOR_B,
-          tenant_id: TENANT_ID,
-          full_name: 'Colleague',
-          drivers_license_number: 'DL-OTHER-2',
-          drivers_license_expiration: '2031-01-01',
-        },
-      ])
-    );
 
     const res = await request(app)
       .get('/api/v1/instructors')
       .set('Authorization', `Bearer ${token}`);
 
-    expect(res.status).toBe(200);
-    for (const row of res.body.data) {
-      expect(row).not.toHaveProperty('driversLicenseNumber');
-      expect(row).not.toHaveProperty('driversLicenseExpiration');
-    }
+    expect(res.status).toBe(403);
+    expect(JSON.stringify(res.body)).not.toContain('DL-');
+    expect(mockQuery).not.toHaveBeenCalled();
   });
 
   it('GET /instructors keeps driversLicenseNumber/driversLicenseExpiration for an admin caller', async () => {
@@ -89,53 +73,19 @@ describe('driversLicenseNumber/driversLicenseExpiration stripping for instructor
     expect(res.body.data[0]).toHaveProperty('driversLicenseNumber', 'DL-1');
   });
 
-  it('GET /instructors/:id strips driversLicenseNumber/driversLicenseExpiration when an instructor views a DIFFERENT instructor', async () => {
+  it.each([
+    ['a DIFFERENT instructor', INSTRUCTOR_B],
+    ['their OWN record by id (they use GET /instructors/me)', INSTRUCTOR_A],
+  ])('GET /instructors/:id is 403 for an instructor viewing %s, before any query', async (_label, id) => {
     const { default: app } = await import('../app');
     const token = signToken('user-1', 'instructor', INSTRUCTOR_A);
 
-    mockQuery.mockResolvedValueOnce(
-      queryResult([
-        {
-          id: INSTRUCTOR_B,
-          tenant_id: TENANT_ID,
-          full_name: 'Colleague',
-          drivers_license_number: 'DL-OTHER-2',
-          drivers_license_expiration: '2031-01-01',
-        },
-      ])
-    );
-
     const res = await request(app)
-      .get(`/api/v1/instructors/${INSTRUCTOR_B}`)
+      .get(`/api/v1/instructors/${id}`)
       .set('Authorization', `Bearer ${token}`);
 
-    expect(res.status).toBe(200);
-    expect(res.body.data).not.toHaveProperty('driversLicenseNumber');
-    expect(res.body.data).not.toHaveProperty('driversLicenseExpiration');
-  });
-
-  it('GET /instructors/:id keeps driversLicenseNumber/driversLicenseExpiration when an instructor views their OWN record by id', async () => {
-    const { default: app } = await import('../app');
-    const token = signToken('user-1', 'instructor', INSTRUCTOR_A);
-
-    mockQuery.mockResolvedValueOnce(
-      queryResult([
-        {
-          id: INSTRUCTOR_A,
-          tenant_id: TENANT_ID,
-          full_name: 'Self',
-          drivers_license_number: 'DL-SELF-1',
-          drivers_license_expiration: '2030-01-01',
-        },
-      ])
-    );
-
-    const res = await request(app)
-      .get(`/api/v1/instructors/${INSTRUCTOR_A}`)
-      .set('Authorization', `Bearer ${token}`);
-
-    expect(res.status).toBe(200);
-    expect(res.body.data).toHaveProperty('driversLicenseNumber', 'DL-SELF-1');
+    expect(res.status).toBe(403);
+    expect(mockQuery).not.toHaveBeenCalled();
   });
 
   it('GET /instructors/:id keeps driversLicenseNumber/driversLicenseExpiration for an admin viewing any instructor', async () => {

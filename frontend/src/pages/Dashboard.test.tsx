@@ -41,12 +41,17 @@ vi.mock('@/api', async () => {
       dismissAlert: vi.fn(),
       getReviewQueue: vi.fn().mockResolvedValue({ data: { days: [], totalCount: 0 } }),
       getLicenseExpiryAlerts: vi.fn().mockResolvedValue({ data: [] }),
+      // Never resolves: the checklist stays hidden (its loading state), as
+      // before, but the viewer test can assert it is never called.
+      getGettingStartedCounts: vi.fn(() => new Promise(() => {})),
     },
   };
 });
 
+const authState = vi.hoisted(() => ({ role: 'admin' }));
+
 vi.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({ user: { role: 'admin' } }),
+  useAuth: () => ({ user: { role: authState.role } }),
 }));
 
 // Fixed tenantNow so Dashboard's "today"-derived stats/bucketing are
@@ -471,5 +476,79 @@ describe('Dashboard - "Revenue This Month" reflects net, not gross (payments-dat
     // The old gross figure ($500) never appears as "Revenue This Month" -
     // only the net, refund-aware figure does.
     expect(screen.queryByText('$500.00')).not.toBeInTheDocument();
+  });
+});
+
+// Viewer is read-only (docs/ARCHITECTURE.md §70): the server refuses every
+// write and every payments read for a viewer, so the Dashboard must show no
+// write button that would 403 and make no call the server will refuse.
+describe('Dashboard - viewer is read-only (fix/permissions-rest-of-api)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authState.role = 'viewer';
+    (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [emptyStudent({ id: 'student-1', fullName: 'Jordan Vance' })],
+    });
+    (instructorsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    (paymentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    (dashboardApi.getNoShowAlerts as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [{ studentId: 'student-1', studentName: 'Jane Doe', noShowDate: '2026-08-01', notificationId: 'notif-1' }],
+    });
+  });
+
+  afterEach(() => {
+    authState.role = 'admin';
+  });
+
+  it('shows today\'s lessons and alerts but no write buttons, and never calls a payments or checklist endpoint', async () => {
+    (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [
+        lesson({ id: 'now', status: 'scheduled', studentId: 'student-1', startTime: '11:00', endTime: '13:00' }),
+        lesson({ id: 'done', status: 'completed', studentId: 'student-1', startTime: '08:00', endTime: '09:00' }),
+      ],
+    });
+
+    renderDashboard();
+
+    // Reads work: the schedule, the completed list and the alert render.
+    expect(await screen.findByText(/^completed today$/i)).toBeInTheDocument();
+    expect(screen.getByText('No-Show Follow-Up')).toBeInTheDocument();
+
+    // No write affordance anywhere on the page.
+    expect(screen.queryByRole('button', { name: /^student$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /schedule lesson/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^payment$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /mark lesson as completed/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /mark lesson as no-show/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('Correct')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Dismiss no-show alert')).not.toBeInTheDocument();
+    expect(screen.queryByText('Revenue This Month')).not.toBeInTheDocument();
+
+    // No call the server would refuse with 403.
+    expect(paymentsApi.getAll).not.toHaveBeenCalled();
+    expect(paymentsApi.getPeriodSummary).not.toHaveBeenCalled();
+    expect(dashboardApi.getGettingStartedCounts).not.toHaveBeenCalled();
+  });
+
+  it('the empty-day state has no "Schedule a Lesson" button for a viewer', async () => {
+    (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+
+    renderDashboard();
+
+    expect(await screen.findByText('No lessons today')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /schedule a lesson/i })).not.toBeInTheDocument();
+  });
+
+  it('an admin still sees every write button (unchanged)', async () => {
+    authState.role = 'admin';
+    (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+
+    renderDashboard();
+
+    expect(await screen.findByRole('button', { name: /schedule lesson/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^student$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^payment$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /schedule a lesson/i })).toBeInTheDocument();
+    await waitFor(() => expect(paymentsApi.getAll).toHaveBeenCalled());
   });
 });

@@ -8,7 +8,7 @@ import { Router } from 'express';
 import * as dashboardController from '../controllers/dashboardController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
-import { requireRole } from '../middleware/requireRole';
+import { requireRole, allowRoles, NOT_INSTRUCTOR, OFFICE } from '../middleware/requireRole';
 import { validateUUID } from '../middleware/validate';
 
 const router = Router();
@@ -16,20 +16,28 @@ const router = Router();
 router.use(authenticate);
 router.use(requireTenantContext);
 
-router.get('/dashboard/no-show-alerts', dashboardController.getNoShowAlerts);
+// Every route names its rule (docs/ARCHITECTURE.md §70). The Dashboard is
+// the office's (an instructor lands on My Schedule and never sees it):
+// instructors get 403; viewer reads the alerts but changes nothing.
+const officeRead = allowRoles(...NOT_INSTRUCTOR);
+const officeWrite = allowRoles(...OFFICE);
 
-router.get('/dashboard/license-expiry-alerts', dashboardController.getLicenseExpiryAlerts);
+router.get('/dashboard/no-show-alerts', officeRead, dashboardController.getNoShowAlerts);
+
+router.get('/dashboard/license-expiry-alerts', officeRead, dashboardController.getLicenseExpiryAlerts);
 
 router.post(
   '/dashboard/alerts/:notificationId/dismiss',
   validateUUID('notificationId'),
+  officeWrite,
   dashboardController.dismissAlert
 );
 
-router.get('/dashboard/review-queue', dashboardController.getReviewQueue);
+router.get('/dashboard/review-queue', officeRead, dashboardController.getReviewQueue);
 
 router.post(
   '/dashboard/review-queue/:date/complete-all',
+  officeWrite,
   dashboardController.completeAllInDay
 );
 

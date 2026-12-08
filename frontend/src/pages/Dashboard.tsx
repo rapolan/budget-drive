@@ -39,6 +39,11 @@ export const DashboardPage: React.FC = () => {
   const { user } = useAuth();
   const { tenantNow } = useTenant();
   const isInstructor = user?.role === 'instructor';
+  // Viewer is read-only (docs/ARCHITECTURE.md §70): the server refuses
+  // every write and every payments read, so the page shows no write
+  // buttons and makes no call that would 403.
+  const isViewer = user?.role === 'viewer';
+  const canSeeMoney = !isInstructor && !isViewer;
 
   const [isStudentModalOpen, setIsStudentModalOpen] = useState(false);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
@@ -73,7 +78,7 @@ export const DashboardPage: React.FC = () => {
   const { data: paymentsData } = useQuery({
     queryKey: ['payments'],
     queryFn: () => paymentsApi.getAll(1, 1000),
-    enabled: !isInstructor,
+    enabled: canSeeMoney,
   });
 
   // "Revenue This Month" (payments-dates-and-cards): the server's own
@@ -88,7 +93,7 @@ export const DashboardPage: React.FC = () => {
   const { data: monthlyRevenueSummaryData } = useQuery({
     queryKey: ['payments', 'period-summary', tenantNow?.monthBoundaries.start, tenantNow?.monthBoundaries.end],
     queryFn: () => paymentsApi.getPeriodSummary(tenantNow!.monthBoundaries.start, tenantNow!.monthBoundaries.end),
-    enabled: !isInstructor && Boolean(tenantNow),
+    enabled: canSeeMoney && Boolean(tenantNow),
   });
 
   const { data: noShowAlertsData } = useQuery({
@@ -295,6 +300,7 @@ export const DashboardPage: React.FC = () => {
                 : `${todaysScheduledLessons.length} lesson${todaysScheduledLessons.length > 1 ? 's' : ''} scheduled today`}
             </p>
           </div>
+          {!isViewer && (
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -323,6 +329,7 @@ export const DashboardPage: React.FC = () => {
               </button>
             )}
           </div>
+          )}
         </div>
 
         {/* ── Main grid ──────────────────────────────────────────────── */}
@@ -358,14 +365,16 @@ export const DashboardPage: React.FC = () => {
                   <CalendarIcon className="h-12 w-12 text-tx-muted mb-3" />
                   <p className="font-medium text-tx-primary mb-1">No lessons today</p>
                   <p className="text-sm text-tx-muted mb-4">Enjoy your day off!</p>
-                  <button
-                    type="button"
-                    onClick={() => setIsSmartBookingOpen(true)}
-                    className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg hover:brightness-90 transition-all text-sm font-medium"
-                  >
-                    <Plus className="h-4 w-4" />
-                    Schedule a Lesson
-                  </button>
+                  {!isViewer && (
+                    <button
+                      type="button"
+                      onClick={() => setIsSmartBookingOpen(true)}
+                      className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg hover:brightness-90 transition-all text-sm font-medium"
+                    >
+                      <Plus className="h-4 w-4" />
+                      Schedule a Lesson
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="flex-1 overflow-y-auto p-4">
@@ -377,6 +386,7 @@ export const DashboardPage: React.FC = () => {
                     onCancelLesson={handleCancelLesson}
                     getStudentName={getStudentName}
                     getInstructorName={getInstructorName}
+                    readOnly={isViewer}
                   />
                 </div>
               )}
@@ -388,7 +398,7 @@ export const DashboardPage: React.FC = () => {
 
             {/* Getting-started checklist - hides itself once every item is
                 done or the owner dismisses it. */}
-            <GettingStartedChecklist />
+            {!isViewer && <GettingStartedChecklist />}
 
             {/* Stats — compact rows */}
             <div className="bg-surface rounded-xl border border-edge overflow-hidden">
@@ -426,7 +436,7 @@ export const DashboardPage: React.FC = () => {
                 </div>
               </button>
 
-              {!isInstructor && (
+              {canSeeMoney && (
                 <button
                   type="button"
                   onClick={() => navigate('/payments')}
@@ -669,7 +679,7 @@ export const DashboardPage: React.FC = () => {
                       <span className="flex-shrink-0 text-xs font-bold px-2 py-0.5 rounded-full bg-status-danger-bg border border-status-danger-border text-status-danger-text">
                         {noShowAlerts.length}
                       </span>
-                      {noShowAlerts.length === 1 && (
+                      {noShowAlerts.length === 1 && !isViewer && (
                         <button
                           type="button"
                           onClick={() => dismissAlertMutation.mutate(noShowAlerts[0].notificationId)}

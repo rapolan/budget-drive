@@ -7,9 +7,13 @@ import { Router } from 'express';
 import * as tenantController from '../controllers/tenantController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
-import { requireRole } from '../middleware/requireRole';
+import { requireRole, allowAnyRole } from '../middleware/requireRole';
 
 const router = Router();
+
+// Every route names its rule (docs/ARCHITECTURE.md §70). The school's name
+// and settings are read by every screen, the instructor's included.
+const anyRole = allowAnyRole();
 
 // =====================================================
 // MULTI-TENANT ROUTES (require authentication + tenant context)
@@ -20,6 +24,7 @@ router.get(
   '/tenant/current',
   authenticate,
   requireTenantContext,
+  anyRole,
   tenantController.getCurrentTenant
 );
 
@@ -28,6 +33,7 @@ router.get(
   '/tenant/settings',
   authenticate,
   requireTenantContext,
+  anyRole,
   tenantController.getTenantSettings
 );
 

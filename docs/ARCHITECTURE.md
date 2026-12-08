@@ -2573,7 +2573,7 @@ See TESTING.md §2.101.
 - `NOT_INSTRUCTOR` = owner, admin, staff, viewer. A route gated with `requireRole(...NOT_INSTRUCTOR)` refuses an instructor with **403 before any handler runs**, so nothing is written.
 - `allowAnyRole()` is the explicit "every signed-in role" rule for the five reads instructors may call. It makes no database query; `authenticate()` has already loaded the current role. The controller then narrows an instructor to their own assigned students and strips money.
 - **Deny by default:** `studentRoutePermissions.test.ts` walks every route the running app registers. It fails CI if any `/students*` route has no rule, or a rule placed after the handler. It also fails if instructors can reach any `/students*` route outside the five reads in the table below. A route added later without a rule fails CI.
-- **Viewer is unchanged.** It is in `NOT_INSTRUCTOR`, so it keeps whatever it could do before, writes included. Tightening viewer is a separate decision.
+- **Viewer is unchanged.** It is in `NOT_INSTRUCTOR`, so it keeps whatever it could do before, writes included. Tightening viewer is a separate decision. *(Superseded by §70: viewer is now read-only, and the meta-test, renamed `apiRoutePermissions.test.ts`, covers every router.)*
 
 **Routes changed** (instructor only; every other role is as before):
 
@@ -2602,6 +2602,92 @@ See TESTING.md §2.101.
 - **Lesson cancel:** an instructor cancelling a lesson can still create a fee flag server-side. That is the lesson flow, not a fee-record edit.
 
 See TESTING.md §2.102.
+
+## 70. Permissions for the rest of the API: deny by default everywhere, viewer read-only (fix/permissions-rest-of-api)
+
+**Rule.**
+
+- **Owner, admin, staff:** unchanged.
+- **Instructor:** reaches only what an instructor screen calls. Those routes are narrowed to their own lessons, their assigned students, and their own profile, calendar feed and Google connection, with no money at any depth. Everything else is 403 before any handler runs, so nothing changes.
+- **Viewer:** read-only. Every write is 403 and the database is unchanged. The exceptions are their own account (log out, own name and phone, own password) and four booking-check POSTs that compute and change nothing. Viewer still reads what it read before, money included.
+- Everything stays tenant-scoped: another school's id is still 404.
+
+**Mechanism (`middleware/requireRole.ts`).** Every rule middleware carries `allowedRoles`, so a test can read each route's rule from the router.
+
+| Rule | Who | Database query |
+|---|---|---|
+| `requireRole(...roles)` | the named roles | re-reads the membership (older routes, unchanged) |
+| `allowRoles(...roles)` | the named roles | none: `authenticate()` already loaded the role from the database on this request (§64) |
+| `allowAnyRole()` | every signed-in role | none |
+| `allowOwnAccount()` | the signed-in user, on their own account only | none |
+| `publicRoute()` | anyone, no sign-in (marked `public: true`) | none |
+
+Role sets: `NOT_INSTRUCTOR` = owner/admin/staff/viewer (reads), `OFFICE` = owner/admin/staff (writes), `OFFICE_AND_OWN_INSTRUCTOR` = owner/admin/staff/instructor (an instructor's own-lesson and own-connection actions; the controller checks "own").
+
+**Deny by default for the whole API.** `apiRoutePermissions.test.ts` (renamed from `studentRoutePermissions.test.ts`) walks every route the running app registers (185) and fails CI if:
+
+- any route has no rule;
+- any rule sits after the handler;
+- a non-public route has an empty rule;
+- the public list, the instructor list or the viewer non-GET list differs from the exact lists in the test.
+
+A route added later without a rule fails CI.
+
+**Rule runs before validators.** On payments (`POST /payments`, adjustments, refund, period-summary, export), certificates (certificate, complete-and-issue-de-certificate, void), vehicles (POST) and lessons (`/lessons/student/*`), the role rule now comes before the body and query validators. A refused role gets 403, not a 400 that would tell it which fields are missing.
+
+**Routes that had no rule and now have one:**
+
+| Router | Routes | Rule |
+|---|---|---|
+| app | `GET /health`, `GET /calendar-feed/:token.ics`, `POST /signup/validate-code`, `POST /signup`, `GET /google-calendar/oauth-callback` | public |
+| auth | `POST /auth/login`, `GET /auth/invite-info`, `POST /auth/accept-invite` | public |
+| auth | `POST /auth/logout`, `GET`/`PATCH /auth/me`, `POST /auth/change-password` | own account |
+| tenant | `GET /tenant/current`, `GET /tenant/settings` | any role |
+| search | `GET /search/people` | not instructor |
+| instructors | `GET /instructors`, `/:id`, `/:id/earnings`, `/:id/service-areas` | not instructor |
+| instructors | `POST /instructors`, `PUT /:id`, `DELETE /:id` | office |
+| instructors | `GET /instructors/me` | any role (own record) |
+| vehicles | the 3 GETs | not instructor |
+| vehicles | POST, PUT, DELETE | office |
+| lessons | `GET /lessons`, `/:id`, `/date-range`, `/status/:status`, `/student/:id`, `/student/:id/most-recent`, `/student/:id/last-completed-note` | not instructor |
+| lessons | `GET /lessons/instructor/:instructorId` | any role (own lessons only for an instructor; price removed) |
+| lessons | `POST /lessons`, `PUT /lessons/:id` | office |
+| lessons | `POST /lessons/:id/complete`, `/no-show`, `/cancel` | office + own instructor (viewer 403) |
+| availability | `GET /availability/settings`, `GET /date-presets`, `POST /find-slots`, `/find-slots-ranked`, `/check-conflicts`, `/validate-booking` | not instructor |
+| dashboard | `GET /dashboard/no-show-alerts`, `/license-expiry-alerts`, `/review-queue` | not instructor |
+| dashboard | `POST /dashboard/alerts/:id/dismiss`, `POST /dashboard/review-queue/:date/complete-all` | office |
+| classroom | all 7 GETs | not instructor |
+| classroom | all 7 writes (cohorts, join, remove, close, attendance) | office |
+| calendar feed | `GET /calendar-feed/feed/status/:instructorId` | any role (own feed for an instructor) |
+| calendar feed | `POST /calendar-feed/feed/setup/:instructorId` | office + own instructor |
+| Google | `GET /google-calendar/status/:instructorId` | any role (own for an instructor) |
+| Google | `GET connect`, `POST disconnect`, `POST resync` | office + own instructor |
+| onboarding | `GET /onboarding/status` | not instructor |
+| guardians, enrollments, fee flags | the 9 reads listed under "Still open" below | any role (placeholder until the follow-up PR) |
+
+**Viewer writes closed** (viewer was in `NOT_INSTRUCTOR`, or the route had no rule): every student, guardian, student-guardian, enrollment PATCH, archive and fee-flag write from §69, plus vehicles, instructors, lessons (create, edit, complete, no-show, cancel), dashboard dismiss and complete-all, classroom writes, and calendar feed and Google changes. All are now 403 for a viewer.
+
+**What a viewer can read:** the tenant; students (list, one, by instructor, enrollments, guardians, fee flags, the three archive lists); guardians and enrollments (reads); search; instructors (list, one, earnings, service areas, own record); instructor fee flags; vehicles; every lesson read; availability settings, date presets and the booking checks; dashboard alerts and review queue; classroom reads; calendar feed and Google status; onboarding status. A viewer was refused payments, users, notifications, certificates, treasury, write-offs, close-out and getting-started counts before this change, and still is.
+
+**Instructor routes called by an instructor screen.** None of the booking helpers, `POST /lessons` or the classroom routes is called by an instructor screen (My Schedule, My Students, My Profile, lesson details), so all are 403 for instructors. The instructor's own actions keep their controller "own" checks, and each has a test that another instructor's lesson or profile gets 403:
+
+- lesson complete, no-show and cancel: `loadLessonForOwnerCheck`;
+- calendar feed: `isOwnFeedOrElevated`;
+- Google connection: `isOwnConnectionOrElevated`;
+- `/lessons/instructor/:id`: `isInstructorSelf`.
+
+The lesson list and the complete, no-show and cancel responses drop `cost` and `deDiscountApplied` for an instructor (`lessonForCaller`).
+
+**Frontend.** A viewer's screens are the Dashboard and Profile. On the Dashboard, a viewer sees no write buttons: Student, Schedule Lesson, Payment, the empty-day "Schedule a Lesson", alert dismiss, and the schedule widget's Complete, No-show, Cancel and Correct (`TodaysScheduleWidget readOnly`). It also makes no call the server refuses, because the payments, period-summary and getting-started queries are off and Revenue This Month is hidden. Pre-existing and not changed here: the sidebar still lists Students, Lessons and Notifications for a viewer, but those pages are owner/admin/staff only and send a viewer back to the Dashboard.
+
+**Still open (follow-up PR):**
+
+- `GET /guardians`, `/guardians/candidates`, `/guardians/exact-match`, `/guardians/:id` and `/guardians/:id/students`.
+- `GET /enrollments/:id`, `/enrollments/:id/payment-status` and `/enrollments/:id/withdrawal-transcript`.
+- `GET /instructors/:instructorId/fee-flags`.
+- An instructor's cancel reason and fee rule.
+
+See TESTING.md §2.103.
 
 ---
 

@@ -96,6 +96,10 @@ interface TodaysScheduleWidgetProps {
   onCancelLesson: (id: string, allowCorrection?: boolean) => void;
   getStudentName: (id: string) => string;
   getInstructorName: (id: string) => string;
+  // Viewer is read-only (docs/ARCHITECTURE.md §70): the server refuses
+  // every status change, so the widget shows no Complete/No-show/Cancel
+  // buttons and no "Correct" menu rather than buttons that would 403.
+  readOnly?: boolean;
 }
 
 export const TodaysScheduleWidget: React.FC<TodaysScheduleWidgetProps> = ({
@@ -106,6 +110,7 @@ export const TodaysScheduleWidget: React.FC<TodaysScheduleWidgetProps> = ({
   onCancelLesson,
   getStudentName,
   getInstructorName,
+  readOnly = false,
 }) => {
   const [isCollapsed, setIsCollapsed] = useState(() => {
     const saved = localStorage.getItem('todaysScheduleWidgetCollapsed');
@@ -325,12 +330,14 @@ export const TodaysScheduleWidget: React.FC<TodaysScheduleWidgetProps> = ({
                   <Eye className="h-4 w-4" />
                 </button>
               </div>
-              <LessonActionButtons
-                variant="now"
-                onComplete={() => onCompleteLesson(lesson.id)}
-                onNoShow={() => onNoShowLesson(lesson.id)}
-                onCancel={() => onCancelLesson(lesson.id)}
-              />
+              {!readOnly && (
+                <LessonActionButtons
+                  variant="now"
+                  onComplete={() => onCompleteLesson(lesson.id)}
+                  onNoShow={() => onNoShowLesson(lesson.id)}
+                  onCancel={() => onCancelLesson(lesson.id)}
+                />
+              )}
             </div>
           ))}
 
@@ -391,12 +398,14 @@ export const TodaysScheduleWidget: React.FC<TodaysScheduleWidgetProps> = ({
               {/* Same three actions and same handlers as the "Now" section
                   above - an overdue lesson can be closed out here exactly
                   like an in-progress one. */}
-              <LessonActionButtons
-                variant="pastDue"
-                onComplete={() => onCompleteLesson(lesson.id)}
-                onNoShow={() => onNoShowLesson(lesson.id)}
-                onCancel={() => onCancelLesson(lesson.id)}
-              />
+              {!readOnly && (
+                <LessonActionButtons
+                  variant="pastDue"
+                  onComplete={() => onCompleteLesson(lesson.id)}
+                  onNoShow={() => onNoShowLesson(lesson.id)}
+                  onCancel={() => onCancelLesson(lesson.id)}
+                />
+              )}
             </div>
           ))}
 
@@ -485,17 +494,19 @@ export const TodaysScheduleWidget: React.FC<TodaysScheduleWidgetProps> = ({
                           </span>
                         </div>
                       </div>
-                      <StatusMenu
-                        trigger={
-                          <span className="flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-lg text-sm font-medium text-tx-secondary hover:bg-surface3 transition-colors flex-shrink-0">
-                            <Pencil className="h-3.5 w-3.5" />
-                            Correct
-                          </span>
-                        }
-                        onComplete={() => onCompleteLesson(lesson.id, true)}
-                        onNoShow={() => onNoShowLesson(lesson.id, true)}
-                        onCancel={() => onCancelLesson(lesson.id, true)}
-                      />
+                      {!readOnly && (
+                        <StatusMenu
+                          trigger={
+                            <span className="flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-lg text-sm font-medium text-tx-secondary hover:bg-surface3 transition-colors flex-shrink-0">
+                              <Pencil className="h-3.5 w-3.5" />
+                              Correct
+                            </span>
+                          }
+                          onComplete={() => onCompleteLesson(lesson.id, true)}
+                          onNoShow={() => onNoShowLesson(lesson.id, true)}
+                          onCancel={() => onCancelLesson(lesson.id, true)}
+                        />
+                      )}
                     </div>
                   ))}
               </div>
