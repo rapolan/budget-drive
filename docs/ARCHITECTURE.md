@@ -2678,9 +2678,9 @@ A route added later without a rule fails CI.
 
 The lesson list and the complete, no-show and cancel responses drop `cost` and `deDiscountApplied` for an instructor (`lessonForCaller`).
 
-**Frontend.** A viewer's screens are the Dashboard and Profile. On the Dashboard, a viewer sees no write buttons: Student, Schedule Lesson, Payment, the empty-day "Schedule a Lesson", alert dismiss, and the schedule widget's Complete, No-show, Cancel and Correct (`TodaysScheduleWidget readOnly`). It also makes no call the server refuses, because the payments, period-summary and getting-started queries are off and Revenue This Month is hidden. Pre-existing and not changed here: the sidebar still lists Students, Lessons and Notifications for a viewer, but those pages are owner/admin/staff only and send a viewer back to the Dashboard.
+**Frontend.** A viewer's screens are the Dashboard and Profile. On the Dashboard, a viewer sees no write buttons: Student, Schedule Lesson, Payment, the empty-day "Schedule a Lesson", alert dismiss, and the schedule widget's Complete, No-show, Cancel and Correct (`TodaysScheduleWidget readOnly`). It also makes no call the server refuses, because the payments, period-summary and getting-started queries are off and Revenue This Month is hidden. Pre-existing and not changed here: the sidebar still lists Students, Lessons and Notifications for a viewer, but those pages are owner/admin/staff only and send a viewer back to the Dashboard. (Closed in §71: the viewer's sidebar now has Dashboard only.)
 
-**Still open (follow-up PR):**
+**Still open (follow-up PR):** all closed in §71.
 
 - `GET /guardians`, `/guardians/candidates`, `/guardians/exact-match`, `/guardians/:id` and `/guardians/:id/students`.
 - `GET /enrollments/:id`, `/enrollments/:id/payment-status` and `/enrollments/:id/withdrawal-transcript`.
@@ -2688,6 +2688,72 @@ The lesson list and the complete, no-show and cancel responses drop `cost` and `
 - An instructor's cancel reason and fee rule.
 
 See TESTING.md §2.103.
+
+## 71. Permissions PR B: role-change sessions, viewer personal fields and sidebar, last instructor reads, instructor fee flags, instructor cancel reason (fix/permissions-pr-b)
+
+Closes the "Still open" list from §70.
+
+**a. A role change ends the user's sessions.** Already true before this branch, no code change. `userService.updateMembership` bumps `users.token_version` in the same statement whenever the role actually changes, and `authenticate()` checks the version and reads the role from the database on every request (§64). A token issued before the change gets 401 everywhere, including `allowRoles` routes. A new real-database test pins it: staff signs in, the owner demotes them to instructor through the Team page's `PATCH /users/:id { role: 'instructor' }`, and the old token gets 401.
+
+**b. A viewer no longer gets instructors' personal fields.** Before this branch a viewer reading `GET /instructors` or `/instructors/:id` got each instructor's driver's license number and expiry, date of birth and home address. `instructorForCaller` (instructorController) now removes `dateOfBirth`, `address`, `addressLine1`, `addressLine2`, `city`, `state`, `zipCode`, `driversLicenseNumber` and `driversLicenseExpiration` unless the caller is owner, admin or staff, or an instructor reading their own record. Instructors were already 403 on these routes (§70).
+
+**c. Viewer sidebar.** The sidebar shows a viewer only Dashboard. Every other item now names the roles that see it (`OFFICE_ROLES` = owner/admin/staff, `ADMIN_ROLES` = owner/admin), so Students, Lessons and Notifications are hidden, and so are the independent-tenant items (My Schedule, My Students, My Vehicles, Scheduling, Payments, My Earnings). Owner, admin and staff see what they saw before.
+
+**Step 1: the last reads an instructor could reach.**
+
+| Route | Owner/admin/staff | Viewer | Instructor |
+|---|---|---|---|
+| `GET /guardians`, `/candidates`, `/exact-match`, `/:id`, `/:id/students` | 200 | 200 | 403 (was 200) |
+| `GET /enrollments/:id`, `/enrollments/:id/payment-status` | 200 | 200 | 403 (was 200) |
+| `GET /enrollments/:id/withdrawal-transcript` | 200 | 403 (was 200) | 403 (was 200) |
+| `GET /instructors/:id/fee-flags` | owner/admin 200, staff 403 | 200, same fields as owner/admin | own id only, trimmed (below) |
+
+No instructor screen calls the guardian or enrollment routes. The instructor allow-list in `apiRoutePermissions.test.ts` drops those 8 routes (31 → 23).
+
+**Instructor fee flags (`GET /instructors/:id/fee-flags`).** This is an instructor-earnings view:
+
+- Owner and admin see any instructor's flags. A viewer gets the same fields, read-only.
+- An instructor sees only their own (`:id` must be their own instructor id, otherwise 403). Each flag is trimmed by `feeFlagForInstructorView` to: `id`, `studentId`, `studentName`, `lessonId`, `lessonDate`, `reason`, `amount` (a number), `status` and `waivedOn` / `paidOn` (the school's local date). The waive reason, who waived it, and any other money are not sent. `status` is passed through as stored: `outstanding`, `cleared`, `paid` or `waived`.
+- Staff get 403 here. Staff still read fees per student through `GET /students/:id/fee-flags`.
+- Instructors can't waive, record a payment or mark a flag paid (403, unchanged).
+- API only. The "Owes you" note in My Students and on the next lesson card is PR C.
+
+**Step 3: an instructor's cancel asks why.**
+
+- Migration `012_lesson_cancel_reason.sql` adds `lessons.cancel_reason text`, nullable, with a CHECK that allows only `student_requested` and `instructor_or_school`. The values and labels live in `utils/cancelReasons.ts` on both sides, and a test checks the backend list, the frontend list and the CHECK agree.
+- `POST /lessons/:id/cancel` accepts an optional `cancelReason`. Any other value gets 400.
+- **Instructor:** after the "own lesson" check, a cancel without a reason gets 400 "Choose why this lesson is being cancelled".
+  - `student_requested` ("Student asked to cancel") applies the same late-cancel fee rule as before: a flag only inside the school's fee window.
+  - `instructor_or_school` ("Instructor / school cancelled") never creates a fee flag.
+- **Owner, admin and staff:** unchanged. The reason is optional and the fee rule is the same as before. The office screens don't send a reason, and nothing about their flow changes.
+- **Viewer:** 403, unchanged.
+- **No-show:** unchanged.
+- The reason is stored on the lesson. Completing a lesson or marking it a no-show (including a correction) sets it back to null.
+- **Frontend:** on My Schedule the widget's Cancel (and "Correct" → Cancelled) opens `CancelLessonDialog`, which offers the two reasons with a hint about the fee. "Cancel lesson" stays disabled until a reason is chosen, and "Keep lesson" backs out. Lesson History shows "Reason: …" on a cancelled lesson, and the lesson details panel shows "Cancelled: …".
+
+**What a viewer can read after this branch:**
+
+- the tenant;
+- students: list, one, by instructor, enrollments, guardians, fee flags, and the three archive lists;
+- guardians (all 5 reads) and enrollments (`/:id`, `/:id/payment-status`), but not the withdrawal transcript;
+- search;
+- instructors: list, one (without personal fields), earnings, service areas, own record; instructor fee flags;
+- vehicles;
+- every lesson read;
+- availability settings, date presets and the booking checks;
+- dashboard alerts and review queue;
+- classroom reads;
+- calendar feed and Google status;
+- onboarding status.
+
+As before, a viewer gets 403 on payments, users, notifications, certificates, treasury, write-offs, close-out and getting-started counts, and on every write except their own account.
+
+**Not changed, noted for later:**
+
+- The Dashboard's stat rows (Active Students, Lessons This Week, Active Instructors) still link a viewer to pages that send them back to the Dashboard.
+- On My Schedule, when the only lesson of the day is cancelled, the widget says "All lessons completed for today!". That wording is pre-existing.
+
+See TESTING.md §2.104.
 
 ---
 
