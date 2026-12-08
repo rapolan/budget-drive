@@ -2431,6 +2431,86 @@ It runs at 375px and 1280px:
 
 **Pass:** 6 passed.
 
+### 2.103 Permissions for the rest of the API, viewer read-only (fix/permissions-rest-of-api)
+
+See `docs/ARCHITECTURE.md` §70.
+
+**Deny-by-default meta-test for the whole API (mocked database):**
+
+```bash
+cd backend && npx vitest run src/__tests__/apiRoutePermissions.test.ts
+```
+
+It replaces `studentRoutePermissions.test.ts` from §2.102 (same file, renamed). It walks every route the running app registers (185), including routes on the app itself and treasury's router-wide gate. It has 5 tests:
+
+- **Sanity:** at least 180 routes, including samples from students, fee flags, treasury, auth, users and `/health`.
+- **Rule before handler:** no route lacks a rule, and each rule runs before the final handler.
+- **Public list:** exactly 8 public routes. An empty rule that is not marked public fails.
+- **Instructor allow-list:** exactly 31 routes: own account, tenant, own lessons and lesson actions, the 5 student reads from §69, own profile, calendar feed and Google, plus the 9 guardian, enrollment and fee-flag reads still open for the follow-up PR.
+- **Viewer non-GET allow-list:** exactly logout, `PATCH /auth/me`, change-password and the 4 booking-check POSTs.
+
+**Backend, real database** (`TZ=UTC`, `TEST_DATABASE_URL` as in §2.99):
+
+```bash
+cd backend && npx vitest run src/__tests__/permissionsRestOfApiRealDb.integration.test.ts
+```
+
+**Setup.** Two schools. Each school has:
+
+- two instructors (mine and theirs) and a vehicle;
+- an owner, a staff user, a viewer and an instructor login;
+- an assigned and an unassigned student, each with a priced enrollment, a scheduled lesson (cost 100, discount 10), a payment, a guardian and a fee flag.
+
+The test raises `RATE_LIMIT_MAX_REQUESTS` for itself only, because it sends several hundred requests. Every request sends the real frontend payload for vehicles, instructors, lessons, classroom and dashboard.
+
+**Pass (6 tests):**
+
+- **Viewer writes:** every non-GET route outside the viewer allow-list returns 403. An md5 fingerprint of every tenant table in both schools is identical before and after.
+- **Instructor:** every route outside the instructor allow-list returns 403, and nothing changes.
+- **Own checks:** each of these returns 403 for another instructor's item:
+  - lesson complete, no-show and cancel;
+  - lesson list;
+  - feed status and setup;
+  - Google connect, status, disconnect and resync;
+  - profile read and edit.
+
+  Another school's lesson cancel returns 404. Nothing changes.
+- **Instructor own items:** their own lesson list, `/instructors/me` and own feed status return 200, and completing their own lesson returns 200. No `cost`, `deDiscountApplied` or `hourlyRate` key appears at any depth. The lesson is reset afterwards.
+- **Owner and staff unchanged:** lesson cost 100 and earnings 200 still return. Staff `POST /vehicles` returns 201 and staff `PUT /lessons/:id` returns 200.
+- **Viewer reads:** viewer reads still work (lesson cost 100), and find-slots is not refused by the role gate.
+
+**Existing tests updated for the intended change:**
+
+- `instructorDriversLicenseStripping`: GET /instructors and /instructors/:id now return 403 for an instructor.
+- `onboardingRoutes`: the instructor gets 403; a new test checks a viewer gets 200.
+- `availabilityRoutesRoles` and `availabilityRemainingGates`: settings read is 403 for an instructor and 200 for a viewer.
+- `financialAdminRouteRoleGating`: its guard now uses the calendar feed status.
+- `sessionTokensRealDb`: a downgraded admin now gets 403 on GET /instructors.
+
+**Run against the old code** (app code stashed), 16 of 196 new and updated tests fail:
+
+- 4 of the 5 meta-tests;
+- 3 driver's-licence stripping tests;
+- the onboarding, availability-settings (×2) and session-downgrade tests;
+- 5 of the 6 real-database tests.
+
+The viewer-reads test passes before and after. On the old code, "owner and staff unchanged" fails only as a side effect: the viewer walk had already created a vehicle, so staff `POST /vehicles` hit the duplicate plate and returned 500.
+
+**Frontend (Vitest):**
+
+- `Dashboard.test.tsx`: as a viewer, reads render (schedule, Completed Today, alerts), with no write button and no Revenue card. `paymentsApi.getAll`, `getPeriodSummary` and `getGettingStartedCounts` are never called. The empty day has no "Schedule a Lesson", and an admin still sees every button.
+- `TodaysScheduleWidget.test.tsx`: `readOnly` hides Complete, No-show, Cancel and Correct.
+
+Against the old `Dashboard.tsx` and `TodaysScheduleWidget.tsx`, 3 of the 4 new frontend tests fail: the two viewer Dashboard tests and the `readOnly` widget test. The admin "unchanged" test passes before and after.
+
+**Click-through (Playwright, against `npm run local-env`):** the same spec as §2.102, `--config=playwright.instructor-access.config.ts`, at 375px and 1280px, adds:
+
+- **Viewer (`viewer@example.com`):** the Dashboard loads and the lessons, students, instructors and alerts calls return 200. It has no Student, Schedule, Payment, Complete, No-show, Cancel, Dismiss or Correct button, no revenue, and no sideways scroll. Profile loads. No call fails.
+- **Staff:** the Dashboard keeps Student, Schedule Lesson, Payment and Revenue This Month, the period summary returns 200, and no call fails.
+- **Owner:** the fake school's owner has not finished onboarding, so "/" shows the set-up wizard. It loads with no failed call. "Finish later" would write, and the spec is read-only.
+
+**Pass:** 12 passed. The spec signs in 4 users per run, and the login limiter allows 10 per 15 minutes. Restart `npm run local-env` between repeated runs.
+
 ---
 
 ## 3. Known issues to route around

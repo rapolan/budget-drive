@@ -37,8 +37,8 @@ const adjustmentsOnly = requireRole('owner', 'admin');
 // scheduled, collected-by-method) - payments-phase1 (must be before /:id)
 router.get(
   '/payments/period-summary',
-  validateDateRangeQuery('start', 'end'),
   paymentsOnly,
+  validateDateRangeQuery('start', 'end'),
   paymentController.getPeriodSummary
 );
 
@@ -61,8 +61,8 @@ router.get(
 // CSV export for a date range - payments-phase1 (must be before /:id)
 router.get(
   '/payments/export',
-  validateDateRangeQuery('start', 'end'),
   paymentsOnly,
+  validateDateRangeQuery('start', 'end'),
   paymentController.exportPaymentsCsv
 );
 
@@ -125,8 +125,8 @@ router.get(
 // Create new payment
 router.post(
   '/payments',
-  validateRequired(['studentId', 'amount']),
   paymentsOnly,
+  validateRequired(['studentId', 'amount']),
   paymentController.createPayment
 );
 
@@ -143,8 +143,8 @@ router.post(
 router.post(
   '/payments/:id/adjustments',
   validateUUID('id'),
-  validateRequired(['adjustmentType', 'reasonCode']),
   adjustmentsOnly,
+  validateRequired(['adjustmentType', 'reasonCode']),
   paymentController.createPaymentAdjustment
 );
 
@@ -154,8 +154,8 @@ router.post(
 router.post(
   '/payments/:id/refund',
   validateUUID('id'),
-  validateRequired(['reasonCode']),
   adjustmentsOnly,
+  validateRequired(['reasonCode']),
   paymentController.refundPayment
 );
 

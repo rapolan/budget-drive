@@ -98,3 +98,66 @@ export const allowAnyRole = (): RoleRuleMiddleware => {
  * already do, unchanged. Instructors get 403 before any handler runs.
  */
 export const NOT_INSTRUCTOR: readonly UserRole[] = ['owner', 'admin', 'staff', 'viewer'];
+
+/** The office: the only roles that change school records. */
+export const OFFICE: readonly UserRole[] = ['owner', 'admin', 'staff'];
+
+/**
+ * The office plus instructors, for an instructor's actions on their OWN
+ * lessons, calendar feed or Google connection - the controller refuses
+ * anyone else's with 403. Viewer is read-only, so never here.
+ */
+export const OFFICE_AND_OWN_INSTRUCTOR: readonly UserRole[] = ['owner', 'admin', 'staff', 'instructor'];
+
+/**
+ * allowRoles(...roles) - the same rule as requireRole, read from the role
+ * authenticate() loaded from the database for THIS request (it already
+ * refused an inactive member with 401), so it makes no second lookup.
+ * Used for the permission rules added in fix/permissions-rest-of-api
+ * (docs/ARCHITECTURE.md §70). Must run after authenticate().
+ */
+export const allowRoles = (...roles: UserRole[]): RoleRuleMiddleware => {
+  const middleware = async (req: Request, _res: Response, next: NextFunction) => {
+    const role = req.user?.role as UserRole | undefined;
+    if (!req.user?.userId || !role) {
+      next(new AppError('Authentication required before checking role', 401));
+      return;
+    }
+    if (!roles.includes(role)) {
+      next(new AppError('You do not have permission to perform this action', 403));
+      return;
+    }
+    next();
+  };
+  return Object.assign(middleware, { allowedRoles: Object.freeze([...roles]) });
+};
+
+/**
+ * The caller's own account (sign out, own name and phone, own password) -
+ * any signed-in role, viewer included. Not tenant data, so no tenant
+ * context is needed.
+ */
+export const allowOwnAccount = (): RoleRuleMiddleware => {
+  const middleware = async (req: Request, _res: Response, next: NextFunction) => {
+    if (!req.user?.userId) {
+      next(new AppError('Authentication required before checking role', 401));
+      return;
+    }
+    next();
+  };
+  return Object.assign(middleware, { allowedRoles: Object.freeze([...ANY_ROLE]), ownAccount: true as const });
+};
+
+/**
+ * An explicitly public route (no sign-in: login, invite links, signup, the
+ * health check, the ICS feed whose token is the credential, Google's OAuth
+ * redirect). Does nothing at run time; it marks the route as deliberately
+ * public so the route-rule test (deny by default) can tell it from a route
+ * someone forgot to protect.
+ */
+export const publicRoute = (): RoleRuleMiddleware => {
+  const middleware = async (_req: Request, _res: Response, next: NextFunction) => {
+    next();
+  };
+  return Object.assign(middleware, { allowedRoles: Object.freeze([] as UserRole[]), public: true as const });
+};

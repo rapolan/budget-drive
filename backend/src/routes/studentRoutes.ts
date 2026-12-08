@@ -7,7 +7,7 @@ import { Router } from 'express';
 import * as studentController from '../controllers/studentController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
-import { requireRole, allowAnyRole, NOT_INSTRUCTOR } from '../middleware/requireRole';
+import { requireRole, allowAnyRole, NOT_INSTRUCTOR, OFFICE } from '../middleware/requireRole';
 import { validateUUID, validateRequired, validateRequiredOneOf, validateOneOf, validateNumeric } from '../middleware/validate';
 import { CLOSE_OUT_REASONS, WRITE_OFF_REASONS, WRITE_OFF_REVERSAL_REASONS } from '../utils/closeOutReasons';
 
@@ -24,10 +24,13 @@ router.use(requireTenantContext);
 // archive or fee record:
 //   anyRole       - every role; the controller narrows an instructor to
 //                   their own assigned students and strips money.
-//   notInstructor - owner/admin/staff/viewer, exactly as before; an
-//                   instructor gets 403 before any handler runs.
+//   notInstructor - reads: owner/admin/staff/viewer; an instructor gets 403
+//                   before any handler runs.
+//   officeWrite   - writes: owner/admin/staff only. Viewer is read-only
+//                   (§70) and an instructor changes no student record.
 const anyRole = allowAnyRole();
 const notInstructor = requireRole(...NOT_INSTRUCTOR);
+const officeWrite = requireRole(...OFFICE);
 
 // Get students by instructor
 router.get(
@@ -74,7 +77,7 @@ router.get(
 // allowed either.
 router.post(
   '/students',
-  notInstructor,
+  officeWrite,
   validateRequired(['fullName']),
   validateRequiredOneOf([['phone'], ['emergencyContactPhone']]),
   studentController.createStudent
@@ -86,7 +89,7 @@ router.post(
 // guardian setup.
 router.post(
   '/students/with-guardian',
-  notInstructor,
+  officeWrite,
   validateRequired(['student', 'guardians']),
   studentController.createStudentWithGuardian
 );
@@ -103,7 +106,7 @@ router.get(
 router.put(
   '/students/:id',
   validateUUID('id'),
-  notInstructor,
+  officeWrite,
   studentController.updateStudent
 );
 
@@ -130,7 +133,7 @@ router.get(
 router.post(
   '/students/:id/enrollments',
   validateUUID('id'),
-  notInstructor,
+  officeWrite,
   validateRequired(['programType']),
   studentController.createEnrollmentForStudent
 );
@@ -141,7 +144,7 @@ router.post(
 router.post(
   '/students/:id/enroll-in-btw',
   validateUUID('id'),
-  notInstructor,
+  officeWrite,
   studentController.enrollInBtw
 );
 
@@ -151,7 +154,7 @@ router.post(
 router.post(
   '/students/:id/archive',
   validateUUID('id'),
-  notInstructor,
+  officeWrite,
   studentController.archiveStudent
 );
 
@@ -160,7 +163,7 @@ router.post(
 router.post(
   '/students/:id/archive-hold',
   validateUUID('id'),
-  notInstructor,
+  officeWrite,
   validateRequired(['reason']),
   studentController.holdStudentFromArchive
 );
@@ -168,7 +171,7 @@ router.post(
 router.post(
   '/students/:id/archive-hold/clear',
   validateUUID('id'),
-  notInstructor,
+  officeWrite,
   studentController.clearArchiveHold
 );
 
@@ -176,7 +179,7 @@ router.post(
 router.post(
   '/students/:id/restore',
   validateUUID('id'),
-  notInstructor,
+  officeWrite,
   studentController.restoreStudent
 );
 
@@ -255,7 +258,7 @@ router.get(
 router.post(
   '/students/:id/guardians',
   validateUUID('id'),
-  notInstructor,
+  officeWrite,
   validateRequired(['guardianId']),
   studentController.linkGuardian
 );
@@ -265,7 +268,7 @@ router.delete(
   '/students/:id/guardians/:guardianId',
   validateUUID('id'),
   validateUUID('guardianId'),
-  notInstructor,
+  officeWrite,
   studentController.unlinkGuardian
 );
 
@@ -274,7 +277,7 @@ router.put(
   '/students/:id/guardians/:guardianId/primary',
   validateUUID('id'),
   validateUUID('guardianId'),
-  notInstructor,
+  officeWrite,
   studentController.setPrimaryGuardian
 );
 
@@ -284,7 +287,7 @@ router.put(
   '/students/:id/guardians/:guardianId',
   validateUUID('id'),
   validateUUID('guardianId'),
-  notInstructor,
+  officeWrite,
   studentController.updateGuardianRelationship
 );
 

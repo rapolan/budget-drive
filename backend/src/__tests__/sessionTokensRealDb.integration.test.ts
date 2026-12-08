@@ -307,9 +307,12 @@ describe('real-Postgres: session tokens (fix/session-tokens)', () => {
     await pool.query(`UPDATE user_tenant_memberships SET role = 'instructor' WHERE user_id = $1`, [admin.id]);
 
     expect((await request(app).get('/api/v1/users').set(auth(token))).status).toBe(403);
+    // req.user.role came from the DB: as an instructor this token may no
+    // longer read other instructors' records at all (§70), though it still
+    // says admin.
     const asInstructor = await request(app).get('/api/v1/instructors').set(auth(token));
-    expect(asInstructor.status).toBe(200);
-    expect(asInstructor.body.data[0]).not.toHaveProperty('driversLicenseNumber'); // req.user.role came from the DB
+    expect(asInstructor.status).toBe(403);
+    expect(JSON.stringify(asInstructor.body)).not.toContain('D0000000');
     expect((await me(token)).body.data.role).toBe('instructor');
   });
 

@@ -7,15 +7,16 @@ import { Router } from 'express';
 import * as onboardingController from '../controllers/onboardingController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
-import { requireRole } from '../middleware/requireRole';
+import { requireRole, allowRoles, NOT_INSTRUCTOR } from '../middleware/requireRole';
 
 const router = Router();
 
 router.use(authenticate);
 router.use(requireTenantContext);
 
-// Read-only - any active tenant member reading this is harmless.
-router.get('/onboarding/status', onboardingController.getStatus);
+// Read-only. No instructor screen reads it, so instructors get 403
+// (docs/ARCHITECTURE.md §70: every route names its rule).
+router.get('/onboarding/status', allowRoles(...NOT_INSTRUCTOR), onboardingController.getStatus);
 
 // Write - only an owner/admin can reach the wizard per the frontend's
 // own RequireRole gate, enforced again here server-side. Per-route, not

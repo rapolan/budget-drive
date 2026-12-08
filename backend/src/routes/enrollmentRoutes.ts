@@ -11,7 +11,7 @@ import { Router } from 'express';
 import * as enrollmentController from '../controllers/enrollmentController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
-import { requireRole, NOT_INSTRUCTOR } from '../middleware/requireRole';
+import { requireRole, allowAnyRole, OFFICE } from '../middleware/requireRole';
 import { validateUUID, validateRequired } from '../middleware/validate';
 
 const router = Router();
@@ -19,19 +19,25 @@ const router = Router();
 router.use(authenticate);
 router.use(requireTenantContext);
 
+// Enrollment reads: every role, as before - instructors are narrowed in the
+// follow-up PR (Step 1 of fix/permissions-rest-of-api). Named here so every
+// route has an explicit rule (§70).
+const enrollmentReaders = allowAnyRole();
+
 // Get a single enrollment with progress and payment summary
 router.get(
   '/enrollments/:id',
   validateUUID('id'),
+  enrollmentReaders,
   enrollmentController.getEnrollment
 );
 
-// Update an enrollment's program fields. Instructors never change
-// enrollment records (docs/ARCHITECTURE.md §69); everyone else unchanged.
+// Update an enrollment's program fields. Only the office: instructors
+// (docs/ARCHITECTURE.md §69) and viewer (read-only, §70) get 403.
 router.patch(
   '/enrollments/:id',
   validateUUID('id'),
-  requireRole(...NOT_INSTRUCTOR),
+  requireRole(...OFFICE),
   enrollmentController.updateEnrollment
 );
 
@@ -71,6 +77,7 @@ router.post(
 router.get(
   '/enrollments/:id/withdrawal-transcript',
   validateUUID('id'),
+  enrollmentReaders,
   enrollmentController.getWithdrawalTranscript
 );
 
@@ -82,6 +89,7 @@ router.get(
 router.get(
   '/enrollments/:id/payment-status',
   validateUUID('id'),
+  enrollmentReaders,
   enrollmentController.getPaymentStatus
 );
 

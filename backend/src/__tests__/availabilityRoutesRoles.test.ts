@@ -137,16 +137,22 @@ describe('instructor-hours routes: role gates (owner/admin/staff only)', () => {
     expectNoServiceCalls();
   });
 
-  it('routes outside instructor hours are not gated by the hours gate (reading scheduling settings stays open to an instructor)', async () => {
+  it('routes outside instructor hours are not gated by the hours gate (reading scheduling settings: viewer 200, instructor 403 by its own §70 rule)', async () => {
     // (This originally used the time-off read; section 58 later gated
-    // time-off on purpose, so it now uses the settings read, which stays
-    // ungated.) No membership mock is queued: if a role gate ran here it
-    // would take this settings row as the membership and fail.
+    // time-off on purpose, so it now uses the settings read.) Since §70 the
+    // settings read has its own rule - every role but instructor, read from
+    // the role authenticate() loaded, with no membership lookup: if the
+    // hours gate ran here it would take this settings row as the membership
+    // and refuse the viewer.
     const { default: app } = await import('../app');
     mockQuery.mockResolvedValue(queryResult([{ id: 'settings-1', tenant_id: TENANT_ID, buffer_time_between_lessons: 30 }]));
-    const res = await request(app)
+    const asViewer = await request(app)
+      .get('/api/v1/availability/settings')
+      .set('Authorization', `Bearer ${tokenFor('viewer')}`);
+    expect(asViewer.status).toBe(200);
+    const asInstructor = await request(app)
       .get('/api/v1/availability/settings')
       .set('Authorization', `Bearer ${tokenFor('instructor', OWN_INSTRUCTOR_ID)}`);
-    expect(res.status).toBe(200);
+    expect(asInstructor.status).toBe(403);
   });
 });

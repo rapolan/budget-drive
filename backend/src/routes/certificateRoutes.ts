@@ -34,23 +34,23 @@ router.get('/certificates/:id', validateUUID('id'), certificatesOnly, certificat
 router.post(
   '/enrollments/:enrollmentId/certificate',
   validateUUID('enrollmentId'),
-  validateRequired(['serialNumber', 'issueDate']),
   certificatesOnly,
+  validateRequired(['serialNumber', 'issueDate']),
   certificateController.recordCertificate
 );
 
 router.post(
   '/enrollments/:enrollmentId/complete-and-issue-de-certificate',
   validateUUID('enrollmentId'),
-  validateRequired(['serialNumber', 'issueDate']),
   certificatesOnly,
+  validateRequired(['serialNumber', 'issueDate']),
   certificateController.completeAndIssueDeCertificate
 );
 
 router.post(
   '/certificates/void',
-  validateRequired(['serialNumber', 'voidReason', 'issueDate']),
   certificatesOnly,
+  validateRequired(['serialNumber', 'voidReason', 'issueDate']),
   certificateController.recordVoid
 );
 

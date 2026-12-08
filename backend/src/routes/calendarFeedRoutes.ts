@@ -10,12 +10,18 @@ import express from 'express';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
 import calendarFeedService from '../services/calendarFeedService';
+import { allowRoles, allowAnyRole, OFFICE_AND_OWN_INSTRUCTOR } from '../middleware/requireRole';
 
 const router = express.Router();
 
 // All routes in this file require a valid JWT + tenant context
 router.use(authenticate);
 router.use(requireTenantContext);
+
+// Every route names its rule (docs/ARCHITECTURE.md §70): status is any role
+// (an instructor only their own, isOwnFeedOrElevated below); setting up or
+// regenerating a feed is the office or the instructor themself, never
+// viewer.
 
 /**
  * Derives this server's own public base URL from the incoming request
@@ -48,7 +54,7 @@ const isOwnFeedOrElevated = (req: express.Request, instructorId: string): boolea
  * GET /feed/status/:instructorId
  * Get the calendar feed status for an instructor
  */
-router.get('/feed/status/:instructorId', async (req, res) => {
+router.get('/feed/status/:instructorId', allowAnyRole(), async (req, res) => {
   try {
     const { instructorId } = req.params;
     const tenantId = (req as any).tenantId;
@@ -75,7 +81,7 @@ router.get('/feed/status/:instructorId', async (req, res) => {
  * POST /feed/setup/:instructorId
  * Setup/create a calendar feed for an instructor
  */
-router.post('/feed/setup/:instructorId', async (req, res) => {
+router.post('/feed/setup/:instructorId', allowRoles(...OFFICE_AND_OWN_INSTRUCTOR), async (req, res) => {
   try {
     const { instructorId } = req.params;
     const tenantId = (req as any).tenantId;

@@ -51,9 +51,24 @@ describe('GET /api/v1/onboarding/status', () => {
     expect(res.body.data.onboardingCompletedAt).toBeNull();
   });
 
-  it('allows an instructor to read it too - read-only, harmless', async () => {
+  // No instructor screen reads it, so since fix/permissions-rest-of-api
+  // (docs/ARCHITECTURE.md §70) instructors get 403; viewer still reads it.
+  it('refuses an instructor with 403, before any query', async () => {
     const { default: app } = await import('../app');
     const token = signToken('instructor-1', TENANT_UUID, 'instructor');
+
+    const res = await request(app)
+      .get('/api/v1/onboarding/status')
+      .set('Authorization', `Bearer ${token}`)
+      .set('X-Tenant-Id', TENANT_UUID);
+
+    expect(res.status).toBe(403);
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it('a viewer can still read it - read-only', async () => {
+    const { default: app } = await import('../app');
+    const token = signToken('viewer-1', TENANT_UUID, 'viewer');
 
     mockQuery.mockResolvedValueOnce(
       queryResult([{ tenant_id: TENANT_UUID, onboarding_completed_at: null }])

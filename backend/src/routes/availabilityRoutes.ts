@@ -7,7 +7,7 @@ import { Router } from 'express';
 import * as availabilityController from '../controllers/availabilityController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
-import { requireRole } from '../middleware/requireRole';
+import { requireRole, allowRoles, NOT_INSTRUCTOR } from '../middleware/requireRole';
 import {
   validateRequired,
   validateUUID,
@@ -36,7 +36,7 @@ router.use(requireTenantContext);
 // instructor-role screen (My Today / My Students / My Profile) touches them
 // (fix/availability-roles-and-transaction, section 57).
 // Scheduling-settings writes and time-off routes have their own gates below
-// (section 58); slot-search/booking-check routes are not role-gated.
+// (section 58); slot-search/booking-check routes use bookingReaders (§70).
 const hoursReaders = requireRole('owner', 'admin', 'staff');
 const hoursWriters = requireRole('owner', 'admin', 'staff');
 // School-wide scheduling settings: only owner/admin change them - the only
@@ -47,6 +47,12 @@ const settingsWriters = requireRole('owner', 'admin');
 // page (owner/admin/staff) uses it; no instructor-role screen does
 // (fix/availability-remaining-gates, section 58).
 const timeOffUsers = requireRole('owner', 'admin', 'staff');
+// Reading scheduling settings and the booking helpers (slot search, date
+// presets, conflict and booking checks - POSTs that change nothing): only
+// the office books lessons, and no instructor screen uses them, so
+// instructors get 403; viewer keeps the reads it had (docs/ARCHITECTURE.md
+// §70).
+const bookingReaders = allowRoles(...NOT_INSTRUCTOR);
 
 // =====================================================
 // INSTRUCTOR AVAILABILITY ROUTES
@@ -109,6 +115,7 @@ router.put(
 // Get scheduling settings
 router.get(
   '/availability/settings',
+  bookingReaders,
   availabilityController.getSchedulingSettings
 );
 
@@ -190,6 +197,7 @@ router.delete(
 // Find available time slots
 router.post(
   '/availability/find-slots',
+  bookingReaders,
   validateRequired(['startDate', 'endDate', 'duration']),
   validateNumeric(['duration']),
   availabilityController.findAvailableSlots
@@ -198,6 +206,7 @@ router.post(
 // Find available time slots ranked by proximity to a pickup zip
 router.post(
   '/availability/find-slots-ranked',
+  bookingReaders,
   validateRequired(['studentId', 'pickupZip', 'duration']),
   validateNumeric(['duration']),
   validateDateRangePair('startDate', 'endDate'),
@@ -207,12 +216,14 @@ router.post(
 // Server-computed date-range preset boundaries for the booking wizard
 router.get(
   '/availability/date-presets',
+  bookingReaders,
   availabilityController.getDatePresets
 );
 
 // Check for conflicts
 router.post(
   '/availability/check-conflicts',
+  bookingReaders,
   validateRequired(['instructorId', 'studentId', 'startTime', 'endTime']),
   availabilityController.checkConflicts
 );
@@ -220,6 +231,7 @@ router.post(
 // Validate booking
 router.post(
   '/availability/validate-booking',
+  bookingReaders,
   validateRequired(['instructorId', 'studentId', 'startTime', 'endTime']),
   availabilityController.validateBooking
 );
