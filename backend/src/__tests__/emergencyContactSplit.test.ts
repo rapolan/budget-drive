@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
-import { mockQuery, resetMockQuery, queryResult, mockGetClient, mockClientQuery, resetMockClient } from './mocks/database';
+import { mockQuery, resetMockQuery, queryResult, mockGetClient, mockClientQuery, resetMockClient, mockRoleLookup } from './mocks/database';
 
 vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockGetClient }));
 
@@ -26,6 +26,7 @@ describe('emergency contact split first/last name fields', () => {
   it('creates a student with split emergency contact first/last name fields', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce(queryResult([])); // getTenantSettings (pre-transaction)
 
@@ -74,6 +75,7 @@ describe('emergency contact split first/last name fields', () => {
   it('updates only emergencyContactLastName without touching first name', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: STUDENT_ID, tenant_id: TENANT_ID, emergency_contact_last_name: 'Smith' }])
@@ -98,6 +100,7 @@ describe('emergency contact split first/last name fields', () => {
   it('the INSERT no longer references the dropped legacy columns', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce(queryResult([])); // getTenantSettings (pre-transaction)
 

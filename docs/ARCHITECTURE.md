@@ -2537,7 +2537,7 @@ Two student routes gave instructors data they must not have. Fixed in `studentCo
 
 The instructor's own screens (Today, My Students, Profile) never call either route; they use `GET /students/instructor/:id` and lessons. A click-through confirms they are unchanged.
 
-**Still open (found in the audit, not fixed here).** Checked against a real database as a linked instructor, using a student assigned to a different instructor:
+**Found in the audit, not fixed here; all fixed by §69** (fix/instructor-permissions). Checked against a real database as a linked instructor, using a student assigned to a different instructor:
 
 - **Money still sent to instructors:**
   - `GET /students` and `GET /students/:id` still send `activeEnrollment.paymentArrangement{SetAt,SetBy,Note}`.
@@ -2562,6 +2562,46 @@ The instructor's own screens (Today, My Students, Profile) never call either rou
   - `/write-offs` and `/close-out` give 403 via `requireRole`.
 
 See TESTING.md §2.101.
+
+## 69. Instructor permissions: deny by default on /students (fix/instructor-permissions)
+
+**Rule.** An instructor sees only the students assigned to them, never money, and changes no student, guardian, enrollment, archive or fee record. Owner, admin and staff are unchanged. Everything stays tenant-scoped: another school's id is still 404.
+
+**Mechanism (`middleware/requireRole.ts`).**
+
+- `requireRole(...roles)` now returns a middleware tagged with `allowedRoles`, so a test can read each route's rule from the router.
+- `NOT_INSTRUCTOR` = owner, admin, staff, viewer. A route gated with `requireRole(...NOT_INSTRUCTOR)` refuses an instructor with **403 before any handler runs**, so nothing is written.
+- `allowAnyRole()` is the explicit "every signed-in role" rule for the five reads instructors may call. It makes no database query; `authenticate()` has already loaded the current role. The controller then narrows an instructor to their own assigned students and strips money.
+- **Deny by default:** `studentRoutePermissions.test.ts` walks every route the running app registers. It fails CI if any `/students*` route has no rule, or a rule placed after the handler. It also fails if instructors can reach any `/students*` route outside the five reads in the table below. A route added later without a rule fails CI.
+- **Viewer is unchanged.** It is in `NOT_INSTRUCTOR`, so it keeps whatever it could do before, writes included. Tightening viewer is a separate decision.
+
+**Routes changed** (instructor only; every other role is as before):
+
+| Route | Before (instructor) | After (instructor) |
+|---|---|---|
+| `PUT /students/:id` | 200, record changed | 403, nothing changed |
+| `POST /students`, `POST /students/with-guardian` | 201, student created | 403, nothing created |
+| `POST /students/:id/enrollments`, `POST /students/:id/enroll-in-btw` | 201, enrollment created (response had price) | 403 |
+| `PATCH /enrollments/:id` | 200 | 403 |
+| `POST /students/:id/archive`, `/archive-hold`, `/archive-hold/clear`, `/restore` | allowed | 403 |
+| `POST /students/:id/guardians`, `DELETE /students/:id/guardians/:guardianId`, `PUT .../:guardianId/primary`, `PUT .../:guardianId` | allowed | 403 |
+| `POST /guardians`, `PUT /guardians/:id`, `DELETE /guardians/:id` | allowed | 403 |
+| `POST /students/:studentId/fee-flags/mark-paid`, `POST /fee-flags/:id/waive`, `POST /fee-flags/:id/record-payment` | allowed | 403 |
+| `GET /students/archive`, `/archive-held`, `/archive-worklist` | the whole school's lists | 403 |
+| `GET /students/:studentId/fee-flags` | any student's fee amounts | 403 |
+| `GET /students/:id/guardians` | any student's guardians | own assigned students only, else 403; another school's student 404 |
+| `GET /students`, `GET /students/:id` (and `/students/instructor/:id`, `/students/:id/enrollments`) | `totalCost` and `paymentArrangement{SetAt,SetBy,SetByName,Note}` on `activeEnrollment` and `enrollments[]` | none of those, at any depth (`enrollmentWithoutMoney`, `withoutMoney`) |
+
+**Instructor screens make no blocked call.** My Schedule, lesson details, My Students (Active and History), and My Profile only read: `/auth/me`, `/tenant/*`, `/instructors/me`, `/lessons/instructor/:id`, `/students/instructor/:id`, and the calendar feed and Google status. Their writes are lesson complete, no-show and cancel, calendar feed setup, Google connect, and logout. None is on the list above.
+
+**Still open (outside `/students`, not changed here):**
+
+- **Guardians:** `GET /guardians`, `/guardians/candidates`, `/guardians/exact-match`, `/guardians/:id` and `/guardians/:id/students` let an instructor read any guardian in the school.
+- **Enrollments:** `GET /enrollments/:id` and `GET /enrollments/:id/payment-status` send money for any enrollment. `GET /enrollments/:id/withdrawal-transcript` is open to every role.
+- **Fee flags:** `GET /instructors/:instructorId/fee-flags` has no role gate. The UI shows it only on the admin Earnings page.
+- **Lesson cancel:** an instructor cancelling a lesson can still create a fee flag server-side. That is the lesson flow, not a fee-record edit.
+
+See TESTING.md §2.102.
 
 ---
 

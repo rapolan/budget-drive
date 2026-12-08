@@ -8,12 +8,18 @@ import * as guardianController from '../controllers/guardianController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
 import { validateUUID, validateRequiredOneOf } from '../middleware/validate';
+import { requireRole, NOT_INSTRUCTOR } from '../middleware/requireRole';
 
 const router = Router();
 
 // All guardian routes require authentication and tenant context
 router.use(authenticate);
 router.use(requireTenantContext);
+
+// Instructors never change guardian records (docs/ARCHITECTURE.md §69):
+// create, edit and delete are 403 for them. Owner/admin/staff/viewer
+// unchanged.
+const notInstructor = requireRole(...NOT_INSTRUCTOR);
 
 // Get all guardians (paginated)
 router.get(
@@ -38,6 +44,7 @@ router.get(
 // Create new guardian
 router.post(
   '/guardians',
+  notInstructor,
   validateRequiredOneOf([['email'], ['phone']]),
   guardianController.createGuardian
 );
@@ -53,6 +60,7 @@ router.get(
 router.put(
   '/guardians/:id',
   validateUUID('id'),
+  notInstructor,
   guardianController.updateGuardian
 );
 
@@ -60,6 +68,7 @@ router.put(
 router.delete(
   '/guardians/:id',
   validateUUID('id'),
+  notInstructor,
   guardianController.deleteGuardian
 );
 

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
-import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
+import { mockQuery, resetMockQuery, queryResult, mockRoleLookup } from './mocks/database';
 
 vi.mock('../config/database', () => ({ query: mockQuery }));
 
@@ -31,6 +31,7 @@ describe('PATCH /api/v1/enrollments/:id trackOverride', () => {
   it('sets track_override when trackOverride is provided', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: ENROLLMENT_ID, tenant_id: TENANT_ID, track_override: 'hours' }])
@@ -55,6 +56,7 @@ describe('PATCH /api/v1/enrollments/:id trackOverride', () => {
   it('clears track_override when trackOverride is explicitly null', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: ENROLLMENT_ID, tenant_id: TENANT_ID, track_override: null }])
@@ -79,6 +81,7 @@ describe('PATCH /api/v1/enrollments/:id trackOverride', () => {
   it('does not touch track_override when the field is omitted entirely', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: ENROLLMENT_ID, tenant_id: TENANT_ID, hours_required: 8 }])

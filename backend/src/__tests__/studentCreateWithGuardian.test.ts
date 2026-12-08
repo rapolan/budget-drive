@@ -8,8 +8,7 @@ import {
   mockGetClient,
   mockClientQuery,
   mockClientRelease,
-  resetMockClient,
-} from './mocks/database';
+  resetMockClient, mockRoleLookup } from './mocks/database';
 
 vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockGetClient }));
 
@@ -45,6 +44,7 @@ describe('POST /api/v1/students/with-guardian', () => {
   it('happy path mode=new: BEGIN, student INSERT, guardian INSERT, link INSERT, COMMIT', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     // Pre-BEGIN, on the pooled query: getTenantSettings (the age check,
     // now also reused for hoursRequired), then the exact-match check for
@@ -92,6 +92,7 @@ describe('POST /api/v1/students/with-guardian', () => {
   it('happy path mode=existing: BEGIN, student INSERT, guardian existence SELECT, link INSERT, COMMIT', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce(queryResult([])); // getTenantSettings (no exact-match check - mode: 'existing')
 
@@ -124,6 +125,7 @@ describe('POST /api/v1/students/with-guardian', () => {
   it('two guardians linked atomically: first defaults primary, second does not', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce(queryResult([])); // getTenantSettings (both mode: 'existing' - no exact-match checks)
 
@@ -173,6 +175,7 @@ describe('POST /api/v1/students/with-guardian', () => {
   it('two guardians: caller explicitly marks the second primary, and that one ends up primary', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce(queryResult([])); // getTenantSettings
 
@@ -308,6 +311,7 @@ describe('POST /api/v1/students/with-guardian', () => {
   it('accepts a minor with no phone of their own when the new guardian has an email (guardian contact satisfies the requirement)', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery
       .mockResolvedValueOnce(queryResult([])) // getTenantSettings (age check)
@@ -336,6 +340,7 @@ describe('POST /api/v1/students/with-guardian', () => {
   it('rejects with 400 before opening a transaction when a minor has no phone/email of their own and the linked existing guardian also has neither', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery
       .mockResolvedValueOnce(queryResult([])) // getTenantSettings (age check)
@@ -356,6 +361,7 @@ describe('POST /api/v1/students/with-guardian', () => {
   it('rejects with 400 before opening a transaction when an adult has no phone of their own, even with a guardian contact', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce(queryResult([])); // getTenantSettings (age check)
 
@@ -374,6 +380,7 @@ describe('POST /api/v1/students/with-guardian', () => {
   it('rejects with 400 before opening a transaction when guardians is an empty array', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce(queryResult([])); // getTenantSettings (age check, runs before the guardians-required check)
 
@@ -392,6 +399,7 @@ describe('POST /api/v1/students/with-guardian', () => {
   it('rejects a duplicate guardian reference within one request (same guardianId twice) before opening a transaction', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce(queryResult([])); // getTenantSettings (age check)
 
@@ -414,6 +422,7 @@ describe('POST /api/v1/students/with-guardian', () => {
   it('rejects a duplicate guardian reference within one request (two new guardians sharing an email) before opening a transaction', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce(queryResult([])); // getTenantSettings (age check)
 
@@ -436,6 +445,7 @@ describe('POST /api/v1/students/with-guardian', () => {
   it('rejects with 409 and never opens a transaction when a new guardian exact-matches an existing one', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     // getTenantSettings (the age check) runs first, then findExactGuardianMatch
     // (pooled query) returns a match for the one new guardian.
@@ -460,6 +470,7 @@ describe('POST /api/v1/students/with-guardian', () => {
   it('rejects with 400 when more than one guardian is explicitly marked primary', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce(queryResult([])); // getTenantSettings (age check)
 

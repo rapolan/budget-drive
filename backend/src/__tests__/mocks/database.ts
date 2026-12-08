@@ -18,6 +18,17 @@ export const queryResult = (rows: any[]) => ({
 });
 
 /**
+ * requireRole's fresh membership lookup - the first `query()` a gated route
+ * makes, before any validator or handler. Queue it before the handler's own
+ * results: `mockRoleLookup('staff')`.
+ */
+export const mockRoleLookup = (role: string) =>
+  mockQuery.mockResolvedValueOnce(queryResult([{ role, status: 'active' }]));
+
+/** Matches the SQL of that lookup, to tell it apart from handler queries. */
+export const ROLE_LOOKUP_SQL = /FROM user_tenant_memberships/;
+
+/**
  * Shared mock for `getClient()` from `config/database`, used by services
  * that run a real BEGIN/COMMIT transaction (e.g. studentGuardianService's
  * primary-guardian promotion). Register alongside mockQuery:

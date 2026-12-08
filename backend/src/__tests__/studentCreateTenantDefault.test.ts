@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
-import { mockQuery, resetMockQuery, queryResult, mockGetClient, mockClientQuery, resetMockClient } from './mocks/database';
+import { mockQuery, resetMockQuery, queryResult, mockGetClient, mockClientQuery, resetMockClient, mockRoleLookup } from './mocks/database';
 
 vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockGetClient }));
 
@@ -48,6 +48,7 @@ describe('POST /api/v1/students - tenant default hours', () => {
   it('inherits the tenant live default_hours_required when hoursRequired is omitted', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     // getTenantSettings runs once, pre-transaction (the age check resolves
     // the tenant's timezone first, and its result is reused for the
@@ -80,6 +81,7 @@ describe('POST /api/v1/students - tenant default hours', () => {
   it('an explicit hoursRequired in the payload still wins over the tenant default', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     // getTenantSettings still runs (for the age check) even though the
     // explicit hoursRequired means its result is never used for hours.

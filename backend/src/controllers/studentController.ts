@@ -14,14 +14,42 @@ import * as creditRefundService from '../services/creditRefundService';
 import { getTenantId } from '../middleware/tenantContext';
 import { AppError } from '../middleware/errorHandler';
 
+/** The money fields an enrollment can carry: price, balance, payment arrangement (when, by whom, note). */
+type EnrollmentMoneyKey =
+  | 'totalCost'
+  | 'paymentSummary'
+  | 'paymentArrangementSetAt'
+  | 'paymentArrangementSetBy'
+  | 'paymentArrangementSetByName'
+  | 'paymentArrangementNote';
+
+/**
+ * An enrollment as an instructor may see it: no price (totalCost), no
+ * balance (paymentSummary: paid / owed / credit) and no payment
+ * arrangement (when, by whom, note). Everything else (program, status,
+ * progress, attendance, completion) is unchanged.
+ */
+function enrollmentWithoutMoney<T extends object>(enrollment: T): Omit<T, EnrollmentMoneyKey> {
+  const {
+    totalCost: _totalCost,
+    paymentSummary: _paymentSummary,
+    paymentArrangementSetAt: _setAt,
+    paymentArrangementSetBy: _setBy,
+    paymentArrangementSetByName: _setByName,
+    paymentArrangementNote: _note,
+    ...rest
+  } = enrollment as T & Record<string, unknown>;
+  return rest as Omit<T, EnrollmentMoneyKey>;
+}
+
 /**
  * Payment/balance data stays admin-only - never shown to instructors. One
- * helper so every student read strips the same fields (paymentSummary, the
- * fee badge, and the Balance box's balance) - including each enrollment's
- * own paymentSummary on the single-student read, which carries the same
- * owed/credit/paid figures per enrollment.
+ * helper so every student read strips the same fields at any depth: the
+ * student's own (paymentSummary, the fee badge, the Balance box's balance)
+ * and every enrollment it carries (enrollments[] on the single-student
+ * read, activeEnrollment on every read) via enrollmentWithoutMoney.
  */
-function withoutMoney<T extends { paymentSummary?: unknown; hasOutstandingFee?: unknown; outstandingFeeAmount?: unknown; balance?: unknown; enrollments?: unknown }>(
+function withoutMoney<T extends { paymentSummary?: unknown; hasOutstandingFee?: unknown; outstandingFeeAmount?: unknown; balance?: unknown; enrollments?: unknown; activeEnrollment?: unknown }>(
   student: T
 ): Omit<T, 'paymentSummary' | 'hasOutstandingFee' | 'outstandingFeeAmount' | 'balance'> {
   const {
@@ -31,37 +59,13 @@ function withoutMoney<T extends { paymentSummary?: unknown; hasOutstandingFee?: 
     balance: _balance,
     ...rest
   } = student;
-  if (Array.isArray(rest.enrollments)) {
-    return {
-      ...rest,
-      enrollments: rest.enrollments.map((e: { paymentSummary?: unknown }) => {
-        const { paymentSummary: _enrollmentMoney, ...enrollment } = e;
-        return enrollment;
-      }),
-    };
-  }
-  return rest;
-}
-
-/**
- * An enrollment as an instructor may see it: no price (totalCost), no
- * balance (paymentSummary: paid / owed / credit) and no payment
- * arrangement marker. Everything else (program, status, progress,
- * attendance, completion) is unchanged.
- */
-function enrollmentWithoutMoney<T extends object>(enrollment: T): Omit<
-  T,
-  'totalCost' | 'paymentSummary' | 'paymentArrangementSetAt' | 'paymentArrangementSetBy' | 'paymentArrangementNote'
-> {
-  const {
-    totalCost: _totalCost,
-    paymentSummary: _paymentSummary,
-    paymentArrangementSetAt: _setAt,
-    paymentArrangementSetBy: _setBy,
-    paymentArrangementNote: _note,
-    ...rest
-  } = enrollment as T & Record<string, unknown>;
-  return rest as Omit<T, 'totalCost' | 'paymentSummary' | 'paymentArrangementSetAt' | 'paymentArrangementSetBy' | 'paymentArrangementNote'>;
+  return {
+    ...rest,
+    ...(Array.isArray(rest.enrollments) ? { enrollments: rest.enrollments.map(enrollmentWithoutMoney) } : {}),
+    ...(rest.activeEnrollment && typeof rest.activeEnrollment === 'object'
+      ? { activeEnrollment: enrollmentWithoutMoney(rest.activeEnrollment) }
+      : {}),
+  };
 }
 
 /**
@@ -310,6 +314,18 @@ export const getStudentsByInstructor = asyncHandler(async (req: Request, res: Re
 export const getGuardiansForStudent = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = getTenantId(req);
   const { id } = req.params;
+
+  // Instructors: only their own assigned students' guardians (same 403 as
+  // GET /students/:id). Another school's student id is 404 for an
+  // instructor; for everyone else the read is unchanged (tenant-scoped in
+  // the service).
+  if (req.user?.role === 'instructor') {
+    const student = await studentService.getStudentById(id, tenantId);
+    if (!student) throw new AppError('Student not found', 404);
+    if (!isAssignedInstructor(student, req.user.instructorId)) {
+      throw new AppError('Access denied: You can only view your own assigned students', 403);
+    }
+  }
 
   const guardians = await studentGuardianService.getGuardiansForStudent(id, tenantId);
 

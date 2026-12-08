@@ -2353,7 +2353,83 @@ cd frontend && npx playwright test --config=playwright.instructor-access.config.
   - Every API call succeeds, nothing calls `/students/status/`, no `$` appears, and there's no sideways scroll at 375px.
 - **Owner:** Ava Mitchell's Enrollments tab loads with no failed calls.
 
-**Pass:** 4 passed.
+**Pass:** 4 passed. §2.102 extended this spec. It now runs 6 tests, and the owner test also covers staff.
+
+---
+
+### 2.102 Instructor permissions (fix/instructor-permissions)
+
+See `docs/ARCHITECTURE.md` §69.
+
+**Deny-by-default meta-test (mocked database):**
+
+```bash
+cd backend && npx vitest run src/__tests__/studentRoutePermissions.test.ts
+```
+
+It walks `app._router.stack`, nested routers included, and collects every `/students*` route (29 today). It has 3 tests:
+
+- **Sanity:** the walk finds the routes, including `GET /students/:id` and `POST .../fee-flags/mark-paid`.
+- **Rule before handler:** no route lacks a `requireRole`/`allowAnyRole` rule, and each rule runs before the final handler.
+- **Instructor allow-list:** instructors reach exactly `GET /students`, `/students/:id`, `/students/:id/enrollments`, `/students/:id/guardians` and `/students/instructor/:instructorId`, and no write.
+
+A new `/students` route added without a rule fails the second test.
+
+**Backend, real database** (`TZ=UTC`, `TEST_DATABASE_URL` as in §2.99):
+
+```bash
+cd backend && npx vitest run src/__tests__/instructorPermissionsRealDb.integration.test.ts
+```
+
+**Setup.** Two schools. Each school has:
+
+- an instructor linked to the instructor login, plus a second instructor;
+- an owner and a staff user;
+- four students: assigned, unassigned, archived and archive-held.
+
+Each student has a priced BTW enrollment with a payment arrangement, a lesson, a $120 payment, a linked primary guardian and a $40 fee flag.
+
+**Pass (5 tests):**
+
+- **Writes:** each of the 20 instructor writes in ARCHITECTURE §69 returns 403, and an md5 fingerprint of every row of every tenant table in both schools is identical before and after. Each request sends the real frontend payload (StudentModal form data, the link, enroll and archive bodies).
+- **Instructor reads:**
+  - the archive lists and `GET /students/:id/fee-flags` return 403;
+  - an unassigned student's guardians return 403, and another school's return 404;
+  - their own student's guardians return 200.
+- **No money:** `GET /students`, `/students/:id`, `/students/instructor/:id?includeHistory=true` and `/students/:id/enrollments` have no price, balance or payment-arrangement key at any depth, and still contain the assigned student.
+- **Owner and staff, unchanged:**
+  - the archive lists and fee flags (amount 40) still return;
+  - guardians are present;
+  - `enrollments[0].totalCost` is 300;
+  - the arrangement note and balance are present.
+- **Staff writes:** staff pass the role gate on all 20 writes. A business-rule 403 is still allowed, for example record-payment when the tenant's fees are paid to the instructor.
+
+**Run against the old code** (routes, controllers and middleware stashed), 5 of the 8 new tests fail:
+
+- the meta-test's rule and allow-list tests;
+- writes (`PUT /students/:id` returned 200 and changed `students`);
+- instructor reads;
+- no money.
+
+The meta-test's sanity check, owner and staff unchanged, and staff writes pass both before and after.
+
+Ten existing mocked-database route tests now queue `mockRoleLookup('staff')` from `mocks/database.ts` first, because the routes they call run `requireRole`'s membership query before the handler. Where a test asserted "no query on a 400", it now asserts exactly one query, the role lookup.
+
+**Click-through (Playwright, against `npm run local-env`):**
+
+```bash
+cd frontend && npx playwright test --config=playwright.instructor-access.config.ts
+```
+
+It runs at 375px and 1280px:
+
+- **Instructor Marcus Webb:** every screen and check from §2.101.
+- **Owner and staff:**
+  - Ava Mitchell's fee flags and Enrollments tab load (Balance box and enrollment actions present).
+  - Every Archive tab (Ready to Archive, Held, Sealed Archive) finishes loading.
+  - The students list, fee-flags, enrollments and three archive calls each return 200, and no call fails.
+
+**Pass:** 6 passed.
 
 ---
 

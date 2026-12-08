@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
-import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
+import { mockQuery, resetMockQuery, queryResult, mockRoleLookup, ROLE_LOOKUP_SQL } from './mocks/database';
 
 vi.mock('../config/database', () => ({ query: mockQuery }));
 
@@ -25,6 +25,7 @@ describe('guardian CRUD', () => {
   it('updates a single field on a guardian', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     // 1. pre-check read (email/phone changing) 2. the UPDATE itself
     mockQuery
@@ -51,6 +52,7 @@ describe('guardian CRUD', () => {
   it('updates firstName without touching email/phone (no pre-check read needed)', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: GUARDIAN_ID, tenant_id: TENANT_ID, first_name: 'Janet' }])
@@ -62,9 +64,11 @@ describe('guardian CRUD', () => {
       .send({ firstName: 'Janet' });
 
     expect(res.status).toBe(200);
-    // Only the UPDATE should have run - no pre-check read since
-    // email/phone weren't touched.
-    expect(mockQuery).toHaveBeenCalledTimes(1);
+    // Only the role lookup and the UPDATE should have run - no pre-check
+    // read since email/phone weren't touched.
+    expect(mockQuery).toHaveBeenCalledTimes(2);
+    expect(mockQuery.mock.calls[0][0]).toMatch(ROLE_LOOKUP_SQL);
+    expect(mockQuery.mock.calls[1][0]).toMatch(/UPDATE guardians/);
   });
 
   it('returns 400 with no fields to update and no authenticated user', async () => {
@@ -84,6 +88,7 @@ describe('guardian CRUD', () => {
   it('returns 404 updating a nonexistent guardian', async () => {
     const { default: app } = await import('../app');
     const token = signToken('staff-1');
+    mockRoleLookup('staff'); // requireRole's membership lookup runs first
 
     // 1. pre-check read (email being changed) - returns nothing, guardian not found
     mockQuery.mockResolvedValueOnce(queryResult([]));
