@@ -7,7 +7,7 @@ import * as feeFlagController from '../controllers/feeFlagController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
 import { validateUUID } from '../middleware/validate';
-import { requireRole, allowAnyRole, NOT_INSTRUCTOR, OFFICE } from '../middleware/requireRole';
+import { requireRole, allowRoles, NOT_INSTRUCTOR, OFFICE } from '../middleware/requireRole';
 
 const router = Router();
 
@@ -28,12 +28,14 @@ router.get(
   feeFlagController.getOutstandingFlagsForStudent
 );
 
+// An instructor's fee flags (the admin Earnings page): owner/admin and
+// viewer read any instructor's; an instructor reads only their own, trimmed
+// (the controller refuses another instructor's id with 403); staff 403 -
+// staff read fees per student above (docs/ARCHITECTURE.md §71).
 router.get(
   '/instructors/:instructorId/fee-flags',
   validateUUID('instructorId'),
-  // Every role, as before - owner/admin only in the follow-up PR (Step 1 of
-  // fix/permissions-rest-of-api). Named so every route has a rule (§70).
-  allowAnyRole(),
+  allowRoles('owner', 'admin', 'viewer', 'instructor'),
   feeFlagController.getFeeFlagsForInstructor
 );
 

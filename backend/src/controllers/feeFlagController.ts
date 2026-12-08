@@ -26,19 +26,47 @@ export const getOutstandingFlagsForStudent = asyncHandler(async (req: Request, r
 });
 
 /**
+ * What an instructor sees of a fee flag from their own lesson
+ * (docs/ARCHITECTURE.md §71): who, which lesson day, the fee's own amount
+ * and where it stands. Never the waive reason, who waived it, the payment
+ * it became, or any other money.
+ */
+export function feeFlagForInstructorView(flag: feeFlagService.FeeFlagForInstructor) {
+  return {
+    id: flag.id,
+    studentId: flag.studentId,
+    studentName: flag.studentName,
+    lessonId: flag.lessonId,
+    lessonDate: flag.lessonDate,
+    reason: flag.reason, // 'No-show' / 'Late cancellation' - the fee type, not a waive reason
+    amount: Number(flag.amount),
+    status: flag.status,
+    waivedOn: flag.waivedOn,
+    paidOn: flag.paidOn,
+  };
+}
+
+/**
  * @route   GET /api/v1/instructors/:instructorId/fee-flags
  * @desc    Fee flags sourced from an instructor's lessons - read-only, never totalled
- * @access  Private
+ * @access  owner/admin/viewer: any instructor's, every field. An instructor:
+ *          their own only (another instructor's id -> 403), trimmed by
+ *          feeFlagForInstructorView. Staff: 403 at the route (§71).
  */
 export const getFeeFlagsForInstructor = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = getTenantId(req);
   const { instructorId } = req.params;
+  const isInstructor = req.user?.role === 'instructor';
+
+  if (isInstructor && req.user?.instructorId !== instructorId) {
+    throw new AppError('You can only view fees from your own lessons', 403);
+  }
 
   const flags = await feeFlagService.getFeeFlagsForInstructor(tenantId, instructorId);
 
   res.json({
     success: true,
-    data: flags,
+    data: isInstructor ? flags.map(feeFlagForInstructorView) : flags,
   });
 });
 

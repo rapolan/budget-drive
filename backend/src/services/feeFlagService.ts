@@ -36,6 +36,7 @@ import { AppError } from '../middleware/errorHandler';
 import { keysToCamel } from '../utils/caseConversion';
 import { createLogger } from '../utils/logger';
 import { getTenantSettings } from './tenantService';
+import { resolveTenantTimezone, tenantLocalDateSql } from '../utils/tenantTime';
 import * as paymentService from './paymentService';
 
 const logger = createLogger('FeeFlagService');
@@ -60,6 +61,11 @@ export interface FeeFlag {
 
 export interface FeeFlagForInstructor extends FeeFlag {
   studentName: string;
+  // The lesson's date, and the days it was waived / paid, as the school's
+  // own YYYY-MM-DD (resolved in SQL in the tenant's timezone, §7).
+  lessonDate: string;
+  waivedOn: string | null;
+  paidOn: string | null;
 }
 
 /**
@@ -149,14 +155,20 @@ export const getFeeFlagsForInstructor = async (
   tenantId: string,
   instructorId: string
 ): Promise<FeeFlagForInstructor[]> => {
+  const tenantSettings = await getTenantSettings(tenantId);
+  const timezone = resolveTenantTimezone(tenantSettings?.timezone);
+
   const result = await query(
-    `SELECT ff.*, s.full_name AS "studentName"
+    `SELECT ff.*, s.full_name AS "studentName",
+            l.date::text AS "lessonDate",
+            CASE WHEN ff.waived_at IS NULL THEN NULL ELSE ${tenantLocalDateSql('ff.waived_at', 3)} END AS "waivedOn",
+            CASE WHEN ff.paid_at IS NULL THEN NULL ELSE ${tenantLocalDateSql('ff.paid_at', 3)} END AS "paidOn"
      FROM fee_flags ff
      JOIN lessons l ON l.id = ff.lesson_id AND l.tenant_id = ff.tenant_id
      JOIN students s ON s.id = ff.student_id AND s.tenant_id = ff.tenant_id
      WHERE ff.tenant_id = $1 AND l.instructor_id = $2
      ORDER BY ff.created_at DESC`,
-    [tenantId, instructorId]
+    [tenantId, instructorId, timezone]
   );
 
   return result.rows.map(keysToCamel) as FeeFlagForInstructor[];

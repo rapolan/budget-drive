@@ -8,7 +8,7 @@ import * as guardianController from '../controllers/guardianController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
 import { validateUUID, validateRequiredOneOf } from '../middleware/validate';
-import { requireRole, allowAnyRole, OFFICE } from '../middleware/requireRole';
+import { requireRole, allowRoles, NOT_INSTRUCTOR, OFFICE } from '../middleware/requireRole';
 
 const router = Router();
 
@@ -20,10 +20,11 @@ router.use(requireTenantContext);
 // 403 for instructors (docs/ARCHITECTURE.md §69) and for viewer, which is
 // read-only (§70). Owner/admin/staff unchanged.
 const officeWrite = requireRole(...OFFICE);
-// Guardian reads: every role, as before - instructors are narrowed in the
-// follow-up PR (Step 1 of fix/permissions-rest-of-api). Named here so every
-// route has an explicit rule (§70).
-const guardianReaders = allowAnyRole();
+// Guardian reads: no instructor screen uses them (an instructor reads only
+// their own students' guardians, via /students/:id/guardians), so an
+// instructor gets 403 here before any query (docs/ARCHITECTURE.md §71).
+// Viewer still reads them.
+const guardianReaders = allowRoles(...NOT_INSTRUCTOR);
 
 // Get all guardians (paginated)
 router.get(
