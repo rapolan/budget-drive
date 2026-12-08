@@ -8,6 +8,36 @@ import { asyncHandler } from '../middleware/errorHandler';
 import * as instructorService from '../services/instructorService';
 import * as instructorServiceAreaService from '../services/instructorServiceAreaService';
 import { getTenantId } from '../middleware/tenantContext';
+import type { Instructor } from '../types';
+
+/**
+ * An instructor's personal fields: home address, date of birth and their
+ * own driver's license (a different credential from the instructor
+ * license). Only the office (owner/admin/staff), or the instructor reading
+ * their own record, sees them; a viewer or any other caller gets the record
+ * without them (docs/ARCHITECTURE.md §71). Work contact (email, phone),
+ * credentials and pay are not personal in this sense and stay.
+ */
+const PERSONAL_FIELDS = [
+  'dateOfBirth',
+  'address',
+  'addressLine1',
+  'addressLine2',
+  'city',
+  'state',
+  'zipCode',
+  'driversLicenseNumber',
+  'driversLicenseExpiration',
+] as const satisfies readonly (keyof Instructor)[];
+
+export function instructorForCaller(req: Request, instructor: Instructor): Instructor | Omit<Instructor, (typeof PERSONAL_FIELDS)[number]> {
+  const role = req.user?.role;
+  if (role === 'owner' || role === 'admin' || role === 'staff') return instructor;
+  if (role === 'instructor' && req.user?.instructorId === instructor.id) return instructor;
+  const safe: Partial<Instructor> = { ...instructor };
+  for (const field of PERSONAL_FIELDS) delete safe[field];
+  return safe as Omit<Instructor, (typeof PERSONAL_FIELDS)[number]>;
+}
 
 /**
  * @route   GET /api/v1/instructors
@@ -19,15 +49,10 @@ export const getAllInstructors = asyncHandler(async (req: Request, res: Response
 
   const instructors = await instructorService.getAllInstructors(tenantId);
 
-  // driversLicenseNumber/driversLicenseExpiration is the instructor's own
-  // personal driver's license (a distinct credential from the Driving
-  // School Instructor License, intentionally unwired in the UI so far -
-  // see docs/BLUEPRINTS.md), not something one instructor should see on
-  // another instructor's record. Stripped for instructor-role callers the
-  // same way payment/balance fields are stripped from student responses.
-  const safeInstructors = req.user?.role === 'instructor'
-    ? instructors.map(({ driversLicenseNumber: _dln, driversLicenseExpiration: _dle, ...rest }) => rest)
-    : instructors;
+  // Personal fields (home address, date of birth, own driver's license) are
+  // removed for every caller outside the office - a viewer today; an
+  // instructor is refused this route before it runs (§70).
+  const safeInstructors = instructors.map((instructor) => instructorForCaller(req, instructor));
 
   res.json({
     success: true,
@@ -87,23 +112,10 @@ export const getInstructor = asyncHandler(async (req: Request, res: Response) =>
     return;
   }
 
-  // Same driversLicenseNumber/driversLicenseExpiration stripping as
-  // getAllInstructors - never shown to an instructor-role caller viewing a
-  // DIFFERENT instructor's record. Viewing their own record via this route
-  // (rather than the dedicated GET /instructors/me) still shows it - it's
-  // their own PII.
-  if (req.user?.role === 'instructor' && req.user?.instructorId !== id) {
-    const { driversLicenseNumber: _dln, driversLicenseExpiration: _dle, ...safeInstructor } = instructor;
-    res.json({
-      success: true,
-      data: safeInstructor,
-    });
-    return;
-  }
-
+  // Same personal-field removal as getAllInstructors.
   res.json({
     success: true,
-    data: instructor,
+    data: instructorForCaller(req, instructor),
   });
 });
 

@@ -333,6 +333,33 @@ describe('real-Postgres: session tokens (fix/session-tokens)', () => {
     expect(await tokenVersion(owner.id)).toBe(0);
   });
 
+  // fix/permissions-pr-b (a): allowRoles reads the role authenticate()
+  // loaded for this request, so a demoted member's old token must never
+  // reach a route with its old role - it is refused outright (401).
+  it('staff demoted to instructor by the owner (Team page payload): the old token gets 401 everywhere, including allowRoles routes', async () => {
+    if (!TEST_DATABASE_URL) return;
+    const member = await makeUser('demote-staff', [{ tenantId: tenantA, role: 'staff' }]);
+    const memberToken = await loginToken(member.email);
+    const ownerToken = await loginToken(owner.email);
+    expect((await request(app).get('/api/v1/vehicles').set(auth(memberToken))).status).toBe(200);
+
+    // TeamSettings.tsx sends exactly { role }.
+    const patched = await request(app)
+      .patch(`/api/v1/users/${member.id}`)
+      .set(auth(ownerToken))
+      .send({ role: 'instructor' });
+    expect(patched.status).toBe(200);
+
+    expectSessionExpired(await me(memberToken));
+    for (const path of ['/api/v1/vehicles', '/api/v1/lessons', '/api/v1/students', '/api/v1/payments']) {
+      expect((await request(app).get(path).set(auth(memberToken))).status, path).toBe(401);
+    }
+    // Signing in again gives the new role.
+    const fresh = await loginToken(member.email);
+    expect((await me(fresh)).body.data.role).toBe('instructor');
+    expect((await request(app).get('/api/v1/vehicles').set(auth(fresh))).status).toBe(403);
+  });
+
   it("re-sending a member's CURRENT role and an active status signs nobody out", async () => {
     if (!TEST_DATABASE_URL) return;
     const member = await makeUser('samerole', [{ tenantId: tenantA, role: 'staff' }]);
