@@ -66,14 +66,6 @@ describe('tenant isolation', () => {
       expectSomeCallFiltersByTenant(TENANT_ID);
     });
 
-    it('getStudentsByStatus filters by tenant_id', async () => {
-      const studentService = await import('../services/studentService');
-      mockQuery.mockResolvedValueOnce(queryResult([]));
-
-      await studentService.getStudentsByStatus(TENANT_ID, 'active');
-      expectSomeCallFiltersByTenant(TENANT_ID);
-    });
-
     it('getStudentsByInstructor filters by tenant_id', async () => {
       const studentService = await import('../services/studentService');
       mockQuery.mockResolvedValueOnce(queryResult([]));

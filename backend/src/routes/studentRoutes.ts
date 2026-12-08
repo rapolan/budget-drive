@@ -17,12 +17,6 @@ const router = Router();
 router.use(authenticate);
 router.use(requireTenantContext);
 
-// Get students by status
-router.get(
-  '/students/status/:status',
-  studentController.getStudentsByStatus
-);
-
 // Get students by instructor
 router.get(
   '/students/instructor/:instructorId',
@@ -37,7 +31,7 @@ router.get(
 );
 
 // Archive (Phase 4) - literal paths registered before the dynamic
-// /students/:id route below, same ordering reason as status/instructor above.
+// /students/:id route below, same ordering reason as /students/instructor above.
 router.get(
   '/students/archive-worklist',
   studentController.getArchiveWorklist

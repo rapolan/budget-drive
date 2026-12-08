@@ -2317,6 +2317,44 @@ cd frontend && npx playwright test --config=playwright.balance-placement.config.
 
 **Pass:** 8 passed. The §2.99 spec also passes on this branch (7 passed).
 
+### 2.101 Instructor data access (fix/instructor-data-leaks)
+
+See `docs/ARCHITECTURE.md` §68.
+
+**Backend, real database** (`TZ=UTC`, `TEST_DATABASE_URL` as in §2.99):
+
+```bash
+cd backend
+npx vitest run src/__tests__/instructorDataAccessRealDb.integration.test.ts
+```
+
+**Pass** (5 tests; the fake school has two instructors and two students, each with a priced BTW enrollment, a lesson, a payment, a payment arrangement and a priced DE enrollment):
+
+- **Instructor, assigned student:** `GET /students/:id/enrollments` gives 200 with both enrollments and their progress, and no money field at any depth (`totalCost`, `paymentSummary`, `paymentArrangement*`, `amount`, ...).
+- **Instructor, unassigned student:** 403, no data. An instructor login not linked to an instructor record also gets 403.
+- **Another school's student id:** 404, no data, for owner, admin, staff and instructor.
+- **Owner, admin and staff:** unchanged. `totalCost` 300 / 75, `paymentSummary.totalPaid` 120, and the arrangement note are all present.
+- **`GET /students/status/active`:** 404 for owner, staff and instructor (the route is removed).
+
+Run against the code before the fix, the first, second and fifth tests fail.
+
+**Click-through (Playwright, against `npm run local-env`):**
+
+```bash
+cd frontend && npx playwright test --config=playwright.instructor-access.config.ts
+```
+
+`e2e-screenshots/instructor-access.spec.ts` is read-only. It runs at 375px and 1280px:
+
+- **Instructor Marcus Webb:**
+  - My Schedule: opens today's lesson details.
+  - My Students: opens his first student, then the History tab.
+  - My Profile.
+  - Every API call succeeds, nothing calls `/students/status/`, no `$` appears, and there's no sideways scroll at 375px.
+- **Owner:** Ava Mitchell's Enrollments tab loads with no failed calls.
+
+**Pass:** 4 passed.
+
 ---
 
 ## 3. Known issues to route around

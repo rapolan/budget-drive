@@ -43,7 +43,42 @@ function withoutMoney<T extends { paymentSummary?: unknown; hasOutstandingFee?: 
   return rest;
 }
 
-const LIFECYCLE_FILTERS = ['active', 'dropped', 'completed', 'archived'] as const;
+/**
+ * An enrollment as an instructor may see it: no price (totalCost), no
+ * balance (paymentSummary: paid / owed / credit) and no payment
+ * arrangement marker. Everything else (program, status, progress,
+ * attendance, completion) is unchanged.
+ */
+function enrollmentWithoutMoney<T extends object>(enrollment: T): Omit<
+  T,
+  'totalCost' | 'paymentSummary' | 'paymentArrangementSetAt' | 'paymentArrangementSetBy' | 'paymentArrangementNote'
+> {
+  const {
+    totalCost: _totalCost,
+    paymentSummary: _paymentSummary,
+    paymentArrangementSetAt: _setAt,
+    paymentArrangementSetBy: _setBy,
+    paymentArrangementNote: _note,
+    ...rest
+  } = enrollment as T & Record<string, unknown>;
+  return rest as Omit<T, 'totalCost' | 'paymentSummary' | 'paymentArrangementSetAt' | 'paymentArrangementSetBy' | 'paymentArrangementNote'>;
+}
+
+/**
+ * Is this instructor assigned to the student - at least one of the
+ * student's enrollments names them (assignedInstructorId lives on
+ * enrollments, Constraint A/D). An instructor membership not linked to an
+ * instructor record is assigned to no one.
+ */
+function isAssignedInstructor(
+  student: { enrollments?: { assignedInstructorId: string | null }[] },
+  instructorId: string | undefined
+): boolean {
+  if (!instructorId) return false;
+  return student.enrollments?.some((e) => e.assignedInstructorId === instructorId) ?? false;
+}
+
+const LIFECYCLE_FILTERS =['active', 'dropped', 'completed', 'archived'] as const;
 
 /**
  * @route   GET /api/v1/students?status=active|dropped|completed|archived
@@ -122,10 +157,7 @@ export const getStudent = asyncHandler(async (req: Request, res: Response) => {
   // Enforce access control: instructors can only view students with at
   // least one enrollment assigned to them (assignedInstructorId moved from
   // students to enrollments - Constraint A/D, a program attribute).
-  const isAssignedToInstructor = student.enrollments?.some(
-    e => e.assignedInstructorId === req.user?.instructorId
-  ) ?? false;
-  if (req.user?.role === 'instructor' && !isAssignedToInstructor) {
+  if (req.user?.role === 'instructor' && !isAssignedInstructor(student, req.user.instructorId)) {
     res.status(403).json({
       success: false,
       error: 'Access denied: You can only view your own assigned students',
@@ -232,27 +264,6 @@ export const deleteStudent = asyncHandler(async (req: Request, res: Response) =>
   res.json({
     success: true,
     message: 'Student deleted successfully',
-  });
-});
-
-/**
- * @route   GET /api/v1/students/status/:status
- * @desc    Get students by status
- * @access  Private
- */
-export const getStudentsByStatus = asyncHandler(async (req: Request, res: Response) => {
-  const tenantId = getTenantId(req);
-  const { status } = req.params;
-
-  const students = await studentService.getStudentsByStatus(
-    tenantId,
-    status as 'active' | 'completed' | 'inactive' | 'suspended'
-  );
-
-  res.json({
-    success: true,
-    data: students,
-    count: students.length,
   });
 });
 
@@ -390,22 +401,30 @@ export const updateGuardianRelationship = asyncHandler(async (req: Request, res:
 /**
  * @route   GET /api/v1/students/:id/enrollments
  * @desc    Get every program enrollment for a student
- * @access  Private
+ * @access  Private (instructors: assigned students only, without money)
  */
 export const getEnrollmentsForStudent = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = getTenantId(req);
   const { id } = req.params;
 
+  // Tenant-scoped: another school's (or a made-up) student id is 404.
   const student = await studentService.getStudentById(id, tenantId);
   if (!student) {
     throw new AppError('Student not found', 404);
+  }
+
+  // Instructors: only their own assigned students (same 403 as
+  // GET /students/:id), and never any money.
+  const isInstructor = req.user?.role === 'instructor';
+  if (isInstructor && !isAssignedInstructor(student, req.user?.instructorId)) {
+    throw new AppError('Access denied: You can only view your own assigned students', 403);
   }
 
   const enrollments = await enrollmentService.getEnrollmentsForStudent(id, tenantId, student);
 
   res.json({
     success: true,
-    data: enrollments,
+    data: isInstructor ? enrollments.map(enrollmentWithoutMoney) : enrollments,
   });
 });
 

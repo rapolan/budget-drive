@@ -1514,30 +1514,6 @@ export const deleteStudent = async (
 };
 
 /**
- * Get students whose active driver_training enrollment has this status.
- * `status` used to live on students directly; it's now an enrollment
- * concept (Constraint A/D), so this filters via a join rather than a
- * column read. No frontend caller reaches this endpoint today (verified:
- * frontend/src/api/students.ts defines getByStatus but no component calls
- * it - same dead-but-present precedent as the old reopen endpoint).
- */
-export const getStudentsByStatus = async (
-  tenantId: string,
-  status: 'active' | 'completed' | 'inactive' | 'suspended'
-): Promise<Student[]> => {
-  const result = await query(
-    `SELECT s.*${closeOutFactsColumnsSql('s')}
-     FROM students s
-     JOIN enrollments e ON e.student_id = s.id AND e.program_type = 'driver_training'
-     WHERE s.tenant_id = $1 AND e.tenant_id = $1 AND e.status = $2
-     ORDER BY s.created_at DESC`,
-    [tenantId, status]
-  );
-
-  return attachProgress(result.rows.map(keysToCamel) as Student[], tenantId);
-};
-
-/**
  * Get students assigned (via a driver_training enrollment) to an
  * instructor. assigned_instructor_id moved to enrollments (Constraint A/D).
  * By default only the student's currently *active* enrollment counts
