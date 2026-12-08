@@ -976,6 +976,9 @@ export interface Lesson {
 
   // Details
   status: 'scheduled' | 'completed' | 'cancelled' | 'no_show';
+  // Why it was cancelled (§71): set only on a cancelled lesson, and only
+  // when a reason was given (always, for an instructor's cancel).
+  cancelReason?: 'student_requested' | 'instructor_or_school' | null;
   lessonType: 'behind_wheel' | 'classroom' | 'road_test_prep';
   pickupAddress: string | null;
   skillsPracticed: string[] | null;

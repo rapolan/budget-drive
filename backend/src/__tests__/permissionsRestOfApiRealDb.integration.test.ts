@@ -76,9 +76,7 @@ const INSTRUCTOR_ALLOWED = new Set([
   'GET /calendar-feed/feed/status/:instructorId', 'POST /calendar-feed/feed/setup/:instructorId',
   'GET /google-calendar/connect/:instructorId', 'GET /google-calendar/status/:instructorId',
   'POST /google-calendar/disconnect/:instructorId', 'POST /google-calendar/resync/:instructorId',
-  // Closed in the follow-up PR (Step 1) - still open to instructors here.
-  'GET /guardians', 'GET /guardians/candidates', 'GET /guardians/exact-match', 'GET /guardians/:id', 'GET /guardians/:id/students',
-  'GET /enrollments/:id', 'GET /enrollments/:id/withdrawal-transcript', 'GET /enrollments/:id/payment-status',
+  // Fees from their own lessons only, trimmed (§71); another instructor's -> 403
   'GET /instructors/:instructorId/fee-flags',
 ]);
 
@@ -499,5 +497,142 @@ describe('real-Postgres: permissions for the rest of the API (fix/permissions-re
     expect(Number(lesson.body.data.cost)).toBe(100);
     const slots = await call('post', '/availability/find-slots', s.viewer, 'viewer', { startDate: '2027-03-01', endDate: '2027-03-07', duration: 120 });
     expect(slots.body.error).not.toBe(ROLE_GATE);
+  });
+
+  // ---------------- fix/permissions-pr-b (docs/ARCHITECTURE.md §71) ----------------
+
+  it('Step 1: guardian and enrollment reads are 403 for an instructor (even their own student\'s), before any handler; nothing changes', async () => {
+    if (!TEST_DATABASE_URL) return;
+    const own = s.assigned;
+    const before = await bothSchools();
+    const wrong: string[] = [];
+    for (const path of ['/guardians', '/guardians/candidates?name=Gail', '/guardians/exact-match?phone=555-0111',
+      `/guardians/${own.guardianId}`, `/guardians/${own.guardianId}/students`,
+      `/enrollments/${own.enrollmentId}`, `/enrollments/${own.enrollmentId}/payment-status?lessonCost=100`, `/enrollments/${own.enrollmentId}/withdrawal-transcript`]) {
+      const res = await call('get', path, s.instructorUser, 'instructor');
+      if (res.status !== 403 || res.body.error !== ROLE_GATE) wrong.push(`${path} -> ${res.status}`);
+      if (JSON.stringify(res.body).includes('Gail')) wrong.push(`${path} leaked a guardian name`);
+    }
+    expect(wrong).toEqual([]);
+    // The instructor's own screens still get their student's guardians and money-free enrollments (§69).
+    expect((await call('get', `/students/${own.studentId}/guardians`, s.instructorUser, 'instructor')).status).toBe(200);
+    expect((await call('get', `/students/${own.studentId}/enrollments`, s.instructorUser, 'instructor')).status).toBe(200);
+    expect(await bothSchools()).toEqual(before);
+  });
+
+  it('Step 1: withdrawal transcript is owner/admin/staff only (viewer 403); guardian and enrollment reads unchanged for owner, staff and viewer', async () => {
+    if (!TEST_DATABASE_URL) return;
+    const transcript = `/enrollments/${s.assigned.enrollmentId}/withdrawal-transcript`;
+    const viewerTranscript = await call('get', transcript, s.viewer, 'viewer');
+    expect(viewerTranscript.status).toBe(403);
+    expect(viewerTranscript.body.error).toBe(ROLE_GATE);
+    for (const [role, userId] of [['owner', s.owner], ['staff', s.staff]] as const) {
+      // Past the role gate (the transcript itself may still need a date of birth).
+      expect((await call('get', transcript, userId, role)).body.error, `${role} transcript`).not.toBe(ROLE_GATE);
+    }
+    for (const [role, userId] of [['owner', s.owner], ['staff', s.staff], ['viewer', s.viewer]] as const) {
+      for (const path of ['/guardians', `/guardians/${s.assigned.guardianId}`, `/guardians/${s.assigned.guardianId}/students`,
+        // enrollmentsApi.getPaymentStatus always sends ?lessonCost=
+        `/enrollments/${s.assigned.enrollmentId}`, `/enrollments/${s.assigned.enrollmentId}/payment-status?lessonCost=100`]) {
+        expect((await call('get', path, userId, role)).status, `${role} GET ${path}`).toBe(200);
+      }
+      const enrollment = await call('get', `/enrollments/${s.assigned.enrollmentId}`, userId, role);
+      expect(JSON.stringify(enrollment.body), `${role} still gets enrollment money`).toContain('300');
+    }
+    // Another school's guardian: 404, never 403.
+    expect((await call('get', `/guardians/${other.assigned.guardianId}`, s.owner, 'owner')).status).toBe(404);
+  });
+
+  describe('instructor fee flags (GET /instructors/:id/fee-flags)', () => {
+    const INSTRUCTOR_FEE_KEYS = ['id', 'studentId', 'studentName', 'lessonId', 'lessonDate', 'reason', 'amount', 'status', 'waivedOn', 'paidOn'].sort();
+    let waivedFlagId: string;
+    let openFlagId: string;
+
+    beforeAll(async () => {
+      if (!TEST_DATABASE_URL) return;
+      // Fresh flags on the instructor's own lesson: the fixture's flag was
+      // cleared when an earlier test completed that lesson. One stays
+      // outstanding; the other is waived by the owner through the real
+      // endpoint (feeFlagsApi.waive sends { reason }).
+      const insertFlag = async (amount: number, reason: string) =>
+        (
+          await pool.query(
+            `INSERT INTO fee_flags (tenant_id, student_id, lesson_id, enrollment_id, amount, reason)
+             VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+            [s.tid, s.assigned.studentId, s.assigned.lessonId, s.assigned.enrollmentId, amount, reason]
+          )
+        ).rows[0].id as string;
+      await pool.query(`DELETE FROM fee_flags WHERE id = $1`, [s.assigned.feeFlagId]);
+      openFlagId = await insertFlag(40, 'late_cancellation');
+      waivedFlagId = await insertFlag(25, 'no_show');
+      const waived = await call('post', `/fee-flags/${waivedFlagId}/waive`, s.owner, 'owner', { reason: 'Family emergency - private note' });
+      expect(waived.status).toBe(200);
+    });
+
+    it('an instructor reads their own: student, lesson date, amount and status only - no waive reason, waived-by or other money', async () => {
+      if (!TEST_DATABASE_URL) return;
+      const res = await call('get', `/instructors/${s.mine}/fee-flags`, s.instructorUser, 'instructor');
+      expect(res.status).toBe(200);
+      expect(res.body.data).toHaveLength(2);
+      for (const flag of res.body.data) {
+        expect(Object.keys(flag).sort()).toEqual(INSTRUCTOR_FEE_KEYS);
+        expect(flag.studentName).toBe('Amy Assigned');
+        expect(flag.lessonDate).toBe('2027-03-01');
+        expect(typeof flag.amount).toBe('number');
+      }
+      const body = JSON.stringify(res.body);
+      for (const hidden of ['waivedReason', 'waivedBy', 'paidPaymentId', 'Family emergency', 'Uma Unassigned']) expect(body).not.toContain(hidden);
+
+      const waived = res.body.data.find((f: { id: string }) => f.id === waivedFlagId);
+      expect(waived).toMatchObject({ status: 'waived', amount: 25, reason: 'no_show' });
+      expect(waived.waivedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      const open = res.body.data.find((f: { id: string }) => f.id === openFlagId);
+      expect(open).toMatchObject({ status: 'outstanding', amount: 40, waivedOn: null, paidOn: null });
+    });
+
+    it("another instructor's fee flags -> 403, with no flag in the body; nothing changes", async () => {
+      if (!TEST_DATABASE_URL) return;
+      const before = await bothSchools();
+      const res = await call('get', `/instructors/${s.theirs}/fee-flags`, s.instructorUser, 'instructor');
+      expect(res.status).toBe(403);
+      expect(JSON.stringify(res.body)).not.toContain('Uma');
+      expect(await bothSchools()).toEqual(before);
+    });
+
+    it('an instructor still cannot waive, mark paid or record payment on their own lesson\'s flag (403, nothing changes)', async () => {
+      if (!TEST_DATABASE_URL) return;
+      const before = await bothSchools();
+      for (const [path, body] of [
+        [`/fee-flags/${openFlagId}/waive`, { reason: 'mine' }],
+        [`/fee-flags/${openFlagId}/record-payment`, {}],
+        [`/students/${s.assigned.studentId}/fee-flags/mark-paid`, {}],
+      ] as const) {
+        expect((await call('post', path, s.instructorUser, 'instructor', body)).status, path).toBe(403);
+      }
+      expect(await bothSchools()).toEqual(before);
+    });
+
+    it('owner/admin and viewer read any instructor\'s flags with every field; staff 403 here but 200 per student', async () => {
+      if (!TEST_DATABASE_URL) return;
+      const admin = await makeUser(s.tid, 'admin');
+      for (const [role, userId] of [['owner', s.owner], ['admin', admin], ['viewer', s.viewer]] as const) {
+        const res = await call('get', `/instructors/${s.mine}/fee-flags`, userId, role);
+        expect(res.status, role).toBe(200);
+        const waived = res.body.data.find((f: { id: string }) => f.id === waivedFlagId);
+        expect(waived.waivedReason, role).toBe('Family emergency - private note');
+        expect(waived.waivedBy, role).toBe(s.owner);
+        expect(waived.lessonDate, role).toBe('2027-03-01');
+        expect((await call('get', `/instructors/${s.theirs}/fee-flags`, userId, role)).status, `${role} other instructor`).toBe(200);
+      }
+      const staffInstructor = await call('get', `/instructors/${s.mine}/fee-flags`, s.staff, 'staff');
+      expect(staffInstructor.status).toBe(403);
+      expect(staffInstructor.body.error).toBe(ROLE_GATE);
+      const staffStudent = await call('get', `/students/${s.assigned.studentId}/fee-flags`, s.staff, 'staff');
+      expect(staffStudent.status).toBe(200);
+      expect(staffStudent.body.data.map((f: { id: string }) => f.id)).toContain(openFlagId);
+      // Another school's instructor: no flags of theirs leak (tenant filter).
+      const otherSchool = await call('get', `/instructors/${other.mine}/fee-flags`, s.owner, 'owner');
+      expect(otherSchool.body.data ?? []).toEqual([]);
+    });
   });
 });

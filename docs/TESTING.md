@@ -2511,6 +2511,82 @@ Against the old `Dashboard.tsx` and `TodaysScheduleWidget.tsx`, 3 of the 4 new f
 
 **Pass:** 12 passed. The spec signs in 4 users per run, and the login limiter allows 10 per 15 minutes. Restart `npm run local-env` between repeated runs.
 
+### 2.104 Permissions PR B: role-change sessions, viewer fields and sidebar, last instructor reads, instructor fee flags, cancel reason (fix/permissions-pr-b)
+
+See `docs/ARCHITECTURE.md` §71. Backend real-database tests use `TZ=UTC` and `TEST_DATABASE_URL` as in §2.99. The test database needs migration 012.
+
+**Backend:**
+
+- `sessionTokensRealDb.integration.test.ts`: "staff demoted to instructor by the owner (Team page payload)". The owner sends `PATCH /users/:id { role: 'instructor' }`. The old token then gets 401 on `/vehicles`, `/lessons`, `/students` and `/payments`. A fresh sign-in has role instructor and gets 403 on `/vehicles`.
+- `instructorDriversLicenseStripping.test.ts`, "instructor personal fields: removed for a viewer, kept for the office":
+  - viewer list: no license, DOB or address fields;
+  - viewer by id: the same;
+  - owner, admin and staff still get every field.
+- `apiRoutePermissions.test.ts`: the instructor allow-list drops the 5 guardian reads and the 3 enrollment reads (23 routes).
+- `permissionsRestOfApiRealDb.integration.test.ts`:
+  - **Step 1, guardian and enrollment reads:** 403 for an instructor; 200 for owner, staff and viewer.
+  - **Step 1, withdrawal transcript:** owner, admin and staff only (viewer and instructor 403). `payment-status` is called with `?lessonCost=100`, as the frontend sends it.
+  - **"instructor fee flags":** two fresh flags, a late cancel of 40 and a no-show of 25. The owner waives the second through the API with a private reason.
+    - The instructor's own list has exactly the trimmed keys. The waived flag shows `status: 'waived'` and `waivedOn`, with no reason text and no waived-by.
+    - Another instructor's id → 403.
+    - The instructor can't waive, record a payment or mark paid (403).
+    - Owner, admin and viewer get every field.
+    - Staff → 403 on this route and 200 on `/students/:id/fee-flags`.
+    - Another school's instructor id → an empty list.
+- `cancelReasons.test.ts`: the backend values, the frontend values and the migration's CHECK agree. Only `instructor_or_school` waives the fee.
+- `cancelReasonRealDb.integration.test.ts` (new; fee window 24h, fee 50, America/Los_Angeles; lesson times built in SQL from the school's "now"):
+  - instructor, "student asked", 3h ahead → a "Late cancellation" flag for 50, the reason stored, no cost in the response;
+  - instructor, "school cancelled", 3h ahead → no flag, the reason stored;
+  - 5 days ahead, either reason → no flag;
+  - an instructor sends no reason, `null` or `'weather'` → 400, and the database is unchanged;
+  - another instructor's lesson → 403, unchanged;
+  - viewer → 403, unchanged;
+  - staff with the office payload `{ allowCorrection: false }` → a flag as before, `cancel_reason` null;
+  - a correction to completed clears the reason.
+- `lessonReviewTransitions.test.ts`: the expected cancel UPDATE params gain the reason (`null`).
+
+**Frontend (Vitest, in UTC and America/Los_Angeles):**
+
+- `Sidebar.test.tsx`, "links by role": a viewer sees only Dashboard (school and independent), and owner, admin and staff still see the office links.
+- `MyToday.test.tsx`, "Cancel asks why":
+  - Cancel opens the dialog;
+  - "Cancel lesson" is disabled until a reason is picked;
+  - each reason sends its value;
+  - "Keep lesson" sends nothing;
+  - a server error is shown in the dialog.
+- `api/lessons.cancel.test.ts`: the exact request bodies. The office sends `{ allowCorrection }`, the instructor sends `{ allowCorrection, cancelReason }`.
+- `LessonHistoryTimeline.test.tsx`: a cancelled lesson shows its reason; with no reason, no line is shown.
+
+**Run against the old code** (main's versions of the changed app files, new tests kept):
+
+- **Backend, 15 of 67 failed:**
+  - the cancel params;
+  - the instructor allow-list;
+  - the 2 viewer personal-field tests;
+  - 5 cancel-reason tests (the student-requested flag and stored reason, school-cancelled no flag, outside the window ×2, 400 without a reason);
+  - the instructor walk;
+  - the 2 Step 1 tests;
+  - 3 fee-flag tests.
+
+  These pass before and after:
+  - the staff-demotion test, so (a) needed no change;
+  - another instructor's cancel → 403;
+  - viewer cancel → 403;
+  - the office cancel being unchanged;
+  - a correction clearing the reason;
+  - the instructor "can't waive" test.
+- **Frontend, 10 of 38 failed:** the instructor cancel body, 2 viewer sidebar tests, 2 history reason tests and 5 MyToday dialog tests.
+
+**Click-through (Playwright, against `npm run local-env`):**
+
+- `--config=playwright.cancel-reason.config.ts` (new, **writes**):
+  - **375px:** Marcus Webb's Cancel opens the dialog. Both reasons are offered, "Cancel lesson" is disabled until one is picked, there is no sideways scroll, and "Keep lesson" leaves the lesson in place.
+  - **1280px:** cancel with "Instructor / school cancelled". The request body is `{ allowCorrection: false, cancelReason: 'instructor_or_school' }` and the response is 200. Exactly one lesson is now cancelled with that reason, and the instructor's fee-flag count is unchanged.
+  - No call fails. The run cancels a lesson, so restart local-env before running it again.
+- `--config=playwright.instructor-access.config.ts`: the viewer tests also open the sidebar (the menu on phone) and check that its only link is Dashboard.
+
+**Pass:** cancel-reason 2 passed, instructor-access 12 passed.
+
 ---
 
 ## 3. Known issues to route around

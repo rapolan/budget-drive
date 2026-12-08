@@ -1,4 +1,5 @@
 import { apiClient } from './client';
+import type { CancelReason } from '@/utils/cancelReasons';
 import type {
   Lesson,
   CreateLessonInput,
@@ -35,8 +36,11 @@ export const lessonsApi = {
   // one deliberate "I'm choosing a different status than the one already
   // recorded" path (the "Correct" affordance on an already-closed lesson),
   // as opposed to a normal cancel, which must still 409 on a double-click.
-  cancel: async (id: string, allowCorrection = false) => {
-    const response = await apiClient.post<ApiResponse<Lesson>>(`/lessons/${id}/cancel`, { allowCorrection });
+  // `cancelReason` (§71): sent only by the instructor's cancel dialog, where
+  // it is required; the office's cancel sends just { allowCorrection }.
+  cancel: async (id: string, allowCorrection = false, cancelReason?: CancelReason) => {
+    const body = cancelReason ? { allowCorrection, cancelReason } : { allowCorrection };
+    const response = await apiClient.post<ApiResponse<Lesson>>(`/lessons/${id}/cancel`, body);
     return response.data;
   },
 

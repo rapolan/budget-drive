@@ -146,16 +146,8 @@ describe('every API route has an explicit permission rule (deny by default)', ()
         `GET ${API}/google-calendar/status/:instructorId`,
         `POST ${API}/google-calendar/disconnect/:instructorId`,
         `POST ${API}/google-calendar/resync/:instructorId`,
-        // Still open to instructors, closed in the follow-up PR (Step 1):
-        // no instructor screen calls them.
-        `GET ${API}/guardians`,
-        `GET ${API}/guardians/candidates`,
-        `GET ${API}/guardians/exact-match`,
-        `GET ${API}/guardians/:id`,
-        `GET ${API}/guardians/:id/students`,
-        `GET ${API}/enrollments/:id`,
-        `GET ${API}/enrollments/:id/withdrawal-transcript`,
-        `GET ${API}/enrollments/:id/payment-status`,
+        // Fees from their own lessons only (another instructor's -> 403),
+        // trimmed to student, lesson date, amount and status (§71)
         `GET ${API}/instructors/:instructorId/fee-flags`,
       ].sort()
     );

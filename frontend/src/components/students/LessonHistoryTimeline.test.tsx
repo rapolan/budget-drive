@@ -130,3 +130,28 @@ describe('LessonHistoryTimeline - real lessons.date API shape (full ISO datetime
     expect(screen.queryByText(/invalid date/i)).not.toBeInTheDocument();
   });
 });
+
+// fix/permissions-pr-b (docs/ARCHITECTURE.md §71): a cancelled lesson shows
+// why it was cancelled, when a reason was given.
+describe('LessonHistoryTimeline - cancel reason', () => {
+  it.each([
+    ['student_requested', 'Reason: Student asked to cancel'],
+    ['instructor_or_school', 'Reason: Instructor / school cancelled'],
+  ] as const)('a lesson cancelled with "%s" shows "%s"', (cancelReason, text) => {
+    render(<LessonHistoryTimeline lessons={[lesson({ status: 'cancelled', cancelReason })]} instructors={[INSTRUCTOR]} />);
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it('no reason line for a cancel with no reason (office, or before reasons existed), or a lesson that is not cancelled', () => {
+    render(
+      <LessonHistoryTimeline
+        lessons={[
+          lesson({ id: 'a', status: 'cancelled', cancelReason: null }),
+          lesson({ id: 'b', status: 'completed', cancelReason: 'student_requested' }),
+        ]}
+        instructors={[INSTRUCTOR]}
+      />
+    );
+    expect(screen.queryByText(/^Reason:/)).not.toBeInTheDocument();
+  });
+});

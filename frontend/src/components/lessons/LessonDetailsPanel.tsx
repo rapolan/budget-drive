@@ -16,6 +16,7 @@ import {
 import { lessonsApi, instructorsApi, studentsApi, vehiclesApi } from '@/api';
 import type { Lesson, CreateLessonInput } from '@/types';
 import { getConflictMessage } from '@/utils/conflictMessages';
+import { cancelReasonLabel } from '@/utils/cancelReasons';
 import { format12Hour, parseLocalDate } from '@/utils/timeFormat';
 import { ModalShell } from '@/components/common/ModalShell';
 import { Skeleton } from '@/components/common/Skeleton';
@@ -377,7 +378,12 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
             un-cancels in place (reviewed_at/reviewed_by, any fee flag
             already created, stay as-is on a closed record). */}
         {lesson.status === 'cancelled' && (
-          <div className="pt-2 border-t border-edge">
+          <div className="pt-2 border-t border-edge space-y-2">
+            {cancelReasonLabel(lesson.cancelReason) && (
+              <p className="text-sm text-tx-secondary">
+                Cancelled: {cancelReasonLabel(lesson.cancelReason)}
+              </p>
+            )}
             <Button type="button" variant="secondary" onClick={() => onBookAgain(lesson)}>
               <RefreshCw className="h-3.5 w-3.5" />
               Book Again

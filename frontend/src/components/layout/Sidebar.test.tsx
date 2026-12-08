@@ -22,8 +22,9 @@ const baseSettings = {
   enableDriverEducation: false,
 } as unknown as TenantSettings;
 
+const authState = vi.hoisted(() => ({ role: 'admin' }));
 vi.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({ user: { role: 'admin' }, logout: vi.fn() }),
+  useAuth: () => ({ user: { role: authState.role }, logout: vi.fn() }),
 }));
 
 const mockUseTenant = vi.fn();
@@ -245,5 +246,48 @@ describe('Sidebar - Classroom nav link feature-flag gating', () => {
     renderSidebar();
 
     expect(screen.queryByText('Classroom')).not.toBeInTheDocument();
+  });
+});
+
+// fix/permissions-pr-b (c), docs/ARCHITECTURE.md §71: a viewer can open only
+// the Dashboard (and Profile, from the user menu), so the sidebar shows it no
+// link that App.tsx would bounce back - Students, Lessons and Notifications
+// were the ones it still showed.
+describe('Sidebar - links by role (viewer sees only what it can open)', () => {
+  const allFlagsOn = {
+    ...baseSettings,
+    enableCertificates: true,
+    enableBlockchainPayments: true,
+    enableDriverEducation: true,
+  } as unknown as TenantSettings;
+  const OFFICE_LINKS = ['Students', 'Instructors', 'Vehicles', 'Lessons', 'Scheduling', 'Payments', 'Notifications', 'Notification History', 'Certificates', 'Classroom', 'Archive'];
+
+  beforeEach(() => {
+    cleanup();
+    mockUseTenant.mockReset();
+    authState.role = 'admin';
+  });
+
+  it.each(['school', 'independent'] as const)('a viewer (%s) sees only Dashboard: no Students, Lessons, Notifications or any other page link', (tenantType) => {
+    authState.role = 'viewer';
+    mockUseTenant.mockReturnValue({ settings: allFlagsOn, tenant: { tenantType }, tenantType });
+
+    renderSidebar();
+
+    expect(screen.getByText('Dashboard')).toBeInTheDocument();
+    for (const name of [...OFFICE_LINKS, 'My Schedule', 'My Students', 'My Vehicles', 'My Earnings', 'Instructor Earnings', 'Treasury', 'Settings']) {
+      expect(screen.queryByText(name), name).not.toBeInTheDocument();
+    }
+    authState.role = 'admin';
+  });
+
+  it.each(['owner', 'admin', 'staff'])('%s still sees Students, Lessons and Notifications (unchanged)', (role) => {
+    authState.role = role;
+    mockUseTenant.mockReturnValue({ settings: allFlagsOn, tenant: { tenantType: 'school' }, tenantType: 'school' });
+
+    renderSidebar();
+
+    for (const name of OFFICE_LINKS) expect(screen.getByText(name), name).toBeInTheDocument();
+    authState.role = 'admin';
   });
 });

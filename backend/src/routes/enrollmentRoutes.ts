@@ -11,7 +11,7 @@ import { Router } from 'express';
 import * as enrollmentController from '../controllers/enrollmentController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
-import { requireRole, allowAnyRole, OFFICE } from '../middleware/requireRole';
+import { requireRole, allowRoles, NOT_INSTRUCTOR, OFFICE } from '../middleware/requireRole';
 import { validateUUID, validateRequired } from '../middleware/validate';
 
 const router = Router();
@@ -19,10 +19,11 @@ const router = Router();
 router.use(authenticate);
 router.use(requireTenantContext);
 
-// Enrollment reads: every role, as before - instructors are narrowed in the
-// follow-up PR (Step 1 of fix/permissions-rest-of-api). Named here so every
-// route has an explicit rule (§70).
-const enrollmentReaders = allowAnyRole();
+// Enrollment reads carry money (price, paid, balance). No instructor screen
+// uses them - an instructor reads their own students' enrollments, money
+// removed, via /students/:id/enrollments (§69) - so an instructor gets 403
+// here before any query (docs/ARCHITECTURE.md §71). Viewer still reads them.
+const enrollmentReaders = allowRoles(...NOT_INSTRUCTOR);
 
 // Get a single enrollment with progress and payment summary
 router.get(
@@ -70,22 +71,21 @@ router.post(
   enrollmentController.withdrawEnrollment
 );
 
-// Generate a §340.27 training-received transcript - no age check, no
-// role restriction beyond normal auth (any authenticated tenant user can
-// pull a training record), available for any non-completed
-// driver_training enrollment.
+// Generate a §340.27 training-received transcript - no age check,
+// available for any non-completed driver_training enrollment. A
+// transcript is an official record the office issues: owner/admin/staff
+// only; instructor and viewer get 403 (docs/ARCHITECTURE.md §71).
 router.get(
   '/enrollments/:id/withdrawal-transcript',
   validateUUID('id'),
-  enrollmentReaders,
+  allowRoles(...OFFICE),
   enrollmentController.getWithdrawalTranscript
 );
 
 // Pre-submit, purely informational payment-status check
-// (payment-reminder-only) - read-only, same no-extra-role-gate shape as
-// withdrawal-transcript above (any authenticated tenant user; every
-// booking entry point needs this, not just owner/admin). Never blocks a
-// booking.
+// (payment-reminder-only) - read-only; every office booking entry point
+// needs it, not just owner/admin. Never blocks a booking. Not an
+// instructor screen: 403 for instructors (§71).
 router.get(
   '/enrollments/:id/payment-status',
   validateUUID('id'),

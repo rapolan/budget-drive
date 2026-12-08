@@ -36,33 +36,40 @@ interface NavItem {
   group?: 'main' | 'operations' | 'financial' | 'communication' | 'system';
 }
 
+// Every page below except the Dashboard is limited to these roles in
+// App.tsx (RequireRole); a link a role cannot open is not shown to it, so a
+// viewer (Dashboard and Profile only) never gets a link that bounces back
+// (docs/ARCHITECTURE.md §71).
+const OFFICE_ROLES = ['owner', 'admin', 'staff'];
+const ADMIN_ROLES = ['owner', 'admin'];
+
 // Full navigation - filtered by tenant type and feature flags
 const allNavigation: NavItem[] = [
   // Main - Everyone sees these
   { name: 'Dashboard', href: '/', icon: LayoutDashboard, group: 'main' },
-  
+
   // Operations - Different for school vs independent
-  { name: 'My Schedule', href: '/lessons', icon: Calendar, tenantTypes: ['independent'], group: 'operations' },
-  { name: 'My Students', href: '/students', icon: Users, tenantTypes: ['independent'], group: 'operations' },
-  { name: 'My Vehicles', href: '/vehicles', icon: Car, tenantTypes: ['independent'], group: 'operations' },
-  { name: 'Scheduling', href: '/scheduling', icon: Calendar, tenantTypes: ['independent'], group: 'operations' },
-  
-  { name: 'Students', href: '/students', icon: Users, tenantTypes: ['school'], group: 'operations' },
-  { name: 'Instructors', href: '/instructors', icon: UserCheck, tenantTypes: ['school'], roles: ['owner', 'admin', 'staff'], group: 'operations' },
-  { name: 'Vehicles', href: '/vehicles', icon: Car, tenantTypes: ['school'], roles: ['owner', 'admin', 'staff'], group: 'operations' },
-  { name: 'Lessons', href: '/lessons', icon: Calendar, tenantTypes: ['school'], group: 'operations' },
-  { name: 'Scheduling', href: '/scheduling', icon: Calendar, tenantTypes: ['school'], roles: ['owner', 'admin', 'staff'], group: 'operations' },
-  
+  { name: 'My Schedule', href: '/lessons', icon: Calendar, tenantTypes: ['independent'], roles: OFFICE_ROLES, group: 'operations' },
+  { name: 'My Students', href: '/students', icon: Users, tenantTypes: ['independent'], roles: OFFICE_ROLES, group: 'operations' },
+  { name: 'My Vehicles', href: '/vehicles', icon: Car, tenantTypes: ['independent'], roles: OFFICE_ROLES, group: 'operations' },
+  { name: 'Scheduling', href: '/scheduling', icon: Calendar, tenantTypes: ['independent'], roles: OFFICE_ROLES, group: 'operations' },
+
+  { name: 'Students', href: '/students', icon: Users, tenantTypes: ['school'], roles: OFFICE_ROLES, group: 'operations' },
+  { name: 'Instructors', href: '/instructors', icon: UserCheck, tenantTypes: ['school'], roles: OFFICE_ROLES, group: 'operations' },
+  { name: 'Vehicles', href: '/vehicles', icon: Car, tenantTypes: ['school'], roles: OFFICE_ROLES, group: 'operations' },
+  { name: 'Lessons', href: '/lessons', icon: Calendar, tenantTypes: ['school'], roles: OFFICE_ROLES, group: 'operations' },
+  { name: 'Scheduling', href: '/scheduling', icon: Calendar, tenantTypes: ['school'], roles: OFFICE_ROLES, group: 'operations' },
+
   // Financial
-  { name: 'My Earnings', href: '/instructor-earnings', icon: DollarSign, tenantTypes: ['independent'], group: 'financial' },
-  { name: 'Payments', href: '/payments', icon: CreditCard, tenantTypes: ['independent'], group: 'financial' },
-  
-  { name: 'Instructor Earnings', href: '/instructor-earnings', icon: DollarSign, tenantTypes: ['school'], roles: ['owner', 'admin'], group: 'financial' },
-  { name: 'Payments', href: '/payments', icon: CreditCard, tenantTypes: ['school'], roles: ['owner', 'admin', 'staff'], group: 'financial' },
-  { name: 'Treasury', href: '/treasury', icon: Coins, featureFlag: 'enableBlockchainPayments', roles: ['owner', 'admin'], group: 'financial' },
-  
+  { name: 'My Earnings', href: '/instructor-earnings', icon: DollarSign, tenantTypes: ['independent'], roles: ADMIN_ROLES, group: 'financial' },
+  { name: 'Payments', href: '/payments', icon: CreditCard, tenantTypes: ['independent'], roles: OFFICE_ROLES, group: 'financial' },
+
+  { name: 'Instructor Earnings', href: '/instructor-earnings', icon: DollarSign, tenantTypes: ['school'], roles: ADMIN_ROLES, group: 'financial' },
+  { name: 'Payments', href: '/payments', icon: CreditCard, tenantTypes: ['school'], roles: OFFICE_ROLES, group: 'financial' },
+  { name: 'Treasury', href: '/treasury', icon: Coins, featureFlag: 'enableBlockchainPayments', roles: ADMIN_ROLES, group: 'financial' },
+
   // Communication
-  { name: 'Notifications', href: '/notifications', icon: Bell, group: 'communication' },
+  { name: 'Notifications', href: '/notifications', icon: Bell, roles: OFFICE_ROLES, group: 'communication' },
   { name: 'Notification History', href: '/notification-history', icon: History, tenantTypes: ['school'], roles: ['owner', 'admin', 'staff'], group: 'communication' },
   
   // Certificates (school only for now)

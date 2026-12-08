@@ -7,6 +7,9 @@ import { TodaysScheduleWidget } from '@/components/lessons/TodaysScheduleWidget'
 import { WeekStrip } from '@/components/instructors/WeekStrip';
 import { InstructorLessonDetail } from '@/components/instructors/InstructorLessonDetail';
 import { useLessonStatusActions } from '@/hooks/useLessonStatusActions';
+import { CancelLessonDialog } from '@/components/lessons/CancelLessonDialog';
+import { apiErrorMessage } from '@/utils/apiErrorMessage';
+import { format12Hour, formatShortDate } from '@/utils/timeFormat';
 import type { Lesson } from '@/types';
 
 // The instructor-role landing page: a week-ahead strip above the exact
@@ -31,9 +34,19 @@ export const InstructorMyTodayPage: React.FC = () => {
     enabled: Boolean(instructorId),
   });
 
-  const { handleCompleteLesson, handleNoShowLesson, handleCancelLesson } = useLessonStatusActions();
+  const { handleCompleteLesson, handleNoShowLesson, cancelLessonWithReason, isCancelling } = useLessonStatusActions();
+
+  // Cancel asks why first (§71): the widget's Cancel (and its "Correct" ->
+  // Cancelled) open CancelLessonDialog instead of a plain confirm.
+  const [cancelling, setCancelling] = useState<{ id: string; allowCorrection: boolean } | null>(null);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const openCancelDialog = (id: string, allowCorrection = false) => {
+    setCancelError(null);
+    setCancelling({ id, allowCorrection });
+  };
 
   const lessons = useMemo(() => lessonsData?.data ?? [], [lessonsData]);
+  const cancellingLesson = cancelling ? lessons.find((l) => l.id === cancelling.id) ?? null : null;
 
   // lesson.studentName is server-populated (joined to students, tenant-
   // scoped) for every lesson this endpoint returns, regardless of whether
@@ -82,10 +95,28 @@ export const InstructorMyTodayPage: React.FC = () => {
         onViewLesson={setViewingLesson}
         onCompleteLesson={handleCompleteLesson}
         onNoShowLesson={handleNoShowLesson}
-        onCancelLesson={handleCancelLesson}
+        onCancelLesson={openCancelDialog}
         getStudentName={getStudentName}
         getInstructorName={getInstructorName}
       />
+
+      {cancelling && cancellingLesson && (
+        <CancelLessonDialog
+          studentName={getStudentName(cancellingLesson.studentId)}
+          when={`${formatShortDate(cancellingLesson.date)}, ${format12Hour(cancellingLesson.startTime)} - ${format12Hour(cancellingLesson.endTime)}`}
+          pending={isCancelling}
+          error={cancelError}
+          onClose={() => setCancelling(null)}
+          onConfirm={async (reason) => {
+            try {
+              await cancelLessonWithReason(cancelling.id, reason, cancelling.allowCorrection);
+              setCancelling(null);
+            } catch (err) {
+              setCancelError(apiErrorMessage(err, "Couldn't cancel the lesson. Try again."));
+            }
+          }}
+        />
+      )}
 
       {viewingLesson && (
         <InstructorLessonDetail

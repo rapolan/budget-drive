@@ -20,6 +20,11 @@ export interface FeeFlag {
 
 export interface FeeFlagForInstructor extends FeeFlag {
   studentName: string;
+  // School-local YYYY-MM-DD, resolved server-side (§7): the lesson's day,
+  // and the days the flag was waived / paid.
+  lessonDate: string;
+  waivedOn: string | null;
+  paidOn: string | null;
 }
 
 export const feeFlagsApi = {

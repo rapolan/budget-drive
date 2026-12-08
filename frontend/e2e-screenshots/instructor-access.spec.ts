@@ -182,7 +182,7 @@ for (const width of [375, 1280]) {
 
   // fix/permissions-rest-of-api (§70): viewer is read-only. Its two screens
   // (Dashboard, Profile) load with every call answered, and show no write
-  // button that the server would refuse.
+  // button that the server would refuse. Its sidebar has Dashboard only (§71).
   test(`${vp} / viewer: Dashboard and Profile load with no failed calls and no write buttons`, async ({ browser }) => {
     const { page, failures } = await openAs(browser, VIEWER.email, width, '/');
     const ok = okCalls(page);
@@ -195,6 +195,16 @@ for (const width of [375, 1280]) {
     await expect(page.getByText('Revenue This Month')).toHaveCount(0);
     await noHorizontalScroll(page);
     await shot(page, `viewer-dashboard-${vp}`);
+
+    // fix/permissions-pr-b (§71 c): the viewer's sidebar links only to
+    // Dashboard - no Students, Lessons or Notifications pages that bounce.
+    if (width < 1024) await page.getByRole('button', { name: 'Open menu' }).click();
+    const sidebarLinks = page.locator('nav.sidebar-nav a');
+    await expect(sidebarLinks.first()).toBeVisible();
+    expect(await sidebarLinks.allInnerTexts(), 'viewer sidebar').toEqual(['Dashboard']);
+    await expect(sidebarLinks.first()).toBeInViewport();
+    await page.screenshot({ path: `${SHOTS}/instructor-viewer-sidebar-${vp}.png`, animations: 'disabled' });
+    if (width < 1024) await page.getByRole('button', { name: 'Close menu' }).click();
     for (const call of [/\/lessons$/, /\/students$/, /\/instructors$/, /\/dashboard\/no-show-alerts$/]) {
       expect(ok.some((u) => call.test(u)), `viewer got 200 for ${call}`).toBeTruthy();
     }
