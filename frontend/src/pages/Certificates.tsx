@@ -1,9 +1,12 @@
 import React from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Award, CheckCircle2, Ban, X, LayoutList, LayoutGrid, Eye } from 'lucide-react';
-import { certificatesApi } from '@/api';
+import { certificatesApi, approvalsApi } from '@/api';
+import { newApprovalRequest } from '@/api/approvals';
 import type { AwaitingCertificateEntry, CertificateLogEntry, DeReadyForIssuanceEntry } from '@/api/certificates';
-import { Button, EmptyState, LoadingSpinner, Tabs } from '@/components/common';
+import { apiErrorMessage } from '@/utils/apiErrorMessage';
+import { Button, EmptyState, LoadingSpinner, ModalShell, Tabs } from '@/components/common';
+import { ApprovalNotice } from '@/components/approvals/ApprovalNotice';
 import type { TabItem } from '@/components/common';
 import { CertificateView } from '@/components/certificates/CertificateView';
 import { formatShortDate } from '@/utils/timeFormat';
@@ -48,9 +51,33 @@ const PROGRAM_TAB_ITEMS: TabItem<ProgramTab>[] = [
 export const CertificatesPage: React.FC = () => {
   const queryClient = useQueryClient();
   const { user } = useAuth();
-  // Issuing and voiding are owner/admin only (§72); staff prepare -
-  // they see the worklists and the log, without the issue/void actions.
-  const canIssue = user?.role === 'owner' || user?.role === 'admin';
+  const { settings } = useTenant();
+  // §73: owner/admin issue. Staff PREPARE (the form is checked and sent to
+  // an owner/admin to approve and issue) - unless the owner turned on
+  // "Staff can issue certificates", when staff issue directly (logged).
+  // Voiding an issued certificate, and recording a blank void, stay
+  // owner/admin; staff may ask for a void.
+  const isOwnerAdmin = user?.role === 'owner' || user?.role === 'admin';
+  const isStaff = user?.role === 'staff';
+  const canIssue = isOwnerAdmin || (isStaff && settings?.staffCanIssueCertificates === true);
+  const canPrepare = isStaff && !canIssue;
+  const [voidingCertificate, setVoidingCertificate] = React.useState<CertificateLogEntry | null>(null);
+
+  // Open requests, to mark rows already sent for review (staff: their
+  // own; owner/admin: what is waiting for them).
+  const { data: openRequests = [] } = useQuery({
+    queryKey: ['approvals', 'list', isOwnerAdmin ? 'waiting' : 'mine'],
+    queryFn: () => approvalsApi.list(isOwnerAdmin ? 'waiting' : 'mine'),
+    enabled: isOwnerAdmin || isStaff,
+  });
+  const pendingIssue = React.useMemo(
+    () => new Set(openRequests.filter((r) => r.status === 'pending' && r.requestType === 'certificate_issue').map((r) => r.subjectId)),
+    [openRequests]
+  );
+  const pendingVoid = React.useMemo(
+    () => new Set(openRequests.filter((r) => r.status === 'pending' && r.requestType === 'certificate_void').map((r) => r.subjectId)),
+    [openRequests]
+  );
   const [isVoiding, setIsVoiding] = React.useState(false);
   const [expandedEnrollmentId, setExpandedEnrollmentId] = React.useState<string | null>(null);
   const [programTab, setProgramTab] = useSessionState<ProgramTab>('certificates-program-tab', 'btw', isProgramTab);
@@ -182,15 +209,37 @@ export const CertificatesPage: React.FC = () => {
     queryClient.invalidateQueries({ queryKey: ['certificates', 'de-worklist'] });
     queryClient.invalidateQueries({ queryKey: ['certificates', 'log'] });
     queryClient.invalidateQueries({ queryKey: ['certificates', 'counts'] });
+    queryClient.invalidateQueries({ queryKey: ['approvals'] });
   };
 
+  // Staff "Prepare for review": nothing is recorded until an owner/admin
+  // approves; the server re-checks hours, lessons, dates and the serial.
+  const prepare = (
+    enrollmentId: string,
+    mode: 'record' | 'complete_and_issue',
+    data: { serialNumber: string; issueDate: string; issuedByInstructorId?: string | null }
+  ) =>
+    approvalsApi.create(
+      newApprovalRequest('certificate_issue', enrollmentId, {
+        details: {
+          serialNumber: data.serialNumber,
+          issueDate: data.issueDate,
+          issuedByInstructorId: data.issuedByInstructorId ?? null,
+          mode,
+        },
+      })
+    );
+
   const recordMutation = useMutation({
-    mutationFn: ({ enrollmentId, serialNumber, issueDate, issuedByInstructorId }: {
+    mutationFn: async ({ enrollmentId, serialNumber, issueDate, issuedByInstructorId }: {
       enrollmentId: string;
       serialNumber: string;
       issueDate: string;
       issuedByInstructorId?: string | null;
-    }) => certificatesApi.record(enrollmentId, { serialNumber, issueDate, issuedByInstructorId }),
+    }): Promise<unknown> =>
+      canPrepare
+        ? prepare(enrollmentId, 'record', { serialNumber, issueDate, issuedByInstructorId })
+        : certificatesApi.record(enrollmentId, { serialNumber, issueDate, issuedByInstructorId }),
     onSuccess: () => {
       invalidate();
       setExpandedEnrollmentId(null);
@@ -200,12 +249,15 @@ export const CertificatesPage: React.FC = () => {
   // Classroom DE's combined action - marks the enrollment complete and
   // records the certificate atomically, in one request (item 2).
   const completeAndIssueMutation = useMutation({
-    mutationFn: ({ enrollmentId, serialNumber, issueDate, issuedByInstructorId }: {
+    mutationFn: async ({ enrollmentId, serialNumber, issueDate, issuedByInstructorId }: {
       enrollmentId: string;
       serialNumber: string;
       issueDate: string;
       issuedByInstructorId?: string | null;
-    }) => certificatesApi.completeAndIssueDeCertificate(enrollmentId, { serialNumber, issueDate, issuedByInstructorId }),
+    }): Promise<unknown> =>
+      canPrepare
+        ? prepare(enrollmentId, 'complete_and_issue', { serialNumber, issueDate, issuedByInstructorId })
+        : certificatesApi.completeAndIssueDeCertificate(enrollmentId, { serialNumber, issueDate, issuedByInstructorId }),
     onSuccess: () => {
       invalidate();
       setExpandedEnrollmentId(null);
@@ -232,13 +284,17 @@ export const CertificatesPage: React.FC = () => {
               : 'Issue Driver Education certificates as cohorts and online students complete, and log any voided, lost, or stolen certificate.'}
           </p>
         </div>
-        {canIssue ? (
+        {isOwnerAdmin ? (
           <Button variant="secondary" size="sm" onClick={() => setIsVoiding(true)}>
             <Ban className="h-4 w-4" />
             Record void
           </Button>
         ) : (
-          <p className="text-xs text-tx-muted sm:max-w-xs">Issuing and voiding certificates is done by an owner or admin.</p>
+          <p className="text-xs text-tx-muted sm:max-w-xs">
+            {canPrepare
+              ? 'You prepare certificates; an owner or admin approves and issues them.'
+              : 'You can issue certificates. Voiding is done by an owner or admin.'}
+          </p>
         )}
       </div>
 
@@ -261,7 +317,7 @@ export const CertificatesPage: React.FC = () => {
         </div>
       </div>
 
-      {canIssue && isVoiding && (
+      {isOwnerAdmin && isVoiding && (
         <VoidForm
           onCancel={() => setIsVoiding(false)}
           onSubmit={(data) => voidMutation.mutate(data)}
@@ -330,14 +386,16 @@ export const CertificatesPage: React.FC = () => {
                 <WorklistRow
                   key={entry.enrollmentId}
                   entry={entry}
-                  canIssue={canIssue}
+                  canIssue={canIssue || canPrepare}
+                  prepareOnly={canPrepare}
+                  pendingReview={pendingIssue.has(entry.enrollmentId)}
                   isExpanded={expandedEnrollmentId === entry.enrollmentId}
                   onToggle={() =>
                     setExpandedEnrollmentId(expandedEnrollmentId === entry.enrollmentId ? null : entry.enrollmentId)
                   }
                   onRecord={(data) => recordMutation.mutate({ enrollmentId: entry.enrollmentId, ...data })}
                   isPending={recordMutation.isPending}
-                  error={recordMutation.isError ? 'Could not record certificate - check the serial number.' : null}
+                  error={recordMutation.isError ? apiErrorMessage(recordMutation.error, 'Could not record certificate - check the serial number.') : null}
                 />
               ))}
             </div>
@@ -405,7 +463,9 @@ export const CertificatesPage: React.FC = () => {
                 <DeWorklistRow
                   key={entry.enrollmentId}
                   entry={entry}
-                  canIssue={canIssue}
+                  canIssue={canIssue || canPrepare}
+                  prepareOnly={canPrepare}
+                  pendingReview={pendingIssue.has(entry.enrollmentId)}
                   isExpanded={expandedEnrollmentId === entry.enrollmentId}
                   onToggle={() =>
                     setExpandedEnrollmentId(expandedEnrollmentId === entry.enrollmentId ? null : entry.enrollmentId)
@@ -417,7 +477,10 @@ export const CertificatesPage: React.FC = () => {
                   isPending={recordMutation.isPending || completeAndIssueMutation.isPending}
                   error={
                     recordMutation.isError || completeAndIssueMutation.isError
-                      ? 'Could not record certificate - check the serial number.'
+                      ? apiErrorMessage(
+                          recordMutation.error ?? completeAndIssueMutation.error,
+                          'Could not record certificate - check the serial number.'
+                        )
                       : null
                   }
                 />
@@ -549,16 +612,26 @@ export const CertificatesPage: React.FC = () => {
                       {entry.instructorName ?? <span className="text-tx-muted italic">—</span>}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      {entry.status === 'issued' && (
-                        <button
-                          type="button"
-                          onClick={() => setViewingCertificateId(entry.id)}
-                          className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline"
-                        >
-                          <Eye className="h-4 w-4" />
-                          View
-                        </button>
-                      )}
+                      <div className="flex items-center justify-end gap-3">
+                        {entry.status === 'issued' && (
+                          <button
+                            type="button"
+                            onClick={() => setViewingCertificateId(entry.id)}
+                            className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline"
+                          >
+                            <Eye className="h-4 w-4" />
+                            View
+                          </button>
+                        )}
+                        <LogEntryVoidAction
+                          entry={entry}
+                          canVoid={isOwnerAdmin}
+                          canRequestVoid={isStaff}
+                          pending={pendingVoid.has(entry.id)}
+                          onVoid={() => setVoidingCertificate(entry)}
+                        />
+                      </div>
+                      <CertificateLineage entry={entry} />
                     </td>
                   </tr>
                 ))}
@@ -582,19 +655,41 @@ export const CertificatesPage: React.FC = () => {
                 {entry.instructorName && (
                   <p className="text-xs text-tx-muted mt-1">{entry.instructorName}</p>
                 )}
-                {entry.status === 'issued' && (
-                  <button
-                    type="button"
-                    onClick={() => setViewingCertificateId(entry.id)}
-                    className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline mt-3"
-                  >
-                    <Eye className="h-4 w-4" />
-                    View certificate
-                  </button>
-                )}
+                <CertificateLineage entry={entry} />
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  {entry.status === 'issued' && (
+                    <button
+                      type="button"
+                      onClick={() => setViewingCertificateId(entry.id)}
+                      className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline"
+                    >
+                      <Eye className="h-4 w-4" />
+                      View certificate
+                    </button>
+                  )}
+                  <LogEntryVoidAction
+                    entry={entry}
+                    canVoid={isOwnerAdmin}
+                    canRequestVoid={isStaff}
+                    pending={pendingVoid.has(entry.id)}
+                    onVoid={() => setVoidingCertificate(entry)}
+                  />
+                </div>
               </div>
             ))}
           </div>
+        )}
+
+        {voidingCertificate && (
+          <VoidIssuedDialog
+            entry={voidingCertificate}
+            mode={isOwnerAdmin ? 'direct' : 'request'}
+            onClose={() => setVoidingCertificate(null)}
+            onDone={() => {
+              invalidate();
+              setVoidingCertificate(null);
+            }}
+          />
         )}
 
         {viewingCertificateId && (
@@ -631,10 +726,188 @@ const CertificateStatusBadge: React.FC<CertificateStatusBadgeProps> = ({ status,
   );
 };
 
+/**
+ * The log's void action for an ISSUED certificate (§73): owner/admin
+ * "Void" (with an optional reissue in the same step); staff "Request void".
+ * A void is never an edit: the old record keeps its serial and reason.
+ */
+const LogEntryVoidAction: React.FC<{
+  entry: CertificateLogEntry;
+  canVoid: boolean;
+  canRequestVoid: boolean;
+  pending: boolean;
+  onVoid: () => void;
+}> = ({ entry, canVoid, canRequestVoid, pending, onVoid }) => {
+  if (entry.status !== 'issued') return null;
+  if (pending) return <PendingReviewChip label="Void requested" />;
+  if (!canVoid && !canRequestVoid) return null;
+  return (
+    <Button size="sm" variant="ghost" onClick={onVoid}>
+      <Ban className="h-3.5 w-3.5" />
+      {canVoid ? 'Void' : 'Request void'}
+    </Button>
+  );
+};
+
+/** "Replaces CS…" / "Replaced by CS…" - the void/reissue pair, by serial. */
+const CertificateLineage: React.FC<{ entry: CertificateLogEntry }> = ({ entry }) => {
+  if (!entry.reissueOfSerialNumber && !entry.reissuedAsSerialNumber) return null;
+  return (
+    <p className="mt-1 text-xs text-tx-muted">
+      {entry.reissueOfSerialNumber && <>Replaces <span className="font-mono">{entry.reissueOfSerialNumber}</span></>}
+      {entry.reissuedAsSerialNumber && <>Replaced by <span className="font-mono">{entry.reissuedAsSerialNumber}</span></>}
+    </p>
+  );
+};
+
+/**
+ * Void an issued certificate, optionally issuing its replacement in the
+ * same step (a correction is void + reissue, never an edit). Owner/admin
+ * act directly; staff send it as a request (nothing changes until approved).
+ */
+const VoidIssuedDialog: React.FC<{
+  entry: CertificateLogEntry;
+  mode: 'direct' | 'request';
+  onClose: () => void;
+  onDone: () => void;
+}> = ({ entry, mode, onClose, onDone }) => {
+  const isRequest = mode === 'request';
+  const { tenantNow } = useTenant();
+  const [reason, setReason] = React.useState('');
+  const [reissue, setReissue] = React.useState(false);
+  const [serialNumber, setSerialNumber] = React.useState('');
+  const [issueDate, setIssueDate] = React.useState(() => tenantNow?.today ?? '');
+  const [issuedByInstructorId] = React.useState<string | null>(entry.instructorId);
+
+  const mutation = useMutation({
+    mutationFn: async () => {
+      const replacement = reissue ? { serialNumber: serialNumber.trim(), issueDate, issuedByInstructorId } : null;
+      if (isRequest) {
+        await approvalsApi.create(
+          newApprovalRequest('certificate_void', entry.id, { note: reason.trim(), details: { reissue: replacement } })
+        );
+        return;
+      }
+      await certificatesApi.voidIssued(entry.id, { reason: reason.trim(), reissue: replacement });
+    },
+    onSuccess: onDone,
+  });
+
+  const canSubmit = reason.trim().length > 0 && (!reissue || (serialNumber.trim().length > 0 && issueDate.length > 0));
+
+  return (
+    <ModalShell maxWidth="max-w-md">
+      <div className="flex items-center justify-between border-b border-edge-glass/40 px-6 py-4">
+        <h2 className="text-lg font-semibold text-tx-primary">
+          {isRequest ? 'Request a certificate void' : 'Void certificate'} <span className="font-mono">{entry.serialNumber}</span>
+        </h2>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-lg p-1.5 text-tx-muted hover:bg-surface2 hover:text-tx-secondary transition-all"
+          aria-label="Close void dialog"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (canSubmit) mutation.mutate();
+        }}
+        className="px-6 py-5 space-y-4"
+      >
+        {isRequest && <ApprovalNotice />}
+        <p className="text-sm text-tx-secondary">
+          {entry.studentName ?? 'This certificate'} - the voided record stays in the log with its serial and your reason.
+        </p>
+        <div>
+          <label htmlFor="void-issued-reason" className="block text-sm font-medium text-tx-secondary mb-1">
+            Reason (required)
+          </label>
+          <input
+            id="void-issued-reason"
+            type="text"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Misprinted name, wrong date..."
+            className="block w-full rounded-lg border border-edge-strong py-2 px-3 bg-surface text-sm"
+          />
+        </div>
+        <div className="flex items-start gap-2">
+          <input
+            id="void-issued-reissue"
+            type="checkbox"
+            checked={reissue}
+            onChange={(e) => setReissue(e.target.checked)}
+            className="mt-1 h-4 w-4"
+          />
+          <label htmlFor="void-issued-reissue" className="text-sm text-tx-secondary">
+            Issue a replacement certificate (a new record with a new serial)
+          </label>
+        </div>
+        {reissue && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="reissue-serial" className="block text-xs font-medium text-tx-secondary mb-1">
+                New serial number
+              </label>
+              <input
+                id="reissue-serial"
+                type="text"
+                value={serialNumber}
+                onChange={(e) => setSerialNumber(e.target.value)}
+                className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+              />
+            </div>
+            <div>
+              <label htmlFor="reissue-date" className="block text-xs font-medium text-tx-secondary mb-1">
+                Issue date
+              </label>
+              <input
+                id="reissue-date"
+                type="date"
+                value={issueDate}
+                onChange={(e) => setIssueDate(e.target.value)}
+                className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+              />
+            </div>
+          </div>
+        )}
+        {mutation.isError && (
+          <div role="alert" className="rounded-md bg-status-danger-bg p-3">
+            <p className="text-sm text-status-danger-text">
+              {apiErrorMessage(mutation.error, 'Could not void this certificate. Nothing was changed.')}
+            </p>
+          </div>
+        )}
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="destructive" loading={mutation.isPending} disabled={!canSubmit}>
+            {isRequest ? 'Ask to void' : reissue ? 'Void & reissue' : 'Void'}
+          </Button>
+        </div>
+      </form>
+    </ModalShell>
+  );
+};
+
+const PendingReviewChip: React.FC<{ label?: string }> = ({ label = 'Waiting for approval' }) => (
+  <span className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold bg-status-warning-bg text-status-warning-text whitespace-nowrap">
+    {label}
+  </span>
+);
+
 interface WorklistRowProps {
   entry: AwaitingCertificateEntry;
-  // Owner/admin only (§72); staff see the worklist but not the action.
+  // Owner/admin (and staff when the school allows it) issue; other staff
+  // prepare for review (prepareOnly, §73).
   canIssue: boolean;
+  prepareOnly?: boolean;
+  // A prepared certificate is waiting for an owner/admin.
+  pendingReview?: boolean;
   isExpanded: boolean;
   onToggle: () => void;
   onRecord: (data: { serialNumber: string; issueDate: string; issuedByInstructorId?: string | null }) => void;
@@ -642,7 +915,9 @@ interface WorklistRowProps {
   error: string | null;
 }
 
-const WorklistRow: React.FC<WorklistRowProps> = ({ entry, canIssue, isExpanded, onToggle, onRecord, isPending, error }) => {
+const WorklistRow: React.FC<WorklistRowProps> = ({ entry, canIssue: canAct, prepareOnly = false, pendingReview = false, isExpanded, onToggle, onRecord, isPending, error }) => {
+  // Staff whose certificate is already waiting can't send a second one.
+  const canIssue = canAct && !(prepareOnly && pendingReview);
   const [serialNumber, setSerialNumber] = React.useState('');
   const [issueDate, setIssueDate] = React.useState(entry.completedAt.slice(0, 10));
   const [issuedByInstructorId, setIssuedByInstructorId] = React.useState(entry.suggestedInstructorId ?? '');
@@ -661,10 +936,11 @@ const WorklistRow: React.FC<WorklistRowProps> = ({ entry, canIssue, isExpanded, 
             {entry.suggestedInstructorName ? ` - ${entry.suggestedInstructorName}` : ''}
           </p>
         </div>
+        {pendingReview && <PendingReviewChip />}
         {canIssue && (
           <Button variant="secondary" size="sm" onClick={(e) => { e.stopPropagation(); onToggle(); }}>
             <Award className="h-3.5 w-3.5" />
-            {isExpanded ? 'Cancel' : 'Record certificate'}
+            {isExpanded ? 'Cancel' : prepareOnly ? 'Prepare for review' : 'Record certificate'}
           </Button>
         )}
       </button>
@@ -719,7 +995,7 @@ const WorklistRow: React.FC<WorklistRowProps> = ({ entry, canIssue, isExpanded, 
           </div>
           <div className="sm:col-span-3 flex items-center gap-3">
             <Button type="submit" size="sm" disabled={isPending || !serialNumber || !issueDate}>
-              {isPending ? 'Recording...' : 'Record'}
+              {isPending ? (prepareOnly ? 'Sending...' : 'Recording...') : prepareOnly ? 'Send for review' : 'Record'}
             </Button>
             {error && <p className="text-xs text-status-danger-text">{error}</p>}
           </div>
@@ -732,6 +1008,8 @@ const WorklistRow: React.FC<WorklistRowProps> = ({ entry, canIssue, isExpanded, 
 interface DeWorklistRowProps {
   entry: DeReadyForIssuanceEntry;
   canIssue: boolean;
+  prepareOnly?: boolean;
+  pendingReview?: boolean;
   isExpanded: boolean;
   onToggle: () => void;
   onRecord: (data: { serialNumber: string; issueDate: string; issuedByInstructorId?: string | null }) => void;
@@ -747,7 +1025,9 @@ interface DeWorklistRowProps {
 // WorklistRow, different action per readyReason.
 const DeWorklistRow: React.FC<DeWorklistRowProps> = ({
   entry,
-  canIssue,
+  canIssue: canAct,
+  prepareOnly = false,
+  pendingReview = false,
   isExpanded,
   onToggle,
   onRecord,
@@ -759,6 +1039,7 @@ const DeWorklistRow: React.FC<DeWorklistRowProps> = ({
   const [issueDate, setIssueDate] = React.useState(entry.readyAt.slice(0, 10));
   const [issuedByInstructorId, setIssuedByInstructorId] = React.useState(entry.suggestedInstructorId ?? '');
 
+  const canIssue = canAct && !(prepareOnly && pendingReview);
   const isCombinedAction = entry.readyReason === 'attendance_complete';
   const deliveryLabel = entry.deDeliveryMode === 'classroom' ? 'Classroom' : 'Online';
 
@@ -780,10 +1061,11 @@ const DeWorklistRow: React.FC<DeWorklistRowProps> = ({
             {entry.suggestedInstructorName ? ` - ${entry.suggestedInstructorName}` : ''}
           </p>
         </div>
+        {pendingReview && <PendingReviewChip />}
         {canIssue && (
           <Button variant="secondary" size="sm" onClick={(e) => { e.stopPropagation(); onToggle(); }}>
             <Award className="h-3.5 w-3.5" />
-            {isExpanded ? 'Cancel' : isCombinedAction ? 'Complete & issue certificate' : 'Record certificate'}
+            {isExpanded ? 'Cancel' : prepareOnly ? 'Prepare for review' : isCombinedAction ? 'Complete & issue certificate' : 'Record certificate'}
           </Button>
         )}
       </button>
@@ -843,7 +1125,7 @@ const DeWorklistRow: React.FC<DeWorklistRowProps> = ({
           </div>
           <div className="sm:col-span-3 flex items-center gap-3">
             <Button type="submit" size="sm" disabled={isPending || !serialNumber || !issueDate}>
-              {isPending ? 'Recording...' : isCombinedAction ? 'Complete & issue' : 'Record'}
+              {isPending ? (prepareOnly ? 'Sending...' : 'Recording...') : prepareOnly ? 'Send for review' : isCombinedAction ? 'Complete & issue' : 'Record'}
             </Button>
             {error && <p className="text-xs text-status-danger-text">{error}</p>}
           </div>

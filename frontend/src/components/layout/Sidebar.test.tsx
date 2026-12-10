@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Sidebar } from './Sidebar';
 import type { TenantSettings } from '@/types';
 
@@ -32,11 +33,20 @@ vi.mock('@/contexts/TenantContext', () => ({
   useTenant: () => mockUseTenant(),
 }));
 
+// The Approvals badge (§73) reads GET /approvals/summary.
+const approvalsSummary = vi.hoisted(() => ({ value: { waiting: 0, myPending: 0 } }));
+vi.mock('@/api', () => ({
+  approvalsApi: { summary: vi.fn(async () => approvalsSummary.value) },
+}));
+
 function renderSidebar() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    <MemoryRouter>
-      <Sidebar />
-    </MemoryRouter>
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <Sidebar />
+      </MemoryRouter>
+    </QueryClientProvider>
   );
 }
 
@@ -260,7 +270,7 @@ describe('Sidebar - links by role (viewer sees only what it can open)', () => {
     enableBlockchainPayments: true,
     enableDriverEducation: true,
   } as unknown as TenantSettings;
-  const OFFICE_LINKS = ['Students', 'Instructors', 'Vehicles', 'Lessons', 'Scheduling', 'Payments', 'Notifications', 'Notification History', 'Certificates', 'Classroom', 'Archive'];
+  const OFFICE_LINKS = ['Students', 'Instructors', 'Vehicles', 'Lessons', 'Scheduling', 'Payments', 'Notifications', 'Notification History', 'Certificates', 'Classroom', 'Archive', 'Approvals'];
 
   beforeEach(() => {
     cleanup();
@@ -302,6 +312,39 @@ describe('Sidebar - links by role (viewer sees only what it can open)', () => {
         else expect(screen.getByText(name), `${role} ${name}`).toBeInTheDocument();
       }
     }
+    authState.role = 'admin';
+  });
+});
+
+describe('Sidebar - Approvals link and badge (§73)', () => {
+  beforeEach(() => {
+    cleanup();
+    mockUseTenant.mockReset();
+    mockUseTenant.mockReturnValue({ settings: baseSettings, tenant: { tenantType: 'school' }, tenantType: 'school' });
+    approvalsSummary.value = { waiting: 0, myPending: 0 };
+  });
+
+  it('owner/admin see how many requests wait for them', async () => {
+    authState.role = 'owner';
+    approvalsSummary.value = { waiting: 3, myPending: 0 };
+    renderSidebar();
+    expect(await screen.findByText('waiting for approval')).toBeInTheDocument();
+    expect(screen.getByTitle('3 waiting for approval')).toBeInTheDocument();
+    authState.role = 'admin';
+  });
+
+  it('staff see their own open requests', async () => {
+    authState.role = 'staff';
+    approvalsSummary.value = { waiting: 0, myPending: 2 };
+    renderSidebar();
+    expect(await screen.findByTitle('2 of your requests waiting')).toBeInTheDocument();
+    authState.role = 'admin';
+  });
+
+  it.each(['instructor', 'viewer'])('%s sees no Approvals link', (role) => {
+    authState.role = role;
+    renderSidebar();
+    expect(screen.queryByText('Approvals')).not.toBeInTheDocument();
     authState.role = 'admin';
   });
 });

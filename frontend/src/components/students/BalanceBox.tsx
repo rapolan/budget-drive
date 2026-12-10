@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+﻿import React, { useState } from 'react';
 import { Wallet } from 'lucide-react';
 import type { Student } from '@/types';
 import { Button } from '@/components/common';
@@ -15,6 +15,9 @@ interface BalanceBoxProps {
   canSeeMoney: boolean;
   // Owner/admin: Refund credit and Write off (server-gated too).
   canManageMoney: boolean;
+  // Staff (§73): the same two actions as a request an owner/admin approves.
+  // Nothing changes until it is approved.
+  canRequestMoney?: boolean;
 }
 
 const TONE_CLASSES: Record<BalanceTone, string> = {
@@ -26,7 +29,7 @@ const TONE_CLASSES: Record<BalanceTone, string> = {
 };
 
 /**
- * The Balance box (docs/ARCHITECTURE.md §67) - first thing on the student
+ * The Balance box (docs/ARCHITECTURE.md Â§67) - first thing on the student
  * record's Enrollments tab, for any student with money history; the
  * header's Balance chip jumps here (the ref is the focusable section).
  * Owes / credit / settled come straight from the server (balanceService,
@@ -43,7 +46,7 @@ const TONE_CLASSES: Record<BalanceTone, string> = {
  * first - the server refuses them too).
  */
 export const BalanceBox = React.forwardRef<HTMLElement, BalanceBoxProps>(function BalanceBox(
-  { student, canSeeMoney, canManageMoney },
+  { student, canSeeMoney, canManageMoney, canRequestMoney = false },
   ref
 ) {
   const [recording, setRecording] = useState(false);
@@ -56,8 +59,10 @@ export const BalanceBox = React.forwardRef<HTMLElement, BalanceBoxProps>(functio
 
   const archived = Boolean(student.archivedAt);
   const headline = balanceHeadline(balance, student.lifecycleStatus);
-  const canRefund = canManageMoney && !archived && balance.credit > 0;
-  const canWriteOff = canManageMoney && !archived && student.writeOffAvailable === true && balance.owed > 0;
+  const canAct = canManageMoney || canRequestMoney;
+  const mode = canManageMoney ? 'direct' : 'request';
+  const canRefund = canAct && !archived && balance.credit > 0;
+  const canWriteOff = canAct && !archived && student.writeOffAvailable === true && balance.owed > 0;
 
   return (
     <section
@@ -86,12 +91,12 @@ export const BalanceBox = React.forwardRef<HTMLElement, BalanceBoxProps>(functio
         )}
         {canRefund && (
           <Button type="button" size="sm" variant="secondary" onClick={() => setRefunding(true)}>
-            Refund credit
+            {mode === 'request' ? 'Request credit refund' : 'Refund credit'}
           </Button>
         )}
         {canWriteOff && (
           <Button type="button" size="sm" variant="secondary" onClick={() => setWritingOff(true)}>
-            Write off
+            {mode === 'request' ? 'Request write-off' : 'Write off'}
           </Button>
         )}
         <Button type="button" size="sm" variant="ghost" onClick={() => setShowHistory(true)}>
@@ -117,12 +122,17 @@ export const BalanceBox = React.forwardRef<HTMLElement, BalanceBoxProps>(functio
         />
       )}
       {refunding && (
-        <RefundCreditDialog student={{ id: student.id, fullName: student.fullName }} onClose={() => setRefunding(false)} />
+        <RefundCreditDialog
+          student={{ id: student.id, fullName: student.fullName }}
+          onClose={() => setRefunding(false)}
+          mode={mode}
+        />
       )}
       {writingOff && (
         <WriteOffDialog
           student={{ id: student.id, fullName: student.fullName, owed: balance.owed }}
           onClose={() => setWritingOff(false)}
+          mode={mode}
         />
       )}
     </section>

@@ -1274,6 +1274,8 @@ const FeaturesSettings: React.FC = () => {
         </div>
       </div>
 
+      <StaffIssueCertificatesSetting />
+
       {/* Calendar Sync - Now Available! */}
       <div className="border border-status-success-border rounded-lg p-6 bg-status-success-bg">
         <div className="flex items-center justify-between">
@@ -1310,6 +1312,52 @@ const FeaturesSettings: React.FC = () => {
         </div>
       </div>
 
+    </div>
+  );
+};
+
+/**
+ * "Staff can issue certificates" (docs/ARCHITECTURE.md §73). OFF by default:
+ * staff PREPARE a certificate and an owner or admin approves and issues it.
+ * ON: staff may issue, and approve prepared certificates, themselves; each
+ * is still logged. Only the owner sees this (the Features tab is owner-only)
+ * and only the owner may change it (the server refuses anyone else). Every
+ * change is written to the audit log.
+ */
+const StaffIssueCertificatesSetting: React.FC = () => {
+  const { settings, refreshSettings } = useTenant();
+  const enabled = settings?.staffCanIssueCertificates === true;
+  const mutation = useMutation({
+    mutationFn: (next: boolean) => tenantsApi.updateSettings({ staffCanIssueCertificates: next }),
+    onSuccess: () => refreshSettings(),
+  });
+
+  return (
+    <div className="border border-edge rounded-lg p-6 space-y-3">
+      <div className="flex items-start gap-3">
+        <input
+          id="staff-can-issue-certificates"
+          type="checkbox"
+          className="mt-1 h-4 w-4 rounded border-edge-strong"
+          checked={enabled}
+          disabled={mutation.isPending || !settings}
+          onChange={(e) => mutation.mutate(e.target.checked)}
+        />
+        <div>
+          <label htmlFor="staff-can-issue-certificates" className="text-base font-medium text-tx-primary">
+            Staff can issue certificates
+          </label>
+          <p className="mt-1 text-sm text-tx-muted">
+            Off: staff prepare a certificate and an owner or admin approves and issues it. On: staff can issue
+            certificates themselves and approve ones that were prepared. Either way, who did it is recorded.
+          </p>
+        </div>
+      </div>
+      {mutation.isError && (
+        <p role="alert" className="text-sm text-status-danger-text">
+          {mutationErrorText(mutation.error, 'Could not change this setting. Nothing was changed.')}
+        </p>
+      )}
     </div>
   );
 };

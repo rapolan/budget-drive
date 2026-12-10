@@ -48,6 +48,18 @@ export interface CertificateLogEntry {
   studentName: string | null;
   instructorId: string | null;
   instructorName: string | null;
+  // §73: an issued certificate voided later keeps its enrollment; the
+  // void/reissue pair point at each other by serial.
+  enrollmentId: string | null;
+  voidedOn: string | null;
+  reissueOfSerialNumber: string | null;
+  reissuedAsSerialNumber: string | null;
+}
+
+/** Void an ISSUED certificate (§73), optionally recording its replacement. */
+export interface VoidIssuedCertificateInput {
+  reason: string;
+  reissue: { serialNumber: string; issueDate: string; issuedByInstructorId: string | null } | null;
 }
 
 export interface CertificateDetail {
@@ -154,6 +166,16 @@ export const certificatesApi = {
 
   recordVoid: async (data: RecordVoidInput) => {
     const response = await apiClient.post<ApiResponse<Certificate>>('/certificates/void', data);
+    return response.data;
+  },
+
+  // Owner/admin (§73): the record is kept with its serial and reason; a
+  // correction is void + reissue, never an edit.
+  voidIssued: async (id: string, data: VoidIssuedCertificateInput) => {
+    const response = await apiClient.post<ApiResponse<{ voided: Certificate; replacement: Certificate | null }>>(
+      `/certificates/${id}/void-issued`,
+      data
+    );
     return response.data;
   },
 };

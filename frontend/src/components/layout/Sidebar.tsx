@@ -15,8 +15,11 @@ import {
   History,
   GraduationCap,
   Archive,
+  ClipboardCheck,
   X,
 } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { approvalsApi } from '@/api';
 import { useTenant } from '@/contexts/TenantContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { AccountSwitcher } from './AccountSwitcher';
@@ -67,6 +70,8 @@ const allNavigation: NavItem[] = [
 
   { name: 'Revenue from lessons', href: '/instructor-earnings', icon: DollarSign, tenantTypes: ['school'], roles: ADMIN_ROLES, group: 'financial' },
   { name: 'Payments', href: '/payments', icon: CreditCard, tenantTypes: ['school'], roles: OFFICE_ROLES, group: 'financial' },
+  // Approvals (§73): staff see their own requests; owner/admin what waits.
+  { name: 'Approvals', href: '/approvals', icon: ClipboardCheck, roles: OFFICE_ROLES, group: 'financial' },
   { name: 'Treasury', href: '/treasury', icon: Coins, featureFlag: 'enableBlockchainPayments', roles: ADMIN_ROLES, group: 'financial' },
 
   // Communication
@@ -244,6 +249,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
                   >
                     <Icon className="mr-3 h-5 w-5 flex-shrink-0" />
                     {item.name}
+                    {item.href === '/approvals' && <ApprovalsBadge />}
                   </Link>
                 );
               })}
@@ -264,5 +270,30 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
         </div>
       </div>
     </div>
+  );
+};
+
+/**
+ * Count beside Approvals: for owner/admin (and staff allowed to approve
+ * certificates) what is waiting for them; for staff, their own open requests.
+ * Mounted only inside the Approvals link, which only office roles see.
+ */
+const ApprovalsBadge: React.FC = () => {
+  const { data } = useQuery({
+    queryKey: ['approvals', 'summary'],
+    queryFn: () => approvalsApi.summary(),
+    staleTime: 30_000,
+  });
+  const count = data ? data.waiting || data.myPending : 0;
+  if (!count) return null;
+  const label = data && data.waiting ? 'waiting for approval' : 'of your requests waiting';
+  return (
+    <span
+      className="ml-auto rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-white"
+      title={`${count} ${label}`}
+    >
+      {count}
+      <span className="sr-only"> {label}</span>
+    </span>
   );
 };

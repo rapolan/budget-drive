@@ -14,6 +14,7 @@ import { InstructorsPage } from '@/pages/Instructors';
 import { VehiclesPage } from '@/pages/Vehicles';
 import { LessonsPage } from '@/pages/Lessons';
 import { ReviewQueuePage } from '@/pages/ReviewQueue';
+import { ApprovalsPage } from '@/pages/Approvals';
 import { CertificatesPage } from '@/pages/Certificates';
 import { ArchivePage } from '@/pages/Archive';
 import { CertificatePrintPage } from '@/pages/CertificatePrint';
@@ -269,6 +270,18 @@ function AppRoutes() {
             <RequireRole allow={[...ADMIN_STAFF_ROLES]}>
               <AppLayout>
                 <LessonsPage />
+              </AppLayout>
+            </RequireRole>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/approvals"
+        element={
+          <ProtectedRoute>
+            <RequireRole allow={[...ADMIN_STAFF_ROLES]}>
+              <AppLayout>
+                <ApprovalsPage />
               </AppLayout>
             </RequireRole>
           </ProtectedRoute>

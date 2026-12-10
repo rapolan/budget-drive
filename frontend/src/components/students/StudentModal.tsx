@@ -5,7 +5,8 @@ import {
   X, User, TrendingUp, History, Phone, Mail, MapPin,
   CheckCircle, AlertCircle, FileText, Users, Plus, Search, GraduationCap, DollarSign, UserCheck, LogOut
 } from 'lucide-react';
-import { studentsApi, lessonsApi, instructorsApi, guardiansApi, feeFlagsApi, enrollmentsApi, certificatesApi, classroomApi, dashboardApi } from '@/api';
+import { studentsApi, lessonsApi, instructorsApi, guardiansApi, feeFlagsApi, enrollmentsApi, certificatesApi, classroomApi, dashboardApi, approvalsApi } from '@/api';
+import { newApprovalRequest } from '@/api/approvals';
 import type { Student, CreateStudentInput, Guardian, GuardianCandidate, GuardianRelationship, Lesson, ProgramType } from '@/types';
 import { StudentProgressCard } from './StudentProgressCard';
 import { LessonHistoryTimeline } from './LessonHistoryTimeline';
@@ -28,7 +29,7 @@ import { calculateAge } from '@/utils/age';
 import { needsTurning18Alert } from '@/utils/turning18';
 import { isReadyToMarkComplete, MARK_COMPLETE_BUTTON_CLASSES } from '@/utils/studentActionEligibility';
 import { getNeedsAttentionReasons } from '@/utils/studentStatus';
-import { apiErrorCode } from '@/utils/apiErrorMessage';
+import { apiErrorCode, apiErrorMessage } from '@/utils/apiErrorMessage';
 import { useDebounce } from '@/hooks/useDebounce';
 
 type TabType = 'details' | 'progress' | 'enrollments' | 'history';
@@ -1028,6 +1029,19 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     },
   });
 
+  // §73: staff ASK to waive a fee owed to the school; an owner/admin
+  // approves. Nothing changes until then. A fee owed to the instructor
+  // can't be asked for at all (the server refuses it too).
+  const [waiveRequestSent, setWaiveRequestSent] = useState<string | null>(null);
+  const requestWaiverMutation = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      approvalsApi.create(newApprovalRequest('fee_waiver', id, { note: reason })),
+    onSuccess: (_data, { id }) => {
+      setWaiveRequestSent(id);
+      queryClient.invalidateQueries({ queryKey: ['approvals'] });
+    },
+  });
+
   const recordFeeFlagPaymentMutation = useMutation({
     mutationFn: (id: string) => feeFlagsApi.recordPayment(id),
     onSuccess: () => {
@@ -1049,6 +1063,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   const { user: currentUser } = useAuth();
   const canManageFees = currentUser?.role === 'owner' || currentUser?.role === 'admin';
   const canTakeFees = canManageFees || currentUser?.role === 'staff';
+  const canRequestWaiver = currentUser?.role === 'staff';
 
   const [waivingFeeFlagId, setWaivingFeeFlagId] = useState<string | null>(null);
   const [waiveReason, setWaiveReason] = useState('');
@@ -3024,6 +3039,24 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                 Waive
                               </button>
                             )}
+                            {canRequestWaiver && flag.payee === 'school' && waivingFeeFlagId !== flag.id && (
+                              waiveRequestSent === flag.id ? (
+                                <span className="text-xs text-tx-muted">Waiver requested</span>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={() => {
+                                    setWaivingFeeFlagId(flag.id);
+                                    setWaiveReason('');
+                                    requestWaiverMutation.reset();
+                                  }}
+                                >
+                                  Request waiver
+                                </Button>
+                              )
+                            )}
                           </div>
                         </div>
                         {waivingFeeFlagId === flag.id && (
@@ -3046,18 +3079,44 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                               >
                                 Cancel
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  waiveFeeFlagMutation.mutate({ id: flag.id, reason: waiveReason });
-                                  setWaivingFeeFlagId(null);
-                                }}
-                                disabled={!waiveReason.trim() || waiveFeeFlagMutation.isPending}
-                                className="px-3 py-1.5 text-xs font-medium bg-status-danger-text text-white rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
-                              >
-                                Confirm Waive
-                              </button>
+                              {canManageFees ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    waiveFeeFlagMutation.mutate({ id: flag.id, reason: waiveReason });
+                                    setWaivingFeeFlagId(null);
+                                  }}
+                                  disabled={!waiveReason.trim() || waiveFeeFlagMutation.isPending}
+                                  className="px-3 py-1.5 text-xs font-medium bg-status-danger-text text-white rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
+                                >
+                                  Confirm Waive
+                                </button>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="primary"
+                                  disabled={!waiveReason.trim()}
+                                  loading={requestWaiverMutation.isPending}
+                                  onClick={() =>
+                                    requestWaiverMutation.mutate(
+                                      { id: flag.id, reason: waiveReason.trim() },
+                                      { onSuccess: () => setWaivingFeeFlagId(null) }
+                                    )
+                                  }
+                                >
+                                  Ask to waive
+                                </Button>
+                              )}
                             </div>
+                            {!canManageFees && (
+                              <p className="text-xs text-tx-muted">An owner or admin approves this before anything changes.</p>
+                            )}
+                            {requestWaiverMutation.isError && (
+                              <p role="alert" className="text-xs text-status-danger-text">
+                                {apiErrorMessage(requestWaiverMutation.error, 'Could not send the request.')}
+                              </p>
+                            )}
                           </div>
                         )}
                       </div>
@@ -3228,6 +3287,8 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                 student={studentDetailData?.data ?? student}
                 canSeeMoney={canSeeMoney}
                 canManageMoney={canCloseOut}
+                // §73: staff (who see money but can't close out) ask instead.
+                canRequestMoney={canSeeMoney && !canCloseOut}
               />
               <CloseOutPanel
                 studentId={student.id}

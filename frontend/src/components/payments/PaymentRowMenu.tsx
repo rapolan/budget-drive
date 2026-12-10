@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { MoreVertical, Receipt, Undo2, Ban } from 'lucide-react';
+import { MoreVertical, Receipt, Undo2, Ban, PencilLine } from 'lucide-react';
 
 interface PaymentRowMenuProps {
   onPrintReceipt: () => void;
@@ -12,6 +12,10 @@ interface PaymentRowMenuProps {
   // absent capability, rather than a disabled-but-visible button.
   onRefund?: () => void;
   onVoid?: () => void;
+  // §73: correct = void + a new linked payment (only with no refund/void yet).
+  onCorrect?: () => void;
+  // §73: staff ASK for each of these; the labels say so.
+  requestMode?: boolean;
 }
 
 const MENU_WIDTH = 176; // w-44, matching the menu's own width class below
@@ -36,7 +40,7 @@ const MENU_WIDTH = 176; // w-44, matching the menu's own width class below
  * the menu needs to sit one layer above its own modal, not merely above
  * the table.
  */
-export const PaymentRowMenu: React.FC<PaymentRowMenuProps> = ({ onPrintReceipt, onRefund, onVoid }) => {
+export const PaymentRowMenu: React.FC<PaymentRowMenuProps> = ({ onPrintReceipt, onRefund, onVoid, onCorrect, requestMode = false }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [menuPosition, setMenuPosition] = useState<{ top?: number; bottom?: number; left: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -55,7 +59,7 @@ export const PaymentRowMenu: React.FC<PaymentRowMenuProps> = ({ onPrintReceipt, 
     // is enough here - this menu has at most 3 short rows, so its real
     // height never varies enough to change the flip decision at any
     // viewport size that matters.
-    const ESTIMATED_MENU_HEIGHT = 136;
+    const ESTIMATED_MENU_HEIGHT = 172;
     const spaceBelow = window.innerHeight - rect.bottom;
     if (spaceBelow < ESTIMATED_MENU_HEIGHT) {
       setMenuPosition({ bottom: window.innerHeight - rect.top + 4, left });
@@ -166,7 +170,20 @@ export const PaymentRowMenu: React.FC<PaymentRowMenuProps> = ({ onPrintReceipt, 
               className="flex items-center gap-2 w-full px-3 py-2 text-sm text-primary hover:bg-status-info-bg transition-colors"
             >
               <Undo2 className="h-4 w-4" />
-              Refund
+              {requestMode ? 'Request refund' : 'Refund'}
+            </button>
+          )}
+          {onCorrect && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                runAndClose(onCorrect);
+              }}
+              className="flex items-center gap-2 w-full px-3 py-2 text-sm text-tx-secondary hover:bg-surface2 transition-colors"
+            >
+              <PencilLine className="h-4 w-4" />
+              {requestMode ? 'Request correction' : 'Correct'}
             </button>
           )}
           {onVoid && (
@@ -179,7 +196,7 @@ export const PaymentRowMenu: React.FC<PaymentRowMenuProps> = ({ onPrintReceipt, 
               className="flex items-center gap-2 w-full px-3 py-2 text-sm text-status-danger-text hover:bg-status-danger-bg transition-colors"
             >
               <Ban className="h-4 w-4" />
-              Void
+              {requestMode ? 'Request void' : 'Void'}
             </button>
           )}
         </div>,

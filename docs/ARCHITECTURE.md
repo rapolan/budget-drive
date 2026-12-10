@@ -2831,6 +2831,67 @@ The five roles, each enforced per route (`requireRole` / `allowRoles` on the rou
 
 See TESTING.md §2.105.
 
+## 73. Approvals: request -> approve, payments void never delete, certificates prepare -> approve (feat/approvals)
+
+Staff ASK for money and certificate changes; an owner or admin approves or declines. Nothing changes until it is approved. BSV stays off; this branch adds groundwork only (audit log, canonical certificate bytes, salt) and publishes nothing.
+
+**Request types** (`backend/src/services/approvalService.ts`, one handler each: normalize -> snapshot -> checkRequestable -> canApprove -> apply):
+
+| Type | Subject | Who may ask | Who approves | What approval does |
+|---|---|---|---|---|
+| `payment_refund` | payment | staff | owner/admin | the refund adjustment (§41), with `refundMethod` |
+| `payment_void` | payment | staff | owner/admin | the void adjustment: kept in history, out of totals and balances |
+| `payment_correction` | payment | staff | owner/admin | void "entered in error" + a new linked payment (`payments.corrects_payment_id`); a confirmed payment with no adjustments only; the student never changes |
+| `credit_refund` | student | staff | owner/admin | the §67 credit refund, `details.refunds` per payment |
+| `write_off` | student | staff | owner/admin | the §67 write-off of what is owed AT APPROVAL (the request carries no figure; the approver sees it) |
+| `fee_waiver` | fee flag | staff, school-payee fee only (instructor-payee -> 403) | owner/admin | the waiver; the instructor still sees "Waived" + date only |
+| `certificate_issue` | enrollment | staff ("Prepare for review") | owner/admin; staff too when "Staff can issue certificates" is on | records the certificate (mode `record` or `complete_and_issue`) with `prepared_by` / `approved_by` |
+| `certificate_void` | certificate | staff | owner/admin | voids in place (serial and reason kept), optional reissue as a new linked record |
+
+Write-off reversal, payment arrangements and undoing "Paid to instructor" stay direct, owner/admin only.
+
+**Rules (enforced in the service, not only the UI):**
+
+- A request changes nothing. A decline changes nothing and needs a reason (400 without). A non-approver -> 403 with the database unchanged.
+- **Approved against the record as it is now.** At request time the record is snapshotted (`snapshot`, `snapshot_hash` = SHA-256). At approval it is re-read under `FOR UPDATE`; if the hash differs the approval is refused with 409 `RECORD_CHANGED` and `meta { requested, current, currentHash }`. The approver re-sends `confirmSnapshotHash = currentHash` after looking; the row records `reconfirmed = true`.
+- One pending request per (school, type, record): a second -> 409 `REQUEST_ALREADY_PENDING`.
+- **Owner/admin act directly** through the existing endpoints (refund, adjustments, refund-credit, write-off, waive, certificate record/complete-and-issue) and the new `POST /payments/:id/correct` and `POST /certificates/:id/void-issued`. Each direct action writes an `approval_requests` row with `direct = true` and requester = approver, so it is logged the same way, and is kept out of the request lists. The pre-§73 endpoints keep their response shapes and error wording.
+- Every request, approval, decline and what it did is written to `audit_log` (§72) in the same transaction: `approval.requested|approved|declined`, `payment.refunded|voided|corrected`, `credit.refunded`, `balance.written_off`, `fee_flag.waived`, `certificate.issued|voided|blank_voided`, `setting.staff_can_issue_certificates`.
+
+**Schema (migration `015_approvals.sql`):**
+
+- `approval_requests`: type, subject, `student_id` (listing only), amount, reason code, note, `details` jsonb, `snapshot`, `snapshot_hash`, status, `direct`, requester and time, decider, time and reason, `reconfirmed`, `result` (ids the approval created). No foreign keys (the subject may be in any of four tables). A guard trigger allows only `pending -> approved|declined`, once, with the decision fields; DELETE and TRUNCATE are refused. A unique partial index enforces one pending request per record and type.
+- `tenant_settings.staff_can_issue_certificates` boolean, default false. Only the owner can change it (`PUT /tenant/settings` is owner-only); a non-boolean -> 400; the audit line is written only when the value actually changes.
+- `certificates`: `salt` (32 random bytes, hex; a volatile default gives every existing row its own), `fingerprint`, `prepared_by`, `approved_by`, `approval_request_id`, `voided_at`, `voided_by`, `reissue_of_certificate_id`. One ISSUED certificate per enrollment (unique partial index). A guard trigger: no DELETE/TRUNCATE; no field that describes the certificate ever changes; `fingerprint` and `ledger_txid` are set once; the only status change is `issued -> void`, once, with a time and reason. It also blocks a tenant cascade delete and a user hard-delete's SET NULL: the app has neither path, so that only matters for ops.
+- `payments.corrects_payment_id`.
+
+**Payments: void, never delete.** `DELETE /payments/:id` still answers 409 pointing at Void (since §41); no code path deletes a payment (a static test scans for one). A voided payment stays in history and is excluded from totals and balances by the existing adjustment math.
+
+**Certificates.**
+
+- Staff with the setting OFF prepare: the request runs the same checklist as issuing (completion, date of birth, serial unused, classroom DE for complete-and-issue) and is re-checked at approval.
+- Setting ON: staff issue directly (logged as a direct action) and may approve or decline prepared certificates. Voiding an issued certificate and recording a blank void stay owner/admin.
+- The same person may prepare and approve; it is allowed and recorded as it is.
+- A correction is VOID + REISSUE: the old row keeps its serial, reason and enrollment; the new row points back with `reissue_of_certificate_id`. The log shows "Replaces CS..." / "Replaced by CS...".
+- No serial inventory, DL 803 or reconciliation yet; `voided_at`/`voided_by` and the reissue link are there for them.
+
+**Canonical certificate record (BSV-ready, nothing published).** `backend/src/utils/canonicalCertificate.ts`, version `bdp.certificate.v1`: a JSON array of `[name, value]` pairs in a fixed field order (version, certificate, school, serial, form type, status, issue date, enrollment, program, completion date, hours, issuing instructor, preparer and approver `identity_id`, reissue-of, voided-on). Every value is a string; dates are the school's calendar day, already resolved in SQL in the tenant's time zone (a non-`YYYY-MM-DD` value throws); hours are two-decimal strings; text is NFC, UTF-8. There is no field for a name, date of birth, address, licence number or free-text reason. `fingerprint = SHA-256(salt + "\n" + bytes)` is computed at issue and stored; the salt is never returned by the API (`publicCertificate`). Nothing here touches `LedgerService`.
+
+**API:**
+
+- `GET /approvals?view=waiting|mine|decided[&requestType=]`, `GET /approvals/summary` (`{ waiting, myPending }` for the sidebar badge), `GET /approvals/:id`, `POST /approvals` (`{ requestType, subjectId, amount, reasonCode, note, details }`, every key sent), `POST /approvals/:id/approve` (`{ confirmSnapshotHash }`), `POST /approvals/:id/decline` (`{ reason }`). Owner/admin/staff at the route; the service decides per type. Instructor and viewer -> 403.
+- `waiting`: owner/admin get every pending request; staff get prepared certificates only when the setting is on (else empty). `mine`: the caller's own requests, any status. `decided`: owner/admin only (staff get their own).
+- `POST /payments/:id/correct` (owner/admin; `amount`, `date`, `paymentMethod`, `note` required), `POST /certificates/:id/void-issued` (owner/admin; `{ reason, reissue }`). The certificate issue routes are now owner/admin/staff at the route, with staff gated by the setting in the service.
+
+**Screens:**
+
+- **Approvals** page (`/approvals`, owner/admin/staff) and sidebar link with a count. Owner/admin: Waiting for approval / My requests / Decided; Approve; Decline with a required reason; on `RECORD_CHANGED` a "When asked / Now" table and "Approve as it is now". Staff: My requests with status and the decline reason; "Certificates to approve" when the setting is on.
+- Staff "request" mode in the existing dialogs: Refund, Void, Correct (new `CorrectionDialog`) in the payment history menu ("Request refund / correction / void"); Request credit refund and Request write-off in the Balance box; Request waiver on a school-payee fee. Each shows "An owner or admin approves this before anything changes."
+- Certificates: staff "Prepare for review" / "Send for review", a "Waiting for approval" chip; owner/admin "Void" (with "Issue a replacement certificate"), staff "Request void".
+- Settings -> Features: "Staff can issue certificates" (owner only; read-only for an admin).
+- Instructor and viewer see nothing new.
+
+See TESTING.md §2.106.
 ---
 
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).

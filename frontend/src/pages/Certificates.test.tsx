@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor, within, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CertificatesPage } from './Certificates';
-import { certificatesApi } from '@/api';
+import { certificatesApi, approvalsApi } from '@/api';
 import type { AwaitingCertificateEntry, CertificateLogEntry, DeReadyForIssuanceEntry } from '@/api/certificates';
 
 vi.mock('@/api', async () => {
@@ -19,6 +19,12 @@ vi.mock('@/api', async () => {
       record: vi.fn(),
       completeAndIssueDeCertificate: vi.fn(),
       recordVoid: vi.fn(),
+      voidIssued: vi.fn(),
+    },
+    approvalsApi: {
+      ...actual.approvalsApi,
+      list: vi.fn(async () => []),
+      create: vi.fn(),
     },
   };
 });
@@ -62,6 +68,10 @@ function logEntry(overrides: Partial<CertificateLogEntry> = {}): CertificateLogE
     studentName: 'Test Student',
     instructorId: 'instructor-1',
     instructorName: 'Devon Ashby',
+    enrollmentId: 'enrollment-1',
+    voidedOn: null,
+    reissueOfSerialNumber: null,
+    reissuedAsSerialNumber: null,
     ...overrides,
   };
 }
@@ -88,8 +98,10 @@ vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'user-1', role: authRole.role } }),
 }));
 
+// §73: the owner-only school setting "Staff can issue certificates".
+const settingsMock = vi.hoisted(() => ({ staffCanIssueCertificates: false }));
 vi.mock('@/contexts/TenantContext', () => ({
-  useTenant: () => ({ tenantNow: tenantMock.tenantNow }),
+  useTenant: () => ({ tenantNow: tenantMock.tenantNow, settings: settingsMock }),
 }));
 
 function renderCertificatesPage() {
@@ -113,15 +125,17 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   authRole.role = 'owner';
+  settingsMock.staffCanIssueCertificates = false;
 });
 
 // feat/roles-model (docs/ARCHITECTURE.md §72): staff prepare certificates
 // (they see both worklists and the log); issuing and voiding are owner/admin.
 describe('Certificates - staff prepare, owner/admin issue and void', () => {
-  it('staff see the worklist and the log but no Record certificate and no Record void', async () => {
+  it('staff (setting off) PREPARE for review: no Record certificate, no Record void, and the form sends a request - nothing is recorded', async () => {
     authRole.role = 'staff';
     (certificatesApi.getWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [worklistEntry({ studentName: 'Leo Whitfield' })] });
     (certificatesApi.getLog as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [logEntry({ studentName: 'Issued Person' })] });
+    (approvalsApi.create as ReturnType<typeof vi.fn>).mockResolvedValue({});
 
     renderCertificatesPage();
 
@@ -129,12 +143,115 @@ describe('Certificates - staff prepare, owner/admin issue and void', () => {
     expect(await screen.findByText('Issued Person')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /record certificate/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /record void/i })).not.toBeInTheDocument();
-    expect(screen.getByText('Issuing and voiding certificates is done by an owner or admin.')).toBeInTheDocument();
-    // Clicking the row opens nothing for staff.
-    fireEvent.click(screen.getByText('Leo Whitfield'));
-    expect(screen.queryByLabelText(/serial number/i)).not.toBeInTheDocument();
+    expect(screen.getByText('You prepare certificates; an owner or admin approves and issues them.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole('button', { name: /prepare for review/i })[0]);
+    fireEvent.change(screen.getByLabelText(/serial number/i), { target: { value: 'CS7218767' } });
+    fireEvent.click(screen.getByRole('button', { name: /send for review/i }));
+
+    await waitFor(() => expect(approvalsApi.create).toHaveBeenCalledTimes(1));
+    expect(approvalsApi.create).toHaveBeenCalledWith({
+      requestType: 'certificate_issue',
+      subjectId: 'enrollment-1',
+      amount: null,
+      reasonCode: null,
+      note: null,
+      details: { serialNumber: 'CS7218767', issueDate: '2026-08-01', issuedByInstructorId: 'instructor-1', mode: 'record' },
+    });
+    expect(certificatesApi.record).not.toHaveBeenCalled();
   });
 
+  it('staff with the setting ON record directly (still no Record void)', async () => {
+    authRole.role = 'staff';
+    settingsMock.staffCanIssueCertificates = true;
+    (certificatesApi.getWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [worklistEntry({ studentName: 'Leo Whitfield' })] });
+    (certificatesApi.getLog as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    (certificatesApi.record as ReturnType<typeof vi.fn>).mockResolvedValue({ data: {} });
+
+    renderCertificatesPage();
+
+    expect(await screen.findByText('Leo Whitfield')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /record void/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: /record certificate/i })[0]);
+    fireEvent.change(screen.getByLabelText(/serial number/i), { target: { value: 'CS7218767' } });
+    fireEvent.click(screen.getByRole('button', { name: /^record$/i }));
+
+    await waitFor(() => expect(certificatesApi.record).toHaveBeenCalledTimes(1));
+    expect(approvalsApi.create).not.toHaveBeenCalled();
+  });
+
+  it('a prepared certificate waiting for approval shows a chip and no second Prepare button for staff', async () => {
+    authRole.role = 'staff';
+    (approvalsApi.list as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 'r1', requestType: 'certificate_issue', subjectId: 'enrollment-1', status: 'pending' },
+    ]);
+    (certificatesApi.getWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [worklistEntry({ studentName: 'Leo Whitfield' })] });
+    (certificatesApi.getLog as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+
+    renderCertificatesPage();
+
+    expect(await screen.findByText('Waiting for approval')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /prepare for review/i })).not.toBeInTheDocument();
+  });
+
+  it('owner voids an issued certificate and reissues it in one step (void never edits)', async () => {
+    (certificatesApi.getWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    (certificatesApi.getLog as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [logEntry({ id: 'cert-9', serialNumber: 'CS0000009' })] });
+    (certificatesApi.voidIssued as ReturnType<typeof vi.fn>).mockResolvedValue({ data: {} });
+
+    renderCertificatesPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: /^void$/i }));
+    fireEvent.change(screen.getByLabelText(/reason/i), { target: { value: 'Misprinted name' } });
+    fireEvent.click(screen.getByLabelText(/issue a replacement/i));
+    fireEvent.change(screen.getByLabelText(/new serial number/i), { target: { value: 'CS0000010' } });
+    fireEvent.click(screen.getByRole('button', { name: /void & reissue/i }));
+
+    await waitFor(() => expect(certificatesApi.voidIssued).toHaveBeenCalledTimes(1));
+    expect(certificatesApi.voidIssued).toHaveBeenCalledWith('cert-9', {
+      reason: 'Misprinted name',
+      reissue: { serialNumber: 'CS0000010', issueDate: '2026-09-01', issuedByInstructorId: 'instructor-1' },
+    });
+  });
+
+  it('staff ask for a certificate void instead (a request, nothing voided)', async () => {
+    authRole.role = 'staff';
+    (certificatesApi.getWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    (certificatesApi.getLog as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [logEntry({ id: 'cert-9' })] });
+    (approvalsApi.create as ReturnType<typeof vi.fn>).mockResolvedValue({});
+
+    renderCertificatesPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: /request void/i }));
+    fireEvent.change(screen.getByLabelText(/reason/i), { target: { value: 'Lost by the family' } });
+    fireEvent.click(screen.getByRole('button', { name: /ask to void/i }));
+
+    await waitFor(() => expect(approvalsApi.create).toHaveBeenCalledTimes(1));
+    expect(approvalsApi.create).toHaveBeenCalledWith({
+      requestType: 'certificate_void',
+      subjectId: 'cert-9',
+      amount: null,
+      reasonCode: null,
+      note: 'Lost by the family',
+      details: { reissue: null },
+    });
+    expect(certificatesApi.voidIssued).not.toHaveBeenCalled();
+  });
+
+  it('shows the void/reissue pair by serial', async () => {
+    (certificatesApi.getWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    (certificatesApi.getLog as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [
+        logEntry({ id: 'old', serialNumber: 'CS0000009', status: 'void', voidReason: 'Misprint', reissuedAsSerialNumber: 'CS0000010' }),
+        logEntry({ id: 'new', serialNumber: 'CS0000010', reissueOfSerialNumber: 'CS0000009' }),
+      ],
+    });
+
+    renderCertificatesPage();
+
+    expect(await screen.findByText(/replaced by/i)).toBeInTheDocument();
+    expect(screen.getByText(/replaces/i)).toBeInTheDocument();
+  });
   it.each(['owner', 'admin'])('%s gets Record certificate and Record void', async (role) => {
     authRole.role = role;
     (certificatesApi.getWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [worklistEntry({ studentName: 'Leo Whitfield' })] });
@@ -237,12 +354,12 @@ describe('Certificates - issued log instructor filter', () => {
     renderCertificatesPage();
     await waitFor(() => expect(screen.getByText('Leo Whitfield')).toBeInTheDocument());
     const table = screen.getByRole('table');
-    expect(within(table).getByText('Void')).toBeInTheDocument();
+    expect(within(table).getByText('Void', { selector: 'span' })).toBeInTheDocument();
 
     await userEvent.selectOptions(screen.getByLabelText(/instructor/i, { selector: '#log-instructor-filter' }), 'i1');
 
     expect(screen.getByText('Leo Whitfield')).toBeInTheDocument();
-    expect(within(table).queryByText('Void')).not.toBeInTheDocument();
+    expect(within(table).queryByText('Void', { selector: 'span' })).not.toBeInTheDocument();
   });
 
   it('does not list an instructor with nothing issued in the log dropdown', async () => {

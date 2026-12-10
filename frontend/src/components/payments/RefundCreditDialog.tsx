@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
-import { paymentsApi, studentsApi } from '@/api';
+import { paymentsApi, studentsApi, approvalsApi } from '@/api';
+import { newApprovalRequest } from '@/api/approvals';
 import { ModalShell, Button, LoadingSpinner } from '@/components/common';
+import { ApprovalNotice } from '@/components/approvals/ApprovalNotice';
 import type { AdjustmentReasonCode } from '@/types';
 import { prefillRefunds, type RefundRowState } from '@/utils/balanceText';
 import { formatMoney } from '@/utils/moneyFormat';
@@ -15,6 +17,8 @@ interface RefundCreditDialogProps {
   // The student whose credit to refund; null renders nothing.
   student: { id: string; fullName: string } | null;
   onClose: () => void;
+  // §73: 'request' (staff) asks an owner/admin; nothing changes until approved.
+  mode?: 'direct' | 'request';
 }
 
 type RowState = RefundRowState;
@@ -46,7 +50,8 @@ const parseAmount = (typed: string): number => {
  * transaction and re-checks every cap under lock - records only, no card
  * processor is called.
  */
-export const RefundCreditDialog: React.FC<RefundCreditDialogProps> = ({ student, onClose }) => {
+export const RefundCreditDialog: React.FC<RefundCreditDialogProps> = ({ student, onClose, mode = 'direct' }) => {
+  const isRequest = mode === 'request';
   const queryClient = useQueryClient();
   const [rows, setRows] = useState<Record<string, RowState>>({});
   const [reasonCode, setReasonCode] = useState<AdjustmentReasonCode>('student_withdrew');
@@ -70,8 +75,8 @@ export const RefundCreditDialog: React.FC<RefundCreditDialogProps> = ({ student,
   }, [student?.id]);
 
   const mutation = useMutation({
-    mutationFn: () =>
-      studentsApi.refundCredit(student!.id, {
+    mutationFn: async () => {
+      const input = {
         reasonCode,
         note: note.trim() || null,
         refunds: enrollments
@@ -82,12 +87,25 @@ export const RefundCreditDialog: React.FC<RefundCreditDialogProps> = ({ student,
             amount: cents(parseAmount(rows[p.paymentId].amount)) / 100,
             refundMethod: rows[p.paymentId].method,
           })),
-      }),
+      };
+      if (isRequest) {
+        await approvalsApi.create(
+          newApprovalRequest('credit_refund', student!.id, {
+            reasonCode: input.reasonCode,
+            note: input.note,
+            details: { refunds: input.refunds },
+          })
+        );
+        return;
+      }
+      await studentsApi.refundCredit(student!.id, input);
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['payments'] });
       queryClient.invalidateQueries({ queryKey: ['students'] });
       queryClient.invalidateQueries({ queryKey: ['student'] });
       queryClient.invalidateQueries({ queryKey: ['archive'] });
+      queryClient.invalidateQueries({ queryKey: ['approvals'] });
       onClose();
     },
     onError: (err: unknown) => {
@@ -122,7 +140,9 @@ export const RefundCreditDialog: React.FC<RefundCreditDialogProps> = ({ student,
   return (
     <ModalShell maxWidth="max-w-2xl">
       <div className="flex items-center justify-between border-b border-edge-glass/40 px-6 py-4">
-        <h2 className="text-lg font-semibold text-tx-primary">Refund credit - {student.fullName}</h2>
+        <h2 className="text-lg font-semibold text-tx-primary">
+          {isRequest ? 'Request a credit refund' : 'Refund credit'} - {student.fullName}
+        </h2>
         <button
           type="button"
           onClick={onClose}
@@ -142,6 +162,7 @@ export const RefundCreditDialog: React.FC<RefundCreditDialogProps> = ({ student,
           mutation.mutate();
         }}
       >
+        {isRequest && <ApprovalNotice />}
         {creditQuery.isLoading && <LoadingSpinner />}
         {creditQuery.isError && (
           <div role="alert" className="rounded-md bg-status-danger-bg p-3">
@@ -293,7 +314,7 @@ export const RefundCreditDialog: React.FC<RefundCreditDialogProps> = ({ student,
           </Button>
           {enrollments.length > 0 && (
             <Button type="submit" variant="primary" loading={mutation.isPending} disabled={!canSave}>
-              Refund {formatMoney(totalCents / 100)}
+              {isRequest ? `Ask to refund ${formatMoney(totalCents / 100)}` : `Refund ${formatMoney(totalCents / 100)}`}
             </Button>
           )}
         </div>
