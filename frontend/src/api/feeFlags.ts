@@ -1,6 +1,25 @@
 import { apiClient } from './client';
 import type { ApiResponse } from '@/types';
 
+export type FeeFlagStatus = 'outstanding' | 'cleared' | 'waived' | 'paid' | 'paid_to_instructor';
+export type FeePayee = 'instructor' | 'school';
+
+// How a fee was paid to the instructor (§72) - the same closed list the
+// backend checks.
+export const INSTRUCTOR_PAID_METHODS = [
+  { value: 'cash', label: 'Cash' },
+  { value: 'zelle', label: 'Zelle' },
+  { value: 'venmo', label: 'Venmo' },
+  { value: 'other', label: 'Other' },
+] as const;
+export type InstructorPaidMethod = (typeof INSTRUCTOR_PAID_METHODS)[number]['value'];
+
+export interface InstructorPaidInput {
+  method: InstructorPaidMethod;
+  paidOn: string; // YYYY-MM-DD, the school's calendar day
+}
+
+// A fee flag as the office sees it (owner/admin/staff/viewer).
 export interface FeeFlag {
   id: string;
   tenantId: string;
@@ -8,34 +27,72 @@ export interface FeeFlag {
   lessonId: string;
   amount: number;
   reason: string;
-  status: 'outstanding' | 'cleared' | 'waived' | 'paid';
+  status: FeeFlagStatus;
+  // Who it is owed to, fixed when the flag was created (§72).
+  payee: FeePayee;
   waivedBy: string | null;
   waivedReason: string | null;
   waivedAt: string | null;
   paidPaymentId: string | null;
   paidAt: string | null;
+  instructorPaidMethod: InstructorPaidMethod | null;
+  instructorPaidOn: string | null;
+  instructorPaidMarkedBy: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
-export interface FeeFlagForInstructor extends FeeFlag {
+// The office's fee history row: the flag plus who marked it and the
+// school-local days, all resolved server-side (§7).
+export interface FeeFlagHistoryEntry extends FeeFlag {
   studentName: string;
-  // School-local YYYY-MM-DD, resolved server-side (§7): the lesson's day,
-  // and the days the flag was waived / paid.
   lessonDate: string;
   waivedOn: string | null;
   paidOn: string | null;
+  markedByName: string | null;
 }
+
+// A fee flag as an INSTRUCTOR sees one (§71/§72): their own lesson's fee,
+// owed to them, trimmed server-side - never the waive reason or who did it.
+export interface FeeFlagForInstructor {
+  id: string;
+  studentId: string;
+  studentName: string;
+  // The student's phone while the fee is outstanding, null once settled -
+  // the "Owed to you" list includes students not on the roster.
+  studentPhone: string | null;
+  lessonId: string;
+  lessonDate: string; // school-local YYYY-MM-DD
+  reason: string;
+  amount: number;
+  status: FeeFlagStatus;
+  waivedOn: string | null;
+  paidOn: string | null;
+  paidMethod: InstructorPaidMethod | null;
+}
+
+// The owner/admin/viewer copy of GET /instructors/:id/fee-flags carries
+// every field; instructors get FeeFlagForInstructor.
+export type InstructorFeeFlagRow = FeeFlagForInstructor & Partial<FeeFlag> & { markedByName?: string | null };
+
+// Postgres numerics arrive as strings - coerce at the boundary.
+const withNumberAmount = <T extends { amount: number | string }>(flag: T): T => ({ ...flag, amount: Number(flag.amount) });
 
 export const feeFlagsApi = {
   getOutstandingForStudent: async (studentId: string) => {
     const response = await apiClient.get<ApiResponse<FeeFlag[]>>(`/students/${studentId}/fee-flags`);
-    return response.data;
+    return { ...response.data, data: response.data.data?.map(withNumberAmount) };
+  },
+
+  // Every flag for the student, newest first, with who marked each one.
+  getHistoryForStudent: async (studentId: string) => {
+    const response = await apiClient.get<ApiResponse<FeeFlagHistoryEntry[]>>(`/students/${studentId}/fee-flags/history`);
+    return { ...response.data, data: response.data.data?.map(withNumberAmount) };
   },
 
   getForInstructor: async (instructorId: string) => {
-    const response = await apiClient.get<ApiResponse<FeeFlagForInstructor[]>>(`/instructors/${instructorId}/fee-flags`);
-    return response.data;
+    const response = await apiClient.get<ApiResponse<InstructorFeeFlagRow[]>>(`/instructors/${instructorId}/fee-flags`);
+    return { ...response.data, data: response.data.data?.map(withNumberAmount) };
   },
 
   waive: async (id: string, reason: string) => {
@@ -49,12 +106,30 @@ export const feeFlagsApi = {
   },
 
   // One-click "Paid" for ALL of a student's outstanding fee flags at once -
-  // payee-aware per flag server-side (a real payment record per flag for a
-  // school-payee tenant, clear-only for instructor-payee), all in one
-  // transaction. Used by both the Students list's per-row fee action and
-  // the student detail page's actions area.
-  markStudentFeesPaid: async (studentId: string) => {
-    const response = await apiClient.post<ApiResponse<FeeFlag[]>>(`/students/${studentId}/fee-flags/mark-paid`, {});
+  // per flag by its own payee server-side: a real payment record for a fee
+  // owed to the school; "paid to instructor" (method and date required,
+  // no payment record) for a fee owed to the instructor. One transaction.
+  markStudentFeesPaid: async (studentId: string, paidToInstructor?: InstructorPaidInput) => {
+    const response = await apiClient.post<ApiResponse<FeeFlag[]>>(
+      `/students/${studentId}/fee-flags/mark-paid`,
+      paidToInstructor ?? {}
+    );
+    return response.data;
+  },
+
+  // The instructor's "Paid to me" on their own fee (§72) - logged; only
+  // owner/admin can undo it.
+  paidToMe: async (id: string, input: InstructorPaidInput) => {
+    const response = await apiClient.post<ApiResponse<Pick<FeeFlagForInstructor, 'id' | 'status' | 'paidMethod' | 'paidOn'>>>(
+      `/fee-flags/${id}/paid-to-me`,
+      input
+    );
+    return response.data;
+  },
+
+  // Owner/admin: back to outstanding (logged with what it was).
+  undoPaidToInstructor: async (id: string) => {
+    const response = await apiClient.post<ApiResponse<FeeFlag>>(`/fee-flags/${id}/undo-paid-to-instructor`, {});
     return response.data;
   },
 };

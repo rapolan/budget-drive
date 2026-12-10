@@ -1,4 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { mockQuery, mockGetClient } from './mocks/database';
 
 vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockGetClient }));
@@ -70,6 +72,7 @@ async function allRoutes() {
 }
 
 const API = '/api/v1';
+const ROLES = ['owner', 'admin', 'staff', 'viewer', 'instructor'] as const;
 
 describe('every API route has an explicit permission rule (deny by default)', () => {
   it('finds the routes from the running app (sanity: the walk sees every router)', async () => {
@@ -132,6 +135,10 @@ describe('every API route has an explicit permission rule (deny by default)', ()
         `POST ${API}/lessons/:id/complete`,
         `POST ${API}/lessons/:id/no-show`,
         `POST ${API}/lessons/:id/cancel`,
+        // After-lesson note on their own completed lesson, 7 days (§72)
+        `PATCH ${API}/lessons/:id/instructor-note`,
+        // The last after-lesson note, assigned students only (§72)
+        `GET ${API}/lessons/student/:studentId/last-completed-note`,
         // My Students: assigned students only (403), no money (§69)
         `GET ${API}/students/instructor/:instructorId`,
         `GET ${API}/students`,
@@ -149,8 +156,85 @@ describe('every API route has an explicit permission rule (deny by default)', ()
         // Fees from their own lessons only (another instructor's -> 403),
         // trimmed to student, lesson date, amount and status (§71)
         `GET ${API}/instructors/:instructorId/fee-flags`,
+        // Their only write about money: "Paid to me" on their own
+        // instructor-payee flag (§72), logged, no undo
+        `POST ${API}/fee-flags/:id/paid-to-me`,
+        // Their own earnings: lessons, hours, hourly rate, own fee flags -
+        // no prices, gross or net (§72)
+        `GET ${API}/instructors/:id/earnings`,
       ].sort()
     );
+  });
+
+  it('every role against every route matches the pinned matrix (fixtures/routeRoleMatrix.txt)', async () => {
+    const routes = await allRoutes();
+    const row = (r: FoundRoute) =>
+      `${r.isPublic ? 'public   ' : ROLES.map((role, i) => (r.rule?.includes(role) ? 'OASVI'[i] : '-')).join(' ')}  ${r.key}`;
+    const actual = routes.map(row).sort();
+    const pinned = readFileSync(join(__dirname, 'fixtures', 'routeRoleMatrix.txt'), 'utf8')
+      .split('\n')
+      .filter((line) => line.trim() && !line.startsWith('#'))
+      .sort();
+    // toEqual, not a snapshot: a changed rule must be changed in the table by hand.
+    expect(actual).toEqual(pinned);
+  });
+
+  describe('the role model (§72), read from the same rules', () => {
+    const reach = async (role: string, key: string) => {
+      const route = (await allRoutes()).find((r) => r.key === key);
+      expect(route, key).toBeDefined();
+      return route!.rule?.includes(role) ?? false;
+    };
+
+    it('only the owner changes school settings or finishes onboarding; admin keeps availability settings and notification test/retry', async () => {
+      for (const key of [`PUT ${API}/tenant/settings`, `POST ${API}/onboarding/complete`]) {
+        expect(await reach('owner', key), key).toBe(true);
+        for (const role of ['admin', 'staff', 'viewer', 'instructor']) expect(await reach(role, key), `${role} ${key}`).toBe(false);
+      }
+      for (const key of [`PUT ${API}/availability/settings`, `POST ${API}/notifications/test`, `POST ${API}/notifications/:id/retry`]) {
+        expect(await reach('admin', key), key).toBe(true);
+      }
+    });
+
+    it('staff cannot reach users, settings, earnings, instructor pay/create/delete/service areas, waivers, refunds, write-offs, certificate issue/void, payment edits or treasury', async () => {
+      for (const key of [
+        `GET ${API}/users/`, `GET ${API}/users/:id`, `POST ${API}/users/`, `POST ${API}/users/invite`, `PATCH ${API}/users/:id`, `DELETE ${API}/users/:id`,
+        `POST ${API}/users/:id/reset-password`, `POST ${API}/users/:id/resend-invite`,
+        `PUT ${API}/tenant/settings`, `POST ${API}/onboarding/complete`, `PUT ${API}/availability/settings`,
+        `GET ${API}/instructors/:id/earnings`, `GET ${API}/instructors/:instructorId/fee-flags`,
+        `POST ${API}/instructors`, `DELETE ${API}/instructors/:id`, `PUT ${API}/instructors/:id/service-areas`,
+        `POST ${API}/fee-flags/:id/waive`, `POST ${API}/fee-flags/:id/undo-paid-to-instructor`,
+        `POST ${API}/payments/:id/refund`, `POST ${API}/students/:id/refund-credit`, `POST ${API}/students/:id/write-off`, `POST ${API}/write-offs/:id/reverse`,
+        `POST ${API}/enrollments/:enrollmentId/certificate`, `POST ${API}/enrollments/:enrollmentId/complete-and-issue-de-certificate`, `POST ${API}/certificates/void`,
+        `PUT ${API}/payments/:id`, `DELETE ${API}/payments/:id`,
+        `GET ${API}/treasury/balance`, `GET ${API}/treasury/transactions`, `GET ${API}/treasury/statistics`, `GET ${API}/treasury/status`,
+      ]) {
+        expect(await reach('staff', key), key).toBe(false);
+        // Owner/admin keep all of it, except the two owner-only routes.
+        const ownerOnly = key === `PUT ${API}/tenant/settings` || key === `POST ${API}/onboarding/complete`;
+        expect(await reach('admin', key), `admin ${key}`).toBe(!ownerOnly);
+        expect(await reach('owner', key), `owner ${key}`).toBe(true);
+      }
+    });
+
+    it('staff keep the front desk: students, booking, cancels, payments taken, per-student fees, vehicles, classroom, instructor contact and schedule, certificate reads', async () => {
+      for (const key of [
+        `POST ${API}/students`, `PUT ${API}/students/:id`, `POST ${API}/lessons`, `POST ${API}/lessons/:id/cancel`,
+        `POST ${API}/payments`, `POST ${API}/fee-flags/:id/record-payment`, `POST ${API}/students/:studentId/fee-flags/mark-paid`,
+        `GET ${API}/students/:studentId/fee-flags`, `GET ${API}/students/:studentId/fee-flags/history`,
+        `POST ${API}/vehicles`, `POST ${API}/classroom/cohorts`, `PUT ${API}/instructors/:id`,
+        `PUT ${API}/availability/instructor/:instructorId/week`, `GET ${API}/certificates/worklist`,
+      ]) {
+        expect(await reach('staff', key), key).toBe(true);
+      }
+    });
+
+    it('the instructor writes only on their own lessons and their own "Paid to me"; nobody else writes the after-lesson note or "Paid to me"', async () => {
+      for (const key of [`PATCH ${API}/lessons/:id/instructor-note`, `POST ${API}/fee-flags/:id/paid-to-me`]) {
+        for (const role of ROLES) expect(await reach(role, key), `${role} ${key}`).toBe(role === 'instructor');
+      }
+      expect(await reach('instructor', `POST ${API}/fee-flags/:id/undo-paid-to-instructor`)).toBe(false);
+    });
   });
 
   it('viewer is read-only: the only non-GET routes it reaches are its own account and booking checks that change nothing', async () => {

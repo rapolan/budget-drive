@@ -425,4 +425,58 @@ export const getInstructorEarnings = async (
     throw error;
   }
 };
- 
+
+/**
+ * An instructor's OWN earnings figures (docs/ARCHITECTURE.md §72): how many
+ * lessons they completed, the hours those took, and their hourly rate.
+ * Deliberately no lesson prices, gross/net or any other money: lesson
+ * prices are what students pay the school, not the instructor's pay. No
+ * pay is computed here - a real pay calculation (hourly_rate,
+ * mileage_reimbursement_rate) is a later PR. Same date filter as
+ * getInstructorEarnings.
+ */
+export interface InstructorOwnEarnings {
+  totalLessons: number;
+  totalHours: number;
+  hourlyRate: number | null;
+}
+
+export const getInstructorOwnEarnings = async (
+  instructorId: string,
+  tenantId: string,
+  startDate?: string,
+  endDate?: string
+): Promise<InstructorOwnEarnings> => {
+  const params: unknown[] = [instructorId, tenantId];
+  let dateFilter = '';
+  if (startDate) {
+    params.push(startDate);
+    dateFilter += ` AND l.date >= $${params.length}`;
+  }
+  if (endDate) {
+    params.push(endDate);
+    dateFilter += ` AND l.date <= $${params.length}`;
+  }
+
+  // lessons.duration is minutes (utils/numericCoercion.ts).
+  const result = await query(
+    `SELECT COUNT(l.id) AS total_lessons,
+            COALESCE(SUM(l.duration), 0) AS total_minutes,
+            i.hourly_rate
+       FROM instructors i
+       LEFT JOIN lessons l
+         ON l.instructor_id = i.id AND l.tenant_id = i.tenant_id AND l.status = 'completed'
+        ${dateFilter}
+      WHERE i.id = $1 AND i.tenant_id = $2
+      GROUP BY i.id`,
+    params
+  );
+  if (result.rows.length === 0) throw new AppError('Instructor not found', 404);
+
+  const row = result.rows[0];
+  return {
+    totalLessons: Number(row.total_lessons) || 0,
+    totalHours: Math.round((Number(row.total_minutes) / 60) * 100) / 100,
+    hourlyRate: row.hourly_rate === null ? null : Number(row.hourly_rate),
+  };
+};

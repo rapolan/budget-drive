@@ -102,9 +102,9 @@ const FeatureFlagRoute: React.FC<{ flag: 'enableDriverEducation'; children: Reac
 // self-service signup - onboardingCompletedAt is null) is redirected into
 // the wizard instead of the dashboard. Deliberately scoped to the "/" path
 // only (never hijacks a direct navigation to some other page mid-session)
-// and to owner/admin only (an un-onboarded tenant's staff/instructor users
-// still land on their normal page - only the owner/admin who can actually
-// complete the wizard gets routed into it).
+// and to the owner only (an un-onboarded tenant's admin/staff/instructor
+// users still land on their normal page - only the owner, who alone can
+// complete the wizard (§72), gets routed into it).
 const RoleLandingRedirect: React.FC = () => {
   const { user } = useAuth();
   const { settings, loading: tenantLoading } = useTenant();
@@ -112,8 +112,7 @@ const RoleLandingRedirect: React.FC = () => {
   if (landingPath !== '/') {
     return <Navigate to={landingPath} replace />;
   }
-  const isOwnerOrAdmin = user?.role === 'owner' || user?.role === 'admin';
-  if (!tenantLoading && isOwnerOrAdmin && settings && !settings.onboardingCompletedAt) {
+  if (!tenantLoading && user?.role === 'owner' && settings && !settings.onboardingCompletedAt) {
     return <Navigate to="/onboarding" replace />;
   }
   return (
@@ -154,13 +153,14 @@ function AppRoutes() {
       <Route path="/terms" element={<TermsPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
 
-      {/* First-login onboarding wizard - owner/admin only, no AppLayout
-          (a full-screen, focused flow, not part of the normal nav chrome) */}
+      {/* First-login onboarding wizard - owner only (§72: only the owner
+          changes school settings), no AppLayout (a full-screen, focused
+          flow, not part of the normal nav chrome) */}
       <Route
         path="/onboarding"
         element={
           <ProtectedRoute>
-            <RequireRole allow={[...ADMIN_ONLY_ROLES]}>
+            <RequireRole allow={['owner']}>
               <OnboardingWizardPage />
             </RequireRole>
           </ProtectedRoute>

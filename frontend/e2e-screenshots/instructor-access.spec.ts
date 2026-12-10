@@ -13,6 +13,8 @@ import { test, expect, type Page, type Browser } from '@playwright/test';
  * Runs against `npm run local-env` only (playwright.instructor-access.config.ts,
  * docs/TESTING.md section 2.101). Uses its fake instructor Marcus Webb.
  * Read-only.
+ * feat/roles-model (§72): the instructor now sees their OWN fees ("Owed to
+ * you", "Owes you $50 - ..."); every other amount stays off their screens.
  */
 
 const API = process.env.E2E_API_URL || 'http://127.0.0.1:4100/api/v1';
@@ -69,6 +71,20 @@ function okCalls(page: Page) {
 
 const shot = (page: Page, name: string) => page.screenshot({ path: `${SHOTS}/instructor-${name}.png`, fullPage: true });
 
+/**
+ * No money on the instructor's screens - except their own fees, which §72
+ * shows on purpose: the "Owed to you" list and "Owes you $50 - ..." lines.
+ */
+async function noMoneyButOwnFees(page: Page) {
+  const text = await page.evaluate(() => {
+    const main = document.querySelector('main')?.cloneNode(true) as HTMLElement | undefined;
+    if (!main) return '';
+    main.querySelectorAll('[aria-labelledby="owed-to-you-heading"]').forEach((el) => el.remove());
+    return (main.textContent ?? '').replace(/Owes you \$\d+(\.\d{2})?/g, 'Owes you');
+  });
+  expect(text, 'no money outside the instructor\'s own fees').not.toContain('$');
+}
+
 async function noHorizontalScroll(page: Page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow, 'no sideways scrolling').toBeLessThanOrEqual(1);
@@ -86,7 +102,7 @@ for (const width of [375, 1280]) {
     if (await view.count()) {
       await view.click();
       await expect(page.getByRole('button', { name: 'Close' })).toBeVisible();
-      await expect(page.getByRole('main')).not.toContainText('$');
+      await noMoneyButOwnFees(page);
       await shot(page, `lesson-detail-${vp}`);
       await page.getByRole('button', { name: 'Close' }).click();
     }
@@ -101,13 +117,13 @@ for (const width of [375, 1280]) {
     await expect(firstStudent).toBeVisible();
     await firstStudent.click();
     await expect(page.locator('main').getByText(/driver training|driver education/i).first()).toBeVisible();
-    await expect(page.getByRole('main')).not.toContainText('$');
+    await noMoneyButOwnFees(page);
     await noHorizontalScroll(page);
     await shot(page, `students-active-${vp}`);
 
     await page.getByRole('tab', { name: 'History' }).click();
     await page.waitForLoadState('networkidle');
-    await expect(page.getByRole('main')).not.toContainText('$');
+    await noMoneyButOwnFees(page);
     await shot(page, `students-history-${vp}`);
 
     await page.goto('/my/profile');

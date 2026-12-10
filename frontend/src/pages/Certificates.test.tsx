@@ -81,6 +81,13 @@ const tenantMock = vi.hoisted(() => ({
   },
 }));
 
+// The signed-in role - some actions are owner/admin only (§72). Owner
+// unless a test says otherwise.
+const authRole = vi.hoisted(() => ({ role: 'owner' }));
+vi.mock('@/contexts/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 'user-1', role: authRole.role } }),
+}));
+
 vi.mock('@/contexts/TenantContext', () => ({
   useTenant: () => ({ tenantNow: tenantMock.tenantNow }),
 }));
@@ -105,6 +112,41 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  authRole.role = 'owner';
+});
+
+// feat/roles-model (docs/ARCHITECTURE.md §72): staff prepare certificates
+// (they see both worklists and the log); issuing and voiding are owner/admin.
+describe('Certificates - staff prepare, owner/admin issue and void', () => {
+  it('staff see the worklist and the log but no Record certificate and no Record void', async () => {
+    authRole.role = 'staff';
+    (certificatesApi.getWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [worklistEntry({ studentName: 'Leo Whitfield' })] });
+    (certificatesApi.getLog as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [logEntry({ studentName: 'Issued Person' })] });
+
+    renderCertificatesPage();
+
+    expect(await screen.findByText('Leo Whitfield')).toBeInTheDocument();
+    expect(await screen.findByText('Issued Person')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /record certificate/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /record void/i })).not.toBeInTheDocument();
+    expect(screen.getByText('Issuing and voiding certificates is done by an owner or admin.')).toBeInTheDocument();
+    // Clicking the row opens nothing for staff.
+    fireEvent.click(screen.getByText('Leo Whitfield'));
+    expect(screen.queryByLabelText(/serial number/i)).not.toBeInTheDocument();
+  });
+
+  it.each(['owner', 'admin'])('%s gets Record certificate and Record void', async (role) => {
+    authRole.role = role;
+    (certificatesApi.getWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [worklistEntry({ studentName: 'Leo Whitfield' })] });
+    (certificatesApi.getLog as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+
+    renderCertificatesPage();
+
+    expect(await screen.findByText('Leo Whitfield')).toBeInTheDocument();
+    // The row and its own action button both carry the label.
+    expect(screen.getAllByRole('button', { name: /record certificate/i }).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: /record void/i })).toBeInTheDocument();
+  });
 });
 
 // Item 1: worklist instructor filter - NOT a date filter. Default "All",

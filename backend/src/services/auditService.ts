@@ -1,0 +1,93 @@
+/**
+ * Audit log (docs/ARCHITECTURE.md §72) - append-only.
+ *
+ * The audit_log table refuses UPDATE, DELETE and TRUNCATE at the database
+ * level (migration 013), so a row written here can never be changed or
+ * removed. Written in the SAME transaction (or statement) as the change it
+ * records, so a change without its log line - or a log line for a change
+ * that rolled back - cannot happen.
+ *
+ * Role changes are logged by the database itself (the
+ * membership_role_history_sync trigger), with the acting user read from
+ * the `app.actor_user_id` setting - see actorCte below.
+ *
+ * Every read filters by tenant_id.
+ */
+
+import { query } from '../config/database';
+import { Queryable, poolQueryable } from './balanceService';
+import { keysToCamel } from '../utils/caseConversion';
+
+export type AuditAction =
+  | 'role.change'
+  | 'fee_flag.paid_to_instructor'
+  | 'fee_flag.paid_to_instructor_undone'
+  | 'lesson.instructor_note';
+
+export type AuditSubjectType = 'user' | 'fee_flag' | 'lesson';
+
+export interface AuditEntry {
+  id: string;
+  tenantId: string;
+  actorUserId: string | null;
+  action: AuditAction;
+  subjectType: AuditSubjectType;
+  subjectId: string;
+  oldValue: Record<string, unknown> | null;
+  newValue: Record<string, unknown> | null;
+  createdAt: Date;
+}
+
+export const recordAudit = async (
+  entry: {
+    tenantId: string;
+    actorUserId: string | null | undefined;
+    action: AuditAction;
+    subjectType: AuditSubjectType;
+    subjectId: string;
+    oldValue: Record<string, unknown> | null;
+    newValue: Record<string, unknown> | null;
+  },
+  db: Queryable = poolQueryable
+): Promise<void> => {
+  await db.query(
+    `INSERT INTO audit_log (tenant_id, actor_user_id, action, subject_type, subject_id, old_value, new_value)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)`,
+    [
+      entry.tenantId,
+      entry.actorUserId ?? null,
+      entry.action,
+      entry.subjectType,
+      entry.subjectId,
+      entry.oldValue === null ? null : JSON.stringify(entry.oldValue),
+      entry.newValue === null ? null : JSON.stringify(entry.newValue),
+    ]
+  );
+};
+
+/** A subject's audit trail, oldest first. */
+export const getAuditForSubject = async (
+  tenantId: string,
+  subjectType: AuditSubjectType,
+  subjectId: string
+): Promise<AuditEntry[]> => {
+  const result = await query(
+    `SELECT * FROM audit_log
+     WHERE tenant_id = $1 AND subject_type = $2 AND subject_id = $3
+     ORDER BY created_at ASC, id ASC`,
+    [tenantId, subjectType, subjectId]
+  );
+  return result.rows.map(keysToCamel) as AuditEntry[];
+};
+
+/**
+ * A CTE that sets `app.actor_user_id` for the rest of this statement's
+ * transaction, so the membership trigger records who made a role change
+ * (role_history.granted_by, audit_log.actor_user_id). Reference it in the
+ * statement (`UPDATE ... FROM actor`, `DELETE ... USING actor`, `INSERT
+ * ... SELECT ... FROM actor`) - an unreferenced CTE is never evaluated.
+ * is_local = true: the setting ends with the transaction, so it never
+ * leaks to the next query on the same pooled connection.
+ */
+export const actorCte = (paramIndex: number): string =>
+  `actor AS (SELECT set_config('app.actor_user_id', COALESCE($${paramIndex}::text, ''), true) AS actor_user_id)`;

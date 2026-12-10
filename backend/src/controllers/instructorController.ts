@@ -8,6 +8,8 @@ import { asyncHandler } from '../middleware/errorHandler';
 import * as instructorService from '../services/instructorService';
 import * as instructorServiceAreaService from '../services/instructorServiceAreaService';
 import { getTenantId } from '../middleware/tenantContext';
+import * as feeFlagService from '../services/feeFlagService';
+import { feeFlagForInstructorView } from './feeFlagController';
 import type { Instructor } from '../types';
 
 /**
@@ -30,13 +32,24 @@ const PERSONAL_FIELDS = [
   'driversLicenseExpiration',
 ] as const satisfies readonly (keyof Instructor)[];
 
-export function instructorForCaller(req: Request, instructor: Instructor): Instructor | Omit<Instructor, (typeof PERSONAL_FIELDS)[number]> {
+/**
+ * An instructor's pay fields. Staff have no instructor pay or earnings
+ * (docs/ARCHITECTURE.md §72): staff reads come without them, and a staff
+ * edit ignores them (the instructor form still sends them).
+ */
+const PAY_FIELDS = ['hourlyRate', 'mileageReimbursementRate'] as const satisfies readonly (keyof Instructor)[];
+
+export function instructorForCaller(req: Request, instructor: Instructor): Partial<Instructor> {
   const role = req.user?.role;
-  if (role === 'owner' || role === 'admin' || role === 'staff') return instructor;
+  if (role === 'owner' || role === 'admin') return instructor;
   if (role === 'instructor' && req.user?.instructorId === instructor.id) return instructor;
   const safe: Partial<Instructor> = { ...instructor };
+  if (role === 'staff') {
+    for (const field of PAY_FIELDS) delete safe[field];
+    return safe;
+  }
   for (const field of PERSONAL_FIELDS) delete safe[field];
-  return safe as Omit<Instructor, (typeof PERSONAL_FIELDS)[number]>;
+  return safe;
 }
 
 /**
@@ -147,11 +160,18 @@ export const updateInstructor = asyncHandler(async (req: Request, res: Response)
   const userId = req.user?.userId;
   const { id } = req.params;
 
-  const instructor = await instructorService.updateInstructor(id, tenantId, req.body, userId);
+  // Staff edit contact, schedule and availability, never pay (§72): the
+  // pay fields the form sends are dropped, so the stored rate is untouched.
+  const updates = { ...req.body };
+  if (req.user?.role === 'staff') {
+    for (const field of PAY_FIELDS) delete updates[field];
+  }
+
+  const instructor = await instructorService.updateInstructor(id, tenantId, updates, userId);
 
   res.json({
     success: true,
-    data: instructor,
+    data: instructorForCaller(req, instructor),
     message: 'Instructor updated successfully',
   });
 });
@@ -187,6 +207,21 @@ export const getInstructorEarnings = asyncHandler(async (req: Request, res: Resp
     res.status(403).json({
       success: false,
       error: 'Access denied: You can only view your own earnings',
+    });
+    return;
+  }
+
+  // An instructor's own copy (§72): lessons, hours, their rate and their own
+  // fee flags (owed to them only) - no lesson prices, gross/net or school
+  // revenue at any depth.
+  if (req.user?.role === 'instructor') {
+    const [own, flags] = await Promise.all([
+      instructorService.getInstructorOwnEarnings(id, tenantId, startDate as string | undefined, endDate as string | undefined),
+      feeFlagService.getFeeFlagsForInstructor(tenantId, id, { instructorPayeeOnly: true }),
+    ]);
+    res.json({
+      success: true,
+      data: { ...own, feeFlags: flags.map(feeFlagForInstructorView) },
     });
     return;
   }

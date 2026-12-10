@@ -11,75 +11,46 @@ import * as enrollmentService from '../services/enrollmentService';
 import * as paymentReportingService from '../services/paymentReportingService';
 import * as closeOutService from '../services/closeOutService';
 import * as creditRefundService from '../services/creditRefundService';
+import * as lessonService from '../services/lessonService';
+import { getTenantSettings } from '../services/tenantService';
 import { getTenantId } from '../middleware/tenantContext';
 import { AppError } from '../middleware/errorHandler';
-
-/** The money fields an enrollment can carry: price, balance, payment arrangement (when, by whom, note). */
-type EnrollmentMoneyKey =
-  | 'totalCost'
-  | 'paymentSummary'
-  | 'paymentArrangementSetAt'
-  | 'paymentArrangementSetBy'
-  | 'paymentArrangementSetByName'
-  | 'paymentArrangementNote';
-
-/**
- * An enrollment as an instructor may see it: no price (totalCost), no
- * balance (paymentSummary: paid / owed / credit) and no payment
- * arrangement (when, by whom, note). Everything else (program, status,
- * progress, attendance, completion) is unchanged.
- */
-function enrollmentWithoutMoney<T extends object>(enrollment: T): Omit<T, EnrollmentMoneyKey> {
-  const {
-    totalCost: _totalCost,
-    paymentSummary: _paymentSummary,
-    paymentArrangementSetAt: _setAt,
-    paymentArrangementSetBy: _setBy,
-    paymentArrangementSetByName: _setByName,
-    paymentArrangementNote: _note,
-    ...rest
-  } = enrollment as T & Record<string, unknown>;
-  return rest as Omit<T, EnrollmentMoneyKey>;
-}
+import { resolveTenantTimezone } from '../utils/tenantTime';
+import {
+  studentForInstructor,
+  enrollmentForInstructor,
+  guardianForInstructor,
+  isAssignedInstructor,
+  type InstructorStudentView,
+} from '../utils/instructorStudentView';
+import type { Student } from '../types';
 
 /**
- * Payment/balance data stays admin-only - never shown to instructors. One
- * helper so every student read strips the same fields at any depth: the
- * student's own (paymentSummary, the fee badge, the Balance box's balance)
- * and every enrollment it carries (enrollments[] on the single-student
- * read, activeEnrollment on every read) via enrollmentWithoutMoney.
+ * Students as an instructor sees them (docs/ARCHITECTURE.md §72): the
+ * whitelisted view in utils/instructorStudentView.ts - name, phone, pickup
+ * address, permit status, minor, guardian name and phone, progress and the
+ * last lesson's after-lesson note. No email, date of birth, home address
+ * (unless it is the pickup), permit number, office note or money, at any
+ * depth. Every instructor read below goes through this one function.
  */
-function withoutMoney<T extends { paymentSummary?: unknown; hasOutstandingFee?: unknown; outstandingFeeAmount?: unknown; balance?: unknown; enrollments?: unknown; activeEnrollment?: unknown }>(
-  student: T
-): Omit<T, 'paymentSummary' | 'hasOutstandingFee' | 'outstandingFeeAmount' | 'balance'> {
-  const {
-    paymentSummary: _paymentSummary,
-    hasOutstandingFee: _hasOutstandingFee,
-    outstandingFeeAmount: _outstandingFeeAmount,
-    balance: _balance,
-    ...rest
-  } = student;
-  return {
-    ...rest,
-    ...(Array.isArray(rest.enrollments) ? { enrollments: rest.enrollments.map(enrollmentWithoutMoney) } : {}),
-    ...(rest.activeEnrollment && typeof rest.activeEnrollment === 'object'
-      ? { activeEnrollment: enrollmentWithoutMoney(rest.activeEnrollment) }
-      : {}),
-  };
-}
-
-/**
- * Is this instructor assigned to the student - at least one of the
- * student's enrollments names them (assignedInstructorId lives on
- * enrollments, Constraint A/D). An instructor membership not linked to an
- * instructor record is assigned to no one.
- */
-function isAssignedInstructor(
-  student: { enrollments?: { assignedInstructorId: string | null }[] },
-  instructorId: string | undefined
-): boolean {
-  if (!instructorId) return false;
-  return student.enrollments?.some((e) => e.assignedInstructorId === instructorId) ?? false;
+async function studentsForInstructor(tenantId: string, students: Student[]): Promise<InstructorStudentView[]> {
+  if (students.length === 0) return [];
+  // The list reads (My Students) carry no guardian - fetch the primary one
+  // in one batch for just those rows; the single-student read has it.
+  const missingGuardian = students.filter((s) => s.primaryGuardian === undefined).map((s) => s.id);
+  const [settings, notes, guardians] = await Promise.all([
+    getTenantSettings(tenantId),
+    lessonService.getLatestCompletedLessonNotes(tenantId, students.map((s) => s.id)),
+    studentGuardianService.getGuardiansForStudentsBatch(missingGuardian, tenantId),
+  ]);
+  const timezone = resolveTenantTimezone(settings?.timezone);
+  return students.map((student) => {
+    const withGuardian =
+      student.primaryGuardian === undefined
+        ? ({ ...student, primaryGuardian: guardians.get(student.id) ?? null } as Student)
+        : student;
+    return studentForInstructor(withGuardian, timezone, notes.get(student.id));
+  });
 }
 
 const LIFECYCLE_FILTERS =['active', 'dropped', 'completed', 'archived'] as const;
@@ -110,7 +81,7 @@ export const getAllStudents = asyncHandler(async (req: Request, res: Response) =
     const students = req.user.instructorId
       ? await studentService.getStudentsByInstructor(tenantId, req.user.instructorId)
       : [];
-    const safeStudents = students.map(withoutMoney);
+    const safeStudents = await studentsForInstructor(tenantId, students);
     res.json({
       success: true,
       data: safeStudents,
@@ -169,11 +140,12 @@ export const getStudent = asyncHandler(async (req: Request, res: Response) => {
     return;
   }
 
-  // Payment/balance data stays admin-only - never shown to instructors.
+  // An instructor gets the whitelisted view - no money, no personal fields (§72).
   if (req.user?.role === 'instructor') {
+    const [safe] = await studentsForInstructor(tenantId, [student]);
     res.json({
       success: true,
-      data: withoutMoney(student),
+      data: safe,
     });
     return;
   }
@@ -291,12 +263,11 @@ export const getStudentsByInstructor = asyncHandler(async (req: Request, res: Re
 
   const students = await studentService.getStudentsByInstructor(tenantId, instructorId, includeHistory);
 
-  // Instructors never see payment/balance data for students - that stays
-  // admin-only. Strip it here rather than in the service, since an admin
-  // calling this same endpoint (e.g. viewing another instructor's roster)
-  // still needs the full financial picture.
+  // An instructor gets the whitelisted view (§72). Shaped here rather than
+  // in the service, since an admin calling this same endpoint (e.g. viewing
+  // another instructor's roster) still needs the full record.
   const safeStudents = req.user?.role === 'instructor'
-    ? students.map(withoutMoney)
+    ? await studentsForInstructor(tenantId, students)
     : students;
 
   res.json({
@@ -329,9 +300,10 @@ export const getGuardiansForStudent = asyncHandler(async (req: Request, res: Res
 
   const guardians = await studentGuardianService.getGuardiansForStudent(id, tenantId);
 
+  // An instructor gets each guardian's name and phone only (§72).
   res.json({
     success: true,
-    data: guardians,
+    data: req.user?.role === 'instructor' ? guardians.map(guardianForInstructor) : guardians,
   });
 });
 
@@ -440,7 +412,8 @@ export const getEnrollmentsForStudent = asyncHandler(async (req: Request, res: R
 
   res.json({
     success: true,
-    data: isInstructor ? enrollments.map(enrollmentWithoutMoney) : enrollments,
+    // An instructor gets program, status and assignment only (§72).
+    data: isInstructor ? enrollments.map(enrollmentForInstructor) : enrollments,
   });
 });
 

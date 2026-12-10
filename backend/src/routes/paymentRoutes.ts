@@ -175,22 +175,23 @@ router.get(
   paymentController.getPayment
 );
 
-// Update payment
+// Update payment - owner/admin only (docs/ARCHITECTURE.md §72); staff record
+// new payments and mark them received, but don't edit them.
 router.put(
   '/payments/:id',
   validateUUID('id'),
-  paymentsOnly,
+  adjustmentsOnly,
   paymentController.updatePayment
 );
 
 // Delete payment - permanently removed (payments-adjustments). Always
 // 409s pointing at Void; kept as a route (not removed outright) so an
 // existing client hitting this URL gets a clear, actionable error instead
-// of a generic 404.
+// of a generic 404. Owner/admin only (§72), like Void itself.
 router.delete(
   '/payments/:id',
   validateUUID('id'),
-  paymentsOnly,
+  adjustmentsOnly,
   paymentController.deletePayment
 );
 

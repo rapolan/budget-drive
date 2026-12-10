@@ -2757,4 +2757,77 @@ See TESTING.md §2.104.
 
 ---
 
+## 72. Roles model: owner / admin / staff / instructor / viewer, fee "Paid to me", role history and audit log (feat/roles-model)
+
+The five roles, each enforced per route (`requireRole` / `allowRoles` on the route, never `router.use` on a shared prefix) and narrowed in the controller where a role sees only its own. The pinned matrix of every role against every route is `backend/src/__tests__/fixtures/routeRoleMatrix.txt`. BSV stays off and this branch adds no BSV code.
+
+**Roles.**
+
+| Role | Can | Cannot |
+|---|---|---|
+| Owner | Everything. Only the owner changes school settings (`PUT /tenant/settings`), finishes onboarding (`POST /onboarding/complete`), and creates, changes, suspends, removes or invites an owner or admin. | Remove or demote the last active owner (unchanged). |
+| Admin | Everything else: users below admin, instructors (incl. pay, create/delete, service areas), waivers, refunds/write-offs, undo "Paid to instructor", certificate issue/void, payment edits, treasury reads, availability settings, notification test/retry. | Settings/billing/onboarding; anything on an owner's or another admin's account (change, suspend, reset password, resend invite, remove); inviting or promoting to admin. 403, nothing written. |
+| Staff | Students, enrollments, booking, cancels, payments taken, per-student fees (`/students/:id/fee-flags`, history, Mark paid), vehicles, classroom, certificate reads and prepare, instructor contact/schedule/availability. | Users (`/users` → 403), settings, onboarding, instructor pay fields/create/delete/service areas, `GET /instructors/:id/fee-flags`, earnings, waivers, refunds, write-offs, undo, certificate issue/void, payment edit/delete, treasury. (Waivers and refunds become "request" in PR D.) |
+| Instructor | Own lessons only: complete (with an optional after-lesson note), no-show, cancel (with reason, §71). Students on their own roster: the whitelisted view below. Their own fees: read, and "Paid to me". | Any other money, any other instructor's lessons or fees, an unassigned student's record (403). |
+| Viewer | Read-only, unchanged from §70/§71. | Every write except their own account. |
+
+**Instructor's view of a student** (`utils/instructorStudentView.ts`, applied at any depth, including guardians and enrollments):
+
+- **Shown:** name, phone, pickup address (the home address only when it *is* the pickup), permit status and expiry, minor flag, primary guardian's name and phone, training progress, the last completed lesson's after-lesson note.
+- **Hidden:** email, date of birth, home address, permit number, the office's `students.notes`, all money.
+- An unassigned student → 403 on the record, guardians and enrollments.
+
+**Fee flags.**
+
+- **Auto-clear removed.** `lessonService.completeLesson` used to call `clearOutstandingFlagsForStudent`, setting every outstanding flag for that student to `cleared` when their next lesson completed. Nothing else read `cleared` as anything but "not outstanding" (balances, worklists and the student list only count `outstanding`). The call and the function are gone; no code path writes `cleared` any more. Existing `cleared` rows are left as they are and read "Cleared (assumed paid)".
+- **Payee on the flag** (migration `014_fee_flag_payee.sql`): `fee_flags.payee` (`instructor` | `school`, NOT NULL) is fixed when the flag is created, from `tenant_settings.cancellation_fee_payee`. Reads use the flag's payee, never the current setting. Backfill: a flag with a linked school payment → `school`, every other flag → the school's setting at migration time. The migration prints a per-school report first. Local results: `bdp_drop_fresh` had no schools with flags; `driving_school` had one school with 2 flags, both → `instructor`.
+- **New status `paid_to_instructor`** (migration 013) with `instructor_paid_method` (`cash` / `zelle` / `venmo` / `other`), `instructor_paid_on` (the school's date) and `instructor_paid_marked_by`. A CHECK allows it only on an instructor-payee flag. No payment record: the money never reaches the school.
+  - **"Paid to me"** (`POST /fee-flags/:id/paid-to-me`, instructor only, method and date required): their own lesson's outstanding, instructor-payee flag only. Another instructor's flag or a school-payee flag → 403. A flag that isn't outstanding → 409. It is the instructor's only write. They can't undo it.
+  - **Office Mark paid** (`POST /students/:id/fee-flags/mark-paid`, owner/admin/staff): school-payee flags become a real payment as before; instructor-payee flags become `paid_to_instructor` and need `{ method, paidOn }` in the body (400 without). `MarkFeesPaidDialog` sends them only when a flag is owed to the instructor. Who marked it is recorded either way.
+  - **Undo** (`POST /fee-flags/:id/undo-paid-to-instructor`, owner/admin only) → back to `outstanding`, the three columns cleared.
+  - Mark, office mark and undo are each written to `audit_log` (old → new, who, when) in the same transaction.
+- **Waive** stays owner/admin only (staff now 403). The instructor sees "Waived" and the date, never the reason or who.
+- **Labels.** Instructor: Outstanding, Paid to you, Waived, Cleared (assumed paid). Office: Outstanding, Paid, Paid to instructor, Waived, Cleared (assumed paid), each with who marked it (`GET /students/:id/fee-flags/history`, office roles).
+
+**Instructor fee reads** (`GET /instructors/:id/fee-flags`, own id only for an instructor): only flags owed to them (`payee = 'instructor'`; a school-payee flag never appears), from every lesson they taught, whether or not the student is on their roster. `feeFlagForInstructorView` sends `id`, `studentId`, `studentName`, `studentPhone`, `lessonId`, `lessonDate`, `reason`, `amount`, `status`, `waivedOn`, `paidOn`, `paidMethod`. `studentPhone` is set only while the flag is outstanding (null once paid, waived or cleared) and only on the instructor's own read; the office copy doesn't carry it.
+
+**Instructor screens.**
+
+- **My Students → "Owed to you"** (top of the page): every fee owed to the instructor, outstanding first. Each row: name, lesson date, fee type, amount, status, the phone while outstanding, and "Paid to me" while outstanding. Nothing else about the student and no link to their record; an off-roster student (a substitute lesson, an unassigned enrollment) stays 403. Settled rows read "Paid to you Dec 5 (Zelle)", "Waived Dec 4", "Cleared (assumed paid)".
+- **My Students roster rows:** "Owes you $50 - late cancel, Dec 3" under the name; expanded, each outstanding fee with "Paid to me", then that student's fee history.
+- **My Schedule:** the owes-you line on that student's *next* scheduled lesson card only. Complete opens `CompleteLessonDialog` (optional note, "You can edit this for 7 days.", "Not yet" / "Mark completed"). Completed lessons can be opened from Completed Today, and a "Recently completed" card lists earlier completed lessons whose note is still editable. Both are new UI beyond the spec, added because otherwise a note couldn't be reached after the day of the lesson.
+
+**After-lesson note** (`lessons.instructor_note`, migration 013): written by the instructor on completing their own lesson (`POST /lessons/:id/complete { instructorNote }`) or with `PATCH /lessons/:id/instructor-note` within 7 days of `reviewed_at` in the school's time zone, only while the lesson is completed. Anyone else, or after the window → 403. Every write is audit-logged old → new. `lessons.notes` stays the office's booking note. The office sees the current lesson's note and the previous lesson's note in the lesson details panel. The instructor sees the last note on the next lesson and in My Students (assigned students only).
+
+**Instructor earnings.** `GET /instructors/:id/earnings`: the instructor's own copy is lessons, hours, hourly rate and their own fee flags, with no price, gross, net or revenue. Staff 403. The office page is renamed "Revenue from lessons", and so is the sidebar link, including the independent-school "My Earnings". A real pay calculation is a later PR.
+
+**Office screens follow the API:**
+
+- Settings: General, Features and Branding are read-only for a non-owner, with "Only the school's owner can change these settings."; Scheduling and Notifications are unchanged.
+- Team: an admin gets no actions on owner/admin rows, no Change role, and no Admin in the invite list.
+- Staff:
+  - no Revenue from lessons, Treasury or Settings links;
+  - Certificates without Record certificate or Record void;
+  - Instructors without Add, Delete, Hourly Rate, Service Area or App Access;
+  - no Waive;
+  - Mark paid opens `MarkFeesPaidDialog`, which asks how and when an instructor was paid when any flag is owed to the instructor;
+  - Record payment only on a school-payee flag.
+- `/onboarding` is owner-only.
+
+**BSV-ready groundwork (migration `013_roles_model.sql`; no chain writes, no personal data):**
+
+1. **`users.identity_id`:** a random UUID per user, UNIQUE, and a trigger refuses any change, so it is stable and never reused.
+2. **`role_history`** (user, school, role, `started_at`, `ended_at`, `granted_by`): the current role is the open row, enforced by a partial unique index (one open row per user per school). A trigger on `user_tenant_memberships` closes the open row and opens a new one in the same transaction as every membership change, wherever it comes from, with the actor taken from `app.actor_user_id`, which the backend sets in the same statement through `auditService`'s `actorCte` (`set_config(..., true)`). Guard triggers allow only setting `ended_at` once (NULL → a time ≥ `started_at`). Any other UPDATE, any DELETE and TRUNCATE fail. Existing active members were backfilled with one open row each.
+3. **A role change still ends all that user's sessions** (`token_version` bump, §71; the #63 test is kept).
+4. **`audit_log`**: role changes, office and instructor "Paid to instructor" marks and undos, and after-lesson note writes, each with who, what, when and old → new. UPDATE, DELETE and TRUNCATE are refused by triggers. No foreign keys, so rows outlive what they describe; `tenant_id` is on every row.
+
+**Not changed, noted for later:**
+
+- `feeFlagService`'s `markedByName` subselects read `users` by id without a tenant filter. Users are global, and the id comes from a tenant-filtered flag. Pre-existing.
+- The lifecycle status is not part of the instructor's student view (excluded on purpose).
+
+See TESTING.md §2.105.
+
+---
+
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).

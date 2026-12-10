@@ -61,6 +61,8 @@ vi.mock('@/api', async () => {
       waive: vi.fn(),
       recordPayment: vi.fn(),
       markStudentFeesPaid: vi.fn().mockResolvedValue({ data: [] }),
+      getHistoryForStudent: vi.fn().mockResolvedValue({ data: [] }),
+      undoPaidToInstructor: vi.fn().mockResolvedValue({ data: {} }),
     },
   };
 });
@@ -103,6 +105,13 @@ const tenantMock = vi.hoisted(() => {
   };
 });
 
+// The signed-in role - some actions are owner/admin only (§72). Owner
+// unless a test says otherwise.
+const authRole = vi.hoisted(() => ({ role: 'owner' }));
+vi.mock('@/contexts/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 'user-1', role: authRole.role } }),
+}));
+
 vi.mock('@/contexts/TenantContext', () => ({
   useTenant: () => ({
     tenant: null,
@@ -116,7 +125,11 @@ vi.mock('@/contexts/TenantContext', () => ({
   }),
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  authRole.role = 'owner';
+  (feeFlagsApi.getHistoryForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+});
 
 function renderModal(
   student: Student | null = null,
@@ -2874,22 +2887,76 @@ describe('StudentModal - persistent actions bar (Item 2)', () => {
     expect(screen.queryByText(/outstanding fee/i)).not.toBeInTheDocument();
   });
 
-  it('"Mark Paid" confirms, then calls feeFlagsApi.markStudentFeesPaid with the student id', async () => {
+  it('"Mark Paid" opens the shared Mark fees paid dialog, then calls feeFlagsApi.markStudentFeesPaid with the student id', async () => {
     const { default: userEvent } = await import('@testing-library/user-event');
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     (feeFlagsApi.getOutstandingForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [{ id: 'flag-1', tenantId: 'tenant-1', studentId: 'student-1', lessonId: 'lesson-1', amount: 50, reason: 'No-show', status: 'outstanding', waivedBy: null, waivedReason: null, waivedAt: null, paidPaymentId: null, paidAt: null, createdAt: '2026-01-01', updatedAt: '2026-01-01' }],
+      data: [{ id: 'flag-1', tenantId: 'tenant-1', studentId: 'student-1', lessonId: 'lesson-1', amount: 50, reason: 'No-show', status: 'outstanding', payee: 'school', waivedBy: null, waivedReason: null, waivedAt: null, paidPaymentId: null, paidAt: null, createdAt: '2026-01-01', updatedAt: '2026-01-01' }],
     });
 
     renderModal(editableStudent());
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole('button', { name: /mark paid/i }));
+    await user.click(await screen.findByRole('button', { name: /^mark paid$/i }));
+    expect(await screen.findByText(/Mark \$50.00 in outstanding fees as paid/)).toBeInTheDocument();
+    // The dialog's own confirm button (the bar's button is behind it).
+    const dialogButtons = screen.getAllByRole('button', { name: /^mark paid$/i });
+    await user.click(dialogButtons[dialogButtons.length - 1]);
 
-    expect(confirmSpy).toHaveBeenCalled();
-    await waitFor(() => expect(feeFlagsApi.markStudentFeesPaid).toHaveBeenCalledWith('student-1'));
+    await waitFor(() => expect(feeFlagsApi.markStudentFeesPaid).toHaveBeenCalledWith('student-1', undefined));
+  });
 
+  it('staff can mark fees paid but get no Waive, on the bar or on the fee itself (§72)', async () => {
+    authRole.role = 'staff';
+    (feeFlagsApi.getOutstandingForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [{ id: 'flag-1', tenantId: 'tenant-1', studentId: 'student-1', lessonId: 'lesson-1', amount: 50, reason: 'No-show', status: 'outstanding', payee: 'school', waivedBy: null, waivedReason: null, waivedAt: null, paidPaymentId: null, paidAt: null, createdAt: '2026-01-01', updatedAt: '2026-01-01' }],
+    });
+
+    renderModal(editableStudent(), { initialTab: 'progress' });
+
+    expect(await screen.findByText(/\$50\.00 - No-show/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^mark paid$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /record payment/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^waive$/i })).not.toBeInTheDocument();
+    authRole.role = 'owner';
+  });
+
+  it('Record payment follows the flag\'s own payee: none for a fee owed to the instructor (§72)', async () => {
+    (feeFlagsApi.getOutstandingForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [{ id: 'flag-1', tenantId: 'tenant-1', studentId: 'student-1', lessonId: 'lesson-1', amount: 50, reason: 'No-show', status: 'outstanding', payee: 'instructor', waivedBy: null, waivedReason: null, waivedAt: null, paidPaymentId: null, paidAt: null, createdAt: '2026-01-01', updatedAt: '2026-01-01' }],
+    });
+
+    renderModal(editableStudent(), { initialTab: 'progress' });
+
+    expect(await screen.findByText(/\$50\.00 - No-show/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /record payment/i })).not.toBeInTheDocument();
+  });
+
+  it('fee history shows who marked each fee, and only owner/admin can undo "Paid to instructor" (§72)', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    const historyRow = {
+      id: 'flag-9', tenantId: 'tenant-1', studentId: 'student-1', lessonId: 'lesson-9', amount: 50, reason: 'Late cancellation',
+      status: 'paid_to_instructor', payee: 'instructor', waivedBy: null, waivedReason: null, waivedAt: null, paidPaymentId: null,
+      paidAt: null, instructorPaidMethod: 'zelle', instructorPaidOn: '2026-12-05', instructorPaidMarkedBy: 'u-9',
+      createdAt: '2026-12-03', updatedAt: '2026-12-05', studentName: 'Existing Student', lessonDate: '2026-12-03',
+      waivedOn: null, paidOn: '2026-12-05', markedByName: 'Marcus Webb',
+    };
+    (feeFlagsApi.getHistoryForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [historyRow] });
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    renderModal(editableStudent(), { initialTab: 'progress' });
+
+    expect(await screen.findByText('Paid to instructor')).toBeInTheDocument();
+    expect(screen.getByText(/Dec 5 \(Zelle\) by Marcus Webb/)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(feeFlagsApi.undoPaidToInstructor).toHaveBeenCalledWith('flag-9'));
     confirmSpy.mockRestore();
+    cleanup();
+
+    authRole.role = 'staff';
+    renderModal(editableStudent(), { initialTab: 'progress' });
+    expect(await screen.findByText('Paid to instructor')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+    authRole.role = 'owner';
   });
 
   it('"Waive" switches to the Progress tab, where the existing waive-with-reason form lives (no duplicate flow)', async () => {

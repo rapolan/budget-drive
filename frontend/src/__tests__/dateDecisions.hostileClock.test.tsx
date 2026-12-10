@@ -37,6 +37,13 @@ import { ArchivePage } from '@/pages/Archive';
 
 const mocks = vi.hoisted(() => ({ tenantNow: null as unknown }));
 
+// The signed-in role - some actions are owner/admin only (§72). Owner
+// unless a test says otherwise.
+const authRole = vi.hoisted(() => ({ role: 'owner' }));
+vi.mock('@/contexts/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 'user-1', role: authRole.role } }),
+}));
+
 vi.mock('@/contexts/TenantContext', () => ({
   useTenant: () => ({ tenantNow: mocks.tenantNow }),
 }));

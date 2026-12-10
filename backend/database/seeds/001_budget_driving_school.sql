@@ -393,11 +393,15 @@ INSERT INTO lessons (id, tenant_id, enrollment_id, instructor_id, vehicle_id, da
 -- FEE FLAG - student 7's no-show lesson generates an outstanding fee.
 -- =====================================================
 
-INSERT INTO fee_flags (id, tenant_id, student_id, enrollment_id, lesson_id, amount, reason, status)
+-- payee is stored on the flag (migration 014): the tenant's setting at the
+-- time the flag is raised, defaulting to the instructor.
+INSERT INTO fee_flags (id, tenant_id, student_id, enrollment_id, lesson_id, amount, reason, status, payee)
 VALUES (
     gen_random_uuid(), '55654b9d-6d7f-46e0-ade2-be606abfe00a',
     '20000000-0000-0000-0000-000000000007', '40000000-0000-0000-0000-000000000007',
-    '50000000-0000-0000-0000-000000000001', 50.00, 'No-show', 'outstanding'
+    '50000000-0000-0000-0000-000000000001', 50.00, 'No-show', 'outstanding',
+    COALESCE((SELECT cancellation_fee_payee FROM tenant_settings
+              WHERE tenant_id = '55654b9d-6d7f-46e0-ade2-be606abfe00a'), 'instructor')
 );
 
 -- =====================================================

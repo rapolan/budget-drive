@@ -18,11 +18,11 @@ router.use(requireTenantContext);
 // (docs/ARCHITECTURE.md §70: every route names its rule).
 router.get('/onboarding/status', allowRoles(...NOT_INSTRUCTOR), onboardingController.getStatus);
 
-// Write - only an owner/admin can reach the wizard per the frontend's
-// own RequireRole gate, enforced again here server-side. Per-route, not
-// router.use(), matching the one correct existing pattern in this
-// codebase and avoiding the historical router-level-middleware-leak bug
-// (see financialAdminRouteRoleGating.test.ts).
-router.post('/onboarding/complete', requireRole('owner', 'admin'), onboardingController.complete);
+// Write - finishing the set-up wizard is the OWNER's (it sets up the
+// school's settings, which are owner-only since docs/ARCHITECTURE.md §72);
+// admin gets 403. Per-route, not router.use(), matching the one correct
+// existing pattern in this codebase and avoiding the historical
+// router-level-middleware-leak bug (see financialAdminRouteRoleGating.test.ts).
+router.post('/onboarding/complete', requireRole('owner'), onboardingController.complete);
 
 export default router;

@@ -186,6 +186,29 @@ export interface StudentProgress {
   needsDateOfBirth: boolean;
 }
 
+// A student as an INSTRUCTOR sees one (§72) - the backend's whitelist
+// (backend/src/utils/instructorStudentView.ts), for their assigned students
+// only. No email, date of birth, home address (unless it is the pickup),
+// permit number, office note or money.
+export type InstructorPermitStatus = 'none' | 'valid' | 'expiring' | 'expired';
+export interface InstructorStudent {
+  id: string;
+  fullName: string;
+  firstName: string | null;
+  lastName: string | null;
+  phone: string | null;
+  pickupAddress: { line1: string | null; line2: string | null; city: string | null; state: string | null; zipCode: string | null } | null;
+  permitStatus: InstructorPermitStatus;
+  permitExpiration: string | null; // YYYY-MM-DD
+  isMinor: boolean | null; // null = no date of birth on file
+  primaryGuardian: { firstName: string | null; lastName: string | null; phone: string | null } | null;
+  progress: StudentProgress | null;
+  activeEnrollment: { id: string; programType: string; status: string } | null;
+  enrollments: { id: string; studentId: string | null; programType: string; status: string; assignedInstructorId: string | null; progress: StudentProgress | null }[];
+  // The last completed lesson's after-lesson note (school-local date).
+  lastLessonNote: { date: string; note: string } | null;
+}
+
 export interface Student {
   id: string;
   tenantId: string;
@@ -617,7 +640,15 @@ export interface Lesson {
   skillsPracticed?: string[] | null;
   studentPerformance?: string;
   instructorRating?: number;
+  // The office's booking note (office -> instructor).
   notes?: string;
+  // The instructor's after-lesson note (§72) - written only by the lesson's
+  // instructor, on completion and for 7 days after. Never the booking note.
+  instructorNote?: string | null;
+  instructorNoteUpdatedAt?: string | null;
+  // On the instructor's own lesson list: can the note still be written?
+  // Decided server-side in the school's time zone.
+  instructorNoteEditable?: boolean;
   completionVerified: boolean;
   googleCalendarEventId?: string;
   bsvRecordHash?: string | null;

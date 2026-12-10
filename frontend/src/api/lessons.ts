@@ -62,8 +62,11 @@ export const lessonsApi = {
   // lesson currently being viewed - powers LessonDetailsPanel's "Last
   // lesson" note. A deliberately separate, narrower lookup from
   // getMostRecentByStudent above (no status filter there, no exclusion).
+  // date is the school's own YYYY-MM-DD. The office gets the booking note
+  // (notes) and the instructor's after-lesson note; an instructor gets only
+  // the after-lesson note, and only for an assigned student (§72).
   getLastCompletedNoteByStudent: async (studentId: string, excludeLessonId: string) => {
-    const response = await apiClient.get<ApiResponse<{ date: string; notes: string | null } | null>>(
+    const response = await apiClient.get<ApiResponse<{ date: string; notes?: string | null; instructorNote: string | null } | null>>(
       `/lessons/student/${studentId}/last-completed-note`,
       { params: { excludeLessonId } }
     );
@@ -89,8 +92,22 @@ export const lessonsApi = {
 
   // `allowCorrection`: see cancel()'s note above - same bypass, same
   // "Correct" affordance, same guard on the normal (non-correction) path.
-  complete: async (id: string, allowCorrection = false) => {
-    const response = await apiClient.post<ApiResponse<Lesson>>(`/lessons/${id}/complete`, { allowCorrection });
+  // instructorNote: the instructor's optional after-lesson note (§72), sent
+  // only from the instructor's complete dialog - null when left blank.
+  // The office never sends one.
+  complete: async (id: string, allowCorrection = false, instructorNote?: string | null) => {
+    const body = instructorNote === undefined ? { allowCorrection } : { allowCorrection, instructorNote };
+    const response = await apiClient.post<ApiResponse<Lesson>>(`/lessons/${id}/complete`, body);
+    return response.data;
+  },
+
+  // The instructor edits their after-lesson note on their own completed
+  // lesson, for 7 days from completion (null clears it).
+  updateInstructorNote: async (id: string, instructorNote: string | null) => {
+    const response = await apiClient.patch<ApiResponse<{ id: string; instructorNote: string | null; instructorNoteUpdatedAt: string | null }>>(
+      `/lessons/${id}/instructor-note`,
+      { instructorNote }
+    );
     return response.data;
   },
 

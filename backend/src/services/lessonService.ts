@@ -6,8 +6,9 @@
  * BDP Integration: Treasury splits recorded on lesson booking (Phase 1)
  */
 
-import { query } from '../config/database';
+import { query, getClient } from '../config/database';
 import { Queryable, poolQueryable } from './balanceService';
+import { recordAudit } from './auditService';
 import { Lesson, SchedulingConflict } from '../types';
 import { AppError } from '../middleware/errorHandler';
 import { ledger } from './Ledger';
@@ -199,6 +200,98 @@ export const getMostRecentLessonForStudent = async (
   return keysToCamel(result.rows[0]) as Lesson;
 };
 
+/** How long after completing a lesson its instructor may write or edit the after-lesson note. */
+export const INSTRUCTOR_NOTE_EDIT_DAYS = 7;
+
+/**
+ * SQL: is lesson `alias` completed and still inside the after-lesson note
+ * window? reviewed_at is UTC wall-clock (timestamp without time zone, §45):
+ * make it an instant, step INSTRUCTOR_NOTE_EDIT_DAYS on the school's
+ * calendar ($tz), compare with now(). One expression for both the write
+ * check and the flag the instructor's lesson list carries, so the Edit
+ * button and the server never disagree.
+ */
+const instructorNoteWindowOpenSql = (alias: string, tzParam: number, daysParam: number) =>
+  `(${alias}.status = 'completed' AND ${alias}.reviewed_at IS NOT NULL
+    AND now() <= (((${alias}.reviewed_at AT TIME ZONE 'UTC') AT TIME ZONE $${tzParam})
+                  + make_interval(days => $${daysParam})) AT TIME ZONE $${tzParam})`;
+
+/**
+ * The instructor's after-lesson note (docs/ARCHITECTURE.md §72) - written
+ * only by the instructor who taught the lesson, only while the lesson is
+ * completed, and only within INSTRUCTOR_NOTE_EDIT_DAYS of its completion
+ * (lessons.reviewed_at, counted in the school's time zone; a re-completion
+ * re-sets reviewed_at and so restarts the window). lessons.notes (the
+ * booking note) is never touched. The change and its audit_log line
+ * (old -> new) are written in one transaction. null clears the note.
+ */
+export const writeInstructorNote = async (
+  lessonId: string,
+  tenantId: string,
+  caller: { userId: string | undefined; instructorId: string | undefined },
+  note: string | null
+): Promise<{ id: string; instructorNote: string | null; instructorNoteUpdatedAt: Date | null }> => {
+  const timezone = await resolveTimezone(tenantId);
+  const client = await getClient();
+  try {
+    await client.query('BEGIN');
+    const found = await client.query(
+      `SELECT l.instructor_id, l.status, l.instructor_note,
+              ${instructorNoteWindowOpenSql('l', 3, 4)} AS within_window
+         FROM lessons l
+        WHERE l.id = $1 AND l.tenant_id = $2
+        FOR UPDATE`,
+      [lessonId, tenantId, timezone, INSTRUCTOR_NOTE_EDIT_DAYS]
+    );
+    if (found.rows.length === 0) throw new AppError('Lesson not found', 404);
+    const lesson = found.rows[0] as {
+      instructor_id: string;
+      status: string;
+      instructor_note: string | null;
+      within_window: boolean;
+    };
+    if (!caller.instructorId || lesson.instructor_id !== caller.instructorId) {
+      throw new AppError('Only the instructor who taught this lesson can write its note', 403);
+    }
+    if (lesson.status !== 'completed') {
+      throw new AppError('A note can only be written for a completed lesson', 403);
+    }
+    if (!lesson.within_window) {
+      throw new AppError(
+        `The note can only be written or edited within ${INSTRUCTOR_NOTE_EDIT_DAYS} days of completing the lesson`,
+        403
+      );
+    }
+
+    const updated = await client.query(
+      `UPDATE lessons SET instructor_note = $3, instructor_note_updated_at = NOW()
+        WHERE id = $1 AND tenant_id = $2
+        RETURNING id, instructor_note, instructor_note_updated_at`,
+      [lessonId, tenantId, note]
+    );
+    await recordAudit(
+      {
+        tenantId,
+        actorUserId: caller.userId,
+        action: 'lesson.instructor_note',
+        subjectType: 'lesson',
+        subjectId: lessonId,
+        oldValue: { instructorNote: lesson.instructor_note },
+        newValue: { instructorNote: note },
+      },
+      client
+    );
+    await client.query('COMMIT');
+    logger.info('Instructor note written', { tenantId, lessonId, cleared: note === null });
+    return keysToCamel(updated.rows[0]) as { id: string; instructorNote: string | null; instructorNoteUpdatedAt: Date | null };
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+};
+
 // Small, single-purpose lookup for LessonDetailsPanel's "Last lesson" note -
 // deliberately a SEPARATE function from getMostRecentLessonForStudent
 // above (which powers "Book again" prefill and has no status filter or
@@ -217,7 +310,7 @@ export const getLastCompletedLessonNoteForStudent = async (
   tenantId: string,
   studentId: string,
   excludeLessonId: string
-): Promise<{ date: Date; notes: string | null } | null> => {
+): Promise<{ date: string; notes: string | null; instructorNote: string | null } | null> => {
   const viewedLesson = await query(
     `SELECT date, start_time FROM lessons WHERE id = $1 AND tenant_id = $2`,
     [excludeLessonId, tenantId]
@@ -229,8 +322,11 @@ export const getLastCompletedLessonNoteForStudent = async (
 
   const { date: viewedDate, start_time: viewedStartTime } = viewedLesson.rows[0];
 
+  // date as the school's own YYYY-MM-DD (a DATE column, never shifted).
+  // instructorNote is the instructor's after-lesson note (§72); notes is
+  // that lesson's booking note.
   const result = await query(
-    `SELECT l.date, l.notes
+    `SELECT l.date::text AS date, l.notes, l.instructor_note
      FROM lessons l
      JOIN enrollments e ON e.id = l.enrollment_id
      WHERE l.tenant_id = $1 AND e.student_id = $2
@@ -245,7 +341,33 @@ export const getLastCompletedLessonNoteForStudent = async (
     return null;
   }
 
-  return keysToCamel(result.rows[0]) as { date: Date; notes: string | null };
+  return keysToCamel(result.rows[0]) as { date: string; notes: string | null; instructorNote: string | null };
+};
+
+/**
+ * Each student's most recent completed lesson: its date and the
+ * instructor's after-lesson note (§72) - one query for a whole list (My
+ * Students). A student with no completed lesson has no entry.
+ */
+export const getLatestCompletedLessonNotes = async (
+  tenantId: string,
+  studentIds: string[]
+): Promise<Map<string, { date: string; instructorNote: string | null }>> => {
+  const notes = new Map<string, { date: string; instructorNote: string | null }>();
+  if (studentIds.length === 0) return notes;
+
+  const result = await query(
+    `SELECT DISTINCT ON (e.student_id) e.student_id, l.date::text AS date, l.instructor_note
+       FROM lessons l
+       JOIN enrollments e ON e.id = l.enrollment_id AND e.tenant_id = l.tenant_id
+      WHERE l.tenant_id = $1 AND e.student_id = ANY($2::uuid[]) AND l.status = 'completed'
+      ORDER BY e.student_id, l.date DESC, l.start_time DESC`,
+    [tenantId, studentIds]
+  );
+  for (const row of result.rows) {
+    notes.set(row.student_id, { date: row.date, instructorNote: row.instructor_note });
+  }
+  return notes;
 };
 
 export const getLessonsByInstructor = async (
@@ -254,14 +376,19 @@ export const getLessonsByInstructor = async (
 ): Promise<Lesson[]> => {
   logger.debug('Fetching lessons for instructor', { tenantId, instructorId });
 
+  // instructor_note_editable: whether the after-lesson note can still be
+  // written (§72) - decided here, in the school's time zone, never in the
+  // browser.
+  const timezone = await resolveTimezone(tenantId);
   const result = await query(
-    `SELECT l.*, e.student_id AS student_id, s.full_name AS student_name
+    `SELECT l.*, e.student_id AS student_id, s.full_name AS student_name,
+            ${instructorNoteWindowOpenSql('l', 3, 4)} AS instructor_note_editable
      FROM lessons l
      JOIN enrollments e ON e.id = l.enrollment_id
      JOIN students s ON s.id = e.student_id AND s.tenant_id = l.tenant_id
      WHERE l.tenant_id = $1 AND l.instructor_id = $2
      ORDER BY l.date DESC, l.start_time DESC`,
-    [tenantId, instructorId]
+    [tenantId, instructorId, timezone, INSTRUCTOR_NOTE_EDIT_DAYS]
   );
 
   logger.debug('Successfully fetched instructor lessons', {
@@ -1165,18 +1292,9 @@ export const completeLesson = async (
 
     const lesson = keysToCamel(result.rows[0]) as Lesson;
 
-    // Clear all of this student's outstanding fee flags ("cash assumed
-    // settled" is one real-world event) - non-blocking, completing a lesson
-    // must never fail because of this housekeeping.
-    try {
-      await feeFlagService.clearOutstandingFlagsForStudent(tenantId, lesson.studentId);
-    } catch (feeFlagError) {
-      logger.warn('Clearing outstanding fee flags failed (non-blocking)', {
-        tenantId,
-        lessonId: id,
-        error: feeFlagError instanceof Error ? feeFlagError.message : 'Unknown error',
-      });
-    }
+    // Completing a lesson no longer clears the student's outstanding fee
+    // flags (§72): a fee stays outstanding until someone marks it paid or
+    // waives it.
 
     triggerGoogleCalendarSync(lesson.id, lesson.instructorId, tenantId);
 

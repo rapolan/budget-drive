@@ -126,6 +126,26 @@ describe('POST /api/v1/users/:id/reset-password (interim admin-initiated passwor
     expect(updateCall).toBeUndefined();
   });
 
+  it('an admin cannot reset an OWNER\'s or another ADMIN\'s password (owner-only, §72) - 403, nothing written', async () => {
+    const { default: app } = await import('../app');
+    const token = signToken('admin-1', TENANT_ID, 'admin');
+
+    for (const role of ['owner', 'admin']) {
+      resetMockQuery();
+      mockQuery.mockResolvedValueOnce(queryResult([{ role: 'admin', status: 'active' }])); // requireRole
+      mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, role }])); // target's memberships
+
+      const res = await request(app)
+        .post(`/api/v1/users/target-${role}/reset-password`)
+        .set('Authorization', `Bearer ${token}`);
+
+      expect(res.status, role).toBe(403);
+      expect(
+        mockQuery.mock.calls.find(([sql]) => typeof sql === 'string' && sql.includes('UPDATE users SET password_hash'))
+      ).toBeUndefined();
+    }
+  });
+
   // A users row is global: one password for every school the person belongs
   // to. An admin who can see the person in THEIR school must still not be
   // able to set the password that also opens the person's other school.

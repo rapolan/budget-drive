@@ -1,6 +1,7 @@
 import { apiClient } from './client';
 import type {
   Student,
+  InstructorStudent,
   Guardian,
   StudentGuardianLink,
   CreateStudentInput,
@@ -193,6 +194,14 @@ export const studentsApi = {
   getByInstructor: async (instructorId: string, options?: { includeHistory?: boolean }) => {
     const qs = options?.includeHistory ? '?includeHistory=true' : '';
     const response = await apiClient.get<ApiResponse<Student[]>>(`/students/instructor/${instructorId}${qs}`);
+    return response.data;
+  },
+
+  // The same endpoint called BY the instructor themself: the server sends
+  // the instructor's whitelisted view (§72), not a full Student.
+  getMyStudentsAsInstructor: async (instructorId: string, options?: { includeHistory?: boolean }) => {
+    const qs = options?.includeHistory ? '?includeHistory=true' : '';
+    const response = await apiClient.get<ApiResponse<InstructorStudent[]>>(`/students/instructor/${instructorId}${qs}`);
     return response.data;
   },
 

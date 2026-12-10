@@ -37,13 +37,14 @@ router.get(
   tenantController.getTenantSettings
 );
 
-// Update current tenant settings - admin-only write; wide open to any
-// authenticated tenant member (instructor included) before this fix.
+// Update current tenant settings - the OWNER only (docs/ARCHITECTURE.md
+// §72): school settings, the cancellation fee window/amount/payee, and
+// billing/subscription when they exist. Admin gets 403.
 router.put(
   '/tenant/settings',
   authenticate,
   requireTenantContext,
-  requireRole('owner', 'admin'),
+  requireRole('owner'),
   tenantController.updateTenantSettings
 );
 

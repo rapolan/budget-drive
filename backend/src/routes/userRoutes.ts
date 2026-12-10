@@ -10,14 +10,13 @@ const router = express.Router();
 router.use(authenticate);
 router.use(requireTenantContext);
 
-// Team roster visibility is admin/staff territory - not part of the
-// instructor-view design (instructors have no reason to browse the staff
-// directory, and previously any authenticated tenant member, instructor
-// included, could read it).
-router.get('/', requireRole('owner', 'admin', 'staff'), userController.getTeamMembers);
-router.get('/:id', requireRole('owner', 'admin', 'staff'), userController.getUserDetails);
+// The Team roster is user management: owner and admin only (§72). Staff,
+// instructors and viewers have no user management, so no roster either.
+router.get('/', requireRole('owner', 'admin'), userController.getTeamMembers);
+router.get('/:id', requireRole('owner', 'admin'), userController.getUserDetails);
 
-// Only owner/admin can manage team membership
+// Only owner/admin can manage team membership, and only an owner can add,
+// change or remove owners and admins (userService.assertCallerCanManage).
 router.post('/', requireRole('owner', 'admin'), userController.createTeamMember);
 router.post('/invite', requireRole('owner', 'admin'), userController.inviteTeamMember);
 router.post('/:id/reset-password', requireRole('owner', 'admin'), userController.resetTeamMemberPassword);

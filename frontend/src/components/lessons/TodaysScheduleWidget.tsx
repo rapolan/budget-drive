@@ -100,6 +100,13 @@ interface TodaysScheduleWidgetProps {
   // every status change, so the widget shows no Complete/No-show/Cancel
   // buttons and no "Correct" menu rather than buttons that would 403.
   readOnly?: boolean;
+  // Optional extra line(s) under a lesson's student name - the instructor's
+  // My Schedule uses it for "Owes you $50 - late cancel, Dec 3" on that
+  // student's next lesson card (§72). Other pages leave it out.
+  renderLessonExtra?: (lesson: Lesson) => React.ReactNode;
+  // A View button on Completed Today rows too - the instructor opens a
+  // completed lesson to add or edit their after-lesson note (§72).
+  viewCompleted?: boolean;
 }
 
 export const TodaysScheduleWidget: React.FC<TodaysScheduleWidgetProps> = ({
@@ -111,6 +118,8 @@ export const TodaysScheduleWidget: React.FC<TodaysScheduleWidgetProps> = ({
   getStudentName,
   getInstructorName,
   readOnly = false,
+  renderLessonExtra,
+  viewCompleted = false,
 }) => {
   const [isCollapsed, setIsCollapsed] = useState(() => {
     const saved = localStorage.getItem('todaysScheduleWidgetCollapsed');
@@ -319,6 +328,7 @@ export const TodaysScheduleWidget: React.FC<TodaysScheduleWidgetProps> = ({
                   <p className="text-sm text-blue-100">
                     {formatTime(lesson.startTime)} - {formatTime(lesson.endTime)} • {getInstructorName(lesson.instructorId)}
                   </p>
+                  {renderLessonExtra?.(lesson)}
                 </div>
                 <button
                   type="button"
@@ -353,6 +363,7 @@ export const TodaysScheduleWidget: React.FC<TodaysScheduleWidgetProps> = ({
                   <p className="text-sm text-primary">
                     {formatTime(nextLesson.startTime)} - {formatTime(nextLesson.endTime)} • {getInstructorName(nextLesson.instructorId)}
                   </p>
+                  {renderLessonExtra?.(nextLesson)}
                 </div>
                 <button
                   type="button"
@@ -384,6 +395,7 @@ export const TodaysScheduleWidget: React.FC<TodaysScheduleWidgetProps> = ({
                   <p className="text-sm text-status-warning-text">
                     {formatTime(lesson.startTime)} - {formatTime(lesson.endTime)} • {getInstructorName(lesson.instructorId)}
                   </p>
+                  {renderLessonExtra?.(lesson)}
                 </div>
                 <button
                   type="button"
@@ -438,6 +450,7 @@ export const TodaysScheduleWidget: React.FC<TodaysScheduleWidgetProps> = ({
                           <span className="text-sm text-tx-muted ml-2">
                             {getStudentName(lesson.studentId)}
                           </span>
+                          {renderLessonExtra?.(lesson)}
                         </div>
                       </div>
                       <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -494,6 +507,17 @@ export const TodaysScheduleWidget: React.FC<TodaysScheduleWidgetProps> = ({
                           </span>
                         </div>
                       </div>
+                      {viewCompleted && (
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); onViewLesson(lesson); }}
+                          className="p-2 rounded-lg hover:bg-surface3 text-tx-muted transition-colors flex-shrink-0"
+                          aria-label="View lesson details"
+                          title="View details"
+                        >
+                          <Eye className="h-4 w-4" />
+                        </button>
+                      )}
                       {!readOnly && (
                         <StatusMenu
                           trigger={

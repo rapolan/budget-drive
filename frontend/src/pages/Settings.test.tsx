@@ -48,6 +48,13 @@ const mockUpdateTheme = vi.fn();
 // "explicitly set" fixture in each describe block's own beforeEach.
 let mockTenantSettings: typeof MOCK_SETTINGS | (Omit<typeof MOCK_SETTINGS, 'timezone'> & { timezone: null }) = MOCK_SETTINGS;
 
+// The signed-in role - some actions are owner/admin only (§72). Owner
+// unless a test says otherwise.
+const authRole = vi.hoisted(() => ({ role: 'owner' }));
+vi.mock('@/contexts/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 'user-1', role: authRole.role } }),
+}));
+
 vi.mock('@/contexts/TenantContext', () => ({
   useTenant: () => ({
     settings: mockTenantSettings,
@@ -106,6 +113,46 @@ afterEach(() => {
 // Regression coverage for item 8: tenant_settings.timezone was readable/
 // writable through the API but had no UI surface - a school outside the
 // hardcoded Pacific default had no way to correct it themselves.
+// feat/roles-model (docs/ARCHITECTURE.md §72): only the owner changes the
+// school's settings; an admin keeps the availability (Scheduling) settings.
+describe('Settings - owner-only school settings', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockTenantSettings = MOCK_SETTINGS;
+    mockSchedulingSettingsLoad();
+  });
+  afterEach(() => {
+    authRole.role = 'owner';
+  });
+
+  it('an admin sees General read-only: a note, every field and Save disabled', async () => {
+    authRole.role = 'admin';
+    renderSettingsPage();
+    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+
+    expect(await screen.findByText("Only the school's owner can change these settings.")).toBeInTheDocument();
+    expect(await screen.findByLabelText(/school timezone/i)).toBeDisabled();
+    expect(screen.getByRole('button', { name: /save general settings/i })).toBeDisabled();
+  });
+
+  it('the owner can edit General', async () => {
+    renderSettingsPage();
+    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+
+    expect(await screen.findByLabelText(/school timezone/i)).not.toBeDisabled();
+    expect(screen.queryByText("Only the school's owner can change these settings.")).not.toBeInTheDocument();
+  });
+
+  it('an admin can still edit the Scheduling (availability) settings', async () => {
+    authRole.role = 'admin';
+    renderSettingsPage();
+
+    await waitFor(() => expect(schedulingApi.getSchedulingSettings).toHaveBeenCalled());
+    expect(screen.queryByText("Only the school's owner can change these settings.")).not.toBeInTheDocument();
+    for (const input of screen.queryAllByRole('spinbutton')) expect(input).not.toBeDisabled();
+  });
+});
+
 describe('Settings - General tab timezone picker', () => {
   beforeEach(() => {
     vi.clearAllMocks();

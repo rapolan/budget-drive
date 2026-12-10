@@ -117,6 +117,7 @@ describe('instructor ownership checks on /api/v1/lessons', () => {
     const { default: app } = await import('../app');
     const token = signToken('user-1', 'instructor', INSTRUCTOR_A);
 
+    mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, timezone: 'America/Los_Angeles' }])); // school time zone (note window)
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, instructor_id: INSTRUCTOR_A, status: 'scheduled' }])
     );

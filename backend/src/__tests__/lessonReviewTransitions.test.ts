@@ -210,8 +210,7 @@ describe('lessonService - allowCorrection bypasses the terminal-status guard', (
     const { completeLesson } = await import('../services/lessonService');
     mockQuery
       .mockResolvedValueOnce(queryResult([lessonRow({ status: 'cancelled' })])) // assertLessonReviewable
-      .mockResolvedValueOnce(queryResult([lessonRow({ status: 'completed', completion_verified: true })])) // UPDATE
-      .mockResolvedValueOnce(queryResult([])); // fee_flags clear UPDATE (completeLesson's own side effect)
+      .mockResolvedValueOnce(queryResult([lessonRow({ status: 'completed', completion_verified: true })])); // UPDATE (no fee-flag side effect since §72)
 
     const lesson = await completeLesson(LESSON_ID, TENANT_ID, USER_ID, true);
     expect(lesson.status).toBe('completed');

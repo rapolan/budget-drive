@@ -61,10 +61,11 @@ const allNavigation: NavItem[] = [
   { name: 'Scheduling', href: '/scheduling', icon: Calendar, tenantTypes: ['school'], roles: OFFICE_ROLES, group: 'operations' },
 
   // Financial
-  { name: 'My Earnings', href: '/instructor-earnings', icon: DollarSign, tenantTypes: ['independent'], roles: ADMIN_ROLES, group: 'financial' },
+  // "Revenue from lessons" (§72): lesson prices, not instructor pay.
+  { name: 'Revenue from lessons', href: '/instructor-earnings', icon: DollarSign, tenantTypes: ['independent'], roles: ADMIN_ROLES, group: 'financial' },
   { name: 'Payments', href: '/payments', icon: CreditCard, tenantTypes: ['independent'], roles: OFFICE_ROLES, group: 'financial' },
 
-  { name: 'Instructor Earnings', href: '/instructor-earnings', icon: DollarSign, tenantTypes: ['school'], roles: ADMIN_ROLES, group: 'financial' },
+  { name: 'Revenue from lessons', href: '/instructor-earnings', icon: DollarSign, tenantTypes: ['school'], roles: ADMIN_ROLES, group: 'financial' },
   { name: 'Payments', href: '/payments', icon: CreditCard, tenantTypes: ['school'], roles: OFFICE_ROLES, group: 'financial' },
   { name: 'Treasury', href: '/treasury', icon: Coins, featureFlag: 'enableBlockchainPayments', roles: ADMIN_ROLES, group: 'financial' },
 

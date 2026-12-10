@@ -40,10 +40,26 @@ describe('PUT /payments/:id - locked fields are immutable once confirmed', () =>
     resetMockQuery();
   });
 
-  it('staff gets 409 trying to change amount on a confirmed payment', async () => {
+  it('staff cannot edit a payment at all (owner/admin only, §72) - 403 before any read or write', async () => {
     const { default: app } = await import('../app');
-    const token = signToken('user-1', 'staff');
+    const token = signToken('staff-1', 'staff');
     asRole('staff');
+
+    for (const body of [{ amount: 10 }, { referenceNumber: 'CHK-100' }, { notes: 'x' }]) {
+      const res = await request(app)
+        .put(`/api/v1/payments/${PAYMENT_ID}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send(body);
+      expect(res.status, JSON.stringify(body)).toBe(403);
+      asRole('staff');
+    }
+    expect(mockQuery.mock.calls.some(([sql]) => typeof sql === 'string' && /payments/i.test(sql))).toBe(false);
+  });
+
+  it('admin gets 409 trying to change amount on a confirmed payment', async () => {
+    const { default: app } = await import('../app');
+    const token = signToken('admin-1', 'admin');
+    asRole('admin');
     mockQuery.mockResolvedValueOnce(queryResult([{ status: 'confirmed' }])); // pre-check SELECT
 
     const res = await request(app)
@@ -146,8 +162,8 @@ describe('PUT /payments/:id - locked fields are immutable once confirmed', () =>
 
   it('referenceNumber still updates on a confirmed payment', async () => {
     const { default: app } = await import('../app');
-    const token = signToken('staff-1', 'staff');
-    asRole('staff');
+    const token = signToken('admin-1', 'admin');
+    asRole('admin');
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: PAYMENT_ID, tenant_id: TENANT_ID, status: 'confirmed', reference_number: 'CHK-100' }])
     );

@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { asyncHandler, AppError } from '../middleware/errorHandler';
 import * as userService from '../services/userService';
 import { getTenantId } from '../middleware/tenantContext';
+import type { UserRole } from '../types';
 
 /**
  * GET /api/v1/users
@@ -68,7 +69,7 @@ export const removeTeamMember = asyncHandler(async (req: Request, res: Response)
   if (req.user?.userId === id) throw new AppError('Cannot remove yourself', 400);
   const callerId = req.user?.userId;
   const callerRole = callerId ? await userService.getCurrentRole(callerId, tenantId) : null;
-  await userService.removeUserFromTenant(id, tenantId, callerRole || undefined);
+  await userService.removeUserFromTenant(id, tenantId, callerRole || undefined, callerId);
   res.json({ success: true, message: 'User removed from team' });
 });
 
@@ -89,7 +90,10 @@ export const resetTeamMemberPassword = asyncHandler(async (req: Request, res: Re
   const callerId = req.user?.userId;
   if (!callerId) throw new AppError('Authentication required', 401);
 
-  const { temporaryPassword } = await userService.resetUserPassword(id, tenantId, callerId);
+  // authenticate() loaded the caller's current role from the database for
+  // this request - no second lookup.
+  const callerRole = req.user?.role as UserRole | undefined;
+  const { temporaryPassword } = await userService.resetUserPassword(id, tenantId, callerId, callerRole);
   res.json({ success: true, data: { temporaryPassword } });
 });
 
@@ -129,7 +133,8 @@ export const resendTeamInvite = asyncHandler(async (req: Request, res: Response)
   const tenantId = getTenantId(req);
   const { id } = req.params;
 
-  const { inviteToken } = await userService.resendInvite(id, tenantId);
+  const callerRole = req.user?.role as UserRole | undefined; // current, from authenticate()
+  const { inviteToken } = await userService.resendInvite(id, tenantId, callerRole);
   const inviteLink = buildInviteLink(inviteToken);
 
   res.json({ success: true, data: { inviteLink } });

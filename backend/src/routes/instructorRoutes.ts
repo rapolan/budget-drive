@@ -7,7 +7,7 @@ import { Router } from 'express';
 import * as instructorController from '../controllers/instructorController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
-import { requireRole, allowRoles, allowAnyRole, NOT_INSTRUCTOR, OFFICE } from '../middleware/requireRole';
+import { requireRole, allowRoles, allowAnyRole, NOT_INSTRUCTOR, OFFICE, OWNER_ADMIN } from '../middleware/requireRole';
 import { validateUUID, validateRequired } from '../middleware/validate';
 
 const router = Router();
@@ -19,9 +19,13 @@ router.use(requireTenantContext);
 // Every route names its rule (docs/ARCHITECTURE.md §70). An instructor's
 // own screens read only GET /instructors/me; every other instructor record
 // is the office's: instructors get 403 on the rest, and only the office
-// (never viewer) changes instructor records.
+// (never viewer) changes instructor records. Since §72 staff may edit an
+// instructor's contact, schedule and availability but not add or remove
+// instructors, see or change pay (the controller drops pay fields for
+// staff), or read earnings.
 const officeRead = allowRoles(...NOT_INSTRUCTOR);
 const officeWrite = allowRoles(...OFFICE);
+const ownerAdmin = allowRoles(...OWNER_ADMIN);
 
 // Get all instructors
 router.get(
@@ -33,7 +37,7 @@ router.get(
 // Create new instructor
 router.post(
   '/instructors',
-  officeWrite,
+  ownerAdmin,
   validateRequired(['fullName', 'email', 'phone']),
   instructorController.createInstructor
 );
@@ -66,15 +70,17 @@ router.put(
 router.delete(
   '/instructors/:id',
   validateUUID('id'),
-  officeWrite,
+  ownerAdmin,
   instructorController.deleteInstructor
 );
 
-// Get instructor earnings
+// Get instructor earnings - owner/admin and viewer (as before); an
+// instructor their own only (another's -> 403), trimmed to lessons, hours,
+// rate and own fee flags; staff 403 (no instructor pay, §72).
 router.get(
   '/instructors/:id/earnings',
   validateUUID('id'),
-  officeRead,
+  allowRoles('owner', 'admin', 'viewer', 'instructor'),
   instructorController.getInstructorEarnings
 );
 

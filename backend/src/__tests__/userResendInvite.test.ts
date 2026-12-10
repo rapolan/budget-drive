@@ -144,6 +144,21 @@ describe('resend invite', () => {
       expect(res.body.data.inviteLink).toMatch(/\/accept-invite\?token=/);
     });
 
+    it('an admin cannot resend an invite to an invited ADMIN (owner-only, §72) - 403, no new token', async () => {
+      const { default: app } = await import('../app');
+      const token = signToken('admin-1', 'admin');
+
+      mockQuery.mockResolvedValueOnce(queryResult([{ role: 'admin', status: 'active' }])); // requireRole
+      mockQuery.mockResolvedValueOnce(queryResult([{ status: 'invited', role: 'admin' }])); // existence check
+
+      const res = await request(app)
+        .post('/api/v1/users/user-2/resend-invite')
+        .set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(403);
+      expect(mockQuery.mock.calls.some(([sql]) => typeof sql === 'string' && /UPDATE/i.test(sql))).toBe(false);
+    });
+
     it('a staff (non-admin) caller is rejected by the route gate before the service even runs', async () => {
       const { default: app } = await import('../app');
       const token = signToken('staff-1', 'staff');

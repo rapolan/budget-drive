@@ -20,6 +20,13 @@ vi.mock('@/api/users', () => ({
   usersApi: { invite: vi.fn() },
 }));
 
+// The signed-in role - some actions are owner/admin only (§72). Owner
+// unless a test says otherwise.
+const authRole = vi.hoisted(() => ({ role: 'owner' }));
+vi.mock('@/contexts/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 'user-1', role: authRole.role } }),
+}));
+
 vi.mock('@/contexts/TenantContext', () => ({
   useTenant: () => ({
     tenantNow: {
@@ -167,6 +174,35 @@ describe('InstructorModal form fields', () => {
 
     const rateInput = screen.getByPlaceholderText('35.00') as HTMLInputElement;
     expect(rateInput.value).toBe('25');
+  });
+});
+
+// feat/roles-model (docs/ARCHITECTURE.md §72): pay, service areas and app
+// access are owner/admin only - staff edit contact details.
+describe('InstructorModal - staff', () => {
+  afterEach(() => {
+    authRole.role = 'owner';
+  });
+
+  it('staff see no Hourly Rate, Service Area or App Access; the owner sees all three', () => {
+    const editing = {
+      id: 'instructor-1', tenantId: 'tenant-1', fullName: 'Jane Doe', email: 'jane.doe@example.com', phone: '5550100',
+      employmentType: 'w2_employee', hireDate: new Date('2026-01-01'), status: 'active',
+      createdAt: new Date('2026-01-01'), updatedAt: new Date('2026-01-01'),
+    } as Instructor;
+
+    authRole.role = 'staff';
+    renderModalEditing(editing);
+    expect(screen.queryByText('Hourly Rate')).not.toBeInTheDocument();
+    expect(screen.queryByText('Service Area')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /grant access/i })).not.toBeInTheDocument();
+    cleanup();
+
+    authRole.role = 'owner';
+    renderModalEditing(editing);
+    expect(screen.getByText('Hourly Rate')).toBeInTheDocument();
+    expect(screen.getByText('Service Area')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /grant access/i })).toBeInTheDocument();
   });
 });
 

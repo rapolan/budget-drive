@@ -9,6 +9,7 @@ import { AppError } from '../middleware/errorHandler';
 import { keysToCamel } from '../utils/caseConversion';
 import { createLogger } from '../utils/logger';
 import { hashPassword } from './authService';
+import { actorCte } from './auditService';
 import {
   UserWithMembership,
   CreateUserInput,
@@ -58,6 +59,25 @@ const countActiveOwners = async (tenantId: string, excludeUserId?: string): Prom
     [tenantId, excludeUserId || null]
   );
   return parseInt(result.rows[0].count, 10);
+};
+
+/**
+ * Roles only an owner may grant, change or remove (docs/ARCHITECTURE.md
+ * §72): an admin manages staff, instructors and viewers, never owners or
+ * other admins. Checked against BOTH the member's current role and the role
+ * being given, on every Team action (add, invite, resend invite, change
+ * role or status, reset password, remove).
+ */
+const OWNER_MANAGED_ROLES: readonly UserRole[] = ['owner', 'admin'];
+
+export const assertCallerCanManage = (
+  callerRole: UserRole | undefined,
+  ...roles: (UserRole | undefined)[]
+): void => {
+  if (callerRole === 'owner') return;
+  if (roles.some((role) => role !== undefined && OWNER_MANAGED_ROLES.includes(role))) {
+    throw new AppError('Only an owner can add, change or remove owners and admins', 403);
+  }
 };
 
 /**
@@ -148,9 +168,7 @@ export const createUserAndAddToTenant = async (
   const normalizedEmail = userData.email.toLowerCase().trim();
   logger.info('Creating user and adding to tenant', { tenantId, email: normalizedEmail });
 
-  if (role === 'owner' && callerRole !== 'owner') {
-    throw new AppError('Only an owner can assign the owner role', 403);
-  }
+  assertCallerCanManage(callerRole, role);
 
   // This path only ever creates a BRAND-NEW account. A users row is global
   // (one per email, shared by every school), so attaching an email that
@@ -185,10 +203,13 @@ export const createUserAndAddToTenant = async (
 
   if (membershipCheck.rows.length === 0) {
     const status = 'active';
+    // The caller is recorded as who granted the role (role_history, §72).
     const insert = await query(
-      `INSERT INTO user_tenant_memberships (user_id, tenant_id, role, status, invited_by, invited_at, created_at, updated_at)
-       VALUES ($1,$2,$3,$4,$5,NOW(),NOW(),NOW()) RETURNING *`,
-      [user.id, tenantId, role, status, invitedBy || null]
+      `WITH ${actorCte(6)}
+       INSERT INTO user_tenant_memberships (user_id, tenant_id, role, status, invited_by, invited_at, created_at, updated_at)
+       SELECT $1::uuid, $2::uuid, $3, $4, $5::uuid, NOW(), NOW(), NOW() FROM actor
+       RETURNING *`,
+      [user.id, tenantId, role, status, invitedBy || null, invitedBy || null]
     );
 
     const combined = {
@@ -233,24 +254,21 @@ export const updateUserMembership = async (
   //    below, before any write.
   let revokeSessions = updates.status !== undefined && updates.status !== 'active';
 
+  if (updates.role !== undefined && callerId && userId === callerId) {
+    throw new AppError('You cannot change your own role', 403);
+  }
+
+  // Every change (role, status, instructor link) to an owner or admin - and
+  // giving anyone the owner or admin role - is the owner's alone (§72).
+  const existing = await query(
+    `SELECT role FROM user_tenant_memberships WHERE user_id = $1 AND tenant_id = $2`,
+    [userId, tenantId]
+  );
+  if (existing.rows.length === 0) throw new AppError('Membership not found', 404);
+  const currentRole: UserRole = existing.rows[0].role;
+  assertCallerCanManage(callerRole, currentRole, updates.role);
+
   if (updates.role !== undefined) {
-    if (callerId && userId === callerId) {
-      throw new AppError('You cannot change your own role', 403);
-    }
-
-    // Assigning OR revoking the owner role both require the caller to
-    // already be an owner
-    const existing = await query(
-      `SELECT role FROM user_tenant_memberships WHERE user_id = $1 AND tenant_id = $2`,
-      [userId, tenantId]
-    );
-    if (existing.rows.length === 0) throw new AppError('Membership not found', 404);
-    const currentRole: UserRole = existing.rows[0].role;
-
-    if ((updates.role === 'owner' || currentRole === 'owner') && callerRole !== 'owner') {
-      throw new AppError('Only an owner can assign or change the owner role', 403);
-    }
-
     // Demoting the last active owner would leave the tenant with no owner
     if (currentRole === 'owner' && updates.role !== 'owner') {
       const remainingOwners = await countActiveOwners(tenantId, userId);
@@ -283,19 +301,29 @@ export const updateUserMembership = async (
 
   values.push(userId);
   values.push(tenantId);
+  values.push(callerId ?? null);
+  const userParam = i++;
+  const tenantParam = i++;
+  const actorParam = i++;
 
-  const update = `UPDATE user_tenant_memberships SET ${fields.join(', ')}, updated_at = NOW() WHERE user_id = $${i++} AND tenant_id = $${i++} RETURNING *`;
-  // One statement either way, so the change and the token cancellation can
-  // never be split. The bump only reaches a user this tenant-scoped UPDATE
-  // actually matched.
+  // `FROM actor` records the caller as who made the change (role_history,
+  // audit_log, §72) - the membership trigger reads it in this same statement.
+  const update = `UPDATE user_tenant_memberships SET ${fields.join(', ')}, updated_at = NOW()
+       FROM actor
+       WHERE user_id = $${userParam} AND tenant_id = $${tenantParam}
+       RETURNING user_tenant_memberships.*`;
+  // One statement either way, so the change, its history and the token
+  // cancellation can never be split. The bump only reaches a user this
+  // tenant-scoped UPDATE actually matched.
   const sql = revokeSessions
-    ? `WITH updated AS (${update}),
+    ? `WITH ${actorCte(actorParam)},
+            updated AS (${update}),
             revoked AS (
               UPDATE users SET token_version = token_version + 1, updated_at = NOW()
                WHERE id IN (SELECT user_id FROM updated)
             )
        SELECT * FROM updated`
-    : update;
+    : `WITH ${actorCte(actorParam)}, updated AS (${update}) SELECT * FROM updated`;
 
   const res = await query(sql, values);
   if (res.rows.length === 0) throw new AppError('Membership not found', 404);
@@ -346,7 +374,8 @@ const generateTemporaryPassword = (length = 12): string => {
 export const resetUserPassword = async (
   targetUserId: string,
   tenantId: string,
-  callerId: string
+  callerId: string,
+  callerRole?: UserRole
 ): Promise<{ temporaryPassword: string }> => {
   if (targetUserId === callerId) {
     throw new AppError('Use the change-password flow to reset your own password', 400);
@@ -361,12 +390,16 @@ export const resetUserPassword = async (
   // membership row of the target is therefore read: none for this tenant =
   // 404; any for a different tenant = 403.
   const memberships = await query(
-    `SELECT tenant_id FROM user_tenant_memberships WHERE user_id = $1`,
+    `SELECT tenant_id, role FROM user_tenant_memberships WHERE user_id = $1`,
     [targetUserId]
   );
-  if (!memberships.rows.some((row: { tenant_id: string }) => row.tenant_id === tenantId)) {
+  const here = memberships.rows.find((row: { tenant_id: string }) => row.tenant_id === tenantId) as
+    | { tenant_id: string; role: UserRole }
+    | undefined;
+  if (!here) {
     throw new AppError('User not found in this tenant', 404);
   }
+  assertCallerCanManage(callerRole, here.role);
   if (memberships.rows.some((row: { tenant_id: string }) => row.tenant_id !== tenantId)) {
     throw new AppError(
       'This account also belongs to another school, so its password can only be changed by the account owner.',
@@ -408,7 +441,8 @@ export const resetUserPassword = async (
 export const removeUserFromTenant = async (
   userId: string,
   tenantId: string,
-  callerRole?: UserRole
+  callerRole?: UserRole,
+  callerId?: string
 ): Promise<void> => {
   const existing = await query(
     `SELECT role FROM user_tenant_memberships WHERE user_id = $1 AND tenant_id = $2`,
@@ -416,10 +450,8 @@ export const removeUserFromTenant = async (
   );
   if (existing.rows.length === 0) throw new AppError('Membership not found', 404);
 
+  assertCallerCanManage(callerRole, existing.rows[0].role);
   if (existing.rows[0].role === 'owner') {
-    if (callerRole !== 'owner') {
-      throw new AppError('Only an owner can remove another owner', 403);
-    }
     const remainingOwners = await countActiveOwners(tenantId, userId);
     if (remainingOwners === 0) {
       throw new AppError('Cannot remove the last owner of this tenant', 400);
@@ -430,13 +462,16 @@ export const removeUserFromTenant = async (
   // user, so this also signs them out of any OTHER school on every device;
   // they sign in again there, and this school's tokens stay refused anyway
   // (no membership).
+  // `USING actor`: the caller is recorded as who ended the role (§72).
   await query(
-    `WITH removed AS (
-       DELETE FROM user_tenant_memberships WHERE user_id = $1 AND tenant_id = $2 RETURNING user_id
+    `WITH ${actorCte(3)},
+     removed AS (
+       DELETE FROM user_tenant_memberships USING actor
+        WHERE user_id = $1 AND tenant_id = $2 RETURNING user_tenant_memberships.user_id
      )
      UPDATE users SET token_version = token_version + 1, updated_at = NOW()
       WHERE id IN (SELECT user_id FROM removed)`,
-    [userId, tenantId]
+    [userId, tenantId, callerId ?? null]
   );
 };
 
@@ -471,9 +506,7 @@ export const inviteUserToTenant = async (
   const email = rawEmail.toLowerCase().trim();
   logger.info('Inviting user to tenant', { tenantId, email, role, invitedBy, instructorId });
 
-  if (role === 'owner' && callerRole !== 'owner') {
-    throw new AppError('Only an owner can assign the owner role', 403);
-  }
+  assertCallerCanManage(callerRole, role);
 
   // Ensure user exists (create minimal user record). full_name and
   // password_hash are both genuinely unknown at this point - neither is
@@ -565,13 +598,15 @@ export const inviteUserToTenant = async (
  */
 export const resendInvite = async (
   userId: string,
-  tenantId: string
+  tenantId: string,
+  callerRole?: UserRole
 ): Promise<{ inviteToken: string }> => {
   const existing = await query(
-    `SELECT status FROM user_tenant_memberships WHERE user_id = $1 AND tenant_id = $2`,
+    `SELECT status, role FROM user_tenant_memberships WHERE user_id = $1 AND tenant_id = $2`,
     [userId, tenantId]
   );
   if (existing.rows.length === 0) throw new AppError('Membership not found', 404);
+  assertCallerCanManage(callerRole, existing.rows[0].role);
   if (existing.rows[0].status !== 'invited') {
     throw new AppError('This user has already accepted their invite', 400);
   }
@@ -744,13 +779,17 @@ export const acceptInvite = async (
     }
   }
 
+  // The role starts now; whoever sent the invite granted it (role_history,
+  // §72) - `FROM actor` passes them to the membership trigger.
   const updatedMembership = await query(
-    `UPDATE user_tenant_memberships
+    `WITH ${actorCte(2)}
+     UPDATE user_tenant_memberships
      SET status = 'active', accepted_at = NOW(), invite_token_hash = NULL,
          invite_token_expires_at = NULL, updated_at = NOW()
+     FROM actor
      WHERE id = $1 AND status = 'invited'
-     RETURNING *`,
-    [membership.id]
+     RETURNING user_tenant_memberships.*`,
+    [membership.id, membership.invited_by ?? null]
   );
   if (updatedMembership.rows.length === 0) {
     throw new AppError('Invalid or already-used invite token', 400);

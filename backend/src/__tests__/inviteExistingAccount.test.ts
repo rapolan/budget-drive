@@ -320,7 +320,8 @@ describe('createUserAndAddToTenant never attaches an existing account', () => {
     mockQuery.mockResolvedValueOnce(queryResult([{ id: 'user-existing' }]));
 
     await expect(
-      userService.createUserAndAddToTenant(TENANT_ID, { email: 'Victim@Example.com', password: 'whatever-123' }, 'admin')
+      // 'staff', so the owner-only rule for admins (§72) is not what refuses it.
+      userService.createUserAndAddToTenant(TENANT_ID, { email: 'Victim@Example.com', password: 'whatever-123' }, 'staff')
     ).rejects.toMatchObject({ statusCode: 409 });
 
     expect(mockQuery).toHaveBeenCalledTimes(1);

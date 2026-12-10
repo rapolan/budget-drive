@@ -8,6 +8,7 @@ import { EmptyState, LoadingSpinner, FilterButton, BackButton } from '@/componen
 import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 import { useSessionState } from '@/hooks/useSessionState';
 import { useTenant } from '@/contexts/TenantContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { computeLicenseStatus, type LicenseStatus } from '@/utils/licenseExpiry';
 // Hire dates and lesson dates are DATE values: always toDateOnlyString +
 // parseLocalDate, never new Date() on them (fix/date-decisions section 61,
@@ -97,6 +98,12 @@ export const InstructorsPage: React.FC = () => {
     setSelectedInstructor(null);
     setIsModalOpen(true);
   };
+
+  // Adding and deleting instructors, and their pay, are owner/admin only
+  // (§72). Staff can still open and edit an instructor's contact details;
+  // the server never sends staff the pay fields.
+  const { user } = useAuth();
+  const canManageInstructors = user?.role === 'owner' || user?.role === 'admin';
 
   // Calculate status counts
   const statusCounts = useMemo(() => {
@@ -318,14 +325,16 @@ export const InstructorsPage: React.FC = () => {
               <LayoutGrid className="h-4 w-4" />
             </button>
           </div>
-          <button
-            type="button"
-            onClick={handleAddNew}
-            className="flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-white hover:brightness-90 hover:bg-primary hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-all"
-          >
-            <Plus className="mr-2 h-5 w-5 flex-shrink-0" />
-            Add Instructor
-          </button>
+          {canManageInstructors && (
+            <button
+              type="button"
+              onClick={handleAddNew}
+              className="flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-white hover:brightness-90 hover:bg-primary hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-all"
+            >
+              <Plus className="mr-2 h-5 w-5 flex-shrink-0" />
+              Add Instructor
+            </button>
+          )}
         </div>
       </div>
 
@@ -492,14 +501,16 @@ export const InstructorsPage: React.FC = () => {
                     : "Get started by adding your first instructor"
                 }
                 action={
-                  <button
-                    type="button"
-                    onClick={handleAddNew}
-                    className="flex items-center rounded-md bg-primary px-4 py-2 text-white hover:brightness-90 hover:bg-primary transition-colors"
-                  >
-                    <Plus className="mr-2 h-4 w-4" />
-                    Add Instructor
-                  </button>
+                  canManageInstructors ? (
+                    <button
+                      type="button"
+                      onClick={handleAddNew}
+                      className="flex items-center rounded-md bg-primary px-4 py-2 text-white hover:brightness-90 hover:bg-primary transition-colors"
+                    >
+                      <Plus className="mr-2 h-4 w-4" />
+                      Add Instructor
+                    </button>
+                  ) : undefined
                 }
               />
             </div>
@@ -586,17 +597,19 @@ export const InstructorsPage: React.FC = () => {
                     <Edit className="h-4 w-4" />
                     Edit
                   </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDelete(instructor.id);
-                    }}
-                    className="p-2 text-tx-secondary hover:text-status-danger-text hover:bg-status-danger-bg rounded-lg transition-colors"
-                    title="Delete"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  {canManageInstructors && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDelete(instructor.id);
+                      }}
+                      className="p-2 text-tx-secondary hover:text-status-danger-text hover:bg-status-danger-bg rounded-lg transition-colors"
+                      title="Delete"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))
@@ -620,9 +633,11 @@ export const InstructorsPage: React.FC = () => {
                 <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
                   Employment
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
-                  Hourly Rate
-                </th>
+                {canManageInstructors && (
+                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
+                    Hourly Rate
+                  </th>
+                )}
                 <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
                   Status
                 </th>
@@ -655,14 +670,16 @@ export const InstructorsPage: React.FC = () => {
                           : "Get started by adding your first instructor"
                       }
                       action={
-                        <button
-                          type="button"
-                          onClick={handleAddNew}
-                          className="flex items-center rounded-md bg-primary px-4 py-2 text-white hover:brightness-90 hover:bg-primary transition-colors"
-                        >
-                          <Plus className="mr-2 h-4 w-4" />
-                          Add Instructor
-                        </button>
+                        canManageInstructors ? (
+                          <button
+                            type="button"
+                            onClick={handleAddNew}
+                            className="flex items-center rounded-md bg-primary px-4 py-2 text-white hover:brightness-90 hover:bg-primary transition-colors"
+                          >
+                            <Plus className="mr-2 h-4 w-4" />
+                            Add Instructor
+                          </button>
+                        ) : undefined
                       }
                     />
                   </td>
@@ -706,14 +723,16 @@ export const InstructorsPage: React.FC = () => {
                         {getEmploymentTypeLabel(instructor.employmentType)}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap px-6 py-4">
-                      <div className="flex items-center gap-1">
-                        <DollarSign className="h-4 w-4 text-tx-muted" />
-                        <span className="text-sm font-medium text-tx-primary">
-                          {instructor.hourlyRate ? `${Number(instructor.hourlyRate).toFixed(2)}/hr` : 'N/A'}
-                        </span>
-                      </div>
-                    </td>
+                    {canManageInstructors && (
+                      <td className="whitespace-nowrap px-6 py-4">
+                        <div className="flex items-center gap-1">
+                          <DollarSign className="h-4 w-4 text-tx-muted" />
+                          <span className="text-sm font-medium text-tx-primary">
+                            {instructor.hourlyRate ? `${Number(instructor.hourlyRate).toFixed(2)}/hr` : 'N/A'}
+                          </span>
+                        </div>
+                      </td>
+                    )}
                     <td className="whitespace-nowrap px-6 py-4">
                       <span
                         className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${getStatusColor(
@@ -750,17 +769,19 @@ export const InstructorsPage: React.FC = () => {
                         >
                           <Edit className="h-4 w-4" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDelete(instructor.id);
-                          }}
-                          className="p-2 text-status-danger-text hover:brightness-75 hover:bg-status-danger-bg rounded-lg transition-all hover:scale-110"
-                          title="Delete instructor"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        {canManageInstructors && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDelete(instructor.id);
+                            }}
+                            className="p-2 text-status-danger-text hover:brightness-75 hover:bg-status-danger-bg rounded-lg transition-all hover:scale-110"
+                            title="Delete instructor"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

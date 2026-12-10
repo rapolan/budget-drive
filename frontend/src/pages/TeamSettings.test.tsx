@@ -71,6 +71,22 @@ describe('TeamSettings invite flow', () => {
     expect(screen.getByText(/newteammate@example.com/)).toBeInTheDocument();
   });
 
+  it('only the owner can invite an admin: an admin\'s role list has no Admin (§72)', async () => {
+    const user = userEvent.setup();
+
+    renderTeamSettings();
+    await user.click(screen.getByRole('button', { name: /invite user/i }));
+    const adminOptions = within(screen.getByLabelText(/^role$/i)).getAllByRole('option').map((o) => o.textContent);
+    expect(adminOptions).toEqual(['Office Staff', 'Instructor', 'Viewer']);
+    cleanup();
+
+    mockCurrentUser = { id: 'owner-1', role: 'owner' };
+    renderTeamSettings();
+    await user.click(screen.getByRole('button', { name: /invite user/i }));
+    const ownerOptions = within(screen.getByLabelText(/^role$/i)).getAllByRole('option').map((o) => o.textContent);
+    expect(ownerOptions).toEqual(['Admin', 'Office Staff', 'Instructor', 'Viewer']);
+  });
+
   it('copies the invite link to the clipboard when Copy is clicked', async () => {
     const user = userEvent.setup();
     vi.mocked(usersApi.invite).mockResolvedValue({
@@ -262,7 +278,8 @@ describe('TeamSettings admin-initiated password reset', () => {
 describe('TeamSettings change role', () => {
   const teammate = { id: 'user-2', email: 'teammate@example.com', fullName: 'Teammate Person', role: 'staff', membershipStatus: 'active' };
 
-  it('an admin can promote a staff member to admin via the More actions menu', async () => {
+  it('the owner can promote a staff member to admin via the More actions menu', async () => {
+    mockCurrentUser = { id: 'owner-1', role: 'owner' };
     const user = userEvent.setup();
     vi.mocked(usersApi.getAll).mockResolvedValue({ success: true, data: [teammate] });
     vi.mocked(usersApi.update).mockResolvedValue({ success: true, data: { role: 'admin' } });
@@ -280,19 +297,50 @@ describe('TeamSettings change role', () => {
     expect(usersApi.update).toHaveBeenCalledWith('user-2', { role: 'admin' });
   });
 
-  it('Change role is never offered for the tenant owner\'s row', async () => {
+  it('an admin gets no Change role at all - only the owner makes or unmakes an admin (§72)', async () => {
     mockCurrentUser = { id: 'admin-1', role: 'admin' };
-    const owner = { id: 'owner-1', email: 'owner@example.com', fullName: 'The Owner', role: 'owner', membershipStatus: 'active' };
-    vi.mocked(usersApi.getAll).mockResolvedValue({ success: true, data: [owner] });
+    vi.mocked(usersApi.getAll).mockResolvedValue({ success: true, data: [teammate] });
 
     renderTeamSettings();
 
-    const row = (await screen.findByText('owner@example.com')).closest('tr')!;
-    // No menu at all for the owner row (change role, remove both hidden,
-    // reset password is the only thing that WOULD apply but nothing else
-    // does) - actually reset password still applies since owner !== self,
-    // so the menu exists but never offers Change role or Remove.
+    const row = (await screen.findByText('teammate@example.com')).closest('tr')!;
     await userEvent.setup().click(within(row).getByRole('button', { name: /more actions/i }));
+    expect(screen.queryByRole('button', { name: /change role/i })).not.toBeInTheDocument();
+    // The rest of the staff member's menu is still there.
+    expect(screen.getByRole('button', { name: /^reset password$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /remove from team/i })).toBeInTheDocument();
+  });
+
+  it('an admin sees no actions at all on an owner\'s or another admin\'s row (§72)', async () => {
+    mockCurrentUser = { id: 'admin-1', role: 'admin' };
+    const owner = { id: 'owner-1', email: 'owner@example.com', fullName: 'The Owner', role: 'owner', membershipStatus: 'active' };
+    const otherAdmin = { id: 'admin-2', email: 'admin2@example.com', fullName: 'Other Admin', role: 'admin', membershipStatus: 'invited' };
+    vi.mocked(usersApi.getAll).mockResolvedValue({ success: true, data: [owner, otherAdmin] });
+
+    renderTeamSettings();
+
+    for (const email of ['owner@example.com', 'admin2@example.com']) {
+      const row = (await screen.findByText(email)).closest('tr')!;
+      expect(within(row).queryByRole('button', { name: /more actions/i }), email).not.toBeInTheDocument();
+    }
+  });
+
+  it('the owner can still act on an admin\'s row, but Change role is never offered for an owner\'s row', async () => {
+    mockCurrentUser = { id: 'owner-1', role: 'owner' };
+    const otherOwner = { id: 'owner-2', email: 'owner2@example.com', fullName: 'Co Owner', role: 'owner', membershipStatus: 'active' };
+    const admin = { id: 'admin-2', email: 'admin2@example.com', fullName: 'An Admin', role: 'admin', membershipStatus: 'active' };
+    vi.mocked(usersApi.getAll).mockResolvedValue({ success: true, data: [otherOwner, admin] });
+    const user = userEvent.setup();
+
+    renderTeamSettings();
+
+    const adminRow = (await screen.findByText('admin2@example.com')).closest('tr')!;
+    await user.click(within(adminRow).getByRole('button', { name: /more actions/i }));
+    expect(screen.getByRole('button', { name: /change role/i })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    const ownerRow = screen.getByText('owner2@example.com').closest('tr')!;
+    await user.click(within(ownerRow).getByRole('button', { name: /more actions/i }));
     expect(screen.queryByRole('button', { name: /change role/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /remove from team/i })).not.toBeInTheDocument();
   });
@@ -337,9 +385,9 @@ describe('TeamSettings remove from team', () => {
     expect(usersApi.remove).toHaveBeenCalledWith('user-2');
   });
 
-  it('Remove is never offered for the tenant owner or the caller\'s own row', async () => {
-    mockCurrentUser = { id: 'admin-1', role: 'admin' };
-    const owner = { id: 'owner-1', email: 'owner@example.com', fullName: 'The Owner', role: 'owner', membershipStatus: 'active' };
+  it('Remove is never offered for the tenant owner, even to another owner', async () => {
+    mockCurrentUser = { id: 'owner-1', role: 'owner' };
+    const owner = { id: 'owner-2', email: 'owner@example.com', fullName: 'The Owner', role: 'owner', membershipStatus: 'active' };
     vi.mocked(usersApi.getAll).mockResolvedValue({ success: true, data: [owner] });
 
     renderTeamSettings();
