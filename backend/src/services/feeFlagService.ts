@@ -107,6 +107,16 @@ export interface FeeFlagWithContext extends FeeFlag {
 }
 
 /**
+ * The user `u` belongs to the flag's school: a membership there (any
+ * status), or a role_history row there (kept after a removal, which deletes
+ * the membership). users is a global table, so a marker id that isn't one
+ * of this school's people gets no name.
+ */
+const markerInFlagTenantSql = `
+  (EXISTS (SELECT 1 FROM user_tenant_memberships m WHERE m.user_id = u.id AND m.tenant_id = ff.tenant_id)
+   OR EXISTS (SELECT 1 FROM role_history rh WHERE rh.user_id = u.id AND rh.tenant_id = ff.tenant_id))`;
+
+/**
  * SELECT list for FeeFlagWithContext; expects `ff` (fee_flags), `l`
  * (lessons), `s` (students), and the timezone at $tzParam.
  */
@@ -120,10 +130,11 @@ const withContextColumns = (tzParam: number) => `
     ELSE ${tenantLocalDateSql('ff.paid_at', tzParam)}
   END AS "paidOn",
   CASE ff.status
-    WHEN 'waived' THEN (SELECT u.full_name FROM users u WHERE u.id = ff.waived_by)
+    WHEN 'waived' THEN (SELECT u.full_name FROM users u WHERE u.id = ff.waived_by AND ${markerInFlagTenantSql})
     WHEN 'paid' THEN (SELECT u.full_name FROM payments p JOIN users u ON u.id = p.created_by
                        WHERE p.id = ff.paid_payment_id AND p.tenant_id = ff.tenant_id)
-    WHEN 'paid_to_instructor' THEN (SELECT u.full_name FROM users u WHERE u.id = ff.instructor_paid_marked_by)
+    WHEN 'paid_to_instructor' THEN (SELECT u.full_name FROM users u
+                                     WHERE u.id = ff.instructor_paid_marked_by AND ${markerInFlagTenantSql})
     ELSE NULL
   END AS "markedByName"`;
 

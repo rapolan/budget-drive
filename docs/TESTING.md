@@ -2700,7 +2700,18 @@ See `docs/ARCHITECTURE.md` §72. Backend real-database tests use `TZ=UTC` and `T
 
 **Pass:** roles-model 10, instructor-access 12, cancel-reason 2.
 
-**Known:** `migration006RealBackfill`'s unscoped UPDATE can race other real-database files in a full run. It is pre-existing and passes alone.
+**Follow-ups in the same PR:**
+
+- `rolesModelRealDb`, "'marked by': a waived_by / instructor_paid_marked_by pointing at another school's user returns no name…": checks both reads that carry `markedByName` (the student's fee history and the instructor's fee list, as owner).
+  - Another school's user gives null, and their name appears nowhere in the body.
+  - This school's owner gives their name.
+  - A removed staff member (membership deleted, `role_history` kept) still gives their name.
+  - It fails without the fix: it returned the other school's user's name.
+- `migration006RealBackfill.integration.test.ts` no longer races other files.
+  - The migration's unscoped `UPDATE … WHERE onboarding_completed_at IS NULL` used to commit across the whole test database. It could mark another file's not-yet-onboarded school as onboarded mid-test.
+  - Each test now runs inside one transaction that is always rolled back, so the exact statement still runs but nothing is committed.
+  - A new third test proves another connection never sees the change.
+- Full backend suite (TZ=UTC, real database), 3 runs in a row: 185 files and 1820 tests passed each time.
 
 ---
 

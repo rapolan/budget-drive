@@ -649,6 +649,51 @@ describe('real-Postgres: roles model (feat/roles-model, §72)', () => {
       expect(office.body.data.find((f: { id: string }) => f.id === owed)).not.toHaveProperty('studentPhone');
     });
 
+    it('"marked by": a waived_by / instructor_paid_marked_by pointing at another school\'s user returns no name; this school\'s user (current or removed) does', async () => {
+      if (!TEST_DATABASE_URL) return;
+      const otherTid = await makeTenant('marker');
+      const outsider = await makeUser(otherTid, 'owner');
+      await pool.query(`UPDATE users SET full_name = 'Outside Olga' WHERE id = $1`, [outsider]);
+      const removed = await makeUser(s.tid, 'staff');
+      await pool.query(`UPDATE users SET full_name = 'Removed Rita' WHERE id = $1`, [removed]);
+      // Removal deletes the membership; role_history keeps the closed row.
+      await pool.query(`DELETE FROM user_tenant_memberships WHERE user_id = $1 AND tenant_id = $2`, [removed, s.tid]);
+      await pool.query(`UPDATE users SET full_name = 'Owner Oscar' WHERE id = $1`, [s.owner]);
+
+      const lesson = await makeLesson(s.tid, s.assignedHome.enrollmentId, s.mine, '2026-10-05', 'cancelled');
+      const waivedBy = async (userId: string) => {
+        const id = await newFlag(lesson, s.assignedHome.studentId, s.assignedHome.enrollmentId);
+        await pool.query(`UPDATE fee_flags SET status = 'waived', waived_by = $2, waived_reason = 'test', waived_at = NOW() WHERE id = $1`, [id, userId]);
+        return id;
+      };
+      const paidMarkedBy = async (userId: string) => {
+        const id = await newFlag(lesson, s.assignedHome.studentId, s.assignedHome.enrollmentId);
+        await pool.query(
+          `UPDATE fee_flags SET status = 'paid_to_instructor', instructor_paid_method = 'cash', instructor_paid_on = '2026-10-06',
+                  instructor_paid_marked_by = $2, instructor_paid_marked_at = NOW() WHERE id = $1`,
+          [id, userId]
+        );
+        return id;
+      };
+      const expected: Record<string, string | null> = {
+        [await waivedBy(outsider)]: null,
+        [await paidMarkedBy(outsider)]: null,
+        [await waivedBy(s.owner)]: 'Owner Oscar',
+        [await paidMarkedBy(s.owner)]: 'Owner Oscar',
+        [await waivedBy(removed)]: 'Removed Rita',
+      };
+
+      // Both reads that carry markedByName.
+      const history = await call('get', `/students/${s.assignedHome.studentId}/fee-flags/history`, s.owner, 'owner');
+      const byInstructor = await call('get', `/instructors/${s.mine}/fee-flags`, s.owner, 'owner');
+      for (const res of [history, byInstructor]) {
+        expect(res.status).toBe(200);
+        const names = Object.fromEntries(res.body.data.map((f: { id: string; markedByName: string | null }) => [f.id, f.markedByName]));
+        for (const [id, name] of Object.entries(expected)) expect(names[id], id).toBe(name);
+        expect(JSON.stringify(res.body)).not.toContain('Outside Olga');
+      }
+    });
+
     it('completing the student\'s next lesson no longer clears an outstanding flag', async () => {
       if (!TEST_DATABASE_URL) return;
       const cancelled = await makeLesson(s.tid, s.assignedHome.enrollmentId, s.mine, '2026-11-12', 'cancelled');

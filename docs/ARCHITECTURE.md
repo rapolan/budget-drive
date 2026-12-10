@@ -2821,9 +2821,12 @@ The five roles, each enforced per route (`requireRole` / `allowRoles` on the rou
 3. **A role change still ends all that user's sessions** (`token_version` bump, §71; the #63 test is kept).
 4. **`audit_log`**: role changes, office and instructor "Paid to instructor" marks and undos, and after-lesson note writes, each with who, what, when and old → new. UPDATE, DELETE and TRUNCATE are refused by triggers. No foreign keys, so rows outlive what they describe; `tenant_id` is on every row.
 
+**"Marked by" is tenant-scoped.** `users` is a global table, so `feeFlagService`'s `markedByName` lookups for `waived_by` and `instructor_paid_marked_by` now return a name only when that user belongs to the flag's school: a membership there (any status), or a `role_history` row there. `role_history` keeps a closed row after a removal, so a removed staff member's past marks still show their name. A user from another school gets no name. The `paid` branch was already scoped through the tenant-filtered payment.
+
+**Before deploying migration 014,** run the read-only per-tenant report in the PR #64 description against production. It shows total flags, how many become `school` because they have a linked payment record and how many take the current setting, and the current `cancellation_fee_payee`.
+
 **Not changed, noted for later:**
 
-- `feeFlagService`'s `markedByName` subselects read `users` by id without a tenant filter. Users are global, and the id comes from a tenant-filtered flag. Pre-existing.
 - The lifecycle status is not part of the instructor's student view (excluded on purpose).
 
 See TESTING.md §2.105.
