@@ -874,7 +874,10 @@ describe('real-Postgres: Drop student + Balance box (§67)', () => {
     // Instructor assigned to the student: the record opens, with no money anywhere in it.
     const instructorRes = await request(app).get(`/api/v1/students/${studentId}`).set('Authorization', as(s.instructorUser, 'instructor'));
     expect(instructorRes.status).toBe(200);
-    expect(instructorRes.body.data.lifecycleStatus).toBe('dropped');
+    // §72: the instructor's whitelisted view - the dropped enrollment shows
+    // through its own status, not the office's lifecycle summary.
+    expect(instructorRes.body.data.id).toBe(studentId);
+    expect(instructorRes.body.data.lifecycleStatus).toBeUndefined();
     expect(moneyKeysIn(instructorRes.body.data).join(', ')).toBe('');
 
     // Instructor's lists: no money anywhere either.

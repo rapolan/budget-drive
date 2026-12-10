@@ -105,23 +105,24 @@ describe('POST /api/v1/onboarding/complete', () => {
     expect(res.body.success).toBe(true);
   });
 
-  it('admin can mark onboarding complete', async () => {
+  it('admin gets 403 - finishing onboarding is owner-only (§72) - and nothing is written', async () => {
     const { default: app } = await import('../app');
     const token = signToken('admin-1', TENANT_UUID, 'admin');
 
-    mockQuery
-      .mockResolvedValueOnce(queryResult([{ role: 'admin', status: 'active' }]))
-      .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_UUID }]));
+    mockQuery.mockResolvedValueOnce(queryResult([{ role: 'admin', status: 'active' }])); // requireRole
 
     const res = await request(app)
       .post('/api/v1/onboarding/complete')
       .set('Authorization', `Bearer ${token}`)
       .set('X-Tenant-Id', TENANT_UUID);
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(403);
+    // Only the role lookup ran - the UPDATE never did.
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+    expect(mockQuery.mock.calls.some(([sql]) => typeof sql === 'string' && /UPDATE/i.test(sql))).toBe(false);
   });
 
-  it('instructor gets 403 - requireRole(owner, admin) rejects it', async () => {
+  it('instructor gets 403 - requireRole(owner) rejects it', async () => {
     const { default: app } = await import('../app');
     const token = signToken('instructor-1', TENANT_UUID, 'instructor');
 

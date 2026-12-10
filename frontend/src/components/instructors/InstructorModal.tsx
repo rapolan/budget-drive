@@ -8,6 +8,7 @@ import { CalendarFeedSettings } from './CalendarFeedSettings';
 import { InstructorServiceAreas } from './InstructorServiceAreas';
 import { formatPhoneNumber } from '@/utils/phoneFormat';
 import { useTenant } from '@/contexts/TenantContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { computeLicenseStatus } from '@/utils/licenseExpiry';
 
 interface InstructorModalProps {
@@ -19,6 +20,9 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
   const queryClient = useQueryClient();
   const isEditing = Boolean(instructor);
   const { tenantNow } = useTenant();
+  // Pay, service areas and app access are owner/admin only (§72).
+  const { user } = useAuth();
+  const canManagePay = user?.role === 'owner' || user?.role === 'admin';
   // Only set for the missing-email guard below - a real API failure surfaces
   // through inviteMutation.error instead (see grantAccessErrorMessage).
   const [missingEmailError, setMissingEmailError] = useState<string | null>(null);
@@ -475,7 +479,9 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                 />
               </div>
 
-              {/* Hourly Rate */}
+              {/* Hourly Rate - owner/admin only (§72); the server neither
+                  sends it to staff nor saves it from them. */}
+              {canManagePay && (
               <div>
                 <label className="block text-sm font-medium text-tx-secondary">
                   Hourly Rate
@@ -498,6 +504,7 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                   />
                 </div>
               </div>
+              )}
             </div>
           </div>
 
@@ -590,7 +597,9 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
             </div>
           </div>
 
-          {/* Service Area - only manageable once the instructor exists */}
+          {/* Service Area - only manageable once the instructor exists;
+              owner/admin only (§72) */}
+          {canManagePay && (
           <div className="border-t border-edge pt-6">
             <div className="flex items-center gap-2 mb-4">
               <MapPin className="h-4 w-4 text-purple-600" />
@@ -604,6 +613,7 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
               </p>
             )}
           </div>
+          )}
 
           {/* Calendar Feed Settings - only show when editing */}
           {isEditing && instructor && (
@@ -616,8 +626,9 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
             </div>
           )}
 
-          {/* App Access Integration - only show when editing */}
-          {isEditing && instructor && (
+          {/* App Access Integration - only show when editing; inviting a
+              user is user management, owner/admin only (§72) */}
+          {canManagePay && isEditing && instructor && (
             <div className="border-t border-edge pt-6">
               <div className="flex items-center gap-2 mb-4">
                 <UserCheck className="h-4 w-4 text-purple-600" />

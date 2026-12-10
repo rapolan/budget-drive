@@ -333,8 +333,8 @@ describe('real-Postgres: student delete never destroys records (fix/student-dele
     const { studentId, enrollmentId } = await makeStudent(tenantId);
     const lessonId = await addLesson(enrollmentId, 'no_show');
     await pool.query(
-      `INSERT INTO fee_flags (tenant_id, student_id, enrollment_id, lesson_id, reason, amount)
-       VALUES ($1, $2, $3, $4, 'no_show', 50)`,
+      `INSERT INTO fee_flags (tenant_id, student_id, enrollment_id, lesson_id, reason, amount, payee)
+       VALUES ($1, $2, $3, $4, 'no_show', 50, 'instructor')`,
       [tenantId, studentId, enrollmentId, lessonId]
     );
     await expectBlocked(studentId, studentService.STUDENT_HAS_RECORDS_CANNOT_ARCHIVE);

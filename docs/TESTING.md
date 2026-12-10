@@ -2587,6 +2587,132 @@ See `docs/ARCHITECTURE.md` §71. Backend real-database tests use `TZ=UTC` and `T
 
 **Pass:** cancel-reason 2 passed, instructor-access 12 passed.
 
+### 2.105 Roles model: five roles, fee "Paid to me" and "Owed to you", role history, audit log, after-lesson note (feat/roles-model)
+
+See `docs/ARCHITECTURE.md` §72. Backend real-database tests use `TZ=UTC` and `TEST_DATABASE_URL` as in §2.99. The test database needs migrations 013 and 014.
+
+**Backend:**
+
+- `apiRoutePermissions.test.ts`:
+  - "every role against every route matches the pinned matrix (fixtures/routeRoleMatrix.txt)". It is the permissions matrix: for each route, whether each of the five roles passes the route's rule. A changed rule changes the fixture, so it shows up in review.
+  - "the role model (§72)": owner-only settings and onboarding; staff locked out of users, settings, earnings, instructor pay/create/delete/service areas, waivers, refunds, write-offs, certificate issue/void, payment edits and treasury; staff keep the front desk; the instructor's only writes are their own lessons and their own "Paid to me".
+  - The instructor allow-list gains "Paid to me" and the note edit.
+- `userServiceOwnerRules.test.ts`: an admin cannot change, suspend, promote to, create or remove an admin, or touch an owner (403, no write); an admin still changes staff ↔ instructor; the owner changes an admin to staff.
+- `resetUserPassword.test.ts`, `userResendInvite.test.ts`: an admin → 403 on an owner's or another admin's account.
+- `instructorCreate.test.ts`, `paymentUpdateImmutability.test.ts`, `onboardingRoutes.test.ts`: staff → 403 on instructor create and payment edits; admin → 403 on onboarding complete.
+- `feeFlags.test.ts`:
+  - the payee is stored in the INSERT;
+  - no code path writes `cleared`;
+  - Mark paid: school payee → one payment; instructor payee → `paid_to_instructor` with method, date and who, logged, no payment record, one transaction; 400 without method/date;
+  - completing a lesson doesn't touch fee flags.
+- `rolesModelSchemaRealDb.integration.test.ts` (new, the database rules):
+  - `role_history`:
+    - one open row per new member;
+    - a role change closes one row and opens another in the same statement, logged old → new with the actor;
+    - closing works once;
+    - `ended_at` before `started_at` fails;
+    - changing role/start/granted_by/user/school fails;
+    - DELETE and TRUNCATE fail;
+    - two open rows fail;
+    - removal closes the row.
+  - `audit_log`: **an UPDATE fails**; DELETE and TRUNCATE fail; INSERT works.
+  - `users.identity_id`: every user has one, all different; UPDATE fails; reuse fails (UNIQUE).
+  - Migration 014's backfill rule, run as written: payment-linked → school, others → the setting. Payee is required, `instructor`/`school` only, and `paid_to_instructor` is allowed only on an instructor-payee flag.
+- `rolesModelRealDb.integration.test.ts` (new, real routes with the frontend payloads; one school with owner ×2, admin ×2, staff, viewer and two instructors, each with students):
+  - **Owners and admins:** an admin cannot change, suspend, remove, reset, invite or create an owner or admin (403, every school table unchanged); the owner's change is recorded in `role_history` and logged.
+  - **Settings:** admin → 403 on settings and onboarding with nothing changed; admin → 200 on availability settings (the Settings page payload) and on notification retry.
+  - **Staff:** → 403 on the whole list above, with nothing changed; they still record a payment (PaymentModal payload) and edit an instructor's phone but never pay; staff `GET /instructors/:id` has no pay fields.
+  - **The instructor's view of a student:** exactly the SHOW keys at any depth, with no hidden value anywhere; the home address only when it is the pickup; an unassigned student → 403 on the record, guardians and enrollments; office roles unchanged.
+  - **Fees:**
+    - the payee is fixed at creation (changing the setting later changes neither the flag nor what the instructor sees);
+    - "Paid to me" on their own flag → 200 and logged, with no undo for the instructor or staff, and undo by admin logged;
+    - **another instructor's flag → 403** (nothing changes);
+    - a school-payee flag → 403;
+    - missing method/date → 400;
+    - **completing the next lesson no longer clears a flag**;
+    - office Mark paid for both payees;
+    - waive is owner/admin only, and the instructor sees "waived" + date only.
+  - **"Owed to you":** a fee from a substitute lesson for a student on another instructor's roster is listed with `studentPhone` while outstanding; "Paid to me" → 200 with one audit row; `studentPhone` is null afterwards; the student's record stays 403; a school-payee flag on the same lesson never appears; the office copy has no `studentPhone`.
+  - **Earnings:** the instructor's own copy has lessons/hours/rate/own flags and no price, gross, net or revenue anywhere; another instructor's → 403; staff → 403.
+  - **After-lesson note:**
+    - complete with a note → saved and logged, with the booking note untouched;
+    - another instructor's lesson → 403;
+    - day 6 → 200 and logged, day 8 → 403;
+    - a lesson that isn't completed → 403;
+    - office roles cannot write it but can read it;
+    - the last note goes to an assigned student's instructor only.
+- `sessionTokensRealDb.integration.test.ts` (kept from #63): a role change ends the user's sessions.
+- `permissionsRestOfApiRealDb.integration.test.ts`: the instructor fee-flag whitelist gains `studentPhone` (set while outstanding, null once waived).
+- `instructorPermissionsRealDb`, `studentDeleteRealDb`, `dropBalanceRealDb`: fixtures insert `payee`, and the instructor's earnings carry no money field.
+
+**Frontend (Vitest, in UTC and America/Los_Angeles):**
+
+- `MyStudents.test.tsx`:
+  - the SHOW/HIDE fields;
+  - the owes-you line and the Paid to me dialog (method required, sends `{ method, paidOn }`);
+  - fee history labels;
+  - "Owed to you": an off-roster student's fee with a `tel:` link and no way into the record, Paid to me saves; settled rows show status, no phone and no button, with outstanding first; hidden when nothing is owed.
+- `MyToday.test.tsx`:
+  - the complete dialog (no note → `null`, a typed note trimmed, "Not yet" sends nothing);
+  - owes-you only on the student's next lesson;
+  - the note can be edited while editable and not after;
+  - "Recently completed".
+- `Students.test.tsx`, `StudentModal.test.tsx`:
+  - Mark paid through `MarkFeesPaidDialog` (school payee → no details, instructor payee → method and date);
+  - staff get no Waive;
+  - Record payment follows the flag's payee;
+  - fee history with who marked it;
+  - Undo for owner/admin only.
+- `TeamSettings.test.tsx`: Change role only for the owner; an admin gets no actions on owner/admin rows; the invite role list by role.
+- `Settings.test.tsx`: an admin sees General read-only with the note, and Scheduling editable.
+- `Certificates.test.tsx`, `Instructors.test.tsx`, `InstructorModal.test.tsx`, `Sidebar.test.tsx`: what staff don't see, and that owner/admin still do.
+
+**Run against the old code** (a worktree of main at ef5e6c2 with its own `npm ci`; a database built from main's 12 migrations; the new and changed tests copied in):
+
+- **Backend, 50 of 233 failed** (run before the "Owed to you" test and the `studentPhone` whitelist change were added; both depend on this branch too):
+  - apiRoutePermissions 6;
+  - feeFlags 8;
+  - userServiceOwnerRules 5;
+  - rolesModelRealDb 24 of 28;
+  - 1 each in dropBalanceRealDb, instructorCreate, onboardingRoutes, paymentUpdateImmutability, resetUserPassword, userResendInvite and studentDeleteRealDb.
+  - instructorPermissionsRealDb and permissionsRestOfApiRealDb failed in `beforeAll` (no `payee` column), and rolesModelSchemaRealDb didn't load (no migration 014).
+  - These pass before and after: instructorOwnershipAuthorization, inviteExistingAccount, inviteTakeoverRealDb, lessonReviewTransitions and tenantIsolation.
+- **Frontend, 29 of 406 failed:**
+  - MyStudents 8 of 9;
+  - MyToday 6;
+  - Students 4;
+  - StudentModal 3;
+  - TeamSettings 3;
+  - 1 each in Certificates, Instructors, InstructorModal, Settings and Sidebar.
+  - hostileClock and CohortRoster pass on both (only an auth mock was added).
+
+**Click-through (Playwright, against `npm run local-env`):**
+
+- `--config=playwright.roles-model.config.ts` (new, **writes**), every role at 375px and 1280px, with no failed API call:
+  - owner: General editable, invite offers Admin;
+  - admin: General read-only with the note, Scheduling editable, no Admin in the invite list;
+  - staff: no Revenue from lessons/Treasury/Settings links, Certificates without record/void, Instructors without Add or Hourly Rate, no Waive, and the Mark paid dialog opens;
+  - viewer: no Settings;
+  - instructor at 375px: "Owed to you" lists Diego Fuentes' $50 Nov 30 no-show (he has no assigned instructor; Marcus taught that lesson) with his phone. Diego isn't on the roster and `GET /students/:id` is 403. The Paid to me dialog needs a method, and the Complete dialog asks for a note ("Not yet").
+  - instructor at 1280px: marks Diego's fee Paid to me with Zelle (200), after which the row reads "Paid to you … (Zelle)" with no phone or button; completes a lesson with a note, sent trimmed (200).
+- `instructor-access` now allows money only in the instructor's own fees ("Owed to you" and "Owes you $N"). `cancel-reason` is unchanged.
+- The standard seed (`001_budget_driving_school.sql`) now sets `payee` on its fee flag the way the backfill would. Without it, `npm run local-env` failed on migration 014's NOT NULL.
+
+**Pass:** roles-model 10, instructor-access 12, cancel-reason 2.
+
+**Follow-ups in the same PR:**
+
+- `rolesModelRealDb`, "'marked by': a waived_by / instructor_paid_marked_by pointing at another school's user returns no name…": checks both reads that carry `markedByName` (the student's fee history and the instructor's fee list, as owner).
+  - Another school's user gives null, and their name appears nowhere in the body.
+  - This school's owner gives their name.
+  - A removed staff member (membership deleted, `role_history` kept) still gives their name.
+  - It fails without the fix: it returned the other school's user's name.
+- `migration006RealBackfill.integration.test.ts` no longer races other files.
+  - The migration's unscoped `UPDATE … WHERE onboarding_completed_at IS NULL` used to commit across the whole test database. It could mark another file's not-yet-onboarded school as onboarded mid-test.
+  - Each test now runs inside one transaction that is always rolled back, so the exact statement still runs but nothing is committed.
+  - A new third test proves another connection never sees the change.
+- Full backend suite (TZ=UTC, real database), 3 runs in a row: 185 files and 1820 tests passed each time.
+
 ---
 
 ## 3. Known issues to route around

@@ -200,8 +200,8 @@ describe('real-Postgres: instructor permissions (fix/instructor-permissions)', (
     );
     const feeFlagId = (
       await pool.query(
-        `INSERT INTO fee_flags (tenant_id, student_id, lesson_id, enrollment_id, amount, reason)
-         VALUES ($1, $2, $3, $4, 40, 'late_cancellation') RETURNING id`,
+        `INSERT INTO fee_flags (tenant_id, student_id, lesson_id, enrollment_id, amount, reason, payee)
+         VALUES ($1, $2, $3, $4, 40, 'late_cancellation', 'instructor') RETURNING id`,
         [tid, student.id, lessonId, enrollmentId]
       )
     ).rows[0].id as string;
@@ -405,17 +405,18 @@ describe('real-Postgres: instructor permissions (fix/instructor-permissions)', (
     }
   });
 
-  it('staff pass the role gate on every one of those writes (unchanged)', async () => {
+  it('staff pass the role gate on every one of those writes except fee waivers (owner/admin only since §72)', async () => {
     if (!TEST_DATABASE_URL) return;
     // A service may still refuse for its own business reason (e.g.
-    // record-payment is 403 when the school's fees are collected by the
-    // instructor) - only the ROLE GATE's refusal counts here.
+    // record-payment is 403 when the fee is owed to the instructor) - only
+    // the ROLE GATE's refusal counts here.
     const ROLE_GATE = 'You do not have permission to perform this action';
+    const STAFF_REFUSED = ['POST /fee-flags/:id/waive'];
     const refused: string[] = [];
     for (const [name, method, path, body] of writes()) {
       const res = await call(method, path, s.staff, 'staff', body);
-      if (res.status === 401 || res.body?.error === ROLE_GATE) refused.push(`${name} -> ${res.status} ${res.body?.error}`);
+      if (res.status === 401 || res.body?.error === ROLE_GATE) refused.push(name);
     }
-    expect(refused.join('\n')).toBe('');
+    expect(refused).toEqual(STAFF_REFUSED);
   });
 });

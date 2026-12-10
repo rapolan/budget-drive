@@ -103,6 +103,13 @@ export const NOT_INSTRUCTOR: readonly UserRole[] = ['owner', 'admin', 'staff', '
 export const OFFICE: readonly UserRole[] = ['owner', 'admin', 'staff'];
 
 /**
+ * Owner and admin: instructor pay and earnings, refunds, write-offs, fee
+ * waivers and undos, certificate issue/void, payment edits, user
+ * management (docs/ARCHITECTURE.md §72). Staff get 403.
+ */
+export const OWNER_ADMIN: readonly UserRole[] = ['owner', 'admin'];
+
+/**
  * The office plus instructors, for an instructor's actions on their OWN
  * lessons, calendar feed or Google connection - the controller refuses
  * anyone else's with 403. Viewer is read-only, so never here.

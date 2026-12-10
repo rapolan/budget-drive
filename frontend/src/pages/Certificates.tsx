@@ -8,6 +8,7 @@ import type { TabItem } from '@/components/common';
 import { CertificateView } from '@/components/certificates/CertificateView';
 import { formatShortDate } from '@/utils/timeFormat';
 import { useTenant } from '@/contexts/TenantContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { useSessionState } from '@/hooks/useSessionState';
 
 type LogViewMode = 'table' | 'cards';
@@ -46,6 +47,10 @@ const PROGRAM_TAB_ITEMS: TabItem<ProgramTab>[] = [
  */
 export const CertificatesPage: React.FC = () => {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  // Issuing and voiding are owner/admin only (§72); staff prepare -
+  // they see the worklists and the log, without the issue/void actions.
+  const canIssue = user?.role === 'owner' || user?.role === 'admin';
   const [isVoiding, setIsVoiding] = React.useState(false);
   const [expandedEnrollmentId, setExpandedEnrollmentId] = React.useState<string | null>(null);
   const [programTab, setProgramTab] = useSessionState<ProgramTab>('certificates-program-tab', 'btw', isProgramTab);
@@ -227,10 +232,14 @@ export const CertificatesPage: React.FC = () => {
               : 'Issue Driver Education certificates as cohorts and online students complete, and log any voided, lost, or stolen certificate.'}
           </p>
         </div>
-        <Button variant="secondary" size="sm" onClick={() => setIsVoiding(true)}>
-          <Ban className="h-4 w-4" />
-          Record void
-        </Button>
+        {canIssue ? (
+          <Button variant="secondary" size="sm" onClick={() => setIsVoiding(true)}>
+            <Ban className="h-4 w-4" />
+            Record void
+          </Button>
+        ) : (
+          <p className="text-xs text-tx-muted sm:max-w-xs">Issuing and voiding certificates is done by an owner or admin.</p>
+        )}
       </div>
 
       <Tabs items={PROGRAM_TAB_ITEMS} activeValue={programTab} onChange={setProgramTab} aria-label="Program" />
@@ -252,7 +261,7 @@ export const CertificatesPage: React.FC = () => {
         </div>
       </div>
 
-      {isVoiding && (
+      {canIssue && isVoiding && (
         <VoidForm
           onCancel={() => setIsVoiding(false)}
           onSubmit={(data) => voidMutation.mutate(data)}
@@ -321,6 +330,7 @@ export const CertificatesPage: React.FC = () => {
                 <WorklistRow
                   key={entry.enrollmentId}
                   entry={entry}
+                  canIssue={canIssue}
                   isExpanded={expandedEnrollmentId === entry.enrollmentId}
                   onToggle={() =>
                     setExpandedEnrollmentId(expandedEnrollmentId === entry.enrollmentId ? null : entry.enrollmentId)
@@ -395,6 +405,7 @@ export const CertificatesPage: React.FC = () => {
                 <DeWorklistRow
                   key={entry.enrollmentId}
                   entry={entry}
+                  canIssue={canIssue}
                   isExpanded={expandedEnrollmentId === entry.enrollmentId}
                   onToggle={() =>
                     setExpandedEnrollmentId(expandedEnrollmentId === entry.enrollmentId ? null : entry.enrollmentId)
@@ -622,6 +633,8 @@ const CertificateStatusBadge: React.FC<CertificateStatusBadgeProps> = ({ status,
 
 interface WorklistRowProps {
   entry: AwaitingCertificateEntry;
+  // Owner/admin only (§72); staff see the worklist but not the action.
+  canIssue: boolean;
   isExpanded: boolean;
   onToggle: () => void;
   onRecord: (data: { serialNumber: string; issueDate: string; issuedByInstructorId?: string | null }) => void;
@@ -629,7 +642,7 @@ interface WorklistRowProps {
   error: string | null;
 }
 
-const WorklistRow: React.FC<WorklistRowProps> = ({ entry, isExpanded, onToggle, onRecord, isPending, error }) => {
+const WorklistRow: React.FC<WorklistRowProps> = ({ entry, canIssue, isExpanded, onToggle, onRecord, isPending, error }) => {
   const [serialNumber, setSerialNumber] = React.useState('');
   const [issueDate, setIssueDate] = React.useState(entry.completedAt.slice(0, 10));
   const [issuedByInstructorId, setIssuedByInstructorId] = React.useState(entry.suggestedInstructorId ?? '');
@@ -648,13 +661,15 @@ const WorklistRow: React.FC<WorklistRowProps> = ({ entry, isExpanded, onToggle, 
             {entry.suggestedInstructorName ? ` - ${entry.suggestedInstructorName}` : ''}
           </p>
         </div>
-        <Button variant="secondary" size="sm" onClick={(e) => { e.stopPropagation(); onToggle(); }}>
-          <Award className="h-3.5 w-3.5" />
-          {isExpanded ? 'Cancel' : 'Record certificate'}
-        </Button>
+        {canIssue && (
+          <Button variant="secondary" size="sm" onClick={(e) => { e.stopPropagation(); onToggle(); }}>
+            <Award className="h-3.5 w-3.5" />
+            {isExpanded ? 'Cancel' : 'Record certificate'}
+          </Button>
+        )}
       </button>
 
-      {isExpanded && (
+      {canIssue && isExpanded && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -716,6 +731,7 @@ const WorklistRow: React.FC<WorklistRowProps> = ({ entry, isExpanded, onToggle, 
 
 interface DeWorklistRowProps {
   entry: DeReadyForIssuanceEntry;
+  canIssue: boolean;
   isExpanded: boolean;
   onToggle: () => void;
   onRecord: (data: { serialNumber: string; issueDate: string; issuedByInstructorId?: string | null }) => void;
@@ -731,6 +747,7 @@ interface DeWorklistRowProps {
 // WorklistRow, different action per readyReason.
 const DeWorklistRow: React.FC<DeWorklistRowProps> = ({
   entry,
+  canIssue,
   isExpanded,
   onToggle,
   onRecord,
@@ -763,13 +780,15 @@ const DeWorklistRow: React.FC<DeWorklistRowProps> = ({
             {entry.suggestedInstructorName ? ` - ${entry.suggestedInstructorName}` : ''}
           </p>
         </div>
-        <Button variant="secondary" size="sm" onClick={(e) => { e.stopPropagation(); onToggle(); }}>
-          <Award className="h-3.5 w-3.5" />
-          {isExpanded ? 'Cancel' : isCombinedAction ? 'Complete & issue certificate' : 'Record certificate'}
-        </Button>
+        {canIssue && (
+          <Button variant="secondary" size="sm" onClick={(e) => { e.stopPropagation(); onToggle(); }}>
+            <Award className="h-3.5 w-3.5" />
+            {isExpanded ? 'Cancel' : isCombinedAction ? 'Complete & issue certificate' : 'Record certificate'}
+          </Button>
+        )}
       </button>
 
-      {isExpanded && (
+      {canIssue && isExpanded && (
         <form
           onSubmit={(e) => {
             e.preventDefault();

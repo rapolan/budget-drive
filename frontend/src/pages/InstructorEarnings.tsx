@@ -62,9 +62,12 @@ export const InstructorEarningsPage: React.FC = () => {
     <div className="space-y-6">
       {/* Header */}
       <div>
-        <h1 className="text-2xl font-bold text-tx-primary">Instructor Earnings</h1>
+        {/* "Revenue from lessons", not "Earnings" (§72): these are lesson
+            prices, not what the instructor is paid - a real pay
+            calculation is a later PR. */}
+        <h1 className="text-2xl font-bold text-tx-primary">Revenue from lessons</h1>
         <p className="mt-1 text-sm text-tx-muted">
-          Track instructor earnings and Budget Drive Protocol fees
+          Lesson revenue per instructor and Budget Drive Protocol fees
         </p>
       </div>
 

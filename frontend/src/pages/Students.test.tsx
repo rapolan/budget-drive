@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, waitFor, within } from '@testing-library/react';
+import { render, screen, cleanup, waitFor, within, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { StudentsPage } from './Students';
@@ -22,7 +22,11 @@ vi.mock('@/api', async () => {
     },
     searchApi: { ...actual.searchApi, people: vi.fn() },
     enrollmentsApi: { ...actual.enrollmentsApi, complete: vi.fn() },
-    feeFlagsApi: { ...actual.feeFlagsApi, markStudentFeesPaid: vi.fn().mockResolvedValue({ data: [] }) },
+    feeFlagsApi: {
+      ...actual.feeFlagsApi,
+      markStudentFeesPaid: vi.fn().mockResolvedValue({ data: [] }),
+      getOutstandingForStudent: vi.fn().mockResolvedValue({ data: [] }),
+    },
   };
 });
 
@@ -1061,47 +1065,100 @@ describe('Students list - fee actions (Paid / Waive) under the name', () => {
     expect(screen.queryByLabelText('Waive outstanding fees')).not.toBeInTheDocument();
   });
 
-  it('clicking "Mark outstanding fees paid" confirms, then calls feeFlagsApi.markStudentFeesPaid with the student id', async () => {
-    const { default: userEvent } = await import('@testing-library/user-event');
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
-    (feeFlagsApi.markStudentFeesPaid as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
-
-    (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [emptyStudent({ id: 'student-1', fullName: 'Fee Student', hasOutstandingFee: true, outstandingFeeAmount: 50 })],
-      pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
-    });
-
-    renderStudentsPage();
-    await waitFor(() => expect(screen.getByText('Fee Student')).toBeInTheDocument());
-
-    const user = userEvent.setup();
-    await user.click(screen.getByLabelText('Mark outstanding fees paid'));
-
-    expect(confirmSpy).toHaveBeenCalled();
-    await waitFor(() => expect(feeFlagsApi.markStudentFeesPaid).toHaveBeenCalledWith('student-1'));
-
-    confirmSpy.mockRestore();
+  // The flags as GET /students/:id/fee-flags sends them - amount already
+  // coerced by the api module, payee fixed on each flag (§72).
+  const outstandingFlag = (payee: 'school' | 'instructor', id = `flag-${payee}`) => ({
+    id,
+    tenantId: 'tenant-1',
+    studentId: 'student-1',
+    lessonId: 'lesson-1',
+    amount: 50,
+    reason: 'Late cancellation',
+    status: 'outstanding',
+    payee,
+    waivedBy: null,
+    waivedReason: null,
+    waivedAt: null,
+    paidPaymentId: null,
+    paidAt: null,
+    instructorPaidMethod: null,
+    instructorPaidOn: null,
+    instructorPaidMarkedBy: null,
+    createdAt: '2026-12-03T18:00:00.000Z',
+    updatedAt: '2026-12-03T18:00:00.000Z',
   });
 
-  it('does not call markStudentFeesPaid when the confirm dialog is declined', async () => {
-    const { default: userEvent } = await import('@testing-library/user-event');
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
-
+  const renderFeeStudent = async () => {
     (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [emptyStudent({ id: 'student-1', fullName: 'Fee Student', hasOutstandingFee: true, outstandingFeeAmount: 50 })],
       pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
     });
-
     renderStudentsPage();
     await waitFor(() => expect(screen.getByText('Fee Student')).toBeInTheDocument());
+  };
+
+  it('fees owed to the school: "Mark outstanding fees paid" asks to confirm, then calls markStudentFeesPaid with no instructor details', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    (feeFlagsApi.getOutstandingForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [outstandingFlag('school')] });
+    (feeFlagsApi.markStudentFeesPaid as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    await renderFeeStudent();
 
     const user = userEvent.setup();
     await user.click(screen.getByLabelText('Mark outstanding fees paid'));
 
-    expect(confirmSpy).toHaveBeenCalled();
-    expect(feeFlagsApi.markStudentFeesPaid).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByText(/Mark \$50.00 in outstanding fees as paid for Fee Student/)).toBeInTheDocument());
+    expect(screen.queryByText('How was it paid?')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Mark paid' }));
 
-    confirmSpy.mockRestore();
+    await waitFor(() => expect(feeFlagsApi.markStudentFeesPaid).toHaveBeenCalledWith('student-1', undefined));
+  });
+
+  it('a fee owed to the instructor needs how and when they were paid before Mark paid works (§72)', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    (feeFlagsApi.getOutstandingForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [outstandingFlag('instructor'), outstandingFlag('school')],
+    });
+    (feeFlagsApi.markStudentFeesPaid as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    await renderFeeStudent();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByLabelText('Mark outstanding fees paid'));
+
+    await waitFor(() => expect(screen.getByText(/\$50.00 is owed to the instructor/)).toBeInTheDocument());
+    expect(screen.getByText(/\$50.00 owed to the school is recorded as a payment/)).toBeInTheDocument();
+    const markPaid = screen.getByRole('button', { name: 'Mark paid' });
+    expect(markPaid).toBeDisabled();
+
+    await user.click(screen.getByLabelText('Cash'));
+    fireEvent.change(screen.getByLabelText('Date paid'), { target: { value: '2026-12-08' } });
+    expect(markPaid).not.toBeDisabled();
+    await user.click(markPaid);
+
+    await waitFor(() =>
+      expect(feeFlagsApi.markStudentFeesPaid).toHaveBeenCalledWith('student-1', { method: 'cash', paidOn: '2026-12-08' })
+    );
+  });
+
+  it('"Not yet" closes the dialog without marking anything paid', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    (feeFlagsApi.getOutstandingForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [outstandingFlag('school')] });
+    await renderFeeStudent();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByLabelText('Mark outstanding fees paid'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Not yet' })).toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Not yet' }));
+
+    expect(screen.queryByRole('button', { name: 'Mark paid' })).not.toBeInTheDocument();
+    expect(feeFlagsApi.markStudentFeesPaid).not.toHaveBeenCalled();
+  });
+
+  it('staff can mark fees paid but get no Waive action - waivers are owner/admin only (§72)', async () => {
+    authState.role = 'staff';
+    await renderFeeStudent();
+
+    expect(screen.getByLabelText('Mark outstanding fees paid')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Waive outstanding fees')).not.toBeInTheDocument();
   });
 });
 

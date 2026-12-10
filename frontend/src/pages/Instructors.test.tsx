@@ -31,6 +31,13 @@ const TENANT_NOW = {
   monthBoundaries: { start: '2026-03-01', end: '2026-03-31' },
 };
 
+// The signed-in role - some actions are owner/admin only (§72). Owner
+// unless a test says otherwise.
+const authRole = vi.hoisted(() => ({ role: 'owner' }));
+vi.mock('@/contexts/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 'user-1', role: authRole.role } }),
+}));
+
 vi.mock('@/contexts/TenantContext', () => ({
   useTenant: () => ({ tenantNow: TENANT_NOW }),
 }));
@@ -38,6 +45,30 @@ vi.mock('@/contexts/TenantContext', () => ({
 afterEach(() => {
   cleanup();
   window.sessionStorage.clear();
+  authRole.role = 'owner';
+});
+
+// feat/roles-model (docs/ARCHITECTURE.md §72): adding and deleting
+// instructors and their pay are owner/admin only.
+describe('Instructors page - staff', () => {
+  it('staff get no Add Instructor, no Delete and no Hourly Rate column; owner gets all three', async () => {
+    (instructorsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [instructor({ fullName: 'Pat Teacher' })] });
+
+    authRole.role = 'staff';
+    renderPage();
+    expect(await screen.findByText('Pat Teacher')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add instructor/i })).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Delete instructor')).not.toBeInTheDocument();
+    expect(screen.queryByText('Hourly Rate')).not.toBeInTheDocument();
+    cleanup();
+
+    authRole.role = 'owner';
+    renderPage();
+    expect(await screen.findByText('Pat Teacher')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /add instructor/i })).toBeInTheDocument();
+    expect(screen.getByTitle('Delete instructor')).toBeInTheDocument();
+    expect(screen.getByText('Hourly Rate')).toBeInTheDocument();
+  });
 });
 
 function instructor(overrides: Partial<Instructor>): Instructor {

@@ -78,6 +78,11 @@ const INSTRUCTOR_ALLOWED = new Set([
   'POST /google-calendar/disconnect/:instructorId', 'POST /google-calendar/resync/:instructorId',
   // Fees from their own lessons only, trimmed (§71); another instructor's -> 403
   'GET /instructors/:instructorId/fee-flags',
+  // §72: "Paid to me" on their own instructor-payee flag; own earnings;
+  // the after-lesson note on their own completed lesson; the last note for
+  // an assigned student. Each refuses anything not theirs in the controller.
+  'POST /fee-flags/:id/paid-to-me', 'GET /instructors/:id/earnings',
+  'PATCH /lessons/:id/instructor-note', 'GET /lessons/student/:studentId/last-completed-note',
 ]);
 
 /** The non-GET routes a viewer may reach: its own account, and booking checks that change nothing. */
@@ -216,8 +221,8 @@ describe('real-Postgres: permissions for the rest of the API (fix/permissions-re
     );
     const feeFlagId = (
       await pool.query(
-        `INSERT INTO fee_flags (tenant_id, student_id, lesson_id, enrollment_id, amount, reason)
-         VALUES ($1, $2, $3, $4, 40, 'late_cancellation') RETURNING id`,
+        `INSERT INTO fee_flags (tenant_id, student_id, lesson_id, enrollment_id, amount, reason, payee)
+         VALUES ($1, $2, $3, $4, 40, 'late_cancellation', 'instructor') RETURNING id`,
         [tid, student.id, lessonId, enrollmentId]
       )
     ).rows[0].id as string;
@@ -476,8 +481,9 @@ describe('real-Postgres: permissions for the rest of the API (fix/permissions-re
       }
       const lesson = await call('get', `/lessons/${s.assigned.lessonId}`, userId, role);
       expect(Number(lesson.body.data.cost)).toBe(100);
+      // Instructor earnings: owner/admin (and viewer) only since §72.
       const earnings = await call('get', `/instructors/${s.mine}/earnings`, userId, role);
-      expect(earnings.status).toBe(200);
+      expect(earnings.status, `${role} earnings`).toBe(role === 'owner' ? 200 : 403);
     }
     // Staff can still change the records newly closed to instructors and viewer.
     const vehicle = await call('post', '/vehicles', s.staff, 'staff', frontendBody('POST /vehicles'));
@@ -544,21 +550,24 @@ describe('real-Postgres: permissions for the rest of the API (fix/permissions-re
   });
 
   describe('instructor fee flags (GET /instructors/:id/fee-flags)', () => {
-    const INSTRUCTOR_FEE_KEYS = ['id', 'studentId', 'studentName', 'lessonId', 'lessonDate', 'reason', 'amount', 'status', 'waivedOn', 'paidOn'].sort();
+    // paidMethod (§72): set only on a "paid to instructor" flag, null otherwise.
+    // studentPhone (§72 "Owed to you"): set only while the fee is outstanding.
+    const INSTRUCTOR_FEE_KEYS = ['id', 'studentId', 'studentName', 'studentPhone', 'lessonId', 'lessonDate', 'reason', 'amount', 'status', 'waivedOn', 'paidOn', 'paidMethod'].sort();
     let waivedFlagId: string;
     let openFlagId: string;
 
     beforeAll(async () => {
       if (!TEST_DATABASE_URL) return;
-      // Fresh flags on the instructor's own lesson: the fixture's flag was
-      // cleared when an earlier test completed that lesson. One stays
+      // Fresh flags on the instructor's own lesson, in place of the
+      // fixture's flag (payee 'instructor', so the instructor sees them -
+      // §72: they never see a school-payee flag). One stays
       // outstanding; the other is waived by the owner through the real
       // endpoint (feeFlagsApi.waive sends { reason }).
       const insertFlag = async (amount: number, reason: string) =>
         (
           await pool.query(
-            `INSERT INTO fee_flags (tenant_id, student_id, lesson_id, enrollment_id, amount, reason)
-             VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+            `INSERT INTO fee_flags (tenant_id, student_id, lesson_id, enrollment_id, amount, reason, payee)
+             VALUES ($1, $2, $3, $4, $5, $6, 'instructor') RETURNING id`,
             [s.tid, s.assigned.studentId, s.assigned.lessonId, s.assigned.enrollmentId, amount, reason]
           )
         ).rows[0].id as string;
@@ -586,8 +595,10 @@ describe('real-Postgres: permissions for the rest of the API (fix/permissions-re
       const waived = res.body.data.find((f: { id: string }) => f.id === waivedFlagId);
       expect(waived).toMatchObject({ status: 'waived', amount: 25, reason: 'no_show' });
       expect(waived.waivedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(waived.studentPhone).toBeNull();
       const open = res.body.data.find((f: { id: string }) => f.id === openFlagId);
       expect(open).toMatchObject({ status: 'outstanding', amount: 40, waivedOn: null, paidOn: null });
+      expect(open.studentPhone).toEqual(expect.any(String));
     });
 
     it("another instructor's fee flags -> 403, with no flag in the body; nothing changes", async () => {

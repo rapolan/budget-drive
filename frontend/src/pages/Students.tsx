@@ -2,7 +2,8 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'react-router-dom';
 import { Plus, Search, Edit, Trash2, Calendar, LogOut, CheckCircle, Users, LayoutGrid, LayoutList, Phone, Mail, UserCheck, AlertCircle, TrendingUp, GraduationCap, ChevronDown, X, ArrowUpDown, DollarSign } from 'lucide-react';
-import { studentsApi, lessonsApi, dashboardApi, searchApi, guardiansApi, enrollmentsApi, feeFlagsApi } from '@/api';
+import { studentsApi, lessonsApi, dashboardApi, searchApi, guardiansApi, enrollmentsApi } from '@/api';
+import { MarkFeesPaidDialog } from '@/components/fees/MarkFeesPaidDialog';
 import type { Student, Guardian, LinkedStudent, Lesson, StudentLifecycleStatus } from '@/types';
 import { StudentModal } from '@/components/students/StudentModal';
 import { DeleteStudentDialog } from '@/components/students/DeleteStudentDialog';
@@ -267,26 +268,17 @@ export const StudentsPage: React.FC = () => {
     },
   });
 
-  // One-click "Paid" for ALL of a student's outstanding fees at once
-  // (payee-aware server-side - see feeFlagService.markStudentFeesPaid).
-  // "Waive" requires a typed reason (discretionary, audit-relevant) and is
-  // NOT rebuilt here as a second inline form - it routes to the existing
-  // waive-with-reason flow in StudentModal's Progress tab instead, so
-  // there's exactly one implementation of that flow, not two.
-  const markFeesPaidMutation = useMutation({
-    mutationFn: (studentId: string) => feeFlagsApi.markStudentFeesPaid(studentId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['students'] });
-      queryClient.invalidateQueries({ queryKey: ['payments'] });
-    },
-  });
-
-  const handleMarkFeesPaid = (student: Student) => {
-    const amount = (student.outstandingFeeAmount ?? 0).toFixed(2);
-    if (window.confirm(`Mark $${amount} in outstanding fees as paid for ${getDisplayName(student)}?`)) {
-      markFeesPaidMutation.mutate(student.id);
-    }
-  };
+  // "Paid" for ALL of a student's outstanding fees at once, through
+  // MarkFeesPaidDialog (payee-aware server-side - see
+  // feeFlagService.markStudentFeesPaid; a fee owed to the instructor needs
+  // how and when they were paid, §72). "Waive" requires a typed reason
+  // (discretionary, audit-relevant) and is NOT rebuilt here as a second
+  // inline form - it routes to the existing waive-with-reason flow in
+  // StudentModal's Progress tab instead, so there's exactly one
+  // implementation of that flow, not two. Waive is owner/admin only (§72).
+  const [markingFeesPaidFor, setMarkingFeesPaidFor] = useState<Student | null>(null);
+  const handleMarkFeesPaid = (student: Student) => setMarkingFeesPaidFor(student);
+  const canWaiveFees = canDeleteStudents;
 
   // Waiving requires a typed reason - routes to the existing form in
   // StudentModal's Progress tab rather than duplicating it inline here.
@@ -1467,15 +1459,17 @@ export const StudentsPage: React.FC = () => {
                         >
                           <DollarSign className="h-4 w-4" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleWaiveFees(student)}
-                          aria-label="Waive outstanding fees"
-                          title="Waive fees"
-                          className="p-2 text-status-warning-text hover:brightness-75 hover:bg-status-warning-bg rounded-lg transition-colors"
-                        >
-                          <AlertCircle className="h-4 w-4" />
-                        </button>
+                        {canWaiveFees && (
+                          <button
+                            type="button"
+                            onClick={() => handleWaiveFees(student)}
+                            aria-label="Waive outstanding fees"
+                            title="Waive fees"
+                            className="p-2 text-status-warning-text hover:brightness-75 hover:bg-status-warning-bg rounded-lg transition-colors"
+                          >
+                            <AlertCircle className="h-4 w-4" />
+                          </button>
+                        )}
                       </>
                     )}
                     <div className="ml-auto">
@@ -1667,18 +1661,20 @@ export const StudentsPage: React.FC = () => {
                                   >
                                     <DollarSign className="h-4 w-4" />
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleWaiveFees(student);
-                                    }}
-                                    aria-label="Waive outstanding fees"
-                                    title="Waive fees"
-                                    className="p-1.5 text-status-warning-text hover:brightness-75 hover:bg-status-warning-bg rounded-lg transition-all hover:scale-110"
-                                  >
-                                    <AlertCircle className="h-4 w-4" />
-                                  </button>
+                                  {canWaiveFees && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleWaiveFees(student);
+                                      }}
+                                      aria-label="Waive outstanding fees"
+                                      title="Waive fees"
+                                      className="p-1.5 text-status-warning-text hover:brightness-75 hover:bg-status-warning-bg rounded-lg transition-all hover:scale-110"
+                                    >
+                                      <AlertCircle className="h-4 w-4" />
+                                    </button>
+                                  )}
                                 </>
                               )}
                               {statusInfo.status === 'needs_attention' && (
@@ -1866,6 +1862,14 @@ export const StudentsPage: React.FC = () => {
         <GuardiansList onSelect={handleGuardianSelect} />
       )}
       </>
+      )}
+
+      {markingFeesPaidFor && (
+        <MarkFeesPaidDialog
+          studentId={markingFeesPaidFor.id}
+          studentName={getDisplayName(markingFeesPaidFor)}
+          onClose={() => setMarkingFeesPaidFor(null)}
+        />
       )}
 
       {/* Student Modal */}

@@ -46,7 +46,8 @@ interface EnrollmentSubPanelProps {
   withdrawingEnrollmentId: string | null;
   // No age check gates this action - recording is available for ANY
   // completed enrollment, not just the ones the worklist surfaces.
-  onStartRecordCertificate: (enrollmentId: string) => void;
+  // Left out for staff: issuing is owner/admin only (§72).
+  onStartRecordCertificate?: (enrollmentId: string) => void;
   recordingCertificateEnrollmentId: string | null;
   // Keyed by enrollmentId - undefined means "no certificate recorded yet"
   // for that enrollment, distinct from a loading/unfetched state (the
@@ -267,7 +268,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                 )}
                 {/* No age check - recording is available for ANY completed
                     enrollment, not just the ones the worklist surfaces. */}
-                {enrollment.completed && !certificate && (
+                {onStartRecordCertificate && enrollment.completed && !certificate && (
                   <button
                     type="button"
                     onClick={() => onStartRecordCertificate(enrollment.id)}

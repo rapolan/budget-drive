@@ -386,6 +386,29 @@ export const validateOptionalPhone = (field: string = 'phone') => {
   };
 };
 
+// Optional free text (e.g. the instructor's after-lesson note, §72). Absent
+// (undefined) passes through untouched; null or blank becomes null ("no
+// note"); otherwise trimmed and at most `maxLength` characters. Mutates
+// req.body like validateOptionalPhone.
+export const validateOptionalText = (field: string, maxLength: number, label: string = field) => {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const raw = req.body?.[field];
+    if (raw === undefined) {
+      next();
+      return;
+    }
+    if (raw !== null && typeof raw !== 'string') {
+      throw new AppError(`${label} must be text`, 400);
+    }
+    const value = typeof raw === 'string' ? raw.trim() : '';
+    if (value.length > maxLength) {
+      throw new AppError(`${label} must be ${maxLength} characters or fewer`, 400);
+    }
+    req.body[field] = value || null;
+    next();
+  };
+};
+
 // Rejects a request body carrying any field outside the allowed list.
 // Self-service endpoints use this so a caller can never smuggle in a field
 // the endpoint must not touch (email, role, tenant or user id) - the

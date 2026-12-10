@@ -104,6 +104,7 @@ describe('tenant isolation', () => {
 
     it('getLessonsByInstructor filters by tenant_id', async () => {
       const lessonService = await import('../services/lessonService');
+      mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, timezone: 'America/Los_Angeles' }])); // school time zone (note window)
       mockQuery.mockResolvedValueOnce(queryResult([]));
 
       await lessonService.getLessonsByInstructor(TENANT_ID, OTHER_ID);

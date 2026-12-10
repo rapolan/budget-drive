@@ -8,7 +8,9 @@ vi.mock('../config/database', () => ({ query: mockQuery }));
 const JWT_SECRET = 'test-jwt-secret-at-least-32-characters-long';
 const TENANT_ID = 'tenant-abc-123';
 
-function signToken(userId: string, role = 'staff') {
+// Creating an instructor is owner/admin only (§72); the shape tests below
+// sign in as an admin, and staff's 403 is its own test.
+function signToken(userId: string, role = 'admin') {
   return jwt.sign(
     { userId, tenantId: TENANT_ID, email: `${userId}@example.com`, role },
     JWT_SECRET,
@@ -41,6 +43,16 @@ const formPayload = {
 describe('POST /api/v1/instructors', () => {
   beforeEach(() => {
     resetMockQuery();
+  });
+
+  it('staff cannot create an instructor - 403 and no INSERT', async () => {
+    const { default: app } = await import('../app');
+    const res = await request(app)
+      .post('/api/v1/instructors')
+      .set('Authorization', `Bearer ${signToken('staff-1', 'staff')}`)
+      .send(formPayload);
+    expect(res.status).toBe(403);
+    expect(mockQuery.mock.calls.some(([sql]) => typeof sql === 'string' && sql.includes('INSERT INTO instructors'))).toBe(false);
   });
 
   it('creates an instructor with the form\'s exact payload shape', async () => {

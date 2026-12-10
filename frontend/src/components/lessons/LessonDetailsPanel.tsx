@@ -334,13 +334,22 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
           )}
         </div>
 
-        {/* Last lesson note - hidden entirely when there is none */}
-        {lastNote && (
-          <div className="rounded-lg border border-edge bg-surface2/50 p-4">
-            <p className="text-xs font-medium text-tx-muted uppercase tracking-wide mb-1">
+        {/* Last lesson note - hidden entirely when there is none. The
+            booking note, then the instructor's after-lesson note (§72). */}
+        {lastNote && (lastNote.notes || lastNote.instructorNote) && (
+          <div className="rounded-lg border border-edge bg-surface2/50 p-4 space-y-2">
+            <p className="text-xs font-medium text-tx-muted uppercase tracking-wide">
               Last lesson &middot; {formatDate(lastNote.date)}
             </p>
-            <p className="text-sm text-tx-secondary whitespace-pre-wrap">{lastNote.notes}</p>
+            {lastNote.notes && (
+              <p className="text-sm text-tx-secondary whitespace-pre-wrap">{lastNote.notes}</p>
+            )}
+            {lastNote.instructorNote && (
+              <div>
+                <p className="text-xs font-medium text-tx-muted">Instructor&apos;s note</p>
+                <p className="text-sm text-tx-secondary whitespace-pre-wrap">{lastNote.instructorNote}</p>
+              </div>
+            )}
           </div>
         )}
 
@@ -407,6 +416,15 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
             className="w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all resize-none"
           />
         </div>
+
+        {/* This lesson's after-lesson note - the instructor's own (§72),
+            read-only for the office. */}
+        {lesson.instructorNote && (
+          <div className="rounded-lg border border-edge bg-surface2/50 p-4">
+            <p className="text-xs font-medium text-tx-muted uppercase tracking-wide mb-1">Instructor&apos;s after-lesson note</p>
+            <p className="text-sm text-tx-secondary whitespace-pre-wrap">{lesson.instructorNote}</p>
+          </div>
+        )}
 
         {/* Pickup address + vehicle, side by side - not editable on a
             terminal lesson. */}

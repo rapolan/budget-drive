@@ -23,6 +23,9 @@ router.use(requireTenantContext);
 // here would incorrectly intercept every OTHER route mounted at the same
 // generic prefix after this router (classroom, calendar-feed, etc.).
 const certificatesOnly = requireRole('owner', 'admin', 'staff');
+// Issuing and voiding a certificate are owner/admin only (docs/ARCHITECTURE.md
+// §72); staff read the worklists and log, and get a "prepare" step in PR D.
+const issueOrVoid = requireRole('owner', 'admin');
 
 router.get('/certificates/worklist', certificatesOnly, certificateController.getWorklist);
 router.get('/certificates/de-worklist', certificatesOnly, certificateController.getDeWorklist);
@@ -34,7 +37,7 @@ router.get('/certificates/:id', validateUUID('id'), certificatesOnly, certificat
 router.post(
   '/enrollments/:enrollmentId/certificate',
   validateUUID('enrollmentId'),
-  certificatesOnly,
+  issueOrVoid,
   validateRequired(['serialNumber', 'issueDate']),
   certificateController.recordCertificate
 );
@@ -42,14 +45,14 @@ router.post(
 router.post(
   '/enrollments/:enrollmentId/complete-and-issue-de-certificate',
   validateUUID('enrollmentId'),
-  certificatesOnly,
+  issueOrVoid,
   validateRequired(['serialNumber', 'issueDate']),
   certificateController.completeAndIssueDeCertificate
 );
 
 router.post(
   '/certificates/void',
-  certificatesOnly,
+  issueOrVoid,
   validateRequired(['serialNumber', 'voidReason', 'issueDate']),
   certificateController.recordVoid
 );

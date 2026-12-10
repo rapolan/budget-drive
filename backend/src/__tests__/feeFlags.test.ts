@@ -37,6 +37,7 @@ function feeFlagRow(overrides: Partial<Record<string, unknown>> = {}) {
     waived_at: null,
     paid_payment_id: null,
     paid_at: null,
+    payee: 'instructor',
     created_at: new Date('2026-08-10'),
     updated_at: new Date('2026-08-10'),
     ...overrides,
@@ -107,41 +108,44 @@ describe('feeFlagService', () => {
     });
   });
 
-  it('clearOutstandingFlagsForStudent clears every outstanding flag, not just one', async () => {
-    const { clearOutstandingFlagsForStudent } = await import('../services/feeFlagService');
+  it('createFeeFlag stores the payee from the school\'s setting at creation (§72), in the INSERT itself', async () => {
+    const { createFeeFlag } = await import('../services/feeFlagService');
+    mockQuery.mockResolvedValueOnce(queryResult([feeFlagRow({ payee: 'school' })]));
 
-    mockQuery.mockResolvedValueOnce(queryResult([]));
+    const flag = await createFeeFlag(TENANT_ID, STUDENT_ID, ENROLLMENT_ID, LESSON_ID, 50, 'No-show');
 
-    await clearOutstandingFlagsForStudent(TENANT_ID, STUDENT_ID);
-
-    const [sql, params] = mockQuery.mock.calls[0];
-    expect(sql).toMatch(/SET status = 'cleared'/);
-    expect(sql).toMatch(/WHERE tenant_id = \$1 AND student_id = \$2 AND status = 'outstanding'/);
-    expect(params).toEqual([TENANT_ID, STUDENT_ID]);
+    expect(flag.payee).toBe('school');
+    const [sql] = mockQuery.mock.calls[0];
+    expect(sql).toMatch(/payee\)/);
+    expect(sql).toMatch(/SELECT ts\.cancellation_fee_payee FROM tenant_settings ts WHERE ts\.tenant_id = \$1/);
   });
 
-  describe('recordPaymentForFeeFlag - Constraint A payee gating', () => {
-    it('throws 403 and creates no payment when payee is instructor', async () => {
+  it('no code path sets a flag to "cleared" any more (§72: completing a lesson no longer clears fees)', () => {
+    for (const file of ['../services/feeFlagService.ts', '../services/lessonService.ts']) {
+      const source = readFileSync(resolve(__dirname, file), 'utf8');
+      expect(source, file).not.toMatch(/status\s*=\s*'cleared'/);
+    }
+  });
+
+  describe('recordPaymentForFeeFlag - Constraint A payee gating (the flag\'s own payee, §72)', () => {
+    it('throws 403 and creates no payment when the flag is owed to the instructor', async () => {
       const { recordPaymentForFeeFlag } = await import('../services/feeFlagService');
 
-      mockQuery.mockResolvedValueOnce(
-        queryResult([{ tenant_id: TENANT_ID, cancellation_fee_payee: 'instructor' }])
-      ); // getTenantSettings
+      mockQuery.mockResolvedValueOnce(queryResult([feeFlagRow({ payee: 'instructor' })])); // outstanding flag lookup
 
       await expect(recordPaymentForFeeFlag('flag-1', TENANT_ID, USER_ID)).rejects.toMatchObject({
         statusCode: 403,
       });
 
-      // Only the settings read happened - no payment INSERT was ever issued.
+      // Only the flag read happened - no settings read, no payment INSERT.
       expect(mockQuery).toHaveBeenCalledTimes(1);
     });
 
-    it('creates exactly one payment and marks the flag paid when payee is school', async () => {
+    it('creates exactly one payment and marks the flag paid when the flag is owed to the school', async () => {
       const { recordPaymentForFeeFlag } = await import('../services/feeFlagService');
 
       mockQuery
-        .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, cancellation_fee_payee: 'school' }])) // getTenantSettings
-        .mockResolvedValueOnce(queryResult([feeFlagRow()])) // outstanding flag lookup
+        .mockResolvedValueOnce(queryResult([feeFlagRow({ payee: 'school' })])) // outstanding flag lookup
         .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID }])) // paymentService.createPayment's student check
         .mockResolvedValueOnce(queryResult([{ id: ENROLLMENT_ID, student_id: STUDENT_ID, tenant_id: TENANT_ID, program_type: 'driver_training', status: 'active' }])) // paymentService.createPayment's active driver_training enrollment lookup
         .mockResolvedValueOnce(queryResult([{ id: LESSON_ID }])) // paymentService.createPayment's lesson check
@@ -164,48 +168,79 @@ describe('feeFlagService', () => {
   });
 
   describe('markStudentFeesPaid - one-click "Paid" for all of a student\'s outstanding fees', () => {
-    it('instructor payee: clears every outstanding flag, creates no payment records, all in one transaction', async () => {
+    const PAID = { method: 'zelle' as const, paidOn: '2026-08-01' };
+
+    it('instructor payee: each flag -> "paid to instructor" with method, date and who marked it, logged, no payment record, one transaction', async () => {
       const { markStudentFeesPaid } = await import('../services/feeFlagService');
 
-      // getTenantSettings is a plain read that always goes through the
-      // module-level query, never the transactional client.
-      mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, cancellation_fee_payee: 'instructor' }]));
+      // The school's time zone (for "not a future date") is a plain read
+      // through the module-level query, never the transactional client.
+      mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, timezone: 'America/Los_Angeles' }]));
 
+      const paidRow = (id: string) =>
+        feeFlagRow({ id, status: 'paid_to_instructor', instructor_paid_method: 'zelle', instructor_paid_marked_by: USER_ID, instructor_paid_marked_at: new Date() });
       mockClientQuery
         .mockResolvedValueOnce(queryResult([])) // BEGIN
         .mockResolvedValueOnce(
           queryResult([feeFlagRow({ id: 'flag-1' }), feeFlagRow({ id: 'flag-2' })])
-        ) // outstanding flags for student
-        .mockResolvedValueOnce(queryResult([feeFlagRow({ id: 'flag-1', status: 'cleared' })])) // clear flag-1
-        .mockResolvedValueOnce(queryResult([feeFlagRow({ id: 'flag-2', status: 'cleared' })])) // clear flag-2
+        ) // outstanding flags for student (FOR UPDATE)
+        .mockResolvedValueOnce(queryResult([paidRow('flag-1')])) // mark flag-1
+        .mockResolvedValueOnce(queryResult([])) // audit_log flag-1
+        .mockResolvedValueOnce(queryResult([paidRow('flag-2')])) // mark flag-2
+        .mockResolvedValueOnce(queryResult([])) // audit_log flag-2
         .mockResolvedValueOnce(queryResult([])); // COMMIT
 
-      const flags = await markStudentFeesPaid(TENANT_ID, STUDENT_ID, USER_ID);
+      const flags = await markStudentFeesPaid(TENANT_ID, STUDENT_ID, USER_ID, PAID);
 
       expect(flags).toHaveLength(2);
-      expect(flags.every(f => f.status === 'cleared')).toBe(true);
+      expect(flags.every(f => f.status === 'paid_to_instructor')).toBe(true);
+      expect(flags.every(f => f.instructorPaidOn === '2026-08-01')).toBe(true);
       expect(mockGetClient).toHaveBeenCalledTimes(1);
       expect(mockClientRelease).toHaveBeenCalledTimes(1);
 
-      const clientCalls = mockClientQuery.mock.calls.map(([sql]) => sql);
+      const calls = mockClientQuery.mock.calls;
+      const clientCalls = calls.map(([sql]) => sql);
       expect(clientCalls[0]).toBe('BEGIN');
       expect(clientCalls[clientCalls.length - 1]).toBe('COMMIT');
+      // Method, date and the marker go on the flag; only an outstanding
+      // instructor-payee flag can move.
+      const mark = calls.find(([sql]) => typeof sql === 'string' && sql.includes("SET status = 'paid_to_instructor'"))!;
+      expect(mark[0]).toMatch(/status = 'outstanding' AND payee = 'instructor'/);
+      expect(mark[1]).toEqual(['flag-1', TENANT_ID, 'zelle', '2026-08-01', USER_ID]);
+      // Logged in the append-only audit log, old -> new.
+      const audits = calls.filter(([sql]) => typeof sql === 'string' && sql.includes('INSERT INTO audit_log'));
+      expect(audits).toHaveLength(2);
+      expect(audits[0][1]).toContain('fee_flag.paid_to_instructor');
       // No payment INSERT anywhere in this transaction - instructor-payee
       // fees never create a payment record.
       expect(clientCalls.some(sql => typeof sql === 'string' && sql.includes('INSERT INTO payments'))).toBe(false);
     });
 
-    it('school payee: creates a real payment per flag (mirrors recordPaymentForFeeFlag exactly), all in one transaction', async () => {
+    it('instructor payee without a method or date -> 400, nothing marked, rolled back', async () => {
+      const { markStudentFeesPaid } = await import('../services/feeFlagService');
+      mockQuery.mockResolvedValue(queryResult([{ tenant_id: TENANT_ID, timezone: 'America/Los_Angeles' }]));
+
+      for (const body of [undefined, { paidOn: '2026-08-01' }, { method: 'zelle' as const }, { method: 'check' as never, paidOn: '2026-08-01' }, { method: 'cash' as const, paidOn: '2099-01-01' }]) {
+        resetMockClient();
+        mockClientQuery
+          .mockResolvedValueOnce(queryResult([])) // BEGIN
+          .mockResolvedValueOnce(queryResult([feeFlagRow({ id: 'flag-1' })])) // outstanding flags
+          .mockResolvedValueOnce(queryResult([])); // ROLLBACK
+        await expect(markStudentFeesPaid(TENANT_ID, STUDENT_ID, USER_ID, body), JSON.stringify(body)).rejects.toMatchObject({ statusCode: 400 });
+        const clientCalls = mockClientQuery.mock.calls.map(([sql]) => sql);
+        expect(clientCalls).toContain('ROLLBACK');
+        expect(clientCalls.some(sql => typeof sql === 'string' && sql.startsWith('UPDATE'))).toBe(false);
+      }
+    });
+
+    it('school payee: creates a real payment per flag (mirrors recordPaymentForFeeFlag exactly), all in one transaction; no method or date needed', async () => {
       const { markStudentFeesPaid } = await import('../services/feeFlagService');
 
-      // Both getTenantSettings (called once by markStudentFeesPaid itself,
-      // and again inside recordPaymentForFeeFlag's own payee re-check) and
-      // getActiveDriverTrainingEnrollment (inside paymentService.createPayment)
-      // are plain reads that always go through the module-level query,
-      // never the transactional client - only the writes are passed dbQuery.
+      // getActiveDriverTrainingEnrollment and the time-zone read inside
+      // paymentService.createPayment are plain reads that always go through
+      // the module-level query, never the transactional client - only the
+      // writes are passed dbQuery. The payee comes from the flag itself.
       mockQuery
-        .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, cancellation_fee_payee: 'school' }])) // getTenantSettings (markStudentFeesPaid)
-        .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, cancellation_fee_payee: 'school' }])) // getTenantSettings (recordPaymentForFeeFlag's own re-check)
         .mockResolvedValueOnce(
           queryResult([{ id: ENROLLMENT_ID, student_id: STUDENT_ID, tenant_id: TENANT_ID, program_type: 'driver_training', status: 'active' }])
         ) // createPayment's active driver_training enrollment lookup
@@ -213,9 +248,9 @@ describe('feeFlagService', () => {
 
       mockClientQuery
         .mockResolvedValueOnce(queryResult([])) // BEGIN
-        .mockResolvedValueOnce(queryResult([feeFlagRow({ id: 'flag-1' })])) // outstanding flags for student (one flag)
+        .mockResolvedValueOnce(queryResult([feeFlagRow({ id: 'flag-1', payee: 'school' })])) // outstanding flags for student (one flag)
         // recordPaymentForFeeFlag('flag-1', ...) internals, all on the same client:
-        .mockResolvedValueOnce(queryResult([feeFlagRow({ id: 'flag-1' })])) // outstanding flag lookup
+        .mockResolvedValueOnce(queryResult([feeFlagRow({ id: 'flag-1', payee: 'school' })])) // outstanding flag lookup
         .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID }])) // createPayment's student check
         .mockResolvedValueOnce(queryResult([{ id: LESSON_ID }])) // createPayment's lesson check
         .mockResolvedValueOnce(
@@ -239,18 +274,19 @@ describe('feeFlagService', () => {
     it('rolls back the whole transaction and creates nothing if one flag in the batch fails', async () => {
       const { markStudentFeesPaid } = await import('../services/feeFlagService');
 
-      mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, cancellation_fee_payee: 'instructor' }])); // getTenantSettings
+      mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, timezone: 'America/Los_Angeles' }])); // time zone
 
       mockClientQuery
         .mockResolvedValueOnce(queryResult([])) // BEGIN
         .mockResolvedValueOnce(
           queryResult([feeFlagRow({ id: 'flag-1' }), feeFlagRow({ id: 'flag-2' })])
         ) // outstanding flags for student
-        .mockResolvedValueOnce(queryResult([feeFlagRow({ id: 'flag-1', status: 'cleared' })])) // clear flag-1 succeeds
-        .mockRejectedValueOnce(new Error('connection lost')) // clear flag-2 fails
+        .mockResolvedValueOnce(queryResult([feeFlagRow({ id: 'flag-1', status: 'paid_to_instructor' })])) // mark flag-1 succeeds
+        .mockResolvedValueOnce(queryResult([])) // audit_log flag-1
+        .mockRejectedValueOnce(new Error('connection lost')) // mark flag-2 fails
         .mockResolvedValueOnce(queryResult([])); // ROLLBACK
 
-      await expect(markStudentFeesPaid(TENANT_ID, STUDENT_ID, USER_ID)).rejects.toThrow('connection lost');
+      await expect(markStudentFeesPaid(TENANT_ID, STUDENT_ID, USER_ID, PAID)).rejects.toThrow('connection lost');
 
       const clientCalls = mockClientQuery.mock.calls.map(([sql]) => sql);
       expect(clientCalls).toContain('ROLLBACK');
@@ -302,22 +338,19 @@ describe('lessonService fee-flag side effects', () => {
     expect(params).toEqual([TENANT_ID, STUDENT_ID, ENROLLMENT_ID, LESSON_ID, 75, 'No-show']);
   });
 
-  it('completeLesson clears all outstanding fee flags for the student', async () => {
+  it('completeLesson no longer touches the student\'s fee flags (§72) - an outstanding flag stays outstanding', async () => {
     const { completeLesson } = await import('../services/lessonService');
 
     mockQuery
       .mockResolvedValueOnce(queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, status: 'scheduled' }])) // assertLessonReviewable
-      .mockResolvedValueOnce(queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, status: 'completed' }])) // UPDATE lessons
-      .mockResolvedValueOnce(queryResult([])); // fee_flags clear UPDATE
+      .mockResolvedValueOnce(queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, status: 'completed' }])); // UPDATE lessons
 
     await completeLesson(LESSON_ID, TENANT_ID, USER_ID);
 
-    const clearCall = mockQuery.mock.calls.find(
-      ([sql]) => typeof sql === 'string' && sql.includes("SET status = 'cleared'")
+    const feeFlagCall = mockQuery.mock.calls.find(
+      ([sql]) => typeof sql === 'string' && sql.includes('fee_flags')
     );
-    expect(clearCall).toBeDefined();
-    const [, params] = clearCall!;
-    expect(params).toEqual([TENANT_ID, STUDENT_ID]);
+    expect(feeFlagCall).toBeUndefined();
   });
 
   describe('cancelLesson fee-window check', () => {

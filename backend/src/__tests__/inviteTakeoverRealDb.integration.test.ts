@@ -275,7 +275,9 @@ describe('real-Postgres: invite cannot take over an existing account', () => {
     const res = await request(app)
       .post('/api/v1/users')
       .set('Authorization', `Bearer ${sessionFor(ids.attacker, attackerSchool, 'admin')}`)
-      .send({ email: victim.email.toUpperCase(), role: 'admin', password: ATTACKER_CHOSEN_PASSWORD });
+      // role 'staff': an admin may add staff, so the existing-email check
+      // (not the §72 owner-only rule for admins) is what must refuse it.
+      .send({ email: victim.email.toUpperCase(), role: 'staff', password: ATTACKER_CHOSEN_PASSWORD });
 
     expect(res.status).toBe(409);
     expect(JSON.stringify(res.body)).not.toContain(victim.full_name);

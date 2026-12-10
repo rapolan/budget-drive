@@ -6,6 +6,7 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTenant } from '@/contexts/TenantContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { tenantsApi, schedulingApi } from '@/api';
 import { Settings as SettingsIcon, Sparkles, Bell, Palette, Info, Calendar, Users } from 'lucide-react';
 import { TeamSettings } from './TeamSettings';
@@ -56,8 +57,30 @@ const TIMEZONE_OPTIONS: { value: string; label: string }[] = [
 
 type SettingsTab = 'general' | 'team' | 'features' | 'scheduling' | 'branding' | 'notifications';
 
+/**
+ * The school's own settings (General, Features, Branding - all saved through
+ * PUT /tenant/settings) are owner-only (§72). An admin still sees them, read
+ * only: a disabled fieldset turns off every input and button inside.
+ * Scheduling (availability) settings stay editable for an admin.
+ */
+const OwnerOnly: React.FC<{ isOwner: boolean; children: React.ReactNode }> = ({ isOwner, children }) =>
+  isOwner ? (
+    <>{children}</>
+  ) : (
+    <div className="space-y-4">
+      <p className="rounded-md bg-status-info-bg p-3 text-sm text-status-info-text">
+        Only the school's owner can change these settings.
+      </p>
+      <fieldset disabled className="min-w-0 opacity-75">
+        {children}
+      </fieldset>
+    </div>
+  );
+
 export const SettingsPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<SettingsTab>('scheduling');
+  const { user } = useAuth();
+  const isOwner = user?.role === 'owner';
 
   const tabs = [
     { id: 'general' as SettingsTab, name: 'General', icon: Info },
@@ -106,11 +129,11 @@ export const SettingsPage: React.FC = () => {
 
       {/* Tab Content */}
       <div className="bg-surface rounded-lg shadow p-6">
-        {activeTab === 'general' && <GeneralSettings />}
+        {activeTab === 'general' && <OwnerOnly isOwner={isOwner}><GeneralSettings /></OwnerOnly>}
         {activeTab === 'team' && <TeamSettings />}
         {activeTab === 'scheduling' && <SchedulingSettings />}
-        {activeTab === 'features' && <FeaturesSettings />}
-        {activeTab === 'branding' && <BrandingSettings />}
+        {activeTab === 'features' && <OwnerOnly isOwner={isOwner}><FeaturesSettings /></OwnerOnly>}
+        {activeTab === 'branding' && <OwnerOnly isOwner={isOwner}><BrandingSettings /></OwnerOnly>}
         {activeTab === 'notifications' && <NotificationsSettings />}
       </div>
     </div>

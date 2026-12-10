@@ -273,10 +273,17 @@ const MoreActionsMenu = ({
   const isOwner = user.role === 'owner';
   const isInvited = user.membershipStatus === 'invited';
 
-  const showResetPassword = !isSelf;
-  const showChangeRole = !isSelf && !isOwner;
-  const showRemove = !isSelf && !isOwner;
-  const showResendInvite = isInvited;
+  // Only the owner manages owners and admins (§72): an admin gets no
+  // actions at all on an owner's or another admin's row - the server
+  // refuses every one of them.
+  const outranksCaller = currentUser?.role === 'admin' && (user.role === 'admin' || user.role === 'owner');
+
+  const showResetPassword = !isSelf && !outranksCaller;
+  // Change role only moves between staff and admin, and only the owner
+  // makes or unmakes an admin - so an admin never gets this item.
+  const showChangeRole = !isSelf && !isOwner && currentUser?.role === 'owner';
+  const showRemove = !isSelf && !isOwner && !outranksCaller;
+  const showResendInvite = isInvited && !outranksCaller;
 
   if (!showResetPassword && !showChangeRole && !showRemove && !showResendInvite) {
     return null;
@@ -735,6 +742,10 @@ const ResendInviteModal = ({
 const InviteModal = ({ onClose }: { onClose: () => void }) => {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('staff');
+  // Only the owner adds admins (§72) - an admin can invite staff,
+  // instructors and viewers.
+  const { user: currentUser } = useAuth();
+  const canInviteAdmin = currentUser?.role === 'owner';
   const queryClient = useQueryClient();
   // Automated email isn't built yet - the backend creates the invite (a
   // user row + token) and returns a real inviteLink, but nothing ever
@@ -866,15 +877,15 @@ const InviteModal = ({ onClose }: { onClose: () => void }) => {
               className="w-full border border-edge-strong rounded-lg p-2 focus:ring-primary focus:border-primary"
               title="Select a role"
             >
-              <option value="admin">Admin</option>
+              {canInviteAdmin && <option value="admin">Admin</option>}
               <option value="staff">Office Staff</option>
               <option value="instructor">Instructor</option>
               <option value="viewer">Viewer</option>
             </select>
             <p className="mt-1 text-xs text-tx-muted">
               {role === 'instructor' && "Instructors can only view their own students and lessons."}
-              {role === 'staff' && "Staff can manage all students and lessons but cannot access billing."}
-              {role === 'admin' && "Admins have full access to everything in the school."}
+              {role === 'staff' && "Staff manage students, lessons and payments taken, but not users, settings, instructor pay, refunds or waivers."}
+              {role === 'admin' && "Admins can do everything except change school settings and billing, or manage owners and admins."}
               {role === 'viewer' && "Viewers have read-only access to the school's data."}
             </p>
           </div>

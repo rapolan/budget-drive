@@ -8,7 +8,11 @@ import { WeekStrip } from '@/components/instructors/WeekStrip';
 import { InstructorLessonDetail } from '@/components/instructors/InstructorLessonDetail';
 import { useLessonStatusActions } from '@/hooks/useLessonStatusActions';
 import { CancelLessonDialog } from '@/components/lessons/CancelLessonDialog';
+import { CompleteLessonDialog } from '@/components/lessons/CompleteLessonDialog';
+import { OwesYouLines } from '@/components/instructors/InstructorStudentFees';
+import { useMyFeeFlagsByStudent } from '@/hooks/useMyFeeFlagsByStudent';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
+import { Button } from '@/components/common';
 import { format12Hour, formatShortDate } from '@/utils/timeFormat';
 import type { Lesson } from '@/types';
 
@@ -34,7 +38,22 @@ export const InstructorMyTodayPage: React.FC = () => {
     enabled: Boolean(instructorId),
   });
 
-  const { handleCompleteLesson, handleNoShowLesson, cancelLessonWithReason, isCancelling } = useLessonStatusActions();
+  const { handleNoShowLesson, cancelLessonWithReason, isCancelling, completeLessonWithNote, isCompleting } =
+    useLessonStatusActions();
+
+  // This instructor's own fee flags, by student (§72) - shown on each
+  // student's next lesson card and in the lesson detail.
+  const feeFlagsByStudent = useMyFeeFlagsByStudent(instructorId);
+
+  // Complete asks for an optional after-lesson note (§72): the widget's
+  // Complete (and its "Correct" -> Completed) open CompleteLessonDialog
+  // instead of a plain confirm.
+  const [completing, setCompleting] = useState<{ id: string; allowCorrection: boolean } | null>(null);
+  const [completeError, setCompleteError] = useState<string | null>(null);
+  const openCompleteDialog = (id: string, allowCorrection = false) => {
+    setCompleteError(null);
+    setCompleting({ id, allowCorrection });
+  };
 
   // Cancel asks why first (§71): the widget's Cancel (and its "Correct" ->
   // Cancelled) open CancelLessonDialog instead of a plain confirm.
@@ -47,6 +66,42 @@ export const InstructorMyTodayPage: React.FC = () => {
 
   const lessons = useMemo(() => lessonsData?.data ?? [], [lessonsData]);
   const cancellingLesson = cancelling ? lessons.find((l) => l.id === cancelling.id) ?? null : null;
+  const completingLesson = completing ? lessons.find((l) => l.id === completing.id) ?? null : null;
+
+  // Each student's next lesson: their earliest still-scheduled lesson from
+  // today on (tenant today, plain YYYY-MM-DD string comparison). "Owes you"
+  // shows on that card only, not on every lesson the student has.
+  const nextLessonIdByStudent = useMemo(() => {
+    const today = tenantNow?.today ?? '';
+    const next = new Map<string, Lesson>();
+    if (!today) return new Map<string, string>();
+    for (const lesson of lessons) {
+      if (lesson.status !== 'scheduled') continue;
+      const day = String(lesson.date).split('T')[0];
+      if (day < today) continue;
+      const current = next.get(lesson.studentId);
+      const key = `${day} ${lesson.startTime}`;
+      if (!current || key < `${String(current.date).split('T')[0]} ${current.startTime}`) {
+        next.set(lesson.studentId, lesson);
+      }
+    }
+    return new Map([...next].map(([studentId, lesson]) => [studentId, lesson.id]));
+  }, [lessons, tenantNow?.today]);
+
+  // Completed before today whose after-lesson note can still be written
+  // (the server's instructorNoteEditable: within 7 days, tenant time) -
+  // the week strip only looks ahead, so these need their own list.
+  const recentlyCompleted = useMemo(() => {
+    const today = tenantNow?.today ?? '';
+    return lessons
+      .filter((l) => l.status === 'completed' && l.instructorNoteEditable && String(l.date).split('T')[0] < today)
+      .sort((a, b) => `${String(b.date).split('T')[0]} ${b.startTime}`.localeCompare(`${String(a.date).split('T')[0]} ${a.startTime}`));
+  }, [lessons, tenantNow?.today]);
+
+  const renderOwesYou = (lesson: Lesson) =>
+    nextLessonIdByStudent.get(lesson.studentId) === lesson.id ? (
+      <OwesYouLines flags={feeFlagsByStudent.get(lesson.studentId)} />
+    ) : null;
 
   // lesson.studentName is server-populated (joined to students, tenant-
   // scoped) for every lesson this endpoint returns, regardless of whether
@@ -93,12 +148,54 @@ export const InstructorMyTodayPage: React.FC = () => {
       <TodaysScheduleWidget
         lessons={lessonsForSelectedDay}
         onViewLesson={setViewingLesson}
-        onCompleteLesson={handleCompleteLesson}
+        onCompleteLesson={openCompleteDialog}
         onNoShowLesson={handleNoShowLesson}
         onCancelLesson={openCancelDialog}
         getStudentName={getStudentName}
         getInstructorName={getInstructorName}
+        renderLessonExtra={renderOwesYou}
+        viewCompleted
       />
+
+      {recentlyCompleted.length > 0 && (
+        <div className="mt-4 rounded-lg border border-edge bg-surface p-4">
+          <h2 className="text-sm font-semibold text-tx-primary">Recently completed</h2>
+          <p className="text-xs text-tx-muted mb-2">You can add or edit an after-lesson note for 7 days.</p>
+          <ul className="divide-y divide-edge">
+            {recentlyCompleted.map((l) => (
+              <li key={l.id} className="flex items-center justify-between gap-3 py-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-tx-primary truncate">{getStudentName(l.studentId)}</p>
+                  <p className="text-xs text-tx-muted truncate">
+                    {formatShortDate(l.date)} · {l.instructorNote ? l.instructorNote : 'No note yet'}
+                  </p>
+                </div>
+                <Button type="button" size="sm" variant="secondary" onClick={() => setViewingLesson(l)}>
+                  {l.instructorNote ? 'Edit note' : 'Add note'}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {completing && completingLesson && (
+        <CompleteLessonDialog
+          studentName={getStudentName(completingLesson.studentId)}
+          when={`${formatShortDate(completingLesson.date)}, ${format12Hour(completingLesson.startTime)} - ${format12Hour(completingLesson.endTime)}`}
+          pending={isCompleting}
+          error={completeError}
+          onClose={() => setCompleting(null)}
+          onConfirm={async (note) => {
+            try {
+              await completeLessonWithNote(completing.id, note, completing.allowCorrection);
+              setCompleting(null);
+            } catch (err) {
+              setCompleteError(apiErrorMessage(err, "Couldn't complete the lesson. Try again."));
+            }
+          }}
+        />
+      )}
 
       {cancelling && cancellingLesson && (
         <CancelLessonDialog
@@ -120,8 +217,10 @@ export const InstructorMyTodayPage: React.FC = () => {
 
       {viewingLesson && (
         <InstructorLessonDetail
-          lesson={viewingLesson}
+          // The live copy, so a saved after-lesson note shows straight away.
+          lesson={lessons.find((l) => l.id === viewingLesson.id) ?? viewingLesson}
           studentName={getStudentName(viewingLesson.studentId)}
+          feeFlags={feeFlagsByStudent.get(viewingLesson.studentId)}
           onClose={() => setViewingLesson(null)}
         />
       )}

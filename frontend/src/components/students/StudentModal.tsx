@@ -16,9 +16,12 @@ import { DropStudentDialog } from './DropStudentDialog';
 import { BalanceBox } from './BalanceBox';
 import { BalanceChip, LifecycleStatusChip } from './StudentHeaderChips';
 import { DuplicateGuardianConfirm } from '@/components/guardians/DuplicateGuardianConfirm';
+import { MarkFeesPaidDialog } from '@/components/fees/MarkFeesPaidDialog';
+import { StudentFeeHistory } from '@/components/fees/StudentFeeHistory';
 import { ModalShell } from '@/components/common/ModalShell';
 import { Button } from '@/components/common/Button';
 import { useTenant } from '@/contexts/TenantContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { formatPhoneNumber } from '@/utils/phoneFormat';
 import { formatShortDate, parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
 import { calculateAge } from '@/utils/age';
@@ -1033,18 +1036,19 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     },
   });
 
-  // One-click "Paid" for ALL of this student's outstanding fees at once,
-  // for the persistent actions bar - same endpoint/semantics as the
-  // Students list's per-row fee action (feeFlagService.markStudentFeesPaid
-  // is the single source of truth: payee-aware per flag, one transaction).
-  const markFeesPaidMutation = useMutation({
-    mutationFn: (studentId: string) => feeFlagsApi.markStudentFeesPaid(studentId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['fee-flags', 'student', student?.id] });
-      queryClient.invalidateQueries({ queryKey: ['students'] });
-      queryClient.invalidateQueries({ queryKey: ['payments'] });
-    },
-  });
+  // "Paid" for ALL of this student's outstanding fees at once, for the
+  // persistent actions bar - the same MarkFeesPaidDialog as the Students
+  // list's per-row fee action (feeFlagService.markStudentFeesPaid is the
+  // single source of truth: payee-aware per flag, one transaction).
+  const [markingFeesPaid, setMarkingFeesPaid] = useState(false);
+  // Read from the signed-in role here, not from props, so the modal behaves
+  // the same wherever it is opened (Students, Dashboard, Classroom roster).
+  // Waive, undoing "Paid to instructor" and issuing a certificate are
+  // owner/admin only (§72); marking fees paid and the fee history are for
+  // the office (owner/admin/staff).
+  const { user: currentUser } = useAuth();
+  const canManageFees = currentUser?.role === 'owner' || currentUser?.role === 'admin';
+  const canTakeFees = canManageFees || currentUser?.role === 'staff';
 
   const [waivingFeeFlagId, setWaivingFeeFlagId] = useState<string | null>(null);
   const [waiveReason, setWaiveReason] = useState('');
@@ -1628,29 +1632,26 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   {outstandingFeeFlags.length} outstanding fee{outstandingFeeFlags.length === 1 ? '' : 's'}
                   {' '}(${outstandingFeeFlags.reduce((sum, f) => sum + Number(f.amount), 0).toFixed(2)})
                 </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const amount = outstandingFeeFlags.reduce((sum, f) => sum + Number(f.amount), 0).toFixed(2);
-                    if (window.confirm(`Mark $${amount} in outstanding fees as paid for ${student.fullName}?`)) {
-                      markFeesPaidMutation.mutate(student.id);
-                    }
-                  }}
-                  disabled={markFeesPaidMutation.isPending}
-                  className="px-3 py-1.5 text-sm font-medium bg-primary text-white rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
-                >
-                  {markFeesPaidMutation.isPending ? 'Marking paid...' : 'Mark Paid'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('progress')}
-                  className="px-3 py-1.5 text-sm font-medium bg-surface2 text-tx-secondary rounded-lg hover:bg-surface3 transition-colors"
-                >
-                  Waive
-                </button>
+                {canTakeFees && (
+                  <Button type="button" size="sm" onClick={() => setMarkingFeesPaid(true)}>
+                    Mark Paid
+                  </Button>
+                )}
+                {canManageFees && (
+                  <Button type="button" size="sm" variant="secondary" onClick={() => setActiveTab('progress')}>
+                    Waive
+                  </Button>
+                )}
               </>
             )}
           </div>
+        )}
+        {markingFeesPaid && student && (
+          <MarkFeesPaidDialog
+            studentId={student.id}
+            studentName={student.fullName}
+            onClose={() => setMarkingFeesPaid(false)}
+          />
         )}
 
         {/* Tab Content */}
@@ -2999,7 +3000,9 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                             </p>
                           </div>
                           <div className="flex items-center gap-2 flex-shrink-0">
-                            {settings?.cancellationFeePayee === 'school' && (
+                            {/* The flag's own payee, fixed when it was
+                                created - never the current setting (§72). */}
+                            {canTakeFees && flag.payee === 'school' && (
                               <button
                                 type="button"
                                 onClick={() => recordFeeFlagPaymentMutation.mutate(flag.id)}
@@ -3009,7 +3012,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                 Record payment
                               </button>
                             )}
-                            {waivingFeeFlagId !== flag.id && (
+                            {canManageFees && waivingFeeFlagId !== flag.id && (
                               <button
                                 type="button"
                                 onClick={() => {
@@ -3061,6 +3064,12 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     ))}
                   </div>
                 </div>
+              )}
+
+              {/* Paid, paid to instructor, waived, cleared - with who
+                  marked each one (§72). */}
+              {isEditing && student && canTakeFees && (
+                <StudentFeeHistory studentId={student.id} canUndo={canManageFees} />
               )}
 
               {/* Quick Contact Actions - Minimal style */}
@@ -3261,13 +3270,13 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                 reopeningEnrollmentId={reopeningEnrollmentId}
                 onStartWithdraw={(enrollmentId) => setWithdrawingEnrollmentId(enrollmentId)}
                 withdrawingEnrollmentId={withdrawingEnrollmentId}
-                onStartRecordCertificate={(enrollmentId) => {
+                onStartRecordCertificate={canManageFees ? (enrollmentId) => {
                   const enrollment = enrollments.find(e => e.id === enrollmentId);
                   setCertificateIssueDate(
                     enrollment?.completedAt ? new Date(enrollment.completedAt).toISOString().slice(0, 10) : ''
                   );
                   setRecordingCertificateEnrollmentId(enrollmentId);
-                }}
+                } : undefined}
                 recordingCertificateEnrollmentId={recordingCertificateEnrollmentId}
                 certificatesByEnrollmentId={certificatesByEnrollmentId}
                 onGenerateTranscript={(enrollmentId) => generateTranscriptMutation.mutate(enrollmentId)}

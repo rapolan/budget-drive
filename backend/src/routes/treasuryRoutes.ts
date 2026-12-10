@@ -15,7 +15,9 @@ const router = Router();
 // is financial data - admin/staff only, same boundary as payments.
 router.use(authenticate);
 router.use(requireTenantContext);
-router.use(requireRole('owner', 'admin', 'staff'));
+// Owner/admin only (docs/ARCHITECTURE.md §72); staff 403. This router is
+// mounted at its own /treasury prefix, so the router-wide gate is safe.
+router.use(requireRole('owner', 'admin'));
 
 /**
  * GET /api/v1/treasury/status

@@ -6,6 +6,8 @@
 import { Request, Response } from 'express';
 import { asyncHandler, AppError } from '../middleware/errorHandler';
 import * as lessonService from '../services/lessonService';
+import * as studentService from '../services/studentService';
+import { isAssignedInstructor } from '../utils/instructorStudentView';
 import type { CancelReason } from '../utils/cancelReasons';
 import { getTenantId } from '../middleware/tenantContext';
 import { createLogger } from '../utils/logger';
@@ -270,6 +272,24 @@ export const getLastCompletedLessonNoteByStudent = asyncHandler(async (req: Requ
   // the route layer - a malformed or missing value never reaches here.
   const excludeLessonId = req.query.excludeLessonId as string;
 
+  if (req.user?.role === 'instructor') {
+    // Instructors see the last note only for their assigned students
+    // (§72), and only the after-lesson note - never the booking note.
+    const student = await studentService.getStudentById(studentId, tenantId);
+    if (!student) {
+      throw new AppError('Student not found', 404);
+    }
+    if (!isAssignedInstructor(student, req.user.instructorId)) {
+      throw new AppError('Access denied: not one of your students', 403);
+    }
+    const note = await lessonService.getLastCompletedLessonNoteForStudent(tenantId, studentId, excludeLessonId);
+    res.json({
+      success: true,
+      data: note ? { date: note.date, instructorNote: note.instructorNote } : null,
+    });
+    return;
+  }
+
   const note = await lessonService.getLastCompletedLessonNoteForStudent(tenantId, studentId, excludeLessonId);
 
   res.json({
@@ -365,17 +385,62 @@ export const completeLesson = asyncHandler(async (req: Request, res: Response) =
   const userId = req.user?.userId;
   const { id } = req.params;
   const allowCorrection = req.body?.allowCorrection === true;
+  // Already trimmed by validateOptionalText: undefined = not sent, null = blank.
+  const instructorNote = req.body?.instructorNote as string | null | undefined;
+  const isInstructor = req.user?.role === 'instructor';
+
+  // The after-lesson note is the instructor's own (§72). The office can
+  // read it but never write it - refuse before anything changes.
+  if (!isInstructor && instructorNote != null) {
+    throw new AppError('Only the lesson\'s instructor can write the after-lesson note', 403);
+  }
 
   if (!(await loadLessonForOwnerCheck(req, res, id, tenantId))) {
     return;
   }
 
-  const lesson = await lessonService.completeLesson(id, tenantId, userId, allowCorrection);
+  let lesson = await lessonService.completeLesson(id, tenantId, userId, allowCorrection);
+
+  if (isInstructor && instructorNote != null) {
+    const saved = await lessonService.writeInstructorNote(
+      id,
+      tenantId,
+      { userId: req.user!.userId, instructorId: req.user?.instructorId },
+      instructorNote
+    );
+    lesson = { ...lesson, instructorNote: saved.instructorNote, instructorNoteUpdatedAt: saved.instructorNoteUpdatedAt };
+  }
 
   res.json({
     success: true,
     data: lessonForCaller(req, lesson),
     message: 'Lesson marked as completed',
+  });
+});
+
+/**
+ * @route   PATCH /api/v1/lessons/:id/instructor-note
+ * @desc    The instructor writes or edits the after-lesson note on their own
+ *          completed lesson, for 7 days from completion (tenant time).
+ *          Every write is logged old -> new. Owner/admin/staff/viewer: 403.
+ * @access  Instructor (own lesson)
+ */
+export const updateInstructorNote = asyncHandler(async (req: Request, res: Response) => {
+  const tenantId = getTenantId(req);
+  const { id } = req.params;
+  const note = (req.body?.instructorNote ?? null) as string | null;
+
+  const saved = await lessonService.writeInstructorNote(
+    id,
+    tenantId,
+    { userId: req.user!.userId, instructorId: req.user?.instructorId },
+    note
+  );
+
+  res.json({
+    success: true,
+    data: saved,
+    message: 'After-lesson note saved',
   });
 });
 

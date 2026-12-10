@@ -275,7 +275,7 @@ describe('Sidebar - links by role (viewer sees only what it can open)', () => {
     renderSidebar();
 
     expect(screen.getByText('Dashboard')).toBeInTheDocument();
-    for (const name of [...OFFICE_LINKS, 'My Schedule', 'My Students', 'My Vehicles', 'My Earnings', 'Instructor Earnings', 'Treasury', 'Settings']) {
+    for (const name of [...OFFICE_LINKS, 'My Schedule', 'My Students', 'My Vehicles', 'Revenue from lessons', 'Treasury', 'Settings']) {
       expect(screen.queryByText(name), name).not.toBeInTheDocument();
     }
     authState.role = 'admin';
@@ -288,6 +288,20 @@ describe('Sidebar - links by role (viewer sees only what it can open)', () => {
     renderSidebar();
 
     for (const name of OFFICE_LINKS) expect(screen.getByText(name), name).toBeInTheDocument();
+    authState.role = 'admin';
+  });
+
+  it('staff sees no Revenue from lessons, Treasury or Settings; owner and admin do (§72)', () => {
+    mockUseTenant.mockReturnValue({ settings: allFlagsOn, tenant: { tenantType: 'school' }, tenantType: 'school' });
+    for (const role of ['owner', 'admin', 'staff']) {
+      cleanup();
+      authState.role = role;
+      renderSidebar();
+      for (const name of ['Revenue from lessons', 'Treasury', 'Settings']) {
+        if (role === 'staff') expect(screen.queryByText(name), `${role} ${name}`).not.toBeInTheDocument();
+        else expect(screen.getByText(name), `${role} ${name}`).toBeInTheDocument();
+      }
+    }
     authState.role = 'admin';
   });
 });

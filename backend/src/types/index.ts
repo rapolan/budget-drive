@@ -987,6 +987,13 @@ export interface Lesson {
   studentPerformance: 'excellent' | 'good' | 'needs_improvement' | 'poor' | null;
   instructorRating: number | null;
   notes: string | null;
+  // The instructor's after-lesson note (§72) - written only by the lesson's
+  // instructor on completion and for 7 days after; separate from `notes`
+  // (the office's booking note, which it never overwrites).
+  instructorNote?: string | null;
+  instructorNoteUpdatedAt?: Date | null;
+  // Set by the instructor's own lesson list: can the note still be written?
+  instructorNoteEditable?: boolean;
   completionVerified: boolean;
 
   // Financial

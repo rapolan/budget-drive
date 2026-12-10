@@ -25,8 +25,12 @@ export function useLessonStatusActions() {
   };
 
   const completeLessonMutation = useMutation({
-    mutationFn: ({ id, allowCorrection }: { id: string; allowCorrection?: boolean }) =>
-      lessonsApi.complete(id, allowCorrection),
+    // The office's complete sends no note at all; only the instructor's
+    // (completeLessonWithNote) passes one, even an explicit null.
+    mutationFn: ({ id, allowCorrection, instructorNote }: { id: string; allowCorrection?: boolean; instructorNote?: string | null }) =>
+      instructorNote === undefined
+        ? lessonsApi.complete(id, allowCorrection)
+        : lessonsApi.complete(id, allowCorrection, instructorNote),
     onSuccess: invalidateAllLessonQueries,
   });
 
@@ -65,8 +69,15 @@ export function useLessonStatusActions() {
   const cancelLessonWithReason = (id: string, cancelReason: CancelReason, allowCorrection = false) =>
     cancelLessonMutation.mutateAsync({ id, allowCorrection, cancelReason });
 
+  // The instructor's complete (§72): no confirm here - CompleteLessonDialog
+  // is the confirmation, and carries the optional after-lesson note.
+  const completeLessonWithNote = (id: string, instructorNote: string | null, allowCorrection = false) =>
+    completeLessonMutation.mutateAsync({ id, allowCorrection, instructorNote });
+
   return {
     handleCompleteLesson,
+    completeLessonWithNote,
+    isCompleting: completeLessonMutation.isPending,
     handleNoShowLesson,
     handleCancelLesson,
     cancelLessonWithReason,

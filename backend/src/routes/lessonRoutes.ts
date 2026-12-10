@@ -8,8 +8,10 @@ import * as lessonController from '../controllers/lessonController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
 import { allowRoles, allowAnyRole, NOT_INSTRUCTOR, OFFICE, OFFICE_AND_OWN_INSTRUCTOR } from '../middleware/requireRole';
-import { validateUUID, validateUUIDQuery, validateRequired, validateRequiredOneOf, validateOneOf } from '../middleware/validate';
+import { validateUUID, validateUUIDQuery, validateRequired, validateRequiredOneOf, validateOneOf, validateOptionalText } from '../middleware/validate';
 import { CANCEL_REASONS } from '../utils/cancelReasons';
+
+const INSTRUCTOR_NOTE_MAX = 2000;
 
 const router = Router();
 
@@ -52,10 +54,12 @@ router.get(
 // The student's most recent COMPLETED lesson's date/notes, excluding a
 // given lesson - powers LessonDetailsPanel's "Last lesson" note (must be
 // before the more general /lessons/student/:studentId below)
+// Instructors may read it too, for their assigned students only (403
+// otherwise, checked in the controller) and only the after-lesson note.
 router.get(
   '/lessons/student/:studentId/last-completed-note',
   validateUUID('studentId'),
-  officeRead,
+  allowAnyRole(),
   validateUUIDQuery('excludeLessonId'),
   lessonController.getLastCompletedLessonNoteByStudent
 );
@@ -103,7 +107,20 @@ router.post(
   '/lessons/:id/complete',
   validateUUID('id'),
   ownLessonAction,
+  // Optional after-lesson note (§72) - the instructor's own; the controller
+  // refuses one from the office with 403 before anything changes.
+  validateOptionalText('instructorNote', INSTRUCTOR_NOTE_MAX, 'After-lesson note'),
   lessonController.completeLesson
+);
+
+// The instructor edits their after-lesson note on their own completed
+// lesson, for 7 days from completion. Nobody else writes it.
+router.patch(
+  '/lessons/:id/instructor-note',
+  validateUUID('id'),
+  allowRoles('instructor'),
+  validateOptionalText('instructorNote', INSTRUCTOR_NOTE_MAX, 'After-lesson note'),
+  lessonController.updateInstructorNote
 );
 
 // Mark lesson as no-show
