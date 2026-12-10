@@ -3,7 +3,8 @@
  * Business logic for tenant management
  */
 
-import { query } from '../config/database';
+import { query, getClient } from '../config/database';
+import { recordAudit } from './auditService';
 import { TenantSettings, TenantFullInfo } from '../types';
 import { AppError } from '../middleware/errorHandler';
 import { keysToCamel } from '../utils/caseConversion';
@@ -129,7 +130,9 @@ export const getTenantNow = (timezone: string, reference: Date = new Date()): Te
  */
 export const updateTenantSettings = async (
   tenantId: string,
-  data: Partial<TenantSettings>
+  data: Partial<TenantSettings>,
+  // Who is changing them - for the audit line of an audited setting (§73).
+  actorUserId?: string
 ): Promise<TenantSettings> => {
   const fields: string[] = [];
   const values: any[] = [];
@@ -313,20 +316,73 @@ export const updateTenantSettings = async (
     values.push(data.currencySymbol);
   }
 
+  // Approvals (§73): may staff issue certificates directly (and approve
+  // certificates prepared for review)? OFF by default. The route is
+  // owner-only; every change is in the audit log.
+  const staffIssueChanging = data.staffCanIssueCertificates !== undefined;
+  if (staffIssueChanging) {
+    if (typeof data.staffCanIssueCertificates !== 'boolean') {
+      throw new AppError('staffCanIssueCertificates must be true or false', 400);
+    }
+    fields.push(`staff_can_issue_certificates = $${paramCount++}`);
+    values.push(data.staffCanIssueCertificates);
+  }
+
   if (fields.length === 0) {
     throw new AppError('No fields to update', 400);
   }
 
   values.push(tenantId);
 
-  const result = await query(
-    `UPDATE tenant_settings SET ${fields.join(', ')} WHERE tenant_id = $${paramCount} RETURNING *`,
-    values
-  );
-
-  if (result.rows.length === 0) {
-    throw new AppError('Tenant settings not found', 404);
+  if (!staffIssueChanging) {
+    const result = await query(
+      `UPDATE tenant_settings SET ${fields.join(', ')} WHERE tenant_id = $${paramCount} RETURNING *`,
+      values
+    );
+    if (result.rows.length === 0) {
+      throw new AppError('Tenant settings not found', 404);
+    }
+    return keysToCamel(result.rows[0]) as TenantSettings;
   }
 
-  return keysToCamel(result.rows[0]) as TenantSettings;
+  // The audited setting: the change and its audit line commit together.
+  const client = await getClient();
+  try {
+    await client.query('BEGIN');
+    const before = await client.query(
+      `SELECT staff_can_issue_certificates FROM tenant_settings WHERE tenant_id = $1 FOR UPDATE`,
+      [tenantId]
+    );
+    const result = await client.query(
+      `UPDATE tenant_settings SET ${fields.join(', ')} WHERE tenant_id = $${paramCount} RETURNING *`,
+      values
+    );
+
+    if (result.rows.length === 0) {
+      throw new AppError('Tenant settings not found', 404);
+    }
+
+    const was = before.rows[0]?.staff_can_issue_certificates === true;
+    if (was !== data.staffCanIssueCertificates) {
+      await recordAudit(
+        {
+          tenantId,
+          actorUserId: actorUserId ?? null,
+          action: 'setting.staff_can_issue_certificates',
+          subjectType: 'tenant',
+          subjectId: tenantId,
+          oldValue: { staffCanIssueCertificates: was },
+          newValue: { staffCanIssueCertificates: data.staffCanIssueCertificates },
+        },
+        client
+      );
+    }
+    await client.query('COMMIT');
+    return keysToCamel(result.rows[0]) as TenantSettings;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
 };

@@ -370,7 +370,10 @@ describe('real-Postgres: roles model (feat/roles-model, §72)', () => {
         ['put', `/instructors/${s.mine}/service-areas`, { zipCodes: ['90001', '90002'] }],
         ['post', `/fee-flags/${flagId}/waive`, { reason: 'Family emergency' }],
         ['post', `/fee-flags/${flagId}/undo-paid-to-instructor`, {}],
-        ['post', `/enrollments/${s.assigned.enrollmentId}/certificate`, { certificateNumber: 'C-1', issuedDate: '2026-12-01' }],
+        // §73: staff reach the route; with the school's "Staff can issue
+        // certificates" OFF (the default) the service refuses with 403.
+        // The real RecordCertificate payload, so validation can't 400 first.
+        ['post', `/enrollments/${s.assigned.enrollmentId}/certificate`, { serialNumber: `C-${stamp}`, issueDate: '2026-12-01', issuedByInstructorId: undefined }],
         ['post', '/certificates/void', { certificateNumber: 'C-1', reason: 'Misprint' }],
         ['put', `/payments/${paymentId}`, { referenceNumber: 'CHK-1' }],
         ['delete', `/payments/${paymentId}`, undefined],

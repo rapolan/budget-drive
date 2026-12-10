@@ -8,6 +8,8 @@ import { asyncHandler, AppError } from '../middleware/errorHandler';
 import * as paymentService from '../services/paymentService';
 import * as paymentReportingService from '../services/paymentReportingService';
 import * as adjustmentService from '../services/adjustmentService';
+import * as approvalService from '../services/approvalService';
+import { actorFrom } from './approvalController';
 import { getTenantId } from '../middleware/tenantContext';
 import { isValidUUID } from '../middleware/validate';
 import { csvCell } from '../utils/csvFormatting';
@@ -300,19 +302,21 @@ export const markPaymentAsReceived = asyncHandler(async (req: Request, res: Resp
 export const createPaymentAdjustment = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = getTenantId(req);
   const { id } = req.params;
-  const userId = req.user!.userId;
   const { adjustmentType, amount, reasonCode, note, refundMethod } = req.body;
 
   if (adjustmentType !== 'refund' && adjustmentType !== 'void') {
     throw new AppError('adjustmentType must be "refund" or "void"', 400);
   }
 
-  const adjustment = await adjustmentService.createAdjustment(tenantId, id, userId, {
-    adjustmentType,
+  // Owner/admin acting directly: the same change as before, logged as both
+  // requester and approver (§73).
+  const adjustment = await approvalService.actDirectly(tenantId, actorFrom(req), {
+    requestType: adjustmentType === 'void' ? 'payment_void' : 'payment_refund',
+    subjectId: id,
     amount,
     reasonCode,
     note,
-    refundMethod,
+    details: { refundMethod },
   });
 
   res.status(201).json({
@@ -336,21 +340,49 @@ export const createPaymentAdjustment = asyncHandler(async (req: Request, res: Re
 export const refundPayment = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = getTenantId(req);
   const { id } = req.params;
-  const userId = req.user!.userId;
   const { amount, reasonCode, note, refundMethod } = req.body;
 
-  const adjustment = await adjustmentService.createAdjustment(tenantId, id, userId, {
-    adjustmentType: 'refund',
+  const adjustment = await approvalService.actDirectly(tenantId, actorFrom(req), {
+    requestType: 'payment_refund',
+    subjectId: id,
     amount,
     reasonCode,
     note,
-    refundMethod,
+    details: { refundMethod },
   });
 
   res.json({
     success: true,
     data: adjustment,
     message: 'Refund recorded successfully',
+  });
+});
+
+/**
+ * @route   POST /api/v1/payments/:id/correct
+ * @body    { amount, date, paymentMethod, referenceNumber?, note }
+ * @desc    Correct a payment (§73): voids the original ("entered in error")
+ *          and records a new confirmed payment with the corrected details,
+ *          linked back to it. Never edits the original. Staff ask for this
+ *          through POST /approvals (payment_correction).
+ * @access  owner/admin
+ */
+export const correctPayment = asyncHandler(async (req: Request, res: Response) => {
+  const tenantId = getTenantId(req);
+  const { id } = req.params;
+  const { amount, date, paymentMethod, referenceNumber, note } = req.body ?? {};
+
+  const result = await approvalService.actDirectly(tenantId, actorFrom(req), {
+    requestType: 'payment_correction',
+    subjectId: id,
+    note,
+    details: { amount, date, paymentMethod, referenceNumber: referenceNumber ?? null },
+  });
+
+  res.status(201).json({
+    success: true,
+    data: result,
+    message: 'Payment corrected',
   });
 });
 

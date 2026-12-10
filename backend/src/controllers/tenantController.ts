@@ -67,7 +67,7 @@ export const getTenantSettings = asyncHandler(async (req: Request, res: Response
 export const updateTenantSettings = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = getTenantId(req);
 
-  const settings = await tenantService.updateTenantSettings(tenantId, req.body);
+  const settings = await tenantService.updateTenantSettings(tenantId, req.body, req.user?.userId);
 
   res.json({
     success: true,

@@ -40,6 +40,7 @@ import calendarFeedService from './services/calendarFeedService';
 import googleCalendarRoutes from './routes/googleCalendarRoutes';
 import * as googleCalendarController from './controllers/googleCalendarController';
 import certificateRoutes from './routes/certificateRoutes';
+import approvalRoutes from './routes/approvalRoutes';
 import classroomRoutes from './routes/classroomRoutes';
 import onboardingRoutes from './routes/onboardingRoutes';
 import * as signupController from './controllers/signupController';
@@ -229,6 +230,7 @@ app.use(`${API_PREFIX}/notifications`, notificationRoutes);
 app.use(API_PREFIX, dashboardRoutes);
 app.use(API_PREFIX, feeFlagRoutes);
 app.use(API_PREFIX, certificateRoutes);
+app.use(API_PREFIX, approvalRoutes);
 app.use(API_PREFIX, classroomRoutes);
 
 // Authenticated calendar feed management (feed/status, feed/setup, regenerate)

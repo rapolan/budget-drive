@@ -454,11 +454,13 @@ export const waiveFeeFlag = async (
   id: string,
   tenantId: string,
   userId: string | undefined,
-  reason: string
+  reason: string,
+  // The approval's transaction (§73); defaults to the pool.
+  db: Queryable = poolQueryable
 ): Promise<FeeFlag> => {
   logger.info('Waiving fee flag', { tenantId, feeFlagId: id });
 
-  const result = await query(
+  const result = await db.query(
     `UPDATE fee_flags
      SET status = 'waived', waived_by = $1, waived_reason = $2, waived_at = NOW()
      WHERE id = $3 AND tenant_id = $4 AND status = 'outstanding'

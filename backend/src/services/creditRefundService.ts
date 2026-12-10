@@ -32,7 +32,7 @@ import { PaymentAdjustment } from '../types';
 import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone } from '../utils/tenantTime';
 import { PaymentMethod } from '../utils/paymentMethods';
-import { loadEnrollmentBalances, round2, studentMoney } from './balanceService';
+import { loadEnrollmentBalances, round2, studentMoney, Queryable } from './balanceService';
 import { AdjustmentReasonCode, assertAdjustmentFields, insertAdjustmentRow } from './adjustmentService';
 
 const logger = createLogger('CreditRefundService');
@@ -58,7 +58,28 @@ export async function refundStudentCredit(
   userId: string,
   input: RefundCreditInput
 ): Promise<RefundCreditResult> {
-  const note = typeof input.note === 'string' ? input.note : null;
+  // Shape checks first, before taking a connection.
+  normalizeRefundCreditInput(input);
+  const client = await getClient();
+  try {
+    await client.query('BEGIN');
+    const result = await refundStudentCreditTx(client, tenantId, studentId, userId, input);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/** The refund lines, shape-checked (400 on anything malformed). */
+export function normalizeRefundCreditInput(input: RefundCreditInput): {
+  note: string | null;
+  refunds: { paymentId: string; amount: number; refundMethod: PaymentMethod }[];
+} {
+  const note = typeof input?.note === 'string' ? input.note : null;
   if (!Array.isArray(input.refunds) || input.refunds.length === 0) {
     throw new AppError('Choose at least one payment to refund.', 400);
   }
@@ -87,12 +108,23 @@ export async function refundStudentCredit(
     });
     return { paymentId, amount, refundMethod: r.refundMethod as PaymentMethod };
   });
+  return { note, refunds };
+}
 
+/**
+ * refundStudentCredit's body on the caller's open transaction (approvals,
+ * §73). Takes every lock and re-checks every cap itself.
+ */
+export async function refundStudentCreditTx(
+  client: Queryable,
+  tenantId: string,
+  studentId: string,
+  userId: string,
+  input: RefundCreditInput
+): Promise<RefundCreditResult> {
+  const { note, refunds } = normalizeRefundCreditInput(input);
   const timezone = resolveTenantTimezone((await getTenantSettings(tenantId))?.timezone);
-  const client = await getClient();
-  try {
-    await client.query('BEGIN');
-
+  {
     const studentResult = await client.query(
       `SELECT id, archived_at FROM students WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
       [studentId, tenantId]
@@ -203,15 +235,9 @@ export async function refundStudentCredit(
     }
 
     const after = studentMoney((await loadEnrollmentBalances(tenantId, { studentId }, client)).values());
-    await client.query('COMMIT');
 
     const totalRefunded = round2(refunds.reduce((sum, r) => sum + r.amount, 0));
     logger.info('Credit refunded', { tenantId, studentId, payments: refunds.length, totalRefunded });
     return { adjustments, totalRefunded, creditAfter: after.credit };
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
   }
 }

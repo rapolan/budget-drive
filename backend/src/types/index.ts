@@ -120,6 +120,10 @@ export interface TenantSettings {
   // payment record.
   cancellationFeePayee: 'instructor' | 'school';
 
+  // §73: staff may issue (and approve prepared) certificates. Owner-only to
+  // change, OFF by default (migration 015).
+  staffCanIssueCertificates: boolean;
+
   // Localization
   // null only until an admin (or the create-tenant flow) explicitly sets
   // one - resolveTenantTimezone() (backend/src/utils/tenantTime.ts) is the
@@ -1246,6 +1250,16 @@ export interface Certificate {
   // this session, mirroring enrollments.completionHash/ledgerTxid exactly.
   completionHash: string | null;
   ledgerTxid: string | null;
+
+  // §73 (migration 015). The per-certificate salt is never part of this
+  // type - publicCertificate strips it before any response.
+  fingerprint: string | null;
+  preparedBy: string | null;
+  approvedBy: string | null;
+  approvalRequestId: string | null;
+  voidedAt: Date | null;
+  voidedBy: string | null;
+  reissueOfCertificateId: string | null;
 
   createdAt: Date;
   updatedAt: Date;

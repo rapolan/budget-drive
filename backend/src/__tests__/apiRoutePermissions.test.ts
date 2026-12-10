@@ -204,8 +204,11 @@ describe('every API route has an explicit permission rule (deny by default)', ()
         `GET ${API}/instructors/:id/earnings`, `GET ${API}/instructors/:instructorId/fee-flags`,
         `POST ${API}/instructors`, `DELETE ${API}/instructors/:id`, `PUT ${API}/instructors/:id/service-areas`,
         `POST ${API}/fee-flags/:id/waive`, `POST ${API}/fee-flags/:id/undo-paid-to-instructor`,
-        `POST ${API}/payments/:id/refund`, `POST ${API}/students/:id/refund-credit`, `POST ${API}/students/:id/write-off`, `POST ${API}/write-offs/:id/reverse`,
-        `POST ${API}/enrollments/:enrollmentId/certificate`, `POST ${API}/enrollments/:enrollmentId/complete-and-issue-de-certificate`, `POST ${API}/certificates/void`,
+        `POST ${API}/payments/:id/refund`, `POST ${API}/payments/:id/adjustments`, `POST ${API}/payments/:id/correct`,
+        `POST ${API}/students/:id/refund-credit`, `POST ${API}/students/:id/write-off`, `POST ${API}/write-offs/:id/reverse`,
+        // §73: issuing moved to "staff reach the route, the service checks
+        // the school's setting" (test below); voiding stays owner/admin.
+        `POST ${API}/certificates/void`, `POST ${API}/certificates/:id/void-issued`,
         `PUT ${API}/payments/:id`, `DELETE ${API}/payments/:id`,
         `GET ${API}/treasury/balance`, `GET ${API}/treasury/transactions`, `GET ${API}/treasury/statistics`, `GET ${API}/treasury/status`,
       ]) {
@@ -226,6 +229,33 @@ describe('every API route has an explicit permission rule (deny by default)', ()
         `PUT ${API}/availability/instructor/:instructorId/week`, `GET ${API}/certificates/worklist`,
       ]) {
         expect(await reach('staff', key), key).toBe(true);
+      }
+    });
+
+    it('approvals (§73): the office reaches every approval route (the service decides who may approve what); instructor and viewer reach none', async () => {
+      const approvalRoutes = (await allRoutes()).filter((r) => r.key.includes(`${API}/approvals`)).map((r) => r.key);
+      expect(approvalRoutes.sort()).toEqual(
+        [
+          `GET ${API}/approvals`,
+          `GET ${API}/approvals/summary`,
+          `GET ${API}/approvals/:id`,
+          `POST ${API}/approvals`,
+          `POST ${API}/approvals/:id/approve`,
+          `POST ${API}/approvals/:id/decline`,
+        ].sort()
+      );
+      for (const key of approvalRoutes) {
+        for (const role of ROLES) {
+          expect(await reach(role, key), `${role} ${key}`).toBe(['owner', 'admin', 'staff'].includes(role));
+        }
+      }
+    });
+
+    it('certificate issue (§73): staff reach the route (the service lets them issue only when the school allows it); instructor and viewer do not', async () => {
+      for (const key of [`POST ${API}/enrollments/:enrollmentId/certificate`, `POST ${API}/enrollments/:enrollmentId/complete-and-issue-de-certificate`]) {
+        for (const role of ROLES) {
+          expect(await reach(role, key), `${role} ${key}`).toBe(['owner', 'admin', 'staff'].includes(role));
+        }
       }
     });
 

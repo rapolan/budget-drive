@@ -7,6 +7,8 @@ import { asyncHandler } from '../middleware/errorHandler';
 import { getTenantId } from '../middleware/tenantContext';
 import { AppError } from '../middleware/errorHandler';
 import * as feeFlagService from '../services/feeFlagService';
+import * as approvalService from '../services/approvalService';
+import { actorFrom } from './approvalController';
 
 /**
  * @route   GET /api/v1/students/:studentId/fee-flags
@@ -164,7 +166,6 @@ export const undoPaidToInstructor = asyncHandler(async (req: Request, res: Respo
  */
 export const waiveFeeFlag = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = getTenantId(req);
-  const userId = req.user?.userId;
   const { id } = req.params;
   const { reason } = req.body;
 
@@ -172,7 +173,13 @@ export const waiveFeeFlag = asyncHandler(async (req: Request, res: Response) => 
     throw new AppError('A reason is required to waive a fee flag', 400);
   }
 
-  const flag = await feeFlagService.waiveFeeFlag(id, tenantId, userId, reason);
+  // Owner/admin acting directly (§73): logged as requester and approver.
+  // Staff ask through POST /approvals (fee_waiver; school-payee fees only).
+  const flag = await approvalService.actDirectly(tenantId, actorFrom(req), {
+    requestType: 'fee_waiver',
+    subjectId: id,
+    note: String(reason),
+  });
 
   res.json({
     success: true,

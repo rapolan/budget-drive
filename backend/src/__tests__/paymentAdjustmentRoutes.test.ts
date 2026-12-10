@@ -30,6 +30,53 @@ function asRole(role: string) {
   mockQuery.mockResolvedValueOnce(queryResult([{ role, status: 'active' }]));
 }
 
+/**
+ * A direct owner/admin adjustment since §73 runs through the approval
+ * service: the payment as it stands (read, then locked), the adjustment,
+ * an approval row naming the actor as requester and approver, and audit
+ * lines - one transaction. Answered by SQL text, not call order; an
+ * unexpected statement fails the test.
+ */
+function directAdjustmentDb(adjustmentRow: Record<string, unknown>) {
+  const paymentSnapshotRow = {
+    id: PAYMENT_ID, enrollment_id: ENROLLMENT_ID, amount: '100.00', status: 'confirmed', date: '2026-01-01',
+    payment_method: 'cash', reference_number: null, payment_type: 'lesson', notes: null,
+    student_id: '550e8400-e29b-41d4-a716-446655440003',
+  };
+  const shared = (sql: string) => {
+    if (/FROM payments p\s+JOIN enrollments/.test(sql)) return queryResult([paymentSnapshotRow]);
+    if (/AS total, count\(\*\) AS n/.test(sql)) return queryResult([{ total: '0', n: '0' }]);
+    if (/FROM tenant_settings/.test(sql)) return queryResult([{ timezone: 'America/Los_Angeles' }]);
+    return null;
+  };
+  mockQuery.mockImplementation(async (sql: string) => {
+    const hit = shared(sql);
+    if (hit) return hit;
+    throw new Error(`unexpected pool query: ${sql}`);
+  });
+  mockClientQuery.mockImplementation(async (sql: string) => {
+    if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return queryResult([]);
+    const hit = shared(sql);
+    if (hit) return hit;
+    if (/SELECT id, tenant_id, amount, status\s+FROM payments/.test(sql)) {
+      return queryResult([{ id: PAYMENT_ID, tenant_id: TENANT_ID, amount: '100.00', status: 'confirmed' }]);
+    }
+    if (/total_adjusted/.test(sql)) return queryResult([{ total_adjusted: '0' }]);
+    if (/to_char\(now\(\)/.test(sql)) return queryResult([{ created_at_iso: '2026-01-01T00:00:00.000Z' }]);
+    if (/INSERT INTO payment_adjustments/.test(sql)) return queryResult([adjustmentRow]);
+    if (/INSERT INTO approval_requests/.test(sql)) {
+      return queryResult([{
+        id: 'req-1', tenant_id: TENANT_ID, request_type: 'payment_refund', subject_type: 'payment',
+        subject_id: PAYMENT_ID, amount: null, status: 'approved', direct: true,
+        requested_by: adjustmentRow.created_by, requested_at: '2026-01-01T00:00:00.000Z',
+        decided_by: adjustmentRow.created_by, decided_at: '2026-01-01T00:00:00.000Z',
+      }]);
+    }
+    if (/INSERT INTO audit_log/.test(sql)) return queryResult([]);
+    throw new Error(`unexpected client query: ${sql}`);
+  });
+}
+
 describe('POST /payments/:id/adjustments - role gating (owner/admin only, staff gets 403)', () => {
   beforeEach(() => {
     resetMockQuery();
@@ -67,22 +114,12 @@ describe('POST /payments/:id/adjustments - role gating (owner/admin only, staff 
     const { default: app } = await import('../app');
     const token = signToken('admin-1', 'admin');
     asRole('admin');
-    mockQuery.mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])); // getTenantSettings
-
-    mockClientQuery
-      .mockResolvedValueOnce(queryResult([])) // BEGIN
-      .mockResolvedValueOnce(queryResult([{ id: PAYMENT_ID, tenant_id: TENANT_ID, amount: '100.00', status: 'confirmed' }]))
-      .mockResolvedValueOnce(queryResult([{ total_adjusted: '0' }]))
-      .mockResolvedValueOnce(queryResult([{ created_at_iso: '2026-01-01T00:00:00.000Z' }])) // to_char(now()...)
-      .mockResolvedValueOnce(
-        queryResult([{
-          id: 'adj-1', tenant_id: TENANT_ID, payment_id: PAYMENT_ID, adjustment_type: 'refund',
-          amount: '25.00', reason_code: 'overpaid', note: null, refund_method: 'zelle', created_by: 'admin-1',
-          created_at: '2026-01-01T00:00:00.000Z', ledger_hash: 'abc', ledger_txid: null,
-          created_at_date_local: '2025-12-31',
-        }])
-      )
-      .mockResolvedValueOnce(queryResult([])); // COMMIT
+    directAdjustmentDb({
+      id: 'adj-1', tenant_id: TENANT_ID, payment_id: PAYMENT_ID, adjustment_type: 'refund',
+      amount: '25.00', reason_code: 'overpaid', note: null, refund_method: 'zelle', created_by: 'admin-1',
+      created_at: '2026-01-01T00:00:00.000Z', ledger_hash: 'abc', ledger_txid: null,
+      created_at_date_local: '2025-12-31',
+    });
 
     // RefundDialog's real payload (an empty note is sent as undefined,
     // so JSON leaves it out).
@@ -122,22 +159,12 @@ describe('POST /payments/:id/adjustments - role gating (owner/admin only, staff 
     const { default: app } = await import('../app');
     const token = signToken('owner-1', 'owner');
     asRole('owner');
-    mockQuery.mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])); // getTenantSettings
-
-    mockClientQuery
-      .mockResolvedValueOnce(queryResult([])) // BEGIN
-      .mockResolvedValueOnce(queryResult([{ id: PAYMENT_ID, tenant_id: TENANT_ID, amount: '100.00', status: 'confirmed' }]))
-      .mockResolvedValueOnce(queryResult([{ total_adjusted: '0' }]))
-      .mockResolvedValueOnce(queryResult([{ created_at_iso: '2026-01-01T00:00:00.000Z' }])) // to_char(now()...)
-      .mockResolvedValueOnce(
-        queryResult([{
-          id: 'adj-2', tenant_id: TENANT_ID, payment_id: PAYMENT_ID, adjustment_type: 'void',
-          amount: '100.00', reason_code: 'entered_in_error', note: null, created_by: 'owner-1',
-          created_at: '2026-01-01T00:00:00.000Z', ledger_hash: 'def', ledger_txid: null,
-          created_at_date_local: '2025-12-31',
-        }])
-      )
-      .mockResolvedValueOnce(queryResult([])); // COMMIT
+    directAdjustmentDb({
+      id: 'adj-2', tenant_id: TENANT_ID, payment_id: PAYMENT_ID, adjustment_type: 'void',
+      amount: '100.00', reason_code: 'entered_in_error', note: null, created_by: 'owner-1',
+      created_at: '2026-01-01T00:00:00.000Z', ledger_hash: 'def', ledger_txid: null,
+      created_at_date_local: '2025-12-31',
+    });
 
     const res = await request(app)
       .post(`/api/v1/payments/${PAYMENT_ID}/adjustments`)

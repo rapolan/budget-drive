@@ -137,9 +137,27 @@ describe('real-Postgres: student delete never destroys records (fix/student-dele
     }
   }
 
+  // Certificates are guarded since §73 (migration 015: never deleted) -
+  // test teardown only, same pattern as payment_adjustments above.
+  async function deleteCertificates(tid: string) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('ALTER TABLE certificates DISABLE TRIGGER USER');
+      await client.query('DELETE FROM certificates WHERE tenant_id = $1', [tid]);
+      await client.query('ALTER TABLE certificates ENABLE TRIGGER USER');
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
   async function cleanTenantData(tid: string) {
     await deleteAdjustments(tid);
-    await pool.query('DELETE FROM certificates WHERE tenant_id = $1', [tid]);
+    await deleteCertificates(tid);
     await pool.query('DELETE FROM leads WHERE tenant_id = $1', [tid]);
     await pool.query('DELETE FROM follow_ups WHERE tenant_id = $1', [tid]);
     await pool.query('DELETE FROM de_cohorts WHERE tenant_id = $1', [tid]);

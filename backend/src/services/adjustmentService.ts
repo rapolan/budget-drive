@@ -162,7 +162,7 @@ export async function getAdjustmentsForPayments(paymentIds: string[], tenantId: 
   return map;
 }
 
-interface CreateAdjustmentInput {
+export interface CreateAdjustmentInput {
   adjustmentType: AdjustmentType;
   // Required for 'refund'; ignored (the full remaining amount is used
   // instead) for 'void' - the task's own rule ("a void always covers the
@@ -295,7 +295,31 @@ export async function createAdjustment(
   const client = await getClient();
   try {
     await client.query('BEGIN');
+    const adjustment = await createAdjustmentTx(client, tenantId, paymentId, userId, input);
+    await client.query('COMMIT');
+    return adjustment;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
 
+/**
+ * createAdjustment's body, on the caller's open transaction (approvals,
+ * docs/ARCHITECTURE.md §73: the adjustment, the approval decision and the
+ * audit lines commit together or not at all). Locks the payment itself.
+ */
+export async function createAdjustmentTx(
+  client: Queryable,
+  tenantId: string,
+  paymentId: string,
+  userId: string,
+  input: CreateAdjustmentInput
+): Promise<PaymentAdjustment> {
+  assertAdjustmentFields(input);
+  {
     const lockedPayment = await client.query(
       `SELECT id, tenant_id, amount, status
        FROM payments
@@ -385,8 +409,6 @@ export async function createAdjustment(
       timezone,
     });
 
-    await client.query('COMMIT');
-
     logger.info('Payment adjustment created', {
       tenantId,
       paymentId,
@@ -395,11 +417,6 @@ export async function createAdjustment(
     });
 
     return adjustment;
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    client.release();
   }
 }
 
