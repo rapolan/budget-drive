@@ -10,7 +10,8 @@ import * as studentGuardianService from '../services/studentGuardianService';
 import * as enrollmentService from '../services/enrollmentService';
 import * as paymentReportingService from '../services/paymentReportingService';
 import * as closeOutService from '../services/closeOutService';
-import * as creditRefundService from '../services/creditRefundService';
+import * as approvalService from '../services/approvalService';
+import { actorFrom } from './approvalController';
 import * as lessonService from '../services/lessonService';
 import { getTenantSettings } from '../services/tenantService';
 import { getTenantId } from '../middleware/tenantContext';
@@ -644,7 +645,15 @@ export const refundStudentCredit = asyncHandler(async (req: Request, res: Respon
   if (!userId) {
     throw new AppError('User context required', 401);
   }
-  const result = await creditRefundService.refundStudentCredit(tenantId, req.params.id, userId, req.body);
+  // Owner/admin acting directly (§73): logged as requester and approver.
+  const body = req.body ?? {};
+  const result = await approvalService.actDirectly(tenantId, actorFrom(req), {
+    requestType: 'credit_refund',
+    subjectId: req.params.id,
+    reasonCode: body.reasonCode,
+    note: body.note ?? null,
+    details: { refunds: body.refunds },
+  });
   res.status(201).json({ success: true, data: result, message: 'Credit refunded' });
 });
 
@@ -659,7 +668,16 @@ export const writeOffStudentBalance = asyncHandler(async (req: Request, res: Res
   if (!userId) {
     throw new AppError('User context required', 401);
   }
-  const result = await closeOutService.writeOffStudentBalance(tenantId, req.params.id, userId, req.body);
+  // Owner/admin acting directly (§73). expectedOutstanding is always passed
+  // (even when missing) so the dialog's cross-check runs exactly as before.
+  const body = req.body ?? {};
+  const result = await approvalService.actDirectly(tenantId, actorFrom(req), {
+    requestType: 'write_off',
+    subjectId: req.params.id,
+    reasonCode: body.reasonCode,
+    note: body.note ?? null,
+    details: { expectedOutstanding: body.expectedOutstanding },
+  });
   res.json({ success: true, data: result, message: 'Balance written off' });
 });
 

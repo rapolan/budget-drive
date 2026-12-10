@@ -6,8 +6,20 @@
 import { Request, Response } from 'express';
 import { asyncHandler } from '../middleware/errorHandler';
 import * as certificateService from '../services/certificateService';
-import { completeAndIssueDeCertificate as completeAndIssueDeCertificateService } from '../services/enrollmentService';
+import * as approvalService from '../services/approvalService';
+import { actorFrom } from './approvalController';
 import { getTenantId } from '../middleware/tenantContext';
+
+/** The issue fields of a record / complete-and-issue body. */
+function issueDetails(body: Record<string, unknown> | undefined, mode: 'record' | 'complete_and_issue') {
+  const b = body ?? {};
+  return {
+    serialNumber: b.serialNumber,
+    issueDate: b.issueDate,
+    issuedByInstructorId: b.issuedByInstructorId ?? null,
+    mode,
+  };
+}
 
 /**
  * @route   GET /api/v1/certificates/worklist
@@ -121,10 +133,18 @@ export const getCertificateDetail = asyncHandler(async (req: Request, res: Respo
  */
 export const recordCertificate = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = getTenantId(req);
-  const userId = req.user?.userId;
   const { enrollmentId } = req.params;
 
-  const certificate = await certificateService.recordCertificate(enrollmentId, tenantId, req.body, userId);
+  // Issuing directly (§73): owner/admin always; staff only when the school
+  // has "Staff can issue certificates" on (else 403 - staff prepare one for
+  // review through POST /approvals instead). Logged as prepared and
+  // approved by the same person.
+  const certificate = await approvalService.actDirectly(tenantId, actorFrom(req), {
+    requestType: 'certificate_issue',
+    subjectId: enrollmentId,
+    note: null,
+    details: issueDetails(req.body, 'record'),
+  });
 
   res.status(201).json({
     success: true,
@@ -142,15 +162,49 @@ export const recordCertificate = asyncHandler(async (req: Request, res: Response
  */
 export const completeAndIssueDeCertificate = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = getTenantId(req);
-  const userId = req.user?.userId;
   const { enrollmentId } = req.params;
 
-  const result = await completeAndIssueDeCertificateService(enrollmentId, tenantId, req.body, userId);
+  // Same rule as recordCertificate above (§73).
+  const result = await approvalService.actDirectly(tenantId, actorFrom(req), {
+    requestType: 'certificate_issue',
+    subjectId: enrollmentId,
+    note: null,
+    details: issueDetails(req.body, 'complete_and_issue'),
+  });
 
   res.status(201).json({
     success: true,
     data: result,
     message: 'Enrollment completed and certificate recorded',
+  });
+});
+
+/**
+ * @route   POST /api/v1/certificates/:id/void-issued
+ * @body    { reason, reissue?: { serialNumber, issueDate, issuedByInstructorId? } }
+ * @desc    Void an ISSUED certificate (§73): the record stays, with its
+ *          serial, who voided it, when and why. A correction is void +
+ *          reissue - with `reissue`, a new certificate (new serial) is
+ *          recorded on the same enrollment in the same step, linked back.
+ *          Never an edit. Staff ask through POST /approvals.
+ * @access  owner/admin
+ */
+export const voidIssuedCertificate = asyncHandler(async (req: Request, res: Response) => {
+  const tenantId = getTenantId(req);
+  const { id } = req.params;
+  const body = req.body ?? {};
+
+  const result = await approvalService.actDirectly(tenantId, actorFrom(req), {
+    requestType: 'certificate_void',
+    subjectId: id,
+    note: body.reason ?? null,
+    details: { reissue: body.reissue ?? null },
+  });
+
+  res.json({
+    success: true,
+    data: result,
+    message: body.reissue ? 'Certificate voided and reissued' : 'Certificate voided',
   });
 });
 

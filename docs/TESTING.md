@@ -2713,6 +2713,56 @@ See `docs/ARCHITECTURE.md` §72. Backend real-database tests use `TZ=UTC` and `T
   - A new third test proves another connection never sees the change.
 - Full backend suite (TZ=UTC, real database), 3 runs in a row: 185 files and 1820 tests passed each time.
 
+### 2.106 Approvals: request -> approve, payments void never delete, certificates prepare -> approve (feat/approvals)
+
+See `docs/ARCHITECTURE.md` §73. Backend real-database tests use `TEST_DATABASE_URL` as in §2.99; the test database needs migration 015.
+
+**Backend:**
+
+- `approvalsRealDb.integration.test.ts` (new, real routes with the frontend payloads; two schools):
+  - a staff refund request changes nothing until an owner approves; it then happens once, and both the request and the approval are logged;
+  - a decline changes nothing and needs a reason;
+  - staff approving or declining -> 403 with the database unchanged; viewer and instructor -> 403 on every approvals route;
+  - one pending request per record and type (409); another school's request is invisible (404);
+  - an owner/admin direct action is logged with requester = approver and kept out of the lists;
+  - a request approved after its payment changed -> 409 `RECORD_CHANGED` with both versions, then 200 with `confirmSnapshotHash`, `reconfirmed = true`;
+  - a voided payment is out of totals and balances and kept in history; no hard-delete path remains (`DELETE /payments/:id` -> 409, and a static scan finds no `DELETE FROM payments` in the services);
+  - correction = void + linked new payment; write-off and credit refund requests; fee waivers (instructor-payee -> 403 for staff);
+  - certificates: setting off -> staff can't issue (403) but can prepare; setting on -> staff issue, logged; only the owner can change the setting (admin -> 403);
+  - void + reissue keeps both records, the void keeps its serial and reason, the fingerprint is reproducible from salt + canonical bytes, and the database guards refuse delete, edit and a second void.
+  - Teardown clears the guarded tables with `SET LOCAL session_replication_role = 'replica'` (no table lock) in the same order the older teardowns lock them, and retries on 40P01. The first version used `ALTER TABLE ... DISABLE TRIGGER` and deadlocked about 1 run in 3 in the full suite.
+- `canonicalCertificate.test.ts` (new): a pinned canonical string, SHA-256 and salted fingerprint; the same record gives the same bytes in any field-building order; repeat calls are identical; any covered field change changes the hash; NFC; a non-`YYYY-MM-DD` date throws; no field could hold personal data. Passes under `TZ=UTC` and `TZ=America/Los_Angeles`.
+- `apiRoutePermissions.test.ts` and `fixtures/routeRoleMatrix.txt`: the 6 approvals routes (O A S), certificate issue (O A S, staff gated in the service), `void-issued` and `correct` (O A).
+- `certificateService.test.ts`, `enrollmentCompleteAndIssueDeCertificate.test.ts`, `paymentAdjustmentRoutes.test.ts`, `rolesModelRealDb`, `studentDeleteRealDb`: updated for the new query order, the guarded certificates table and the direct-action path; responses and error wording unchanged.
+
+**Frontend (Vitest, in UTC and America/Los_Angeles):**
+
+- `Approvals.test.tsx` (new): owner approves; decline needs a reason; `RECORD_CHANGED` shows both versions and approves with the current hash; staff see only their own requests with the decline reason and no Approve; staff with the setting on get "Certificates to approve".
+- `components/approvals/requestMode.test.tsx` (new): Refund, Void, Correction and Write-off in request mode each send one `POST /approvals` with every key present and never call the direct endpoint.
+- `Certificates.test.tsx`: staff prepare (the request payload, nothing recorded); setting on -> direct record; the "Waiting for approval" chip; owner void + reissue; staff request void; the void/reissue pair by serial.
+- `BalanceBox.test.tsx`: staff "Request credit refund" / "Request write-off" open the dialogs in request mode.
+- `Sidebar.test.tsx`: the Approvals link for office roles with its count; none for instructor or viewer.
+- `Settings.test.tsx`: the owner turns on "Staff can issue certificates"; an admin sees it disabled.
+
+**Run against the old code** (worktrees of main at 5adbe64, the new and changed tests copied in):
+
+- Backend: `approvalsRealDb` 14 of 15 failed (only "no hard-delete path" passed: `DELETE /payments/:id` already returned 409); `canonicalCertificate.test.ts` failed to load (module missing); `apiRoutePermissions` 4 failed (pinned matrix, staff lists, approvals routes, certificate issue). The changed `rolesModelRealDb` certificate test passes on both.
+- Frontend: 14 failed (Certificates 6, Sidebar 5, Settings 2, BalanceBox 1); `Approvals.test.tsx` and `requestMode.test.tsx` failed to load (page and modes missing).
+
+**Suites:** backend 187 files / 1846 tests pass under UTC (4 full runs in a row after the teardown fix). Under `TZ=America/Los_Angeles` the same except 2 existing tests that assume a UTC process clock (`tenantTimeHostileClock`, `migration006RealBackfill`); they fail the same way on main (the backend `.env` pins `TZ=UTC`). Frontend 106 files / 1333 tests pass in both zones. tsc, lint (0 errors, no new warnings) and both builds clean.
+
+**Click-through (Playwright, against `npm run local-env`):** `--config=playwright.approvals.config.ts` (new, **writes**; restart local-env before running again), 375px and 1280px:
+
+- staff: "Request refund" from the payment history menu opens the request dialog and sends one `POST /approvals` (201, every key present); My requests shows it waiting, no Approve; the sidebar count; Certificates offers "Prepare for review", never Record void;
+- owner: Waiting for approval; decline needs a reason (200); approve a void (200); a refund whose payment changed -> 409, the "When asked / Now" table, "Approve as it is now" -> 200 with the hash; Decided shows both; the voided payment stays in the student's history with `netPaid` 0; Settings > Features "Staff can issue certificates" off and editable;
+- admin: the Approvals page; the setting is disabled;
+- instructor and viewer: no Approvals link; `/approvals` bounces;
+- no failed API call except the one expected 409, and no sideways scrolling at 375px.
+
+`roles-model` (§2.105) passes again on the same data: 12 of 12. Its instructor test had pinned "No-show, Nov 30", but the fake data books that lesson 9 days before today, so it now matches any "No-show, Mon D" date.
+
+**Pass:** approvals 10, roles-model 12.
+
 ---
 
 ## 3. Known issues to route around

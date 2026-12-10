@@ -1,12 +1,22 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
 
-vi.mock('../config/database', () => ({ query: mockQuery }));
+// recordVoid runs its own transaction since §73 (the void and its audit
+// line commit together): the client's statements go to the same mockQuery,
+// BEGIN/COMMIT/ROLLBACK aside, so call indexes below read straight through.
+vi.mock('../config/database', () => ({
+  query: mockQuery,
+  getClient: async () => ({
+    query: (sql: string, params?: unknown[]) =>
+      /^(BEGIN|COMMIT|ROLLBACK)$/.test(sql) ? Promise.resolve({ rows: [], rowCount: 0 }) : mockQuery(sql, params),
+    release: () => undefined,
+  }),
+}));
 
-const TENANT_ID = 'tenant-abc';
-const ENROLLMENT_ID = 'enrollment-1';
+const TENANT_ID = '11111111-1111-4111-8111-111111111111'; // uuids: the canonical record (§73) validates them
+const ENROLLMENT_ID = '22222222-2222-4222-8222-222222222222';
 const STUDENT_ID = 'student-1';
-const INSTRUCTOR_ID = 'instructor-1';
+const INSTRUCTOR_ID = '33333333-3333-4333-8333-333333333333';
 
 describe('certificateService.getAwaitingCertificateWorklist', () => {
   beforeEach(() => {
@@ -300,6 +310,9 @@ describe('certificateService.recordCertificate', () => {
       .mockResolvedValueOnce(queryResult([])) // no existing certificate for this enrollment
       .mockResolvedValueOnce(queryResult([])) // serial not in use
       .mockResolvedValueOnce(queryResult([{ instructor_id: INSTRUCTOR_ID }])) // default instructor lookup
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // §73: tenant zone for the canonical record
+      .mockResolvedValueOnce(queryResult([{ program_type: 'driver_training', completion_date: '2026-07-31', hours_completed: '6' }])) // §73: enrollment facts
+      .mockResolvedValueOnce(queryResult([{ identity_id: null }])) // §73: preparer = approver identity (one lookup)
       .mockResolvedValueOnce(
         queryResult([{
           id: 'cert-1',
@@ -327,7 +340,7 @@ describe('certificateService.recordCertificate', () => {
     expect(certificate.issuedByInstructorId).toBe(INSTRUCTOR_ID);
     expect(certificate.completionHash).toBe('abc123');
 
-    const [insertSql, insertParams] = mockQuery.mock.calls[5];
+    const [insertSql, insertParams] = mockQuery.mock.calls[8];
     expect(insertSql).toMatch(/form_type/);
     expect(insertParams).toContain('DL_400D');
   });
@@ -389,6 +402,9 @@ describe('certificateService.recordCertificate', () => {
       .mockResolvedValueOnce(queryResult([])) // serial not in use
       .mockResolvedValueOnce(queryResult([])) // default instructor lookup: no completed lesson
       .mockResolvedValueOnce(queryResult([{ teacher_instructor_id: INSTRUCTOR_ID }])) // home cohort's teacher
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // §73: tenant zone
+      .mockResolvedValueOnce(queryResult([])) // §73: enrollment facts
+      .mockResolvedValueOnce(queryResult([])) // §73: identity lookup
       .mockResolvedValueOnce(
         queryResult([{
           id: 'cert-de-1',
@@ -414,7 +430,7 @@ describe('certificateService.recordCertificate', () => {
     expect(certificate.formType).toBe('DL_400B');
     expect(certificate.issuedByInstructorId).toBe(INSTRUCTOR_ID);
 
-    const [insertSql, insertParams] = mockQuery.mock.calls[6];
+    const [insertSql, insertParams] = mockQuery.mock.calls[9];
     expect(insertSql).toMatch(/form_type/);
     expect(insertParams).toContain('DL_400B');
   });
@@ -434,6 +450,9 @@ describe('certificateService.recordCertificate', () => {
       .mockResolvedValueOnce(queryResult([])) // serial not in use
       .mockResolvedValueOnce(queryResult([])) // default instructor lookup: no completed lesson
       .mockResolvedValueOnce(queryResult([])) // default instructor lookup: no home cohort (online has none)
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // §73: tenant zone
+      .mockResolvedValueOnce(queryResult([])) // §73: enrollment facts
+      .mockResolvedValueOnce(queryResult([])) // §73: identity lookup
       .mockResolvedValueOnce(
         queryResult([{
           id: 'cert-de-2',
@@ -458,7 +477,7 @@ describe('certificateService.recordCertificate', () => {
 
     expect(certificate.formType).toBe('DL_400C');
 
-    const [insertSql, insertParams] = mockQuery.mock.calls[6];
+    const [insertSql, insertParams] = mockQuery.mock.calls[9];
     expect(insertSql).toMatch(/form_type/);
     expect(insertParams).toContain('DL_400C');
   });
@@ -530,7 +549,8 @@ describe('certificateService.recordVoid', () => {
           issued_by_instructor_id: null,
           recorded_by: 'user-1',
         }])
-      );
+      )
+      .mockResolvedValueOnce(queryResult([])); // §73: audit line (certificate.blank_voided)
 
     const certificate = await recordVoid(
       TENANT_ID,
@@ -677,6 +697,7 @@ describe('certificateService.getIssuedLog', () => {
   it('returns an issued record with student and instructor names joined in', async () => {
     const { getIssuedLog } = await import('../services/certificateService');
 
+    mockQuery.mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])); // §73: tenant zone (voided-on date)
     mockQuery.mockResolvedValueOnce(
       queryResult([
         {
@@ -710,6 +731,7 @@ describe('certificateService.getIssuedLog', () => {
   it('carries formType for a DE certificate too - the program-tab filter discriminator on this ONE unified log', async () => {
     const { getIssuedLog } = await import('../services/certificateService');
 
+    mockQuery.mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])); // §73: tenant zone (voided-on date)
     mockQuery.mockResolvedValueOnce(
       queryResult([
         {
@@ -738,6 +760,7 @@ describe('certificateService.getIssuedLog', () => {
   it('returns a void record with null student and instructor fields', async () => {
     const { getIssuedLog } = await import('../services/certificateService');
 
+    mockQuery.mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])); // §73: tenant zone (voided-on date)
     mockQuery.mockResolvedValueOnce(
       queryResult([
         {
@@ -771,6 +794,7 @@ describe('certificateService.getIssuedLog', () => {
   it('returns an empty array when nothing has been recorded', async () => {
     const { getIssuedLog } = await import('../services/certificateService');
 
+    mockQuery.mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])); // §73: tenant zone (voided-on date)
     mockQuery.mockResolvedValueOnce(queryResult([]));
 
     const log = await getIssuedLog(TENANT_ID);

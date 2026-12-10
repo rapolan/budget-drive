@@ -19,3 +19,4 @@ export { certificatesApi } from './certificates';
 export { classroomApi } from './classroom';
 export { signupApi } from './signup';
 export { onboardingApi } from './onboarding';
+export { approvalsApi } from './approvals';

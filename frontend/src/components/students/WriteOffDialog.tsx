@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
-import { studentsApi } from '@/api';
+import { studentsApi, approvalsApi } from '@/api';
+import { newApprovalRequest } from '@/api/approvals';
 import { ModalShell } from '@/components/common';
+import { ApprovalNotice } from '@/components/approvals/ApprovalNotice';
 import { apiErrorCode, apiErrorMessage } from '@/utils/apiErrorMessage';
 import { WRITE_OFF_REASONS } from '@/utils/closeOutReasons';
 import { formatMoney } from '@/utils/moneyFormat';
@@ -13,6 +15,9 @@ interface WriteOffDialogProps {
   // (every enrollment, from the server); null renders nothing.
   student: { id: string; fullName: string; owed: number } | null;
   onClose: () => void;
+  // §73: 'request' (staff) asks an owner/admin; the approver writes off
+  // whatever is owed when they approve, after seeing it.
+  mode?: 'direct' | 'request';
 }
 
 /**
@@ -23,7 +28,8 @@ interface WriteOffDialogProps {
  * the balance; if it changed, the lists refresh and the user reopens it to
  * review the new amount.
  */
-export const WriteOffDialog: React.FC<WriteOffDialogProps> = ({ student, onClose }) => {
+export const WriteOffDialog: React.FC<WriteOffDialogProps> = ({ student, onClose, mode = 'direct' }) => {
+  const isRequest = mode === 'request';
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
 
@@ -31,11 +37,17 @@ export const WriteOffDialog: React.FC<WriteOffDialogProps> = ({ student, onClose
     queryClient.invalidateQueries({ queryKey: ['students'] });
     queryClient.invalidateQueries({ queryKey: ['payments'] });
     queryClient.invalidateQueries({ queryKey: ['archive'] });
+    queryClient.invalidateQueries({ queryKey: ['approvals'] });
   };
 
   const mutation = useMutation({
-    mutationFn: ({ reasonCode, note }: { reasonCode: string; note: string | null }) =>
-      studentsApi.writeOff(student!.id, { reasonCode, note, expectedOutstanding: student!.owed }),
+    mutationFn: async ({ reasonCode, note }: { reasonCode: string; note: string | null }) => {
+      if (isRequest) {
+        await approvalsApi.create(newApprovalRequest('write_off', student!.id, { reasonCode, note }));
+        return;
+      }
+      await studentsApi.writeOff(student!.id, { reasonCode, note, expectedOutstanding: student!.owed });
+    },
     onSuccess: () => {
       refresh();
       setError(null);
@@ -52,7 +64,9 @@ export const WriteOffDialog: React.FC<WriteOffDialogProps> = ({ student, onClose
   return (
     <ModalShell maxWidth="max-w-md">
       <div className="flex items-center justify-between border-b border-edge-glass/40 px-6 py-4">
-        <h2 className="text-lg font-semibold text-tx-primary">Write off {student.fullName}'s balance</h2>
+        <h2 className="text-lg font-semibold text-tx-primary">
+          {isRequest ? `Request a write-off for ${student.fullName}` : `Write off ${student.fullName}'s balance`}
+        </h2>
         <button
           type="button"
           onClick={onClose}
@@ -63,6 +77,7 @@ export const WriteOffDialog: React.FC<WriteOffDialogProps> = ({ student, onClose
         </button>
       </div>
       <div className="space-y-3 px-6 py-5">
+        {isRequest && <ApprovalNotice />}
         <p className="text-sm text-tx-secondary">
           This writes off the full {formatMoney(student.owed)} still owed. It is recorded with its reason and can be
           reversed later from the student's record.
@@ -71,7 +86,7 @@ export const WriteOffDialog: React.FC<WriteOffDialogProps> = ({ student, onClose
           idPrefix="who-owes-write-off"
           reasons={WRITE_OFF_REASONS}
           label="Write-off reason"
-          confirmLabel={`Write off ${formatMoney(student.owed)}`}
+          confirmLabel={isRequest ? `Ask to write off ${formatMoney(student.owed)}` : `Write off ${formatMoney(student.owed)}`}
           pending={mutation.isPending}
           onCancel={onClose}
           onConfirm={(reasonCode, note) => mutation.mutate({ reasonCode, note })}

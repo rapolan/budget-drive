@@ -189,7 +189,8 @@ test('phone / instructor: "Owed to you" lists an off-roster fee with phone; Paid
   await expect(page.getByRole('heading', { name: 'My Students' })).toBeVisible();
   await expect(diegoRow(page), 'Diego owes Marcus in the fake data').toBeVisible();
   await expect(diegoRow(page)).toContainText('$50');
-  await expect(diegoRow(page)).toContainText('No-show, Nov 30');
+  // The fake data books it 9 days before today, so the date moves.
+  await expect(diegoRow(page)).toContainText(/No-show, [A-Z][a-z]{2} \d{1,2}/);
   await expect(diegoRow(page)).toContainText('Outstanding');
   await expect(diegoRow(page).getByRole('link')).toHaveAttribute('href', /^tel:/);
   // Diego isn't on the roster, and his record stays closed to Marcus.

@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
-import { paymentsApi } from '@/api';
+import { paymentsApi, approvalsApi } from '@/api';
+import { newApprovalRequest } from '@/api/approvals';
 import { ModalShell, Button } from '@/components/common';
+import { ApprovalNotice } from '@/components/approvals/ApprovalNotice';
 import type { Payment, AdjustmentReasonCode } from '@/types';
 import { formatMoney } from '@/utils/moneyFormat';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
@@ -17,6 +19,9 @@ interface RefundDialogProps {
   // computed by the caller (payment.netPaid), not recomputed here.
   remainingAmount: number;
   studentName: string;
+  // §73: 'request' (staff) sends it to an owner/admin for approval -
+  // nothing changes until it is approved. Default 'direct' (owner/admin).
+  mode?: 'direct' | 'request';
 }
 
 /**
@@ -29,7 +34,15 @@ interface RefundDialogProps {
  * edit to the original. Submits via POST /payments/:id/adjustments
  * (adjustmentType: 'refund').
  */
-export const RefundDialog: React.FC<RefundDialogProps> = ({ isOpen, onClose, payment, remainingAmount, studentName }) => {
+export const RefundDialog: React.FC<RefundDialogProps> = ({
+  isOpen,
+  onClose,
+  payment,
+  remainingAmount,
+  studentName,
+  mode = 'direct',
+}) => {
+  const isRequest = mode === 'request';
   const queryClient = useQueryClient();
   const [amount, setAmount] = useState(remainingAmount);
   const [reasonCode, setReasonCode] = useState<AdjustmentReasonCode>('overpaid');
@@ -51,21 +64,36 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({ isOpen, onClose, pay
   }, [isOpen, remainingAmount, payment?.paymentMethod]);
 
   const mutation = useMutation({
-    mutationFn: () =>
-      paymentsApi.createAdjustment(payment!.id, {
+    mutationFn: async () => {
+      if (isRequest) {
+        await approvalsApi.create(
+          newApprovalRequest('payment_refund', payment!.id, {
+            amount,
+            reasonCode,
+            note: note.trim() || null,
+            details: { refundMethod },
+          })
+        );
+        return;
+      }
+      await paymentsApi.createAdjustment(payment!.id, {
         adjustmentType: 'refund',
         amount,
         reasonCode,
         note: note.trim() || undefined,
         refundMethod,
-      }),
+      });
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['payments'] });
       queryClient.invalidateQueries({ queryKey: ['students'] });
+      queryClient.invalidateQueries({ queryKey: ['approvals'] });
       onClose();
     },
     onError: (err: unknown) => {
-      setError(apiErrorMessage(err, 'Failed to record the refund. Please try again.'));
+      setError(
+        apiErrorMessage(err, isRequest ? 'Failed to send the request. Please try again.' : 'Failed to record the refund. Please try again.')
+      );
     },
   });
 
@@ -86,7 +114,7 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({ isOpen, onClose, pay
   return (
     <ModalShell maxWidth="max-w-md">
       <div className="flex items-center justify-between border-b border-edge-glass/40 px-6 py-4">
-        <h2 className="text-lg font-semibold text-tx-primary">Refund</h2>
+        <h2 className="text-lg font-semibold text-tx-primary">{isRequest ? 'Request a refund' : 'Refund'}</h2>
         <button
           type="button"
           onClick={onClose}
@@ -98,6 +126,7 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({ isOpen, onClose, pay
       </div>
 
       <form onSubmit={handleSubmit} className="px-6 py-5 space-y-4">
+        {isRequest && <ApprovalNotice />}
         <p className="text-sm text-tx-secondary">
           The original payment stays on record exactly as it is - this is recorded as a separate entry showing how
           the school returned the money to {studentName}.
@@ -194,7 +223,7 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({ isOpen, onClose, pay
             Cancel
           </Button>
           <Button type="submit" variant="primary" loading={mutation.isPending} disabled={!canSubmit}>
-            Refund {formatMoney(amount)}
+            {isRequest ? `Ask to refund ${formatMoney(amount)}` : `Refund ${formatMoney(amount)}`}
           </Button>
         </div>
       </form>

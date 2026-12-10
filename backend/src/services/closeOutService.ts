@@ -620,16 +620,49 @@ export async function writeOffStudentBalance(
   userId: string,
   input: WriteOffInput
 ): Promise<{ amountWrittenOff: number; writeOffIds: string[] }> {
-  const reasonCode = assertReason<WriteOffReason>(input.reasonCode, WRITE_OFF_REASONS, 'write-off reason', input.note);
+  assertWriteOffInput(input);
+  const client = await getClient();
+  try {
+    await client.query('BEGIN');
+    const result = await writeOffStudentBalanceTx(client, tenantId, studentId, userId, input);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/** The write-off reason, note and expected amount, checked (400). */
+export function assertWriteOffInput(input: WriteOffInput): {
+  reasonCode: WriteOffReason;
+  note: string | null;
+  expectedOutstanding: number;
+} {
+  const reasonCode = assertReason<WriteOffReason>(input?.reasonCode, WRITE_OFF_REASONS, 'write-off reason', input?.note);
   const note = cleanNote(input.note);
   const expectedOutstanding = Number(input.expectedOutstanding);
   if (!Number.isFinite(expectedOutstanding)) {
     throw new AppError('expectedOutstanding must be a number', 400);
   }
+  return { reasonCode, note, expectedOutstanding };
+}
 
-  const client = await getClient();
-  try {
-    await client.query('BEGIN');
+/**
+ * writeOffStudentBalance's body on the caller's open transaction
+ * (approvals, §73). Locks the student and enrollments itself.
+ */
+export async function writeOffStudentBalanceTx(
+  client: Queryable,
+  tenantId: string,
+  studentId: string,
+  userId: string,
+  input: WriteOffInput
+): Promise<{ amountWrittenOff: number; writeOffIds: string[] }> {
+  const { reasonCode, note, expectedOutstanding } = assertWriteOffInput(input);
+  {
     const studentResult = await client.query(
       `SELECT id, archived_at FROM students WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
       [studentId, tenantId]
@@ -686,14 +719,8 @@ export async function writeOffStudentBalance(
         })
       );
     }
-    await client.query('COMMIT');
     logger.info('Balance written off', { tenantId, studentId, amount: owed });
     return { amountWrittenOff: owed, writeOffIds };
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
   }
 }
 

@@ -128,6 +128,20 @@ A student is filed away only once their money is settled: not active, nothing ow
 
 See `docs/ARCHITECTURE.md` §67 for the schema, balance rules and seal contents.
 
+### Ask, Then Approve: Refunds, Write-offs, Waivers, Corrections and Certificates
+
+Front-desk staff handle the money every day, but some changes should have a second pair of eyes. Staff now **ask** for a refund, a void, a payment correction, a credit refund, a write-off or a fee waiver from the same places an owner would do it (the Balance box, the payment history menu, the student's fees). **Nothing changes until an owner or admin approves.** The **Approvals** page lists what is waiting, with a count in the sidebar; approving does the change once, declining needs a reason the requester can read, and staff follow their own requests and their status there. Owners and admins can still act directly; that is recorded too, with them as both asker and approver.
+
+A request is checked against the record as it is when it is approved, not when it was asked. If something changed in between (another refund, a new payment), the approver sees both versions side by side and must confirm the current one.
+
+**Payments are never deleted.** A wrong payment is voided with a reason, kept in its history and left out of every total and balance. A payment entered wrong is **corrected**: the original is voided and a new, linked payment records the right amount, date or method.
+
+**DMV certificates: prepare, then approve.** Staff check the hours, lessons and dates and fill in the certificate, then send it for review; an owner or admin approves and issues it. A school can turn on "Staff can issue certificates" (owner only, off by default). The same person may prepare and approve, and the record says so plainly. A mistake on an issued certificate is never edited: it is voided (its serial and reason stay in the log) and, in the same step, a new certificate is issued.
+
+Every request, approval, decline, void and certificate event is written to an append-only audit log. Each certificate also gets a fixed, byte-for-byte description and a private random salt, ready for a future tamper-evident record; nothing is published yet.
+
+See `docs/ARCHITECTURE.md` §73.
+
 ### Recording a Payment
 
 This is manual bookkeeping, not a payment processor - an admin is recording what already happened (cash handed over, a Venmo transfer received), not charging a card. A real processor integration (Stripe, Square) is a deliberately separate future phase.
@@ -390,7 +404,7 @@ BDP will issue digital certificates for:
 
 These credentials are cryptographically signed and stored in a privacy-preserving format, allowing for instant third-party verification (e.g., by insurance companies or DMVs) without sharing PII.
 
-**Course completion certificates attach to an enrollment, not a person** — a student who completes both driver education and driver training earns two certificates on two different DMV form types, which a person-level certificate couldn't express. This part is now built: see "Certificate Issuance Tracking" under Built Features above and `docs/ARCHITECTURE.md` §13 for the operational tracking feature (recording, void accounting, withdrawal transcripts), including a `completion_hash` computed and stored at record time, matching enrollment completion's own forward-compatibility pattern (`docs/ARCHITECTURE.md` §12). **The BRC-52 cryptographically-signed, third-party-verifiable credential described in this section remains future work** — no blockchain code exists for certificates yet, `ledger_txid` stays permanently `NULL`, and today's tracking is a plain operational compliance record, not a signed verifiable credential. See `docs/BLOCKCHAIN.md`.
+**Course completion certificates attach to an enrollment, not a person** — a student who completes both driver education and driver training earns two certificates on two different DMV form types, which a person-level certificate couldn't express. This part is now built: see "Certificate Issuance Tracking" under Built Features above and `docs/ARCHITECTURE.md` §13 for the operational tracking feature (recording, void accounting, withdrawal transcripts), including a `completion_hash` computed and stored at record time, matching enrollment completion's own forward-compatibility pattern (`docs/ARCHITECTURE.md` §12). Since §73 each certificate also carries a canonical serialization (`bdp.certificate.v1`: fixed field order, school-time dates, no personal data), a random per-certificate salt that is never returned or published, and `fingerprint` = SHA-256(salt + canonical bytes), set once at issue. Corrections are void + reissue as linked records, never edits. **The BRC-52 cryptographically-signed, third-party-verifiable credential described in this section remains future work** — no blockchain code exists for certificates yet, `ledger_txid` stays permanently `NULL`, and today's tracking is a plain operational compliance record, not a signed verifiable credential. See `docs/BLOCKCHAIN.md`.
 
 ---
 

@@ -131,8 +131,8 @@ O A S - -  POST /api/v1/classroom/cohorts/:id/join
 O A S - -  POST /api/v1/classroom/sessions/:id/attendance
 O A S - -  POST /api/v1/dashboard/alerts/:notificationId/dismiss
 O A S - -  POST /api/v1/dashboard/review-queue/:date/complete-all
-O A - - -  POST /api/v1/enrollments/:enrollmentId/certificate
-O A - - -  POST /api/v1/enrollments/:enrollmentId/complete-and-issue-de-certificate
+O A S - -  POST /api/v1/enrollments/:enrollmentId/certificate
+O A S - -  POST /api/v1/enrollments/:enrollmentId/complete-and-issue-de-certificate
 O A - - -  POST /api/v1/enrollments/:id/complete
 O A - - -  POST /api/v1/enrollments/:id/payment-arrangement
 O A - - -  POST /api/v1/enrollments/:id/reopen
@@ -192,3 +192,11 @@ O A S - -  PUT /api/v1/students/:id/guardians/:guardianId
 O A S - -  PUT /api/v1/students/:id/guardians/:guardianId/primary
 O - - - -  PUT /api/v1/tenant/settings
 O A S - -  PUT /api/v1/vehicles/:id
+O A S - -  GET /api/v1/approvals
+O A S - -  GET /api/v1/approvals/summary
+O A S - -  GET /api/v1/approvals/:id
+O A S - -  POST /api/v1/approvals
+O A S - -  POST /api/v1/approvals/:id/approve
+O A S - -  POST /api/v1/approvals/:id/decline
+O A - - -  POST /api/v1/certificates/:id/void-issued
+O A - - -  POST /api/v1/payments/:id/correct

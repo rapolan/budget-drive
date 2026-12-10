@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
-import { paymentsApi } from '@/api';
+import { paymentsApi, approvalsApi } from '@/api';
+import { newApprovalRequest } from '@/api/approvals';
 import { ModalShell, Button } from '@/components/common';
+import { ApprovalNotice } from '@/components/approvals/ApprovalNotice';
 import type { Payment, AdjustmentReasonCode } from '@/types';
 import { formatMoney } from '@/utils/moneyFormat';
 import { ADJUSTMENT_REASON_LABELS } from '@/utils/adjustmentReasons';
@@ -17,6 +19,8 @@ interface VoidDialogProps {
   // there is no amount field to edit.
   remainingAmount: number;
   onOpenRefund: () => void;
+  // §73: 'request' (staff) asks an owner/admin; nothing changes until approved.
+  mode?: 'direct' | 'request';
 }
 
 // Void's own reason list is a subset of the full adjustment reason set -
@@ -33,7 +37,15 @@ const VOID_REASON_CODES: AdjustmentReasonCode[] = ['entered_in_error', 'duplicat
  * required; note required for "Other". Submits via
  * POST /payments/:id/adjustments (adjustmentType: 'void').
  */
-export const VoidDialog: React.FC<VoidDialogProps> = ({ isOpen, onClose, payment, remainingAmount, onOpenRefund }) => {
+export const VoidDialog: React.FC<VoidDialogProps> = ({
+  isOpen,
+  onClose,
+  payment,
+  remainingAmount,
+  onOpenRefund,
+  mode = 'direct',
+}) => {
+  const isRequest = mode === 'request';
   const queryClient = useQueryClient();
   const [reasonCode, setReasonCode] = useState<AdjustmentReasonCode>('entered_in_error');
   const [note, setNote] = useState('');
@@ -48,19 +60,29 @@ export const VoidDialog: React.FC<VoidDialogProps> = ({ isOpen, onClose, payment
   }, [isOpen]);
 
   const mutation = useMutation({
-    mutationFn: () =>
-      paymentsApi.createAdjustment(payment!.id, {
+    mutationFn: async () => {
+      if (isRequest) {
+        await approvalsApi.create(
+          newApprovalRequest('payment_void', payment!.id, { reasonCode, note: note.trim() || null })
+        );
+        return;
+      }
+      await paymentsApi.createAdjustment(payment!.id, {
         adjustmentType: 'void',
         reasonCode,
         note: note.trim() || undefined,
-      }),
+      });
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['payments'] });
       queryClient.invalidateQueries({ queryKey: ['students'] });
+      queryClient.invalidateQueries({ queryKey: ['approvals'] });
       onClose();
     },
     onError: (err: unknown) => {
-      setError(apiErrorMessage(err, 'Failed to void this payment. Please try again.'));
+      setError(
+        apiErrorMessage(err, isRequest ? 'Failed to send the request. Please try again.' : 'Failed to void this payment. Please try again.')
+      );
     },
   });
 
@@ -79,7 +101,7 @@ export const VoidDialog: React.FC<VoidDialogProps> = ({ isOpen, onClose, payment
   return (
     <ModalShell maxWidth="max-w-md">
       <div className="flex items-center justify-between border-b border-edge-glass/40 px-6 py-4">
-        <h2 className="text-lg font-semibold text-tx-primary">Void</h2>
+        <h2 className="text-lg font-semibold text-tx-primary">{isRequest ? 'Request a void' : 'Void'}</h2>
         <button
           type="button"
           onClick={onClose}
@@ -91,6 +113,7 @@ export const VoidDialog: React.FC<VoidDialogProps> = ({ isOpen, onClose, payment
       </div>
 
       <form onSubmit={handleSubmit} className="px-6 py-5 space-y-4">
+        {isRequest && <ApprovalNotice />}
         <div className="rounded-lg bg-status-warning-bg p-3">
           <p className="text-sm text-status-warning-text">
             Voiding cancels the full remaining amount ({formatMoney(remainingAmount)}) on this payment - it's for
@@ -151,7 +174,7 @@ export const VoidDialog: React.FC<VoidDialogProps> = ({ isOpen, onClose, payment
             Cancel
           </Button>
           <Button type="submit" variant="destructive" loading={mutation.isPending} disabled={!canSubmit}>
-            Void {formatMoney(remainingAmount)}
+            {isRequest ? `Ask to void ${formatMoney(remainingAmount)}` : `Void ${formatMoney(remainingAmount)}`}
           </Button>
         </div>
       </form>

@@ -143,6 +143,32 @@ describe('Settings - owner-only school settings', () => {
     expect(screen.queryByText("Only the school's owner can change these settings.")).not.toBeInTheDocument();
   });
 
+  // §73: "Staff can issue certificates" - off by default, owner-only.
+  it('the owner turns on "Staff can issue certificates" (off by default)', async () => {
+    vi.mocked(tenantsApi.updateSettings).mockResolvedValue({ success: true, data: {} as never });
+    renderSettingsPage();
+    fireEvent.click(screen.getByRole('button', { name: /features/i }));
+
+    const toggle = (await screen.findByLabelText('Staff can issue certificates')) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect(toggle).not.toBeDisabled();
+    fireEvent.click(toggle);
+
+    await waitFor(() => expect(tenantsApi.updateSettings).toHaveBeenCalledWith({ staffCanIssueCertificates: true }));
+  });
+
+  it('an admin cannot change "Staff can issue certificates"', async () => {
+    authRole.role = 'admin';
+    renderSettingsPage();
+    fireEvent.click(screen.getByRole('button', { name: /features/i }));
+
+    // Shown read-only inside the owner-only fieldset; the server refuses too.
+    const toggle = await screen.findByLabelText('Staff can issue certificates');
+    expect(toggle).toBeDisabled();
+    fireEvent.click(toggle);
+    expect(tenantsApi.updateSettings).not.toHaveBeenCalled();
+  });
+
   it('an admin can still edit the Scheduling (availability) settings', async () => {
     authRole.role = 'admin';
     renderSettingsPage();

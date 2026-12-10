@@ -137,6 +137,10 @@ export interface TenantSettings {
   cancellationFeeWindowHours: number;
   cancellationFeePayee: 'instructor' | 'school';
 
+  // Approvals (§73): may staff issue DMV certificates themselves (and
+  // approve ones prepared for review)? Owner-only; off by default.
+  staffCanIssueCertificates?: boolean;
+
   // Feature flags
   enableBlockchain?: boolean;
   enableBlockchainPayments: boolean;

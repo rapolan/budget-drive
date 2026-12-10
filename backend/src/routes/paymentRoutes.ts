@@ -159,6 +159,16 @@ router.post(
   paymentController.refundPayment
 );
 
+// Correct a payment (§73): void + a new linked payment, never an edit.
+// owner/admin; staff request it through POST /approvals.
+router.post(
+  '/payments/:id/correct',
+  validateUUID('id'),
+  adjustmentsOnly,
+  validateRequired(['amount', 'date', 'paymentMethod', 'note']),
+  paymentController.correctPayment
+);
+
 // Printable receipt data - payments-phase1
 router.get(
   '/payments/:id/receipt',

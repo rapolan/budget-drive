@@ -22,9 +22,31 @@ export type AuditAction =
   | 'role.change'
   | 'fee_flag.paid_to_instructor'
   | 'fee_flag.paid_to_instructor_undone'
-  | 'lesson.instructor_note';
+  | 'lesson.instructor_note'
+  // Approvals (§73): every request, decision and what it did.
+  | 'approval.requested'
+  | 'approval.approved'
+  | 'approval.declined'
+  | 'payment.refunded'
+  | 'payment.voided'
+  | 'payment.corrected'
+  | 'credit.refunded'
+  | 'balance.written_off'
+  | 'fee_flag.waived'
+  | 'certificate.issued'
+  | 'certificate.voided'
+  | 'certificate.blank_voided'
+  | 'setting.staff_can_issue_certificates';
 
-export type AuditSubjectType = 'user' | 'fee_flag' | 'lesson';
+export type AuditSubjectType =
+  | 'user'
+  | 'fee_flag'
+  | 'lesson'
+  | 'approval_request'
+  | 'payment'
+  | 'student'
+  | 'certificate'
+  | 'tenant';
 
 export interface AuditEntry {
   id: string;

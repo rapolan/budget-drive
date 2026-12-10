@@ -807,6 +807,57 @@ export const markPaymentAsReceived = async (
 // operation.
 
 /**
+ * The corrected payment of a payment correction (§73), on the caller's
+ * transaction: a NEW confirmed payment on the SAME enrollment as the
+ * original, pointing back at it (corrects_payment_id). The caller voids the
+ * original in the same transaction - the original row itself is never
+ * edited. Ledger seam as createPayment (noop while BSV_ENABLED=false).
+ */
+export async function insertCorrectedPaymentTx(
+  db: Queryable,
+  tenantId: string,
+  original: { id: string; enrollmentId: string; paymentType: string | null; notes: string | null },
+  corrected: { amount: number; date: string; paymentMethod: string; referenceNumber: string | null },
+  userId: string
+): Promise<Payment> {
+  const result = await db.query(
+    `INSERT INTO payments (
+       tenant_id, enrollment_id, amount, payment_method, payment_type, date, status,
+       notes, reference_number, created_by, updated_by, corrects_payment_id
+     ) VALUES ($1, $2, $3, $4, $5, $6, 'confirmed', $7, $8, $9, $9, $10)
+     RETURNING *, (SELECT e.student_id FROM enrollments e WHERE e.id = payments.enrollment_id) AS student_id`,
+    [
+      tenantId,
+      original.enrollmentId,
+      corrected.amount,
+      corrected.paymentMethod,
+      original.paymentType || 'lesson_payment',
+      corrected.date,
+      original.notes,
+      corrected.referenceNumber,
+      userId,
+      original.id,
+    ]
+  );
+  const payment = keysToCamel(result.rows[0]) as Payment;
+  try {
+    await ledger.recordPayment({
+      tenantId,
+      paymentId: payment.id,
+      amountCents: Math.round(Number(payment.amount) * 100),
+      method: payment.paymentMethod,
+    });
+  } catch (ledgerError) {
+    logger.warn('Ledger anchor failed (non-blocking)', {
+      tenantId,
+      paymentId: payment.id,
+      error: ledgerError instanceof Error ? ledgerError.message : String(ledgerError),
+    });
+  }
+  return payment;
+}
+
+/**
  * Hard delete on a payment is permanently removed - an append-only
  * correction model (payment_adjustments) is incompatible with a payment
  * row ever disappearing outright. Always 409s, pointing the caller at

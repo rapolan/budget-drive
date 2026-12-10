@@ -11,6 +11,7 @@ import { PaymentRowMenu } from './PaymentRowMenu';
 import { RefundDialog } from './RefundDialog';
 import { getPaymentMethodLabel as refundMethodLabel } from '@/utils/paymentMethods';
 import { VoidDialog } from './VoidDialog';
+import { CorrectionDialog } from './CorrectionDialog';
 import { PaymentArrangementDialog } from './PaymentArrangementDialog';
 import { ADJUSTMENT_REASON_LABELS } from '@/utils/adjustmentReasons';
 import { getWriteOffReasonLabel, getWriteOffReversalReasonLabel } from '@/utils/closeOutReasons';
@@ -58,6 +59,11 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
   // request (requireRole's own DB lookup), so this is a UX convenience,
   // never the actual security boundary.
   const canAdjust = user?.role === 'owner' || user?.role === 'admin';
+  // §73: staff ASK for a refund, void or correction; an owner/admin approves.
+  const requestOnly = user?.role === 'staff';
+  const canOfferMoneyActions = canAdjust || requestOnly;
+  const adjustMode = requestOnly ? 'request' : 'direct';
+  const [correctingPayment, setCorrectingPayment] = useState<Payment | null>(null);
 
   const [refundingPayment, setRefundingPayment] = useState<Payment | null>(null);
   const [voidingPayment, setVoidingPayment] = useState<Payment | null>(null);
@@ -538,7 +544,8 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                               // payments can be adjusted", enforced again
                               // server-side regardless of what's shown here).
                               const remaining = payment.netPaid ?? Number(payment.amount);
-                              const canOfferAdjustment = canAdjust && payment.status === 'confirmed' && remaining > 0;
+                              const canOfferAdjustment = canOfferMoneyActions && payment.status === 'confirmed' && remaining > 0;
+                              const canOfferCorrection = canOfferAdjustment && (payment.adjustments?.length ?? 0) === 0;
                               const isVoided = payment.displayStatus === 'voided';
                               const details = [payment.referenceNumber, payment.notes].filter(Boolean).join(' - ');
 
@@ -614,6 +621,8 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                                         }
                                         onRefund={canOfferAdjustment ? () => setRefundingPayment(payment) : undefined}
                                         onVoid={canOfferAdjustment ? () => setVoidingPayment(payment) : undefined}
+                                        onCorrect={canOfferCorrection ? () => setCorrectingPayment(payment) : undefined}
+                                        requestMode={requestOnly}
                                       />
                                     </td>
                                   </tr>
@@ -690,7 +699,8 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                     <div className="sm:hidden space-y-3">
                       {payments.map((payment) => {
                         const remaining = payment.netPaid ?? Number(payment.amount);
-                        const canOfferAdjustment = canAdjust && payment.status === 'confirmed' && remaining > 0;
+                        const canOfferAdjustment = canOfferMoneyActions && payment.status === 'confirmed' && remaining > 0;
+                        const canOfferCorrection = canOfferAdjustment && (payment.adjustments?.length ?? 0) === 0;
                         const isVoided = payment.displayStatus === 'voided';
                         const details = [payment.referenceNumber, payment.notes].filter(Boolean).join(' - ');
 
@@ -707,6 +717,8 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                                 }
                                 onRefund={canOfferAdjustment ? () => setRefundingPayment(payment) : undefined}
                                 onVoid={canOfferAdjustment ? () => setVoidingPayment(payment) : undefined}
+                                onCorrect={canOfferCorrection ? () => setCorrectingPayment(payment) : undefined}
+                                requestMode={requestOnly}
                               />
                             </div>
 
@@ -847,6 +859,7 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
         payment={refundingPayment}
         remainingAmount={refundingPayment ? refundingPayment.netPaid ?? Number(refundingPayment.amount) : 0}
         studentName={student?.fullName ?? 'this student'}
+        mode={adjustMode}
       />
       <VoidDialog
         isOpen={!!voidingPayment}
@@ -856,6 +869,13 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
         onOpenRefund={() => {
           if (voidingPayment) setRefundingPayment(voidingPayment);
         }}
+        mode={adjustMode}
+      />
+      <CorrectionDialog
+        isOpen={!!correctingPayment}
+        onClose={() => setCorrectingPayment(null)}
+        payment={correctingPayment}
+        mode={adjustMode}
       />
       <PaymentArrangementDialog
         isOpen={arrangementOpen}

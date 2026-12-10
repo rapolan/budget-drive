@@ -14,19 +14,220 @@
  * age; age only decides what surfaces on the awaiting-certificate worklist.
  */
 
-import { query } from '../config/database';
+import { query, getClient } from '../config/database';
+import { recordAudit } from './auditService';
 import { Certificate, Enrollment } from '../types';
 import { AppError } from '../middleware/errorHandler';
 import { keysToCamel } from '../utils/caseConversion';
 import { createLogger } from '../utils/logger';
 import { getTenantSettings } from './tenantService';
-import { resolveTenantTimezone } from '../utils/tenantTime';
+import { resolveTenantTimezone, tenantLocalDateSql } from '../utils/tenantTime';
 import { calculateAge } from './studentProgressService';
 import { getClassroomAttendanceSummaries } from './classroomAttendanceService';
 import { requireDateOfBirth } from '../utils/dobRequired';
+import { Queryable, poolQueryable } from './balanceService';
+import { CanonicalCertificateInput, certificateFingerprint } from '../utils/canonicalCertificate';
 import crypto from 'crypto';
 
 const logger = createLogger('CertificateService');
+
+/**
+ * A certificate row as the API returns it: certificates.salt is NEVER sent
+ * to any client (§73 - the salt is what keeps a fingerprint from being
+ * guessed back from public facts). Every certificate read or write in this
+ * service goes through here.
+ */
+export function publicCertificate(row: Record<string, unknown>): Certificate {
+  const { salt: _salt, ...rest } = row;
+  return keysToCamel(rest) as Certificate;
+}
+
+/** A fresh 32-byte random salt, hex (the column default uses the same size). */
+export function newCertificateSalt(): string {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+/** users.identity_id for a user id (stable, never a name); null if none. */
+async function identityIdFor(db: Queryable, userId: string | null | undefined): Promise<string | null> {
+  if (!userId) return null;
+  const result = await db.query(`SELECT identity_id FROM users WHERE id = $1`, [userId]);
+  return result.rows[0]?.identity_id ?? null;
+}
+
+/**
+ * The canonical record (utils/canonicalCertificate.ts) for one certificate
+ * as it stands in the database, every date resolved in SQL in the tenant's
+ * time zone - so the bytes never depend on the server's own clock or zone.
+ * Used to compute the fingerprint at issue time, and by tests to prove it
+ * is stable.
+ */
+export async function loadCanonicalCertificate(
+  db: Queryable,
+  tenantId: string,
+  certificateId: string
+): Promise<{ salt: string; fingerprint: string | null; input: CanonicalCertificateInput }> {
+  const timezone = resolveTenantTimezone((await getTenantSettings(tenantId))?.timezone);
+  const result = await db.query(
+    `SELECT c.id, c.tenant_id, c.serial_number, c.form_type, c.status, c.issue_date::text AS issue_date,
+            c.enrollment_id, c.issued_by_instructor_id, c.reissue_of_certificate_id, c.salt, c.fingerprint,
+            e.program_type,
+            CASE WHEN e.completed_at IS NULL THEN NULL ELSE ${tenantLocalDateSql('e.completed_at', 3)} END AS completion_date,
+            CASE WHEN e.program_type = 'driver_education' THEN e.manual_completed_hours ELSE e.hours_required END AS hours_completed,
+            CASE WHEN c.voided_at IS NULL THEN NULL ELSE (c.voided_at AT TIME ZONE $3)::date::text END AS voided_on,
+            pu.identity_id AS prepared_identity_id,
+            au.identity_id AS approved_identity_id
+       FROM certificates c
+       LEFT JOIN enrollments e ON e.id = c.enrollment_id AND e.tenant_id = c.tenant_id
+       LEFT JOIN users pu ON pu.id = c.prepared_by
+       LEFT JOIN users au ON au.id = c.approved_by
+      WHERE c.id = $1 AND c.tenant_id = $2`,
+    [certificateId, tenantId, timezone]
+  );
+  if (result.rows.length === 0) {
+    throw new AppError('Certificate not found', 404);
+  }
+  const row = result.rows[0];
+  return {
+    salt: row.salt,
+    fingerprint: row.fingerprint,
+    input: {
+      certificateId: row.id,
+      tenantId: row.tenant_id,
+      serialNumber: row.serial_number,
+      formType: row.form_type,
+      status: row.status,
+      issueDate: row.issue_date,
+      enrollmentId: row.enrollment_id,
+      programType: row.program_type ?? null,
+      completionDate: row.completion_date ?? null,
+      hoursCompleted: row.hours_completed ?? null,
+      issuedByInstructorId: row.issued_by_instructor_id,
+      preparedByIdentityId: row.prepared_identity_id ?? null,
+      approvedByIdentityId: row.approved_identity_id ?? null,
+      reissueOfCertificateId: row.reissue_of_certificate_id,
+      voidedOn: row.voided_on ?? null,
+    },
+  };
+}
+
+export interface InsertIssuedCertificateInput {
+  enrollment: Pick<Enrollment, 'id' | 'programType' | 'deDeliveryMode'>;
+  serialNumber: string;
+  issueDate: string;
+  issuedByInstructorId: string | null;
+  // Who entered it (recorded_by), who prepared it and who approved it -
+  // the same person for a direct issue (§73: allowed, recorded plainly).
+  recordedBy: string | null;
+  preparedBy: string | null;
+  approvedBy: string | null;
+  approvalRequestId: string | null;
+  reissueOfCertificateId: string | null;
+}
+
+async function assertSerialUnused(db: Queryable, tenantId: string, serialNumber: string): Promise<void> {
+  const serialInUse = await db.query(
+    `SELECT id FROM certificates WHERE tenant_id = $1 AND serial_number = $2`,
+    [tenantId, serialNumber]
+  );
+  if (serialInUse.rows.length > 0) {
+    throw new AppError('This serial number has already been recorded', 400);
+  }
+}
+
+/**
+ * Writes ONE issued certificate row on the caller's transaction, with a
+ * fresh salt and its fingerprint, in a single INSERT. The caller has checked
+ * that the enrollment is completed and has no issued certificate; the
+ * partial unique index (one issued per enrollment) and the serial's unique
+ * index are the database's own backstop.
+ */
+export async function insertIssuedCertificateRow(
+  db: Queryable,
+  tenantId: string,
+  data: InsertIssuedCertificateInput,
+  // The caller already checked the serial on this transaction.
+  options: { serialChecked?: boolean } = {}
+): Promise<Certificate> {
+  if (!options.serialChecked) {
+    await assertSerialUnused(db, tenantId, data.serialNumber);
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data.issueDate)) {
+    throw new AppError('Enter the issue date (YYYY-MM-DD)', 400);
+  }
+
+  const certificateId = crypto.randomUUID();
+  // Legacy, unsalted completion_hash - same payload as before §73, kept so
+  // existing rows and new rows stay comparable.
+  const completionHash = crypto
+    .createHash('sha256')
+    .update(JSON.stringify({
+      certificateId,
+      serialNumber: data.serialNumber,
+      enrollmentId: data.enrollment.id,
+      issueDate: data.issueDate,
+    }))
+    .digest('hex');
+  const formType = resolveFormType(data.enrollment);
+  const salt = newCertificateSalt();
+
+  // The canonical record's enrollment facts, resolved in the tenant's zone.
+  const timezone = resolveTenantTimezone((await getTenantSettings(tenantId))?.timezone);
+  const enrollmentFacts = await db.query(
+    `SELECT e.program_type,
+            CASE WHEN e.completed_at IS NULL THEN NULL ELSE ${tenantLocalDateSql('e.completed_at', 3)} END AS completion_date,
+            CASE WHEN e.program_type = 'driver_education' THEN e.manual_completed_hours ELSE e.hours_required END AS hours_completed
+       FROM enrollments e WHERE e.id = $1 AND e.tenant_id = $2`,
+    [data.enrollment.id, tenantId, timezone]
+  );
+  const facts = enrollmentFacts.rows[0] ?? {};
+  const preparedByIdentityId = await identityIdFor(db, data.preparedBy);
+  const approvedByIdentityId =
+    data.approvedBy === data.preparedBy ? preparedByIdentityId : await identityIdFor(db, data.approvedBy);
+  const fingerprint = certificateFingerprint(salt, {
+    certificateId,
+    tenantId,
+    serialNumber: data.serialNumber,
+    formType,
+    status: 'issued',
+    issueDate: data.issueDate,
+    enrollmentId: data.enrollment.id,
+    programType: facts.program_type ?? data.enrollment.programType ?? null,
+    completionDate: facts.completion_date ?? null,
+    hoursCompleted: facts.hours_completed ?? null,
+    issuedByInstructorId: data.issuedByInstructorId,
+    preparedByIdentityId,
+    approvedByIdentityId,
+    reissueOfCertificateId: data.reissueOfCertificateId,
+    voidedOn: null,
+  });
+
+  const result = await db.query(
+    `INSERT INTO certificates (
+       id, tenant_id, enrollment_id, serial_number, form_type, issue_date,
+       issued_by_instructor_id, recorded_by, completion_hash, salt, fingerprint,
+       prepared_by, approved_by, approval_request_id, reissue_of_certificate_id
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+     RETURNING *`,
+    [
+      certificateId,
+      tenantId,
+      data.enrollment.id,
+      data.serialNumber,
+      formType,
+      data.issueDate,
+      data.issuedByInstructorId,
+      data.recordedBy,
+      completionHash,
+      salt,
+      fingerprint,
+      data.preparedBy,
+      data.approvedBy,
+      data.approvalRequestId,
+      data.reissueOfCertificateId,
+    ]
+  );
+  return publicCertificate(result.rows[0]);
+}
 
 // DMV form type a certificate is recorded on. driver_training always
 // resolves to DL_400D. driver_education splits by delivery mode (Phase 3):
@@ -102,7 +303,7 @@ export const getAwaitingCertificateWorklist = async (
        e.assigned_instructor_id
      FROM enrollments e
      JOIN students s ON s.id = e.student_id
-     LEFT JOIN certificates c ON c.enrollment_id = e.id
+     LEFT JOIN certificates c ON c.enrollment_id = e.id AND c.status = 'issued'
      WHERE e.tenant_id = $1
        AND (
          e.program_type = 'driver_training'
@@ -225,7 +426,7 @@ export const getDeReadyForIssuanceWorklist = async (
        e.assigned_instructor_id
      FROM enrollments e
      JOIN students s ON s.id = e.student_id
-     LEFT JOIN certificates c ON c.enrollment_id = e.id
+     LEFT JOIN certificates c ON c.enrollment_id = e.id AND c.status = 'issued'
      WHERE e.tenant_id = $1
        AND e.program_type = 'driver_education'
        AND e.de_delivery_mode IS NOT NULL
@@ -385,6 +586,15 @@ export interface CertificateLogEntry {
   studentName: string | null;
   instructorId: string | null;
   instructorName: string | null;
+  // §73: an ISSUED certificate that was later voided keeps its student and
+  // enrollment (voidedOn is the school day it was voided); a blank that was
+  // spoiled/lost before issue has neither and voidedOn null.
+  enrollmentId: string | null;
+  voidedOn: string | null;
+  // The certificate this one was reissued in place of, and the one that
+  // replaced this one (serials), when there is a void + reissue.
+  reissueOfSerialNumber: string | null;
+  reissuedAsSerialNumber: string | null;
 }
 
 /**
@@ -400,18 +610,25 @@ export interface CertificateLogEntry {
  * section: one certificates table, one register, filtered views only).
  */
 export const getIssuedLog = async (tenantId: string): Promise<CertificateLogEntry[]> => {
+  const timezone = resolveTenantTimezone((await getTenantSettings(tenantId))?.timezone);
   const result = await query(
     `SELECT
-       c.id, c.serial_number, c.status, c.form_type, c.issue_date, c.void_reason,
+       c.id, c.serial_number, c.status, c.form_type, c.issue_date, c.void_reason, c.enrollment_id,
+       CASE WHEN c.voided_at IS NULL THEN NULL ELSE (c.voided_at AT TIME ZONE $2)::date::text END AS voided_on,
+       prev.serial_number AS reissue_of_serial_number,
+       (SELECT nxt.serial_number FROM certificates nxt
+         WHERE nxt.reissue_of_certificate_id = c.id AND nxt.tenant_id = c.tenant_id
+         ORDER BY nxt.created_at ASC LIMIT 1) AS reissued_as_serial_number,
        s.id AS student_id, s.full_name AS student_name,
        i.id AS instructor_id, i.full_name AS instructor_name
      FROM certificates c
-     LEFT JOIN enrollments e ON e.id = c.enrollment_id
-     LEFT JOIN students s ON s.id = e.student_id
-     LEFT JOIN instructors i ON i.id = c.issued_by_instructor_id
+     LEFT JOIN enrollments e ON e.id = c.enrollment_id AND e.tenant_id = c.tenant_id
+     LEFT JOIN students s ON s.id = e.student_id AND s.tenant_id = c.tenant_id
+     LEFT JOIN instructors i ON i.id = c.issued_by_instructor_id AND i.tenant_id = c.tenant_id
+     LEFT JOIN certificates prev ON prev.id = c.reissue_of_certificate_id AND prev.tenant_id = c.tenant_id
      WHERE c.tenant_id = $1
      ORDER BY c.issue_date DESC, c.created_at DESC`,
-    [tenantId]
+    [tenantId, timezone]
   );
 
   return result.rows.map((row: any) => ({
@@ -425,6 +642,10 @@ export const getIssuedLog = async (tenantId: string): Promise<CertificateLogEntr
     studentName: row.student_name,
     instructorId: row.instructor_id,
     instructorName: row.instructor_name,
+    enrollmentId: row.enrollment_id,
+    voidedOn: row.voided_on,
+    reissueOfSerialNumber: row.reissue_of_serial_number,
+    reissuedAsSerialNumber: row.reissued_as_serial_number,
   }));
 };
 
@@ -554,9 +775,10 @@ export const getCertificateDetail = async (
  */
 async function resolveDefaultIssuingInstructor(
   enrollment: Enrollment,
-  tenantId: string
+  tenantId: string,
+  db: Queryable = poolQueryable
 ): Promise<string | null> {
-  const lessonResult = await query(
+  const lessonResult = await db.query(
     `SELECT instructor_id FROM lessons
      WHERE enrollment_id = $1 AND tenant_id = $2 AND status = 'completed'
      ORDER BY date DESC, start_time DESC
@@ -569,7 +791,7 @@ async function resolveDefaultIssuingInstructor(
   // Classroom driver_education has no lessons - fall back to the
   // student's home cohort's teacher before the enrollment's generic
   // assigned_instructor_id, matching the worklist's own default order.
-  const cohortResult = await query(
+  const cohortResult = await db.query(
     `SELECT dc.teacher_instructor_id FROM de_cohort_enrollments dce
      JOIN de_cohorts dc ON dc.id = dce.cohort_id
      WHERE dce.enrollment_id = $1 AND dc.tenant_id = $2
@@ -594,16 +816,34 @@ export interface RecordCertificateInput {
  * outside the worklist entirely) - the worklist's minors-only filter is
  * purely a surfacing rule, never a gate on this write path.
  */
+/**
+ * Who prepared and approved a certificate, and the transaction to write it
+ * on (§73). Omitted for a direct issue: the recorder prepared and approved
+ * it (same person, recorded plainly).
+ */
+export interface CertificateProvenance {
+  db?: Queryable;
+  preparedBy?: string | null;
+  approvedBy?: string | null;
+  approvalRequestId?: string | null;
+  reissueOfCertificateId?: string | null;
+}
+
 export const recordCertificate = async (
   enrollmentId: string,
   tenantId: string,
   data: RecordCertificateInput,
-  userId?: string
+  userId?: string,
+  provenance: CertificateProvenance = {}
 ): Promise<Certificate> => {
   logger.info('Recording certificate', { tenantId, enrollmentId, serialNumber: data.serialNumber });
+  const db = provenance.db ?? poolQueryable;
+  if (typeof data?.serialNumber !== 'string' || !data.serialNumber.trim()) {
+    throw new AppError('Enter the certificate serial number', 400);
+  }
 
-  const enrollmentResult = await query(
-    `SELECT * FROM enrollments WHERE id = $1 AND tenant_id = $2`,
+  const enrollmentResult = await db.query(
+    `SELECT * FROM enrollments WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
     [enrollmentId, tenantId]
   );
   if (enrollmentResult.rows.length === 0) {
@@ -622,7 +862,7 @@ export const recordCertificate = async (
   // requireDateOfBirth calls), but DOB can be cleared again afterward via
   // updateStudent, so this is checked directly here too rather than
   // trusting that upstream gate alone.
-  const studentDobCheck = await query(
+  const studentDobCheck = await db.query(
     `SELECT date_of_birth FROM students WHERE id = $1 AND tenant_id = $2`,
     [enrollment.studentId, tenantId]
   );
@@ -631,25 +871,22 @@ export const recordCertificate = async (
   }
   requireDateOfBirth(studentDobCheck.rows[0].date_of_birth);
 
-  const existing = await query(
-    `SELECT id FROM certificates WHERE enrollment_id = $1 AND tenant_id = $2`,
+  // Only an ISSUED certificate blocks: one voided after issue (§73) leaves
+  // the enrollment ready to be reissued.
+  const existing = await db.query(
+    `SELECT id FROM certificates WHERE enrollment_id = $1 AND tenant_id = $2 AND status = 'issued'`,
     [enrollmentId, tenantId]
   );
   if (existing.rows.length > 0) {
     throw new AppError('A certificate has already been recorded for this enrollment', 409);
   }
 
-  const serialInUse = await query(
-    `SELECT id FROM certificates WHERE tenant_id = $1 AND serial_number = $2`,
-    [tenantId, data.serialNumber]
-  );
-  if (serialInUse.rows.length > 0) {
-    throw new AppError('This serial number has already been recorded', 400);
-  }
+  const serialNumber = data.serialNumber.trim();
+  await assertSerialUnused(db, tenantId, serialNumber);
 
   let issuedByInstructorId = data.issuedByInstructorId ?? null;
   if (issuedByInstructorId) {
-    const instructorCheck = await query(
+    const instructorCheck = await db.query(
       `SELECT id FROM instructors WHERE id = $1 AND tenant_id = $2`,
       [issuedByInstructorId, tenantId]
     );
@@ -657,47 +894,139 @@ export const recordCertificate = async (
       throw new AppError('Instructor not found', 404);
     }
   } else {
-    issuedByInstructorId = await resolveDefaultIssuingInstructor(enrollment, tenantId);
+    issuedByInstructorId = await resolveDefaultIssuingInstructor(enrollment, tenantId, db);
   }
 
-  // The id is generated here, not left to the column's own DEFAULT
-  // gen_random_uuid(), so completion_hash can be computed in the same
-  // INSERT rather than a follow-up UPDATE.
-  const certificateId = crypto.randomUUID();
-  const completionHash = crypto
-    .createHash('sha256')
-    .update(JSON.stringify({
-      certificateId,
-      serialNumber: data.serialNumber,
-      enrollmentId,
-      issueDate: data.issueDate,
-    }))
-    .digest('hex');
+  const certificate = await insertIssuedCertificateRow(db, tenantId, {
+    enrollment,
+    serialNumber,
+    issueDate: data.issueDate,
+    issuedByInstructorId,
+    recordedBy: userId || null,
+    preparedBy: provenance.preparedBy !== undefined ? provenance.preparedBy : userId || null,
+    approvedBy: provenance.approvedBy !== undefined ? provenance.approvedBy : userId || null,
+    approvalRequestId: provenance.approvalRequestId ?? null,
+    reissueOfCertificateId: provenance.reissueOfCertificateId ?? null,
+  }, { serialChecked: true });
 
-  const formType = resolveFormType(enrollment);
-
-  const result = await query(
-    `INSERT INTO certificates (
-       id, tenant_id, enrollment_id, serial_number, form_type, issue_date,
-       issued_by_instructor_id, recorded_by, completion_hash
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-     RETURNING *`,
-    [
-      certificateId,
-      tenantId,
-      enrollmentId,
-      data.serialNumber,
-      formType,
-      data.issueDate,
-      issuedByInstructorId,
-      userId || null,
-      completionHash,
-    ]
-  );
-
-  logger.info('Successfully recorded certificate', { tenantId, enrollmentId, certificateId });
-  return keysToCamel(result.rows[0]) as Certificate;
+  logger.info('Successfully recorded certificate', { tenantId, enrollmentId, certificateId: certificate.id });
+  return certificate;
 };
+
+/**
+ * Voids an ISSUED certificate (§73) on the caller's transaction: the row
+ * keeps its serial, student and enrollment; status becomes 'void' with the
+ * reason, who and when. Never an edit of what was issued - the database
+ * guard (migration 015) refuses anything else. A correction is this void
+ * plus a NEW certificate (recordCertificate with reissueOfCertificateId).
+ */
+export async function voidIssuedCertificateTx(
+  db: Queryable,
+  tenantId: string,
+  certificateId: string,
+  actorUserId: string,
+  reason: string
+): Promise<Certificate> {
+  const trimmed = typeof reason === 'string' ? reason.trim() : '';
+  if (!trimmed) {
+    throw new AppError('A reason is required to void a certificate', 400);
+  }
+  const locked = await db.query(
+    `SELECT id, status FROM certificates WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+    [certificateId, tenantId]
+  );
+  if (locked.rows.length === 0) {
+    throw new AppError('Certificate not found', 404);
+  }
+  if (locked.rows[0].status !== 'issued') {
+    throw new AppError('Only an issued certificate can be voided', 409);
+  }
+  const result = await db.query(
+    `UPDATE certificates
+        SET status = 'void', void_reason = $3, voided_at = now(), voided_by = $4, updated_at = now()
+      WHERE id = $1 AND tenant_id = $2
+      RETURNING *`,
+    [certificateId, tenantId, trimmed, actorUserId]
+  );
+  logger.info('Issued certificate voided', { tenantId, certificateId });
+  return publicCertificate(result.rows[0]);
+}
+
+/**
+ * What a staff member checks when PREPARING a certificate (§73), and what
+ * the approver sees: completion, dates, hours and lessons, DOB on file,
+ * and whether an issued certificate already exists. Read on the given
+ * transaction (the approval locks the enrollment first), so it is also the
+ * request's snapshot - if any of it changes before approval, the approver
+ * must look again.
+ */
+export interface CertificateChecklist {
+  enrollmentId: string;
+  studentId: string;
+  programType: string;
+  deDeliveryMode: string | null;
+  completed: boolean;
+  completionDate: string | null;     // school day
+  hoursRequired: string | null;
+  hoursCompleted: string;            // completed lessons (BTW) or manual hours (DE), 2 decimals
+  lessonsCompleted: number;
+  lessonsStillScheduled: number;
+  classroomDaysAttended: number | null;
+  dobOnFile: boolean;
+  issuedCertificateId: string | null;
+}
+
+export async function getCertificateChecklist(
+  db: Queryable,
+  tenantId: string,
+  enrollmentId: string
+): Promise<CertificateChecklist> {
+  const timezone = resolveTenantTimezone((await getTenantSettings(tenantId))?.timezone);
+  const result = await db.query(
+    `SELECT e.id, e.student_id, e.program_type, e.de_delivery_mode, e.completed,
+            CASE WHEN e.completed_at IS NULL THEN NULL ELSE ${tenantLocalDateSql('e.completed_at', 3)} END AS completion_date,
+            e.hours_required, e.manual_completed_hours,
+            (SELECT COALESCE(SUM(l.duration), 0) FROM lessons l
+              WHERE l.enrollment_id = e.id AND l.tenant_id = e.tenant_id AND l.status = 'completed') AS completed_minutes,
+            (SELECT count(*) FROM lessons l
+              WHERE l.enrollment_id = e.id AND l.tenant_id = e.tenant_id AND l.status = 'completed') AS lessons_completed,
+            (SELECT count(*) FROM lessons l
+              WHERE l.enrollment_id = e.id AND l.tenant_id = e.tenant_id AND l.status = 'scheduled') AS lessons_scheduled,
+            (SELECT s.date_of_birth IS NOT NULL FROM students s
+              WHERE s.id = e.student_id AND s.tenant_id = e.tenant_id) AS dob_on_file,
+            (SELECT c.id FROM certificates c
+              WHERE c.enrollment_id = e.id AND c.tenant_id = e.tenant_id AND c.status = 'issued' LIMIT 1) AS issued_certificate_id
+       FROM enrollments e
+      WHERE e.id = $1 AND e.tenant_id = $2`,
+    [enrollmentId, tenantId, timezone]
+  );
+  if (result.rows.length === 0) {
+    throw new AppError('Enrollment not found', 404);
+  }
+  const row = result.rows[0];
+  const isDe = row.program_type === 'driver_education';
+  let classroomDaysAttended: number | null = null;
+  if (isDe && row.de_delivery_mode === 'classroom') {
+    const attendance = (await getClassroomAttendanceSummaries([enrollmentId], tenantId)).get(enrollmentId);
+    classroomDaysAttended = attendance ? attendance.attendedCurriculumDays.length : 0;
+  }
+  const decimal = (v: unknown) => (v === null || v === undefined ? null : (Math.round(Number(v) * 100) / 100).toFixed(2));
+  return {
+    enrollmentId: row.id,
+    studentId: row.student_id,
+    programType: row.program_type,
+    deDeliveryMode: row.de_delivery_mode ?? null,
+    completed: row.completed === true,
+    completionDate: row.completion_date ?? null,
+    hoursRequired: decimal(row.hours_required),
+    hoursCompleted: isDe ? decimal(row.manual_completed_hours) ?? '0.00' : decimal(Number(row.completed_minutes) / 60)!,
+    lessonsCompleted: Number(row.lessons_completed),
+    lessonsStillScheduled: Number(row.lessons_scheduled),
+    classroomDaysAttended,
+    dobOnFile: row.dob_on_file === true,
+    issuedCertificateId: row.issued_certificate_id ?? null,
+  };
+}
 
 export interface RecordVoidInput {
   serialNumber: string;
@@ -712,11 +1041,34 @@ export interface RecordVoidInput {
 export const recordVoid = async (
   tenantId: string,
   data: RecordVoidInput,
-  userId?: string
+  userId?: string,
+  db?: Queryable
 ): Promise<Certificate> => {
+  if (db) return recordVoidOn(db, tenantId, data, userId);
+  // Its own transaction: the void and its audit line commit together (§73).
+  const client = await getClient();
+  try {
+    await client.query('BEGIN');
+    const certificate = await recordVoidOn(client, tenantId, data, userId);
+    await client.query('COMMIT');
+    return certificate;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+};
+
+async function recordVoidOn(
+  db: Queryable,
+  tenantId: string,
+  data: RecordVoidInput,
+  userId?: string
+): Promise<Certificate> {
   logger.info('Recording void certificate', { tenantId, serialNumber: data.serialNumber });
 
-  const serialInUse = await query(
+  const serialInUse = await db.query(
     `SELECT id FROM certificates WHERE tenant_id = $1 AND serial_number = $2`,
     [tenantId, data.serialNumber]
   );
@@ -735,11 +1087,13 @@ export const recordVoid = async (
     }))
     .digest('hex');
 
-  const result = await query(
+  // A spoiled blank gets its own salt too (§73), so the record is ready for
+  // the later serial inventory / DL 803 reconciliation.
+  const result = await db.query(
     `INSERT INTO certificates (
        id, tenant_id, enrollment_id, serial_number, form_type, issue_date, status,
-       void_reason, issued_by_instructor_id, recorded_by, completion_hash
-     ) VALUES ($1, $2, NULL, $3, $4, $5, 'void', $6, NULL, $7, $8)
+       void_reason, issued_by_instructor_id, recorded_by, completion_hash, salt
+     ) VALUES ($1, $2, NULL, $3, $4, $5, 'void', $6, NULL, $7, $8, $9)
      RETURNING *`,
     [
       certificateId,
@@ -750,12 +1104,26 @@ export const recordVoid = async (
       data.voidReason,
       userId || null,
       completionHash,
+      newCertificateSalt(),
     ]
   );
 
+  await recordAudit(
+    {
+      tenantId,
+      actorUserId: userId ?? null,
+      action: 'certificate.blank_voided',
+      subjectType: 'certificate',
+      subjectId: certificateId,
+      oldValue: null,
+      newValue: { serialNumber: data.serialNumber, status: 'void', issueDate: data.issueDate },
+    },
+    db
+  );
+
   logger.info('Successfully recorded void certificate', { tenantId, certificateId });
-  return keysToCamel(result.rows[0]) as Certificate;
-};
+  return publicCertificate(result.rows[0]);
+}
 
 /**
  * Batched certificate lookup for the student-record view (Items 3/5) - one
@@ -768,12 +1136,15 @@ export const getCertificatesForEnrollments = async (
   const map = new Map<string, Certificate>();
   if (enrollmentIds.length === 0) return map;
 
+  // An enrollment can now hold a voided certificate and its reissue (§73):
+  // the issued one wins (ordered last), else the newest void.
   const result = await query(
-    `SELECT * FROM certificates WHERE tenant_id = $1 AND enrollment_id = ANY($2::uuid[])`,
+    `SELECT * FROM certificates WHERE tenant_id = $1 AND enrollment_id = ANY($2::uuid[])
+     ORDER BY (status = 'issued') ASC, created_at ASC`,
     [tenantId, enrollmentIds]
   );
   for (const row of result.rows) {
-    const certificate = keysToCamel(row) as Certificate;
+    const certificate = publicCertificate(row);
     if (certificate.enrollmentId) {
       map.set(certificate.enrollmentId, certificate);
     }

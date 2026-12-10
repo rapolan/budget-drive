@@ -23,8 +23,11 @@ router.use(requireTenantContext);
 // here would incorrectly intercept every OTHER route mounted at the same
 // generic prefix after this router (classroom, calendar-feed, etc.).
 const certificatesOnly = requireRole('owner', 'admin', 'staff');
-// Issuing and voiding a certificate are owner/admin only (docs/ARCHITECTURE.md
-// §72); staff read the worklists and log, and get a "prepare" step in PR D.
+// Issuing (§73): owner/admin always; staff reach the handler, and the
+// service lets them issue directly only when the school's "Staff can issue
+// certificates" setting is on (else 403 - they prepare one for review via
+// POST /approvals). Voiding stays owner/admin only (§72).
+const issue = requireRole('owner', 'admin', 'staff');
 const issueOrVoid = requireRole('owner', 'admin');
 
 router.get('/certificates/worklist', certificatesOnly, certificateController.getWorklist);
@@ -37,7 +40,7 @@ router.get('/certificates/:id', validateUUID('id'), certificatesOnly, certificat
 router.post(
   '/enrollments/:enrollmentId/certificate',
   validateUUID('enrollmentId'),
-  issueOrVoid,
+  issue,
   validateRequired(['serialNumber', 'issueDate']),
   certificateController.recordCertificate
 );
@@ -45,9 +48,18 @@ router.post(
 router.post(
   '/enrollments/:enrollmentId/complete-and-issue-de-certificate',
   validateUUID('enrollmentId'),
-  issueOrVoid,
+  issue,
   validateRequired(['serialNumber', 'issueDate']),
   certificateController.completeAndIssueDeCertificate
+);
+
+// Void an issued certificate, optionally with its reissue (§73).
+router.post(
+  '/certificates/:id/void-issued',
+  validateUUID('id'),
+  issueOrVoid,
+  validateRequired(['reason']),
+  certificateController.voidIssuedCertificate
 );
 
 router.post(

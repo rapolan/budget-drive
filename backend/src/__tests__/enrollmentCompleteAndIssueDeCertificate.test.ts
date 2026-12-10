@@ -10,10 +10,10 @@ import {
 
 vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockGetClient }));
 
-const TENANT_ID = 'tenant-abc';
-const ENROLLMENT_ID = 'enrollment-1';
+const TENANT_ID = '11111111-1111-4111-8111-111111111111'; // uuids: the canonical record (§73) validates them
+const ENROLLMENT_ID = '22222222-2222-4222-8222-222222222222';
 const STUDENT_ID = 'student-1';
-const INSTRUCTOR_ID = 'instructor-1';
+const INSTRUCTOR_ID = '33333333-3333-4333-8333-333333333333';
 
 /**
  * completeAndIssueDeCertificate is classroom DE's "immediate issuance"
@@ -184,16 +184,21 @@ describe('enrollmentService.completeAndIssueDeCertificate', () => {
       .mockResolvedValueOnce(queryResult([{ date_of_birth: '2000-01-01', guardian_count: '0' }])) // guardian check (adult)
       .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // getTenantSettings
       .mockResolvedValueOnce(queryResult([])) // serial not in use
-      .mockResolvedValueOnce(queryResult([{ teacher_instructor_id: INSTRUCTOR_ID }])); // cohort teacher default
+      .mockResolvedValueOnce(queryResult([{ teacher_instructor_id: INSTRUCTOR_ID }])) // cohort teacher default
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])); // §73: tenant zone for the canonical record
 
     mockClientQuery
       .mockResolvedValueOnce(queryResult([])) // BEGIN
+      .mockResolvedValueOnce(queryResult([{ completed: false }])) // §73: enrollment re-checked under lock
       // timezone-audit: completed_at is now read as Postgres's own now(),
       // via its own dedicated query, never a JS Date bound as a parameter.
       .mockResolvedValueOnce(queryResult([{ completed_at_iso: '2026-08-15T00:00:00.000Z' }])) // SELECT to_char(now()...)
       .mockResolvedValueOnce(
         queryResult([{ ...classroomEnrollmentRow({ completed: true }), completed_at: '2026-08-15T00:00:00.000Z' }])
       ) // UPDATE enrollments
+      .mockResolvedValueOnce(queryResult([])) // §73: serial re-checked inside the transaction
+      .mockResolvedValueOnce(queryResult([])) // §73: enrollment facts
+      .mockResolvedValueOnce(queryResult([])) // §73: identity lookup
       .mockResolvedValueOnce(
         queryResult([{
           id: 'cert-de-1',
@@ -223,10 +228,11 @@ describe('enrollmentService.completeAndIssueDeCertificate', () => {
 
     const clientCalls = mockClientQuery.mock.calls.map(([sql]) => sql);
     expect(clientCalls[0]).toBe('BEGIN');
-    expect(clientCalls[1]).toMatch(/to_char\(now\(\)/);
-    expect(clientCalls[2]).toMatch(/UPDATE enrollments/);
-    expect(clientCalls[2]).toMatch(/completed = true/);
-    expect(clientCalls[3]).toMatch(/INSERT INTO certificates/);
+    expect(clientCalls[1]).toMatch(/FOR UPDATE/);
+    expect(clientCalls[2]).toMatch(/to_char\(now\(\)/);
+    expect(clientCalls[3]).toMatch(/UPDATE enrollments/);
+    expect(clientCalls[3]).toMatch(/completed = true/);
+    expect(clientCalls[7]).toMatch(/INSERT INTO certificates/);
     expect(clientCalls[clientCalls.length - 1]).toBe('COMMIT');
   });
 
@@ -246,14 +252,19 @@ describe('enrollmentService.completeAndIssueDeCertificate', () => {
       .mockResolvedValueOnce(queryResult([{ date_of_birth: '2000-01-01', guardian_count: '0' }]))
       .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // getTenantSettings
       .mockResolvedValueOnce(queryResult([])) // serial not in use
-      .mockResolvedValueOnce(queryResult([{ teacher_instructor_id: INSTRUCTOR_ID }]));
+      .mockResolvedValueOnce(queryResult([{ teacher_instructor_id: INSTRUCTOR_ID }]))
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])); // §73: tenant zone
 
     mockClientQuery
       .mockResolvedValueOnce(queryResult([])) // BEGIN
+      .mockResolvedValueOnce(queryResult([{ completed: false }])) // §73: re-checked under lock
       .mockResolvedValueOnce(queryResult([{ completed_at_iso: '2026-08-15T00:00:00.000Z' }])) // SELECT to_char(now()...)
       .mockResolvedValueOnce(
         queryResult([{ ...classroomEnrollmentRow({ completed: true }), completed_at: '2026-08-15T00:00:00.000Z' }])
       ) // UPDATE enrollments succeeds
+      .mockResolvedValueOnce(queryResult([])) // §73: serial re-check
+      .mockResolvedValueOnce(queryResult([])) // §73: enrollment facts
+      .mockResolvedValueOnce(queryResult([])) // §73: identity lookup
       .mockRejectedValueOnce(new Error('unique_violation')) // INSERT certificates fails
       .mockResolvedValueOnce(queryResult([])); // ROLLBACK
 

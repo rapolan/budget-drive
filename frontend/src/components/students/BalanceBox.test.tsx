@@ -35,11 +35,11 @@ function student(overrides: Partial<Student> = {}): Student {
   } as unknown as Student;
 }
 
-function renderBox(s: Student, canSeeMoney: boolean, canManageMoney: boolean) {
+function renderBox(s: Student, canSeeMoney: boolean, canManageMoney: boolean, canRequestMoney = false) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
-      <BalanceBox student={s} canSeeMoney={canSeeMoney} canManageMoney={canManageMoney} />
+      <BalanceBox student={s} canSeeMoney={canSeeMoney} canManageMoney={canManageMoney} canRequestMoney={canRequestMoney} />
     </QueryClientProvider>
   );
 }
@@ -118,6 +118,19 @@ describe('BalanceBox - states and roles (docs/ARCHITECTURE.md section 67)', () =
     cleanup();
     renderBox(student({ writeOffAvailable: true, balance: balance({ owed: 150 }) }), ROLES.staff.see, ROLES.staff.manage);
     expect(buttonNames()).toEqual(['Record payment', 'History']);
+  });
+
+  // §73: what StudentModal passes staff (canSeeMoney && !canCloseOut).
+  it('staff with requests on: Request credit refund / Request write-off, opening the dialog in request mode', async () => {
+    (paymentsApi.getCreditsToRefund as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
+    renderBox(student({ balance: balance({ credit: 200 }) }), true, false, true);
+    expect(buttonNames()).toEqual(['Record payment', 'Request credit refund', 'History']);
+    fireEvent.click(screen.getByRole('button', { name: 'Request credit refund' }));
+    expect(await screen.findByRole('heading', { name: 'Request a credit refund - Dana Driver' })).toBeInTheDocument();
+    expect(screen.getByText(/approves this before anything changes/i)).toBeInTheDocument();
+    cleanup();
+    renderBox(student({ writeOffAvailable: true, balance: balance({ owed: 150 }) }), true, false, true);
+    expect(buttonNames()).toEqual(['Record payment', 'Request write-off', 'History']);
   });
 
   it('settled: "Balance settled" with Record payment and History', () => {

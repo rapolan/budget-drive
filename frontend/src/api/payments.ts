@@ -14,6 +14,15 @@ import type {
   CreditToRefundRow,
 } from '@/types';
 
+/** The corrected payment (§73). note says what was wrong with the original. */
+export interface CorrectPaymentInput {
+  amount: number;
+  date: string; // YYYY-MM-DD, the school's calendar day
+  paymentMethod: string;
+  referenceNumber: string | null;
+  note: string;
+}
+
 export interface CreateAdjustmentInput {
   adjustmentType: 'refund' | 'void';
   // Required for 'refund'; ignored for 'void' (the server always uses the
@@ -108,6 +117,13 @@ export const paymentsApi = {
   // Creates a refund or void adjustment (payments-adjustments) - replaces
   // the old in-place refund flip entirely. owner/admin only, enforced
   // server-side.
+  // Correct a payment (§73, owner/admin): voids it and records a new
+  // payment with the corrected details, linked back. Never an edit.
+  correct: async (id: string, data: CorrectPaymentInput) => {
+    const response = await apiClient.post<ApiResponse<unknown>>(`/payments/${id}/correct`, data);
+    return response.data;
+  },
+
   createAdjustment: async (id: string, data: CreateAdjustmentInput) => {
     const response = await apiClient.post<ApiResponse<PaymentAdjustment>>(
       `/payments/${id}/adjustments`,

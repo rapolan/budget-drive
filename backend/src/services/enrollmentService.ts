@@ -27,7 +27,7 @@ import { computePaymentSummary, loadEnrollmentBalances, Queryable, poolQueryable
 import { requireDateOfBirth } from '../utils/dobRequired';
 import { computeStudentProgress, calculateAge } from './studentProgressService';
 import { getClassroomAttendanceSummaries, getClassroomAttendanceSummary } from './classroomAttendanceService';
-import { resolveFormType } from './certificateService';
+import { insertIssuedCertificateRow, CertificateProvenance } from './certificateService';
 import { Certificate } from '../types';
 import crypto from 'crypto';
 
@@ -334,7 +334,7 @@ export const getDeEnrollmentsBatch = async (
      FROM enrollments e
      LEFT JOIN de_cohort_enrollments dce ON dce.enrollment_id = e.id AND dce.tenant_id = e.tenant_id
      LEFT JOIN de_cohorts c ON c.id = dce.cohort_id
-     LEFT JOIN certificates cert ON cert.enrollment_id = e.id
+     LEFT JOIN certificates cert ON cert.enrollment_id = e.id AND cert.status = 'issued'
      WHERE e.student_id = ANY($1::uuid[]) AND e.tenant_id = $2 AND e.program_type = 'driver_education'`,
     [studentIds, tenantId]
   );
@@ -541,7 +541,10 @@ export const completeAndIssueDeCertificate = async (
   enrollmentId: string,
   tenantId: string,
   data: CompleteAndIssueDeCertificateInput,
-  userId?: string
+  userId?: string,
+  // §73: who prepared/approved it, and the approval's open transaction
+  // (then this runs on it and neither begins nor commits).
+  provenance: CertificateProvenance = {}
 ): Promise<{ enrollment: Enrollment; certificate: Certificate }> => {
   logger.info('Completing and issuing DE certificate', { tenantId, enrollmentId, serialNumber: data.serialNumber });
 
@@ -623,11 +626,19 @@ export const completeAndIssueDeCertificate = async (
       ?? null;
   }
 
-  const formType = resolveFormType(enrollment);
-
-  const client = await getClient();
+  const outerDb = provenance.db;
+  const client: Queryable & { release?: () => void } = outerDb ?? (await getClient());
   try {
-    await client.query('BEGIN');
+    if (!outerDb) await client.query('BEGIN');
+
+    // Re-checked under the lock: still not complete, no issued certificate.
+    const locked = await client.query(
+      `SELECT completed FROM enrollments WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+      [enrollmentId, tenantId]
+    );
+    if (locked.rows[0]?.completed) {
+      throw new AppError('This enrollment is already marked complete', 400);
+    }
 
     // timezone-audit: completed_at is no longer a JS `new Date()` passed
     // as a bound parameter - same fix as adjustmentService.createAdjustment
@@ -668,38 +679,21 @@ export const completeAndIssueDeCertificate = async (
     );
     const completedEnrollment = keysToCamel(enrollmentResult.rows[0]) as Enrollment;
 
-    const certificateId = crypto.randomUUID();
-    const certificateCompletionHash = crypto
-      .createHash('sha256')
-      .update(JSON.stringify({
-        certificateId,
-        serialNumber: data.serialNumber,
-        enrollmentId,
-        issueDate: data.issueDate,
-      }))
-      .digest('hex');
+    // The same single certificate write as recordCertificate (salt,
+    // fingerprint, who prepared/approved - §73), on this transaction.
+    const certificate = await insertIssuedCertificateRow(client, tenantId, {
+      enrollment,
+      serialNumber: data.serialNumber,
+      issueDate: data.issueDate,
+      issuedByInstructorId,
+      recordedBy: userId || null,
+      preparedBy: provenance.preparedBy !== undefined ? provenance.preparedBy : userId || null,
+      approvedBy: provenance.approvedBy !== undefined ? provenance.approvedBy : userId || null,
+      approvalRequestId: provenance.approvalRequestId ?? null,
+      reissueOfCertificateId: provenance.reissueOfCertificateId ?? null,
+    });
 
-    const certificateResult = await client.query(
-      `INSERT INTO certificates (
-         id, tenant_id, enrollment_id, serial_number, form_type, issue_date,
-         issued_by_instructor_id, recorded_by, completion_hash
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-       RETURNING *`,
-      [
-        certificateId,
-        tenantId,
-        enrollmentId,
-        data.serialNumber,
-        formType,
-        data.issueDate,
-        issuedByInstructorId,
-        userId || null,
-        certificateCompletionHash,
-      ]
-    );
-    const certificate = keysToCamel(certificateResult.rows[0]) as Certificate;
-
-    await client.query('COMMIT');
+    if (!outerDb) await client.query('COMMIT');
 
     logger.info('Successfully completed and issued DE certificate', {
       tenantId,
@@ -709,11 +703,11 @@ export const completeAndIssueDeCertificate = async (
 
     return { enrollment: completedEnrollment, certificate };
   } catch (error) {
-    await client.query('ROLLBACK');
+    if (!outerDb) await client.query('ROLLBACK');
     logger.error('Failed to complete and issue DE certificate', error as Error, { tenantId, enrollmentId });
     throw error;
   } finally {
-    client.release();
+    if (!outerDb) client.release?.();
   }
 };
 
@@ -924,7 +918,7 @@ export const reopenEnrollment = async (
   }
 
   const certCheck = await query(
-    `SELECT COUNT(*) AS count FROM certificates WHERE enrollment_id = $1 AND tenant_id = $2`,
+    `SELECT COUNT(*) AS count FROM certificates WHERE enrollment_id = $1 AND tenant_id = $2 AND status = 'issued'`,
     [enrollment.id, tenantId]
   );
   const certificateExists = parseInt(certCheck.rows[0].count, 10) > 0;
