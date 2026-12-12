@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor, within, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import { CertificatesPage } from './Certificates';
 import { certificatesApi, approvalsApi } from '@/api';
 import type { AwaitingCertificateEntry, CertificateLogEntry, DeReadyForIssuanceEntry } from '@/api/certificates';
@@ -25,6 +26,11 @@ vi.mock('@/api', async () => {
       ...actual.approvalsApi,
       list: vi.fn(async () => []),
       create: vi.fn(),
+    },
+    // §74: the DE issue form suggests the next form in office stock.
+    certificateStockApi: {
+      ...actual.certificateStockApi,
+      next: vi.fn(async () => []),
     },
   };
 });
@@ -109,9 +115,11 @@ function renderCertificatesPage() {
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   return render(
-    <QueryClientProvider client={queryClient}>
-      <CertificatesPage />
-    </QueryClientProvider>
+    <MemoryRouter>
+      <QueryClientProvider client={queryClient}>
+        <CertificatesPage />
+      </QueryClientProvider>
+    </MemoryRouter>
   );
 }
 

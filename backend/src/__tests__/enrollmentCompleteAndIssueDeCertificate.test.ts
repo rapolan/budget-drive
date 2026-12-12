@@ -197,6 +197,7 @@ describe('enrollmentService.completeAndIssueDeCertificate', () => {
         queryResult([{ ...classroomEnrollmentRow({ completed: true }), completed_at: '2026-08-15T00:00:00.000Z' }])
       ) // UPDATE enrollments
       .mockResolvedValueOnce(queryResult([])) // §73: serial re-checked inside the transaction
+      .mockResolvedValueOnce(queryResult([])) // §74: serial not in the school's stock (records as before)
       .mockResolvedValueOnce(queryResult([])) // §73: enrollment facts
       .mockResolvedValueOnce(queryResult([])) // §73: identity lookup
       .mockResolvedValueOnce(
@@ -232,7 +233,7 @@ describe('enrollmentService.completeAndIssueDeCertificate', () => {
     expect(clientCalls[2]).toMatch(/to_char\(now\(\)/);
     expect(clientCalls[3]).toMatch(/UPDATE enrollments/);
     expect(clientCalls[3]).toMatch(/completed = true/);
-    expect(clientCalls[7]).toMatch(/INSERT INTO certificates/);
+    expect(clientCalls[8]).toMatch(/INSERT INTO certificates/);
     expect(clientCalls[clientCalls.length - 1]).toBe('COMMIT');
   });
 
@@ -263,6 +264,7 @@ describe('enrollmentService.completeAndIssueDeCertificate', () => {
         queryResult([{ ...classroomEnrollmentRow({ completed: true }), completed_at: '2026-08-15T00:00:00.000Z' }])
       ) // UPDATE enrollments succeeds
       .mockResolvedValueOnce(queryResult([])) // §73: serial re-check
+      .mockResolvedValueOnce(queryResult([])) // §74: serial not in stock
       .mockResolvedValueOnce(queryResult([])) // §73: enrollment facts
       .mockResolvedValueOnce(queryResult([])) // §73: identity lookup
       .mockRejectedValueOnce(new Error('unique_violation')) // INSERT certificates fails

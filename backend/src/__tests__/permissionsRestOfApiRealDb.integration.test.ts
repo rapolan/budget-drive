@@ -83,6 +83,8 @@ const INSTRUCTOR_ALLOWED = new Set([
   // an assigned student. Each refuses anything not theirs in the controller.
   'POST /fee-flags/:id/paid-to-me', 'GET /instructors/:id/earnings',
   'PATCH /lessons/:id/instructor-note', 'GET /lessons/student/:studentId/last-completed-note',
+  // §74: their own certificate forms, read-only (no DOB / permit)
+  'GET /certificate-stock/mine',
 ]);
 
 /** The non-GET routes a viewer may reach: its own account, and booking checks that change nothing. */

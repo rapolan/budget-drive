@@ -41,7 +41,7 @@ interface NavItem {
 
 // Every page below except the Dashboard is limited to these roles in
 // App.tsx (RequireRole); a link a role cannot open is not shown to it, so a
-// viewer (Dashboard and Profile only) never gets a link that bounces back
+// viewer (Dashboard, Profile and certificate stock) never gets a link that bounces back
 // (docs/ARCHITECTURE.md §71).
 const OFFICE_ROLES = ['owner', 'admin', 'staff'];
 const ADMIN_ROLES = ['owner', 'admin'];
@@ -80,6 +80,8 @@ const allNavigation: NavItem[] = [
   
   // Certificates (school only for now)
   { name: 'Certificates', href: '/certificates', icon: Award, featureFlag: 'enableCertificates', tenantTypes: ['school'], roles: ['owner', 'admin', 'staff'], group: 'operations' },
+  // §74: a viewer reads certificate stock (no student data), nothing else.
+  { name: 'Certificate stock', href: '/certificate-stock', icon: Award, featureFlag: 'enableCertificates', tenantTypes: ['school'], roles: ['viewer'], group: 'operations' },
 
   // Driver education classroom tracking (school only, off by default)
   { name: 'Classroom', href: '/classroom', icon: GraduationCap, featureFlag: 'enableDriverEducation', tenantTypes: ['school'], roles: ['owner', 'admin', 'staff'], group: 'operations' },

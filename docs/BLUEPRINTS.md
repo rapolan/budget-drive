@@ -142,6 +142,31 @@ Every request, approval, decline, void and certificate event is written to an ap
 
 See `docs/ARCHITECTURE.md` §73.
 
+### Knowing Where Every Certificate Form Is
+
+The DMV sends blank certificate forms in numbered runs, and the school has to account for every one of them. BDP now keeps a row for each form, from the day it arrives until it is used.
+
+**Receiving forms.** When a shipment arrives, the owner or an admin types the first and last serial. BDP shows how many forms that is before saving. Serials keep their exact spelling and leading zeros. A run that overlaps one already entered is refused. Forms the school already used on paper before BDP can be marked as such, so the count adds up from day one.
+
+**Behind-the-wheel forms (DL 400D) travel with instructors.**
+
+- The office hands an instructor the next few forms. The instructor fills them in at the end of lessons and brings back a worksheet.
+- On the **Record from worksheet** screen, the office marks each form one of three ways:
+  - **Issued**: picks the student, checks the date of birth and permit number against the student's record, and the certificate is recorded through the usual path, with approval if staff need it;
+  - **Voided**: with a reason;
+  - **Still with instructor**.
+- A form the instructor wasn't holding needs an explicit confirmation.
+- Instructors see their own forms under **My Certificates**.
+- Classroom and online forms (DL 400B/C) never leave the office. Issuing one suggests the next form in stock.
+
+**Every form is in exactly one place:** in the office, with an instructor, issued, voided, lost or stolen, or used before BDP. Each run shows whether it adds up. A form held by an instructor for more than 45 days is flagged on the Stock page and the Dashboard. Only the owner can report forms lost or stolen, with a date and a note, and BDP reminds them to tell the DMV.
+
+**DL 803.** Each run has a printable DL 803 list and a CSV for the DMV's inventory report. Student details appear only for issued forms, read from the student's record.
+
+Two people can't move the same form at once; the second is told it changed. Nothing is ever deleted, and every move is in the audit log. Viewers see the stock without any student details. A worksheet scan box and a "Scan" button are shown as "coming soon" and do nothing yet.
+
+See `docs/ARCHITECTURE.md` §74.
+
 ### Recording a Payment
 
 This is manual bookkeeping, not a payment processor - an admin is recording what already happened (cash handed over, a Venmo transfer received), not charging a card. A real processor integration (Stripe, Square) is a deliberately separate future phase.

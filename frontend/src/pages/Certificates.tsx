@@ -1,7 +1,7 @@
 import React from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Award, CheckCircle2, Ban, X, LayoutList, LayoutGrid, Eye } from 'lucide-react';
-import { certificatesApi, approvalsApi } from '@/api';
+import { certificatesApi, approvalsApi, certificateStockApi } from '@/api';
 import { newApprovalRequest } from '@/api/approvals';
 import type { AwaitingCertificateEntry, CertificateLogEntry, DeReadyForIssuanceEntry } from '@/api/certificates';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
@@ -13,6 +13,21 @@ import { formatShortDate } from '@/utils/timeFormat';
 import { useTenant } from '@/contexts/TenantContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSessionState } from '@/hooks/useSessionState';
+import { useSearchParams } from 'react-router-dom';
+import type { StockFormType } from '@/api/certificateStock';
+import { CertificateStockSection } from '@/components/certificates/stock/CertificateStockSection';
+import { stockPermissionsFor } from '@/components/certificates/stock/stockPermissions';
+import { WorksheetSection } from '@/components/certificates/stock/WorksheetSection';
+
+// The page's sections (§74): the existing log and worklists, the stock of
+// blank forms, and recording an instructor's worksheet.
+type Section = 'log' | 'stock' | 'worksheet';
+const isSection = (v: string): v is Section => v === 'log' || v === 'stock' || v === 'worksheet';
+const SECTION_ITEMS: TabItem<Section>[] = [
+  { value: 'log', label: 'Log' },
+  { value: 'stock', label: 'Stock' },
+  { value: 'worksheet', label: 'Record from worksheet' },
+];
 
 type LogViewMode = 'table' | 'cards';
 const isLogViewMode = (v: string): v is LogViewMode => v === 'table' || v === 'cards';
@@ -62,6 +77,13 @@ export const CertificatesPage: React.FC = () => {
   const canIssue = isOwnerAdmin || (isStaff && settings?.staffCanIssueCertificates === true);
   const canPrepare = isStaff && !canIssue;
   const [voidingCertificate, setVoidingCertificate] = React.useState<CertificateLogEntry | null>(null);
+  // ?section=stock (the Dashboard's held-too-long alert) opens that section.
+  const [searchParams] = useSearchParams();
+  const linkedSection = searchParams.get('section');
+  const [section, setSection] = useSessionState<Section>('certificates-section', 'log', isSection);
+  React.useEffect(() => {
+    if (linkedSection && isSection(linkedSection)) setSection(linkedSection);
+  }, [linkedSection, setSection]);
 
   // Open requests, to mark rows already sent for review (staff: their
   // own; owner/admin: what is waiting for them).
@@ -298,6 +320,13 @@ export const CertificatesPage: React.FC = () => {
         )}
       </div>
 
+      <Tabs items={SECTION_ITEMS} activeValue={section} onChange={setSection} aria-label="Certificates section" />
+
+      {section === 'stock' && <CertificateStockSection permissions={stockPermissionsFor(user?.role)} />}
+      {section === 'worksheet' && <WorksheetSection issuesDirectly={canIssue} />}
+
+      {section === 'log' && (
+      <>
       <Tabs items={PROGRAM_TAB_ITEMS} activeValue={programTab} onChange={setProgramTab} aria-label="Program" />
 
       <div className="grid grid-cols-2 gap-4 max-w-md">
@@ -699,6 +728,8 @@ export const CertificatesPage: React.FC = () => {
           />
         )}
       </div>
+      </>
+      )}
     </div>
   );
 };
@@ -1096,6 +1127,11 @@ const DeWorklistRow: React.FC<DeWorklistRowProps> = ({
               placeholder="CS7218767"
               className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
             />
+            <NextFromStock
+              formType={entry.deDeliveryMode === 'classroom' ? 'DL_400B' : 'DL_400C'}
+              current={serialNumber}
+              onUse={setSerialNumber}
+            />
           </div>
           <div>
             <label className="block text-xs font-medium text-tx-secondary mb-1" htmlFor={`de-issue-date-${entry.enrollmentId}`}>
@@ -1132,6 +1168,35 @@ const DeWorklistRow: React.FC<DeWorklistRowProps> = ({
         </form>
       )}
     </div>
+  );
+};
+
+/**
+ * Classroom issue (§74): DL 400B / 400C forms stay in the office, so the
+ * next unused one in stock is suggested. With no stock of that form type
+ * entered yet, the serial is typed as before.
+ */
+const NextFromStock: React.FC<{ formType: StockFormType; current: string; onUse: (serial: string) => void }> = ({
+  formType,
+  current,
+  onUse,
+}) => {
+  const { data, isLoading } = useQuery({
+    queryKey: ['certificate-stock', 'next', formType, 1],
+    queryFn: () => certificateStockApi.next(formType, 1),
+  });
+  if (isLoading) return null;
+  const next = data?.[0];
+  if (!next) {
+    return <p className="mt-1 text-xs text-tx-muted">No {formType.replace('_', ' ')} stock entered - type the serial.</p>;
+  }
+  if (current.trim().toUpperCase() === next.serialNumber) {
+    return <p className="mt-1 text-xs text-tx-muted">Next in office stock.</p>;
+  }
+  return (
+    <button type="button" onClick={() => onUse(next.serialNumber)} className="mt-1 text-xs text-primary hover:underline">
+      Use next in stock: <span className="font-mono">{next.serialNumber}</span>
+    </button>
   );
 };
 

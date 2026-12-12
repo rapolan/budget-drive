@@ -27,6 +27,7 @@ import { ModalShell } from '@/components/common/ModalShell';
 import { DashboardSkeleton } from '@/components/common/Skeleton';
 import { TodaysScheduleWidget } from '@/components/lessons/TodaysScheduleWidget';
 import { GettingStartedChecklist } from '@/components/dashboard/GettingStartedChecklist';
+import { HeldTooLongAlert } from '@/components/dashboard/HeldTooLongAlert';
 import { formatTenantDateLabel, parseLocalDate, addCalendarDays } from '@/utils/timeFormat';
 import { computeStudentStatus } from '@/utils/studentStatus';
 import { needsTurning18Alert } from '@/utils/turning18';
@@ -331,6 +332,8 @@ export const DashboardPage: React.FC = () => {
           </div>
           )}
         </div>
+
+        <HeldTooLongAlert />
 
         {/* ── Main grid ──────────────────────────────────────────────── */}
         {/* Desktop: schedule left (7), sidebar right (5)

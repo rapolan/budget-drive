@@ -16,6 +16,8 @@ import { ModalShell } from '@/components/common/ModalShell';
 vi.mock('./Header', () => ({ Header: () => <header>header</header> }));
 vi.mock('./Sidebar', () => ({ Sidebar: () => <aside>sidebar</aside> }));
 vi.mock('./ProfileNameBanner', () => ({ ProfileNameBanner: () => null }));
+// InstructorLayout reads the school's settings (§74: the My Certificates link).
+vi.mock('@/contexts/TenantContext', () => ({ useTenant: () => ({ settings: { enableCertificates: true } }) }));
 
 afterEach(() => cleanup());
 

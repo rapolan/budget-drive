@@ -969,6 +969,14 @@ async function withTransaction<T>(fn: (client: Queryable) => Promise<T>): Promis
   }
 }
 
+/**
+ * Runs `fn` on the caller's transaction when one is given (the certificate
+ * worksheet records many forms all-or-nothing, §74), else on its own.
+ */
+async function inTransaction<T>(outer: Queryable | undefined, fn: (client: Queryable) => Promise<T>): Promise<T> {
+  return outer ? fn(outer) : withTransaction(fn);
+}
+
 function isUniqueViolation(err: unknown, constraint: string): boolean {
   const e = err as { code?: string; constraint?: string };
   return e?.code === '23505' && e?.constraint === constraint;
@@ -982,7 +990,12 @@ function isUniqueViolation(err: unknown, constraint: string): boolean {
  * A REQUEST (staff, or anyone in the office): checks it, records the record
  * as it stands, logs it. Changes nothing else.
  */
-export async function createRequest(tenantId: string, actor: Actor, input: NewRequestInput): Promise<ApprovalRequest> {
+export async function createRequest(
+  tenantId: string,
+  actor: Actor,
+  input: NewRequestInput,
+  outerDb?: Queryable
+): Promise<ApprovalRequest> {
   const handler = handlerFor(input?.requestType);
   if (input.requestType === 'write_off' && input.details) {
     // A write-off REQUEST carries no figure of its own: the approver
@@ -990,9 +1003,9 @@ export async function createRequest(tenantId: string, actor: Actor, input: NewRe
     const { expectedOutstanding: _ignored, ...rest } = input.details;
     input = { ...input, details: rest };
   }
-  const n = await handler.normalize(poolQueryable, tenantId, input, actor);
+  const n = await handler.normalize(outerDb ?? poolQueryable, tenantId, input, actor);
   try {
-    return await withTransaction(async (db) => {
+    return await inTransaction(outerDb, async (db) => {
       const snapshot = await handler.snapshot(db, tenantId, n, false);
       handler.checkRequestable?.(snapshot, n);
       const inserted = await db.query(
@@ -1228,15 +1241,20 @@ const PRE_73_DIRECT_TYPES: ReadonlySet<RequestType> = new Set<RequestType>([
   'certificate_issue',
 ]);
 
-export async function actDirectly(tenantId: string, actor: Actor, input: NewRequestInput): Promise<unknown> {
+export async function actDirectly(
+  tenantId: string,
+  actor: Actor,
+  input: NewRequestInput,
+  outerDb?: Queryable
+): Promise<unknown> {
   const handler = handlerFor(input?.requestType);
   if (!handler.canApprove(actor.role, await staffIssueFor(tenantId, actor))) {
     throw new AppError('You do not have permission to perform this action', 403);
   }
   // Shape checks (400) and plain reads, before any transaction opens - as
   // the endpoints did before §73.
-  const n = await handler.normalize(poolQueryable, tenantId, input, actor);
-  return withTransaction(async (db) => {
+  const n = await handler.normalize(outerDb ?? poolQueryable, tenantId, input, actor);
+  return inTransaction(outerDb, async (db) => {
     const snapshot = await handler.snapshot(db, tenantId, n, true);
     // An endpoint that existed before §73 relies on the action's own checks,
     // which run under the same locks - so its errors (status codes and

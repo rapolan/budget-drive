@@ -55,6 +55,15 @@ export const formatLocalDate = (date: Date): string => {
 };
 
 /**
+ * A calendar day WITH its year (e.g. "Mar 14, 2009") - for dates where the
+ * year matters: a date of birth, the day a certificate batch was received.
+ * Takes a YYYY-MM-DD string already resolved by the backend; no time zone
+ * conversion happens here.
+ */
+export const formatCalendarDate = (dateStr: string): string =>
+  parseLocalDate(dateStr).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
+/**
  * Format date to short format (e.g., "Mon, Jan 15")
  * @param date - Date object or YYYY-MM-DD string
  * @returns Formatted date string

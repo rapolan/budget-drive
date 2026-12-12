@@ -14,6 +14,10 @@ vi.mock('@/contexts/AuthContext', () => ({
 vi.mock('@/contexts/ThemeContext', () => ({
   useTheme: () => ({ theme: 'light', toggleTheme: vi.fn() }),
 }));
+// InstructorLayout reads the school's settings (§74: the My Certificates link).
+vi.mock('@/contexts/TenantContext', () => ({
+  useTenant: () => ({ settings: { enableCertificates: true } }),
+}));
 
 const fullUser = {
   id: 'user-1',
