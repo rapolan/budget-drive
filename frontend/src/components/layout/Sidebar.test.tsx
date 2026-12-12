@@ -278,7 +278,7 @@ describe('Sidebar - links by role (viewer sees only what it can open)', () => {
     authState.role = 'admin';
   });
 
-  it.each(['school', 'independent'] as const)('a viewer (%s) sees only Dashboard: no Students, Lessons, Notifications or any other page link', (tenantType) => {
+  it.each(['school', 'independent'] as const)('a viewer (%s) sees Dashboard and no Students, Lessons, Notifications or other office page link', (tenantType) => {
     authState.role = 'viewer';
     mockUseTenant.mockReturnValue({ settings: allFlagsOn, tenant: { tenantType }, tenantType });
 
@@ -288,6 +288,25 @@ describe('Sidebar - links by role (viewer sees only what it can open)', () => {
     for (const name of [...OFFICE_LINKS, 'My Schedule', 'My Students', 'My Vehicles', 'Revenue from lessons', 'Treasury', 'Settings']) {
       expect(screen.queryByText(name), name).not.toBeInTheDocument();
     }
+    authState.role = 'admin';
+  });
+
+  // §74: a viewer reads certificate stock (no student data) on its own page;
+  // the office reaches stock from the Certificates page's Stock tab.
+  it('a viewer at a school with certificates on sees "Certificate stock"; the office and instructors do not', () => {
+    for (const role of ['viewer', 'owner', 'admin', 'staff', 'instructor']) {
+      cleanup();
+      authState.role = role;
+      mockUseTenant.mockReturnValue({ settings: allFlagsOn, tenant: { tenantType: 'school' }, tenantType: 'school' });
+      renderSidebar();
+      if (role === 'viewer') expect(screen.getByText('Certificate stock'), role).toBeInTheDocument();
+      else expect(screen.queryByText('Certificate stock'), role).not.toBeInTheDocument();
+    }
+    cleanup();
+    authState.role = 'viewer';
+    mockUseTenant.mockReturnValue({ settings: { ...allFlagsOn, enableCertificates: false }, tenant: { tenantType: 'school' }, tenantType: 'school' });
+    renderSidebar();
+    expect(screen.queryByText('Certificate stock')).not.toBeInTheDocument();
     authState.role = 'admin';
   });
 

@@ -310,6 +310,7 @@ describe('certificateService.recordCertificate', () => {
       .mockResolvedValueOnce(queryResult([])) // no existing certificate for this enrollment
       .mockResolvedValueOnce(queryResult([])) // serial not in use
       .mockResolvedValueOnce(queryResult([{ instructor_id: INSTRUCTOR_ID }])) // default instructor lookup
+      .mockResolvedValueOnce(queryResult([])) // §74: serial not in the school's stock (records as before)
       .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // §73: tenant zone for the canonical record
       .mockResolvedValueOnce(queryResult([{ program_type: 'driver_training', completion_date: '2026-07-31', hours_completed: '6' }])) // §73: enrollment facts
       .mockResolvedValueOnce(queryResult([{ identity_id: null }])) // §73: preparer = approver identity (one lookup)
@@ -340,7 +341,7 @@ describe('certificateService.recordCertificate', () => {
     expect(certificate.issuedByInstructorId).toBe(INSTRUCTOR_ID);
     expect(certificate.completionHash).toBe('abc123');
 
-    const [insertSql, insertParams] = mockQuery.mock.calls[8];
+    const [insertSql, insertParams] = mockQuery.mock.calls[9];
     expect(insertSql).toMatch(/form_type/);
     expect(insertParams).toContain('DL_400D');
   });
@@ -402,6 +403,7 @@ describe('certificateService.recordCertificate', () => {
       .mockResolvedValueOnce(queryResult([])) // serial not in use
       .mockResolvedValueOnce(queryResult([])) // default instructor lookup: no completed lesson
       .mockResolvedValueOnce(queryResult([{ teacher_instructor_id: INSTRUCTOR_ID }])) // home cohort's teacher
+      .mockResolvedValueOnce(queryResult([])) // §74: serial not in stock
       .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // §73: tenant zone
       .mockResolvedValueOnce(queryResult([])) // §73: enrollment facts
       .mockResolvedValueOnce(queryResult([])) // §73: identity lookup
@@ -430,7 +432,7 @@ describe('certificateService.recordCertificate', () => {
     expect(certificate.formType).toBe('DL_400B');
     expect(certificate.issuedByInstructorId).toBe(INSTRUCTOR_ID);
 
-    const [insertSql, insertParams] = mockQuery.mock.calls[9];
+    const [insertSql, insertParams] = mockQuery.mock.calls[10];
     expect(insertSql).toMatch(/form_type/);
     expect(insertParams).toContain('DL_400B');
   });
@@ -450,6 +452,7 @@ describe('certificateService.recordCertificate', () => {
       .mockResolvedValueOnce(queryResult([])) // serial not in use
       .mockResolvedValueOnce(queryResult([])) // default instructor lookup: no completed lesson
       .mockResolvedValueOnce(queryResult([])) // default instructor lookup: no home cohort (online has none)
+      .mockResolvedValueOnce(queryResult([])) // §74: serial not in stock
       .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // §73: tenant zone
       .mockResolvedValueOnce(queryResult([])) // §73: enrollment facts
       .mockResolvedValueOnce(queryResult([])) // §73: identity lookup
@@ -477,7 +480,7 @@ describe('certificateService.recordCertificate', () => {
 
     expect(certificate.formType).toBe('DL_400C');
 
-    const [insertSql, insertParams] = mockQuery.mock.calls[9];
+    const [insertSql, insertParams] = mockQuery.mock.calls[10];
     expect(insertSql).toMatch(/form_type/);
     expect(insertParams).toContain('DL_400C');
   });
@@ -536,6 +539,7 @@ describe('certificateService.recordVoid', () => {
 
     mockQuery
       .mockResolvedValueOnce(queryResult([])) // serial not in use
+      .mockResolvedValueOnce(queryResult([])) // §74: serial not in stock
       .mockResolvedValueOnce(
         queryResult([{
           id: 'cert-void-1',
@@ -563,7 +567,7 @@ describe('certificateService.recordVoid', () => {
     expect(certificate.voidReason).toBe('Damaged in storage');
     expect(certificate.formType).toBe('NOT_APPLICABLE');
 
-    const [insertSql, insertParams] = mockQuery.mock.calls[1];
+    const [insertSql, insertParams] = mockQuery.mock.calls[2];
     expect(insertSql).toMatch(/form_type/);
     expect(insertParams).toContain('NOT_APPLICABLE');
   });

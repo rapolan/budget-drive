@@ -18,6 +18,9 @@ import { ApprovalsPage } from '@/pages/Approvals';
 import { CertificatesPage } from '@/pages/Certificates';
 import { ArchivePage } from '@/pages/Archive';
 import { CertificatePrintPage } from '@/pages/CertificatePrint';
+import { Dl803PrintPage } from '@/pages/Dl803Print';
+import { CertificateStockViewPage } from '@/pages/CertificateStockView';
+import { InstructorMyCertificatesPage } from '@/pages/instructor/MyCertificates';
 import { ClassroomPage } from '@/pages/Classroom';
 import { SchedulingPage } from '@/pages/Scheduling';
 import TreasuryPage from '@/pages/Treasury';
@@ -215,6 +218,18 @@ function AppRoutes() {
         }
       />
       <Route
+        path="/my/certificates"
+        element={
+          <ProtectedRoute>
+            <RequireRole allow={['instructor']}>
+              <InstructorLayout>
+                <InstructorMyCertificatesPage />
+              </InstructorLayout>
+            </RequireRole>
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/my/profile"
         element={
           <ProtectedRoute>
@@ -367,6 +382,31 @@ function AppRoutes() {
           <ProtectedRoute>
             <RequireRole allow={[...ADMIN_STAFF_ROLES]}>
               <CertificatePrintPage />
+            </RequireRole>
+          </ProtectedRoute>
+        }
+      />
+      {/* §74: DL 803 data for one stock batch - same bare-page pattern. */}
+      <Route
+        path="/certificate-stock/batches/:id/dl803"
+        element={
+          <ProtectedRoute>
+            <RequireRole allow={[...ADMIN_STAFF_ROLES]}>
+              <Dl803PrintPage />
+            </RequireRole>
+          </ProtectedRoute>
+        }
+      />
+      {/* §74: the viewer's read-only certificate stock (the office uses the
+          Certificates page's Stock tab). */}
+      <Route
+        path="/certificate-stock"
+        element={
+          <ProtectedRoute>
+            <RequireRole allow={['viewer']}>
+              <AppLayout>
+                <CertificateStockViewPage />
+              </AppLayout>
             </RequireRole>
           </ProtectedRoute>
         }

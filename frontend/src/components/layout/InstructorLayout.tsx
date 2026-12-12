@@ -1,9 +1,10 @@
 import React, { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Calendar, Users, User as UserIcon } from 'lucide-react';
+import { Award, Calendar, Users, User as UserIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { Header } from './Header';
 import { ProfileNameBanner } from './ProfileNameBanner';
+import { useTenant } from '@/contexts/TenantContext';
 
 interface InstructorLayoutProps {
   children: ReactNode;
@@ -18,11 +19,15 @@ interface InstructorLayoutProps {
 const instructorNavItems = [
   { name: 'My Schedule', href: '/my/today', icon: Calendar },
   { name: 'My Students', href: '/my/students', icon: Users },
+  // §74: their own certificate forms, read-only (schools with certificates on).
+  { name: 'My Certificates', href: '/my/certificates', icon: Award, featureFlag: 'enableCertificates' as const },
   { name: 'My Profile', href: '/my/profile', icon: UserIcon },
 ];
 
 export const InstructorLayout: React.FC<InstructorLayoutProps> = ({ children }) => {
   const location = useLocation();
+  const { settings } = useTenant();
+  const navItems = instructorNavItems.filter((item) => !item.featureFlag || settings?.[item.featureFlag] === true);
 
   return (
     // One scroll area, same as AppLayout: shell fixed to the visible
@@ -34,7 +39,7 @@ export const InstructorLayout: React.FC<InstructorLayoutProps> = ({ children }) 
           aria-label="Instructor navigation"
           className="flex items-center gap-1 border-b border-edge bg-surface px-4 sm:px-6 overflow-x-auto"
         >
-          {instructorNavItems.map((item) => {
+          {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = location.pathname === item.href;
             return (

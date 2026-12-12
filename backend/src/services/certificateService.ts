@@ -27,6 +27,14 @@ import { getClassroomAttendanceSummaries } from './classroomAttendanceService';
 import { requireDateOfBirth } from '../utils/dobRequired';
 import { Queryable, poolQueryable } from './balanceService';
 import { CanonicalCertificateInput, certificateFingerprint } from '../utils/canonicalCertificate';
+import {
+  BlankVoidStockDetails,
+  checkStockBeforeBlankVoid,
+  checkStockBeforeIssue,
+  markStockBlankVoided,
+  markStockIssued,
+  markStockIssuedCertificateVoided,
+} from './certificateStockHooks';
 import crypto from 'crypto';
 
 const logger = createLogger('CertificateService');
@@ -155,6 +163,13 @@ export async function insertIssuedCertificateRow(
     throw new AppError('Enter the issue date (YYYY-MM-DD)', 400);
   }
 
+  const formType = resolveFormType(data.enrollment);
+  // Certificate stock (§74): a serial the school's stock covers must be
+  // unused and of this certificate's form type; it is written as the stock
+  // spells it. A serial no batch covers records exactly as before.
+  const stockRow = await checkStockBeforeIssue(db, tenantId, data.serialNumber, formType);
+  const serialNumber = stockRow ? stockRow.serial_number : data.serialNumber;
+
   const certificateId = crypto.randomUUID();
   // Legacy, unsalted completion_hash - same payload as before §73, kept so
   // existing rows and new rows stay comparable.
@@ -162,12 +177,11 @@ export async function insertIssuedCertificateRow(
     .createHash('sha256')
     .update(JSON.stringify({
       certificateId,
-      serialNumber: data.serialNumber,
+      serialNumber,
       enrollmentId: data.enrollment.id,
       issueDate: data.issueDate,
     }))
     .digest('hex');
-  const formType = resolveFormType(data.enrollment);
   const salt = newCertificateSalt();
 
   // The canonical record's enrollment facts, resolved in the tenant's zone.
@@ -186,7 +200,7 @@ export async function insertIssuedCertificateRow(
   const fingerprint = certificateFingerprint(salt, {
     certificateId,
     tenantId,
-    serialNumber: data.serialNumber,
+    serialNumber,
     formType,
     status: 'issued',
     issueDate: data.issueDate,
@@ -212,7 +226,7 @@ export async function insertIssuedCertificateRow(
       certificateId,
       tenantId,
       data.enrollment.id,
-      data.serialNumber,
+      serialNumber,
       formType,
       data.issueDate,
       data.issuedByInstructorId,
@@ -226,6 +240,14 @@ export async function insertIssuedCertificateRow(
       data.reissueOfCertificateId,
     ]
   );
+  if (stockRow) {
+    await markStockIssued(
+      db,
+      stockRow,
+      { id: certificateId, issueDate: data.issueDate, issuedByInstructorId: data.issuedByInstructorId },
+      data.recordedBy
+    );
+  }
   return publicCertificate(result.rows[0]);
 }
 
@@ -948,6 +970,13 @@ export async function voidIssuedCertificateTx(
       RETURNING *`,
     [certificateId, tenantId, trimmed, actorUserId]
   );
+  await markStockIssuedCertificateVoided(
+    db,
+    tenantId,
+    { id: certificateId, serialNumber: result.rows[0].serial_number },
+    trimmed,
+    actorUserId
+  );
   logger.info('Issued certificate voided', { tenantId, certificateId });
   return publicCertificate(result.rows[0]);
 }
@@ -1042,14 +1071,15 @@ export const recordVoid = async (
   tenantId: string,
   data: RecordVoidInput,
   userId?: string,
-  db?: Queryable
+  db?: Queryable,
+  stockDetails?: BlankVoidStockDetails
 ): Promise<Certificate> => {
-  if (db) return recordVoidOn(db, tenantId, data, userId);
+  if (db) return recordVoidOn(db, tenantId, data, userId, stockDetails);
   // Its own transaction: the void and its audit line commit together (§73).
   const client = await getClient();
   try {
     await client.query('BEGIN');
-    const certificate = await recordVoidOn(client, tenantId, data, userId);
+    const certificate = await recordVoidOn(client, tenantId, data, userId, stockDetails);
     await client.query('COMMIT');
     return certificate;
   } catch (err) {
@@ -1064,7 +1094,8 @@ async function recordVoidOn(
   db: Queryable,
   tenantId: string,
   data: RecordVoidInput,
-  userId?: string
+  userId?: string,
+  stockDetails?: BlankVoidStockDetails
 ): Promise<Certificate> {
   logger.info('Recording void certificate', { tenantId, serialNumber: data.serialNumber });
 
@@ -1075,13 +1106,17 @@ async function recordVoidOn(
   if (serialInUse.rows.length > 0) {
     throw new AppError('This serial number has already been recorded', 400);
   }
+  // Stock (§74): a lost, pre-BDP or already-used serial can't be voided
+  // again; a serial no batch covers records exactly as before.
+  const stockRow = await checkStockBeforeBlankVoid(db, tenantId, data.serialNumber);
+  const serialNumber = stockRow ? stockRow.serial_number : data.serialNumber;
 
   const certificateId = crypto.randomUUID();
   const completionHash = crypto
     .createHash('sha256')
     .update(JSON.stringify({
       certificateId,
-      serialNumber: data.serialNumber,
+      serialNumber,
       enrollmentId: null,
       issueDate: data.issueDate,
     }))
@@ -1098,7 +1133,7 @@ async function recordVoidOn(
     [
       certificateId,
       tenantId,
-      data.serialNumber,
+      serialNumber,
       VOID_FORM_TYPE,
       data.issueDate,
       data.voidReason,
@@ -1116,10 +1151,19 @@ async function recordVoidOn(
       subjectType: 'certificate',
       subjectId: certificateId,
       oldValue: null,
-      newValue: { serialNumber: data.serialNumber, status: 'void', issueDate: data.issueDate },
+      newValue: { serialNumber, status: 'void', issueDate: data.issueDate },
     },
     db
   );
+  if (stockRow) {
+    await markStockBlankVoided(
+      db,
+      stockRow,
+      { id: certificateId, reason: data.voidReason, voidDate: data.issueDate },
+      userId ?? null,
+      stockDetails
+    );
+  }
 
   logger.info('Successfully recorded void certificate', { tenantId, certificateId });
   return publicCertificate(result.rows[0]);

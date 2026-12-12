@@ -2763,6 +2763,92 @@ See `docs/ARCHITECTURE.md` §73. Backend real-database tests use `TEST_DATABASE_
 
 **Pass:** approvals 10, roles-model 12.
 
+### 2.107 Certificate inventory: stock batches, hand out, worksheet, reconcile, DL 803 (feat/certificate-inventory)
+
+See `docs/ARCHITECTURE.md` §74. Backend real-database tests use `TEST_DATABASE_URL` as in §2.99. The test database needs migration 016.
+
+**Backend:**
+
+- `certificateSerial.test.ts` (new, unit): parsing keeps the prefix and leading zeros, and typed input is trimmed and upper-cased. The other cases:
+  - a range needs the same letters and digit count and must not run backwards;
+  - the 500 cap;
+  - the overlap rules (same prefix, numbers meet, whatever the form type or digit count);
+  - "next N" in order.
+- `certificateStockRealDb.integration.test.ts` (new, real routes with the frontend payloads; two schools):
+  - **Receiving:** preview, then receive, gives one row per form. An overlapping batch gives 409. Batch and serial rows refuse delete and edit at the database. The "issued before BDP" option marks only the chosen forms.
+  - **Hand out and return:** hand out is DL 400D only (400 for B/C). Returning works. A stale `expectedVersion` gives 409 `SERIAL_CHANGED` and nothing moves. A multi-form request with one bad form changes none.
+  - **Worksheet:**
+    - Issued goes through the existing certificate path. It is direct for owner/admin, and a request for staff with the setting off (the form stays with the instructor until it is approved).
+    - Voided is direct for staff even with the setting off.
+    - Still with instructor changes nothing.
+    - A form not held by this instructor gives 409 `SERIAL_NOT_ASSIGNED` until confirmed.
+    - An incomplete enrollment gives 400, and it is never auto-completed.
+    - A used, lost or pending-approval form gives 409.
+  - **Two people at once:** exactly one wins.
+  - **Existing certificate routes:**
+    - issuing from the worklist with an in-office serial marks it issued;
+    - a pre-BDP or wrong-form serial is refused;
+    - voiding an issued certificate voids its form, and a blank void voids an in-office form;
+    - an online DE certificate takes a DL 400C serial from office stock.
+  - **Lost/stolen:** owner only (admin, staff, viewer and instructor get 403). It needs a date and a note, and it is final.
+  - **Reconcile:** each batch adds up after every kind of change. The 45-day flag is off at 45 days and on at 46, counted in the school's time zone.
+  - **DL 803:** student data only for issued forms. The CSV header is fixed and formula cells are guarded. Viewer and instructor get 403.
+  - **Viewer:** stock and serials come back with no `studentName` key, and every write gets 403. The instructor's `GET /mine` shows only their own forms, with no DOB, permit, address or salt.
+  - **Tenancy:** another school's batch, serial or instructor gets 404.
+  - **Existing-certificates report:** read-only, and the database is unchanged afterwards.
+- `apiRoutePermissions.test.ts` and `fixtures/routeRoleMatrix.txt`: the 16 stock routes. `permissionsRestOfApiRealDb`: `GET /certificate-stock/mine` is on the instructor allow-list.
+- `certificateService.test.ts` and `enrollmentCompleteAndIssueDeCertificate.test.ts` (mocked queries): one extra mocked response for the new stock lookup, with call indexes shifted. Responses and error wording are unchanged.
+
+**Frontend (Vitest, in UTC and America/Los_Angeles):**
+
+- `api/certificateStock.test.ts`: numeric fields are coerced, and the worksheet payload carries every key (explicit `null`s).
+- `CertificateStockSection.test.tsx`: the reconcile line and "Adds up". The held-too-long banner and day chips. Receive shows the count before saving. Hand out and return send `expectedVersion`. Lost/stolen is owner only. The Student column shows only when the key is present.
+- `WorksheetSection.test.tsx`: Issued / Voided / Still. DOB and permit are read-only and need the tick. The hours warning. "Enter another serial" asks to confirm a form not held by this instructor. The scan box is disabled.
+- `MyCertificates.test.tsx`: own forms with days held, and the disabled "Scan · coming soon" button.
+- `HeldTooLongAlert.test.tsx`: the office alert links to the Stock tab. The viewer's links to `/certificate-stock`.
+- `Certificates.test.tsx`, `Sidebar.test.tsx`, `Header.test.tsx`, `scrollModel.test.tsx`: router and tenant wrappers, plus the viewer "Certificate stock" item.
+
+**Run against the old code** (main at daa8690, with the new backend tests copied in): all 51 new backend tests failed. The frontend tests were written alongside the screens, not before them.
+
+**Suites:**
+
+| Suite | Time zone | Result |
+|---|---|---|
+| Backend | UTC | 189 files, 1897 tests pass |
+| Backend | America/Los_Angeles | Same, except the 2 existing UTC-clock tests listed in §2.106; they fail on main too |
+| Frontend | UTC | 111 files, 1361 tests pass |
+| Frontend | America/Los_Angeles | 111 files, 1361 tests pass |
+
+tsc and both builds are clean. Lint has 0 errors, and its warnings equal main's (backend 141, frontend 111).
+
+**Click-through (Playwright, against `npm run local-env`):** `--config=playwright.certificate-inventory.config.ts` (new). It **writes**, so restart local-env before running it again. It needs `E2E_DB_URL` pointing at `bdp_local_test`; the spec refuses any other database. It runs at 375px and 1280px:
+
+- **owner:**
+  - Receive DL 400D CS7000001–CS7000012: "Check count" shows "Add 12 forms" before saving; two forms are issued on paper before BDP; the POST carries every key. A DL 400C batch is added through the API.
+  - Hand 4 to Marcus Webb.
+  - One hand-out is backdated 50 days, directly in the local database with version + 1, which the guard allows. The Dashboard alert reads "Marcus Webb (1)" and its link opens the Stock tab, which shows "1 over 45 days".
+  - The worksheet:
+    - an in-office serial asks to confirm; a pre-BDP one is blocked ("already issued before BDP");
+    - Issued to Marcus Lee, with the DOB from the record, "0 of 6" hours, the under-hours warning and the tick;
+    - Voided with a reason and the returned tick;
+    - two Still;
+    - result: "1 issued, 1 voided, 2 still with the instructor", and the certificate is in the log.
+  - Lost/stolen: the button stays disabled until the "final" box is ticked, and the DMV reminder shows. Both batches "Add up".
+  - DL 803 shows student data only on the issued row.
+  - Owner onboarding is not finished in the fake data, so the spec clicks "Finish later" before the Dashboard.
+- **admin:** Receive and Hand out, the Student column, no lost/stolen checkboxes.
+- **staff:** Hand out and no Receive. The worksheet says Issued goes for approval and voids are recorded straight away.
+- **viewer:** the Dashboard alert links to `/certificate-stock`. It is read-only, with no buttons, no Student column and no student names.
+- **instructor:** My certificates shows forms held, with "50 days - over 45 days" and what the office recorded. The "Scan · coming soon" button is disabled, and no DOB or permit is shown.
+- Every API call succeeds, and nothing scrolls sideways at 375px.
+
+The first run's screenshots showed two display bugs, now fixed and covered by tests:
+
+- "issued before bdp" was lower-cased; `inSentence` now changes only the first letter;
+- hours showed as "0.00 of 6.00"; `studentBtw` now turns the numeric strings into numbers at the API boundary.
+
+**Pass:** certificate-inventory 14 of 14 on fresh data.
+
 ---
 
 ## 3. Known issues to route around

@@ -36,7 +36,14 @@ export type AuditAction =
   | 'certificate.issued'
   | 'certificate.voided'
   | 'certificate.blank_voided'
-  | 'setting.staff_can_issue_certificates';
+  | 'setting.staff_can_issue_certificates'
+  // Certificate stock (§74): every batch received and every serial's change.
+  | 'certificate_stock.received'
+  | 'certificate_stock.handed_out'
+  | 'certificate_stock.returned'
+  | 'certificate_stock.issued'
+  | 'certificate_stock.voided'
+  | 'certificate_stock.lost_stolen';
 
 export type AuditSubjectType =
   | 'user'
@@ -46,7 +53,9 @@ export type AuditSubjectType =
   | 'payment'
   | 'student'
   | 'certificate'
-  | 'tenant';
+  | 'tenant'
+  | 'certificate_stock_batch'
+  | 'certificate_stock_serial';
 
 export interface AuditEntry {
   id: string;

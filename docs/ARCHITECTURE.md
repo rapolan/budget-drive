@@ -100,9 +100,13 @@ To maintain student privacy while providing a public audit trail, we use sha256 
 - **`blockchain_lesson_hash`**: `sha256(lesson_id + start_time + parties)`
 
 ### Role-Based Access Control (RBAC)
-- **Owners:** Full access to multi-tenant school settings and financial data.
-- **Instructors:** Access restricted to their own schedules, students, and earnings - both at the route level (a dedicated instructor-role frontend experience, §28) and enforced server-side on every relevant endpoint (not just hidden nav), including a full access-control audit and fix-up covered in §28.
-- **Staff:** Configurable access to operational data (Students/Vehicles).
+Five roles (§72): **owner**, **admin**, **staff**, **instructor**, **viewer**. Every API route names its own rule and anything unnamed is refused (deny by default, §70); `backend/src/__tests__/fixtures/routeRoleMatrix.txt` pins every route against every role. Every query filters by `tenant_id`.
+
+- **Owner:** everything, including school settings, user management and marking certificate forms lost or stolen (§74).
+- **Admin:** the office plus money and certificate decisions (refunds, write-offs, approvals, certificate issue/void, receiving certificate stock); not school settings.
+- **Staff:** day-to-day office work; money and certificate changes are requests an owner/admin approves (§73), unless the owner turns on "Staff can issue certificates".
+- **Instructor:** their own schedule, assigned students, own fee flags and earnings, and their own certificate forms (§74), enforced server-side (§28, §69).
+- **Viewer:** read-only; no payments and no student personal fields (§70, §71); certificate stock without student data (§74).
 
 ---
 
@@ -2873,7 +2877,7 @@ Write-off reversal, payment arrangements and undoing "Paid to instructor" stay d
 - Setting ON: staff issue directly (logged as a direct action) and may approve or decline prepared certificates. Voiding an issued certificate and recording a blank void stay owner/admin.
 - The same person may prepare and approve; it is allowed and recorded as it is.
 - A correction is VOID + REISSUE: the old row keeps its serial, reason and enrollment; the new row points back with `reissue_of_certificate_id`. The log shows "Replaces CS..." / "Replaced by CS...".
-- No serial inventory, DL 803 or reconciliation yet; `voided_at`/`voided_by` and the reissue link are there for them.
+- Serial inventory, DL 803 data and reconciliation: see §74.
 
 **Canonical certificate record (BSV-ready, nothing published).** `backend/src/utils/canonicalCertificate.ts`, version `bdp.certificate.v1`: a JSON array of `[name, value]` pairs in a fixed field order (version, certificate, school, serial, form type, status, issue date, enrollment, program, completion date, hours, issuing instructor, preparer and approver `identity_id`, reissue-of, voided-on). Every value is a string; dates are the school's calendar day, already resolved in SQL in the tenant's time zone (a non-`YYYY-MM-DD` value throws); hours are two-decimal strings; text is NFC, UTF-8. There is no field for a name, date of birth, address, licence number or free-text reason. `fingerprint = SHA-256(salt + "\n" + bytes)` is computed at issue and stored; the salt is never returned by the API (`publicCertificate`). Nothing here touches `LedgerService`.
 
@@ -2892,6 +2896,121 @@ Write-off reversal, payment arrangements and undoing "Paid to instructor" stay d
 - Instructor and viewer see nothing new.
 
 See TESTING.md §2.106.
+
+---
+
+## 74. Certificate inventory: stock batches, hand out, worksheet, reconcile, DL 803 (feat/certificate-inventory)
+
+The school's stock of blank DMV certificate forms, one row per printed form, from the day a shipment arrives until the form is issued, voided, or reported lost. PR 1 of 3. BSV stays off; nothing here touches `LedgerService`, and no personal data is added to any table.
+
+**Schema (migration `016_certificate_inventory.sql`).** Nothing on `certificates` changes (no column, no row).
+
+- `certificate_stock_batches`: one DMV shipment: `form_type` (DL_400B / DL_400C / DL_400D), `serial_prefix`, `digit_count`, `first_number`, `last_number`, `first_serial`, `last_serial`, `quantity` (1-500), `received_on`, `received_by`. A guard trigger refuses every UPDATE, DELETE and TRUNCATE.
+- `certificate_stock_serials`: one row per form. It has `serial_number`, `serial_seq` and `form_type`, plus exactly one `state`:
+
+  | State | Meaning |
+  |---|---|
+  | `in_office` | in the office's stock |
+  | `with_instructor` | handed to an instructor |
+  | `issued` | a certificate was recorded on this form |
+  | `voided` | spoiled or voided |
+  | `lost_stolen` | reported lost or stolen |
+  | `issued_before_bdp` | used on paper before the school used BDP |
+
+  It also carries `instructor_id` and `held_since` (both set exactly when `with_instructor`; CHECK), `last_holder_instructor_id`, `certificate_id` (the issued certificate or the void record), `state_on`, `state_note`, `spoiled_returned`, `state_changed_at` / `_by`, and `version`. Other CHECKs: only DL 400D can be `with_instructor`; `issued` needs `certificate_id`; `lost_stolen` needs a date and note; `voided` needs a note; `UNIQUE(tenant_id, serial_number)`.
+- A guard trigger on serials:
+  - no DELETE or TRUNCATE;
+  - number, batch and form type never change;
+  - every change must raise `version` by exactly one;
+  - allowed paths are `in_office -> with_instructor | issued | voided | lost_stolen`, `with_instructor -> in_office | issued | voided | lost_stolen`, and `issued -> voided` (its certificate was voided);
+  - `voided`, `lost_stolen` and `issued_before_bdp` are final.
+
+**Serials** (`backend/src/utils/certificateSerial.ts`):
+
+- A serial is letters plus a zero-padded number. The prefix and digit count are kept exactly (CS0000042 stays CS0000042), and typed input is trimmed and upper-cased.
+- Both ends of a range need the same letters and the same digit count, and the last must not come before the first. A batch holds at most 500 forms (`MAX_BATCH_SIZE`).
+- Two ranges overlap when they share a prefix and their numbers meet, whatever the form type or digit count. Overlap is checked per school, under a per-school advisory lock, with the unique index as the backstop.
+
+**Every change** (hand out, return, worksheet, lost/stolen):
+
+- The caller sends `{ serialNumber, expectedVersion }` for each form it read.
+- The server locks the rows `FOR UPDATE` in serial order. Another change made first gives 409 `SERIAL_CHANGED`; a serial the school has no stock row for gives 400.
+- A multi-form request is all or nothing.
+- Each changed form gets an `audit_log` line in the same transaction: `certificate_stock.received | handed_out | returned | issued | voided | lost_stolen`, subject `certificate_stock_batch` / `certificate_stock_serial`.
+- A form named by a pending `certificate_issue` request, or by a `certificate_void` reissue, can't be returned, handed out, recorded again or marked lost (409) until the request is decided.
+
+**The existing certificate paths keep stock in step** (`certificateStockHooks.ts`, called from `certificateService` on the certificate's own transaction):
+
+- **Issue** (worklist record, DE issue, complete-and-issue, approval, reissue):
+  - If a batch covers the serial, the form must be `in_office` or `with_instructor` and of the certificate's own form type. Lost, issued before BDP, already used: 409. Wrong form: 400.
+  - The serial is stored as the stock spells it, and the form becomes `issued`, pointing at the certificate.
+- **Blank void** (`POST /certificates/void`): the same check, then the form becomes `voided` with the reason.
+- **Void of an issued certificate** (`void-issued`): its form becomes `voided` (`issued -> voided`).
+- A serial no batch covers records exactly as before. Nothing changes how a certificate is fingerprinted or voided.
+
+**Record from worksheet** (`POST /certificate-stock/worksheet`, office). One transaction for the whole worksheet. Each DL 400D form held by the chosen instructor is marked one of:
+
+- **Issued**:
+  - goes through the EXISTING path (`approvalService` `certificate_issue`): directly for owner/admin, and for staff when "Staff can issue certificates" is on; otherwise as a prepare -> approve request, and the form stays `with_instructor` (`pendingApproval`) until decided;
+  - `issue_date` = the worksheet's completion date, issuing instructor = the worksheet's instructor;
+  - the enrollment is the student's completed behind-the-wheel enrollment with no issued certificate; with more than one, `enrollmentId` is required;
+  - an incomplete enrollment is refused (400), never auto-completed;
+  - the office must tick `recordMatchesWorksheet`: the date of birth and permit number shown come from the student RECORD, read-only.
+- **Voided**: needs a reason, plus a "spoiled form returned" tick. It is recorded directly for every office role even when the setting is off (owner decision), through the existing blank-void path, dated the school's today.
+- **Still with instructor**: no change.
+- **"Enter another serial"**: a form not held by this instructor is refused with 409 `SERIAL_NOT_ASSIGNED` until `confirmNotAssigned`. A used one is refused (409). A DL 400B/C form, or one not in stock, gets 400.
+
+`GET /certificate-stock/students/:id/btw` returns:
+
+- the record's date of birth and permit number;
+- per BTW enrollment: completed hours against its own `hours_required` (`underRequired` is a warning, never a block).
+
+**Reconcile and the 45-day flag.**
+
+- `GET /certificate-stock` returns, per batch, counts by state, with `addsUp` (received = in office + with instructors + issued + issued before BDP + voided + lost). It also lists who holds which forms.
+- `daysHeld` = the school's today minus the school day it was handed out, both resolved in SQL in the tenant's time zone.
+- "Over 45 days" means 46 or more (`HELD_TOO_LONG_DAYS`). It shows on the Stock page and as a Dashboard alert (office and viewer), via `GET /certificate-stock/held-too-long`.
+
+**DL 803** (`GET /certificate-stock/batches/:id/dl803[?format=csv]`, office):
+
+- One row per form: serial, status, student name, address, date of birth, permit number, date issued, note.
+- Student fields only for an `issued` form, read live from the student record; nothing is copied.
+- The CSV uses `csvCell` (formula-injection guard).
+- Viewer and instructor get 403.
+
+**Existing certificates** (`GET /certificate-stock/existing-certificates-report`, owner/admin): a read-only dry run.
+
+- It lists which already-recorded certificates fall inside an entered batch (`formTypeMatches`, `stockState`, `linked`) and which don't.
+- It moves nothing. Linking existing rows is a separate, owner-approved step.
+
+**Who can do what:**
+
+| Action | Owner | Admin | Staff | Viewer | Instructor |
+|---|---|---|---|---|---|
+| Receive a batch (preview + save), existing-certificates report | yes | yes | - | - | - |
+| Hand out, return, worksheet, next/lookup, student BTW summary, DL 803 | yes | yes | yes | - | - |
+| Stock summary, batch serials, held-too-long | yes | yes | yes (with student names) | yes (no student data: the key is left out) | - |
+| Lost / stolen (date + note, final; the response reminds to tell the DMV) | yes | - | - | - | - |
+| `GET /certificate-stock/mine`: own held forms and what the office recorded for them | - | - | - | - | yes (never DOB, permit, address, student id or salt) |
+
+Only DL 400D forms are ever handed out (400 for B/C; also a CHECK). DL 400B/C stay in the office, and the DE issue form suggests the next one in stock (`GET /certificate-stock/next`), or a typed serial when the school has no stock of that form.
+
+**Screens:**
+
+- **Certificates page tabs**: Log (the existing worklists and log, the default), Stock, Record from worksheet.
+- **Stock**: totals, a held-too-long banner, "With instructors" (days held, flagged over 45, Return to office), batches (each reconciled, with "Adds up", DL 803 and Serials with a status filter), and the dialogs:
+  - Receive forms: count shown before saving; option "Some of these were already issued on paper (before BDP)";
+  - Hand out: the next N suggested;
+  - Return;
+  - Lost or stolen: owner, final, DMV reminder.
+- **Record from worksheet**: instructor picker, held forms with Issued / Voided / Still with instructor, student search (active students only), DOB and permit read-only with the tick, the hours warning, "Enter another serial", and a disabled "Worksheet scan · coming soon" box (no upload code).
+- **DL 803**: `/certificate-stock/batches/:id/dl803`, a bare print page with a CSV button.
+- **Viewer**: "Certificate stock" sidebar item (`/certificate-stock`), read-only, no student data.
+- **Instructor**: "My Certificates" (`/my/certificates`), read-only, with a disabled "Scan · coming soon" button.
+- **Dashboard**: the held-too-long alert.
+
+See TESTING.md §2.107.
+
 ---
 
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).

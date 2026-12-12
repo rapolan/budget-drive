@@ -162,6 +162,9 @@ describe('every API route has an explicit permission rule (deny by default)', ()
         // Their own earnings: lessons, hours, hourly rate, own fee flags -
         // no prices, gross or net (§72)
         `GET ${API}/instructors/:id/earnings`,
+        // My certificates: the forms they hold and what the office recorded
+        // for them - read-only, no DOB or permit number (§74)
+        `GET ${API}/certificate-stock/mine`,
       ].sort()
     );
   });
@@ -256,6 +259,38 @@ describe('every API route has an explicit permission rule (deny by default)', ()
         for (const role of ROLES) {
           expect(await reach(role, key), `${role} ${key}`).toBe(['owner', 'admin', 'staff'].includes(role));
         }
+      }
+    });
+
+    it('certificate stock (§74): every route and exactly who reaches it', async () => {
+      const O = 'owner', A = 'admin', S = 'staff', V = 'viewer', I = 'instructor';
+      const expected: Record<string, string[]> = {
+        // Reads with no student data: the office and the viewer.
+        [`GET ${API}/certificate-stock`]: [O, A, S, V],
+        [`GET ${API}/certificate-stock/batches/:id/serials`]: [O, A, S, V],
+        [`GET ${API}/certificate-stock/held-too-long`]: [O, A, S, V],
+        // Office tools (student data, or a write).
+        [`GET ${API}/certificate-stock/next`]: [O, A, S],
+        [`GET ${API}/certificate-stock/serials/:serialNumber`]: [O, A, S],
+        [`GET ${API}/certificate-stock/instructors/:instructorId/held`]: [O, A, S],
+        [`GET ${API}/certificate-stock/students/:studentId/btw`]: [O, A, S],
+        [`GET ${API}/certificate-stock/batches/:id/dl803`]: [O, A, S],
+        [`POST ${API}/certificate-stock/hand-out`]: [O, A, S],
+        [`POST ${API}/certificate-stock/return`]: [O, A, S],
+        [`POST ${API}/certificate-stock/worksheet`]: [O, A, S],
+        // Receiving stock and the existing-certificate dry run: owner/admin.
+        [`POST ${API}/certificate-stock/batches/preview`]: [O, A],
+        [`POST ${API}/certificate-stock/batches`]: [O, A],
+        [`GET ${API}/certificate-stock/existing-certificates-report`]: [O, A],
+        // Lost or stolen is final: the owner alone.
+        [`POST ${API}/certificate-stock/lost-stolen`]: [O],
+        // The instructor's own forms, and nobody else's view of them.
+        [`GET ${API}/certificate-stock/mine`]: [I],
+      };
+      const stockRoutes = (await allRoutes()).filter((r) => r.key.includes(`${API}/certificate-stock`));
+      expect(stockRoutes.map((r) => r.key).sort()).toEqual(Object.keys(expected).sort());
+      for (const route of stockRoutes) {
+        expect([...(route.rule ?? [])].sort(), route.key).toEqual([...expected[route.key]].sort());
       }
     });
 
