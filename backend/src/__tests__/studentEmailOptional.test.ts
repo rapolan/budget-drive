@@ -170,20 +170,12 @@ describe('student email optional for minors, required for adults', () => {
   it('updating an adult student email to empty is rejected', async () => {
     const studentService = await import('../services/studentService');
 
-    // getStudentById's fetch-before-write pre-check (adult - no guardian-
-    // count/guardians query, but outstanding fees always runs regardless
-    // of age): 1. the student row 2. tenant settings (age calc)
-    // 3. outstanding fees 4. enrollments for student
-    // 5. tenant settings (attachProgressAndPayments) 6. lessons for
-    // enrollment 7. payments for enrollment. Then updateStudent's own
-    // age-check tenant-settings lookup.
+    // updateStudent's read-before-write (since §74 one light SELECT of
+    // email and dates): 1. the current row 2. its age-check tenant settings.
     mockQuery
       .mockResolvedValueOnce(
-        queryResult([{ id: 'student-3', tenant_id: TENANT_ID, date_of_birth: ADULT_DOB, email: 'adult@example.com' }])
+        queryResult([{ email: 'adult@example.com', date_of_birth: ADULT_DOB, learner_permit_issue_date: null, learner_permit_expiration: null }])
       )
-      .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }]))
-      .mockResolvedValueOnce(queryResult([])) // outstanding fees
-      .mockResolvedValueOnce(queryResult([])) // enrollments for student - none
       .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])); // updateStudent's own age-check tenant-settings lookup
 
     await expect(

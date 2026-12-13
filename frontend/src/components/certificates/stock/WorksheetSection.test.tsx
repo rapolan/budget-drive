@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { WorksheetSection } from './WorksheetSection';
 import { certificateStockApi } from '@/api';
@@ -60,6 +60,8 @@ beforeEach(() => {
     archived: false,
     dateOfBirth: '2009-03-14',
     permitNumber: 'I1234567',
+    permitIssueDate: null,
+    permitExpiration: '2026-04-01',
     enrollments: [
       { enrollmentId: 'enr-1', completed: true, completionDate: '2026-11-20', hoursCompleted: 4, hoursRequired: 6, underRequired: true, lessonsCompleted: 2, hasIssuedCertificate: false },
     ],
@@ -86,7 +88,7 @@ describe('Record from worksheet (§74)', () => {
     expect(screen.queryByRole('radiogroup', { name: 'What happened to CS0000003' })).toBeNull();
   });
 
-  it('Issued: DOB and permit come from the student record, read-only; under-hours warns; payload has every key', async () => {
+  it('Issued: details come from the student record (filled = value + Edit, blank = input); under-hours warns; payload has every key', async () => {
     renderWorksheet();
     await pickMaria();
     fireEvent.click(screen.getAllByLabelText('Issued')[0]);
@@ -96,10 +98,18 @@ describe('Record from worksheet (§74)', () => {
     expect(screen.queryByRole('button', { name: 'Ava Archived' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Ava Torres' }));
 
-    expect(await screen.findByText('I1234567')).toBeInTheDocument();
-    expect(screen.getByText('Mar 14, 2009')).toBeInTheDocument();
-    // Shown, never editable here.
-    expect(screen.queryByDisplayValue('I1234567')).toBeNull();
+    const form = screen.getByRole('group', { name: 'Form CS0000001' });
+    expect(await within(form).findByText('I1234567')).toBeInTheDocument();
+    expect(within(form).getByText('Mar 14, 2009')).toBeInTheDocument();
+    expect(within(form).getByText('Apr 1, 2026')).toBeInTheDocument();
+    // Filled: the value and an Edit link, not an input.
+    expect(within(form).queryByDisplayValue('I1234567')).toBeNull();
+    for (const label of ['Edit date of birth', 'Edit permit number', 'Edit permit expiration']) {
+      expect(within(form).getByRole('button', { name: label })).toBeInTheDocument();
+    }
+    // Blank: an input straight away.
+    expect(within(form).getByLabelText('Permit issue date')).toHaveValue('');
+    expect(within(form).queryByRole('button', { name: 'Edit permit issue date' })).toBeNull();
     expect(screen.getByText(/under the 6 required/)).toBeInTheDocument();
     expect(screen.getByText('4 of 6')).toBeInTheDocument();
 
@@ -118,12 +128,84 @@ describe('Record from worksheet (§74)', () => {
       {
         serialNumber: 'CS0000001', expectedVersion: 1, outcome: 'issued', studentId: 'ava', enrollmentId: null,
         issueDate: '2026-12-10', recordMatchesWorksheet: true, voidReason: null, spoiledReturned: false, confirmNotAssigned: false,
+        studentChanges: null,
       },
       {
         serialNumber: 'CS0000002', expectedVersion: 1, outcome: 'voided', studentId: null, enrollmentId: null,
         issueDate: null, recordMatchesWorksheet: false, voidReason: 'Wrote wrong date', spoiledReturned: true, confirmNotAssigned: false,
+        studentChanges: null,
       },
     ]);
+  });
+
+  /** Issued on CS0000001 for Ava, completion date and tick filled. */
+  async function issueToAva() {
+    renderWorksheet();
+    await pickMaria();
+    fireEvent.click(screen.getAllByLabelText('Issued')[0]);
+    fireEvent.change(screen.getByLabelText('Student'), { target: { value: 'Ava' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Ava Torres' }));
+    const form = screen.getByRole('group', { name: 'Form CS0000001' });
+    await within(form).findByText('I1234567');
+    fireEvent.change(within(form).getByLabelText('Completion date on the worksheet'), { target: { value: '2026-12-10' } });
+    fireEvent.click(within(form).getByLabelText(/match the student record/));
+    return form;
+  }
+
+  it('fills a blank field and corrects one with Edit: only the changed values are sent, never an empty or unchanged one', async () => {
+    const form = await issueToAva();
+    // Blank -> typed.
+    fireEvent.change(within(form).getByLabelText('Permit issue date'), { target: { value: '2025-04-01' } });
+    // Filled -> Edit -> corrected.
+    fireEvent.click(within(form).getByRole('button', { name: 'Edit permit number' }));
+    const permit = within(form).getByLabelText('Permit number');
+    expect(permit).toHaveValue('I1234567');
+    fireEvent.change(permit, { target: { value: 'I7654321' } });
+    // Edit opened but left as it was: not sent.
+    fireEvent.click(within(form).getByRole('button', { name: 'Edit date of birth' }));
+    expect(within(form).getByLabelText('Date of birth')).toHaveValue('2009-03-14');
+    // Edit opened and emptied: not sent (it would clear the record).
+    fireEvent.click(within(form).getByRole('button', { name: 'Edit permit expiration' }));
+    fireEvent.change(within(form).getByLabelText('Permit expiration'), { target: { value: '' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Record worksheet' }));
+    await waitFor(() => expect(certificateStockApi.recordWorksheet).toHaveBeenCalled());
+    const [, entries] = vi.mocked(certificateStockApi.recordWorksheet).mock.calls[0];
+    expect(entries[0].studentChanges).toEqual({ learnerPermitNumber: 'I7654321', learnerPermitIssueDate: '2025-04-01' });
+    // Forms not recorded as Issued never carry student changes.
+    expect(entries[1].studentChanges).toBeNull();
+  });
+
+  it('a refused save shows the error on the right form and keeps the typed values', async () => {
+    vi.mocked(certificateStockApi.recordWorksheet).mockRejectedValueOnce({
+      response: {
+        data: {
+          success: false,
+          error: 'CS0000001: The permit issue date must be on or before the permit expiration date',
+          meta: { serialNumber: 'CS0000001' },
+        },
+      },
+    });
+    const form = await issueToAva();
+    fireEvent.change(within(form).getByLabelText('Permit issue date'), { target: { value: '2026-05-01' } });
+    fireEvent.click(screen.getAllByLabelText('Voided')[1]);
+    fireEvent.change(screen.getByLabelText('Reason (required)'), { target: { value: 'Torn' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Record worksheet' }));
+
+    const alert = await within(form).findByRole('alert');
+    expect(alert).toHaveTextContent('The permit issue date must be on or before the permit expiration date. Nothing was saved.');
+    expect(within(screen.getByRole('group', { name: 'Form CS0000002' })).queryByRole('alert')).toBeNull();
+    // The typed values are still there to fix.
+    expect(within(form).getByLabelText('Permit issue date')).toHaveValue('2026-05-01');
+    expect(screen.getByLabelText('Reason (required)')).toHaveValue('Torn');
+  });
+
+  it('after a save, the student details and hours are read again', async () => {
+    const form = await issueToAva();
+    expect(certificateStockApi.studentBtw).toHaveBeenCalledTimes(1);
+    fireEvent.change(within(form).getByLabelText('Permit issue date'), { target: { value: '2025-04-01' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Record worksheet' }));
+    await waitFor(() => expect(certificateStockApi.studentBtw).toHaveBeenCalledTimes(2));
   });
 
   it('staff without the issue setting are told issued forms go for approval', async () => {

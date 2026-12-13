@@ -2955,15 +2955,46 @@ The school's stock of blank DMV certificate forms, one row per printed form, fro
   - `issue_date` = the worksheet's completion date, issuing instructor = the worksheet's instructor;
   - the enrollment is the student's completed behind-the-wheel enrollment with no issued certificate; with more than one, `enrollmentId` is required;
   - an incomplete enrollment is refused (400), never auto-completed;
-  - the office must tick `recordMatchesWorksheet`: the date of birth and permit number shown come from the student RECORD, read-only.
+  - the office must tick `recordMatchesWorksheet`: the date of birth and permit details shown come from the student RECORD, as edited on this screen (see "Student details from the worksheet" below).
 - **Voided**: needs a reason, plus a "spoiled form returned" tick. It is recorded directly for every office role even when the setting is off (owner decision), through the existing blank-void path, dated the school's today.
 - **Still with instructor**: no change.
 - **"Enter another serial"**: a form not held by this instructor is refused with 409 `SERIAL_NOT_ASSIGNED` until `confirmNotAssigned`. A used one is refused (409). A DL 400B/C form, or one not in stock, gets 400.
 
 `GET /certificate-stock/students/:id/btw` returns:
 
-- the record's date of birth and permit number;
+- the record's date of birth, permit number, permit issue date and permit expiration (`dateOfBirth`, `permitNumber`, `permitIssueDate`, `permitExpiration`; office roles only);
 - per BTW enrollment: completed hours against its own `hours_required` (`underRequired` is a warning, never a block).
+
+**Student details from the worksheet** (feat/worksheet-student-details). Students often enroll before the school has their date of birth or permit; the worksheet arrives with them.
+
+- **Screen.** On a form marked Issued, the four fields show from the student record:
+  - a blank one is an input;
+  - a filled one shows its value with "Edit", which opens an input holding it.
+- **Payload.** Each worksheet entry carries `studentChanges`: `null`, or only the fields that changed (`dateOfBirth`, `learnerPermitNumber`, `learnerPermitIssueDate`, `learnerPermitExpiration`). The screen never sends an empty value or the same value again.
+- **Server refusals** (400):
+  - a non-Issued form carrying changes;
+  - any other field (email, name...);
+  - a `null` or empty value: a clear is refused; the student page does that.
+- **Order inside the transaction:**
+  1. Form checks.
+  2. Student changes: `studentService.updateStudent` with the worksheet's transaction, writing only fields that differ from what is on file (`FOR UPDATE` read, tenant-filtered; another school's student gives 404).
+  3. The certificates. They read the details just saved; the certificate path requires a date of birth.
+- **Failure.** Any failure in any step rolls everything back: no student change, no certificate, no serial change. Every per-form error names its serial at the start of `error` and in `meta.serialNumber`, so the screen shows it on that form and keeps what was typed.
+- **Staff with "Staff can issue certificates" off:** the student fields are saved directly (staff can already edit students), and the certificate goes for approval.
+- **Same values on two forms.** Two forms for the same student must carry the same values (400 otherwise).
+- **Audit.** One `audit_log` line per student whose fields changed:
+  - `student.details_updated`, subject `student`;
+  - `new_value = { source: 'certificate_worksheet', fields: [column names, e.g. 'date_of_birth', 'learner_permit_number'], serialNumbers, instructorId }`, `old_value = null`;
+  - never a date of birth or permit number.
+  - Edits on the student page are still not audit-logged (unchanged).
+- After a save, the screen reloads the student's details and hours.
+- Nothing is copied onto the certificate or the stock serial.
+
+**Student date rules, shared** (`backend/src/utils/studentDateRules.ts`, called by `studentService.updateStudent`, so the student page `PUT /students/:id` and the worksheet can't drift):
+
+- **Real dates.** `dateOfBirth`, `learnerPermitIssueDate` and `learnerPermitExpiration` must be real `YYYY-MM-DD` dates (2009-02-30 is refused). A bad one is a 400 naming the field; before this it reached Postgres and came back as a 500. Absent, `null` and `''` behave as before (`''` clears it on the student page).
+- **Issue date on or before expiration.** This is checked only when the update changes either permit date compared with what is on file. The student page sends both dates on every save, so a student who already has inconsistent dates can still have other fields edited.
+- **Email for adults (18+).** Unchanged. `updateStudent` now reads the current row with one light tenant-filtered query (email and the three dates as text) instead of `getStudentById`, and takes an optional transaction (`db`, default the pool).
 
 **Reconcile and the 45-day flag.**
 
@@ -3003,7 +3034,7 @@ Only DL 400D forms are ever handed out (400 for B/C; also a CHECK). DL 400B/C st
   - Hand out: the next N suggested;
   - Return;
   - Lost or stolen: owner, final, DMV reminder.
-- **Record from worksheet**: instructor picker, held forms with Issued / Voided / Still with instructor, student search (active students only), DOB and permit read-only with the tick, the hours warning, "Enter another serial", and a disabled "Worksheet scan · coming soon" box (no upload code).
+- **Record from worksheet**: instructor picker, held forms with Issued / Voided / Still with instructor, student search (active students only), DOB and permit details from the record (blank = input, filled = value + Edit, saved on the student) with the tick, errors shown on the form they belong to, the hours warning, "Enter another serial", and a disabled "Worksheet scan · coming soon" box (no upload code).
 - **DL 803**: `/certificate-stock/batches/:id/dl803`, a bare print page with a CSV button.
 - **Viewer**: "Certificate stock" sidebar item (`/certificate-stock`), read-only, no student data.
 - **Instructor**: "My Certificates" (`/my/certificates`), read-only, with a disabled "Scan · coming soon" button.
