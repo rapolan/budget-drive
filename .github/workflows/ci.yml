@@ -153,7 +153,7 @@ jobs:
       - name: ShellCheck
         run: |
           shellcheck --version
-          shellcheck ops/backup/backup.sh ops/backup/lib.sh ops/backup/test/*.sh
+          shellcheck -x ops/backup/backup.sh ops/backup/lib.sh ops/backup/test/*.sh
 
       - name: Setup Node.js
         uses: actions/setup-node@v4

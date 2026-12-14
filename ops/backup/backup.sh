@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck source-path=SCRIPTDIR
 # Nightly encrypted database backup (Railway cron service, ops/backup/).
 #
 #   1. ping Healthchecks.io /start

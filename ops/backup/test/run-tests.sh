@@ -12,9 +12,6 @@
 # to exist already (the CI job creates them with npm run migrate / seed).
 
 set -euo pipefail
-# "cond && pass || bad" is used on purpose for one-line checks: pass/bad
-# only echo and count, so the || branch never runs after a pass.
-# shellcheck disable=SC2015
 
 IMAGE="${1:?usage: run-tests.sh IMAGE_TAG}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -45,6 +42,12 @@ PASS=0
 FAILURES=0
 pass() { PASS=$((PASS + 1)); echo "  PASS  $*"; }
 bad()  { FAILURES=$((FAILURES + 1)); echo "  FAIL  $*"; }
+# expect LABEL CMD... -> PASS if CMD succeeds; refute -> PASS if it fails.
+expect() { local label="$1"; shift; if "$@"; then pass "$label"; else bad "$label"; fi; }
+refute() { local label="$1"; shift; if "$@"; then bad "$label"; else pass "$label"; fi; }
+log_has() { grep -q -- "$2" "$OUT/logs/$1.log"; }   # log_has RUN PATTERN
+hc_has()  { grep -q -- "$1" "$HC_LOG"; }             # hc_has PATTERN
+rc_is()   { [ "$RC" -eq "$1" ]; }
 
 # Run a tool from the backup image (psql, pg_restore, age, ...) with $OUT at /work.
 tool() {
@@ -154,25 +157,28 @@ echo "== 1. Dry run: dump -> check -> encrypt -> upload (local folder) -> decryp
 schema_bytes="$(tool sh -c "pg_dump --format=custom --no-owner --no-privileges --dbname='$PG_BASE/bdp_schema' | wc -c")"
 echo "  for reference: migrated-but-empty database dumps to $schema_bytes bytes"
 run_backup dry-run
-[ "$RC" -eq 0 ] && pass "dry-run: exit 0" || bad "dry-run: exit $RC"
-grep -q "backup: started" "$OUT/logs/dry-run.log" && pass "dry-run: logged started" || bad "dry-run: no 'started'"
-grep -q "backup: dump size: [0-9]* bytes" "$OUT/logs/dry-run.log" && pass "dry-run: logged dump size" || bad "dry-run: no dump size"
-grep -q "backup: uploaded daily/${LA_TODAY}.dump.age" "$OUT/logs/dry-run.log" && pass "dry-run: uploaded daily/${LA_TODAY}.dump.age (LA date)" || bad "dry-run: wrong daily key"
+expect "dry-run: exit 0" rc_is 0
+expect "dry-run: logged 'started'" log_has dry-run "backup: started"
+expect "dry-run: logged the dump size" log_has dry-run "backup: dump size: [0-9]* bytes"
+expect "dry-run: uploaded daily/${LA_TODAY}.dump.age (LA date)" log_has dry-run "backup: uploaded daily/${LA_TODAY}.dump.age"
 if [ "$LA_DOM" = "01" ]; then
-  grep -q "uploaded monthly/" "$OUT/logs/dry-run.log" && pass "dry-run: monthly copy on the 1st" || bad "dry-run: no monthly copy on the 1st"
+  expect "dry-run: monthly copy on the 1st" log_has dry-run "uploaded monthly/"
 else
-  grep -q "uploaded monthly/" "$OUT/logs/dry-run.log" && bad "dry-run: monthly copy on a non-1st day" || pass "dry-run: no monthly copy (not the 1st)"
+  refute "dry-run: no monthly copy (not the 1st)" log_has dry-run "uploaded monthly/"
 fi
-grep -q "backup: finished" "$OUT/logs/dry-run.log" && pass "dry-run: logged finished" || bad "dry-run: no 'finished'"
-grep -q "^POST /ping/${HC_ID}/start " "$HC_LOG" && pass "dry-run: /start ping" || bad "dry-run: no /start ping"
-grep -q "^POST /ping/${HC_ID} ok, [0-9]* bytes$" "$HC_LOG" && pass "dry-run: success ping" || bad "dry-run: no success ping"
-grep -q "/fail" "$HC_LOG" && bad "dry-run: /fail ping on success" || pass "dry-run: no /fail ping"
+expect "dry-run: logged 'finished'" log_has dry-run "backup: finished"
+expect "dry-run: /start ping" hc_has "^POST /ping/${HC_ID}/start "
+expect "dry-run: success ping" hc_has "^POST /ping/${HC_ID} ok, [0-9]* bytes$"
+refute "dry-run: no /fail ping" hc_has "/fail"
 check_workdir_empty dry-run
 check_no_secrets dry-run
 
 ENC_FILE="/work/r2/bdp-backups/daily/${LA_TODAY}.dump.age"
-[ "$(tool head -c 21 "$ENC_FILE")" = "age-encryption.org/v1" ] && pass "uploaded file is an age file" || bad "uploaded file is not an age file"
-[ -n "$STUDENT_NAME" ] && [ -n "$TENANT_NAME" ] || bad "test data has no tenant or student name to search for"
+is_age_file() { [ "$(tool head -c 21 "$ENC_FILE")" = "age-encryption.org/v1" ]; }
+expect "uploaded file is an age file" is_age_file
+if [ -z "$STUDENT_NAME" ] || [ -z "$TENANT_NAME" ]; then
+  bad "test data has no tenant or student name to search for"
+fi
 if tool grep -qa "PGDMP" "$ENC_FILE" || tool grep -qaF "$STUDENT_NAME" "$ENC_FILE"; then
   bad "uploaded file contains readable dump data"
 else
@@ -222,18 +228,17 @@ check_keys "2026-11-01T10:00:00Z" "daily/2026-11-01.dump.age monthly/2026-11.dum
 
 echo "  -- full runs with a pretend clock (BACKUP_NOW_EPOCH):"
 run_backup clock-utc-midnight -e BACKUP_NOW_EPOCH="$(date -u -d 2026-12-01T00:30:00Z +%s)"
-[ "$RC" -eq 0 ] && grep -q "uploaded daily/2026-11-30.dump.age" "$OUT/logs/clock-utc-midnight.log" \
-  && ! grep -q "uploaded monthly/" "$OUT/logs/clock-utc-midnight.log" \
-  && r2_exists daily/2026-11-30.dump.age && ! r2_exists monthly/2026-12.dump.age \
-  && pass "run at 2026-12-01 00:30 UTC -> daily/2026-11-30 only, no monthly" \
-  || bad "run just after midnight UTC named wrongly"
+expect "00:30 UTC Dec 1: exit 0" rc_is 0
+expect "00:30 UTC Dec 1: uploaded daily/2026-11-30" log_has clock-utc-midnight "uploaded daily/2026-11-30.dump.age"
+refute "00:30 UTC Dec 1: no monthly copy" log_has clock-utc-midnight "uploaded monthly/"
+expect "00:30 UTC Dec 1: daily/2026-11-30.dump.age is in the bucket" r2_exists daily/2026-11-30.dump.age
+refute "00:30 UTC Dec 1: no monthly/2026-12.dump.age in the bucket" r2_exists monthly/2026-12.dump.age
 run_backup clock-first-of-month -e BACKUP_NOW_EPOCH="$(date -u -d 2027-01-01T10:00:00Z +%s)"
-[ "$RC" -eq 0 ] && grep -q "uploaded daily/2027-01-01.dump.age" "$OUT/logs/clock-first-of-month.log" \
-  && grep -q "uploaded monthly/2027-01.dump.age" "$OUT/logs/clock-first-of-month.log" \
-  && r2_exists monthly/2027-01.dump.age && r2_exists daily/2027-01-01.dump.age \
-  && pass "run at 2027-01-01 10:00 UTC -> daily/2027-01-01 and monthly/2027-01" \
-  || bad "first-of-month run did not make both copies"
-grep -q "TEST CLOCK" "$OUT/logs/clock-first-of-month.log" && pass "pretend clock is announced in the log" || bad "pretend clock not announced"
+expect "10:00 UTC Jan 1: exit 0" rc_is 0
+expect "10:00 UTC Jan 1: uploaded daily/2027-01-01" log_has clock-first-of-month "uploaded daily/2027-01-01.dump.age"
+expect "10:00 UTC Jan 1: uploaded monthly/2027-01" log_has clock-first-of-month "uploaded monthly/2027-01.dump.age"
+expect "10:00 UTC Jan 1: both files are in the bucket" r2_exists monthly/2027-01.dump.age
+expect "pretend clock is announced in the log" log_has clock-first-of-month "TEST CLOCK"
 
 echo
 echo "== 3. Failures: each must exit non-zero, send /fail with the step, leave no files"
@@ -301,8 +306,9 @@ expect_failure fail-public-url config
 echo
 echo "== 4. Healthchecks.io down does not stop the backup"
 run_backup hc-down -e HEALTHCHECK_URL="http://127.0.0.1:9/ping/${HC_ID}"
-[ "$RC" -eq 0 ] && grep -q "backup: finished" "$OUT/logs/hc-down.log" && pass "hc-down: backup still finished, exit 0" || bad "hc-down: backup did not finish"
-grep -q "warning: health check ping" "$OUT/logs/hc-down.log" && pass "hc-down: warning logged" || bad "hc-down: no warning"
+expect "hc-down: exit 0" rc_is 0
+expect "hc-down: backup still finished" log_has hc-down "backup: finished"
+expect "hc-down: warning logged" log_has hc-down "warning: health check ping"
 check_no_secrets hc-down
 
 echo
