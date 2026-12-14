@@ -4,15 +4,19 @@ import { AlertTriangle, ScanLine, Search } from 'lucide-react';
 import { certificateStockApi, instructorsApi, searchApi } from '@/api';
 import {
   SERIAL_CHANGED,
+  STUDENT_CHANGE_FIELDS,
   inSentence,
   newWorksheetEntry,
+  studentChangesFrom,
+  studentRecordValues,
   type SerialRef,
+  type StudentChangeField,
   type WorksheetEntry,
   type WorksheetOutcome,
   type WorksheetResult,
 } from '@/api/certificateStock';
 import { Button, EmptyState, LoadingSpinner } from '@/components/common';
-import { apiErrorCode, apiErrorMessage } from '@/utils/apiErrorMessage';
+import { apiErrorCode, apiErrorMessage, apiErrorMeta } from '@/utils/apiErrorMessage';
 import { formatCalendarDate } from '@/utils/timeFormat';
 import { StateChip } from './CertificateStockSection';
 import type { StockState } from '@/api/certificateStock';
@@ -25,10 +29,16 @@ import type { StockState } from '@/api/certificateStock';
  * with instructor. Everything is saved together or not at all.
  *
  * Issued goes through the existing certificate path on the server. The
- * date of birth and permit number shown are read from the student RECORD
- * and are never edited here: the office ticks that they match the
- * worksheet. Staff without "Staff can issue certificates" send issued
- * forms for approval; voids are recorded directly (owner decision).
+ * date of birth and permit details shown are read from the student RECORD.
+ * A blank one can be filled, and a filled one corrected with Edit; only
+ * the changed values are sent, and the server saves them on the student
+ * (the student page's own rules) before recording the certificates, in the
+ * same transaction. The office ticks that the details, as edited, match the
+ * worksheet. Staff without "Staff can issue certificates" send issued forms
+ * for approval; voids are recorded directly (owner decision).
+ *
+ * A refused save names the form it came from (meta.serialNumber): the
+ * error shows on that form, and everything typed stays.
  */
 
 interface Row {
@@ -74,13 +84,18 @@ export const WorksheetSection: React.FC<{ issuesDirectly: boolean }> = ({ issues
     mutationFn: () =>
       certificateStockApi.recordWorksheet(
         instructorId,
-        rows.filter((r) => !r.pendingApproval).map((r) => r.entry)
+        rows
+          .filter((r) => !r.pendingApproval)
+          // Student details only ever travel with a form recorded as Issued.
+          .map((r) => (r.entry.outcome === 'issued' ? r.entry : { ...r.entry, studentChanges: null }))
       ),
     onSuccess: (res) => {
       setResults(res.data?.results ?? []);
+      // Includes each student's details and hours summary (student-btw).
       queryClient.invalidateQueries({ queryKey: ['certificate-stock'] });
       queryClient.invalidateQueries({ queryKey: ['certificates'] });
       queryClient.invalidateQueries({ queryKey: ['approvals'] });
+      queryClient.invalidateQueries({ queryKey: ['students'] });
     },
     onError: (err) => {
       if (apiErrorCode(err) === SERIAL_CHANGED) queryClient.invalidateQueries({ queryKey: ['certificate-stock', 'held', instructorId] });
@@ -89,6 +104,17 @@ export const WorksheetSection: React.FC<{ issuesDirectly: boolean }> = ({ issues
 
   const toRecord = rows.filter((r) => !r.pendingApproval && (r.entry.outcome !== 'still_with_instructor' || r.extra));
   const instructorName = instructors.find((i) => i.id === instructorId)?.fullName ?? '';
+
+  // A refusal tied to one form shows on that form; anything else above the button.
+  const errorSerial = mutation.isError ? apiErrorMeta<{ serialNumber?: string }>(mutation.error)?.serialNumber : undefined;
+  const errorOnForm = errorSerial && rows.some((r) => r.ref.serialNumber === errorSerial) ? errorSerial : null;
+  const errorText = mutation.isError
+    ? apiErrorCode(mutation.error) === SERIAL_CHANGED
+      ? 'Someone else changed one of these forms a moment ago. The list was refreshed - check it and save again.'
+      : apiErrorMessage(mutation.error, 'Could not record the worksheet. Nothing was saved.')
+    : '';
+  const formErrorMessage = errorOnForm ? errorText.replace(`${errorOnForm}: `, '').trim() : '';
+  const formErrorText = errorOnForm ? `${formErrorMessage}${/[.!?]$/.test(formErrorMessage) ? '' : '.'} Nothing was saved.` : '';
 
   return (
     <div className="space-y-5">
@@ -147,7 +173,13 @@ export const WorksheetSection: React.FC<{ issuesDirectly: boolean }> = ({ issues
                 </p>
               )}
               {rows.map((r) => (
-                <WorksheetRow key={r.ref.serialNumber} row={r} instructorName={instructorName} onChange={(p) => update(r.ref.serialNumber, p)} />
+                <WorksheetRow
+                  key={r.ref.serialNumber}
+                  row={r}
+                  instructorName={instructorName}
+                  error={errorOnForm === r.ref.serialNumber ? formErrorText : null}
+                  onChange={(p) => update(r.ref.serialNumber, p)}
+                />
               ))}
             </div>
           )}
@@ -158,14 +190,13 @@ export const WorksheetSection: React.FC<{ issuesDirectly: boolean }> = ({ issues
             onAdd={(row) => setRows((prev) => [...prev, row])}
           />
 
-          {mutation.isError && (
+          {mutation.isError && !errorOnForm && (
             <div role="alert" className="rounded-md bg-status-danger-bg p-3">
-              <p className="text-sm text-status-danger-text">
-                {apiErrorCode(mutation.error) === SERIAL_CHANGED
-                  ? 'Someone else changed one of these forms a moment ago. The list was refreshed - check it and save again.'
-                  : apiErrorMessage(mutation.error, 'Could not record the worksheet. Nothing was saved.')}
-              </p>
+              <p className="text-sm text-status-danger-text">{errorText}</p>
             </div>
+          )}
+          {errorOnForm && (
+            <p className="text-sm text-status-danger-text">Nothing was saved. Fix the form marked {errorOnForm} above and record again.</p>
           )}
           <div className="flex justify-end">
             <Button onClick={() => mutation.mutate()} loading={mutation.isPending} disabled={toRecord.length === 0}>
@@ -195,15 +226,16 @@ const OUTCOMES: { value: WorksheetOutcome; label: string }[] = [
   { value: 'still_with_instructor', label: 'Still with instructor' },
 ];
 
-const WorksheetRow: React.FC<{ row: Row; instructorName: string; onChange: (patch: Partial<WorksheetEntry>) => void }> = ({
-  row,
-  instructorName,
-  onChange,
-}) => {
+const WorksheetRow: React.FC<{
+  row: Row;
+  instructorName: string;
+  error: string | null;
+  onChange: (patch: Partial<WorksheetEntry>) => void;
+}> = ({ row, instructorName, error, onChange }) => {
   const { entry } = row;
   const serial = row.ref.serialNumber;
   return (
-    <fieldset className="rounded-xl border border-edge bg-surface p-4">
+    <fieldset className={`rounded-xl border bg-surface p-4 ${error ? 'border-status-danger-border' : 'border-edge'}`}>
       <legend className="sr-only">Form {serial}</legend>
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         <p className="font-mono text-sm font-medium text-tx-primary sm:w-32">{serial}</p>
@@ -235,6 +267,12 @@ const WorksheetRow: React.FC<{ row: Row; instructorName: string; onChange: (patc
         </div>
       )}
       {!row.pendingApproval && entry.outcome === 'issued' && <IssuedFields serial={serial} entry={entry} onChange={onChange} />}
+      {error && (
+        <div role="alert" className="mt-3 flex items-start gap-1.5 rounded-md bg-status-danger-bg p-3 text-sm text-status-danger-text">
+          <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" />
+          {error}
+        </div>
+      )}
       {!row.pendingApproval && entry.outcome === 'voided' && (
         <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
@@ -313,7 +351,7 @@ const IssuedFields: React.FC<{ serial: string; entry: WorksheetEntry; onChange: 
                     className="w-full text-left px-3 py-2 text-sm text-tx-primary hover:bg-surface2"
                     onClick={() => {
                       setStudentName(p.name);
-                      onChange({ studentId: p.id, enrollmentId: null, recordMatchesWorksheet: false });
+                      onChange({ studentId: p.id, enrollmentId: null, recordMatchesWorksheet: false, studentChanges: null });
                     }}
                   >
                     {p.name}
@@ -331,7 +369,7 @@ const IssuedFields: React.FC<{ serial: string; entry: WorksheetEntry; onChange: 
             variant="ghost"
             onClick={() => {
               setTerm('');
-              onChange({ studentId: null, enrollmentId: null, recordMatchesWorksheet: false });
+              onChange({ studentId: null, enrollmentId: null, recordMatchesWorksheet: false, studentChanges: null });
             }}
           >
             Change
@@ -342,15 +380,13 @@ const IssuedFields: React.FC<{ serial: string; entry: WorksheetEntry; onChange: 
       {entry.studentId && btw.isLoading && <LoadingSpinner />}
       {btw.data && (
         <>
-          <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 rounded-lg bg-surface2 p-3 text-sm">
-            <div>
-              <dt className="text-xs text-tx-muted">Date of birth (record)</dt>
-              <dd className="text-tx-primary">{btw.data.dateOfBirth ? formatCalendarDate(btw.data.dateOfBirth) : <span className="text-status-danger-text">Missing</span>}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-tx-muted">Permit number (record)</dt>
-              <dd className="text-tx-primary">{btw.data.permitNumber ?? <span className="text-status-warning-text">Not on file</span>}</dd>
-            </div>
+          <StudentDetails
+            key={btw.data.studentId}
+            serial={serial}
+            record={studentRecordValues(btw.data)}
+            onChange={(studentChanges) => onChange({ studentChanges })}
+          />
+          <dl className="grid grid-cols-2 gap-3 rounded-lg bg-surface2 p-3 text-sm">
             <div>
               <dt className="text-xs text-tx-muted">BTW hours</dt>
               <dd className="text-tx-primary">
@@ -413,11 +449,78 @@ const IssuedFields: React.FC<{ serial: string; entry: WorksheetEntry; onChange: 
                 onChange={(e) => onChange({ recordMatchesWorksheet: e.target.checked })}
                 className="mt-0.5 h-4 w-4"
               />
-              The date of birth and permit number on the worksheet match the student record
+              The date of birth and permit details on the worksheet match the student record (as edited above)
             </label>
           </div>
         </>
       )}
+    </div>
+  );
+};
+
+/**
+ * The student's date of birth and permit details, from the RECORD. Blank:
+ * an input. Filled: the value and Edit, which opens an input holding it.
+ * Reports only what changed (studentChangesFrom): never an empty value and
+ * never the same value again. Saved on the student when the worksheet is
+ * recorded.
+ */
+const StudentDetails: React.FC<{
+  serial: string;
+  record: Record<StudentChangeField, string | null>;
+  onChange: (changes: ReturnType<typeof studentChangesFrom>) => void;
+}> = ({ serial, record, onChange }) => {
+  const [drafts, setDrafts] = React.useState<Partial<Record<StudentChangeField, string>>>({});
+  const [editing, setEditing] = React.useState<Set<StudentChangeField>>(new Set());
+  const setDraft = (field: StudentChangeField, value: string) => {
+    const next = { ...drafts, [field]: value };
+    setDrafts(next);
+    onChange(studentChangesFrom(record, next));
+  };
+
+  return (
+    <div className="rounded-lg bg-surface2 p-3">
+      <p className="mb-2 text-xs text-tx-muted">From the student record. Fill in what is missing, or correct it from the worksheet; it is saved on the student.</p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {STUDENT_CHANGE_FIELDS.map(({ field, label, type }) => {
+          const id = `${field}-${serial}`;
+          const stored = record[field];
+          const open = !stored || editing.has(field);
+          return (
+            <div key={field}>
+              {open ? (
+                <>
+                  <label htmlFor={id} className="block text-xs font-medium text-tx-secondary mb-1">
+                    {label}
+                  </label>
+                  <input
+                    id={id}
+                    type={type}
+                    value={drafts[field] ?? stored ?? ''}
+                    onChange={(e) => setDraft(field, e.target.value)}
+                    className={`${inputClass} ${type === 'text' ? 'font-mono' : ''}`}
+                  />
+                </>
+              ) : (
+                <>
+                  <p className="text-xs font-medium text-tx-secondary mb-1">{label}</p>
+                  <div className="flex flex-wrap items-center gap-2 text-sm text-tx-primary">
+                    <span className={type === 'text' ? 'font-mono' : ''}>{type === 'date' ? formatCalendarDate(stored) : stored}</span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Edit ${label.toLowerCase()}`}
+                      onClick={() => setEditing((prev) => new Set(prev).add(field))}
+                    >
+                      Edit
+                    </Button>
+                  </div>
+                </>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 };

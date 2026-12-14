@@ -227,7 +227,7 @@ test('desktop / owner: record a worksheet - Issued, Voided, Still with instructo
   await issued.getByLabel('Issued').check();
   await issued.getByLabel('Student').fill('Marcus Lee');
   await issued.getByRole('button', { name: 'Marcus Lee' }).click();
-  await expect(issued.getByText('Date of birth (record)')).toBeVisible();
+  await expect(issued.getByRole('button', { name: 'Edit date of birth' })).toBeVisible();
   await expect(issued.getByText('Complete', { exact: true })).toBeVisible();
   await expect(issued.getByText('0 of 6', { exact: true })).toBeVisible();
   await issued.getByLabel('Completion date on the worksheet').fill(schoolDay(-1));

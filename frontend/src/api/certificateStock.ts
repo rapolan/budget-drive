@@ -148,6 +148,48 @@ export interface WorksheetEntry {
   spoiledReturned: boolean;
   // A serial not assigned to this instructor, recorded anyway.
   confirmNotAssigned: boolean;
+  // Issued: student-record fields filled or corrected from the worksheet,
+  // only the ones that changed (null when none). Saved on the STUDENT.
+  studentChanges: StudentChanges | null;
+}
+
+/** The student-record fields Record from worksheet may fill or correct (§74). */
+export type StudentChangeField = 'dateOfBirth' | 'learnerPermitNumber' | 'learnerPermitIssueDate' | 'learnerPermitExpiration';
+export type StudentChanges = Partial<Record<StudentChangeField, string>>;
+
+export const STUDENT_CHANGE_FIELDS: { field: StudentChangeField; label: string; type: 'date' | 'text' }[] = [
+  { field: 'dateOfBirth', label: 'Date of birth', type: 'date' },
+  { field: 'learnerPermitNumber', label: 'Permit number', type: 'text' },
+  { field: 'learnerPermitIssueDate', label: 'Permit issue date', type: 'date' },
+  { field: 'learnerPermitExpiration', label: 'Permit expiration', type: 'date' },
+];
+
+/** What the student record holds for those fields, from GET /students/:id/btw. */
+export function studentRecordValues(s: StudentBtwSummary): Record<StudentChangeField, string | null> {
+  return {
+    dateOfBirth: s.dateOfBirth,
+    learnerPermitNumber: s.permitNumber,
+    learnerPermitIssueDate: s.permitIssueDate,
+    learnerPermitExpiration: s.permitExpiration,
+  };
+}
+
+/**
+ * Only what actually changed: a typed value that is not empty and differs
+ * from the record. Never an empty value (it would clear the record) and
+ * never the same value again. null when nothing changed.
+ */
+export function studentChangesFrom(
+  record: Record<StudentChangeField, string | null>,
+  drafts: Partial<Record<StudentChangeField, string>>
+): StudentChanges | null {
+  const changes: StudentChanges = {};
+  for (const { field } of STUDENT_CHANGE_FIELDS) {
+    const typed = drafts[field]?.trim();
+    if (!typed || typed === (record[field] ?? '').trim()) continue;
+    changes[field] = typed;
+  }
+  return Object.keys(changes).length ? changes : null;
 }
 
 export function newWorksheetEntry(ref: SerialRef, fields: Partial<Omit<WorksheetEntry, 'serialNumber' | 'expectedVersion'>> = {}): WorksheetEntry {
@@ -162,6 +204,7 @@ export function newWorksheetEntry(ref: SerialRef, fields: Partial<Omit<Worksheet
     voidReason: fields.voidReason ?? null,
     spoiledReturned: fields.spoiledReturned ?? false,
     confirmNotAssigned: fields.confirmNotAssigned ?? false,
+    studentChanges: fields.studentChanges ?? null,
   };
 }
 
@@ -189,6 +232,8 @@ export interface StudentBtwSummary {
   archived: boolean;
   dateOfBirth: string | null;
   permitNumber: string | null;
+  permitIssueDate: string | null;
+  permitExpiration: string | null;
   enrollments: StudentBtwEnrollment[];
 }
 

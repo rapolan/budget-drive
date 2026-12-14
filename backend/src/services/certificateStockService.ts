@@ -54,6 +54,7 @@ import {
   unusableReason,
 } from './certificateStockHooks';
 import * as approvalService from './approvalService';
+import * as studentService from './studentService';
 import { getCertificateChecklist, recordVoid } from './certificateService';
 import { UserRole } from '../types';
 
@@ -828,6 +829,50 @@ interface WorksheetEntry {
   voidReason: string | null;
   spoiledReturned: boolean;
   confirmNotAssigned: boolean;
+  /** Issued only: student-record fields the office filled or corrected (only the changed ones). */
+  studentChanges: StudentChanges | null;
+}
+
+/**
+ * The student-record fields Record from worksheet may fill or correct, with
+ * their column names (what the audit line lists - never the values), in the
+ * order they are listed.
+ */
+const STUDENT_CHANGE_FIELDS = {
+  dateOfBirth: { column: 'date_of_birth', label: 'Date of birth' },
+  learnerPermitNumber: { column: 'learner_permit_number', label: 'Permit number' },
+  learnerPermitIssueDate: { column: 'learner_permit_issue_date', label: 'Permit issue date' },
+  learnerPermitExpiration: { column: 'learner_permit_expiration', label: 'Permit expiration' },
+} as const;
+type StudentChangeField = keyof typeof STUDENT_CHANGE_FIELDS;
+type StudentChanges = Partial<Record<StudentChangeField, string>>;
+const isStudentChangeField = (key: string): key is StudentChangeField => Object.prototype.hasOwnProperty.call(STUDENT_CHANGE_FIELDS, key);
+
+/** Shape checks for an entry's studentChanges: known fields, text, never a clear. Date rules come later, from studentService. */
+function checkStudentChanges(raw: unknown, serialNumber: string, outcome: WorksheetOutcome): StudentChanges | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new AppError(`${serialNumber}: student details must be a list of fields`, 400);
+  const entries = Object.entries(raw as Record<string, unknown>);
+  if (entries.length === 0) return null;
+  if (outcome !== 'issued') {
+    throw new AppError(`${serialNumber}: student details can only be changed on a form recorded as Issued`, 400);
+  }
+  const changes: StudentChanges = {};
+  for (const [key, value] of entries) {
+    if (!isStudentChangeField(key)) {
+      throw new AppError(
+        `${serialNumber}: ${key} can't be changed from the worksheet. Only the date of birth and permit details can; use the student page for the rest.`,
+        400
+      );
+    }
+    const label = STUDENT_CHANGE_FIELDS[key].label;
+    if (value === null || (typeof value === 'string' && value.trim() === '')) {
+      throw new AppError(`${serialNumber}: ${label} can't be cleared from the worksheet. Use the student page.`, 400);
+    }
+    if (typeof value !== 'string') throw new AppError(`${serialNumber}: ${label} must be text`, 400);
+    changes[key] = value.trim();
+  }
+  return changes;
 }
 
 export interface WorksheetResult {
@@ -858,6 +903,7 @@ function checkEntry(raw: unknown): WorksheetEntry {
     voidReason: null,
     spoiledReturned: e.spoiledReturned === true,
     confirmNotAssigned: e.confirmNotAssigned === true,
+    studentChanges: checkStudentChanges(e.studentChanges, serialNumber, outcome),
   };
   if (outcome === 'issued') {
     entry.studentId = requireUuid(e.studentId, `${serialNumber}: student`);
@@ -929,6 +975,99 @@ async function resolveBtwEnrollment(db: Queryable, tenantId: string, entry: Work
 }
 
 /**
+ * Ties an error to the form it came from, so the screen can show it next to
+ * that form: the serial leads the message and is in `meta.serialNumber`.
+ */
+function tagSerial(err: unknown, serialNumber: string): unknown {
+  if (!(err instanceof AppError)) return err;
+  const message = err.message.includes(serialNumber) ? err.message : `${serialNumber}: ${err.message}`;
+  return new AppError(message, err.statusCode, err.conflicts, err.code, { ...(err.meta ?? {}), serialNumber });
+}
+
+async function forSerial<T>(serialNumber: string, fn: () => Promise<T> | T): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    throw tagSerial(err, serialNumber);
+  }
+}
+
+/**
+ * Saves the student-record fields the office filled or corrected, through
+ * studentService.updateStudent (the student page's own code and rules), on
+ * the worksheet's transaction. Only fields that differ from what is on file
+ * are written. One audit line per student lists WHICH fields changed and
+ * the forms they came from - never a value (no DOB or permit number in the
+ * log).
+ */
+async function saveStudentChanges(
+  db: Queryable,
+  tenantId: string,
+  actor: Actor,
+  instructorId: string,
+  entries: WorksheetEntry[]
+): Promise<void> {
+  const byStudent = new Map<string, { changes: StudentChanges; serials: string[] }>();
+  for (const e of entries) {
+    if (e.outcome !== 'issued' || !e.studentChanges) continue;
+    const studentId = e.studentId!;
+    const group = byStudent.get(studentId) ?? { changes: {}, serials: [] };
+    for (const [key, value] of Object.entries(e.studentChanges) as [StudentChangeField, string][]) {
+      if (group.changes[key] !== undefined && group.changes[key] !== value) {
+        throw new AppError(
+          `${e.serialNumber}: ${STUDENT_CHANGE_FIELDS[key].label} differs from another form for the same student. Enter it once.`,
+          400,
+          undefined,
+          undefined,
+          { serialNumber: e.serialNumber }
+        );
+      }
+      group.changes[key] = value;
+    }
+    group.serials.push(e.serialNumber);
+    byStudent.set(studentId, group);
+  }
+
+  for (const [studentId, { changes, serials }] of byStudent) {
+    await forSerial(serials[0], async () => {
+      const current = await db.query(
+        `SELECT date_of_birth::text AS "dateOfBirth", learner_permit_number AS "learnerPermitNumber",
+                learner_permit_issue_date::text AS "learnerPermitIssueDate",
+                learner_permit_expiration::text AS "learnerPermitExpiration"
+           FROM students WHERE id = $1 AND tenant_id = $2
+           FOR UPDATE`,
+        [studentId, tenantId]
+      );
+      if (current.rows.length === 0) throw new AppError('Student not found', 404);
+      const onFile = current.rows[0] as Record<StudentChangeField, string | null>;
+      const changed = (Object.keys(STUDENT_CHANGE_FIELDS) as StudentChangeField[]).filter(
+        (key) => changes[key] !== undefined && changes[key] !== (onFile[key] ?? '').trim()
+      );
+      if (changed.length === 0) return;
+      const patch = Object.fromEntries(changed.map((key) => [key, changes[key]]));
+      await studentService.updateStudent(studentId, tenantId, patch as Parameters<typeof studentService.updateStudent>[2], actor.userId, db);
+      await recordAudit(
+        {
+          tenantId,
+          actorUserId: actor.userId,
+          action: 'student.details_updated',
+          subjectType: 'student',
+          subjectId: studentId,
+          oldValue: null,
+          newValue: {
+            source: 'certificate_worksheet',
+            fields: changed.map((key) => STUDENT_CHANGE_FIELDS[key].column),
+            serialNumbers: serials,
+            instructorId,
+          },
+        },
+        db
+      );
+    });
+  }
+}
+
+/**
  * Records what an instructor's worksheet says happened to each form, all or
  * nothing. Issued goes through the EXISTING certificate path (approvalService
  * certificate_issue: the same checks, fingerprint and audit): directly for
@@ -949,7 +1088,14 @@ export async function recordWorksheet(
   if (body.entries.length > MAX_SERIALS_PER_CALL) {
     throw new AppError(`Record at most ${MAX_SERIALS_PER_CALL} forms at a time`, 400);
   }
-  const entries = body.entries.map(checkEntry);
+  const entries = body.entries.map((raw) => {
+    try {
+      return checkEntry(raw);
+    } catch (err) {
+      const typed = (raw as { serialNumber?: unknown } | null)?.serialNumber;
+      throw typeof typed === 'string' && typed.trim() ? tagSerial(err, typed.trim().toUpperCase()) : err;
+    }
+  });
   const seen = new Set<string>();
   for (const e of entries) {
     if (seen.has(e.serialNumber)) throw new AppError(`${e.serialNumber} is listed twice`, 400);
@@ -963,7 +1109,7 @@ export async function recordWorksheet(
     const name = await instructorName(db, tenantId, instructorId);
     const rows = await lockRefs(db, tenantId, entries);
     const pending = await pendingApprovalSerials(db, tenantId, entries.map((e) => e.serialNumber));
-    for (const e of entries) {
+    for (const e of entries) await forSerial(e.serialNumber, () => {
       const row = rows.get(e.serialNumber)!;
       if (row.form_type !== HAND_OUT_FORM_TYPE) {
         throw new AppError(
@@ -991,14 +1137,18 @@ export async function recordWorksheet(
           );
         }
       }
-    }
+    });
+
+    // Student details first (the certificate path reads them, e.g. the date
+    // of birth it requires), then the certificates - one transaction.
+    await saveStudentChanges(db, tenantId, actor, instructorId, entries);
 
     const today = await schoolToday(db, timezone);
     const results: WorksheetResult[] = [];
-    for (const e of entries) {
+    for (const e of entries) await forSerial(e.serialNumber, async () => {
       if (e.outcome === 'still_with_instructor') {
         results.push({ serialNumber: e.serialNumber, status: 'unchanged', certificateId: null, approvalRequestId: null });
-        continue;
+        return;
       }
       if (e.outcome === 'voided') {
         // The existing blank-void path: the void record, its audit line and
@@ -1011,7 +1161,7 @@ export async function recordWorksheet(
           { instructorId, spoiledReturned: e.spoiledReturned }
         );
         results.push({ serialNumber: e.serialNumber, status: 'voided', certificateId: voidRecord.id, approvalRequestId: null });
-        continue;
+        return;
       }
       const enrollmentId = await resolveBtwEnrollment(db, tenantId, e);
       const request: approvalService.NewRequestInput = {
@@ -1027,7 +1177,7 @@ export async function recordWorksheet(
         const prepared = await approvalService.createRequest(tenantId, actor, request, db);
         results.push({ serialNumber: e.serialNumber, status: 'sent_for_approval', certificateId: null, approvalRequestId: prepared.id });
       }
-    }
+    });
     logger.info('Worksheet recorded', { tenantId, instructorId, count: entries.length });
     return { results };
   });
@@ -1043,7 +1193,8 @@ export async function getStudentBtwSummary(tenantId: string, studentId: string) 
   const db = poolQueryable;
   const student = await db.query(
     `SELECT st.id, ${STUDENT_NAME_SQL} AS student_name, st.date_of_birth::text AS date_of_birth,
-            st.learner_permit_number, st.archived_at
+            st.learner_permit_number, st.learner_permit_issue_date::text AS learner_permit_issue_date,
+            st.learner_permit_expiration::text AS learner_permit_expiration, st.archived_at
        FROM students st WHERE st.id = $1 AND st.tenant_id = $2`,
     [studentId, tenantId]
   );
@@ -1073,6 +1224,8 @@ export async function getStudentBtwSummary(tenantId: string, studentId: string) 
     archived: s.archived_at !== null,
     dateOfBirth: (s.date_of_birth as string | null) ?? null,
     permitNumber: (s.learner_permit_number as string | null) ?? null,
+    permitIssueDate: (s.learner_permit_issue_date as string | null) ?? null,
+    permitExpiration: (s.learner_permit_expiration as string | null) ?? null,
     enrollments: list,
   };
 }

@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const { post, get } = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }));
 vi.mock('./client', () => ({ apiClient: { post, get } }));
 
-import { certificateStockApi, inSentence, newWorksheetEntry } from './certificateStock';
+import { certificateStockApi, inSentence, newWorksheetEntry, studentChangesFrom } from './certificateStock';
 
 /**
  * §74: the worksheet and stock calls send what the backend's real-Postgres
@@ -29,7 +29,24 @@ describe('newWorksheetEntry', () => {
       voidReason: null,
       spoiledReturned: false,
       confirmNotAssigned: false,
+      studentChanges: null,
     });
+  });
+});
+
+describe('studentChangesFrom', () => {
+  const record = { dateOfBirth: '2009-03-14', learnerPermitNumber: 'I1234567', learnerPermitIssueDate: null, learnerPermitExpiration: '2026-04-01' };
+
+  it('sends only typed values that differ from the record', () => {
+    expect(studentChangesFrom(record, { learnerPermitIssueDate: '2025-04-01', learnerPermitNumber: ' I7654321 ' })).toEqual({
+      learnerPermitIssueDate: '2025-04-01',
+      learnerPermitNumber: 'I7654321',
+    });
+  });
+
+  it('never sends an empty value or the same value again; null when nothing changed', () => {
+    expect(studentChangesFrom(record, {})).toBeNull();
+    expect(studentChangesFrom(record, { dateOfBirth: '2009-03-14', learnerPermitNumber: 'I1234567 ', learnerPermitExpiration: '', learnerPermitIssueDate: '   ' })).toBeNull();
   });
 });
 
@@ -40,7 +57,7 @@ describe('certificateStockApi', () => {
     await certificateStockApi.recordWorksheet('instructor-1', [e]);
     expect(post).toHaveBeenCalledWith('/certificate-stock/worksheet', { instructorId: 'instructor-1', entries: [e] });
     expect(Object.keys(post.mock.calls[0][1].entries[0]).sort()).toEqual(
-      ['serialNumber', 'expectedVersion', 'outcome', 'studentId', 'enrollmentId', 'issueDate', 'recordMatchesWorksheet', 'voidReason', 'spoiledReturned', 'confirmNotAssigned'].sort()
+      ['serialNumber', 'expectedVersion', 'outcome', 'studentId', 'enrollmentId', 'issueDate', 'recordMatchesWorksheet', 'voidReason', 'spoiledReturned', 'confirmNotAssigned', 'studentChanges'].sort()
     );
   });
 

@@ -87,6 +87,7 @@ function entry(fields: Partial<{
     voidReason: fields.voidReason ?? null,
     spoiledReturned: fields.spoiledReturned ?? false,
     confirmNotAssigned: fields.confirmNotAssigned ?? false,
+    studentChanges: null,
   };
 }
 

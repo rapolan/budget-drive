@@ -43,7 +43,10 @@ export type AuditAction =
   | 'certificate_stock.returned'
   | 'certificate_stock.issued'
   | 'certificate_stock.voided'
-  | 'certificate_stock.lost_stolen';
+  | 'certificate_stock.lost_stolen'
+  // Student details filled or corrected from a certificate worksheet (§74):
+  // which fields changed, never their values.
+  | 'student.details_updated';
 
 export type AuditSubjectType =
   | 'user'

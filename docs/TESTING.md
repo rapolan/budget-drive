@@ -2849,6 +2849,74 @@ The first run's screenshots showed two display bugs, now fixed and covered by te
 
 **Pass:** certificate-inventory 14 of 14 on fresh data.
 
+### 2.108 Student details from the worksheet, and shared student date rules (feat/worksheet-student-details)
+
+See `docs/ARCHITECTURE.md` §74, "Student details from the worksheet" and "Student date rules, shared". No migration.
+
+**Backend:**
+
+- `worksheetStudentDetailsRealDb.integration.test.ts` (new, real routes; two schools). It sends the frontend's worksheet entry, with `studentChanges` null or only the changed keys, and the student page's full edit form.
+  - **Filling blanks:** a blank DOB and all three permit fields are saved on the student and the certificate is recorded. Nothing is copied onto the certificate or the serial. One audit line lists the four column names, the serial and the instructor, and never a value.
+  - **Correcting:** only `learner_permit_number` is saved and logged.
+  - **Unchanged values** (`null`, or the same values, with spaces trimmed) are neither saved nor logged.
+  - **Refusals with nothing saved:** each case gives a 400 naming the form (`error` and `meta.serialNumber`), and the whole-tenant snapshot is unchanged, including a second, valid form in the same worksheet:
+    - an impossible date or a non-ISO date;
+    - an expiration before the issue date, or an issue date after the expiration;
+    - a DOB that makes the student an adult with no email;
+    - an empty or `null` value (a clear);
+    - any other field, e.g. email.
+  - **Certificate refusal:** a refused certificate (training not complete) after a valid student change also saves nothing.
+  - **Bad permit dates already on file:** the DOB can still be filled.
+  - **Approval path:** staff with "Staff can issue certificates" off have their fields saved while the certificate goes for approval. Owner and admin can do this too.
+  - **Blocked roles:** viewer and instructor get 403 on the worksheet and on the student summary, and the database is unchanged.
+  - **Another school:** a worksheet naming another school's student gives 404, and both schools are unchanged.
+  - **Student page, `PUT /students/:id`:**
+    - a bad date gives a 400 (it used to be a 500);
+    - the permit order is checked when either date changes;
+    - a student with bad dates on file can still have other fields edited;
+    - still no audit line.
+- `studentDateRules.test.ts` (new, unit): real calendar dates, the format check, and the order check (only on a change, same day allowed, missing date skipped).
+- `studentUpdateDateOfBirth.test.ts` and `studentEmailOptional.test.ts` (mocked): `updateStudent` now reads the current row with one light query instead of `getStudentById`, so their mocked query sequence is shorter. The assertions are unchanged.
+- `certificateStockRealDb`: the entry helper sends `studentChanges: null`, as the screen now does.
+
+**Frontend (Vitest, in UTC and America/Los_Angeles):**
+
+- `WorksheetSection.test.tsx`:
+  - a filled field shows its value with "Edit"; a blank one is an input;
+  - Edit opens an input holding the value;
+  - only changed values are sent, never an empty or unchanged one, and non-Issued forms send `null`;
+  - a refused save shows the error on that form only and keeps the typed values;
+  - the student summary is read again after a save.
+- `api/certificateStock.test.ts`: `studentChangesFrom`, and the entry key list with `studentChanges`.
+
+**Run against the old code** (main at 286f385):
+
+- Backend: `worksheetStudentDetailsRealDb` had 9 of 13 fail. The 4 that pass are guards that must hold both before and after: unchanged values, another school, other fields still editable, and no audit line from the student page. `studentDateRules.test.ts` failed to load (module missing).
+- Frontend: 4 of 8 `WorksheetSection` tests failed.
+
+**Flaky test found and fixed (test only).** One full run in 8 failed "corrects an existing value". The audit line rightly includes the form's serial. The per-run serial prefix is random letters, so when it ended in "I" the serial contained `I0000002` and matched the "no permit number in the log" check. The check now looks at the logged values without the serial list. A run with the prefix forced to end in "I" passes 13 of 13.
+
+**Suites:**
+
+| Suite | Time zone | Result |
+|---|---|---|
+| Backend | UTC | 191 files, 1917 tests pass (8 full runs before the test fix, 1 failure in run 7 as described; 2 runs after it) |
+| Backend | America/Los_Angeles | 1902 pass, 14 skipped, 1 fail: the existing UTC-clock test listed in §2.106 (`migration006RealBackfill`), which fails the same way on main |
+| Frontend | UTC | 111 files, 1366 tests pass |
+| Frontend | America/Los_Angeles | 111 files, 1366 tests pass |
+
+tsc, lint (0 errors, warnings equal to main's) and both builds are clean.
+
+**Click-through (Playwright, against `npm run local-env`):** `--config=playwright.worksheet-student-details.config.ts` (new). It **writes**, so restart local-env before running it again. It runs at 375px and 1280px:
+
+- **staff, desktop:** Marcus Lee has a DOB on file and no permit. The DOB shows with Edit, and the three permit fields are blank inputs. An expiration before the issue date gives a 400. The error shows on that form ("... Nothing was saved."), the typed values stay, and the student is unchanged. After fixing the date, the save gives 200 ("1 sent for approval", the setting is off), and the student record has all three permit fields.
+- **owner, phone:** the saved values show with Edit, and Edit opens an input. Nothing scrolls sideways.
+- **viewer and instructor, both sizes:** no worksheet and no student fields.
+
+`certificate-inventory` (§2.107) passes again on fresh data, 14 of 14. Its check for the old "Date of birth (record)" label now looks for "Edit date of birth".
+
+**Pass:** worksheet-student-details 4 of 4, certificate-inventory 14 of 14.
+
 ---
 
 ## 3. Known issues to route around

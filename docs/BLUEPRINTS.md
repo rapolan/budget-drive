@@ -165,6 +165,13 @@ The DMV sends blank certificate forms in numbered runs, and the school has to ac
 
 Two people can't move the same form at once; the second is told it changed. Nothing is ever deleted, and every move is in the audit log. Viewers see the stock without any student details. A worksheet scan box and a "Scan" button are shown as "coming soon" and do nothing yet.
 
+**Filling in student details from the worksheet.** Students often sign up before the school has their date of birth or learner's permit, and a certificate can't be issued without the date of birth.
+
+- When a form is recorded as Issued, the student's date of birth, permit number, permit issue date and permit expiration appear right on the form. Anything missing can be typed in, and anything wrong fixed with **Edit**, without leaving the screen.
+- The details are saved on the **student's record** under the same rules as the student page, at the same moment the certificate is recorded. If anything is wrong (an impossible date, a permit that expires before it was issued, an adult without an email), nothing at all is saved. The message appears on that form, and what was typed stays.
+- Only fields that actually changed are saved. The audit log records who changed **which** fields and from which form, but never the date of birth or permit number itself.
+- The student page now also rejects an impossible date with a clear message, instead of a server error. It checks the permit dates' order whenever one of them changes.
+
 See `docs/ARCHITECTURE.md` §74.
 
 ### Recording a Payment

@@ -30,6 +30,7 @@ import {
   archiveMoneyBlocker,
   StudentMoney,
   Queryable,
+  poolQueryable,
   STUDENT_STILL_OWES_CODE,
   STUDENT_HAS_CREDIT_CODE,
 } from './balanceService';
@@ -44,6 +45,7 @@ import {
   CloseOutAvailabilityFacts,
 } from './closeOutRecords';
 import { StudentBalance, StudentLifecycleStatus } from '../types';
+import { checkPermitDateOrder, checkStudentDateFormats } from '../utils/studentDateRules';
 
 const logger = createLogger('StudentService');
 
@@ -1098,14 +1100,23 @@ export const createStudentWithGuardian = async (
 };
 
 /**
- * Update student
+ * Update student. The student page (PUT /students/:id) and Record from
+ * worksheet (§74) both come through here, so every rule applies to both:
+ * real YYYY-MM-DD dates, permit issue <= expiration when a permit date
+ * changes (utils/studentDateRules.ts), and an email for adults. `db` lets a
+ * caller run it inside its own transaction; the default is the pool, as
+ * before.
  */
 export const updateStudent = async (
   id: string,
   tenantId: string,
   data: Partial<Student>,
-  userId?: string
+  userId?: string,
+  db: Queryable = poolQueryable
 ): Promise<Student> => {
+  // A bad date is a 400 naming the field, before anything is read or written.
+  checkStudentDateFormats(data as unknown as Record<string, unknown>);
+
   const fields: string[] = [];
   const values: any[] = [];
   let paramCount = 1;
@@ -1240,28 +1251,52 @@ export const updateStudent = async (
     throw new AppError('No fields to update', 400);
   }
 
-  // If email or dateOfBirth is changing, verify the resulting row still
-  // satisfies "email required for adults" - requires reading the current
-  // row when only one of the two is present in this patch.
-  if (data.email !== undefined || data.dateOfBirth !== undefined) {
-    const current = await getStudentById(id, tenantId);
-    if (!current) {
+  // Rules that depend on what is on file read the current row first (dates
+  // as YYYY-MM-DD text, in the caller's transaction).
+  const permitDateSent = data.learnerPermitIssueDate !== undefined || data.learnerPermitExpiration !== undefined;
+  if (data.email !== undefined || data.dateOfBirth !== undefined || permitDateSent) {
+    const currentResult = await db.query(
+      `SELECT email, date_of_birth::text AS date_of_birth,
+              learner_permit_issue_date::text AS learner_permit_issue_date,
+              learner_permit_expiration::text AS learner_permit_expiration
+         FROM students WHERE id = $1 AND tenant_id = $2`,
+      [id, tenantId]
+    );
+    if (currentResult.rows.length === 0) {
       throw new AppError('Student not found', 404);
     }
-    const resultingEmail = data.email !== undefined ? data.email : current.email;
-    const resultingDob = data.dateOfBirth !== undefined ? data.dateOfBirth : current.dateOfBirth;
-    const tenantSettings = await getTenantSettings(tenantId);
-    const timezone = resolveTenantTimezone(tenantSettings?.timezone);
-    const resultingAge = calculateAge(resultingDob ?? null, timezone);
-    const resultingIsAdult = resultingAge !== null && resultingAge >= 18;
-    if (resultingIsAdult && (!resultingEmail || resultingEmail.trim().length === 0)) {
-      throw new AppError('Email is required for adult students (18+)', 400);
+    const current = currentResult.rows[0] as {
+      email: string | null;
+      date_of_birth: string | null;
+      learner_permit_issue_date: string | null;
+      learner_permit_expiration: string | null;
+    };
+
+    // If email or dateOfBirth is changing, the resulting row must still
+    // satisfy "email required for adults".
+    if (data.email !== undefined || data.dateOfBirth !== undefined) {
+      const resultingEmail = data.email !== undefined ? data.email : current.email;
+      const resultingDob = data.dateOfBirth !== undefined ? data.dateOfBirth : current.date_of_birth;
+      const tenantSettings = await getTenantSettings(tenantId);
+      const timezone = resolveTenantTimezone(tenantSettings?.timezone);
+      const resultingAge = calculateAge(resultingDob ?? null, timezone);
+      const resultingIsAdult = resultingAge !== null && resultingAge >= 18;
+      if (resultingIsAdult && (!resultingEmail || resultingEmail.trim().length === 0)) {
+        throw new AppError('Email is required for adult students (18+)', 400);
+      }
+    }
+
+    if (permitDateSent) {
+      checkPermitDateOrder(data as unknown as Record<string, unknown>, {
+        issueDate: current.learner_permit_issue_date,
+        expiration: current.learner_permit_expiration,
+      });
     }
   }
 
   values.push(id, tenantId);
 
-  const result = await query(
+  const result = await db.query(
     `UPDATE students
      SET ${fields.join(', ')}
      WHERE id = $${paramCount} AND tenant_id = $${paramCount + 1}

@@ -30,21 +30,13 @@ describe('studentService.updateStudent - date_of_birth (bug: field silently drop
     const newDob = new Date('1999-06-15T00:00:00.000Z');
 
     // dateOfBirth !== undefined triggers updateStudent's own adult-email
-    // pre-check, which re-fetches the current row via getStudentById first.
-    // Sequence matches the equivalent adult-path pre-check already proven
-    // out in studentEmailOptional.test.ts's "updating an adult student
-    // email to empty is rejected" test: 1. student row (getStudentById)
-    // 2. tenant settings (age calc) 3. outstanding fees 4. enrollments for
-    // student (empty - skips the deeper lesson/payment queries) 5. tenant
-    // settings again (updateStudent's own age-check lookup) 6. the actual
-    // UPDATE.
+    // pre-check, which reads the current row first (since §74 one light
+    // SELECT of email and dates, no longer the full getStudentById):
+    // 1. the current row 2. tenant settings (age check) 3. the UPDATE.
     mockQuery
       .mockResolvedValueOnce(
-        queryResult([{ id: STUDENT_ID, tenant_id: TENANT_ID, date_of_birth: ADULT_DOB, email: 'adult@example.com' }])
-      ) // getStudentById's own SELECT
-      .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])) // getTenantSettings (age calc)
-      .mockResolvedValueOnce(queryResult([])) // outstanding fees
-      .mockResolvedValueOnce(queryResult([])) // enrollments for student - none
+        queryResult([{ email: 'adult@example.com', date_of_birth: ADULT_DOB, learner_permit_issue_date: null, learner_permit_expiration: null }])
+      ) // the current row
       .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])) // updateStudent's own age-check tenant-settings lookup
       .mockResolvedValueOnce(
         queryResult([{ id: STUDENT_ID, tenant_id: TENANT_ID, date_of_birth: newDob.toISOString(), email: 'adult@example.com' }])
