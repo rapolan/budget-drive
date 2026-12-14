@@ -46,7 +46,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly EXPECTED_PG_MAJOR=18
 # The schema alone (all migrations, no rows) dumps to about 270 KB, so a
 # real BDP dump is always above this; an empty or badly cut-off file is below.
-# A cut-off file above it is still caught by the full read in the check step.
 readonly DEFAULT_MIN_BYTES=102400
 
 STEP="setup"
@@ -195,9 +194,9 @@ for table in schema_migrations tenants students payments certificates; do
     || fail "dump has no data section for a core table"
 done
 rm -f "$WORK/toc.txt"
-# --list only reads the table of contents at the start of the file. Reading
-# the whole archive (output thrown away) proves every data block is present
-# and decompresses, so a dump cut off part-way fails here.
+# --list reads the table of contents, not the data. Reading the whole
+# archive (output thrown away) proves every data block is present and
+# decompresses, so damaged data inside a full-size file fails here.
 pg_restore --file=/dev/null "$DUMP" >/dev/null 2>&1 \
   || fail "dump could not be read to the end"
 

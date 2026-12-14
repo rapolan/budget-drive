@@ -356,7 +356,7 @@ At **10:00 UTC**: that's **2:00 am** Pacific in winter (PST) and **3:00 am** in 
 1. Tells Healthchecks.io "started".
 2. Checks that both the backup tool (`pg_dump`) and the database server are PostgreSQL **18**. It stops if either isn't, because a mismatched backup may not restore.
 3. Checks the database has at least one school and one student (so it can't silently back up an empty or wrong database), then dumps it over Railway's **private** network.
-4. Checks the dump: it's at least 100 KB (the empty schema alone is about 270 KB), it opens (`pg_restore --list`), it contains the core tables (`schema_migrations`, `tenants`, `students`, `payments`, `certificates`), and it reads cleanly all the way to the end (so a dump cut off part-way is caught).
+4. Checks the dump: it's at least 100 KB (the empty schema alone is about 270 KB), it opens (`pg_restore --list`), it contains the core tables (`schema_migrations`, `tenants`, `students`, `payments`, `certificates`), and it reads cleanly all the way to the end (so a dump that's cut off or damaged inside is caught).
 5. Encrypts it with `age` to the public key, then deletes the unencrypted dump.
 6. Uploads `daily/<date>.dump.age`, plus `monthly/<YYYY-MM>.dump.age` on the 1st, and reads back each file's size to confirm.
 7. Deletes the local files and tells Healthchecks.io "success". On any failure it tells Healthchecks.io "fail" with the step's name, and exits with an error.

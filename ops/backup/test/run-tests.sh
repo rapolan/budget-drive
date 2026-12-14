@@ -267,11 +267,16 @@ mkfake fake-garbage fake-pg-dump-garbage.sh
 run_backup fail-dump-garbage -v "$OUT/fake-garbage:/fakebin:ro" -e PATH="$FAKE_PATH"
 expect_failure fail-dump-garbage check
 
-echo "  -- real dump cut off part-way (table of contents still readable)"
+echo "  -- real dump cut off part-way"
 mkfake fake-truncated fake-pg-dump-truncated.sh
 run_backup fail-dump-truncated -v "$OUT/fake-truncated:/fakebin:ro" -e PATH="$FAKE_PATH"
 expect_failure fail-dump-truncated check
-expect "fail-dump-truncated: caught by the full read, not the size check" log_has fail-dump-truncated "could not be read to the end"
+
+echo "  -- real dump with damaged data in the middle (size and table of contents fine)"
+mkfake fake-corrupt fake-pg-dump-corrupt.sh
+run_backup fail-dump-corrupt -v "$OUT/fake-corrupt:/fakebin:ro" -e PATH="$FAKE_PATH"
+expect_failure fail-dump-corrupt check
+expect "fail-dump-corrupt: caught by the full read (passed size and --list)" log_has fail-dump-corrupt "could not be read to the end"
 
 echo "  -- encryption has no recipient"
 run_backup fail-no-recipient -e BACKUP_AGE_RECIPIENT=
