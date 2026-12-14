@@ -72,8 +72,8 @@ echo "  image size: $size_bytes bytes ($(( size_bytes / 1024 / 1024 )) MiB)"
 tool pg_dump --version
 tool psql --version
 tool age --version
-tool rclone version | head -n 1
-tool curl --version | head -n 1
+tool rclone version | sed -n 1p
+tool curl --version | sed -n 1p
 
 echo "== Test key (generated now, thrown away with the runner)"
 tool age-keygen -o /work/key/test.key 2>/dev/null
