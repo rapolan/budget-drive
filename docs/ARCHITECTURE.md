@@ -3044,4 +3044,20 @@ See TESTING.md §2.107.
 
 ---
 
+## 75. Nightly encrypted database backups (feat/nightly-backups)
+
+Railway's Hobby plan has no Railway backups. A separate Railway service, `bdp-backup`, makes one encrypted backup per night and uploads it to a private Cloudflare R2 bucket. It isn't part of the app: no app code, schema, migration, route or variable changed.
+
+- **Code:** `ops/backup/` (`Dockerfile`, `backup.sh`, `lib.sh`; tests in `ops/backup/test/`). The image is Alpine 3.25.0 pinned by digest, with exact package versions: `postgresql18-client` 18.7, `age` 1.4.0, `rclone` 1.76.0, `curl`, `bash`, `tzdata`, `ca-certificates`. About 56 MiB. It runs as a non-root user.
+- **Schedule:** Railway cron `0 10 * * *` (UTC). That's 02:00 PST / 03:00 PDT; Railway cron doesn't follow DST. The script exits when done.
+- **Flow:** Healthchecks.io `/start` → config check (refuses a `*.proxy.rlwy.net` URL) → `pg_dump` and server both major 18 → database has a tenant and a student → `pg_dump --format=custom --no-owner --no-privileges` over the private network → check (≥ 100 KiB, `pg_restore --list`, core tables' data sections, full read to `/dev/null`) → `age` encrypt to a public key → unencrypted dump deleted → `rclone copyto` to `daily/YYYY-MM-DD.dump.age` (+ `monthly/YYYY-MM.dump.age` on the 1st; dates in `America/Los_Angeles`), with each upload's size read back → local files deleted → success ping. Any failure exits non-zero and pings `/fail` with the step name only.
+- **Secrets:** all are Railway variables on `bdp-backup` only: `DATABASE_URL` (reference to the private URL), `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (token scoped to the one bucket), `R2_BUCKET`, `BACKUP_AGE_RECIPIENT` (public key), `HEALTHCHECK_URL`. The private key is never on Railway, in Cloudflare, or in the repo. The script never prints a value, a URL or database content, and it discards tools' own error output for the same reason.
+- **Retention** is Cloudflare lifecycle rules, not code: `daily/` 30 days, `monthly/` 1,100 days. The token can write but the script never deletes.
+- **BSV:** unrelated. Nothing here touches `LedgerService` or the chain.
+- **CI:** the third check, "Backup Image Dry Run", runs ShellCheck, builds the image, and runs `ops/backup/test/run-tests.sh` against a throwaway Postgres 18 with seeded test data. It uses a test key made inside the job, a local folder for R2 and a local receiver for Healthchecks.io.
+
+Operator steps (setup, manual backup, monthly restore test, emergency restore): OPERATIONS.md §8. Tests: TESTING.md §2.109.
+
+---
+
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).
