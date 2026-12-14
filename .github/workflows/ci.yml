@@ -114,3 +114,68 @@ jobs:
       - name: Build frontend
         working-directory: frontend
         run: npm run build
+
+  backup:
+    # The nightly backup image (ops/backup/, docs/OPERATIONS.md Part 6).
+    # Runs on every push/PR - so it always runs when ops/backup/ or this job
+    # changes - and uses only test data, a throwaway age key made inside the
+    # job, a local folder in place of R2 and a local receiver in place of
+    # Healthchecks.io. No repository secrets, no Railway, no R2.
+    name: Backup Image Dry Run
+    runs-on: ubuntu-latest
+    env:
+      TZ: UTC
+      CI_PG_PASSWORD: ci-only-test-password
+      DB_HOST: localhost
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: ci-only-test-password
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-only-test-password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: ShellCheck
+        run: |
+          shellcheck --version
+          shellcheck -x ops/backup/backup.sh ops/backup/lib.sh ops/backup/test/*.sh
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install backend dependencies (for migrate + seed only)
+        working-directory: backend
+        run: npm ci
+
+      - name: Create test databases (migrated + seeded, and migrated only)
+        working-directory: backend
+        run: |
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -c "CREATE DATABASE bdp_src" -c "CREATE DATABASE bdp_schema"
+          DB_NAME=bdp_src npm run migrate
+          DB_NAME=bdp_src npm run seed
+          DB_NAME=bdp_schema npm run migrate
+
+      - name: Build backup image
+        run: docker build --pull -t bdp-backup:ci ops/backup
+
+      - name: Dry run and failure tests
+        run: bash ops/backup/test/run-tests.sh bdp-backup:ci

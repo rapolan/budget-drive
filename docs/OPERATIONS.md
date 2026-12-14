@@ -2,7 +2,7 @@
 
 **Status:** Beta Release
 **Version:** 1.0.0-beta
-**Last Updated:** March 2026
+**Last Updated:** December 2026
 
 ---
 
@@ -169,9 +169,9 @@ They print **REFUSED** and exit before connecting (`backend/database/seedGuard.j
 
 ### Part 1: Back up the CURRENT production database (and prove the backup opens)
 
-5. **[RAILWAY] Take a Railway backup of the old database.** Old Postgres service → **Backups** tab → create a manual backup. This is a second safety net; the file in step 7 is the one you control.
+5. **No Railway backup to take.** Railway's Hobby plan has no Railway backups (no manual, scheduled or point-in-time backups). The file you make in step 7 is the backup. The nightly encrypted backups in §8 cover the database from then on.
 
-6. **[RAILWAY] Look up the old database's public connection details.** Old Postgres service → **Variables** → `DATABASE_PUBLIC_URL`. It looks like `postgresql://USER:PASSWORD@HOST:PORT/DBNAME` (e.g. `postgresql://postgres:abc123@something.proxy.rlwy.net:12345/railway`). Read off the five pieces. If there is no such variable, turn on the service's public networking / TCP proxy in its **Settings** first.
+6. **[RAILWAY] Look up the old database's public connection details.** Production's public networking is normally **off**, so first turn it on for the length of this backup only, exactly as in §8.3 steps 1-2, and turn it off again afterwards (§8.3 step 5). Then read off the five pieces (host, port, user, database name, password) as §8.3 describes. **Never** paste the whole database URL into a browser, chat, email or file.
 
 7. **[YOUR LAPTOP] Download a full backup file.** In a fresh PowerShell window, enter the pieces from step 6 (the password is typed at a hidden prompt, so it never lands in PowerShell's saved history):
    ```powershell
@@ -181,9 +181,9 @@ They print **REFUSED** and exit before connecting (`backend/database/seedGuard.j
    $env:PGDATABASE = "<DBNAME>"
    $secure = Read-Host -AsSecureString "Old database password"
    $env:PGPASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
-   pg_dump --format=custom --no-owner --no-privileges --file "C:\BDP-backups\old-prod-$(Get-Date -Format yyyy-MM-dd).dump"
+   & "C:\Program Files\PostgreSQL\18\bin\pg_dump.exe" --format=custom --no-owner --no-privileges --file "C:\BDP-backups\old-prod-$(Get-Date -Format yyyy-MM-dd).dump"
    ```
-   No output means success. Then **close this PowerShell window** (that wipes the password from memory). If `pg_dump` complains about a version mismatch, see step 3.
+   No output means success. Then **close this PowerShell window** (that wipes the password from memory). Production is PostgreSQL 18, so always use the version 18 `pg_dump` by its full path, as above. The plain `pg_dump` on your PATH is version 14 and refuses to run.
 
 8. **[YOUR LAPTOP] Prove the backup file opens: restore it into a throwaway local database.** Use a **new** PowerShell window. Every command below says `-h localhost` on purpose, so it can only ever touch the Postgres on your laptop, never Railway.
    ```powershell
@@ -270,7 +270,7 @@ The migrations and your school are created first, while the live app is still on
 
     **About `JWT_EXPIRE`:** logins now last 12 hours, and that is the app's default when the variable is not set. If Railway still has an old `JWT_EXPIRE` (for example `7d`), it overrides the 12-hour default, so remove it. See ARCHITECTURE.md §64.
 
-    The `${{...}}` form is a Railway reference: it uses the new database's **private** address (no public internet hop) and follows the database's password automatically. Use your service's exact name inside the braces. **Do not change** anything else - in particular leave `NODE_ENV=production`, `BSV_ENABLED=false`, `FRONTEND_URL` and `ALLOWED_ORIGINS` as they are. The backend reads `DB_*` (it does not use `DATABASE_URL`).
+    The `${{...}}` form is a Railway reference: it uses the new database's **private** address (no public internet hop) and follows the database's password automatically. Use your service's exact name inside the braces. **Do not change** anything else - in particular leave `NODE_ENV=production`, `BSV_ENABLED=false`, `FRONTEND_URL` and `ALLOWED_ORIGINS` as they are. The backend reads only the five `DB_*` variables (`backend/src/config/database.ts`); it never reads `DATABASE_URL`. If the backend service also has a `DATABASE_URL` variable, the app ignores it. Only the nightly backup service (§8) uses `DATABASE_URL`.
 
     **Email stays off:** check the list has **no variable starting with `SMTP_`** (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, `SMTP_PASSWORD`, ...). If one is there, delete it. Go live with email off; see §3.
 
@@ -301,40 +301,232 @@ If any step 17-23 fails: note exactly what you saw and tell me. To roll back, pu
 
 ### Part 6: Backups from day one
 
-25. **[RAILWAY] Take a clean backup right now.** `Postgres-live` → **Backups** tab → create a manual backup (name/note it "go-live clean").
-26. **[YOUR LAPTOP] And a copy you hold yourself.** Same as step 7, but with the pieces from `Postgres-live`'s `DATABASE_PUBLIC_URL`, in a fresh PowerShell window:
-    ```powershell
-    $env:PGHOST = "<HOST>"; $env:PGPORT = "<PORT>"; $env:PGUSER = "<USER>"; $env:PGDATABASE = "<DBNAME>"
-    $secure = Read-Host -AsSecureString "Live database password"
-    $env:PGPASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
-    pg_dump --format=custom --no-owner --no-privileges --file "C:\BDP-backups\live-$(Get-Date -Format yyyy-MM-dd).dump"
-    ```
-    Then close the window. The file name above is what step 29 restores.
-27. **[RAILWAY] Turn on scheduled backups.** `Postgres-live` → **Backups** tab → enable the **Daily**, **Weekly** and **Monthly** schedules. Railway keeps a limited number of each (check the retention it shows). Strongly consider also enabling **Point-in-Time Recovery** on the same tab: it lets Railway restore the database to any minute in roughly the last few weeks, which matters for payments. It costs some storage.
-28. **[YOUR LAPTOP] Monthly:** repeat step 26 so one recent copy always lives outside Railway. Put a recurring reminder in your calendar.
+25. **Set up the nightly encrypted backups** (one time, about 45 minutes): follow §8.2 from start to finish. Railway's Hobby plan has no Railway backups, so this is the only automatic backup.
+26. **[YOUR LAPTOP] And a copy you hold yourself, right now:** make a manual backup as in §8.3 and name the file `go-live-clean-YYYY-MM-DD.dump`.
+27. **Check the first nightly run** the morning after step 25: §8.2 step G7. Healthchecks.io must show the check as green (up), and the bucket must hold `daily/<yesterday's date>.dump.age`.
+28. **[YOUR LAPTOP] Monthly:** make a manual backup (§8.3), so one recent copy always lives outside Railway and Cloudflare. Put a recurring reminder in your calendar.
 
 ### Part 7: Prove the backups actually work (test restore)
 
-**Never test a restore on the live database.** Railway's own "Restore" button replaces that service's data - only use it in a real emergency. Test with your own file instead:
+**Never test a restore on the live database.** Test with a copy on your laptop instead:
 
-29. **[YOUR LAPTOP] Restore the latest backup file into a throwaway local database:**
-    ```powershell
-    createdb -h localhost -U postgres restore_check
-    pg_restore --no-owner --no-privileges -h localhost -U postgres -d restore_check "C:\BDP-backups\live-YYYY-MM-DD.dump"
-    psql -h localhost -U postgres -d restore_check -c "SELECT (SELECT count(*) FROM schema_migrations) AS migrations, (SELECT count(*) FROM tenants) AS schools, (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM students) AS students, (SELECT count(*) FROM payments) AS payments;"
-    ```
-    **Pass:** no errors; `migrations` = 11 (one per file in `backend/database/migrations`, `001` to `011`), `schools` = 1, and the other counts match what you see in the app.
-30. **[YOUR LAPTOP] Optional, stronger check - log in to the restored copy.** In a **new** PowerShell window in `backend`, run `$env:DB_HOST = "localhost"; $env:DB_NAME = "restore_check"; $env:PORT = "4100"; npm run dev`, then log in through a local frontend pointed at port 4100 with your owner email. Stop it with Ctrl+C.
-31. **[YOUR LAPTOP] Clean up:** `dropdb -h localhost -U postgres restore_check`. Repeat steps 29-31 once a month with the newest file - a backup you have never restored is a hope, not a backup.
+29. **[YOUR LAPTOP] Do the monthly restore test in §8.4** with the newest nightly file.
+30. **[YOUR LAPTOP] Optional, stronger check - log in to the restored copy.** Before §8.4's clean-up step, open a **new** PowerShell window in `backend` and run `$env:DB_HOST = "localhost"; $env:DB_PORT = "5433"; $env:DB_NAME = "restore_check"; $env:PORT = "4100"; npm run dev`. Then log in through a local frontend pointed at port 4100 with your owner email. Stop it with Ctrl+C.
+31. **Repeat once a month** with the newest file. A backup you have never restored is a hope, not a backup.
 
 ### Part 8: Keep the old database for at least 2 weeks
 
 32. **[RAILWAY] Leave the old Postgres service completely alone** - do not delete it, change it, or point anything at it. Write today's date + 14 days in your calendar.
-33. **On or after that date, only if all of these are true:** the app has run normally on `Postgres-live` for 2 weeks; at least one scheduled Railway backup of `Postgres-live` exists; a test restore (Part 7) has passed; and you still have the step-7 file `old-prod-....dump` (checked to open in step 8). Then **[RAILWAY]** delete the old Postgres service. Keep the `old-prod` file until you are sure you will never need it.
+33. **On or after that date, only if all of these are true:** the app has run normally on `Postgres-live` for 2 weeks; at least one nightly encrypted backup of `Postgres-live` is in the R2 bucket (§8); a test restore (Part 7) has passed; and you still have the step-7 file `old-prod-....dump` (checked to open in step 8). Then **[RAILWAY]** delete the old Postgres service. Keep the `old-prod` file until you are sure you will never need it.
 
 ### Inviting the next school (later)
 
 Not needed for go-live. For a second school, use the same PowerShell setup as step 12 (pointed at `Postgres-live`), plus `$env:FRONTEND_URL = "https://<your frontend address>"` and `$env:NODE_ENV = "production"`, then `npm run signup:invite -- generate --label "<School name>"` (see section 6). Without `FRONTEND_URL` the printed link points at `localhost` and will not work for the school.
+
+---
+
+## 8. Backups
+
+Railway's Hobby plan has **no Railway backups**: no manual, scheduled or point-in-time backups. BDP protects its database with these instead:
+
+- **Nightly encrypted backup (automatic).** A small separate Railway service, `bdp-backup` (code in `ops/backup/`), runs once a night. It dumps the database over Railway's private network, checks the dump, encrypts it, uploads it to a private Cloudflare R2 bucket, and reports to Healthchecks.io. If it fails or doesn't run, you get an email.
+- **Manual backup from your laptop** (monthly, and before any risky change): §8.3.
+- **Monthly restore test**: §8.4. A backup you have never restored is a hope, not a backup.
+
+**What's in the bucket:**
+
+| Folder | One file per | Kept for | Example |
+|---|---|---|---|
+| `daily/` | night | 30 days | `daily/2026-12-14.dump.age` |
+| `monthly/` | month (the copy made on the 1st) | 1,100 days (just over 3 years, the DMV minimum for student records) | `monthly/2026-12.dump.age` |
+
+Dates are the school's calendar day in Los Angeles. Cloudflare deletes old files on its own (lifecycle rules, §8.2 step B); the script never deletes anything from the bucket.
+
+**Who can read a backup:** only someone holding the **private key**. It lives in your password manager and on a printed copy, nowhere else: not on Railway, not in Cloudflare, not in the repo, not on the laptop except for the minutes of a restore. Railway only has the **public key**, which can lock files but never unlock them. If both the password-manager copy and the printed copy are lost, **every backup becomes unreadable**. Keep both safe.
+
+**Rules that always apply:**
+- Never paste a database URL, password, key or token into a browser address bar, chat, email, ticket, or a file inside this repo. Type passwords only at a hidden PowerShell prompt, as below.
+- Production's public networking (TCP proxy) stays **off**. Turn it on only for a manual backup or an emergency restore, and turn it off again straight after.
+- Keep backup files in `C:\BDP-backups\`, never in a folder that syncs to OneDrive, Dropbox or email.
+
+### 8.1 What happens each night
+
+At **10:00 UTC**: that's **2:00 am** Pacific in winter (PST) and **3:00 am** in summer (PDT). Railway's cron runs in UTC and doesn't follow daylight saving, so the local time moves by an hour twice a year. The file's date is always the right Los Angeles day either way.
+
+1. Tells Healthchecks.io "started".
+2. Checks that both the backup tool (`pg_dump`) and the database server are PostgreSQL **18**. It stops if either isn't, because a mismatched backup may not restore.
+3. Checks the database has at least one school and one student (so it can't silently back up an empty or wrong database), then dumps it over Railway's **private** network.
+4. Checks the dump: it's at least 100 KB (the empty schema alone is about 270 KB), it opens (`pg_restore --list`), it contains the core tables (`schema_migrations`, `tenants`, `students`, `payments`, `certificates`), and it reads cleanly all the way to the end (so a dump that's cut off or damaged inside is caught).
+5. Encrypts it with `age` to the public key, then deletes the unencrypted dump.
+6. Uploads `daily/<date>.dump.age`, plus `monthly/<YYYY-MM>.dump.age` on the 1st, and reads back each file's size to confirm.
+7. Deletes the local files and tells Healthchecks.io "success". On any failure it tells Healthchecks.io "fail" with the step's name, and exits with an error.
+
+**Its log** (Railway → `bdp-backup` → the latest run → **Logs**) only ever says: `started`, `dump size: N bytes`, `uploaded daily/...`, `finished`, or `FAILED at step: X` plus a one-line reason. It never prints a password, URL, key or anything from the database.
+
+**When you get a "DOWN" email from Healthchecks.io**, open the latest run's log and find the step:
+
+| Step in the log | Usually means | What to do |
+|---|---|---|
+| `config` | A variable is missing or wrong on `bdp-backup`, or `DATABASE_URL` is the public address | Check §8.2 step G5 |
+| `connect` | The database didn't answer (Postgres down, renamed, or password reset without the reference updating) | Check the Postgres service is running; check `DATABASE_URL` is `${{Postgres.DATABASE_URL}}` |
+| `version-check` | Postgres was upgraded past 18, or the image changed | Don't ignore this. Ask for the backup image to be updated (§8.6) |
+| `sanity` | `DATABASE_URL` points at an empty or wrong database | Check the reference names the live Postgres service |
+| `dump` / `check` | The dump failed or looks broken | Run it again tomorrow; if it repeats, make a manual backup (§8.3) and get help |
+| `encrypt` | `BACKUP_AGE_RECIPIENT` isn't a valid public key | Re-paste the public key (§8.2 step E) |
+| `upload` | R2 refused the file: token revoked or expired, wrong bucket or endpoint, or Cloudflare down | Check §8.2 steps C and G5 |
+| No log at all | The run never happened (service paused, cron removed, build failed) | Railway → `bdp-backup` → Settings → Cron Schedule; Deployments |
+
+If one night fails, the previous nights' files are still there. Fix it the same day, though: two missed nights means two days of records exist only in production.
+
+### 8.2 One-time setup (about 45 minutes)
+
+Do the steps in order. Have your password manager open. Every secret goes straight from where it's shown into Railway or the password manager, never into a note, chat or file.
+
+**A. Create the private R2 bucket** [CLOUDFLARE]
+1. Log in at dash.cloudflare.com → left menu **R2 Object Storage**. If R2 isn't activated yet, it asks you to add a payment method. The first 10 GB stored is free each month, and these backups use far less.
+2. **Create bucket** → name it `bdp-backups` → Location: **Automatic** → Default storage class: **Standard** → **Create bucket**.
+3. Open the bucket → **Settings**. Check **Public access**: the **R2.dev subdomain** must say **Disabled** and there must be **no Custom Domain**. (New buckets start private; just confirm it.)
+
+**B. Set the two lifecycle rules** (Cloudflare deletes old backups, so the script never needs delete rights) [CLOUDFLARE]
+1. Bucket `bdp-backups` → **Settings** → **Object lifecycle rules** → **Add rule**.
+2. Rule 1: name `delete-daily-after-30-days`. Applies to: **prefix** `daily/` (with the slash). Action: **Delete uploaded objects** after **30 days**. **Save**.
+3. **Add rule** again. Rule 2: name `delete-monthly-after-1100-days`. Prefix `monthly/`. Action: **Delete uploaded objects** after **1100 days**. **Save**.
+4. If a default rule to abort incomplete multipart uploads (after 7 days) is listed, leave it as it is.
+5. Check the list shows exactly these rules, each with its own prefix. A rule **without** a prefix would apply to the whole bucket. If you see one, edit it.
+
+**C. Create an R2 token that can only touch this bucket** [CLOUDFLARE]
+1. **R2 Object Storage** overview page → **Manage API tokens** (under the "API" / `{ }` button on the right) → **Create Account API token** (or User API token if that's the only choice).
+2. Token name: `bdp-backup-writer`. Permissions: **Object Read & Write**. Specify bucket(s): **Apply to specific buckets only** → pick `bdp-backups`. TTL: **Forever**. Leave client IP filtering empty (Railway's addresses change).
+3. **Create API Token**. The next page shows the **Access Key ID**, the **Secret Access Key** and the **S3 endpoint** (`https://<long id>.r2.cloudflarestorage.com`). The secret is shown **once**. Save all three in your password manager as "BDP R2 backup token". Keep this page open for step G5.
+
+**D. Create the Healthchecks.io check** [BROWSER]
+1. Sign up at healthchecks.io (the free plan is enough) with the email that should get alerts.
+2. **Add Check**. Name: `BDP nightly backup`.
+3. **Schedule**: choose **Cron**. Expression: `0 10 * * *`. Time zone: **UTC** (it must match Railway's cron). **Grace time: 2 hours**. A normal run takes a few minutes; 2 hours absorbs a late start without letting a missed night go unnoticed until the next day.
+4. **Integrations**: make sure **Email** (to your address) is ticked for this check.
+5. Copy the check's **ping URL** (`https://hc-ping.com/<id>`) into your password manager as "BDP backup Healthchecks URL". Treat it like a password: anyone who has it could report fake "success" pings.
+
+**E. Make the encryption key pair on your laptop** [YOUR LAPTOP]
+1. Install `age` (one time) in PowerShell: `winget install --id FiloSottile.age -e`, then close and reopen PowerShell.
+2. Make the key pair in the backups folder (not the repo, not OneDrive):
+   ```powershell
+   cd C:\BDP-backups
+   age-keygen -o bdp-backup-key.txt
+   ```
+   age 1.4 makes a **post-quantum** key pair by default, so the public key printed (`Public key: age1pq1...`) is very long, about 2,000 characters. That's normal. Save the public key into its own file (it isn't secret, so it can stay on the laptop):
+   ```powershell
+   age-keygen -y bdp-backup-key.txt | Out-File -Encoding ascii bdp-backup-public.txt
+   ```
+   (Use exactly this form. A plain `>` in Windows PowerShell writes the file in a format `age` can't read.)
+3. Open the key file: `notepad C:\BDP-backups\bdp-backup-key.txt`. Copy **all of it** (comment lines plus the line starting with `AGE-SECRET-KEY-`) into your password manager as a secure note named **"BDP backup PRIVATE key (age)"**.
+4. **Print** the note and keep the paper somewhere safe, away from the laptop (e.g. a locked drawer at home or a safe). Without the private key, no backup can ever be opened.
+5. Prove the pair works, then delete the private key file:
+   ```powershell
+   "key check" | age -R bdp-backup-public.txt -o key-check.age
+   age --decrypt --identity bdp-backup-key.txt key-check.age
+   Remove-Item key-check.age, bdp-backup-key.txt
+   ```
+   **Pass:** the second line prints `key check`. The private key now exists only in your password manager and on paper.
+6. For step G5, open `notepad C:\BDP-backups\bdp-backup-public.txt` and copy the **whole** line (`age1pq1...`, one long line).
+
+**F. (Already done) Postgres public networking is off.** Don't turn it on for the nightly backup. That runs entirely on Railway's private network.
+
+**G. Create the backup service on Railway** [RAILWAY]
+1. Open the BDP project → **+ Create** → **Empty Service**. Rename it `bdp-backup` (click the name).
+2. `bdp-backup` → **Settings** → **Source** → **Connect Repo** → `rapolan/budget-drive`, branch `main`.
+3. Same Settings page, **Build** section: **Root Directory** `/ops/backup` (Railway then finds the Dockerfile there on its own). **Watch Paths**: `/ops/backup/**` (so app-only changes don't rebuild it).
+4. **Deploy** section: **Cron Schedule** `0 10 * * *`. **Restart Policy**: **Never** (a failed run should alert you, not loop). Under **Networking**, do **not** generate a public domain. It needs none.
+5. **Variables** tab → **+ New Variable**, one at a time, on `bdp-backup` only (not as shared variables):
+
+   | Name | Value |
+   |---|---|
+   | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}`: type `${{`, pick your Postgres service, then **`DATABASE_URL`**. **Not** `DATABASE_PUBLIC_URL`. Use your Postgres service's exact name. |
+   | `R2_ENDPOINT` | the S3 endpoint from step C (`https://<long id>.r2.cloudflarestorage.com`) |
+   | `R2_ACCESS_KEY_ID` | from step C |
+   | `R2_SECRET_ACCESS_KEY` | from step C |
+   | `R2_BUCKET` | `bdp-backups` |
+   | `BACKUP_AGE_RECIPIENT` | the **public** key from step E6 (`age1pq1...`, the whole long line) |
+   | `HEALTHCHECK_URL` | the ping URL from step D |
+
+   Never put the **private** key (`AGE-SECRET-KEY-1...`) here.
+6. Click **Deploy** (apply the staged changes). Railway builds the image (about 1 minute) and then waits for 10:00 UTC. If the service shows a **Run now** button, use it to test right away.
+7. **Check the first run** (straight after "Run now", or the morning after):
+   - Railway → `bdp-backup` → the run's **Logs**: `started`, `dump size: ... bytes`, `uploaded daily/<date>.dump.age`, `finished`.
+   - Healthchecks.io: the check shows **up** (green), with a "start" and a "success" ping.
+   - Cloudflare → `bdp-backups` → `daily/` holds the file, a few hundred KB or more.
+   - Then do the restore test (§8.4) once with this first file.
+
+### 8.3 Manual backup from your laptop
+
+Use this monthly, and before any risky change (a big migration, a Postgres upgrade, an emergency restore). Production's public networking is off, so you turn it on for a few minutes and off again.
+
+1. **[RAILWAY]** Postgres service → **Settings** → **Networking** → **Public Networking** → **TCP Proxy** → enable it (target port 5432). Railway shows a public address like `something.proxy.rlwy.net:12345`.
+2. **[RAILWAY]** Postgres service → **Variables**. You need five pieces: **host** and **port** (from the TCP proxy address in step 1), **user** (`PGUSER`, usually `postgres`), **database** (`PGDATABASE`, usually `railway`), and the **password** (`PGPASSWORD`). Read the first four off the screen. For the password, click the copy icon next to `PGPASSWORD` only, and paste it **only** at the hidden prompt in step 3. Never paste `DATABASE_PUBLIC_URL` anywhere.
+3. **[YOUR LAPTOP]** In a fresh PowerShell window:
+   ```powershell
+   $pg = "C:\Program Files\PostgreSQL\18\bin"
+   $env:PGHOST = "<host>"; $env:PGPORT = "<port>"; $env:PGUSER = "<user>"; $env:PGDATABASE = "<database>"
+   $secure = Read-Host -AsSecureString "Database password"
+   $env:PGPASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+   $file = "C:\BDP-backups\manual-$(Get-Date -Format yyyy-MM-dd).dump"
+   & "$pg\pg_dump.exe" --format=custom --no-owner --no-privileges --file $file
+   & "$pg\pg_restore.exe" --list $file | Select-Object -First 3
+   ```
+   **Pass:** `pg_dump` prints nothing, and the last command prints the first lines of the backup's table of contents. Always use the version 18 tools by full path (`$pg\...`); the plain `pg_dump` on your PATH is version 14 and refuses.
+4. **Close this PowerShell window** (that wipes the password from memory). Copy any harmless text to clear the clipboard. If Windows clipboard history is on (Win+V), delete the password entry there too.
+5. **[RAILWAY] Turn public networking off again:** Postgres service → **Settings** → **Networking** → TCP Proxy → delete it (trash icon). Check that no TCP proxy is listed. **Don't skip this step.**
+6. Optional, recommended: encrypt the laptop copy too, so a lost laptop doesn't leak student data: `age -R C:\BDP-backups\bdp-backup-public.txt -o "$file.age" $file`, then `Remove-Item $file` once the `.age` file exists. Restore it the same way as a nightly file (§8.4).
+
+### 8.4 Monthly restore test (about 15 minutes)
+
+Proves the newest nightly file opens and contains your data. It uses **only** your laptop's own Postgres 18 (port **5433**; your Postgres 14 is on 5432), never Railway.
+
+1. **[CLOUDFLARE]** R2 → `bdp-backups` → `daily/` → the newest file → **Download**. Save it into `C:\BDP-backups\`.
+2. **[YOUR LAPTOP]** Put the private key back for a few minutes: open Notepad, paste the whole password-manager note "BDP backup PRIVATE key (age)", and save as `C:\BDP-backups\restore-key.txt`.
+3. Decrypt and restore into a throwaway database (change the date to your file's):
+   ```powershell
+   cd C:\BDP-backups
+   $pg = "C:\Program Files\PostgreSQL\18\bin"
+   age --decrypt --identity restore-key.txt --output restore-check.dump 2026-12-14.dump.age
+   Remove-Item restore-key.txt
+   & "$pg\createdb.exe" -h localhost -p 5433 -U postgres restore_check
+   & "$pg\pg_restore.exe" --no-owner --no-privileges --exit-on-error -h localhost -p 5433 -U postgres -d restore_check restore-check.dump
+   & "$pg\psql.exe" -h localhost -p 5433 -U postgres -d restore_check -c "SELECT (SELECT count(*) FROM schema_migrations) AS migrations, (SELECT count(*) FROM tenants) AS schools, (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM students) AS students, (SELECT count(*) FROM payments) AS payments, (SELECT count(*) FROM certificates) AS certificates, (SELECT count(*) FROM certificate_stock_serials) AS cert_stock;"
+   ```
+   `createdb`, `pg_restore` and `psql` ask for your **local** Postgres password (the one you chose when you installed Postgres 18 on this laptop, not Railway's).
+
+   **Pass:** no errors; `migrations` equals the number of files in `backend/database/migrations` (16 today, `001` to `016`); `schools` = 1; and students, payments and certificates look like what you see in the app.
+4. **Clean up** (always, even if it failed):
+   ```powershell
+   & "$pg\dropdb.exe" -h localhost -p 5433 -U postgres restore_check
+   Remove-Item restore-check.dump, 2026-12-14.dump.age
+   ```
+   Check `restore-key.txt` is gone too (`Test-Path restore-key.txt` must print `False`).
+5. Write the date and the counts in your calendar reminder, so next month you can see they've grown sensibly.
+
+### 8.5 Emergency restore
+
+Use this only when the live database is damaged or lost. **Never restore over the live database.** Restore into a **new** Postgres service, check it, then point the app at it. The old one stays untouched as evidence and as a fallback.
+
+1. **Pick the backup:** the newest `daily/` file from **before** the problem started (or a `monthly/` file for older history). Anything entered after that night has to be re-entered from paper: check payments and certificate worksheets for the gap.
+2. **If the live database still answers, back it up first** (§8.3), even if it's damaged. Keep that file.
+3. **Download and decrypt** the chosen file, as in §8.4 steps 1-3 (the `age --decrypt` line only). Keep `restore-key.txt` until step 6 is done, then delete it.
+4. **[RAILWAY] Create the new database:** **+ Create** → **Database** → **PostgreSQL**. Rename it `Postgres-restored`. In its **Database** tab, run `SELECT version();` and confirm it's PostgreSQL **18**.
+5. **[RAILWAY]** On `Postgres-restored` only: turn on the TCP Proxy and read its five pieces, as in §8.3 steps 1-2.
+6. **[YOUR LAPTOP]** In a fresh PowerShell window, set `PGHOST`/`PGPORT`/`PGUSER`/`PGDATABASE`/`PGPASSWORD` for **`Postgres-restored`** (as in §8.3 step 3), then print where you're pointing before you restore:
+   ```powershell
+   "Target: $env:PGHOST : $env:PGPORT / $env:PGDATABASE"
+   & "C:\Program Files\PostgreSQL\18\bin\pg_restore.exe" --no-owner --no-privileges --exit-on-error -d $env:PGDATABASE "C:\BDP-backups\restore-check.dump"
+   ```
+   The target line must show the **new** service's proxy address. Then run the count query from §8.4 against it (`psql` with the same window) and check the numbers. Close the window and delete `restore-key.txt` and `restore-check.dump`.
+7. **[RAILWAY]** Turn off `Postgres-restored`'s TCP Proxy.
+8. **[RAILWAY] Point the app at it:** backend service → **Variables** → note the current five `DB_*` values in your password manager (the rollback), then set them to `${{Postgres-restored.PGHOST}}`, `${{Postgres-restored.PGPORT}}`, `${{Postgres-restored.PGDATABASE}}`, `${{Postgres-restored.PGUSER}}`, `${{Postgres-restored.PGPASSWORD}}` (as in Part 4, step 14). **Deploy**, then check `/health` shows `"database": "healthy"` and log in.
+9. **[RAILWAY] Point the backups at it:** `bdp-backup` → **Variables** → `DATABASE_URL` = `${{Postgres-restored.DATABASE_URL}}` → **Deploy**. Run it once (or check the next morning).
+10. **Leave the old Postgres service alone for at least 2 weeks** (as in Part 8). Don't delete it until the app has run normally on the restored database and a nightly backup of it exists.
+
+### 8.6 Updating the backup image
+
+The image (`ops/backup/Dockerfile`) pins Alpine by digest and every package by exact version. When Alpine publishes a security fix, the old version disappears from its mirror: the next build fails and CI's **Backup Image Dry Run** check goes red. The fix is a small PR that bumps the versions (and the digest, if the base image changed) and passes that check. Do the same when production's Postgres moves past 18: the script refuses to back up a server whose major version isn't 18, on purpose.
 
 ---
 
