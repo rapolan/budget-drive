@@ -528,7 +528,7 @@ Use this only when the live database is damaged or lost. **Never restore over th
 
 The image (`ops/backup/Dockerfile`) is pinned in two layers:
 
-- **The base image is pinned by digest** (Alpine 3.25.0). It changes only in a reviewed PR.
+- **The base image is pinned by digest** (Alpine 3.25.0). It changes only in a reviewed PR. Each build runs `apk upgrade` first, so the base's own packages (busybox, musl, openssl, apk-tools) also get the 3.25 branch's security patches; it never moves to another Alpine release.
 - **Packages are pinned to a major.minor series with apk's `~` operator**, for example `curl~8.24`, `rclone~1.76`, `age~1.4`, `bash~5.3`. Postgres is pinned to its major only: `postgresql18-client~18`. Alpine's security rebuilds and patch releases (`8.24.0-r0` → `8.24.0-r1`, `8.24.1`) install automatically on the next build. `ca-certificates` and `tzdata` are versioned by date, so they aren't pinned; the build always takes the newest the 3.25 branch serves.
 
 The exact versions installed are printed at the top of each **Backup Image Dry Run** CI log (`apk info -v`).
