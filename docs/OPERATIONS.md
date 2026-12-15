@@ -526,7 +526,16 @@ Use this only when the live database is damaged or lost. **Never restore over th
 
 ### 8.6 Updating the backup image
 
-The image (`ops/backup/Dockerfile`) pins Alpine by digest and every package by exact version. When Alpine publishes a security fix, the old version disappears from its mirror: the next build fails and CI's **Backup Image Dry Run** check goes red. The fix is a small PR that bumps the versions (and the digest, if the base image changed) and passes that check. Do the same when production's Postgres moves past 18: the script refuses to back up a server whose major version isn't 18, on purpose.
+The image (`ops/backup/Dockerfile`) is pinned in two layers:
+
+- **The base image is pinned by digest** (Alpine 3.25.0). It changes only in a reviewed PR.
+- **Packages are pinned to a major.minor series with apk's `~` operator**, for example `curl~8.24`, `rclone~1.76`, `age~1.4`, `bash~5.3`. Postgres is pinned to its major only: `postgresql18-client~18`. Alpine's security rebuilds and patch releases (`8.24.0-r0` → `8.24.0-r1`, `8.24.1`) install automatically on the next build. `ca-certificates` and `tzdata` are versioned by date, so they aren't pinned; the build always takes the newest the 3.25 branch serves.
+
+The exact versions installed are printed at the top of each **Backup Image Dry Run** CI log (`apk info -v`).
+
+**When the build breaks:** if Alpine 3.25 moves a package to a new **minor or major** version (for example `curl` 8.24 → 8.25), its pin no longer matches. Railway's build and CI's **Backup Image Dry Run** check both fail with `unable to select packages`. That's deliberate: a bigger jump gets a look before it runs against production. The fix is a small PR that moves the pin to the new series and passes that check. The image already running on Railway keeps working in the meantime; only a rebuild is affected. Missing a night's backup during that time is unlikely, because Railway rebuilds only when `ops/backup/` changes.
+
+**Postgres upgrades:** when production's Postgres moves past 18, update the image in a PR first. The script refuses to back up unless `pg_dump` and the server both report major version 18, on purpose.
 
 ---
 

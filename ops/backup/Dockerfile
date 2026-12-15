@@ -1,20 +1,26 @@
-# Nightly encrypted database backup - see docs/OPERATIONS.md Part 6.
+# Nightly encrypted database backup - see docs/OPERATIONS.md Part 6 and §8.
 # Not part of the app: no Node, no app code, only these tools.
 #
-# Base: alpine 3.25.0, pinned by digest. Package versions are pinned too;
-# when Alpine ships a security fix the old version leaves the mirror and this
-# build fails loudly. Then bump the version here (and the digest if the base
-# changed) in a reviewed PR - see docs/OPERATIONS.md "Updating the backup image".
+# Pinning (docs/OPERATIONS.md §8.6):
+# - Base: alpine 3.25.0, pinned by digest. Change only in a reviewed PR.
+# - Packages: apk "~" (fuzzy) pins on major.minor, e.g. curl~8.24 accepts
+#   8.24.x-rN. Alpine security rebuilds and patch releases install on their
+#   own; a jump to a new minor/major fails the build loudly instead.
+# - postgresql18-client~18 keeps pg_dump/pg_restore on major 18; backup.sh
+#   also refuses to run unless pg_dump AND the server both report 18.
+# - ca-certificates and tzdata are date-versioned (e.g. 20261020, 2026f), so
+#   they are not pinned: the newest the 3.25 branch serves is always wanted.
+# - The CI job prints every installed version (apk info -v) in its log.
 FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 
 RUN apk add --no-cache \
-      bash=5.3.9-r2 \
-      postgresql18-client=18.7-r1 \
-      age=1.4.0-r0 \
-      rclone=1.76.0-r0 \
-      curl=8.23.0-r0 \
-      ca-certificates=20261020-r0 \
-      tzdata=2026f-r0 \
+      bash~5.3 \
+      postgresql18-client~18 \
+      age~1.4 \
+      rclone~1.76 \
+      curl~8.24 \
+      ca-certificates \
+      tzdata \
  && adduser -D -H -u 10001 backup
 
 COPY backup.sh lib.sh /opt/backup/

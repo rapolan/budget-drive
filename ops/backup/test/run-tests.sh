@@ -69,6 +69,8 @@ done
 echo "== Image"
 size_bytes="$(docker image inspect "$IMAGE" --format '{{.Size}}')"
 echo "  image size: $size_bytes bytes ($(( size_bytes / 1024 / 1024 )) MiB)"
+echo "  installed packages (pinned series in ops/backup/Dockerfile):"
+tool sh -c 'apk info -v 2>/dev/null | grep -E "^(bash|postgresql18-client|age|rclone|curl|libcurl|ca-certificates|tzdata)-[0-9]" | sort' | sed 's/^/  | /'
 tool pg_dump --version
 tool psql --version
 tool age --version
