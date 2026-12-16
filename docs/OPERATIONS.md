@@ -343,15 +343,19 @@ The tables and your school are created now, while the live app is still on the o
 
 25. **[BROWSER] Add an instructor and their hours.** **Instructors** → add one. Then **Scheduling** (`/scheduling`) → pick the instructor → **Availability** tab → tick days, set start/end times → **Save Week**. Without hours, every booking is refused with "Instructor is not available". Add a vehicle under **Vehicles** if your lessons use one.
 
-26. **[BROWSER] Smoke test with one clearly fake student:**
-    1. **Students** → add **"ZZ Go-Live Test"** with a phone number. If the form asks for an email (adults need one), use the made-up `zz-test@example.com`.
-    2. **Lessons → Add Lesson**: book them with that instructor a few days out, inside the hours from step 25. **Pass:** it shows on the Lessons page on the right day and time (Pacific).
-    3. **Payments → Record payment**: Cash, equal to the lesson cost. **Pass:** the student's balance shows **$0.00 / Paid**.
-    4. **Log out and log back in.** **Pass:** works.
+26. **[BROWSER] Smoke test with ONE real student.** Production gets no fake data: no test student, lesson or payment, so there's nothing to void or archive afterwards. Pick one real, current student whose paperwork you have at hand.
+    1. **Students** → add them with their real details (name, phone, date of birth, permit; a guardian if they're a minor; an email if they're 18 or older, which the app requires for adults). **Pass:** the student page shows everything you entered, including the right age and permit dates. The Students list shows them with their progress.
+    2. **Balance:** the student's balance chip/box shows what you expect for a new student.
+    3. **Only if a payment is genuinely due or was received today:** **Payments → Record payment** with the real amount and method. **Pass:** the balance updates correctly. Otherwise record nothing.
 
-    If any of these fails and you can't see why, note exactly what you saw and roll back (below).
+    If anything shows wrongly, correct it the normal way (edit the student). If a screen fails and you can't see why, note exactly what you saw and roll back (below).
 
-27. **[BROWSER] Tidy up the test.** Cancel the test lesson. **Void** the test payment (reason "Entered by mistake"); payments are never deleted, so the void stays on record by design. Open the student → **Drop student** (reason "Duplicate record") → then **Archive → Ready to Archive** → archive it. Records are never deleted, so this one test student stays in the archive, clearly labelled. It also means the database now has a student, which the nightly backup checks for (step 29).
+27. **[BROWSER] Check the booking screens with the same student.**
+    - **Only if they really have a lesson scheduled:** **Lessons → Add Lesson** with the instructor from step 25. **Pass:** it shows on the Lessons page on the right day and time (Pacific), and on the instructor's schedule.
+    - Otherwise, on **Students**, use that student's **Book lesson** action to open the booking form, search for slots with the instructor from step 25, then **close it without booking**. **Pass:** open slots appear inside the hours you set in step 25, in Pacific time.
+    - **Log out and log back in.** **Pass:** works.
+
+    Now `Postgres-live` has its first student, which the nightly backup requires (Part 6).
 
 28. **[BROWSER] Later, when you're ready** (not needed for go-live):
     - **Staff and instructor logins:** Settings → **Team** → **Invite Team Member** → email + role → the **Invite created** box shows a link → **Copy** → send it from the school's Gmail (the app sends no email itself). Instructors get theirs from **Instructors** → the instructor → **Grant Access**.
@@ -359,23 +363,23 @@ The tables and your school are created now, while the live app is still on the o
 
 ### Part 6: Point the nightly backup at the new database (about 15 minutes)
 
-**What to expect.** The backup checks that the database has at least one school **and** one student before dumping (§8.1). Until `Postgres-live` has a student, **every run fails** at step `sanity` with `database has no schools or no students`, and Healthchecks.io emails **DOWN**. Step 27 left one archived student, so the check passes right away. **Do this part only after step 27.**
+**What to expect.** The backup checks that the database has at least one school **and** one student before dumping (§8.1). Until `Postgres-live` has a student, **every run fails** at step `sanity` with `database has no schools or no students`, and Healthchecks.io emails **DOWN**. **So do step 29 only after the real student from step 26 exists in `Postgres-live`.** Until then `bdp-backup` keeps backing up the old database, which is harmless. Then the check passes on the first run.
 
 **Don't let that alert be missed or ignored:**
 - **Never pause** the Healthchecks check or change its schedule to quiet it; a paused check also hides real failures.
-- **Finish this part the same day** with a green **Run now** (step 30). After that, any DOWN email is real: follow the table in §8.1.
-- If you **skipped the smoke-test student**, you'll get `sanity` failures until the first real student is entered. Enter one the same day, then do **Run now** again until it's green. A `sanity` failure **after** a student exists is a real problem (the backup is looking at the wrong or an empty database).
+- **Finish this part the same day** as steps 26-27, with a green **Run now** (step 30). After that, any DOWN email is real: follow the table in §8.1.
+- A `sanity` failure **after** the student exists is a real problem: the backup is looking at the wrong or an empty database.
 
-29. **[RAILWAY] Change the backup's database.** `bdp-backup` → **Variables** → `DATABASE_URL` → **⋮** → **Edit** → `${{Postgres-live.DATABASE_URL}}` (type `${{`, pick **Postgres-live**, then **`DATABASE_URL`**, **not** `DATABASE_PUBLIC_URL`). Click **Deploy**.
+29. **[RAILWAY] Change the backup's database** (only once step 26's student exists). `bdp-backup` → **Variables** → `DATABASE_URL` → **⋮** → **Edit** → `${{Postgres-live.DATABASE_URL}}` (type `${{`, pick **Postgres-live**, then **`DATABASE_URL`**, **not** `DATABASE_PUBLIC_URL`). Click **Deploy**.
 
-30. **[RAILWAY] Run it now.** `bdp-backup` → **Run now** (on the cron card or the latest deployment). If you can't find a Run now button, check the logs after the next 10:00 UTC run instead, and treat that morning as the deadline. Open the run's **Logs**:
+30. **[RAILWAY] Run it now.** `bdp-backup` → **Run now**. Open the run's **Logs**:
     - **Pass:** `started`, `dump size: … bytes` (about 280-300 KB for a nearly empty school), `uploaded daily/<today>.dump.age`, `finished`.
     - **[HEALTHCHECKS]** the check is **up** (green).
     - **[CLOUDFLARE]** `daily/<today>.dump.age` now holds the **new** database (it replaced today's old-database file, which is why Part 1 archived that).
 
-    If it fails at `sanity`: check step 27 was done; fix and run again. Any other step: see §8.1.
+    If it fails at `sanity`: check the step 26 student was saved (Students list), then **Run now** again. Any other step: see §8.1.
 
-31. **[YOUR LAPTOP] Prove the new backup restores:** do the monthly restore test (§8.4) with today's file. **Pass:** `migrations` = 16, `schools` = 1, `students` = 1 (the archived test student), `payments` = 1 (the voided test payment).
+31. **[YOUR LAPTOP] Prove the new backup restores:** do the monthly restore test (§8.4) with today's file. **Pass:** `migrations` = 16, `schools` = 1, `students` = 1 (the real student from step 26), `payments` = 0 or 1 (1 only if you recorded a real payment), `certificates` = 0.
 
 32. **[HEALTHCHECKS] Next morning:** the check is still green after the normal 10:00 UTC run. From now on, do the monthly restore test (§8.4) and a monthly manual backup (§8.3); put both in your calendar.
 
@@ -388,7 +392,8 @@ Use this if, after Part 4, the health page says `unreachable`, you can't log in,
 3. **[RAILWAY] Deploy**, and wait for **Active**. The pre-deploy log shows `0 newly applied, 16 already up to date` (the old database is already fully migrated).
 4. **[BROWSER]** `/health` shows `"database": "healthy"`. Log in with your **old** test login: the owner account you made in step 16 exists only in `Postgres-live`.
 5. If `bdp-backup` was switched, do **Run now** and check it's green again.
-6. Leave `Postgres-live` as it is (don't delete it), and tell me exactly what you saw. Anything entered into it stays only there. We fix the cause and redo Part 4 onward. Parts 1-3 don't need repeating.
+6. Leave `Postgres-live` as it is (don't delete it), and tell me exactly what you saw. We fix the cause and redo Part 4 onward. Parts 1-3 don't need repeating.
+7. **Real records entered in `Postgres-live` don't exist in the old database.** The step 26 student, and any payment or lesson from steps 26-27, are only in `Postgres-live`. Keep their paperwork to hand. If the retry reuses `Postgres-live`, they're still there; if it starts from a fresh database, re-enter them after the retry. Don't enter them into the old (test) database in the meantime.
 
 ### Part 7: Keep the old database for 2 weeks, then delete it
 
