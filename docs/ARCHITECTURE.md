@@ -1763,7 +1763,7 @@ Closes the three follow-ups listed in §55. No migration, no new dependency, no 
 | answers | 200 | `success: true`, `status: "UP"`, `database: "healthy"` |
 | query fails | 503 | `success: false`, `status: "DEGRADED"`, `database: "unreachable"` |
 
-The other fields (`message`, `environment`, `version`, `timestamp`) are unchanged, and the connection error is never echoed. Nothing in the repo reads `/health` (the frontend does not); if Railway's **Healthcheck Path** is set to `/health`, Railway now sees a 503 when a new deployment cannot reach its database (`docs/OPERATIONS.md` §7 step 16).
+The other fields (`message`, `environment`, `version`, `timestamp`) are unchanged, and the connection error is never echoed. Nothing in the repo reads `/health` (the frontend does not); if Railway's **Healthcheck Path** is set to `/health`, Railway now sees a 503 when a new deployment cannot reach its database (`docs/OPERATIONS.md` §7 step 22).
 
 ### Instructor-hours writes no longer touch the missing `notes` column
 
@@ -2098,7 +2098,7 @@ Each screen's own test file gained a `(fix/date-display)` block for **America/Lo
 - `POST /auth/logout` did nothing on the server.
 - The frontend cleared the token *before* calling logout, so the call didn't even carry it.
 
-**Token lifetime:** `JWT_EXPIRE` defaults to **`12h`** (`config/env.ts`). The Railway variable must be removed or set to `12h` (OPERATIONS.md go-live step 14). The Google OAuth state tokens (`utils/googleOAuthState.ts`) and Google Calendar tokens are separate and unchanged.
+**Token lifetime:** `JWT_EXPIRE` defaults to **`12h`** (`config/env.ts`). The Railway variable must be removed or set to `12h` (OPERATIONS.md go-live step 20). The Google OAuth state tokens (`utils/googleOAuthState.ts`) and Google Calendar tokens are separate and unchanged.
 
 **`users.token_version`** (migration `009_user_token_version.sql`, `integer NOT NULL DEFAULT 0`):
 - **Per user, not per school membership.** A login identity is one `users` row even when the person belongs to several schools.
