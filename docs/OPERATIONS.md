@@ -125,23 +125,36 @@ Both scripts (and the app itself) store every timestamp in UTC. `signup:invite l
 
 ## 7. Go-Live Checklist: Moving to a Clean Production Database
 
-A one-time procedure: start production on a brand-new, empty database with fresh secrets, while keeping the old database untouched as a fallback. Do the steps in order. Every step is marked:
+A one-time procedure. Production moves from today's database, which holds **only test data** (3 test schools), to a brand-new, empty database with your real school in it. The old database stays untouched for 2 weeks as a fallback, then gets deleted; an encrypted copy of it stays in R2 as an archive.
 
-- **[RAILWAY]** - you click through the Railway dashboard.
-- **[YOUR LAPTOP]** - you type a command in **PowerShell** (Windows Terminal), from the repo's `backend` folder unless it says otherwise.
-- **[BROWSER]** - you use the live app.
+Plan for **2-3 hours**, at a quiet time during the day (not between 1 and 4 am Pacific, when the nightly backup runs). The app is unavailable for a minute or two while it redeploys (step 21), and everyone, you included, has to log in again afterwards, because the login secret changes.
 
-Plan for about 1-2 hours. Pick a quiet time: the app is briefly unavailable while it redeploys in step 15, and everyone (including you) has to log in again afterwards, because the login secret changes.
+**Names used below.** These are the names in your Railway project **BDP** today:
 
-**Never** paste a database URL, password or secret into chat, email, a ticket, or a file inside this repo. Backup files contain real student data: keep them in one private folder outside the repo (for example `C:\BDP-backups\`), never in OneDrive/Dropbox sync folders or email.
+| Name | What it is |
+|---|---|
+| `Postgres` | the **old** database (PostgreSQL 18; password regenerated Dec 14) |
+| `Postgres-live` | the **new** database you create in step 11 |
+| `budget-drive-Backend` | the backend (API); address `https://budget-drive-backend-production.up.railway.app` |
+| `budget-drive` | the frontend (the app's web pages); not changed here |
+| `bdp-backup` | the nightly backup (§8) |
 
-**Seeds refuse non-local databases.** Production never gets seed or test data. `npm run seed`, the full test-data script (`dist/scripts/seedLocalTestData.js`) and `npm run local-env` all refuse to run when:
-- `DB_HOST` is anything but this computer (localhost, 127.0.0.1, ::1), which includes Railway's addresses; or
-- `NODE_ENV` is `production`.
+Every step is marked:
 
-They print **REFUSED** and exit before connecting (`backend/database/seedGuard.js`). So while this window points at the new Railway database (Part 3), only `npm run migrate` and `npm run bootstrap:tenant` apply; a seed command there simply refuses. Local testing is described in TESTING.md §2.94 (`npm run local-env`).
+- **[RAILWAY]**: you click through the Railway dashboard (railway.com → project **BDP**).
+- **[YOUR LAPTOP]**: you type in **PowerShell** (Windows Terminal), from the repo's `backend` folder unless it says otherwise.
+- **[BROWSER]**: you use the live app.
+- **[CLOUDFLARE]** / **[HEALTHCHECKS]**: you use dash.cloudflare.com or healthchecks.io.
 
-### Before you start
+**Rules for the whole procedure:**
+- **Never** paste a database URL, password, key or secret into a browser address bar, chat, email, ticket, or any file. Passwords are typed or pasted only at a hidden PowerShell prompt (`Read-Host -AsSecureString`). A long secret like the login (JWT) secret goes straight from PowerShell into your password manager and from there into Railway.
+- **Public networking stays off.** Turn a database's TCP Proxy on only for the laptop steps that need it, and off again as soon as they're done. The steps below tell you when.
+- **Postgres 18 tools by full path:** `C:\Program Files\PostgreSQL\18\bin\...`. The plain `pg_dump`/`psql` on your PATH are version 14 and won't work with Railway. Your laptop's own Postgres 18 server is on port **5433** (14 is on 5432).
+- **Backup files** go only in `C:\BDP-backups\`, never in OneDrive, Dropbox or email.
+
+**Seeds refuse non-local databases.** Production never gets seed or test data. `npm run seed`, the full test-data script (`dist/scripts/seedLocalTestData.js`) and `npm run local-env` all print **REFUSED** and exit before connecting when `DB_HOST` is anything but this computer (localhost, 127.0.0.1, ::1), or when `NODE_ENV` is `production` (`backend/database/seedGuard.js`). So in Part 3 only `npm run migrate` and `npm run bootstrap:tenant` run against Railway.
+
+### Before you start (about 15 minutes)
 
 1. **[YOUR LAPTOP] Get the latest code and build it.**
    ```powershell
@@ -152,111 +165,138 @@ They print **REFUSED** and exit before connecting (`backend/database/seedGuard.j
    npm ci
    npm run build
    ```
-   `npm ci` must include dev packages (the bootstrap script's password prompt needs one), so do not add `--omit=dev`.
+   `npm ci` must include dev packages (the bootstrap script's hidden password prompt needs one), so don't add `--omit=dev`. `npm run build` is required: the bootstrap script uses the built code and stops with "Run `npm run build` first" without it.
 
-2. **[RAILWAY] Find out which Postgres version production runs.** Open the **old** Postgres service → **Database** (or **Data**) tab → run `SELECT version();`. Note the major number (e.g. "PostgreSQL 16.x").
-
-3. **[YOUR LAPTOP] Make sure your `pg_dump` / `pg_restore` are the same major version or newer.**
+2. **[YOUR LAPTOP] Check your tools.**
    ```powershell
-   pg_dump --version
+   $pg = "C:\Program Files\PostgreSQL\18\bin"
+   & "$pg\pg_dump.exe" --version
+   & "$pg\psql.exe" -h localhost -p 5433 -U postgres -c "SELECT version();"
+   age --version
+   Test-Path C:\BDP-backups\bdp-backup-public.txt
    ```
-   Your laptop currently has version 14 tools. If Railway's version (step 2) is higher than yours, `pg_dump` refuses to run ("server version mismatch"). Fix: install the matching PostgreSQL version from postgresql.org (you can tick only "Command Line Tools"), then use the full path, e.g. `& "C:\Program Files\PostgreSQL\17\bin\pg_dump.exe"`. Do the same for `pg_restore`/`psql` in later steps.
+   **Pass:** `pg_dump (PostgreSQL) 18.x`; the local server answers with `PostgreSQL 18.x` (it asks for your **local** Postgres password); `age` prints `v1.4.x` or newer; the last line prints `True` (the public key file from §8.2 step E).
 
-4. **[YOUR LAPTOP] Create a private folder for backups.**
+3. **[HEALTHCHECKS] [CLOUDFLARE] Check the nightly backup is healthy.** healthchecks.io: the check **BDP nightly backup** is **up** (green). Cloudflare → R2 → `bdp-backups` → `daily/`: there's a file from last night. If not, fix that first (§8.1); don't go live without working backups.
+
+4. **[RAILWAY] Write down the rollback.** Open `budget-drive-Backend` → **Variables** → **Raw Editor** (top right of the list). Find these **11** lines and copy **only their names and the `${{...}}` text** into a new password-manager note called **"BDP go-live rollback"**:
+
+   `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DATABASE_URL`, `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `POSTGRES_DB`
+
+   Each should read like `DB_PASSWORD=${{Postgres.PGPASSWORD}}`: a **reference** to the old `Postgres` service, never a real value. **If any line shows a real host or password instead of `${{...}}`, stop, close the editor without saving, and tell me which variable** (don't copy the value). Then do the same for `bdp-backup` → **Variables** → **Raw Editor**: its `DATABASE_URL` should be `${{Postgres.DATABASE_URL}}`. Close the Raw Editor without changing anything.
+
+   Why 11? The app itself reads only the five `DB_*` (`backend/src/config/database.ts`); the other six are leftovers it never reads. They still point at the old `Postgres`, so they're moved too (step 20). Otherwise they'd break when the old service is deleted in Part 8.
+
+### Part 1: Final backup of the old database, kept as an archive (about 20 minutes)
+
+Even though it's only test data, you keep one verified, encrypted copy. The nightly `daily/` copies of the old database disappear after 30 days, and on go-live day the first backup of the new database (step 30) **replaces** that day's `daily/` file. That's why the archive copy is made now, before anything changes.
+
+5. **[RAILWAY] Turn on the old database's public networking, temporarily.** `Postgres` → **Settings** → **Networking** → **Public Networking** → **TCP Proxy** → enable it (port 5432). Railway shows an address like `something.proxy.rlwy.net:12345`.
+
+6. **[YOUR LAPTOP] Dump the old database.** In a **fresh** PowerShell window. Read host and port from step 5, and user (`PGUSER`, usually `postgres`) and database (`PGDATABASE`, usually `railway`) from `Postgres` → **Variables**. For the password, click the copy icon next to `PGPASSWORD` and paste it **only** at the hidden prompt:
    ```powershell
-   New-Item -ItemType Directory -Force C:\BDP-backups
-   ```
-
-### Part 1: Back up the CURRENT production database (and prove the backup opens)
-
-5. **No Railway backup to take.** Railway's Hobby plan has no Railway backups (no manual, scheduled or point-in-time backups). The file you make in step 7 is the backup. The nightly encrypted backups in §8 cover the database from then on.
-
-6. **[RAILWAY] Look up the old database's public connection details.** Production's public networking is normally **off**, so first turn it on for the length of this backup only, exactly as in §8.3 steps 1-2, and turn it off again afterwards (§8.3 step 5). Then read off the five pieces (host, port, user, database name, password) as §8.3 describes. **Never** paste the whole database URL into a browser, chat, email or file.
-
-7. **[YOUR LAPTOP] Download a full backup file.** In a fresh PowerShell window, enter the pieces from step 6 (the password is typed at a hidden prompt, so it never lands in PowerShell's saved history):
-   ```powershell
-   $env:PGHOST = "<HOST>"
-   $env:PGPORT = "<PORT>"
-   $env:PGUSER = "<USER>"
-   $env:PGDATABASE = "<DBNAME>"
-   $secure = Read-Host -AsSecureString "Old database password"
+   $pg = "C:\Program Files\PostgreSQL\18\bin"
+   $env:PGHOST = "<host>"; $env:PGPORT = "<port>"; $env:PGUSER = "<user>"; $env:PGDATABASE = "<database>"
+   $secure = Read-Host -AsSecureString "OLD database password"
    $env:PGPASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
-   & "C:\Program Files\PostgreSQL\18\bin\pg_dump.exe" --format=custom --no-owner --no-privileges --file "C:\BDP-backups\old-prod-$(Get-Date -Format yyyy-MM-dd).dump"
+   $file = "C:\BDP-backups\old-test-db-$(Get-Date -Format yyyy-MM-dd).dump"
+   & "$pg\pg_dump.exe" --format=custom --no-owner --no-privileges --file $file
    ```
-   No output means success. Then **close this PowerShell window** (that wipes the password from memory). Production is PostgreSQL 18, so always use the version 18 `pg_dump` by its full path, as above. The plain `pg_dump` on your PATH is version 14 and refuses to run.
+   No output means success. **Close this PowerShell window** (that wipes the password from memory). Copy any harmless text to clear the clipboard; if clipboard history is on (Win+V), delete the password there too.
 
-8. **[YOUR LAPTOP] Prove the backup file opens: restore it into a throwaway local database.** Use a **new** PowerShell window. Every command below says `-h localhost` on purpose, so it can only ever touch the Postgres on your laptop, never Railway.
+7. **[RAILWAY] Turn the old database's public networking off again.** `Postgres` → **Settings** → **Networking** → TCP Proxy → delete it (trash icon). Check no TCP Proxy is listed. **Don't skip this.**
+
+8. **[YOUR LAPTOP] Prove the file opens.** In a **new** PowerShell window. Every command says `-h localhost -p 5433`, so it can only touch your laptop's Postgres 18, never Railway. Change the date to today's:
    ```powershell
-   createdb -h localhost -U postgres old_prod_check
-   pg_restore --no-owner --no-privileges -h localhost -U postgres -d old_prod_check "C:\BDP-backups\old-prod-YYYY-MM-DD.dump"
-   psql -h localhost -U postgres -d old_prod_check -c "SELECT (SELECT count(*) FROM tenants) AS schools, (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM students) AS students, (SELECT count(*) FROM payments) AS payments;"
+   $pg = "C:\Program Files\PostgreSQL\18\bin"
+   $file = "C:\BDP-backups\old-test-db-YYYY-MM-DD.dump"
+   & "$pg\createdb.exe" -h localhost -p 5433 -U postgres old_db_check
+   & "$pg\pg_restore.exe" --no-owner --no-privileges --exit-on-error -h localhost -p 5433 -U postgres -d old_db_check $file
+   & "$pg\psql.exe" -h localhost -p 5433 -U postgres -d old_db_check -c "SELECT (SELECT count(*) FROM schema_migrations) AS migrations, (SELECT count(*) FROM tenants) AS schools, (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM students) AS students;"
+   & "$pg\dropdb.exe" -h localhost -p 5433 -U postgres old_db_check
    ```
-   **Pass:** no errors, and the counts look like what production had. Then delete the throwaway copy: `dropdb -h localhost -U postgres old_prod_check`. Your local Postgres must be the same major version as Railway's or newer for the restore to work (see step 3). If this step fails, **stop here** - do not continue without a backup you have seen open.
+   **Pass:** no errors, `migrations` = 16 and `schools` = 3. If this fails, **stop here**. The old database is untouched, so nothing is lost; tell me what you saw.
 
-### Part 2: Create the new database and new secrets
+9. **[YOUR LAPTOP] Encrypt it for the archive** (same window):
+   ```powershell
+   age -R C:\BDP-backups\bdp-backup-public.txt -o "$file.age" $file
+   Get-Item "$file.age" | Select-Object Name, Length
+   ```
+   **Pass:** a `.age` file a little bigger than the `.dump`.
 
-9. **[RAILWAY] Create the new Postgres.** In the same project and environment: **+ New** → **Database** → **PostgreSQL**. Rename the service so it is easy to tell apart, e.g. **`Postgres-live`**. It comes with its own new, randomly generated password - that is your **new database password**; do not copy the old one over.
+10. **[CLOUDFLARE] Upload it to an archive folder.** R2 → `bdp-backups` → **Upload** → choose the `.age` file → set the destination folder (or name prefix) to `archive/`, so it ends up as `archive/old-test-db-YYYY-MM-DD.dump.age`. Check the size Cloudflare shows matches step 9. No lifecycle rule covers `archive/`, so it stays until you delete it yourself. Then, on the laptop: `Remove-Item $file` (keep only the encrypted `.age` copy).
 
-10. **[RAILWAY] Check the new database.** `Postgres-live` → **Database** tab → run:
+### Part 2: Create the new database and new login secret (about 10 minutes)
+
+11. **[RAILWAY] Create the new database.** In project **BDP** (environment **production**): **+ Create** → **Database** → **PostgreSQL**. When it appears, click its name and rename it exactly **`Postgres-live`**. It gets its own new random password; you never copy the old one over.
+
+12. **[RAILWAY] Check it.** `Postgres-live` → **Database** (or **Data**) tab → **Query**, run:
     ```sql
     SHOW timezone;
     SELECT version();
     ```
-    Expect `Etc/UTC` (or `UTC`) and the same major version as the old one. (The app and the scripts force UTC on every connection anyway, so a different answer is not dangerous - but note it and tell me.)
+    **Pass:** `Etc/UTC` (or `UTC`) and **PostgreSQL 18.x**. If the version is **not 18, stop**: the nightly backup refuses anything but 18 (§8.6). Delete `Postgres-live` (it's empty) and tell me.
 
-11. **[YOUR LAPTOP] Generate a new login (JWT) secret.**
+13. **[YOUR LAPTOP] Make a new login (JWT) secret.**
     ```powershell
     node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
     ```
-    Save the printed value in your password manager as "BDP JWT_SECRET (go-live)". It must be at least 32 characters (this is 96).
+    Copy the printed value straight into your password manager as **"BDP JWT_SECRET (go-live)"** (96 characters; the app needs at least 32), then close the window. Changing it signs **everyone** out once, on every device; they just log in again.
 
-    Rotating `JWT_SECRET` at go-live signs **everyone** out once, on every device. That is expected. Every token signed with the old secret stops working, and people simply sign in again.
+### Part 3: Set up the new database from your laptop (about 15 minutes)
 
-### Part 3: Set up the new database from your laptop (before the app uses it)
+The tables and your school are created now, while the live app is still on the old database, so the app never runs against an empty database.
 
-The migrations and your school are created first, while the live app is still on the old database. That way the app never runs against an empty database.
+14. **[RAILWAY] Turn on `Postgres-live`'s public networking, temporarily.** `Postgres-live` → **Settings** → **Networking**. A new database may already have a TCP Proxy; if not, enable one (port 5432). Note its address (`something.proxy.rlwy.net:<port>`). **Check you're on `Postgres-live`, not `Postgres`.**
 
-12. **[YOUR LAPTOP] Point this PowerShell window at the NEW database.** From `Postgres-live` → **Variables** → `DATABASE_PUBLIC_URL`, read off the pieces: `postgresql://USER:PASSWORD@HOST:PORT/DBNAME`. Then, in a **fresh** PowerShell window in the `backend` folder:
+15. **[YOUR LAPTOP] Point a PowerShell window at the NEW database and create the tables.** In a **fresh** PowerShell window in the `backend` folder. Read host and port from step 14, user and database from `Postgres-live` → **Variables** (`PGUSER`, `PGDATABASE`); copy `Postgres-live`'s `PGPASSWORD` and paste it only at the hidden prompt:
     ```powershell
-    $env:DB_HOST = "<HOST from the URL, e.g. something.proxy.rlwy.net>"
-    $env:DB_PORT = "<PORT from the URL>"
-    $env:DB_NAME = "<DBNAME from the URL, usually railway>"
-    $env:DB_USER = "<USER from the URL, usually postgres>"
-    $secure = Read-Host -AsSecureString "New database password"
+    cd C:\Users\Rob\Documents\Budget-driving-app\backend
+    $env:DB_HOST = "<host from step 14>"
+    $env:DB_PORT = "<port from step 14>"
+    $env:DB_NAME = "<PGDATABASE, usually railway>"
+    $env:DB_USER = "<PGUSER, usually postgres>"
+    $secure = Read-Host -AsSecureString "NEW database password"
     $env:DB_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
     "Target: $env:DB_HOST : $env:DB_PORT / $env:DB_NAME as $env:DB_USER"
     ```
-    The last line must show the **new** database's host and port. Set **all five** - any you skip silently fall back to the local values in `backend\.env`. The password is typed at a masked prompt so it never lands in PowerShell's history.
+    The last line must show **`Postgres-live`'s** proxy address from step 14. (The old database's proxy is off since step 7, so a mix-up can't reach it; it would just fail to connect.) Set **all five**: any you skip silently falls back to the local values in `backend\.env`.
 
-    **Run the migrations:**
+    Then:
     ```powershell
     npm run migrate
     ```
-    **Pass:** `Migration run complete: 11 newly applied, 0 already up to date.` Run it a second time - **pass:** `0 newly applied, 11 already up to date.` If you see an error mentioning SSL or a connection refusal, stop and tell me.
+    **Pass:** `✅ Migration run complete: 16 newly applied, 0 already up to date.` (one per file in `backend/database/migrations`, `001` to `016`). Run it again. **Pass:** `0 newly applied, 16 already up to date.` If you see an error about SSL or a refused connection, stop and tell me.
 
-13. **[YOUR LAPTOP] Create your school and owner account** (same PowerShell window):
+16. **[YOUR LAPTOP] Create your school and owner account** (same window):
     ```powershell
     $env:TENANT_NAME = "Budget Driving School"
     $env:TENANT_SLUG = "budget-driving-school"
     $env:TENANT_EMAIL = "<the school's office email>"
     $env:OWNER_EMAIL = "<the email you will log in with>"
     $env:OWNER_FULL_NAME = "<your full name>"
-    # Optional - fill in whatever you want on certificates/receipts:
+    # Optional, shown on certificates and receipts (you can also fill these in later under Settings > General):
     $env:TENANT_PHONE = "<phone>"
     $env:TENANT_ADDRESS_LINE1 = "<street>"
-    $env:TENANT_CITY = "<city>"
+    $env:TENANT_CITY = "National City"
     $env:TENANT_STATE = "CA"
     $env:TENANT_ZIP_CODE = "<zip>"
     $env:TENANT_LICENSE_NUMBER = "<DMV school license number>"
     npm run bootstrap:tenant
     ```
-    It asks for your new owner password twice (typing is hidden). Use a strong, new password and save it in your password manager. **Pass:** `✅ Bootstrap complete!` with your school and owner listed. Run it in a real PowerShell/Windows Terminal window - the hidden password prompt does not work in Git Bash or in an editor's output panel. Running it twice is safe: it refuses because the school already exists.
+    It asks for your new owner password twice (typing is hidden, at least 8 characters). Use a strong new password and save it in your password manager first. **Pass:** `✅ Bootstrap complete!` listing your school and you as owner. Run it in a real PowerShell / Windows Terminal window: the hidden prompt doesn't work in Git Bash or an editor's output panel. Running it twice is safe; it refuses because the school already exists.
 
-    Then **close this PowerShell window** (that wipes the password and connection settings from memory).
+    The school is created **already set up**, so you won't see the first-login setup wizard. You do the school's settings by hand in step 24.
 
-### Part 4: Switch the live app to the new database
+17. **Close this PowerShell window** (that wipes the password and connection settings from memory). Clear the clipboard as in step 6.
 
-14. **[RAILWAY] Change the backend's variables.** Backend service → **Variables**. First copy the current values of the six variables below into your password manager as "BDP old DB settings" (this is your rollback). Then set:
+18. **[RAILWAY] Turn `Postgres-live`'s public networking off.** `Postgres-live` → **Settings** → **Networking** → TCP Proxy → delete it. Check no TCP Proxy is listed on **either** database.
+
+### Part 4: Switch the live app to the new database (about 15 minutes)
+
+19. **[RAILWAY] Check the backend's deploy settings** (look only, change nothing): `budget-drive-Backend` → **Settings** → **Deploy**. **Pre-deploy Command** is `npm run migrate` and **Start Command** is `npm start`. So every deploy first migrates whichever database the `DB_*` variables point at. On `Postgres-live` it will report `0 newly applied, 16 already up to date`.
+
+20. **[RAILWAY] Change the backend's variables.** `budget-drive-Backend` → **Variables**. For each of the 11 variables from step 4, click its **⋮** → **Edit**, and replace `Postgres` with `Postgres-live` inside the braces, keeping everything after the dot. In the editor, type `${{` and pick **Postgres-live**, then the same field:
 
     | Variable | New value |
     |---|---|
@@ -265,63 +305,115 @@ The migrations and your school are created first, while the live app is still on
     | `DB_NAME` | `${{Postgres-live.PGDATABASE}}` |
     | `DB_USER` | `${{Postgres-live.PGUSER}}` |
     | `DB_PASSWORD` | `${{Postgres-live.PGPASSWORD}}` |
-    | `JWT_SECRET` | the new value from step 11 |
-    | `JWT_EXPIRE` | **delete the variable** (or set it to `12h`) |
+    | `DATABASE_URL`, `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `POSTGRES_DB` | the same field as today, with `Postgres-live` (e.g. `${{Postgres.PGHOST}}` → `${{Postgres-live.PGHOST}}`) |
+    | `JWT_SECRET` | paste the new value from your password manager (step 13) |
 
-    **About `JWT_EXPIRE`:** logins now last 12 hours, and that is the app's default when the variable is not set. If Railway still has an old `JWT_EXPIRE` (for example `7d`), it overrides the 12-hour default, so remove it. See ARCHITECTURE.md §64.
+    `${{...}}` references use the database's **private** address (never the public internet) and follow its password automatically. If a variable's current value from step 4 wasn't one of the `${{Postgres.…}}` forms above, stop and tell me.
 
-    The `${{...}}` form is a Railway reference: it uses the new database's **private** address (no public internet hop) and follows the database's password automatically. Use your service's exact name inside the braces. **Do not change** anything else - in particular leave `NODE_ENV=production`, `BSV_ENABLED=false`, `FRONTEND_URL` and `ALLOWED_ORIGINS` as they are. The backend reads only the five `DB_*` variables (`backend/src/config/database.ts`); it never reads `DATABASE_URL`. If the backend service also has a `DATABASE_URL` variable, the app ignores it. Only the nightly backup service (§8) uses `DATABASE_URL`.
+    **Leave everything else as it is**, in particular `NODE_ENV`, `BSV_ENABLED`, `FRONTEND_URL`, `ALLOWED_ORIGINS`, `API_BASE_URL`, `TZ` and the `GOOGLE_*` variables. Two checks while you're on this list:
+    - **No `JWT_EXPIRE`.** Logins last 12 hours by default (ARCHITECTURE.md §64). If a `JWT_EXPIRE` variable has appeared, delete it.
+    - **No variable starting with `SMTP_`.** Email stays off at go-live (§3). If one is there, delete it.
 
-    **Email stays off:** check the list has **no variable starting with `SMTP_`** (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, `SMTP_PASSWORD`, ...). If one is there, delete it. Go live with email off; see §3.
+    Railway now shows the changes as **staged** (not live yet).
 
-    Before applying: open the backend service's **Settings → Deploy** and check whether the **Start** or **Pre-deploy** command runs `npm run migrate`. If it does, that's fine (it will report "0 newly applied, 11 already up to date"). If you're unsure, tell me what it says.
+21. **[RAILWAY] Deploy.** Click **Deploy** (or **Apply changes**) at the top. Wait for the new `budget-drive-Backend` deployment to show **Active** (a couple of minutes). Open it → **Logs**:
+    - the pre-deploy step shows `0 newly applied, 16 already up to date`;
+    - the startup banner shows **`Email: OFF`**, with no `WARNING:` line;
+    - no error mentioning the database or `JWT_SECRET`.
 
-15. **[RAILWAY] Deploy** (apply the staged variable changes) and wait for the deployment to show **Active/Success**. Open the deploy logs and confirm there is no error mentioning the database or `JWT_SECRET`. The startup banner must show **`Email: OFF`**, with no `WARNING:` line about `SMTP_PASSWORD`. If it shows `Email: ON`, an `SMTP_*` variable is still set: go back to step 14.
+    If the deploy **fails**, Railway keeps the previous deployment running, still on the old database. Go to the rollback section below.
 
-16. **[BROWSER] Check the health page:** `https://<your backend address>/health`. Look at the `"database"` field:
-    - `"database": "healthy"` (page loads normally, `"status": "UP"`) = **connected and fine.**
-    - `"database": "unreachable"` (the server answers with an error status, 503) = the backend cannot reach the new database: go back to step 14 and recheck the five `DB_*` values.
+22. **[BROWSER] Check the health page:** `https://budget-drive-backend-production.up.railway.app/health`
+    - `"database": "healthy"` and `"status": "UP"`: connected. Carry on.
+    - `"database": "unreachable"` (an error page, status 503): the backend can't reach `Postgres-live`. Recheck the five `DB_*` values from step 20. If you can't fix it in a few minutes, roll back (below).
 
-    If your backend service has a **Healthcheck Path** set to `/health` in Railway (**Settings → Deploy**), Railway now also sees the 503 when the database is unreachable and will not switch traffic to a deployment that can't reach its database - that is the intended behaviour.
+### Part 5: First login, school settings and smoke test (about 30 minutes)
 
-### Part 5: Smoke test (about 10 minutes)
+23. **[BROWSER] Log in** to the app with the owner email and password from step 16. You go straight to the dashboard (no setup wizard, as expected for this school).
 
-Use an obviously fake student name so it is easy to find and tidy up afterwards.
+24. **[BROWSER] Set up the school.** These are needed before real use. A new school starts with **no time zone** and the default prices.
+    - **Settings → General** (owner only):
+      - **School Identity / Contact Information / Physical Address:** check what the bootstrap filled in (name, phone, address, DMV license number); fix anything missing.
+      - **Localization → School Timezone:** choose **Pacific Time (Los Angeles)** (or click **Use this timezone** if it suggests it). Every date and time in the app follows this setting.
+      - **Training Defaults:** Default Hours Required per Student (6), Default Hours per Driver Education Enrollment, **Standard Lesson Length** (120 minutes unless yours differs), **Default Lesson Cost** (starts at $150; set your price).
+      - **Lesson Review & Cancellation Policy:** Cancellation / No-Show Fee amount and window, and **Who Collects the Fee** = **instructor** (your school: students pay the fee to the instructor directly).
+      - Click **Save** at the bottom of the tab.
+    - **Settings → Features** (owner only): tick **Staff can issue certificates**. It's off for a new school, and your office records worksheets as final. The change is logged.
+    - **Settings → Scheduling:** look through the scheduling defaults and **Save** if you change any.
 
-17. **[BROWSER] Log in** with the owner email and password from step 13. You go straight to the dashboard (no setup wizard - expected for this school).
-18. **[BROWSER] Set the time zone:** Settings → General → time zone. Accept the suggested zone (e.g. **America/Los_Angeles**) and **Save**. A new school starts with no time zone set.
-19. **[BROWSER] Add an instructor**, then give them hours: **Scheduling** (`/scheduling`) → pick the instructor → **Availability** tab → tick days, set start/end times → **Save Week**. Without hours, every booking is refused with "Instructor is not available".
-20. **[BROWSER] Add a student** named e.g. **"ZZ Test Student"** with a phone number.
-21. **[BROWSER] Book a lesson** for that student with that instructor (Lessons → Add Lesson), a few days out, inside the hours from step 19. **Pass:** it appears on the Lessons page on the right day and time.
-22. **[BROWSER] Record a payment** (Payments → Record payment) for the student, method Cash, equal to the lesson cost. **Pass:** the student's balance shows **$0.00 / Paid**.
-23. **[BROWSER] Log out and log back in.** **Pass:** works.
-24. **[BROWSER] Tidy up:** cancel the test lesson, and **Void** the test payment (reason "Entered by mistake"). Payments are never deleted - the void stays on record by design. The test student can stay. To file it away: open it, choose **Drop student** (reason "Duplicate record"), then archive it from **Archive → Ready to Archive** (after a drop its balance is settled - nothing paid, nothing owed). Archiving needs the balance settled, so it can't be archived while it is still active.
+25. **[BROWSER] Add an instructor and their hours.** **Instructors** → add one. Then **Scheduling** (`/scheduling`) → pick the instructor → **Availability** tab → tick days, set start/end times → **Save Week**. Without hours, every booking is refused with "Instructor is not available". Add a vehicle under **Vehicles** if your lessons use one.
 
-If any step 17-23 fails: note exactly what you saw and tell me. To roll back, put the six old values from step 14 back and redeploy - the app is then on the old database again (anything entered into the new one in the meantime stays only in the new one).
+26. **[BROWSER] Smoke test with ONE real student.** Production gets no fake data: no test student, lesson or payment, so there's nothing to void or archive afterwards. Pick one real, current student whose paperwork you have at hand.
+    1. **Students** → add them with their real details (name, phone, date of birth, permit; a guardian if they're a minor; an email if they're 18 or older, which the app requires for adults). **Pass:** the student page shows everything you entered, including the right age and permit dates. The Students list shows them with their progress.
+    2. **Balance:** the student's balance chip/box shows what you expect for a new student.
+    3. **Only if a payment is genuinely due or was received today:** **Payments → Record payment** with the real amount and method. **Pass:** the balance updates correctly. Otherwise record nothing.
 
-### Part 6: Backups from day one
+    If anything shows wrongly, correct it the normal way (edit the student). If a screen fails and you can't see why, note exactly what you saw and roll back (below).
 
-25. **Set up the nightly encrypted backups** (one time, about 45 minutes): follow §8.2 from start to finish. Railway's Hobby plan has no Railway backups, so this is the only automatic backup.
-26. **[YOUR LAPTOP] And a copy you hold yourself, right now:** make a manual backup as in §8.3 and name the file `go-live-clean-YYYY-MM-DD.dump`.
-27. **Check the first nightly run** the morning after step 25: §8.2 step G7. Healthchecks.io must show the check as green (up), and the bucket must hold `daily/<yesterday's date>.dump.age`.
-28. **[YOUR LAPTOP] Monthly:** make a manual backup (§8.3), so one recent copy always lives outside Railway and Cloudflare. Put a recurring reminder in your calendar.
+27. **[BROWSER] Check the booking screens with the same student.**
+    - **Only if they really have a lesson scheduled:** **Lessons → Add Lesson** with the instructor from step 25. **Pass:** it shows on the Lessons page on the right day and time (Pacific), and on the instructor's schedule.
+    - Otherwise, on **Students**, use that student's **Book lesson** action to open the booking form, search for slots with the instructor from step 25, then **close it without booking**. **Pass:** open slots appear inside the hours you set in step 25, in Pacific time.
+    - **Log out and log back in.** **Pass:** works.
 
-### Part 7: Prove the backups actually work (test restore)
+    Now `Postgres-live` has its first student, which the nightly backup requires (Part 6).
 
-**Never test a restore on the live database.** Test with a copy on your laptop instead:
+28. **[BROWSER] Later, when you're ready** (not needed for go-live):
+    - **Staff and instructor logins:** Settings → **Team** → **Invite Team Member** → email + role → the **Invite created** box shows a link → **Copy** → send it from the school's Gmail (the app sends no email itself). Instructors get theirs from **Instructors** → the instructor → **Grant Access**.
+    - **Certificate stock:** **Certificate Stock** → receive the current DL 400D batch (first/last serial), mark numbers issued before BDP, and hand out what instructors hold now.
 
-29. **[YOUR LAPTOP] Do the monthly restore test in §8.4** with the newest nightly file.
-30. **[YOUR LAPTOP] Optional, stronger check - log in to the restored copy.** Before §8.4's clean-up step, open a **new** PowerShell window in `backend` and run `$env:DB_HOST = "localhost"; $env:DB_PORT = "5433"; $env:DB_NAME = "restore_check"; $env:PORT = "4100"; npm run dev`. Then log in through a local frontend pointed at port 4100 with your owner email. Stop it with Ctrl+C.
-31. **Repeat once a month** with the newest file. A backup you have never restored is a hope, not a backup.
+### Part 6: Point the nightly backup at the new database (about 15 minutes)
 
-### Part 8: Keep the old database for at least 2 weeks
+**What to expect.** The backup checks that the database has at least one school **and** one student before dumping (§8.1). Until `Postgres-live` has a student, **every run fails** at step `sanity` with `database has no schools or no students`, and Healthchecks.io emails **DOWN**. **So do step 29 only after the real student from step 26 exists in `Postgres-live`.** Until then `bdp-backup` keeps backing up the old database, which is harmless. Then the check passes on the first run.
 
-32. **[RAILWAY] Leave the old Postgres service completely alone** - do not delete it, change it, or point anything at it. Write today's date + 14 days in your calendar.
-33. **On or after that date, only if all of these are true:** the app has run normally on `Postgres-live` for 2 weeks; at least one nightly encrypted backup of `Postgres-live` is in the R2 bucket (§8); a test restore (Part 7) has passed; and you still have the step-7 file `old-prod-....dump` (checked to open in step 8). Then **[RAILWAY]** delete the old Postgres service. Keep the `old-prod` file until you are sure you will never need it.
+**Don't let that alert be missed or ignored:**
+- **Never pause** the Healthchecks check or change its schedule to quiet it; a paused check also hides real failures.
+- **Finish this part the same day** as steps 26-27, with a green **Run now** (step 30). After that, any DOWN email is real: follow the table in §8.1.
+- A `sanity` failure **after** the student exists is a real problem: the backup is looking at the wrong or an empty database.
+
+29. **[RAILWAY] Change the backup's database** (only once step 26's student exists). `bdp-backup` → **Variables** → `DATABASE_URL` → **⋮** → **Edit** → `${{Postgres-live.DATABASE_URL}}` (type `${{`, pick **Postgres-live**, then **`DATABASE_URL`**, **not** `DATABASE_PUBLIC_URL`). Click **Deploy**.
+
+30. **[RAILWAY] Run it now.** `bdp-backup` → **Run now**. Open the run's **Logs**:
+    - **Pass:** `started`, `dump size: … bytes` (about 280-300 KB for a nearly empty school), `uploaded daily/<today>.dump.age`, `finished`.
+    - **[HEALTHCHECKS]** the check is **up** (green).
+    - **[CLOUDFLARE]** `daily/<today>.dump.age` now holds the **new** database (it replaced today's old-database file, which is why Part 1 archived that).
+
+    If it fails at `sanity`: check the step 26 student was saved (Students list), then **Run now** again. Any other step: see §8.1.
+
+31. **[YOUR LAPTOP] Prove the new backup restores:** do the monthly restore test (§8.4) with today's file. **Pass:** `migrations` = 16, `schools` = 1, `students` = 1 (the real student from step 26), `payments` = 0 or 1 (1 only if you recorded a real payment), `certificates` = 0.
+
+32. **[HEALTHCHECKS] Next morning:** the check is still green after the normal 10:00 UTC run. From now on, do the monthly restore test (§8.4) and a monthly manual backup (§8.3); put both in your calendar.
+
+### If something goes wrong: roll back to the old database
+
+Use this if, after Part 4, the health page says `unreachable`, you can't log in, or the smoke test fails, and you can't fix it in about 30 minutes. The old `Postgres` was never changed, so rolling back is safe for the whole 2-week keep period.
+
+1. **[RAILWAY]** `budget-drive-Backend` → **Variables**: set the 11 variables back to the exact `${{Postgres.…}}` text in your **"BDP go-live rollback"** note (step 4), i.e. `Postgres-live` → `Postgres` again. **Leave the new `JWT_SECRET`**: it works with either database, and everyone just logs in again.
+2. **[RAILWAY]** If you already did step 29: `bdp-backup` → `DATABASE_URL` back to `${{Postgres.DATABASE_URL}}`.
+3. **[RAILWAY] Deploy**, and wait for **Active**. The pre-deploy log shows `0 newly applied, 16 already up to date` (the old database is already fully migrated).
+4. **[BROWSER]** `/health` shows `"database": "healthy"`. Log in with your **old** test login: the owner account you made in step 16 exists only in `Postgres-live`.
+5. If `bdp-backup` was switched, do **Run now** and check it's green again.
+6. Leave `Postgres-live` as it is (don't delete it), and tell me exactly what you saw. We fix the cause and redo Part 4 onward. Parts 1-3 don't need repeating.
+7. **Real records entered in `Postgres-live` don't exist in the old database.** The step 26 student, and any payment or lesson from steps 26-27, are only in `Postgres-live`. Keep their paperwork to hand. If the retry reuses `Postgres-live`, they're still there; if it starts from a fresh database, re-enter them after the retry. Don't enter them into the old (test) database in the meantime.
+
+### Part 7: Keep the old database for 2 weeks, then delete it
+
+33. **[RAILWAY] Leave `Postgres` completely alone**: don't change it, turn on its networking, or point anything at it. Put today's date + 14 days in your calendar.
+
+34. **[RAILWAY] Make sure nothing still uses it.** Open **Variables → Raw Editor** on `budget-drive-Backend`, `bdp-backup` and `budget-drive`. No line may contain `${{Postgres.` (with a dot right after `Postgres`); `${{Postgres-live.` is fine. If one does, tell me before deleting anything.
+
+35. **On or after that date, only if all of these are true:**
+    - the app has run normally on `Postgres-live` for 2 weeks;
+    - Healthchecks.io has been green for at least the last 7 nights;
+    - the restore test (step 31) passed;
+    - `archive/old-test-db-….dump.age` is in the R2 bucket (step 10).
+
+    Then **[RAILWAY]** `Postgres` → **Settings** → scroll to the bottom (**Danger**) → **Delete Service** → type the name to confirm. This also deletes its data volume. Check the backend still shows **Active** and `/health` is healthy afterwards.
+
+36. **After deleting:** the R2 `archive/` copy stays until you remove it yourself. The old database's `daily/` files expire on their own within 30 days of go-live. Keep the private key (§8.2 step E): it's what opens the archive.
 
 ### Inviting the next school (later)
 
-Not needed for go-live. For a second school, use the same PowerShell setup as step 12 (pointed at `Postgres-live`), plus `$env:FRONTEND_URL = "https://<your frontend address>"` and `$env:NODE_ENV = "production"`, then `npm run signup:invite -- generate --label "<School name>"` (see section 6). Without `FRONTEND_URL` the printed link points at `localhost` and will not work for the school.
+Not needed for go-live. It runs from your laptop against `Postgres-live`, so its public networking must be on for the few minutes it takes: turn on the TCP Proxy (step 14), open a fresh PowerShell window set up as in step 15, and add `$env:FRONTEND_URL = "https://<your frontend address>"` and `$env:NODE_ENV = "production"`. Then run `npm run signup:invite -- generate --label "<School name>"` (see §6). Without `FRONTEND_URL` the printed link points at `localhost` and won't work for the school. Close the window and turn the TCP Proxy off again (step 18).
 
 ---
 
@@ -368,7 +460,7 @@ At **10:00 UTC**: that's **2:00 am** Pacific in winter (PST) and **3:00 am** in 
 | Step in the log | Usually means | What to do |
 |---|---|---|
 | `config` | A variable is missing or wrong on `bdp-backup`, or `DATABASE_URL` is the public address | Check §8.2 step G5 |
-| `connect` | The database didn't answer (Postgres down, renamed, or password reset without the reference updating) | Check the Postgres service is running; check `DATABASE_URL` is `${{Postgres.DATABASE_URL}}` |
+| `connect` | The database didn't answer (Postgres down, renamed, or password reset without the reference updating) | Check the live database service is running; check `DATABASE_URL` is `${{<live database>.DATABASE_URL}}` (`Postgres-live` after go-live, §7) |
 | `version-check` | Postgres was upgraded past 18, or the image changed | Don't ignore this. Ask for the backup image to be updated (§8.6) |
 | `sanity` | `DATABASE_URL` points at an empty or wrong database | Check the reference names the live Postgres service |
 | `dump` / `check` | The dump failed or looks broken | Run it again tomorrow; if it repeats, make a manual backup (§8.3) and get help |
@@ -440,7 +532,7 @@ Do the steps in order. Have your password manager open. Every secret goes straig
 
    | Name | Value |
    |---|---|
-   | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}`: type `${{`, pick your Postgres service, then **`DATABASE_URL`**. **Not** `DATABASE_PUBLIC_URL`. Use your Postgres service's exact name. |
+   | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (after go-live: `${{Postgres-live.DATABASE_URL}}`, §7 step 29): type `${{`, pick your live Postgres service, then **`DATABASE_URL`**. **Not** `DATABASE_PUBLIC_URL`. Use your Postgres service's exact name. |
    | `R2_ENDPOINT` | the S3 endpoint from step C (`https://<long id>.r2.cloudflarestorage.com`) |
    | `R2_ACCESS_KEY_ID` | from step C |
    | `R2_SECRET_ACCESS_KEY` | from step C |
@@ -520,9 +612,9 @@ Use this only when the live database is damaged or lost. **Never restore over th
    ```
    The target line must show the **new** service's proxy address. Then run the count query from §8.4 against it (`psql` with the same window) and check the numbers. Close the window and delete `restore-key.txt` and `restore-check.dump`.
 7. **[RAILWAY]** Turn off `Postgres-restored`'s TCP Proxy.
-8. **[RAILWAY] Point the app at it:** backend service → **Variables** → note the current five `DB_*` values in your password manager (the rollback), then set them to `${{Postgres-restored.PGHOST}}`, `${{Postgres-restored.PGPORT}}`, `${{Postgres-restored.PGDATABASE}}`, `${{Postgres-restored.PGUSER}}`, `${{Postgres-restored.PGPASSWORD}}` (as in Part 4, step 14). **Deploy**, then check `/health` shows `"database": "healthy"` and log in.
+8. **[RAILWAY] Point the app at it:** `budget-drive-Backend` → **Variables** → note the current `${{...}}` text of the 11 database variables in your password manager (the rollback, as in §7 step 4), then change each one's service name to `Postgres-restored`, e.g. `${{Postgres-restored.PGHOST}}` (as in §7 step 20). **Deploy**, then check `/health` shows `"database": "healthy"` and log in.
 9. **[RAILWAY] Point the backups at it:** `bdp-backup` → **Variables** → `DATABASE_URL` = `${{Postgres-restored.DATABASE_URL}}` → **Deploy**. Run it once (or check the next morning).
-10. **Leave the old Postgres service alone for at least 2 weeks** (as in Part 8). Don't delete it until the app has run normally on the restored database and a nightly backup of it exists.
+10. **Leave the old Postgres service alone for at least 2 weeks** (as in §7 Part 7). Don't delete it until the app has run normally on the restored database and a nightly backup of it exists.
 
 ### 8.6 Updating the backup image
 
