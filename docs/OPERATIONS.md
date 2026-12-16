@@ -526,7 +526,17 @@ Use this only when the live database is damaged or lost. **Never restore over th
 
 ### 8.6 Updating the backup image
 
-The image (`ops/backup/Dockerfile`) pins Alpine by digest and every package by exact version. When Alpine publishes a security fix, the old version disappears from its mirror: the next build fails and CI's **Backup Image Dry Run** check goes red. The fix is a small PR that bumps the versions (and the digest, if the base image changed) and passes that check. Do the same when production's Postgres moves past 18: the script refuses to back up a server whose major version isn't 18, on purpose.
+**Pinned: the base image digest and Postgres major version 18. Everything else follows Alpine 3.25's security updates.**
+
+- **The base image is pinned by digest** (Alpine 3.25.0). It changes only in a reviewed PR. The digest locks the image to Alpine's 3.25 branch, so every package comes from that branch and never from another Alpine release.
+- **Postgres is pinned to major 18:** `postgresql18-client~18`.
+- **Everything else is unpinned:** `bash`, `age`, `rclone`, `curl`, `ca-certificates` and `tzdata`. Alpine ships security fixes in a stable branch as patch **and** minor version bumps. For example, curl 8.23 → 8.24 was a security fix, and it broke the build while curl was pinned. Each build takes the newest version the 3.25 branch serves. Each build also runs `apk upgrade` first, so the base's own packages (busybox, musl, openssl, apk-tools) get the same fixes.
+
+The exact versions installed are printed at the top of each **Backup Image Dry Run** CI log (`apk info -v`).
+
+**When new versions arrive:** Railway rebuilds `bdp-backup` only when `ops/backup/` changes, so updates reach production only with a reviewed PR. CI's **Backup Image Dry Run** builds a fresh image on **every** PR, so it runs the newest 3.25 versions through the whole dry run and failure tests long before that. If an update ever changes a tool's behaviour, that check goes red. If a bad version still slips into a Railway build, the nightly run fails at a named step and Healthchecks.io emails you (§8.1). The fix is a small PR that pins just that one package back (`pkg~x.y`) until it's sorted. The build fails outright only if the 3.25 branch stops serving `postgresql18-client`.
+
+**Postgres upgrades:** when production's Postgres moves past 18, update the image in a PR first. The script refuses to back up unless `pg_dump` and the server both report major version 18, on purpose.
 
 ---
 

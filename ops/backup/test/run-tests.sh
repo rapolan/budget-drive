@@ -69,6 +69,8 @@ done
 echo "== Image"
 size_bytes="$(docker image inspect "$IMAGE" --format '{{.Size}}')"
 echo "  image size: $size_bytes bytes ($(( size_bytes / 1024 / 1024 )) MiB)"
+echo "  installed packages (apk info -v; pinned series in ops/backup/Dockerfile):"
+tool sh -c 'apk info -v 2>/dev/null | sort' | sed 's/^/  | /'
 tool pg_dump --version
 tool psql --version
 tool age --version
