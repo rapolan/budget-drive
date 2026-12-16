@@ -355,7 +355,7 @@ The tables and your school are created now, while the live app is still on the o
     - Otherwise, on **Students**, use that student's **Book lesson** action to open the booking form, search for slots with the instructor from step 25, then **close it without booking**. **Pass:** open slots appear inside the hours you set in step 25, in Pacific time.
     - **Log out and log back in.** **Pass:** works.
 
-    Now `Postgres-live` has its first student, which the nightly backup requires (Part 6).
+    The nightly backup doesn't need this student (Part 6): it only needs Part 3's migrations, school and owner.
 
 28. **[BROWSER] Later, when you're ready** (not needed for go-live):
     - **Staff and instructor logins:** Settings → **Team** → **Invite Team Member** → email + role → the **Invite created** box shows a link → **Copy** → send it from the school's Gmail (the app sends no email itself). Instructors get theirs from **Instructors** → the instructor → **Grant Access**.
@@ -363,23 +363,29 @@ The tables and your school are created now, while the live app is still on the o
 
 ### Part 6: Point the nightly backup at the new database (about 15 minutes)
 
-**What to expect.** The backup checks that the database has at least one school **and** one student before dumping (§8.1). Until `Postgres-live` has a student, **every run fails** at step `sanity` with `database has no schools or no students`, and Healthchecks.io emails **DOWN**. **So do step 29 only after the real student from step 26 exists in `Postgres-live`.** Until then `bdp-backup` keeps backing up the old database, which is harmless. Then the check passes on the first run.
+**What to expect.** Before dumping, the backup checks that the database is a set-up BDP database: migrations applied, at least one school, and at least one login linked to a school (§8.1). `Postgres-live` has all three after Part 3 (step 15's migrations, step 16's school and owner). **Students aren't required**: a school that has just gone live has none, and production never gets placeholder data. So the first run passes on go-live day even with zero students.
 
-**Don't let that alert be missed or ignored:**
+**Check the backup image is new enough first.** Backup images built before `fix/backup-sanity-no-students` still required a student, and on a database with no students they fail at `sanity` with `database has no schools or no students`. Railway rebuilds `bdp-backup` only when `ops/backup/` changes on `main`. So before step 29, open `bdp-backup` → **Deployments** and check the newest deployment is from **after** that PR was merged. If it isn't, don't do step 29 yet.
+
+**Don't let an alert be missed or ignored:**
 - **Never pause** the Healthchecks check or change its schedule to quiet it; a paused check also hides real failures.
-- **Finish this part the same day** as steps 26-27, with a green **Run now** (step 30). After that, any DOWN email is real: follow the table in §8.1.
-- A `sanity` failure **after** the student exists is a real problem: the backup is looking at the wrong or an empty database.
+- **Finish this part the same day** you start it, with a green **Run now** (step 30). After that, any DOWN email is real: follow the table in §8.1.
+- A `sanity` failure after step 29 is a real problem: the backup is looking at the wrong or an empty database.
 
-29. **[RAILWAY] Change the backup's database** (only once step 26's student exists). `bdp-backup` → **Variables** → `DATABASE_URL` → **⋮** → **Edit** → `${{Postgres-live.DATABASE_URL}}` (type `${{`, pick **Postgres-live**, then **`DATABASE_URL`**, **not** `DATABASE_PUBLIC_URL`). Click **Deploy**.
+29. **[RAILWAY] Change the backup's database** (after Part 3, once the check above passes). `bdp-backup` → **Variables** → `DATABASE_URL` → **⋮** → **Edit** → `${{Postgres-live.DATABASE_URL}}` (type `${{`, pick **Postgres-live**, then **`DATABASE_URL`**, **not** `DATABASE_PUBLIC_URL`). Click **Deploy**.
 
 30. **[RAILWAY] Run it now.** `bdp-backup` → **Run now**. Open the run's **Logs**:
     - **Pass:** `started`, `dump size: … bytes` (about 280-300 KB for a nearly empty school), `uploaded daily/<today>.dump.age`, `finished`.
     - **[HEALTHCHECKS]** the check is **up** (green).
     - **[CLOUDFLARE]** `daily/<today>.dump.age` now holds the **new** database (it replaced today's old-database file, which is why Part 1 archived that).
 
-    If it fails at `sanity`: check the step 26 student was saved (Students list), then **Run now** again. Any other step: see §8.1.
+    If it fails at `sanity`, the log's `error:` line says why:
+    - `database has no school or no users` or `database has no applied migrations`: `DATABASE_URL` isn't pointing at `Postgres-live`. Check it reads exactly `${{Postgres-live.DATABASE_URL}}`, and that you can still log in to the app (that shows the school and owner exist). Then **Run now** again.
+    - `database has no schools or no students`: the image is older than `fix/backup-sanity-no-students` (see "Check the backup image is new enough" above). Put `DATABASE_URL` back to `${{Postgres.DATABASE_URL}}`, **Deploy**, and tell me.
 
-31. **[YOUR LAPTOP] Prove the new backup restores:** do the monthly restore test (§8.4) with today's file. **Pass:** `migrations` = 16, `schools` = 1, `students` = 1 (the real student from step 26), `payments` = 0 or 1 (1 only if you recorded a real payment), `certificates` = 0.
+    Any other step: see §8.1.
+
+31. **[YOUR LAPTOP] Prove the new backup restores:** do the monthly restore test (§8.4) with today's file. **Pass:** `migrations` = 16, `schools` = 1, `users` = 1 (just you, unless you've invited staff), `students` = 0 or more (0 is fine on go-live day; otherwise exactly the real students entered so far), `payments` = 0 or the real payments recorded so far, `certificates` = 0.
 
 32. **[HEALTHCHECKS] Next morning:** the check is still green after the normal 10:00 UTC run. From now on, do the monthly restore test (§8.4) and a monthly manual backup (§8.3); put both in your calendar.
 
@@ -447,7 +453,7 @@ At **10:00 UTC**: that's **2:00 am** Pacific in winter (PST) and **3:00 am** in 
 
 1. Tells Healthchecks.io "started".
 2. Checks that both the backup tool (`pg_dump`) and the database server are PostgreSQL **18**. It stops if either isn't, because a mismatched backup may not restore.
-3. Checks the database has at least one school and one student (so it can't silently back up an empty or wrong database), then dumps it over Railway's **private** network.
+3. Checks the database has applied migrations, at least one school, and at least one login linked to a school, so it can't silently back up an empty or wrong database. Students aren't required: a newly live school has none. Then it dumps the database over Railway's **private** network.
 4. Checks the dump: it's at least 100 KB (the empty schema alone is about 270 KB), it opens (`pg_restore --list`), it contains the core tables (`schema_migrations`, `tenants`, `students`, `payments`, `certificates`), and it reads cleanly all the way to the end (so a dump that's cut off or damaged inside is caught).
 5. Encrypts it with `age` to the public key, then deletes the unencrypted dump.
 6. Uploads `daily/<date>.dump.age`, plus `monthly/<YYYY-MM>.dump.age` on the 1st, and reads back each file's size to confirm.
@@ -462,7 +468,7 @@ At **10:00 UTC**: that's **2:00 am** Pacific in winter (PST) and **3:00 am** in 
 | `config` | A variable is missing or wrong on `bdp-backup`, or `DATABASE_URL` is the public address | Check §8.2 step G5 |
 | `connect` | The database didn't answer (Postgres down, renamed, or password reset without the reference updating) | Check the live database service is running; check `DATABASE_URL` is `${{<live database>.DATABASE_URL}}` (`Postgres-live` after go-live, §7) |
 | `version-check` | Postgres was upgraded past 18, or the image changed | Don't ignore this. Ask for the backup image to be updated (§8.6) |
-| `sanity` | `DATABASE_URL` points at an empty or wrong database | Check the reference names the live Postgres service |
+| `sanity` | `DATABASE_URL` points at an empty or wrong database (`core tables missing`, `database has no applied migrations`, or `database has no school or no users`) | Check the reference names the live Postgres service |
 | `dump` / `check` | The dump failed or looks broken | Run it again tomorrow; if it repeats, make a manual backup (§8.3) and get help |
 | `encrypt` | `BACKUP_AGE_RECIPIENT` isn't a valid public key | Re-paste the public key (§8.2 step E) |
 | `upload` | R2 refused the file: token revoked or expired, wrong bucket or endpoint, or Cloudflare down | Check §8.2 steps C and G5 |
@@ -587,7 +593,7 @@ Proves the newest nightly file opens and contains your data. It uses **only** yo
    ```
    `createdb`, `pg_restore` and `psql` ask for your **local** Postgres password (the one you chose when you installed Postgres 18 on this laptop, not Railway's).
 
-   **Pass:** no errors; `migrations` equals the number of files in `backend/database/migrations` (16 today, `001` to `016`); `schools` = 1; and students, payments and certificates look like what you see in the app.
+   **Pass:** no errors; `migrations` equals the number of files in `backend/database/migrations` (16 today, `001` to `016`); `schools` = 1; `users` at least 1; and students, payments and certificates look like what you see in the app (0 students is fine for a school that has none yet).
 4. **Clean up** (always, even if it failed):
    ```powershell
    & "$pg\dropdb.exe" -h localhost -p 5433 -U postgres restore_check

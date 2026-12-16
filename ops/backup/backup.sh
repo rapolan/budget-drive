@@ -166,13 +166,20 @@ server_major=$(( server_num / 10000 ))
 [ "$server_major" = "$EXPECTED_PG_MAJOR" ] \
   || fail "database server is major version $server_major, expected $EXPECTED_PG_MAJOR"
 
-# A database with no school or no students is not the production database
-# (wrong DATABASE_URL, or a fresh empty Postgres). Counts are not logged.
+# A BDP database that has been migrated and set up has at least one applied
+# migration, one school and one login linked to it (the owner made by
+# bootstrap:tenant). Anything less is the wrong DATABASE_URL or a fresh empty
+# Postgres. Students are NOT required: a school that has just gone live has
+# none yet, and production never gets placeholder data. Counts are not logged.
 STEP="sanity"
 has_rows="$(psql -X -A -t -v ON_ERROR_STOP=1 --dbname="$DATABASE_URL" \
-  -c 'SELECT (EXISTS (SELECT 1 FROM tenants)) AND (EXISTS (SELECT 1 FROM students))' 2>/dev/null)" \
+  -c 'SELECT (EXISTS (SELECT 1 FROM schema_migrations)), (EXISTS (SELECT 1 FROM tenants)) AND (EXISTS (SELECT 1 FROM user_tenant_memberships))' 2>/dev/null)" \
   || fail "core tables missing (is DATABASE_URL the BDP database?)"
-[ "$has_rows" = "t" ] || fail "database has no schools or no students"
+case "$has_rows" in
+  t\|t) ;;
+  f\|*) fail "database has no applied migrations" ;;
+  *) fail "database has no school or no users" ;;
+esac
 
 # --- step: dump ------------------------------------------------------------
 STEP="dump"

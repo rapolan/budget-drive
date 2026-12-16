@@ -208,6 +208,62 @@ else
 fi
 
 echo
+echo "== 1b. Go-live database: migrated, one school + its owner, zero students -> backup passes"
+# The shape production has on go-live day (docs/OPERATIONS.md §7 Part 3):
+# all migrations, one tenant, one user with an owner membership, nothing else.
+GOLIVE_SCHOOL="Go-Live Test School"
+GOLIVE_OWNER="owner@golive-test.invalid"
+FORBIDDEN+=("$GOLIVE_SCHOOL" "$GOLIVE_OWNER")
+GOLIVE_SQL="WITH t AS (INSERT INTO tenants (name, slug, email) VALUES ('$GOLIVE_SCHOOL', 'golive-test', 'office@golive-test.invalid') RETURNING id),
+     u AS (INSERT INTO users (email, password_hash, full_name) VALUES ('$GOLIVE_OWNER', repeat('x', 60), 'Golive Owner') RETURNING id)
+INSERT INTO user_tenant_memberships (user_id, tenant_id, role, status, accepted_at) SELECT u.id, t.id, 'owner', 'active', now() FROM t, u"
+tool psql -X -q --dbname="$PG_BASE/postgres" -c "DROP DATABASE IF EXISTS bdp_golive" -c "CREATE DATABASE bdp_golive TEMPLATE bdp_schema"
+tool psql -X -q -v ON_ERROR_STOP=1 --dbname="$PG_BASE/bdp_golive" -c "$GOLIVE_SQL"
+golive_counts="$(tool psql -X -A -t -F ' ' --dbname="$PG_BASE/bdp_golive" -c "SELECT (SELECT count(*) FROM schema_migrations), (SELECT count(*) FROM tenants), (SELECT count(*) FROM user_tenant_memberships), (SELECT count(*) FROM students)")"
+echo "  source counts (migrations schools memberships students): $golive_counts"
+golive_shape_ok() {
+  local migrations schools memberships students
+  read -r migrations schools memberships students <<<"$golive_counts"
+  [ "$migrations" -ge 1 ] && [ "$schools" = 1 ] && [ "$memberships" = 1 ] && [ "$students" = 0 ]
+}
+expect "golive: source has migrations, 1 school, 1 membership, 0 students" golive_shape_ok
+
+GOLIVE_KEY="daily/2030-06-15.dump.age"
+run_backup golive -e DATABASE_URL="$PG_BASE/bdp_golive" -e BACKUP_NOW_EPOCH="$(date -u -d 2030-06-15T10:00:00Z +%s)"
+expect "golive: exit 0" rc_is 0
+expect "golive: passed the sanity step (logged the dump size)" log_has golive "backup: dump size: [0-9]* bytes"
+expect "golive: uploaded $GOLIVE_KEY" log_has golive "backup: uploaded $GOLIVE_KEY"
+expect "golive: logged 'finished'" log_has golive "backup: finished"
+expect "golive: success ping" hc_has "^POST /ping/${HC_ID} ok, [0-9]* bytes$"
+refute "golive: no /fail ping" hc_has "/fail"
+check_workdir_empty golive
+check_no_secrets golive
+
+# The default minimum size (backup.sh DEFAULT_MIN_BYTES) must sit well below
+# a go-live dump, or the first night after go-live fails at 'check'.
+golive_bytes="$(sed -n 's/.*backup: dump size: \([0-9][0-9]*\) bytes.*/\1/p' "$OUT/logs/golive.log")"
+min_bytes="$(docker run --rm --entrypoint sh "$IMAGE" -c "sed -n 's/^readonly DEFAULT_MIN_BYTES=\([0-9][0-9]*\)$/\1/p' /opt/backup/backup.sh")"
+echo "  go-live dump: ${golive_bytes:-?} bytes; default minimum: ${min_bytes:-?} bytes"
+golive_above_min() { [ -n "$golive_bytes" ] && [ -n "$min_bytes" ] && [ "$golive_bytes" -ge $(( min_bytes * 2 )) ]; }
+expect "golive: dump is at least twice the default minimum size" golive_above_min
+
+tool age --decrypt --identity /work/key/test.key --output /work/golive.dump "/work/r2/bdp-backups/$GOLIVE_KEY"
+tool psql -X -q --dbname="$PG_BASE/postgres" -c "DROP DATABASE IF EXISTS bdp_golive_restore" -c "CREATE DATABASE bdp_golive_restore"
+if tool pg_restore --no-owner --no-privileges --exit-on-error --dbname="$PG_BASE/bdp_golive_restore" /work/golive.dump; then
+  pass "golive: decrypted file restores"
+else
+  bad "golive: restore failed"
+fi
+root_rm golive.dump
+table_counts bdp_golive > "$OUT/counts-golive-src.txt"
+table_counts bdp_golive_restore > "$OUT/counts-golive-restore.txt"
+if diff -q "$OUT/counts-golive-src.txt" "$OUT/counts-golive-restore.txt" >/dev/null; then
+  pass "golive: row counts match in all $(wc -l < "$OUT/counts-golive-src.txt") tables (students = 0)"
+else
+  bad "golive: row counts differ after restore"
+fi
+
+echo
 echo "== 2. LA-date naming and the monthly copy"
 check_keys() {
   local utc="$1" expected="$2" epoch got
@@ -249,10 +305,31 @@ echo "  -- database unreachable"
 run_backup fail-db-unreachable -e DATABASE_URL="postgres://postgres:${CI_PG_PASSWORD}@127.0.0.1:5999/bdp_src"
 expect_failure fail-db-unreachable connect
 
-echo "  -- empty database (no schools, no students)"
+echo "  -- empty database (no tables at all)"
 tool psql -X -q --dbname="$PG_BASE/postgres" -c "DROP DATABASE IF EXISTS bdp_empty" -c "CREATE DATABASE bdp_empty"
 run_backup fail-db-empty -e DATABASE_URL="$PG_BASE/bdp_empty"
 expect_failure fail-db-empty sanity
+expect "fail-db-empty: reason is missing tables" log_has fail-db-empty "error: core tables missing"
+
+echo "  -- migrated database with zero schools"
+run_backup fail-db-no-school -e DATABASE_URL="$PG_BASE/bdp_schema"
+expect_failure fail-db-no-school sanity
+expect "fail-db-no-school: reason is no school or no users" log_has fail-db-no-school "error: database has no school or no users"
+
+echo "  -- migrated database with a school but no users"
+tool psql -X -q --dbname="$PG_BASE/postgres" -c "DROP DATABASE IF EXISTS bdp_no_users" -c "CREATE DATABASE bdp_no_users TEMPLATE bdp_schema"
+tool psql -X -q -v ON_ERROR_STOP=1 --dbname="$PG_BASE/bdp_no_users" \
+  -c "INSERT INTO tenants (name, slug, email) VALUES ('$GOLIVE_SCHOOL', 'golive-test', 'office@golive-test.invalid')"
+run_backup fail-db-no-users -e DATABASE_URL="$PG_BASE/bdp_no_users"
+expect_failure fail-db-no-users sanity
+expect "fail-db-no-users: reason is no school or no users" log_has fail-db-no-users "error: database has no school or no users"
+
+echo "  -- school and owner present, but no applied migrations recorded"
+tool psql -X -q --dbname="$PG_BASE/postgres" -c "DROP DATABASE IF EXISTS bdp_no_migrations" -c "CREATE DATABASE bdp_no_migrations TEMPLATE bdp_golive"
+tool psql -X -q -v ON_ERROR_STOP=1 --dbname="$PG_BASE/bdp_no_migrations" -c "DELETE FROM schema_migrations"
+run_backup fail-db-no-migrations -e DATABASE_URL="$PG_BASE/bdp_no_migrations"
+expect_failure fail-db-no-migrations sanity
+expect "fail-db-no-migrations: reason is no applied migrations" log_has fail-db-no-migrations "error: database has no applied migrations"
 
 mkfake() { # mkfake DIR SOURCE -> DIR/pg_dump
   mkdir -p "$OUT/$1"; cp "$HERE/$2" "$OUT/$1/pg_dump"; chmod 755 "$OUT/$1/pg_dump"
