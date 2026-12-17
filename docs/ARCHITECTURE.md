@@ -3060,4 +3060,27 @@ Operator steps (setup, manual backup, monthly restore test, emergency restore): 
 
 ---
 
+## 76. Backend dependency security refresh, and body-parser errors reach clients as 4xx (fix/backend-lockfile-security)
+
+PR 1 of the npm audit triage. Lockfile only: every new version is inside the range `backend/package.json` already allowed, so `package.json` is unchanged.
+
+| Package | Before | After | Advisory fixed |
+|---|---|---|---|
+| express | 4.21.2 | 4.22.3 | (carries the next four) |
+| body-parser | 1.20.3 | 1.20.9 | GHSA-27r3-jxmh-p828: one unauthenticated request crashed the process |
+| proxy-addr | 2.0.7 | 2.0.8 | GHSA-jqcg-44mw-7w3h (critical; not reachable: `trust proxy` is a hop count, not a subnet) |
+| path-to-regexp | 0.1.12 | 0.1.13 | GHSA-37ch-88jc-xwx2 (not reachable: no route has 3+ params in one segment) |
+| jsonwebtoken / jws | 9.0.2 / 3.2.2 | 9.0.3 / 4.0.1 | GHSA-869p-cjfg-cm3x (not reachable: the JWT secret is fixed, never looked up from the token) |
+| ip-address | 10.2.0 | 10.7.7 | GHSA-mwp4-54f8-5fhr (not reachable: only rate-limit keys from `req.ip`) |
+
+Also moved by express: `qs` 6.13.0 → 6.16.3, `raw-body` 2.5.2 → 2.5.3.
+
+**The crash (reproduced, Node 22.20, body-parser 1.20.3).** `express.json()` decompresses `Content-Encoding: gzip` bodies before any route or auth check. Node's gunzip treats zero bytes after a gzip member as padding and finishes. So a gzip frame, then zero padding, then any other bytes: body-parser read `{}` and moved on, but left the finished decoder piped to the request with no error listener. The later bytes raised an uncaught `Z_DATA_ERROR`, which stops a real server process. 1.20.9 detaches and destroys the decoder once the body is read.
+
+**`errorHandler` now passes body-parser's client errors through.** Before, every error that wasn't an `AppError` became `500 Internal server error`. That included body-parser's own http-errors, which carry a 4xx `status` and `expose: true`: malformed JSON (400), a body over the 1 MB limit (413), an unsupported `Content-Encoding` (415), and a compressed body that doesn't decode (400). A new `isExposedClientError` check in `middleware/errorHandler.ts` sends those with their own status and message, in the usual `{ success: false, error }` envelope. Anything else, including errors with a 5xx status or no `expose: true`, is still a generic 500 with no detail. The frontend never compresses request bodies or sends malformed JSON, so no screen changes; only a broken or hostile request now gets 4xx instead of 500.
+
+Tests: TESTING.md §2.110.
+
+---
+
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).

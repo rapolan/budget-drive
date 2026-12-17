@@ -39,6 +39,17 @@ export class AppError extends Error {
   }
 }
 
+/**
+ * An http-errors style error (as thrown by body-parser) that its creator
+ * marked safe to show the client: a 4xx status and expose: true. 5xx errors
+ * and anything without expose stay a generic 500.
+ */
+function isExposedClientError(err: unknown): err is Error & { status: number } {
+  if (typeof err !== 'object' || err === null) return false;
+  const e = err as { status?: unknown; expose?: unknown };
+  return typeof e.status === 'number' && e.status >= 400 && e.status < 500 && e.expose === true;
+}
+
 export const errorHandler = (
   err: Error | AppError,
   req: Request,
@@ -61,6 +72,15 @@ export const errorHandler = (
     conflicts = err.conflicts;
     code = err.code;
     meta = err.meta;
+  } else if (isExposedClientError(err)) {
+    // A request the client got wrong, rejected by Express's own middleware
+    // before any route ran: express.json()/urlencoded() (body-parser) report
+    // malformed JSON, a body over the size limit, a bad Content-Encoding or
+    // a compressed body that doesn't decode as http-errors with a 4xx status
+    // and expose: true. Without this they all reached clients as 500.
+    statusCode = err.status;
+    message = err.message;
+    isOperational = true;
   }
 
   // Log error

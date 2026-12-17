@@ -2935,6 +2935,25 @@ See `docs/ARCHITECTURE.md` §75 and `docs/OPERATIONS.md` §8. No app code change
 
 **Not covered by CI** (checked by the owner after setup, OPERATIONS.md §8.2 step G7 and §8.4): the real R2 upload with the bucket-scoped token, Railway's cron trigger, and decrypting with the real private key.
 
+### 2.110 Backend dependency security refresh (fix/backend-lockfile-security)
+
+See `docs/ARCHITECTURE.md` §76.
+
+**`backend/src/__tests__/compressedBodyCrash.test.ts`** runs the real app on a local port and sends raw requests to the unauthenticated `POST /api/v1/auth/login`, with a 50 ms pause between chunks:
+
+1. gzip frame, 64 KiB of zero bytes, then 128 KiB of other bytes. **This is the crash.** With body-parser 1.20.3 the test fails on an uncaught `Z_DATA_ERROR`, which would have stopped a real server.
+2. gzip frame + trailing bytes in one chunk.
+3. gzip frame, then trailing bytes in a later chunk.
+4. A gzip frame that decodes to over 1 MB, then trailing bytes.
+
+Each must get a 4xx, with no uncaught exception, and the next plain request must still get its normal 400. Two more checks: malformed uncompressed JSON gets 400, and an ordinary error with no `expose` still gets a generic 500.
+
+**Written first and run against the old code** (old lockfile, old `errorHandler`): all four failed. Case 1 failed on the uncaught `Z_DATA_ERROR`; 2-4 got 500. With the new lockfile only, case 1 passed and 2-4 still got 500. With the `errorHandler` change, everything passes.
+
+**Pass:** the file passes, and the full suite passes under `TZ=UTC` and `TZ=America/Los_Angeles`, apart from the three files that assume a UTC process clock, which fail under Los Angeles on clean main too (§2.98: `tenantTimeHostileClock`, and the real-database `inviteTakeoverRealDb` and `migration006RealBackfill`).
+
+**Running locally on Windows:** start vitest from a path with an upper-case drive letter (`C:\...`, e.g. PowerShell's `Set-Location 'C:\...'`). From `c:\...` (lower case) vitest loads itself twice and every file fails with "Vitest failed to find the runner" or "Cannot read properties of undefined (reading 'config')". Separately, with `core.autocrlf=true` the fixture `fixtures/routeRoleMatrix.txt` is checked out with CRLF line endings, so "matches the pinned matrix" in `apiRoutePermissions.test.ts` fails locally on every branch. It passes in CI (Linux, LF).
+
 ---
 
 ## 3. Known issues to route around
