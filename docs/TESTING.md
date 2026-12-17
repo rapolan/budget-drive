@@ -3081,7 +3081,7 @@ Each full run used a freshly created and migrated local database `bdp_local_node
 
 **Compatibility scan** (repeatable, from `backend`, with `semver` from the tree): every `engines.node` in `package-lock.json` is checked with `semver.satisfies('24.24.0', range)`. 351 packages declare one, and all accept 24.24.0.
 
-**CI:** the Backend Build & Type Check and Backup Image Dry Run jobs now run Node 24, as the frontend job already did. Each job's Setup Node.js step should no longer print the `DEP0040` (punycode) and `DEP0169` (url.parse) warnings. Those came from `actions/setup-node@v4` itself, now `@v7`.
+**CI:** the Backend Build & Type Check and Backup Image Dry Run jobs now run Node 24, as the frontend job already did. In PR #86's run, all three jobs printed `node: v24.24.0`, and the backend job passed 193 of 193 test files. The log has no `DEP0040` (punycode), `DEP0169` (url.parse) or `EBADENGINE` lines. The deprecation warnings had come from `actions/setup-node@v4` itself, now `@v7`.
 
 **Pass:**
 - The backend suite on Node 24 matches Node 20, file for file. The only failures are the three listed above, all local-only or LA-only.
