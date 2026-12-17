@@ -15,9 +15,9 @@ BDP is a multi-tenant driving school management platform. **Today**, it runs on 
 ### Core Tech Stack
 
 **Currently running:**
-- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS
-- **Backend:** Node.js 18, Express, TypeScript
-- **Database:** PostgreSQL 14 — the only datastore this app uses today. No MongoDB, no overlay service, nothing else.
+- **Frontend:** React 18, TypeScript, Vite 6, Tailwind CSS
+- **Backend:** Node.js 20, Express, TypeScript (`engines.node` is `>=20.0.0`; production and CI run Node 20)
+- **Database:** PostgreSQL 18 in production and CI — the only datastore this app uses today. No MongoDB, no overlay service, nothing else.
 - **Blockchain (dormant scaffolding only):** `@bsv/sdk` is a real dependency, used by the `LedgerService` seam (see §23) — but `BSV_ENABLED=false` in every environment this app runs in, so none of it executes.
 
 **Future, not yet built:**
