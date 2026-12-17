@@ -16,7 +16,7 @@ BDP is a multi-tenant driving school management platform. **Today**, it runs on 
 
 **Currently running:**
 - **Frontend:** React 18, TypeScript, Vite 6, Tailwind CSS
-- **Backend:** Node.js 20, Express, TypeScript (`engines.node` is `>=20.0.0`; production and CI run Node 20)
+- **Backend:** Node.js 24, Express, TypeScript (`engines.node` is `24.x`; production and CI run Node 24, see §80)
 - **Database:** PostgreSQL 18 in production and CI — the only datastore this app uses today. No MongoDB, no overlay service, nothing else.
 - **Blockchain (dormant scaffolding only):** `@bsv/sdk` is a real dependency, used by the `LedgerService` seam (see §23) — but `BSV_ENABLED=false` in every environment this app runs in, so none of it executes.
 
@@ -3158,7 +3158,7 @@ What `frontend/Caddyfile` does:
   - `Permissions-Policy` (camera, microphone, geolocation, payment and usb off)
   - `Strict-Transport-Security: max-age=31536000`
   - `Cross-Origin-Opener-Policy: same-origin`
-  - no `Server` header
+  - no Caddy `Server` header (Railway's edge then adds its own, `Server: railway-hikari`, which the Caddyfile can't remove)
 - **CSP is report-only:** `Content-Security-Policy-Report-Only` with `default-src 'self'`, `script-src 'self'`, `style-src 'self'`, `img-src 'self' data:`, `font-src 'self'`, `connect-src 'self' https://budget-drive-backend-production.up.railway.app`, `frame-ancestors 'none'`, `base-uri 'self'`, `form-action 'self'` and `object-src 'none'`. Browsers log violations to the console and block nothing. A follow-up PR switches it to an enforced `Content-Security-Policy`.
 - **Other settings:**
   - Compression: zstd and gzip.
@@ -3168,7 +3168,7 @@ What `frontend/Caddyfile` does:
 - **Port 4173, fixed.** This is the port the `budget-drive` domain targets (it was `vite preview`'s port), so the domain needs no change. It is deliberately not `$PORT`.
 - **Two placeholders exist only for local testing:** `BDP_DIST_DIR` (default `/app/dist`, Railpack's path) and `BDP_API_ORIGIN` (default the production backend). Production sets neither.
 
-**Node for the frontend build.** The frontend had no `engines` field, so Railpack used its default, the newest LTS (Node 26.14.0 on 2026-12-17). `frontend/package.json` now has `"engines": { "node": "24.x" }`, which Railpack resolves to the newest Node 24. Node 24 is an LTS line, maintained until April 2028. There's deliberately no `.nvmrc`: Railpack's source applies mise's version files after `engines` and they can override it. CI's frontend job runs Node 24 to match. After go-live the frontend build runs on Node 24 only; nothing Node-based runs in the frontend container any more (Caddy is a Go binary).
+**Node for the frontend build.** The frontend had no `engines` field, so Railpack used its default, the newest LTS (Node 26.14.0 on 2026-12-17). `frontend/package.json` now has `"engines": { "node": "24.x" }`, which Railpack resolves to the newest Node 24 that is at least 14 days old (Railpack's mise setting `minimum_release_age = 14d`; the first production build after merge got 24.23.0). Node 24 is an LTS line, maintained until April 2028. There's deliberately no `.nvmrc`: Railpack's source applies mise's version files after `engines` and they can override it. CI's frontend job runs Node 24 to match. After go-live the frontend build runs on Node 24 only; nothing Node-based runs in the frontend container any more (Caddy is a Go binary).
 
 **What changes on Railway, and who changes it.** Nothing in this PR touches Railway. After merge, the owner clears `budget-drive`'s Start Command (`vite preview --host 0.0.0.0 --port 4173`) and redeploys. Until then the service keeps running `vite preview`, now Vite 6. Steps, checks and rollback: OPERATIONS.md §9.
 
@@ -3177,6 +3177,33 @@ What `frontend/Caddyfile` does:
 **Caddy version.** Railpack installs Caddy "latest" for a Node SPA, so production's Caddy version follows Railpack. CI and local tests pin **2.11.9**, downloaded from the official GitHub release and checked against its published SHA-512.
 
 Tests: TESTING.md §2.113.
+
+---
+
+## 80. Backend on Node 24 (fix/backend-node-24)
+
+Node 20 reached end of life in April 2026; its last release is 20.20.2 (2026-03-24), which production's backend ran. Five production packages already declare Node ≥ 22: `@googleapis/calendar`, `google-auth-library`, `googleapis-common`, `gcp-metadata` and `google-logging-utils`. Railway's build log warned about them (`EBADENGINE`) on every deploy.
+
+**What changed:**
+- `backend/package.json`: `engines.node` `>=20.0.0` → `24.x`, with the lockfile's copy. `engines.npm` `>=9.0.0` is unchanged; Node 24 ships npm 11.
+- Railpack reads `engines.node`, as for the frontend (§79). It installs the newest Node 24 release that is at least 14 days old (24.23.0 on 2026-12-17).
+- `backend/` has no `.nvmrc`, `.node-version`, `mise.toml` or `.tool-versions`. `budget-drive-Backend` has no `RAILPACK_NODE_VERSION` or `NODE_VERSION` variable. Nothing overrides `engines`.
+- CI: the backend job and the backup job (which runs the backend's `migrate` and `seed`) moved from Node 20 to 24. All three jobs moved from `actions/setup-node@v4` to `@v7`.
+
+**Compatibility check** (the lockfile as of this PR):
+- **Declared Node ranges:** each of the 351 packages that declare `engines.node` accepts 24.24.0 (checked with `semver.satisfies`). No package needs a bump.
+- **Native code:** `bcrypt` 6 is the only native module in production. It loads an N-API prebuild through `node-gyp-build`, which doesn't depend on the Node major version. On Node 24.24.0 it loaded `prebuilds/win32-x64/bcrypt.node` with no compile, and Railway uses `prebuilds/linux-x64/bcrypt.glibc.node` (§78).
+- **npm 11.21 warning:** npm 11 prints `npm warn install-scripts ... bcrypt@6.0.0 (install: node-gyp-build) ... not yet covered by allowScripts`. It's a warning only, and the script still runs. bcrypt wouldn't need it anyway, because the prebuild is loaded at require time. We haven't opted in with an `allowScripts` setting.
+- **Removed or changed Node APIs:** our code (`src/`, `database/`, `tools/`, `ops/`, scripts) uses none of them: `url.parse`/`url.resolve`, `punycode`, `new Buffer()`/`SlowBuffer`, the `util.is*()` functions (removed in 23), `crypto.createCipher` (removed in 22), `tls.createSecurePair`, `process.binding`, `fs.F_OK` and friends, `rmdir` recursive, import assertions, `NODE_OPTIONS` flags. Running the whole suite with `--trace-deprecation` on Node 24 printed no deprecation warning, and neither did starting the server.
+- **The CI log warnings are not ours.** The `[DEP0040] punycode` and `[DEP0169] url.parse()` warnings in CI came only from the **Setup Node.js / Post Setup Node.js** steps of `actions/setup-node@v4`, in all three jobs. That's GitHub's own action code. v7 runs on Node 24 with updated dependencies. Its breaking changes (automatic npm caching, which we already set explicitly; no dummy `NODE_AUTH_TOKEN`) don't affect this workflow.
+
+**Not changed, listed for later:**
+- `@types/node` stays at `^20` (types only, no runtime effect). Moving to `^24` is a major types bump, so it's left for the dev lockfile refresh.
+- `tsconfig.json` `target`/`lib` stay at ES2020, which Node 24 runs fine.
+
+**Operator laptops.** The OPERATIONS.md §6-7 scripts (`migrate`, `bootstrap:tenant`, `signup:invite`) still run on Node 22, with an `EBADENGINE` warning from npm (`engine-strict` is off). Node 24 is recommended.
+
+Post-merge checks and rollback: OPERATIONS.md §10. Tests: TESTING.md §2.114.
 
 ---
 

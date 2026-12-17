@@ -14,7 +14,7 @@ Run these in order. Commands are shown from the repo root unless noted.
 ### 1.1 Prerequisites
 
 - PostgreSQL running locally, reachable with the credentials in `backend/.env`
-- Node.js 20+ (see `backend/package.json` → `engines`)
+- Node.js 24 (see `engines` in `backend/package.json` and `frontend/package.json`: `24.x`)
 - `backend/.env` configured (copy `backend/.env.example` if you don't have one — you need at minimum `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET`)
 - `frontend/.env` configured (copy `frontend/.env.example`; `VITE_API_URL` should point at your backend, e.g. `http://127.0.0.1:4000/api/v1`)
 
@@ -3007,7 +3007,7 @@ See `docs/ARCHITECTURE.md` §79 and `docs/OPERATIONS.md` §9.
 - `/settings`, `/payments/<id>/receipt`, `/students?tab=all` and `/index.html` return the same shell, uncached.
 - The hashed `/assets/*.js` and `*.css` that `index.html` references are served with the right type, `public, max-age=31536000, immutable`, `nosniff`, and gzip when asked.
 - A missing `/assets/*.js` is a 404, not the shell, and is not cached as immutable.
-- The security headers listed in ARCHITECTURE §79 are present and there is no `Server` header.
+- The security headers listed in ARCHITECTURE §79 are present, and Caddy's own `Server` header is removed. Railway's edge adds `Server: railway-hikari` in production, which is allowed (changed in fix/backend-node-24: the check used to require no `Server` header at all, so it could never pass behind Railway).
 - The CSP is report-only, and its `connect-src` contains `'self'` and the API origin (default: the production backend).
 - Seven traversal or dotfile paths (`/../package.json`, `/%2e%2e/...`, `/..%2f...`, `/assets/../../...`, `/assets/..%2f..%2fCaddyfile`, `/.env`, `/.git/config`) never return a file from outside `dist/`.
 - `/health` is 200.
@@ -3053,6 +3053,40 @@ It recorded every console message, page error and HTTP response of 400 or above.
 - tsc, lint (0 errors) and build are clean.
 - The full frontend suite passes under `TZ=UTC` and `TZ=America/Los_Angeles`.
 - After merge, the checker passes against `https://budget-drive-production.up.railway.app` (OPERATIONS §9).
+
+### 2.114 Backend on Node 24 (fix/backend-node-24)
+
+See `docs/ARCHITECTURE.md` §80 and `docs/OPERATIONS.md` §10. No backend code changed, so no new test file was written. The proof is the existing suite, run on both Node versions against the same kind of throwaway database.
+
+**Setup.** Node 20.20.2 (what production ran) and Node 24.24.0 were each downloaded from nodejs.org and checked against its `SHASUMS256.txt`, and kept outside the repo.
+
+Each full run used a freshly created and migrated local database `bdp_local_node24`, with `TEST_DATABASE_URL` set so the real-database files ran too. The environment matched CI: only `DB_*`, `TEST_DATABASE_URL` and `TZ` were set; nothing else came from `backend/.env`. Vitest was started from `C:\` (upper case, §2.110).
+
+**Node 20.20.2 (before):**
+
+| `TZ` | Result | Failing files |
+|---|---|---|
+| `UTC` | 1,930 of 1,931 pass | `apiRoutePermissions` pinned matrix (CRLF, local only) |
+| `America/Los_Angeles` | 1,915 pass, 14 skipped | the same, plus `tenantTimeHostileClock` and `migration006RealBackfill` (§2.98/§2.110) |
+
+**Node 24.24.0 (after), with `npm ci` reinstalled on npm 11.21.3 and `NODE_OPTIONS=--trace-deprecation`:** the same counts and the same failing files in both time zones. No deprecation warnings.
+
+**Also on Node 24.24.0:**
+- tsc clean.
+- Lint: 0 errors, 141 warnings (the limit is 142).
+- `npm run build` OK.
+- `npm run migrate` applies 001-016 to an empty database.
+- bcrypt hashes and verifies, loading `prebuilds/win32-x64/bcrypt.node` (no compile).
+- `node --trace-deprecation dist/index.js` starts: `/health` is `UP`, the database is `healthy`, `Email: OFF`, and there's no deprecation warning.
+
+**Compatibility scan** (repeatable, from `backend`, with `semver` from the tree): every `engines.node` in `package-lock.json` is checked with `semver.satisfies('24.24.0', range)`. 351 packages declare one, and all accept 24.24.0.
+
+**CI:** the Backend Build & Type Check and Backup Image Dry Run jobs now run Node 24, as the frontend job already did. Each job's Setup Node.js step should no longer print the `DEP0040` (punycode) and `DEP0169` (url.parse) warnings. Those came from `actions/setup-node@v4` itself, now `@v7`.
+
+**Pass:**
+- The backend suite on Node 24 matches Node 20, file for file. The only failures are the three listed above, all local-only or LA-only.
+- All three CI checks pass on Node 24.
+- After merge, the backend's build log shows `node │ 24.x.x │ package.json > engines > node (24.x)`, and `/health` is `UP` (OPERATIONS §10).
 
 ---
 
