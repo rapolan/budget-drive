@@ -3113,4 +3113,18 @@ Tests: TESTING.md §2.111.
 
 ---
 
+## 78. bcrypt 6 (fix/backend-bcrypt-6)
+
+PR 3 of the npm audit triage. `backend/package.json`: `bcrypt` ^5.1.1 → ^6.0.0 and `@types/bcrypt` ^5.0.2 → ^6.0.0, with the lockfile.
+
+**Why.** bcrypt 5 downloaded its native binary at install time through `@mapbox/node-pre-gyp`. That build-time chain stayed in the production tree: `tar` 6.2.1 (critical), `minimatch` 3.1.2 and `brace-expansion` 1.1.12 (high), and `rimraf`, `glob`, `make-dir`'s `semver` 6.3.1 (moderate). bcrypt 6 ships its prebuilt binaries inside the package and loads them with `node-gyp-build`, so its only dependencies are `node-addon-api` and `node-gyp-build`. `npm audit --omit=dev` for the backend went from 13 findings (1 critical, 5 high, 7 moderate) to 6 (1 high, 5 moderate: nodemailer, @bsv/sdk, morgan, node-cron's uuid, semver 7 via jsonwebtoken). Those are later triage steps. `tar`, `minimatch` and `brace-expansion` remain only in the dev tree (eslint, nodemon).
+
+**Nothing changes for stored passwords.** bcrypt 6.0.0's changelog lists no hashing change. bcrypt 6 reads `$2a$` and `$2b$` hashes as before, makes `$2b$` hashes, and the cost stays `SALT_ROUNDS = 10` in `authService.ts` and `database/bootstrap-first-tenant.js`. Every existing login, including production's owner (created by `bootstrap:tenant` on bcrypt 5), keeps working with no rehash or migration.
+
+**Production build (Railway, read-only check on 2026-12-16).** `budget-drive-Backend` builds with Railpack 0.44.0 (root `/backend`). Railpack takes Node from `engines.node` (`>=20.0.0`) and installed **Node 20.20.2**; the image is **linux/amd64** on Railpack's Debian (glibc) builder and runtime images. bcrypt 6 includes `prebuilds/linux-x64/bcrypt.glibc.node`. It is an N-API build, so it doesn't depend on the Node major version, and no compiler is needed during the build. bcrypt 6 needs Node ≥ 18. If Railway's Node, OS or CPU ever changes, check `node_modules/bcrypt/prebuilds/` covers it: there are prebuilds for linux x64/arm64/arm (glibc and musl), macOS and Windows.
+
+Tests: TESTING.md §2.112.
+
+---
+
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).

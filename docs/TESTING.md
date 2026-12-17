@@ -2982,6 +2982,22 @@ The login limiter allows 10 attempts per 15 minutes per IP and counts successful
 
 **Pass:** both files pass; the full frontend suite passes under `TZ=UTC` and `TZ=America/Los_Angeles`.
 
+### 2.112 bcrypt 6 (fix/backend-bcrypt-6)
+
+See `docs/ARCHITECTURE.md` §78.
+
+**`backend/src/__tests__/bcryptUpgradeCompat.test.ts`** (8 tests):
+
+- Two hashes made once with bcrypt **5.1.1** are committed as fixed strings, one `$2b$` and one `$2a$`, both cost 10. Each still verifies with its password through `authService.verifyPassword`, and refuses a wrong password and an empty one.
+- `authService.hashPassword` makes a 60-character `$2b$` hash with cost 10 (`bcrypt.getRounds`). The hash verifies, and a wrong password fails. The stored bcrypt 5 hashes have the same cost.
+- `POST /api/v1/auth/login` for an existing user whose `password_hash` is the bcrypt 5 hash. The request sends the real login payload, `{ email, password }` (Login.tsx → AuthContext → `authApi.login`). The right password gets 200 with a token, `tenantId` and the user, and no hash in the response. A wrong password gets the generic 401 and no membership lookup.
+
+**Written first and run against the old code** (bcrypt 5.1.1): all 8 pass. They guard against a regression, so after the upgrade they must still pass unchanged, and they do.
+
+**Pass:** the file passes, and the full backend suite passes under `TZ=UTC` and `TZ=America/Los_Angeles` against a freshly migrated throwaway database (`TEST_DATABASE_URL` set, so the real-database files run too). Expected exceptions: `apiRoutePermissions`'s pinned matrix fails locally on Windows (CRLF, §2.110), and under Los Angeles only, `tenantTimeHostileClock` and `migration006RealBackfill` fail (§2.98, §2.110). Each of these fails the same way on clean main.
+
+**Check the production tree:** `npm ls @mapbox/node-pre-gyp tar minimatch brace-expansion --omit=dev --all` (from `backend`) prints `(empty)`.
+
 ---
 
 ## 3. Known issues to route around
