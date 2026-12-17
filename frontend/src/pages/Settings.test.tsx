@@ -86,11 +86,11 @@ vi.mock('@/api', async () => {
 // below cares about a different tab, but this must always resolve or that
 // unrelated query hangs pending underneath whichever tab is actually
 // under test.
-function mockSchedulingSettingsLoad() {
+function mockSchedulingSettingsLoad(bufferTimeBetweenLessons = 30) {
   vi.mocked(schedulingApi.getSchedulingSettings).mockResolvedValue({
     id: 'settings-1',
     tenantId: 'tenant-1',
-    bufferTimeBetweenLessons: 30,
+    bufferTimeBetweenLessons,
     bufferTimeBeforeFirstLesson: 0,
     bufferTimeAfterLastLesson: 0,
     minHoursAdvanceBooking: 24,
@@ -104,6 +104,18 @@ function mockSchedulingSettingsLoad() {
     createdAt: new Date(),
     updatedAt: new Date(),
   });
+}
+
+// The Scheduling tab renders its inputs as soon as the query resolves, but
+// with its own useState defaults (buffer 30); a useEffect then copies the
+// fetched values in on the next commit. findByLabelText can resolve in that
+// gap, so a test must wait for the loaded VALUE, not just the input. Load a
+// value other than 30, or the wait proves nothing.
+// (Flaked once in CI: run 50124449333, "expected '30' to be '45'".)
+async function findLoadedBufferInput(expected: string) {
+  const bufferInput = (await screen.findByLabelText(/buffer time between lessons/i)) as HTMLInputElement;
+  await waitFor(() => expect(bufferInput.value).toBe(expected));
+  return bufferInput;
 }
 
 afterEach(() => {
@@ -171,11 +183,16 @@ describe('Settings - owner-only school settings', () => {
 
   it('an admin can still edit the Scheduling (availability) settings', async () => {
     authRole.role = 'admin';
+    mockSchedulingSettingsLoad(15);
     renderSettingsPage();
 
-    await waitFor(() => expect(schedulingApi.getSchedulingSettings).toHaveBeenCalled());
+    // Wait for the loaded form, not just the request: before it renders
+    // there are no spinbuttons and the loop below would check nothing.
+    await findLoadedBufferInput('15');
     expect(screen.queryByText("Only the school's owner can change these settings.")).not.toBeInTheDocument();
-    for (const input of screen.queryAllByRole('spinbutton')) expect(input).not.toBeDisabled();
+    const inputs = screen.getAllByRole('spinbutton');
+    expect(inputs.length).toBeGreaterThan(0);
+    for (const input of inputs) expect(input).not.toBeDisabled();
   });
 });
 
@@ -617,18 +634,19 @@ describe('Settings - Scheduling tab (capacity-based scheduling)', () => {
 
     renderSettingsPage(); // defaults to the Scheduling tab
 
-    const bufferInput = await screen.findByLabelText(/buffer time between lessons/i) as HTMLInputElement;
-    expect(bufferInput.value).toBe('45');
+    await findLoadedBufferInput('45');
   });
 
   it('saves a changed buffer time through schedulingApi.updateSchedulingSettings, not a raw fetch to localhost', async () => {
-    mockSchedulingSettingsLoad(); // starts at 30
+    // 15, not the component's default 30, so the wait below really waits
+    // for the load. Clicking "45 min" before the load is applied would be
+    // overwritten by it, and the save would send the loaded value.
+    mockSchedulingSettingsLoad(15);
     vi.mocked(schedulingApi.updateSchedulingSettings).mockResolvedValue({} as any);
 
     renderSettingsPage();
 
-    const bufferInput = await screen.findByLabelText(/buffer time between lessons/i) as HTMLInputElement;
-    expect(bufferInput.value).toBe('30');
+    const bufferInput = await findLoadedBufferInput('15');
 
     fireEvent.click(screen.getByRole('button', { name: /^45 min$/i }));
     expect(bufferInput.value).toBe('45');
@@ -644,14 +662,14 @@ describe('Settings - Scheduling tab (capacity-based scheduling)', () => {
   });
 
   it('shows a real error message (not silence) when the save request fails', async () => {
-    mockSchedulingSettingsLoad();
+    mockSchedulingSettingsLoad(15);
     const error = Object.assign(new Error('request failed'), {
       response: { data: { error: 'Scheduling settings not found' } },
     });
     vi.mocked(schedulingApi.updateSchedulingSettings).mockRejectedValue(error);
 
     renderSettingsPage();
-    await screen.findByLabelText(/buffer time between lessons/i);
+    await findLoadedBufferInput('15');
 
     fireEvent.click(screen.getByRole('button', { name: /save scheduling settings/i }));
 
