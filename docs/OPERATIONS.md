@@ -638,4 +638,55 @@ The exact versions installed are printed at the top of each **Backup Image Dry R
 
 ---
 
+## 9. How the frontend is served
+
+The app's web pages (Railway service **`budget-drive`**, address `https://budget-drive-production.up.railway.app`) are plain files built by Vite.
+
+- **Build:** Railway builds them on every merge to `main`, with Node 24 (`frontend/package.json` → `engines`). `VITE_API_URL`, the only variable on `budget-drive`, is built into the pages at this step.
+- **Serving:** Railway serves the files with **Caddy**, a production web server, using the rules in `frontend/Caddyfile`. See ARCHITECTURE.md §79 for what it sends.
+  - Any page address opens the app, so links like `/payments/<id>/receipt` and a reload on `/settings` work.
+  - The build files under `/assets/` are cached for a year. Their names change with every build, so a new deploy is never stuck behind an old cache.
+  - The page itself is never cached.
+  - Security headers go out on every response.
+
+**There is no Start Command on `budget-drive`.** That's what makes Railway use Caddy. If a Start Command is ever set there, Railway stops using Caddy. Until December 2026 it was `vite preview --host 0.0.0.0 --port 4173`, which Vite's own docs say is not for production.
+
+**Check it any time (read-only, safe on production):** from the repo's `frontend` folder:
+```powershell
+node scripts/check-static-server.mjs https://budget-drive-production.up.railway.app
+```
+**Pass:** `38 passed, 0 failed`.
+
+### 9.1 Switching production from `vite preview` to Caddy (one time, after fix/frontend-vite-6 is merged)
+
+About 15 minutes, at a quiet time. The pages are unavailable for well under a minute while the new deployment starts. Logins aren't affected: the backend doesn't change.
+
+Merging the PR first deploys `budget-drive` the old way (`vite preview`, now Vite 6). That's expected. Wait until it shows **Active**, then:
+
+1. **[RAILWAY] Clear the Start Command.** `budget-drive` → **Settings** → **Deploy** → **Custom Start Command**. Write down the old value in your notes first: `vite preview --host 0.0.0.0 --port 4173`. Delete the text so the field is empty, and leave the field. Change nothing else: not the domain, the port (4173) or the variables. Railway shows the change as **staged**.
+2. **[RAILWAY] Redeploy.** Click **Deploy** (or **Apply changes**) at the top. Wait for the new `budget-drive` deployment to show **Active**.
+3. **[RAILWAY] Check the build log.** Open the new deployment → **Build Logs**. Near the top:
+   - `Using custom Caddyfile` (followed by the file name);
+   - `node │ 24.x.x │ package.json > engines > node`, not `railpack default (lts)`;
+   - the **Deploy** line shows `caddy run --config /Caddyfile --adapter caddyfile`, not `vite preview`;
+   - **no** line saying `Custom start command detected, skipping Caddy start`.
+
+   If you see `Custom start command detected`, the Start Command isn't empty yet: repeat step 1. **Deploy Logs:** Caddy's JSON lines, with no error.
+4. **[BROWSER] Check the site** (use a private window, so nothing old is cached):
+   - The site loads, and you can **log in**.
+   - Open **Settings**, then **reload** the page (F5). It still shows Settings, not an error page.
+   - Open **Payments** → any payment's **Print receipt**. When the receipt page opens, **reload** it. It still shows the receipt. If there's no payment yet, skip this one; the checker in step 5 tests the same thing.
+   - Press **F12** → **Console**. Look for lines containing `Content Security Policy` or `report-only` while you click through Dashboard, Students, Lessons, Payments and Settings. They block nothing yet. **Copy any you see and send them to me**: they're what we allow before turning the policy on for real.
+   - **F12** → **Network**, reload, and click these entries to read their **Response Headers**:
+     - the page (the first entry, your address): `cache-control: no-cache`, `x-content-type-options: nosniff`, `x-frame-options: DENY`, `strict-transport-security`, `content-security-policy-report-only`;
+     - any file under `/assets/` (`index-….js` or `.css`): `cache-control: public, max-age=31536000, immutable`.
+5. **[YOUR LAPTOP] Run the checker** (from `frontend`): `node scripts/check-static-server.mjs https://budget-drive-production.up.railway.app`. **Pass:** `38 passed, 0 failed`. It only reads, so it changes nothing.
+
+**Rollback** (if the site doesn't load, login fails, or a reload shows an error, and you can't see why within a few minutes):
+1. **[RAILWAY]** `budget-drive` → **Settings** → **Deploy** → **Custom Start Command** → put back exactly `vite preview --host 0.0.0.0 --port 4173`.
+2. **[RAILWAY] Deploy**, and wait for **Active**. The build log shows `Custom start command detected, skipping Caddy start` again, and the site is served as before.
+3. Tell me what you saw: the build log lines from step 3, the Deploy Logs, and any browser error. The rollback works because the `preview` settings in `vite.config.ts` were kept for exactly this.
+
+---
+
 **For technical architecture, see [ARCHITECTURE.md](ARCHITECTURE.md). For blockchain implementation, see [BLOCKCHAIN.md](BLOCKCHAIN.md).**

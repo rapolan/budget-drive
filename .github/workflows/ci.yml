@@ -91,7 +91,9 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          # Same major as production's frontend build (frontend/package.json
+          # engines.node, which Railpack follows).
+          node-version: '24'
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
 
@@ -114,6 +116,33 @@ jobs:
       - name: Build frontend
         working-directory: frontend
         run: npm run build
+
+      # Serves the build with frontend/Caddyfile, as production does
+      # (docs/ARCHITECTURE.md §79), and checks fallback, caching and headers.
+      # Caddy comes from its official release and is checked against the
+      # published SHA-512 before use.
+      - name: Serve build with Caddy and check it
+        working-directory: frontend
+        env:
+          CADDY_VERSION: '2.11.9'
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          base="https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}"
+          tarball="caddy_${CADDY_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o "$tmp/$tarball" "$base/$tarball"
+          curl -fsSL -o "$tmp/checksums.txt" "$base/caddy_${CADDY_VERSION}_checksums.txt"
+          (cd "$tmp" && grep " ${tarball}\$" checksums.txt | sha512sum -c -)
+          tar -xzf "$tmp/$tarball" -C "$tmp" caddy
+          "$tmp/caddy" version
+          "$tmp/caddy" fmt Caddyfile | diff -u Caddyfile - || { echo "Caddyfile is not formatted: run caddy fmt --overwrite"; exit 1; }
+          if grep -q '{{' Caddyfile; then echo "Caddyfile must not contain '{{' (Railpack renders it as a Go template)"; exit 1; fi
+          export BDP_DIST_DIR="$PWD/dist" BDP_API_ORIGIN="http://localhost:4100"
+          "$tmp/caddy" validate --config Caddyfile --adapter caddyfile
+          # admin is off in the Caddyfile, so run in the background (no caddy start/stop).
+          "$tmp/caddy" run --config Caddyfile --adapter caddyfile > "$tmp/caddy.log" 2>&1 &
+          for i in $(seq 1 30); do curl -fsS -o /dev/null http://localhost:4173/health && break; sleep 1; done
+          node scripts/check-static-server.mjs http://localhost:4173 --api-origin http://localhost:4100 || { cat "$tmp/caddy.log"; exit 1; }
 
   backup:
     # The nightly backup image (ops/backup/, docs/OPERATIONS.md Part 6).
