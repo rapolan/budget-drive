@@ -3083,4 +3083,34 @@ Tests: TESTING.md §2.110.
 
 ---
 
+## 77. Safe post-login return path (fix/safe-return-path)
+
+After signing in, `Login.tsx` sends the visitor back to the page they were bounced from: `location.state.from`, which `ProtectedRoute` (App.tsx) sets from the URL they opened. A crafted link therefore controls that path. react-router 6 can navigate off-site on some odd paths (GHSA-wrjc-x8rr-h8h6, a backslash; fixed only in 7.18). `//evil.com` and `https://evil.com` are off-site anyway.
+
+**`frontend/src/utils/safeReturnPath.ts`.** `safeReturnPath(path)` returns the path unchanged only if all of these hold:
+- it's a string starting with exactly one `/`;
+- it has no backslash, raw or `%5C` in any case;
+- it has no `://`;
+- it has no raw control character (C0, DEL, C1) and no whitespace, Unicode spaces included;
+- it has no percent-encoded control character (`%00`-`%1F`, `%7F`);
+- it isn't the login page (`/login`, `/login/`, with or without a query or hash).
+
+Otherwise it returns `null`. `Login.tsx`'s `returnPath` uses it, so an unsafe `from` falls back exactly as a missing one did:
+- already signed in: `landingPathForRole(role)`;
+- after submitting the form: `/`, which `RoleLandingRedirect` sends on.
+
+Query strings are kept, so `/accept-invite?token=...` still works (§53).
+
+**Where it applies.** Every post-auth redirect whose target isn't a constant in our code; today that's only Login. The other variable targets were checked and are fixed in code:
+- BackButton `to="/"`;
+- GettingStartedChecklist's `href` list;
+- HeldTooLongAlert's two constant paths;
+- the Google Calendar consent URL, which comes from our backend and is meant to go to Google.
+
+**Live behaviour.** A crafted link to a path that matches no route (`/\evil.com`, `/%5Cevil.com`, `//evil.com`) never reaches Login with its own path: App.tsx's catch-all `*` route turns it into `/` first. The check matters for crafted paths that do match a protected route, such as `/payments/%5Cevil.com/receipt`. Those reach Login as-is and now land on the dashboard.
+
+Tests: TESTING.md §2.111.
+
+---
+
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).
