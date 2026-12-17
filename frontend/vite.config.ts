@@ -33,8 +33,10 @@ export default defineConfig({
       },
     },
   },
-  // Production: Railway's Start Command runs `npm run preview` (this
-  // block), not `npm run dev` (the `server` block above, unaffected).
+  // Production no longer uses `vite preview`: Railway serves dist/ with
+  // Caddy and frontend/Caddyfile (docs/ARCHITECTURE.md §79). This block is
+  // kept for local previews and for the rollback in docs/OPERATIONS.md §9
+  // (Start Command `vite preview --host 0.0.0.0 --port 4173`).
   // host: true binds to all network interfaces - Railway's proxy sits in
   // front of the container and can't reach a localhost-only bind (the
   // earlier 502). allowedHosts is required separately since Vite 5:

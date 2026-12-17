@@ -1,0 +1,91 @@
+# Production web server for the frontend (Railway service "budget-drive").
+#
+# Railpack (Railway's builder) detects the Vite app and, because the service
+# has no Start Command, serves dist/ with Caddy. A file named "Caddyfile" in
+# the app root (here, frontend/) replaces Railpack's default one: Railpack
+# copies it to /Caddyfile and runs `caddy run --config /Caddyfile --adapter
+# caddyfile`. Its build log says "Using custom Caddyfile".
+# See docs/ARCHITECTURE.md §79 and docs/OPERATIONS.md §9.
+#
+# The two placeholders exist only for local testing; production uses the
+# defaults:
+#   BDP_DIST_DIR    the built files        (default /app/dist, Railpack's path)
+#   BDP_API_ORIGIN  the backend, for CSP   (default the production backend)
+#
+# Check a running server: node scripts/check-static-server.mjs <url>
+#
+# Railpack renders this file as a Go template before Caddy reads it, so it
+# must never contain a double opening brace. Caddy's single-brace
+# placeholders ({path}, {$VAR:default}) are fine.
+{
+	admin off
+	persist_config off
+	auto_https off
+	log {
+		format json
+	}
+	servers {
+		# Railway's edge proxy (same as Railpack's default Caddyfile).
+		trusted_proxies static private_ranges 100.0.0.0/8
+	}
+}
+
+# 4173 is the port budget-drive's Railway domain targets (it was vite
+# preview's port). Fixed on purpose, not $PORT, so the domain needs no change.
+:4173 {
+	log {
+		format json
+	}
+
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Strict-Transport-Security "max-age=31536000"
+		Cross-Origin-Opener-Policy "same-origin"
+		# Report-only for now: the browser console lists what it would block.
+		# A follow-up switches it to Content-Security-Policy (enforced).
+		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' {$BDP_API_ORIGIN:https://budget-drive-backend-production.up.railway.app}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		-Server
+	}
+
+	root * {$BDP_DIST_DIR:/app/dist}
+	encode zstd gzip
+
+	@asset {
+		path /assets/*
+		file
+	}
+
+	route {
+		# Railway / uptime health check.
+		handle /health {
+			respond 200
+		}
+
+		# Vite's hashed build files: a new build gets new names, so they
+		# can be cached for a year.
+		handle @asset {
+			header Cache-Control "public, max-age=31536000, immutable"
+			file_server
+		}
+
+		# A missing build file is a real 404, never the app shell
+		# (a stale tab asking for an old hash must not cache HTML as JS).
+		handle /assets/* {
+			error 404
+		}
+
+		# Everything else: the file if it exists, otherwise the app shell
+		# (deep links such as /settings or /payments/<id>/receipt).
+		# Never cached, so a new deploy is picked up on the next load.
+		handle {
+			header Cache-Control "no-cache"
+			try_files {path} /index.html
+			file_server {
+				hide .*
+			}
+		}
+	}
+}

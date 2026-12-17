@@ -2998,6 +2998,62 @@ See `docs/ARCHITECTURE.md` §78.
 
 **Check the production tree:** `npm ls @mapbox/node-pre-gyp tar minimatch brace-expansion --omit=dev --all` (from `backend`) prints `(empty)`.
 
+### 2.113 Vite 6 and the frontend served by Caddy (fix/frontend-vite-6)
+
+See `docs/ARCHITECTURE.md` §79 and `docs/OPERATIONS.md` §9.
+
+**`frontend/scripts/check-static-server.mjs <base-url> [--api-origin <origin>]`** checks a running frontend server over HTTP. It uses Node built-ins only and sends only GET and HEAD requests, so it is safe against production. It runs 38 checks:
+- `/` is the app shell with `Cache-Control: no-cache`, and HEAD works.
+- `/settings`, `/payments/<id>/receipt`, `/students?tab=all` and `/index.html` return the same shell, uncached.
+- The hashed `/assets/*.js` and `*.css` that `index.html` references are served with the right type, `public, max-age=31536000, immutable`, `nosniff`, and gzip when asked.
+- A missing `/assets/*.js` is a 404, not the shell, and is not cached as immutable.
+- The security headers listed in ARCHITECTURE §79 are present and there is no `Server` header.
+- The CSP is report-only, and its `connect-src` contains `'self'` and the API origin (default: the production backend).
+- Seven traversal or dotfile paths (`/../package.json`, `/%2e%2e/...`, `/..%2f...`, `/assets/../../...`, `/assets/..%2f..%2fCaddyfile`, `/.env`, `/.git/config`) never return a file from outside `dist/`.
+- `/health` is 200.
+
+**Written first and run against the old setup** (`vite preview --host 0.0.0.0 --port 4173`, Vite 6 build): 24 passed, 14 failed. The failures were the six security headers, the two CSP checks, the two asset `Cache-Control` and two asset `nosniff` checks, and the missing asset (200 with the app shell). Against Caddy with `frontend/Caddyfile`: 38 passed, with `BDP_API_ORIGIN` set and with the production default.
+
+**CI** (Frontend Build & Type Check, after the build) does the following:
+1. Downloads Caddy 2.11.9 for Linux from the official release and checks it against the published SHA-512.
+2. Fails if `caddy fmt` would change `frontend/Caddyfile`, or if the file contains `{{` (Railpack renders it as a Go template).
+3. Runs `caddy validate`, serves `dist/` with the Caddyfile on port 4173, and runs the checker. On failure it prints Caddy's log.
+
+The frontend job now runs on Node 24, the same major as production's frontend build.
+
+**Running Caddy locally (Windows)** (no Docker needed):
+1. Download `caddy_<version>_windows_amd64.zip` and `caddy_<version>_checksums.txt` from github.com/caddyserver/caddy/releases.
+2. Check the zip's SHA-512 against the checksums file (`Get-FileHash -Algorithm SHA512`).
+3. Keep the binary outside the repo.
+4. From `frontend`, after `npm run build`:
+   ```powershell
+   $env:BDP_DIST_DIR = (Resolve-Path dist).Path -replace '\\','/'
+   $env:BDP_API_ORIGIN = 'http://localhost:4100'
+   & <path>\caddy.exe run --config Caddyfile --adapter caddyfile
+   node scripts/check-static-server.mjs http://localhost:4173 --api-origin http://localhost:4100
+   ```
+
+**Click-through** (Playwright, Chromium, 375×812 and 1366×900): Caddy 2.11.9 on port 4173 served a production build with `VITE_API_URL=http://localhost:4100/api/v1`. The data was the fake `bdp_local_test` database from `npm run local-env`. Its servers were stopped, and the backend was started again on 4100 with the same overrides plus `ALLOWED_ORIGINS=http://localhost:4173`.
+
+The script did these, in order:
+1. Logged in through the real form as `admin@example.com`.
+2. Loaded `/students`, `/lessons` and `/payments`.
+3. Loaded `/settings`, then reloaded it.
+4. Loaded `/payments/<a real payment id>/receipt`, then reloaded it.
+5. Followed the in-app link to Students (through the menu on the phone).
+
+It recorded every console message, page error and HTTP response of 400 or above.
+
+- **Result:** 14/14 per viewport. Every document was `no-cache`, and both deep links stayed on their URL after the reload.
+- **CSP report-only messages: none** on any of these screens, at either width. No console errors, no page errors, no 4xx or 5xx.
+- **The listener was proven to work:** on the same server, a deliberate `fetch` to an origin outside `connect-src` and an inline `<style>` each produced a "report-only" console message.
+
+**Pass:**
+- The checker passes against the local Caddy and in CI.
+- tsc, lint (0 errors) and build are clean.
+- The full frontend suite passes under `TZ=UTC` and `TZ=America/Los_Angeles`.
+- After merge, the checker passes against `https://budget-drive-production.up.railway.app` (OPERATIONS §9).
+
 ---
 
 ## 3. Known issues to route around

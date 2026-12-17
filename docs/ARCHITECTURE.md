@@ -15,9 +15,9 @@ BDP is a multi-tenant driving school management platform. **Today**, it runs on 
 ### Core Tech Stack
 
 **Currently running:**
-- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS
-- **Backend:** Node.js 18, Express, TypeScript
-- **Database:** PostgreSQL 14 — the only datastore this app uses today. No MongoDB, no overlay service, nothing else.
+- **Frontend:** React 18, TypeScript, Vite 6, Tailwind CSS
+- **Backend:** Node.js 20, Express, TypeScript (`engines.node` is `>=20.0.0`; production and CI run Node 20)
+- **Database:** PostgreSQL 18 in production and CI — the only datastore this app uses today. No MongoDB, no overlay service, nothing else.
 - **Blockchain (dormant scaffolding only):** `@bsv/sdk` is a real dependency, used by the `LedgerService` seam (see §23) — but `BSV_ENABLED=false` in every environment this app runs in, so none of it executes.
 
 **Future, not yet built:**
@@ -3124,6 +3124,59 @@ PR 3 of the npm audit triage. `backend/package.json`: `bcrypt` ^5.1.1 → ^6.0.0
 **Production build (Railway, read-only check on 2026-12-16).** `budget-drive-Backend` builds with Railpack 0.44.0 (root `/backend`). Railpack takes Node from `engines.node` (`>=20.0.0`) and installed **Node 20.20.2**; the image is **linux/amd64** on Railpack's Debian (glibc) builder and runtime images. bcrypt 6 includes `prebuilds/linux-x64/bcrypt.glibc.node`. It is an N-API build, so it doesn't depend on the Node major version, and no compiler is needed during the build. bcrypt 6 needs Node ≥ 18. If Railway's Node, OS or CPU ever changes, check `node_modules/bcrypt/prebuilds/` covers it: there are prebuilds for linux x64/arm64/arm (glibc and musl), macOS and Windows.
 
 Tests: TESTING.md §2.112.
+
+---
+
+## 79. Vite 6, and the frontend served by Caddy instead of `vite preview` (fix/frontend-vite-6)
+
+PR 4 of the npm audit triage.
+
+**Vite 6.** `frontend/package.json`: `vite` ^5.1.0 → ^6.4.6 and `@vitejs/plugin-react` ^4.2.1 → ^5.2.0, with the lockfile (esbuild 0.21.5 → 0.25.12, @babel/core 7.28.4 → 7.29.20). Vite 6.4.6 is the first 6.x outside every Vite advisory, including the critical GHSA-p4f5-76q4-ffq7. `vite.config.ts` needed no change: no Sass, no `resolve.conditions`, no library mode, and the one `import.meta.glob` already uses `query`. `VITE_API_URL` is still the only build-time variable.
+
+vitest keeps its own nested Vite (8.1.5, also in an advisory range). It runs only in tests and is left for the dev lockfile refresh.
+
+**Why `vite preview` had to go.** Vite's docs say `vite preview` is not a production server. It sent no security headers, served the hashed `/assets/*` files `no-cache`, and answered a missing `/assets/*.js` with the app shell and status 200. Vite is a devDependency, so `npm audit --omit=dev` never listed its advisories, even though production ran it.
+
+**Caddy, through Railpack.** Railpack (Railway's builder) recognises a Vite app. When the service has **no Start Command**, it serves `dist/` with Caddy. A file named `Caddyfile` in the app root (`frontend/Caddyfile`) replaces Railpack's default one:
+- Railpack renders the file as a Go template, so it must never contain `{{`. CI checks this.
+- It then writes the file to `/Caddyfile` and starts `caddy run --config /Caddyfile --adapter caddyfile`.
+
+What `frontend/Caddyfile` does:
+
+| Request | Response |
+|---|---|
+| `/health` | 200, empty |
+| `/assets/<file>` that exists | the file, `Cache-Control: public, max-age=31536000, immutable` |
+| `/assets/<file>` that doesn't exist | 404, not the app shell |
+| a file in `dist/` (e.g. `/index.html`) | the file, `Cache-Control: no-cache` |
+| anything else (`/settings`, `/payments/<id>/receipt`, ...) | `index.html` (SPA fallback), `Cache-Control: no-cache` |
+
+- **Headers on every response:**
+  - `X-Content-Type-Options: nosniff`
+  - `Referrer-Policy: strict-origin-when-cross-origin`
+  - `X-Frame-Options: DENY`
+  - `Permissions-Policy` (camera, microphone, geolocation, payment and usb off)
+  - `Strict-Transport-Security: max-age=31536000`
+  - `Cross-Origin-Opener-Policy: same-origin`
+  - no `Server` header
+- **CSP is report-only:** `Content-Security-Policy-Report-Only` with `default-src 'self'`, `script-src 'self'`, `style-src 'self'`, `img-src 'self' data:`, `font-src 'self'`, `connect-src 'self' https://budget-drive-backend-production.up.railway.app`, `frame-ancestors 'none'`, `base-uri 'self'`, `form-action 'self'` and `object-src 'none'`. Browsers log violations to the console and block nothing. A follow-up PR switches it to an enforced `Content-Security-Policy`.
+- **Other settings:**
+  - Compression: zstd and gzip.
+  - Dotfiles are hidden.
+  - The admin API is off.
+  - Railway's proxy is trusted, as in Railpack's default Caddyfile.
+- **Port 4173, fixed.** This is the port the `budget-drive` domain targets (it was `vite preview`'s port), so the domain needs no change. It is deliberately not `$PORT`.
+- **Two placeholders exist only for local testing:** `BDP_DIST_DIR` (default `/app/dist`, Railpack's path) and `BDP_API_ORIGIN` (default the production backend). Production sets neither.
+
+**Node for the frontend build.** The frontend had no `engines` field, so Railpack used its default, the newest LTS (Node 26.14.0 on 2026-12-17). `frontend/package.json` now has `"engines": { "node": "24.x" }`, which Railpack resolves to the newest Node 24. Node 24 is an LTS line, maintained until April 2028. There's deliberately no `.nvmrc`: Railpack's source applies mise's version files after `engines` and they can override it. CI's frontend job runs Node 24 to match. After go-live the frontend build runs on Node 24 only; nothing Node-based runs in the frontend container any more (Caddy is a Go binary).
+
+**What changes on Railway, and who changes it.** Nothing in this PR touches Railway. After merge, the owner clears `budget-drive`'s Start Command (`vite preview --host 0.0.0.0 --port 4173`) and redeploys. Until then the service keeps running `vite preview`, now Vite 6. Steps, checks and rollback: OPERATIONS.md §9.
+
+`vite.config.ts` keeps its `preview` block (`host`, `allowedHosts`), for local previews and for the rollback.
+
+**Caddy version.** Railpack installs Caddy "latest" for a Node SPA, so production's Caddy version follows Railpack. CI and local tests pin **2.11.9**, downloaded from the official GitHub release and checked against its published SHA-512.
+
+Tests: TESTING.md §2.113.
 
 ---
 
