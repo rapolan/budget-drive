@@ -2954,6 +2954,34 @@ Each must get a 4xx, with no uncaught exception, and the next plain request must
 
 **Running locally on Windows:** start vitest from a path with an upper-case drive letter (`C:\...`, e.g. PowerShell's `Set-Location 'C:\...'`). From `c:\...` (lower case) vitest loads itself twice and every file fails with "Vitest failed to find the runner" or "Cannot read properties of undefined (reading 'config')". Separately, with `core.autocrlf=true` the fixture `fixtures/routeRoleMatrix.txt` is checked out with CRLF line endings, so "matches the pinned matrix" in `apiRoutePermissions.test.ts` fails locally on every branch. It passes in CI (Linux, LF).
 
+### 2.111 Safe post-login return path (fix/safe-return-path)
+
+See `docs/ARCHITECTURE.md` §77.
+
+- **`frontend/src/utils/safeReturnPath.test.ts`:** 6 kept paths (including a query string, an encoded space and `/login-help`) and 27 rejected ones:
+  - double slash, no leading slash, `javascript:`, `https://`;
+  - backslash raw or `%5C`/`%5c`;
+  - `://` in the query;
+  - tab, newline, space, U+00A0, NUL, DEL;
+  - `%09`, `%0a`, `%0D%0A`, `%00`, `%7f`;
+  - `/login` with a slash, query or hash.
+  
+  Non-strings are rejected too.
+- **`frontend/src/pages/Login.returnPath.test.tsx`:** the real `LoginPage` with `location.state.from` built as ProtectedRoute builds it. It tests both redirect paths: already signed in (falls back to the role's landing page, `/my/today` for an instructor) and after submitting the form (falls back to `/`).
+  - Unsafe paths: `/\evil.com`, `/%5Cevil.com`, `/%5cevil.com`, `//evil.com`, `https://evil.com`, `/\tevil`, `javascript:alert(1)` and `/login` all fall back.
+  - Safe paths: `/payments/123/receipt?x=1`, `/settings` and `/accept-invite?token=abc123` pass through unchanged.
+- **Written first, run against the old code:** 16 of the 23 Login tests failed, every unsafe path in both modes plus the instructor fallback. `/login` already fell back in the signed-in mode, through a second redirect. The helper test failed because the helper didn't exist yet.
+
+**Click-through** (Playwright, `vite preview` build, local `bdp_local_test` database, 375px and desktop). Each case opens the link while logged out, is bounced to `/login`, and signs in.
+- **Deep link `/payments/<id>/receipt?x=1`:** lands on that page, query included.
+- **Crafted links `/\evil.com`, `/%5Cevil.com`, `//evil.com`:** land on `/`. These reach Login as `/`, because of App.tsx's catch-all route.
+- **Route-matching `/payments/%5Cevil.com/receipt` and `/payments/%5C%5Cevil.com/receipt`:** reach Login with their own path and land on `/`.
+- **Result:** 12/12. No navigation ever left the site.
+
+The login limiter allows 10 attempts per 15 minutes per IP and counts successful logins. Run the two viewports separately, or restart the local backend between runs: the counter lives in memory.
+
+**Pass:** both files pass; the full frontend suite passes under `TZ=UTC` and `TZ=America/Los_Angeles`.
+
 ---
 
 ## 3. Known issues to route around

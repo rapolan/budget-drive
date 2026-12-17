@@ -4,14 +4,18 @@ import { Car, Mail, Lock, Eye, EyeOff, AlertCircle, Info } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { SESSION_ENDED_MESSAGE, hasSessionEndedNotice, clearSessionEndedNotice } from '@/api/sessionEnd';
 import { landingPathForRole } from '@/utils/roleRouting';
+import { safeReturnPath } from '@/utils/safeReturnPath';
 import { AuthPageShell, GlassInput } from '@/components/common';
 
 // Where to go after signing in: the page the visitor was bounced from,
 // INCLUDING its query string (an invite link is /accept-invite?token=...,
 // and dropping the token would strand the person after they sign in).
+// The path comes from the URL the visitor opened, so it's only used if it's
+// a plain path on this site (safeReturnPath); otherwise null, and the caller
+// falls back to the landing page.
 function returnPath(state: unknown): string | null {
   const from = (state as { from?: { pathname?: string; search?: string } } | null)?.from;
-  return from?.pathname ? `${from.pathname}${from.search ?? ''}` : null;
+  return from?.pathname ? safeReturnPath(`${from.pathname}${from.search ?? ''}`) : null;
 }
 
 export const LoginPage: React.FC = () => {
