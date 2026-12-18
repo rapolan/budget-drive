@@ -3240,8 +3240,8 @@ Transitive changes worth knowing:
 
 Every finding left needs a major version:
 - **Backend production:**
-  - `nodemailer` (high): #82;
-  - `node-cron` and its `uuid` (moderate): #78;
+  - `nodemailer` (high): #82, replaced by #106 (§83);
+  - `node-cron` and its `uuid` (moderate): #78, done in #108 (§82);
   - `@bsv/sdk` < 2 (moderate): no PR yet. BSV is off (`BSV_ENABLED=false`), so the SDK is never called.
 - **Frontend production:** `react-router` / `react-router-dom` (high): #92.
 - **Dev only:** the eslint 8 / typescript-eslint 6-7 chain (`glob`, `minimatch`, `rimraf`, `flat-cache`, `file-entry-cache`): #93 and #102.
@@ -3269,7 +3269,7 @@ Every finding left needs a major version:
   - npm exited non-zero with no high finding to explain it;
   - the report is unreadable.
 - Permissions: `contents: read`.
-- It is **red until #82 and #92 are merged** (nodemailer, react-router). Operator steps: OPERATIONS.md §11.
+- It is **red until #106 (which replaced #82) and #92 are merged** (nodemailer, react-router). Operator steps: OPERATIONS.md §11.
 
 Tests: TESTING.md §2.115.
 
@@ -3285,6 +3285,29 @@ Tests: TESTING.md §2.115.
 - **Startup log:** unchanged: `Initializing instructor license expiry cron job` then `Instructor license expiry cron job started successfully`.
 
 Tests: TESTING.md §2.116.
+
+---
+
+## 83. nodemailer 10 (chore/nodemailer-10)
+
+`nodemailer` 7.0.13 → 10.6.7 (Dependabot #106, which replaced #82 at 10.1.4). This clears the high finding in the weekly Dependency Audit, which needs ≥ 10.6.7.
+
+**Who uses it:** only `backend/src/config/email.ts`, which builds one plain SMTP transport (`host`, `port`, `secure`, `auth`) and runs `verify()`. Messages go out through that transport's `sendMail` in two places:
+- `lessonInviteService`: text and html, an `.ics` attachment, a `text/calendar` alternative and a `Content-Type` header.
+- `notificationProcessor`: text and html.
+
+**Breaking changes 8 → 10, and why none applies:**
+- **8.0:** the error code `NoAuth` became `ENOAUTH`. We never read nodemailer error codes.
+- **9.0:** HTTPS fetches of remote content (attachment URLs, OAuth2 token endpoints, proxies) now check certificates. Our attachments are in-memory strings, and we use password auth with no proxy.
+- **10.0:** Node ≥ 20 is required (we run 24), and the package is now TypeScript, shipping its own declarations.
+
+No app code changed. Our two message shapes, rendered by nodemailer's stream transport, are byte-identical on 7.0.13 and 10.6.7 (TESTING §2.117).
+
+**Types:** `@types/nodemailer` was removed. Its last release is 8.0.2, there is no 10, and TypeScript was already resolving `nodemailer`'s own `dist/cjs/nodemailer.d.ts` ahead of it.
+
+**Email is still OFF in production** (no `SMTP_*` variables are set), and nothing in this change sets any. When Phase 2 sets `SMTP_HOST`, `SMTP_USER` and `SMTP_PASS`, the same transport options reach nodemailer 10.
+
+Tests: TESTING.md §2.117.
 
 ---
 

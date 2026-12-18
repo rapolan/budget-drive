@@ -3188,6 +3188,31 @@ The first five tests were written first and passed on node-cron 3.0.3, then on 4
 - tsc and build are clean, and lint shows 0 errors with 141 warnings (the limit is 142).
 - The three CI checks are green.
 
+### 2.117 nodemailer 10 (chore/nodemailer-10)
+
+See `docs/ARCHITECTURE.md` §83. Backend only, with no UI change, so there is no click-through.
+
+**New file `emailTransportNodemailer.test.ts`** (5 tests). `config/email` and nodemailer both run for real. `createTransport` records its options and returns nodemailer's own **stream transport**, which builds the complete MIME message without opening a socket.
+- With `SMTP_*` set, `createEmailTransporter()` passes `{ host, port: 587, secure: false, auth }` to `createTransport`. `SMTP_SECURE=true` with port 465 passes `secure: true`.
+- `verifyEmailConnection()` against a real SMTP transport on `127.0.0.1:9` (closed) returns `false` and doesn't throw.
+- The lesson invite (`sendLessonInviteForLesson`) renders with:
+  - the right envelope, `From`, `To` and RFC 2047 subject;
+  - text, html and `text/calendar; method=REQUEST` parts;
+  - an `.ics` attachment that decodes to a `VCALENDAR` with `METHOD:REQUEST`.
+- A `notificationProcessor` email (`retryNotification`, booking confirmation) renders with text and html parts to the queued recipient.
+
+The test was written first and passed 5/5 on nodemailer 7.0.13, then 5/5 on 10.6.7 with no app change. One difference showed up: 7's stream transport ignored `newline: 'unix'` (fixed in 8.0.11), so the test normalizes line endings. This only affects the stream transport, never SMTP.
+
+**Byte-for-byte check** (a scratch script outside the repo): the invite shape and a plain reminder were rendered through the stream transport, with `Message-ID`, `Date` and the MIME boundaries normalized. Output on 7.0.13 and 10.6.7 was identical (same size, same SHA-256).
+
+Email OFF is unchanged and still covered by `emailOffSafe*.test.ts`. The built server started with `Email: OFF`.
+
+**Pass:**
+- The backend suite matches `main`, plus the new file. The only failure is the `apiRoutePermissions` pinned matrix (CRLF, local only).
+- tsc and build are clean, and lint shows 0 errors with 141 warnings (the limit is 142).
+- The three CI checks are green.
+- After both this PR and the react-router PR are merged, the weekly Dependency Audit is green (OPERATIONS §11).
+
 ---
 
 ## 3. Known issues to route around
