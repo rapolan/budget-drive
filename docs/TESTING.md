@@ -3289,6 +3289,49 @@ Before the pinned defaults (ARCHITECTURE §85), the new versions added 12 errors
 - `npm run lint` is 0 errors and within the caps (142 backend, 112 frontend) in both packages.
 - The three CI checks are green.
 
+### 2.120 Number boxes show what was typed (fix/number-input-display)
+
+See `docs/ARCHITECTURE.md` §86 for the 21 boxes and the shared `NumberInput`.
+
+**Automated, written first and run on the old code.** Each box: clear it, type, check that the box shows exactly the typed text, submit, and check the number sent. Money boxes use `99`, `12.5`, `12.50` and `0.50`; hours use `99` and `7.5`; whole numbers use `99`.
+
+| Test file | Boxes | Failed on the old code |
+|---|---|---|
+| `common/NumberInput.test.tsx` (new) | the component: typing, fallback on leaving, blank zero, limits, outside updates, `undefined`, props | new file |
+| `payments/RefundDialog.test.tsx` | refund amount; empty → button disabled | `0.50` (showed `.50`) |
+| `payments/CorrectionDialog.test.tsx` (new) | corrected amount; empty → button disabled | `0.50` |
+| `payments/PaymentModal.test.tsx` | payment amount; empty → "Amount must be greater than 0" | `0.50` |
+| `instructors/InstructorModal.test.tsx` | hourly rate | `0.50` |
+| `students/StudentModal.test.tsx` | training hours; empty → 0 on leaving | `99`, `7.5` (box showed `0`) |
+| `lessons/LessonDetailsPanel.test.tsx` | cost; empty → 0 on leaving | all four (box showed `0`) |
+| `certificates/stock/CertificateStockSection.test.tsx` | hand-out count; empty → 1; 150 → 100 | `99` (box showed `1`) |
+| `pages/Settings.test.tsx` | all 14: 28 typed cases on General and 3 on Scheduling, plus empty → the old fallback for each | all 31 typing cases (box showed `6`, `30`, `150`, `90`, `120`, `1`, `0`, `50`, `24`) |
+
+The "empty box" cases passed on the old code too: they pin the saved value, which did not change.
+
+**Full suite:** 1525/1525 under UTC and LA. tsc, build and lint are clean (111 warnings, as on `main`).
+
+**Click-through** on the production build served by Caddy (`frontend/Caddyfile`), on fresh `npm run local-env` data, signed in as the owner, at 375×812 and 1366×900. Every box was cleared with select-all and Backspace, then typed into. The script records the request the app sent and reads the value back from the server.
+- **Settings, General:** all 11 boxes typed (including `7.5`, `12.50`, `12.5`, `0.50`, `99`) and saved. The request carried those numbers, the server stored them, and the boxes show them after a reload. An emptied Default Lesson Cost shows `150` once you leave it.
+- **Settings, Scheduling:** all 3 boxes typed, saved and shown after a reload.
+- **Record payment:**
+  - Empty stays empty and is refused ("Amount must be greater than 0"), with nothing sent.
+  - `12.50` / `0.50` showed as typed and were sent as 12.5 / 0.5.
+- **Correct payment:**
+  - Empty stays empty with the button disabled.
+  - `99` / `12.50` were sent, and the new payment is on the student.
+- **Refund:**
+  - Empty stays empty with the button disabled.
+  - `12.5` / `0.50` showed as typed, the button read "Refund $12.50" / "Refund $0.50", and the server stored refunds of 12.5 / 0.5.
+- **Instructor hourly rate:** `45.50` / `12.5` were sent and stored.
+- **New student training hours:** `99` / `7.5` were sent and stored.
+- **Edit student training hours:** `7.5` / `12` show and are sent. The server ignores the value on update; that is existing behaviour, not changed here.
+- **Lesson cost:** `12.50` / `99` were sent and stored.
+- **Certificate hand-out:** `12` / `3` drive the next-forms lookup. `150` shows `100` once you leave the box, and the lookup asks for 100. Nothing was handed out.
+- **Result:** 61/61 at each width. No console errors or warnings, no HTTP response of 400 or above.
+
+**Pass:** the tests above pass, and at each width the click-through shows and saves exactly what was typed.
+
 ---
 
 ## 3. Known issues to route around

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LessonDetailsPanel } from './LessonDetailsPanel';
 import type { Lesson } from '@/types';
@@ -409,5 +410,52 @@ describe('LessonDetailsPanel - Book Again on cancelled lessons', () => {
     await waitForLoaded();
 
     expect(screen.queryByRole('button', { name: /book again/i })).not.toBeInTheDocument();
+  });
+});
+
+// fix/number-input-display (docs/TESTING.md section 2.120): the Cost box
+// shows exactly what was typed, and that number is what is saved.
+describe('LessonDetailsPanel - cost box shows what is typed, saves exactly that', () => {
+  async function openCost() {
+    renderPanel();
+    await waitForLoaded();
+    fireEvent.click(screen.getByRole('button', { name: /admin details/i }));
+    return screen.getByPlaceholderText('50.00') as HTMLInputElement;
+  }
+
+  async function savedCost() {
+    fireEvent.submit(screen.getByRole('button', { name: /save changes/i }).closest('form')!);
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+    return updateMock.mock.calls[0][1].cost;
+  }
+
+  it.each([
+    ['99', 99],
+    ['12.5', 12.5],
+    ['12.50', 12.5],
+    ['0.50', 0.5],
+  ])('clear, type %j: the box shows it and the lesson is saved with cost %s', async (typed, sent) => {
+    updateMock.mockClear();
+    const user = userEvent.setup();
+    const box = await openCost();
+    expect(box.value).toBe('50');
+
+    await user.clear(box);
+    expect(box.value).toBe('');
+    await user.type(box, typed);
+    expect(box.value).toBe(typed);
+
+    expect(await savedCost()).toBe(sent);
+  });
+
+  it('a cost box left empty shows 0 once you leave it, and saves 0 (as before; a $0 lesson is allowed)', async () => {
+    updateMock.mockClear();
+    const user = userEvent.setup();
+    const box = await openCost();
+
+    await user.clear(box);
+    await user.tab();
+    expect(box.value).toBe('0');
+    expect(await savedCost()).toBe(0);
   });
 });

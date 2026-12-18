@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SettingsPage } from './Settings';
 import { tenantsApi, schedulingApi } from '@/api';
@@ -677,3 +678,124 @@ describe('Settings - Scheduling tab (capacity-based scheduling)', () => {
   });
 });
 
+
+// fix/number-input-display (docs/TESTING.md section 2.120): every number box
+// on the General and Scheduling tabs shows exactly what was typed, and that
+// number is what is saved. Before the fix, clearing a box put its fallback
+// back in (6, 150, 0...), so typing 99 showed "699" / "15099" / "099".
+describe('Settings - number boxes show what is typed, save exactly that', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockTenantSettings = MOCK_SETTINGS;
+    mockRefreshSettings.mockResolvedValue(undefined);
+    mockSchedulingSettingsLoad(15);
+    vi.mocked(tenantsApi.updateSettings).mockResolvedValue({ success: true, data: {} as never });
+    vi.mocked(schedulingApi.updateSchedulingSettings).mockResolvedValue({} as never);
+  });
+
+  // [label, field saved, kind, value saved when the box is left empty]
+  // money: cents allowed; hours: halves allowed; whole: whole numbers.
+  const GENERAL: Array<[RegExp, string, 'money' | 'hours' | 'whole', number]> = [
+    [/^default hours required per student$/i, 'defaultHoursRequired', 'hours', 6],
+    [/default hours required per driver education/i, 'defaultDeHoursRequired', 'hours', 30],
+    [/default classroom driver education cost/i, 'defaultDeClassroomCost', 'money', 150],
+    [/default online driver education cost/i, 'defaultDeOnlineCost', 'money', 150],
+    [/archive inactivity grace period/i, 'archiveInactivityGraceDays', 'whole', 90],
+    [/standard lesson length/i, 'standardLessonLengthMinutes', 'whole', 120],
+    [/default lesson cost/i, 'defaultLessonCost', 'money', 150],
+    [/max lessons per student per day/i, 'maxLessonsPerStudentPerDay', 'whole', 1],
+    [/driver education discount/i, 'deDiscountAmount', 'money', 0],
+    [/cancellation \/ no-show fee/i, 'cancellationFeeAmount', 'money', 50],
+    [/late cancellation window/i, 'cancellationFeeWindowHours', 'whole', 24],
+  ];
+  const TYPED: Record<'money' | 'hours' | 'whole', Array<[string, number]>> = {
+    money: [['99', 99], ['12.5', 12.5], ['12.50', 12.5], ['0.50', 0.5]],
+    hours: [['99', 99], ['7.5', 7.5]],
+    whole: [['99', 99]],
+  };
+  const generalCases = GENERAL.flatMap(([label, field, kind]) =>
+    TYPED[kind].map(([typed, sent]) => [field, typed, sent, label] as const)
+  );
+
+  async function openGeneral(label: RegExp) {
+    renderSettingsPage();
+    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    return (await screen.findByLabelText(label)) as HTMLInputElement;
+  }
+
+  it.each(generalCases)('General %s: clear, type %j, the box shows it and %s is saved', async (field, typed, sent, label) => {
+    const user = userEvent.setup();
+    const box = await openGeneral(label);
+
+    await user.clear(box);
+    expect(box.value).toBe('');
+    await user.type(box, typed);
+    expect(box.value).toBe(typed);
+
+    fireEvent.click(screen.getByRole('button', { name: /save general settings/i }));
+    await waitFor(() =>
+      expect(tenantsApi.updateSettings).toHaveBeenCalledWith(expect.objectContaining({ [field]: sent }))
+    );
+  });
+
+  it.each(GENERAL.map(([label, field, , fallback]) => [field, fallback, label] as const))(
+    'General %s: a box left empty shows %s once you leave it, and saves that (as before)',
+    async (field, fallback, label) => {
+      const user = userEvent.setup();
+      const box = await openGeneral(label);
+
+      await user.clear(box);
+      await user.tab();
+      expect(box.value).toBe(String(fallback));
+
+      fireEvent.click(screen.getByRole('button', { name: /save general settings/i }));
+      await waitFor(() =>
+        expect(tenantsApi.updateSettings).toHaveBeenCalledWith(expect.objectContaining({ [field]: fallback }))
+      );
+    }
+  );
+
+  // Scheduling tab: [label, field saved, value loaded]
+  const SCHEDULING: Array<[RegExp, string, string]> = [
+    [/default lesson duration/i, 'defaultLessonDuration', '120'],
+    [/buffer time between lessons/i, 'bufferTimeBetweenLessons', '15'],
+    [/default max students per instructor per day/i, 'defaultMaxStudentsPerDay', '3'],
+  ];
+
+  async function openScheduling(label: RegExp, loaded: string) {
+    renderSettingsPage();
+    await findLoadedBufferInput('15');
+    const box = (await screen.findByLabelText(label)) as HTMLInputElement;
+    expect(box.value).toBe(loaded);
+    return box;
+  }
+
+  it.each(SCHEDULING)('Scheduling %s: clear, type "99", the box shows 99 and 99 is saved', async (label, field, loaded) => {
+    const user = userEvent.setup();
+    const box = await openScheduling(label, loaded);
+
+    await user.clear(box);
+    expect(box.value).toBe('');
+    await user.type(box, '99');
+    expect(box.value).toBe('99');
+
+    fireEvent.click(screen.getByRole('button', { name: /save scheduling settings/i }));
+    await waitFor(() =>
+      expect(schedulingApi.updateSchedulingSettings).toHaveBeenCalledWith(expect.objectContaining({ [field]: 99 }))
+    );
+  });
+
+  it.each(SCHEDULING)('Scheduling %s: a box left empty shows 0 once you leave it, and saves 0 (as before)', async (label, field, loaded) => {
+    const user = userEvent.setup();
+    const box = await openScheduling(label, loaded);
+
+    await user.clear(box);
+    await user.tab();
+    expect(box.value).toBe('0');
+
+    fireEvent.click(screen.getByRole('button', { name: /save scheduling settings/i }));
+    await waitFor(() =>
+      expect(schedulingApi.updateSchedulingSettings).toHaveBeenCalledWith(expect.objectContaining({ [field]: 0 }))
+    );
+  });
+});

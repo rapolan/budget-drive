@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { X, UserCheck, Mail, Phone, Briefcase, DollarSign, MapPin, FileText, Calendar, AlertCircle } from 'lucide-react';
 import { instructorsApi } from '@/api';
+import { NumberInput } from '@/components/common/NumberInput';
+import { blankWhenZero } from '@/components/common/blankWhenZero';
 import { usersApi } from '@/api/users';
 import type { Instructor, CreateInstructorInput } from '@/types';
 import { CalendarFeedSettings } from './CalendarFeedSettings';
@@ -488,14 +490,11 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                 </label>
                 <div className="mt-1 relative">
                   <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-tx-muted" />
-                  <input
-                    type="number"
+                  <NumberInput
                     name="hourlyRate"
-                    value={formData.hourlyRate || ''}
-                    onChange={(e) => setFormData(prev => ({
-                      ...prev,
-                      hourlyRate: e.target.value === '' ? 0 : parseFloat(e.target.value) || 0,
-                    }))}
+                    value={formData.hourlyRate}
+                    onValueChange={(hourlyRate) => setFormData(prev => ({ ...prev, hourlyRate }))}
+                    format={blankWhenZero}
                     min="0"
                     step="0.01"
                     autoComplete="nope"

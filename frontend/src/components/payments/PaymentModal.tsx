@@ -3,7 +3,7 @@ import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { X, CheckCircle2, User } from 'lucide-react';
 import { paymentsApi, studentsApi } from '@/api';
 import type { CreatePaymentInput, Payment, PaymentMethod, Student } from '@/types';
-import { ModalShell, Button } from '@/components/common';
+import { ModalShell, Button, NumberInput, blankWhenZero } from '@/components/common';
 import { useTenant } from '@/contexts/TenantContext';
 import { parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
 import { formatMoney } from '@/utils/moneyFormat';
@@ -193,9 +193,9 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
     setStep('form');
   };
 
-  const handleAmountChange = (value: string) => {
+  const handleAmountChange = (amount: number) => {
     setDuplicateDismissed(false);
-    setFormData((prev) => ({ ...prev, amount: parseFloat(value) || 0 }));
+    setFormData((prev) => ({ ...prev, amount }));
     if (errors.amount) {
       setErrors((prev) => {
         const next = { ...prev };
@@ -415,12 +415,12 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
         <div className="text-center py-2">
           <div className="relative inline-flex items-center justify-center">
             <span className="text-4xl font-bold text-tx-muted mr-1">$</span>
-            <input
+            <NumberInput
               ref={amountInputRef}
-              type="number"
               name="amount"
-              value={formData.amount === 0 ? '' : formData.amount}
-              onChange={(e) => handleAmountChange(e.target.value)}
+              value={formData.amount}
+              onValueChange={handleAmountChange}
+              format={blankWhenZero}
               step="0.01"
               min="0"
               autoComplete="nope"

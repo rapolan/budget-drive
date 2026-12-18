@@ -15,7 +15,7 @@ import {
   type StockFormType,
   type StockState,
 } from '@/api/certificateStock';
-import { Button, EmptyState, LoadingSpinner, ModalShell } from '@/components/common';
+import { Button, EmptyState, LoadingSpinner, ModalShell, NumberInput } from '@/components/common';
 import { apiErrorCode, apiErrorMessage } from '@/utils/apiErrorMessage';
 import { formatCalendarDate } from '@/utils/timeFormat';
 import { useTenant } from '@/contexts/TenantContext';
@@ -613,13 +613,13 @@ const HandOutDialog: React.FC<{ onClose: () => void; onDone: () => void }> = ({ 
             <label htmlFor="hand-out-count" className="block text-xs font-medium text-tx-secondary mb-1">
               How many
             </label>
-            <input
+            <NumberInput
               id="hand-out-count"
-              type="number"
               min={1}
               max={100}
               value={count}
-              onChange={(e) => setCount(Math.max(1, Math.min(100, Number(e.target.value) || 1)))}
+              onValueChange={setCount}
+              parse={(text) => Math.max(1, Math.min(100, Number(text) || 1))}
               className={inputClass}
             />
           </div>
