@@ -244,6 +244,9 @@ async function attachProgress(students: Student[], tenantId: string): Promise<St
             ? arrangementSetterNamesById.get(enrollment.paymentArrangementSetBy) ?? null
             : null,
           paymentArrangementNote: enrollment.paymentArrangementNote,
+          // Edit Student's Training Hours box (§87) - progress only carries
+          // hours on the minors' hours track. Numeric column: coerced here.
+          hoursRequired: Number(enrollment.hoursRequired),
         }
       : null;
 
@@ -526,6 +529,7 @@ export const getStudentById = async (
           paymentArrangementSetBy: activeDriverTraining.paymentArrangementSetBy,
           paymentArrangementSetByName: arrangementSetterName,
           paymentArrangementNote: activeDriverTraining.paymentArrangementNote,
+          hoursRequired: Number(activeDriverTraining.hoursRequired), // Edit Student's box (§87)
         }
       : null,
     hasCompletedInternalDe,
@@ -1099,6 +1103,74 @@ export const createStudentWithGuardian = async (
   }
 };
 
+export const NO_ACTIVE_BTW_HOURS_MESSAGE =
+  "Training hours can't change: this student has no active behind-the-wheel program. Hours on a finished or withdrawn program stay as they were.";
+export const CERTIFICATE_HOURS_MESSAGE =
+  "Training hours can't change: a certificate is already on file for this program.";
+
+/**
+ * Which enrollment an Edit Student "Training Hours" change goes to, or null
+ * when the number is already what is on file (nothing to change). The
+ * student's ACTIVE behind-the-wheel enrollment only (one at most - unique
+ * index); a finished or withdrawn program's hours are its record. Refused
+ * (409, nothing written) when there is no active one, or when a certificate
+ * (issued or void) is on file for it: hours_required is part of the
+ * certificate's canonical record (certificateService.loadCanonicalCertificate).
+ *
+ * With no active enrollment, the number the edit form shows is accepted as
+ * "unchanged": the program getStudentById displays (latest completed, else
+ * latest updated) or, with none, the school's default. Pages loaded before
+ * this change send the box on every save, so an untouched edit of a finished
+ * or DE-only student must keep working.
+ */
+async function trainingHoursEnrollmentToChange(
+  db: Queryable,
+  studentId: string,
+  tenantId: string,
+  hoursRequired: number
+): Promise<string | null> {
+  const result = await db.query(
+    `SELECT e.id AS enrollment_id, e.hours_required,
+            EXISTS (
+              SELECT 1 FROM certificates c WHERE c.enrollment_id = e.id AND c.tenant_id = s.tenant_id
+            ) AS has_certificate,
+            (SELECT d.hours_required FROM enrollments d
+              WHERE d.student_id = s.id AND d.tenant_id = s.tenant_id AND d.program_type = 'driver_training'
+              ORDER BY d.completed_at DESC NULLS LAST, d.updated_at DESC
+              LIMIT 1) AS shown_hours,
+            (SELECT ts.default_hours_required FROM tenant_settings ts WHERE ts.tenant_id = s.tenant_id) AS default_hours
+       FROM students s
+       LEFT JOIN enrollments e
+         ON e.student_id = s.id AND e.tenant_id = s.tenant_id
+        AND e.program_type = 'driver_training' AND e.status = 'active'
+      WHERE s.id = $1 AND s.tenant_id = $2`,
+    [studentId, tenantId]
+  );
+  if (result.rows.length === 0) {
+    throw new AppError('Student not found', 404);
+  }
+  const row = result.rows[0] as {
+    enrollment_id: string | null;
+    hours_required: string | null;
+    has_certificate: boolean | null;
+    shown_hours: string | null;
+    default_hours: string | null;
+  };
+  if (!row.enrollment_id) {
+    // Same `||` fallback as the edit form (StudentModal) uses to fill the box.
+    const shown = Number(row.shown_hours) || Number(row.default_hours) || 6;
+    if (shown === hoursRequired) return null;
+    throw new AppError(NO_ACTIVE_BTW_HOURS_MESSAGE, 409);
+  }
+  if (Number(row.hours_required) === hoursRequired) {
+    return null;
+  }
+  if (row.has_certificate) {
+    throw new AppError(CERTIFICATE_HOURS_MESSAGE, 409);
+  }
+  return row.enrollment_id;
+}
+
 /**
  * Update student. The student page (PUT /students/:id) and Record from
  * worksheet (§74) both come through here, so every rule applies to both:
@@ -1110,7 +1182,9 @@ export const createStudentWithGuardian = async (
 export const updateStudent = async (
   id: string,
   tenantId: string,
-  data: Partial<Student>,
+  // hoursRequired: Edit Student's Training Hours - stored on the active
+  // behind-the-wheel enrollment, not the student row (see below).
+  data: Partial<Student> & { hoursRequired?: number | null },
   userId?: string,
   db: Queryable = poolQueryable
 ): Promise<Student> => {
@@ -1294,10 +1368,31 @@ export const updateStudent = async (
     }
   }
 
+  // Training Hours (fix/112-followups, docs/ARCHITECTURE.md section 87):
+  // hours_required on the student's ACTIVE behind-the-wheel enrollment - the
+  // value create writes. Checked before anything is written; the enrollment
+  // is then updated in the same statement as the student row, so the edit
+  // saves whole or not at all.
+  let hoursEnrollmentId: string | null = null;
+  if (data.hoursRequired !== undefined && data.hoursRequired !== null) {
+    hoursEnrollmentId = await trainingHoursEnrollmentToChange(db, id, tenantId, Number(data.hoursRequired));
+  }
+
   values.push(id, tenantId);
 
+  let trainingHoursUpdate = '';
+  if (hoursEnrollmentId) {
+    values.push(Number(data.hoursRequired), hoursEnrollmentId, userId ?? null);
+    trainingHoursUpdate = `WITH training_hours AS (
+       UPDATE enrollments
+          SET hours_required = $${paramCount + 2}, updated_by = $${paramCount + 4}
+        WHERE id = $${paramCount + 3} AND tenant_id = $${paramCount + 1}
+     )
+     `;
+  }
+
   const result = await db.query(
-    `UPDATE students
+    `${trainingHoursUpdate}UPDATE students
      SET ${fields.join(', ')}
      WHERE id = $${paramCount} AND tenant_id = $${paramCount + 1}
      RETURNING *`,

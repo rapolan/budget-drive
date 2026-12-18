@@ -8,6 +8,31 @@ import * as tenantController from '../controllers/tenantController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
 import { requireRole, allowAnyRole } from '../middleware/requireRole';
+import { validateNumberFloors, NumberFloorRule } from '../middleware/validate';
+
+// The school's number settings (fix/112-followups, docs/ARCHITECTURE.md
+// section 87): 0 is accepted where it means something - a 0-hour late
+// cancellation window is "no late-cancellation fee" - and refused, naming the
+// Settings box, where it never does. Labels match Settings > General, which
+// shows the same messages before it sends anything.
+export const TENANT_SETTINGS_NUMBER_FLOORS: NumberFloorRule[] = [
+  { field: 'defaultHoursRequired', label: 'Default Hours Required per Student', min: 0, allowMin: false },
+  { field: 'defaultDeHoursRequired', label: 'Default Hours Required per Driver Education Enrollment', min: 0, allowMin: false },
+  { field: 'defaultDeClassroomCost', label: 'Default Classroom Driver Education Cost', min: 0, allowMin: false },
+  { field: 'defaultDeOnlineCost', label: 'Default Online Driver Education Cost', min: 0, allowMin: false },
+  { field: 'archiveInactivityGraceDays', label: 'Archive Inactivity Grace Period', min: 1, allowMin: true },
+  { field: 'standardLessonLengthMinutes', label: 'Standard Lesson Length', min: 0, allowMin: false },
+  { field: 'defaultLessonCost', label: 'Default Lesson Cost', min: 0, allowMin: false },
+  { field: 'maxLessonsPerStudentPerDay', label: 'Max Lessons per Student per Day', min: 1, allowMin: true },
+  {
+    field: 'cancellationFeeAmount',
+    label: 'Cancellation / No-Show Fee',
+    min: 0,
+    allowMin: false,
+    hint: 'For no late-cancellation fee, set the Late Cancellation Window to 0 hours.',
+  },
+  { field: 'cancellationFeeWindowHours', label: 'Late Cancellation Window', min: 0, allowMin: true },
+];
 
 const router = Router();
 
@@ -45,6 +70,7 @@ router.put(
   authenticate,
   requireTenantContext,
   requireRole('owner'),
+  validateNumberFloors(TENANT_SETTINGS_NUMBER_FLOORS),
   tenantController.updateTenantSettings
 );
 

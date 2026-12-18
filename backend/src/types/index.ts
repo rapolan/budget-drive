@@ -562,6 +562,9 @@ export interface ActiveEnrollmentSummary {
   paymentArrangementSetBy: string | null;
   paymentArrangementSetByName: string | null;
   paymentArrangementNote: string | null;
+  // This enrollment's hours_required, as a number - Edit Student's Training
+  // Hours box (docs/ARCHITECTURE.md §87).
+  hoursRequired: number;
 }
 
 // Attached to Student.deEnrollment (program-aware Students list) - a

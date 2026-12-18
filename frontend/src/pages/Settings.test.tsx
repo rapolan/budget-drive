@@ -693,20 +693,20 @@ describe('Settings - number boxes show what is typed, save exactly that', () => 
     vi.mocked(schedulingApi.updateSchedulingSettings).mockResolvedValue({} as never);
   });
 
-  // [label, field saved, kind, value saved when the box is left empty]
+  // [label, field saved, kind]
   // money: cents allowed; hours: halves allowed; whole: whole numbers.
-  const GENERAL: Array<[RegExp, string, 'money' | 'hours' | 'whole', number]> = [
-    [/^default hours required per student$/i, 'defaultHoursRequired', 'hours', 6],
-    [/default hours required per driver education/i, 'defaultDeHoursRequired', 'hours', 30],
-    [/default classroom driver education cost/i, 'defaultDeClassroomCost', 'money', 150],
-    [/default online driver education cost/i, 'defaultDeOnlineCost', 'money', 150],
-    [/archive inactivity grace period/i, 'archiveInactivityGraceDays', 'whole', 90],
-    [/standard lesson length/i, 'standardLessonLengthMinutes', 'whole', 120],
-    [/default lesson cost/i, 'defaultLessonCost', 'money', 150],
-    [/max lessons per student per day/i, 'maxLessonsPerStudentPerDay', 'whole', 1],
-    [/driver education discount/i, 'deDiscountAmount', 'money', 0],
-    [/cancellation \/ no-show fee/i, 'cancellationFeeAmount', 'money', 50],
-    [/late cancellation window/i, 'cancellationFeeWindowHours', 'whole', 24],
+  const GENERAL: Array<[RegExp, string, 'money' | 'hours' | 'whole']> = [
+    [/^default hours required per student$/i, 'defaultHoursRequired', 'hours'],
+    [/default hours required per driver education/i, 'defaultDeHoursRequired', 'hours'],
+    [/default classroom driver education cost/i, 'defaultDeClassroomCost', 'money'],
+    [/default online driver education cost/i, 'defaultDeOnlineCost', 'money'],
+    [/archive inactivity grace period/i, 'archiveInactivityGraceDays', 'whole'],
+    [/standard lesson length/i, 'standardLessonLengthMinutes', 'whole'],
+    [/default lesson cost/i, 'defaultLessonCost', 'money'],
+    [/max lessons per student per day/i, 'maxLessonsPerStudentPerDay', 'whole'],
+    [/driver education discount/i, 'deDiscountAmount', 'money'],
+    [/cancellation \/ no-show fee/i, 'cancellationFeeAmount', 'money'],
+    [/late cancellation window/i, 'cancellationFeeWindowHours', 'whole'],
   ];
   const TYPED: Record<'money' | 'hours' | 'whole', Array<[string, number]>> = {
     money: [['99', 99], ['12.5', 12.5], ['12.50', 12.5], ['0.50', 0.5]],
@@ -738,22 +738,85 @@ describe('Settings - number boxes show what is typed, save exactly that', () => 
     );
   });
 
-  it.each(GENERAL.map(([label, field, , fallback]) => [field, fallback, label] as const))(
-    'General %s: a box left empty shows %s once you leave it, and saves that (as before)',
-    async (field, fallback, label) => {
+  // fix/112-followups (docs/ARCHITECTURE.md section 87): an emptied box is 0,
+  // never a hidden fallback (it used to save 150/24/120... instead). Where 0
+  // means something it saves; where it does not, Save is refused with the
+  // same plain-words message the server gives, under the box and by Save.
+  // [label, field, message when 0 - null means 0 is a valid value and saves]
+  const ZERO: Array<[RegExp, string, string | null]> = [
+    [/^default hours required per student$/i, 'defaultHoursRequired', 'Default Hours Required per Student must be more than 0.'],
+    [/default hours required per driver education/i, 'defaultDeHoursRequired', 'Default Hours Required per Driver Education Enrollment must be more than 0.'],
+    [/default classroom driver education cost/i, 'defaultDeClassroomCost', 'Default Classroom Driver Education Cost must be more than 0.'],
+    [/default online driver education cost/i, 'defaultDeOnlineCost', 'Default Online Driver Education Cost must be more than 0.'],
+    [/archive inactivity grace period/i, 'archiveInactivityGraceDays', 'Archive Inactivity Grace Period must be at least 1.'],
+    [/standard lesson length/i, 'standardLessonLengthMinutes', 'Standard Lesson Length must be more than 0.'],
+    [/default lesson cost/i, 'defaultLessonCost', 'Default Lesson Cost must be more than 0.'],
+    [/max lessons per student per day/i, 'maxLessonsPerStudentPerDay', 'Max Lessons per Student per Day must be at least 1.'],
+    [/driver education discount/i, 'deDiscountAmount', null],
+    [/cancellation \/ no-show fee/i, 'cancellationFeeAmount', 'Cancellation / No-Show Fee must be more than 0.'],
+    [/late cancellation window/i, 'cancellationFeeWindowHours', null],
+  ];
+
+  it.each(ZERO.filter(([, , message]) => message === null))(
+    'General %s: a box left empty shows 0 once you leave it, and 0 is saved (0 is valid here)',
+    async (label, field) => {
       const user = userEvent.setup();
       const box = await openGeneral(label);
 
       await user.clear(box);
       await user.tab();
-      expect(box.value).toBe(String(fallback));
+      expect(box.value).toBe('0');
 
       fireEvent.click(screen.getByRole('button', { name: /save general settings/i }));
       await waitFor(() =>
-        expect(tenantsApi.updateSettings).toHaveBeenCalledWith(expect.objectContaining({ [field]: fallback }))
+        expect(tenantsApi.updateSettings).toHaveBeenCalledWith(expect.objectContaining({ [field]: 0 }))
       );
     }
   );
+
+  it.each(ZERO.filter(([, , message]) => message !== null))(
+    'General %s: emptied or 0, it shows 0 and Save is refused with a clear message - nothing is sent',
+    async (label, _field, message) => {
+      const user = userEvent.setup();
+      const box = await openGeneral(label);
+
+      await user.clear(box);
+      await user.type(box, '0');
+      await user.tab();
+      expect(box.value).toBe('0');
+
+      fireEvent.click(screen.getByRole('button', { name: /save general settings/i }));
+      // Once under the box, once in the "Not saved" line by the Save button.
+      expect(await screen.findAllByText(message!, { exact: false })).toHaveLength(2);
+      expect(box).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByText(/not saved/i)).toBeInTheDocument();
+      expect(tenantsApi.updateSettings).not.toHaveBeenCalled();
+    }
+  );
+
+  it('General: fixing the box clears its message and the next Save goes through', async () => {
+    const user = userEvent.setup();
+    const box = await openGeneral(/default lesson cost/i);
+    await user.clear(box);
+    fireEvent.click(screen.getByRole('button', { name: /save general settings/i }));
+    expect(await screen.findAllByText(/default lesson cost must be more than 0/i)).toHaveLength(2);
+
+    await user.type(box, '95');
+    expect(screen.queryByText(/default lesson cost must be more than 0/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /save general settings/i }));
+    await waitFor(() =>
+      expect(tenantsApi.updateSettings).toHaveBeenCalledWith(expect.objectContaining({ defaultLessonCost: 95 }))
+    );
+  });
+
+  it('General: a $0 fee message points to the 0-hour window for "no late fee", and the window says what 0 means', async () => {
+    const user = userEvent.setup();
+    const box = await openGeneral(/cancellation \/ no-show fee/i);
+    await user.clear(box);
+    fireEvent.click(screen.getByRole('button', { name: /save general settings/i }));
+    expect(await screen.findAllByText(/set the late cancellation window to 0 hours/i)).toHaveLength(2);
+    expect(screen.getByText(/0 hours = no late-cancellation fee/i)).toBeInTheDocument();
+  });
 
   // Scheduling tab: [label, field saved, value loaded]
   const SCHEDULING: Array<[RegExp, string, string]> = [
@@ -785,7 +848,37 @@ describe('Settings - number boxes show what is typed, save exactly that', () => 
     );
   });
 
-  it.each(SCHEDULING)('Scheduling %s: a box left empty shows 0 once you leave it, and saves 0 (as before)', async (label, field, loaded) => {
+  it('Scheduling buffer: a box left empty shows 0 and 0 is saved (no buffer is valid)', async () => {
+    const user = userEvent.setup();
+    const box = await openScheduling(/buffer time between lessons/i, '15');
+
+    await user.clear(box);
+    await user.tab();
+    expect(box.value).toBe('0');
+
+    fireEvent.click(screen.getByRole('button', { name: /save scheduling settings/i }));
+    await waitFor(() =>
+      expect(schedulingApi.updateSchedulingSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ bufferTimeBetweenLessons: 0 })
+      )
+    );
+  });
+
+  it('Scheduling buffer: a saved 0 ("None") loads back as 0, not 30', async () => {
+    mockSchedulingSettingsLoad(0);
+    renderSettingsPage();
+    const box = (await screen.findByLabelText(/buffer time between lessons/i)) as HTMLInputElement;
+    await waitFor(() => expect(box.value).toBe('0'));
+    // Give the load effect every chance to swap it for a fallback.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(box.value).toBe('0');
+    expect(screen.getByRole('button', { name: /^none$/i }).className).toMatch(/bg-primary/);
+  });
+
+  it.each([
+    [/default lesson duration/i, '120', 'Default Lesson Duration must be more than 0.'],
+    [/default max students per instructor per day/i, '3', 'Default Max Students Per Instructor Per Day must be at least 1.'],
+  ])('Scheduling %s: emptied, it shows 0 and Save is refused with a clear message - nothing is sent', async (label, loaded, message) => {
     const user = userEvent.setup();
     const box = await openScheduling(label, loaded);
 
@@ -794,8 +887,8 @@ describe('Settings - number boxes show what is typed, save exactly that', () => 
     expect(box.value).toBe('0');
 
     fireEvent.click(screen.getByRole('button', { name: /save scheduling settings/i }));
-    await waitFor(() =>
-      expect(schedulingApi.updateSchedulingSettings).toHaveBeenCalledWith(expect.objectContaining({ [field]: 0 }))
-    );
+    expect(await screen.findAllByText(message, { exact: false })).toHaveLength(2);
+    expect(box).toHaveAttribute('aria-invalid', 'true');
+    expect(schedulingApi.updateSchedulingSettings).not.toHaveBeenCalled();
   });
 });

@@ -405,6 +405,9 @@ export interface ActiveEnrollmentSummary {
   paymentArrangementSetBy?: string | null;
   paymentArrangementSetByName?: string | null;
   paymentArrangementNote?: string | null;
+  // This enrollment's hours required - fills Edit Student's Training Hours
+  // box (§87). Optional for fixtures; progress.hoursRequired is the fallback.
+  hoursRequired?: number;
 }
 
 // Program-aware Students list: a student's driver_education enrollment
@@ -1045,7 +1048,8 @@ export interface CreateInstructorInput {
   certifications?: string[];
   employmentType?: 'w2_employee' | 'independent_contractor';
   hireDate?: string;
-  hourlyRate?: number;
+  // null = "not set" (stored NULL, shown as N/A) - never $0 (§87).
+  hourlyRate?: number | null;
   googleCalendarId?: string;
   notes?: string;
 }

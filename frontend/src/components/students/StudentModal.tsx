@@ -625,8 +625,19 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     }
   }, [formData.dateOfBirth, student, defaultHoursRequired, adultHoursDefault, tenantNow?.today]);
 
+  // The Training Hours the edit form opened with: an edit sends hoursRequired
+  // only when it changed (§87), so leaving the box alone never asks the
+  // server to change hours it can't (no active behind-the-wheel program, or
+  // a certificate on file).
+  const openedHoursRequired = React.useRef<number | undefined>(undefined);
+
   useEffect(() => {
     if (student) {
+      // The program's own hours (activeEnrollment - the one the list shows);
+      // progress only carries them on the minors' hours track (§87).
+      const hoursOnFile =
+        student.activeEnrollment?.hoursRequired || student.progress?.hoursRequired || defaultHoursRequired;
+      openedHoursRequired.current = hoursOnFile;
       setFormData({
         fullName: student.fullName,
         firstName: student.firstName || '',
@@ -654,8 +665,8 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
         emergencyContact2LastName: student.emergencyContact2LastName || '',
         emergencyContact2Phone: student.emergencyContact2Phone || '',
         // hoursRequired moved off the student onto their driver_training
-        // enrollment - read it via the already-attached progress object.
-        hoursRequired: student.progress?.hoursRequired || defaultHoursRequired,
+        // enrollment - read via activeEnrollment / progress (above).
+        hoursRequired: hoursOnFile,
         learnerPermitNumber: student.learnerPermitNumber || '',
         learnerPermitIssueDate: student.learnerPermitIssueDate
           ? new Date(student.learnerPermitIssueDate).toISOString().split('T')[0]
@@ -1300,12 +1311,20 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
           }
         : { programType: 'driver_training' },
     };
+    if (isEditing && submitData.hoursRequired === openedHoursRequired.current) {
+      delete submitData.hoursRequired;
+    }
 
     let newStudentId: string | undefined;
     if (!isEditing && stagedGuardians.length > 0) {
       newStudentId = await submitWithStagedGuardians(submitData);
     } else if (isEditing) {
-      await updateMutation.mutateAsync(submitData);
+      try {
+        await updateMutation.mutateAsync(submitData);
+      } catch {
+        // Shown from updateMutation.error (the server's own reason); the form
+        // stays open with what was typed.
+      }
     } else {
       const response = await createMutation.mutateAsync(submitData);
       newStudentId = response.data?.id;

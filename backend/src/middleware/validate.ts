@@ -191,6 +191,50 @@ export const validateNumeric = (fields: string[]) => {
   };
 };
 
+// Number fields with a floor - the school's settings boxes
+// (fix/112-followups, docs/ARCHITECTURE.md section 87). Each rule names the
+// field, the label the Settings screen shows, the floor, and whether the
+// floor itself is allowed: { min: 0, allowMin: true } accepts 0 (a 0-hour
+// late-cancellation window means "no late fee"); { min: 0, allowMin: false }
+// means "more than 0" (a $0 default lesson cost is never right). Only
+// present fields are checked (undefined/null = not provided, same as every
+// optional validator here). Read-only: never changes req.body. Every broken
+// field is reported in one plain-words message.
+export interface NumberFloorRule {
+  field: string;
+  label: string;
+  min: number;
+  allowMin: boolean;
+  hint?: string;
+}
+
+export const validateNumberFloors = (rules: NumberFloorRule[]) => {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const problems: string[] = [];
+
+    for (const { field, label, min, allowMin, hint } of rules) {
+      const raw = req.body?.[field];
+      if (raw === undefined || raw === null) continue;
+      const value = typeof raw === 'string' && raw.trim() === '' ? NaN : Number(raw);
+      if (typeof raw === 'boolean' || Number.isNaN(value)) {
+        problems.push(`${label} must be a number.`);
+        continue;
+      }
+      if (allowMin ? value < min : value <= min) {
+        const rule =
+          allowMin && min === 0 ? "can't be less than 0" : allowMin ? `must be at least ${min}` : `must be more than ${min}`;
+        problems.push(`${label} ${rule}.${hint ? ` ${hint}` : ''}`);
+      }
+    }
+
+    if (problems.length > 0) {
+      throw new AppError(problems.join(' '), 400);
+    }
+
+    next();
+  };
+};
+
 // Time-of-day values (instructor hours, schedules, time off). A wall-clock
 // time in 24-hour form: H:MM, HH:MM or HH:MM:SS, hours 0-23 - what an HTML
 // <input type="time"> sends and what a Postgres `time` column returns.

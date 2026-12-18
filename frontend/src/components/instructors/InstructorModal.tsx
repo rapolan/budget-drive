@@ -170,6 +170,9 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
     const submitData = {
       ...formData,
       fullName: generatedFullName,
+      // An empty (or 0) rate is "not set" - sent as null, stored as NULL,
+      // shown as N/A - never a $0.00 rate (§87).
+      hourlyRate: formData.hourlyRate || null,
     };
 
     try {
@@ -492,7 +495,7 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                   <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-tx-muted" />
                   <NumberInput
                     name="hourlyRate"
-                    value={formData.hourlyRate}
+                    value={formData.hourlyRate ?? undefined}
                     onValueChange={(hourlyRate) => setFormData(prev => ({ ...prev, hourlyRate }))}
                     format={blankWhenZero}
                     min="0"
@@ -502,6 +505,7 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                     className="w-full rounded-lg border border-edge-strong pl-10 pr-3 py-2 focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500 transition-colors"
                   />
                 </div>
+                <p className="mt-1 text-xs text-tx-muted">Leave empty if no rate is set - it shows as N/A, never $0.</p>
               </div>
               )}
             </div>

@@ -3425,6 +3425,62 @@ No rounding or conversion changed. Money is still `parseFloat` of the typed text
 
 Tests: TESTING.md §2.120.
 
+§87 later changed three rows above: the Settings boxes no longer fall back to 6/30/150/90/120/1/50/24, an empty hourly rate saves as "not set", and Edit Student's training hours are saved.
+
+## 87. Training hours on edit, "not set" hourly rate, Settings zeros (fix/112-followups)
+
+Three findings from #112.
+
+**1. Edit Student → Training Hours is saved.**
+- **What it is:** `enrollments.hours_required` on the student's **active** behind-the-wheel (`driver_training`) enrollment. A student has at most one (unique index `idx_enrollments_one_active_driver_training`). It's the same column create writes (`data.hoursRequired ?? tenant default ?? 6`). Progress, the instructor worksheet's "under required" warning and the certificate's hours (`certificateService.loadCanonicalCertificate`) all read it. `students` has no hours column.
+- **Before:** `updateStudent` ignored `hoursRequired`. The box showed the new number and nothing changed.
+- **Now:**
+  - `PUT /students/:id` with `hoursRequired` updates that enrollment, and `updated_by` is set to the caller.
+  - The enrollment and the student row are written in one SQL statement, so an edit saves whole or not at all. Every check runs before anything is written.
+  - **Refused with a 409, and nothing is saved, when:**
+    - the student has no active behind-the-wheel enrollment. Hours on a finished or withdrawn program are that program's record, so they aren't changed here.
+    - a certificate (issued or void) is on file for that enrollment, because the hours are part of the certificate's canonical record.
+  - Sending the number already on file changes nothing and is never refused. With no active program, "on file" is the number the form shows: the hours of the program the student page displays (the latest finished one), or the school default when there is no behind-the-wheel program. A page loaded before this change sends the box on every save, so an untouched edit of a finished or DE-only student keeps working.
+  - Another school's student is a 404.
+- **What the box shows:** the list and `GET /students/:id` now include `activeEnrollment.hoursRequired` (a number), the hours of the program the student page displays. Before, the box read `progress.hoursRequired`. Progress only carries hours on the minors' hours track, so for adults and finished programs the box showed the school default whatever was on file. Now that saving works, that would have made a saved change look lost.
+- **Validation:** create has never had a route check for this field. Update adds `validateNumeric(['hoursRequired'])`, so a non-number is a 400 rather than a database error. Neither route has a range check.
+- **Frontend:** StudentModal sends `hoursRequired` on edit **only when the box changed**. So an edit that leaves it alone never trips a refusal: a DE-only student (the box shows the school default), a finished program, or a certificate on file. A refusal shows the server's message, and the form stays open with what was typed. It used to be an unhandled promise rejection.
+
+**2. Instructor hourly rate: empty = "not set".**
+- **Model:** `instructors.hourly_rate` is nullable. NULL means "not set": the Instructors list shows N/A, and earnings give no rate. Create already stored an empty or 0 rate as NULL (`data.hourlyRate || null`), but update stored it as-is, so clearing the box saved $0.00.
+- **Now:**
+  - Update matches create.
+  - InstructorModal sends `hourlyRate: null` for an empty or 0 box.
+  - The box says "Leave empty if no rate is set - it shows as N/A, never $0."
+- No field is required, because a rate can genuinely be unknown, for example for instructors added in onboarding.
+
+**3. Settings number boxes: 0 saves where it means something, otherwise a clear message.**
+
+The boxes used to swap an emptied or 0 box for a hidden fallback (150, 24, 120…), so 0 could never be saved. Now:
+- An emptied box is 0.
+- Save checks each box against its floor. A refused Save sends nothing, and shows the message under the box and in a "Not saved: …" line by the Save button. The messages update as you type.
+- The server applies the same rules, with the same wording, at the route layer (`validateNumberFloors` in `middleware/validate.ts`, on `PUT /tenant/settings` and `PUT /availability/settings`), so onboarding and API callers get the same 400.
+
+| Box (field) | 0 allowed? | Rule | Why |
+|---|---|---|---|
+| Default Hours Required per Student (`defaultHoursRequired`) | No | > 0 | Every new behind-the-wheel enrollment would start needing 0 hours |
+| Default Hours Required per DE Enrollment (`defaultDeHoursRequired`) | No | > 0 | Same, for driver education |
+| Default Classroom DE Cost (`defaultDeClassroomCost`) | No | > 0 | Only a prefill. A single enrollment can still be $0 |
+| Default Online DE Cost (`defaultDeOnlineCost`) | No | > 0 | Same |
+| Archive Inactivity Grace Period (`archiveInactivityGraceDays`) | No | ≥ 1 | 0 days would make students archive-eligible immediately |
+| Standard Lesson Length (`standardLessonLengthMinutes`) | No | > 0 | Divides required hours into a lesson count |
+| Default Lesson Cost (`defaultLessonCost`) | No | > 0 | Only a prefill. A single lesson can still be booked at $0 |
+| Max Lessons per Student per Day (`maxLessonsPerStudentPerDay`) | No | ≥ 1 | 0 blocks every booking |
+| Cancellation / No-Show Fee (`cancellationFeeAmount`) | No | > 0 | A $0 fee would still flag every no-show as an outstanding $0 fee. The message points to a 0-hour window for "no late fee" |
+| Late Cancellation Window (`cancellationFeeWindowHours`) | **Yes** | ≥ 0 | 0 hours = no late-cancellation fee (no-shows are still flagged). `lessonService` and `closeOutService` already treat 0 that way. The description now says so |
+| Scheduling: Default Lesson Duration (`defaultLessonDuration`) | No | > 0 | A 0-minute lesson |
+| Scheduling: Buffer Time Between Lessons (`bufferTimeBetweenLessons`) | **Yes** | ≥ 0 | No buffer is valid (the "None" chip). A saved 0 used to reload as 30 (`\|\| 30`); it now loads as 0 |
+| Scheduling: Default Max Students Per Instructor Per Day (`defaultMaxStudentsPerDay`) | No | ≥ 1 | 0 means no lessons |
+
+Driver Education Discount already saved 0 (no discount) and is unchanged.
+
+Tests: TESTING.md §2.121.
+
 ---
 
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).
