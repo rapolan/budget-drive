@@ -147,7 +147,8 @@ const ProfileRoute: React.FC = () => {
 const ADMIN_STAFF_ROLES = ['owner', 'admin', 'staff'] as const;
 const ADMIN_ONLY_ROLES = ['owner', 'admin'] as const;
 
-function AppRoutes() {
+// Exported for App.routes.test.tsx (the real route table under a MemoryRouter).
+export function AppRoutes() {
   return (
     <Routes>
       {/* Public route - Login */}
