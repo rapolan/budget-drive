@@ -3244,7 +3244,7 @@ Every finding left needs a major version:
   - `node-cron` and its `uuid` (moderate): #78, done in #108 (§82);
   - `@bsv/sdk` < 2 (moderate): no PR yet. BSV is off (`BSV_ENABLED=false`), so the SDK is never called.
 - **Frontend production:** `react-router` / `react-router-dom` (high): #92, done in #110 (§84).
-- **Dev only:** the eslint 8 / typescript-eslint 6-7 chain (`glob`, `minimatch`, `rimraf`, `flat-cache`, `file-entry-cache`): #93 and #102 (#93 replaced by #107), done in chore/eslint-10 (§85).
+- **Dev only:** the eslint 8 / typescript-eslint 6-7 chain (`glob`, `minimatch`, `rimraf`, `flat-cache`, `file-entry-cache`): #93 and #102 (#93 replaced by #107), done in #111 (§85).
 
 `semver` (backend production, moderate) was fixed by the refresh.
 
