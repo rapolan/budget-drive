@@ -3243,7 +3243,7 @@ Every finding left needs a major version:
   - `nodemailer` (high): #82, replaced by #106 (§83);
   - `node-cron` and its `uuid` (moderate): #78, done in #108 (§82);
   - `@bsv/sdk` < 2 (moderate): no PR yet. BSV is off (`BSV_ENABLED=false`), so the SDK is never called.
-- **Frontend production:** `react-router` / `react-router-dom` (high): #92, done in chore/react-router-7 (§84).
+- **Frontend production:** `react-router` / `react-router-dom` (high): #92, done in #110 (§84).
 - **Dev only:** the eslint 8 / typescript-eslint 6-7 chain (`glob`, `minimatch`, `rimraf`, `flat-cache`, `file-entry-cache`): #93 and #102.
 
 `semver` (backend production, moderate) was fixed by the refresh.
@@ -3269,7 +3269,7 @@ Every finding left needs a major version:
   - npm exited non-zero with no high finding to explain it;
   - the report is unreadable.
 - Permissions: `contents: read`.
-- It is **red until #106 (which replaced #82) and the react-router 7 PR (chore/react-router-7, which replaced #92) are merged** (nodemailer, react-router). Operator steps: OPERATIONS.md §11.
+- It is **red until #106 (which replaced #82) and #110 (which replaced #92) are merged** (nodemailer, react-router). Operator steps: OPERATIONS.md §11.
 
 Tests: TESTING.md §2.115.
 
