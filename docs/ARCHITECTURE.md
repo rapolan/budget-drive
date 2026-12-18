@@ -3244,7 +3244,7 @@ Every finding left needs a major version:
   - `node-cron` and its `uuid` (moderate): #78, done in #108 (§82);
   - `@bsv/sdk` < 2 (moderate): no PR yet. BSV is off (`BSV_ENABLED=false`), so the SDK is never called.
 - **Frontend production:** `react-router` / `react-router-dom` (high): #92, done in #110 (§84).
-- **Dev only:** the eslint 8 / typescript-eslint 6-7 chain (`glob`, `minimatch`, `rimraf`, `flat-cache`, `file-entry-cache`): #93 and #102.
+- **Dev only:** the eslint 8 / typescript-eslint 6-7 chain (`glob`, `minimatch`, `rimraf`, `flat-cache`, `file-entry-cache`): #93 and #102 (#93 replaced by #107), done in chore/eslint-10 (§85).
 
 `semver` (backend production, moderate) was fixed by the refresh.
 
@@ -3336,6 +3336,48 @@ The data-router flags (`v7_fetcherPersist`, `v7_normalizeFormMethod`, `v7_partia
 **App code changed:** only `App.tsx`. `AppRoutes` is now exported so the new route-table test can render it, and the `BrowserRouter` `future` prop came and went.
 
 Tests: TESTING.md §2.118.
+
+---
+
+## 85. ESLint 10 and typescript-eslint 8, flat config (chore/eslint-10)
+
+Dev tooling only, for both packages (Dependabot #107 frontend and #102 backend). Nothing ships to production.
+
+**Versions:**
+
+| Package | Backend | Frontend |
+|---|---|---|
+| `eslint` | 8.57 → 10.17 | 8.57 → 10.17 |
+| `@typescript-eslint/eslint-plugin` and `parser` | 7.18 → 8.76 | 6.21 → 8.76 |
+| `@eslint/js` (**new**) | 10.0.1 | 10.0.1 |
+| `eslint-plugin-react-hooks` | – | 4.6 → 7.1.1 |
+| `eslint-plugin-react-refresh` | – | unchanged (`^0.4.5`, 0.4.26 installed) |
+
+**Why the two extra packages:**
+- ESLint 10 no longer bundles `@eslint/js`, and in flat config `eslint:recommended` lives only there.
+- `eslint-plugin-react-hooks` 4.x peers on ESLint ≤ 8. 7.x is the only line that supports 10.
+- `globals` isn't needed: typescript-eslint's flat config turns `no-undef` off for `.ts`/`.tsx`, and we lint nothing else.
+
+**Config:** each package's `.eslintrc.json` became an `eslint.config.js`. The backend one is CommonJS and the frontend one ES module, matching each `package.json` `"type"`. The lint scripts dropped `--ext`: the file set now comes from the config, which lints `**/*.ts` (backend) and `**/*.{ts,tsx}` (frontend) and ignores `dist`, `node_modules` and JS files. The warning caps are unchanged (backend 142, frontend 112).
+
+**Same rules.** The rule set is `eslint:recommended` + typescript-eslint `flat/recommended` + the old overrides. On top of that, these defaults that changed between majors are pinned back:
+- **`no-unused-vars` `caughtErrors: 'none'`:** the old default. typescript-eslint 8 changed it to `'all'`.
+- **`no-var-requires` on, `no-require-imports` off:** typescript-eslint 8 replaced the first with the second (stricter) in `recommended`. `no-var-requires` is deprecated but still present.
+- **`no-useless-assignment` and `preserve-caught-error` off:** both are new in ESLint 10's `eslint:recommended`.
+- **Frontend `*.d.ts`: `no-unused-vars` off.** typescript-eslint 8 reports the ambient `interface ImportMeta` in `env.d.ts` as unused.
+- **react-hooks:** only `rules-of-hooks` (error) and `exhaustive-deps` (warn), as in 4.x's `recommended`. The React Compiler rules in 7.x's `recommended` are not adopted.
+- **Unused `eslint-disable` comments:** the backend didn't report them before and doesn't now (`reportUnusedDisableDirectives: 'off'`). The frontend still passes `--report-unused-disable-directives`.
+
+**Result:** identical lint output to ESLint 8. Both packages lint the same files (334 backend, 409 frontend), with the same findings by file, line and rule: backend 0 errors / 141 warnings, frontend 0 errors / 111 warnings (TESTING §2.119). The full `npm audit`, dev included, went from 12 to 1 findings (backend, `@bsv/sdk` only) and from 11 (6 high) to 0 (frontend).
+
+**Possible later changes** (not adopted here). These are what the new rules would flag today:
+- `no-useless-assignment`, 11 hits. Backend: `signupInviteCli.test.ts:64`, `availabilityService.ts:518`, `closeOutService.ts:452`, `paymentService.ts:775`, `schedulingService.ts:89`, `userService.ts:307` and `:522`. Frontend: `DateRangeFilter.tsx:44-45`.
+- `preserve-caught-error`, 2 hits: `googleCalendarService.ts:240`, `utils/jwt.ts:41`.
+- `no-require-imports`, 3 hits: `goLiveScriptsUtcRealDb.integration.test.ts:6`, `scripts/seedLocalTestData.ts:30`, `services/Ledger/index.ts:27`.
+- `caughtErrors: 'all'`, 4 hits.
+- react-hooks 7's React Compiler rules.
+
+Tests: TESTING.md §2.119.
 
 ---
 
