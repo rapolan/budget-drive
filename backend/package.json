@@ -40,7 +40,7 @@
     "google-auth-library": "^11.2.0",
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.2",
-    "morgan": "^1.10.0",
+    "morgan": "^1.12.1",
     "node-cron": "^3.0.3",
     "nodemailer": "^7.0.10",
     "pg": "^8.12.0"
