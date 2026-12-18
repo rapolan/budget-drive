@@ -56,6 +56,70 @@ const TIMEZONE_OPTIONS: { value: string; label: string }[] = [
   { value: 'UTC', label: 'UTC' },
 ];
 
+// Number boxes with a floor (fix/112-followups, docs/ARCHITECTURE.md §87).
+// An emptied box is 0 - never a hidden fallback (it used to save 150/24/120
+// in its place). Where 0 means something it saves; where it never does, Save
+// is refused with the same plain-words message the server gives
+// (backend: TENANT_SETTINGS_NUMBER_FLOORS, SCHEDULING_SETTINGS_NUMBER_FLOORS).
+interface NumberFloor {
+  label: string;
+  min: number;
+  allowMin: boolean;
+  hint?: string;
+}
+const GENERAL_NUMBER_FLOORS: Record<string, NumberFloor> = {
+  defaultHoursRequired: { label: 'Default Hours Required per Student', min: 0, allowMin: false },
+  defaultDeHoursRequired: { label: 'Default Hours Required per Driver Education Enrollment', min: 0, allowMin: false },
+  defaultDeClassroomCost: { label: 'Default Classroom Driver Education Cost', min: 0, allowMin: false },
+  defaultDeOnlineCost: { label: 'Default Online Driver Education Cost', min: 0, allowMin: false },
+  archiveInactivityGraceDays: { label: 'Archive Inactivity Grace Period', min: 1, allowMin: true },
+  standardLessonLengthMinutes: { label: 'Standard Lesson Length', min: 0, allowMin: false },
+  defaultLessonCost: { label: 'Default Lesson Cost', min: 0, allowMin: false },
+  maxLessonsPerStudentPerDay: { label: 'Max Lessons per Student per Day', min: 1, allowMin: true },
+  cancellationFeeAmount: {
+    label: 'Cancellation / No-Show Fee',
+    min: 0,
+    allowMin: false,
+    hint: 'For no late-cancellation fee, set the Late Cancellation Window to 0 hours.',
+  },
+  cancellationFeeWindowHours: { label: 'Late Cancellation Window', min: 0, allowMin: true },
+};
+const SCHEDULING_NUMBER_FLOORS: Record<string, NumberFloor> = {
+  defaultLessonDuration: { label: 'Default Lesson Duration', min: 0, allowMin: false },
+  bufferTimeBetweenLessons: { label: 'Buffer Time Between Lessons', min: 0, allowMin: true },
+  defaultMaxStudentsPerDay: { label: 'Default Max Students Per Instructor Per Day', min: 1, allowMin: true },
+};
+
+/** Field -> message, for every box below its floor. */
+const numberFloorProblems = (values: Record<string, unknown>, floors: Record<string, NumberFloor>) => {
+  const problems: Record<string, string> = {};
+  for (const [field, { label, min, allowMin, hint }] of Object.entries(floors)) {
+    const value = Number(values[field]);
+    if (Number.isNaN(value)) {
+      problems[field] = `${label} must be a number.`;
+    } else if (allowMin ? value < min : value <= min) {
+      const rule =
+        allowMin && min === 0 ? "can't be less than 0" : allowMin ? `must be at least ${min}` : `must be more than ${min}`;
+      problems[field] = `${label} ${rule}.${hint ? ` ${hint}` : ''}`;
+    }
+  }
+  return problems;
+};
+
+/** The red line under a box whose number Save refused. */
+const FloorError: React.FC<{ message?: string }> = ({ message }) =>
+  message ? <p className="mt-2 text-xs text-status-danger-text">{message}</p> : null;
+
+/** By the Save button, so a phone user sees why nothing saved. */
+const FloorSummary: React.FC<{ problems: Record<string, string> }> = ({ problems }) => {
+  const messages = Object.values(problems);
+  return messages.length > 0 ? (
+    <p role="alert" className="text-sm text-status-danger-text">
+      Not saved: {messages.join(' ')}
+    </p>
+  ) : null;
+};
+
 type SettingsTab = 'general' | 'team' | 'features' | 'scheduling' | 'branding' | 'notifications';
 
 /**
@@ -262,8 +326,16 @@ const GeneralSettings: React.FC = () => {
     },
   });
 
+  // After a refused Save, the floor messages follow the boxes live (§87).
+  const [checkFloors, setCheckFloors] = useState(false);
+  const floorProblems = checkFloors ? numberFloorProblems(form, GENERAL_NUMBER_FLOORS) : {};
+
   const handleSave = () => {
     setMessage(null);
+    if (Object.keys(numberFloorProblems(form, GENERAL_NUMBER_FLOORS)).length > 0) {
+      setCheckFloors(true);
+      return;
+    }
     saveMutation.mutate();
   };
 
@@ -488,9 +560,10 @@ const GeneralSettings: React.FC = () => {
           <div className="flex items-center gap-3">
             <NumberInput
               id="settings-default-hours-required"
+              aria-invalid={!!floorProblems.defaultHoursRequired}
               value={form.defaultHoursRequired}
               onValueChange={defaultHoursRequired => setForm(f => ({ ...f, defaultHoursRequired }))}
-              parse={text => parseFloat(text) || 6}
+              parse={text => parseFloat(text) || 0}
               min="1" max="100" step="0.5"
               className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
             />
@@ -513,6 +586,7 @@ const GeneralSettings: React.FC = () => {
               ))}
             </div>
           </div>
+          <FloorError message={floorProblems.defaultHoursRequired} />
         </div>
         <div>
           <label htmlFor="settings-default-de-hours-required" className="block text-sm font-medium text-tx-secondary mb-1">Default Hours Required per Driver Education Enrollment</label>
@@ -520,14 +594,16 @@ const GeneralSettings: React.FC = () => {
           <div className="flex items-center gap-3">
             <NumberInput
               id="settings-default-de-hours-required"
+              aria-invalid={!!floorProblems.defaultDeHoursRequired}
               value={form.defaultDeHoursRequired}
               onValueChange={defaultDeHoursRequired => setForm(f => ({ ...f, defaultDeHoursRequired }))}
-              parse={text => parseFloat(text) || 30}
+              parse={text => parseFloat(text) || 0}
               min="1" max="100" step="0.5"
               className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
             />
             <span className="text-sm text-tx-secondary">hours</span>
           </div>
+          <FloorError message={floorProblems.defaultDeHoursRequired} />
         </div>
         <div>
           <label htmlFor="settings-default-de-classroom-cost" className="block text-sm font-medium text-tx-secondary mb-1">Default Classroom Driver Education Cost</label>
@@ -536,13 +612,15 @@ const GeneralSettings: React.FC = () => {
             <span className="text-sm text-tx-secondary">$</span>
             <NumberInput
               id="settings-default-de-classroom-cost"
+              aria-invalid={!!floorProblems.defaultDeClassroomCost}
               value={form.defaultDeClassroomCost}
               onValueChange={defaultDeClassroomCost => setForm(f => ({ ...f, defaultDeClassroomCost }))}
-              parse={text => parseFloat(text) || 150}
+              parse={text => parseFloat(text) || 0}
               min="0" step="0.01"
               className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
             />
           </div>
+          <FloorError message={floorProblems.defaultDeClassroomCost} />
         </div>
         <div>
           <label htmlFor="settings-default-de-online-cost" className="block text-sm font-medium text-tx-secondary mb-1">Default Online Driver Education Cost</label>
@@ -551,13 +629,15 @@ const GeneralSettings: React.FC = () => {
             <span className="text-sm text-tx-secondary">$</span>
             <NumberInput
               id="settings-default-de-online-cost"
+              aria-invalid={!!floorProblems.defaultDeOnlineCost}
               value={form.defaultDeOnlineCost}
               onValueChange={defaultDeOnlineCost => setForm(f => ({ ...f, defaultDeOnlineCost }))}
-              parse={text => parseFloat(text) || 150}
+              parse={text => parseFloat(text) || 0}
               min="0" step="0.01"
               className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
             />
           </div>
+          <FloorError message={floorProblems.defaultDeOnlineCost} />
         </div>
         <div>
           <label htmlFor="settings-archive-inactivity-grace-days" className="block text-sm font-medium text-tx-secondary mb-1">Archive Inactivity Grace Period</label>
@@ -565,14 +645,16 @@ const GeneralSettings: React.FC = () => {
           <div className="flex items-center gap-3">
             <NumberInput
               id="settings-archive-inactivity-grace-days"
+              aria-invalid={!!floorProblems.archiveInactivityGraceDays}
               value={form.archiveInactivityGraceDays}
               onValueChange={archiveInactivityGraceDays => setForm(f => ({ ...f, archiveInactivityGraceDays }))}
-              parse={text => parseInt(text, 10) || 90}
+              parse={text => parseInt(text, 10) || 0}
               min="1" max="3650" step="1"
               className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
             />
             <span className="text-sm text-tx-secondary">days</span>
           </div>
+          <FloorError message={floorProblems.archiveInactivityGraceDays} />
         </div>
         <div>
           <label htmlFor="settings-standard-lesson-length" className="block text-sm font-medium text-tx-secondary mb-1">Standard Lesson Length</label>
@@ -580,9 +662,10 @@ const GeneralSettings: React.FC = () => {
           <div className="flex items-center gap-3">
             <NumberInput
               id="settings-standard-lesson-length"
+              aria-invalid={!!floorProblems.standardLessonLengthMinutes}
               value={form.standardLessonLengthMinutes}
               onValueChange={standardLessonLengthMinutes => setForm(f => ({ ...f, standardLessonLengthMinutes }))}
-              parse={text => parseInt(text, 10) || 120}
+              parse={text => parseInt(text, 10) || 0}
               min="30" max="240" step="15"
               className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
             />
@@ -605,6 +688,7 @@ const GeneralSettings: React.FC = () => {
               ))}
             </div>
           </div>
+          <FloorError message={floorProblems.standardLessonLengthMinutes} />
         </div>
         <div>
           <label htmlFor="settings-default-lesson-cost" className="block text-sm font-medium text-tx-secondary mb-1">Default Lesson Cost</label>
@@ -613,9 +697,10 @@ const GeneralSettings: React.FC = () => {
             <span className="text-sm text-tx-secondary">$</span>
             <NumberInput
               id="settings-default-lesson-cost"
+              aria-invalid={!!floorProblems.defaultLessonCost}
               value={form.defaultLessonCost}
               onValueChange={defaultLessonCost => setForm(f => ({ ...f, defaultLessonCost }))}
-              parse={text => parseFloat(text) || 150}
+              parse={text => parseFloat(text) || 0}
               min="0" step="0.01"
               className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
             />
@@ -637,6 +722,7 @@ const GeneralSettings: React.FC = () => {
               ))}
             </div>
           </div>
+          <FloorError message={floorProblems.defaultLessonCost} />
         </div>
         <div>
           <label htmlFor="settings-max-lessons-per-student-per-day" className="block text-sm font-medium text-tx-secondary mb-1">Max Lessons per Student per Day</label>
@@ -644,9 +730,10 @@ const GeneralSettings: React.FC = () => {
           <div className="flex items-center gap-3">
             <NumberInput
               id="settings-max-lessons-per-student-per-day"
+              aria-invalid={!!floorProblems.maxLessonsPerStudentPerDay}
               value={form.maxLessonsPerStudentPerDay}
               onValueChange={maxLessonsPerStudentPerDay => setForm(f => ({ ...f, maxLessonsPerStudentPerDay }))}
-              parse={text => parseInt(text, 10) || 1}
+              parse={text => parseInt(text, 10) || 0}
               min="1" max="10" step="1"
               className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
             />
@@ -669,6 +756,7 @@ const GeneralSettings: React.FC = () => {
               ))}
             </div>
           </div>
+          <FloorError message={floorProblems.maxLessonsPerStudentPerDay} />
         </div>
       </div>
 
@@ -740,9 +828,10 @@ const GeneralSettings: React.FC = () => {
             <span className="text-sm text-tx-secondary">$</span>
             <NumberInput
               id="settings-cancellation-fee-amount"
+              aria-invalid={!!floorProblems.cancellationFeeAmount}
               value={form.cancellationFeeAmount}
               onValueChange={cancellationFeeAmount => setForm(f => ({ ...f, cancellationFeeAmount }))}
-              parse={text => parseFloat(text) || 50}
+              parse={text => parseFloat(text) || 0}
               min="0" step="0.01"
               className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
             />
@@ -764,17 +853,19 @@ const GeneralSettings: React.FC = () => {
               ))}
             </div>
           </div>
+          <FloorError message={floorProblems.cancellationFeeAmount} />
         </div>
         <div>
           <label htmlFor="settings-cancellation-fee-window-hours" className="block text-sm font-medium text-tx-secondary mb-1">Late Cancellation Window</label>
-          <p className="text-xs text-tx-muted mb-3">Cancelling within this many hours of the lesson's start flags the fee above. Cancelling earlier flags nothing.</p>
+          <p className="text-xs text-tx-muted mb-3">Cancelling within this many hours of the lesson's start flags the fee above. Cancelling earlier flags nothing. 0 hours = no late-cancellation fee (a no-show is still flagged).</p>
           <div className="flex items-center gap-3">
             <NumberInput
               id="settings-cancellation-fee-window-hours"
+              aria-invalid={!!floorProblems.cancellationFeeWindowHours}
               value={form.cancellationFeeWindowHours}
               onValueChange={cancellationFeeWindowHours => setForm(f => ({ ...f, cancellationFeeWindowHours }))}
-              parse={text => parseInt(text, 10) || 24}
-              min="1" max="168" step="1"
+              parse={text => parseInt(text, 10) || 0}
+              min="0" max="168" step="1"
               className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
             />
             <span className="text-sm text-tx-secondary">hours</span>
@@ -796,6 +887,7 @@ const GeneralSettings: React.FC = () => {
               ))}
             </div>
           </div>
+          <FloorError message={floorProblems.cancellationFeeWindowHours} />
         </div>
         <div>
           <span id="settings-cancellation-fee-payee-label" className="block text-sm font-medium text-tx-secondary mb-1">Who Collects the Fee</span>
@@ -822,7 +914,8 @@ const GeneralSettings: React.FC = () => {
         </div>
       </div>
 
-      <div className="flex justify-end pt-2">
+      <div className="flex flex-col items-end gap-2 pt-2">
+        <FloorSummary problems={floorProblems} />
         <button
           type="button"
           onClick={handleSave}
@@ -858,9 +951,10 @@ const SchedulingSettings: React.FC = () => {
   // elsewhere invalidates the query).
   React.useEffect(() => {
     if (!settingsData) return;
-    setDefaultLessonDuration(settingsData.defaultLessonDuration || 120);
-    setBufferTimeBetweenLessons(settingsData.bufferTimeBetweenLessons || 30);
-    setDefaultMaxStudentsPerDay(settingsData.defaultMaxStudentsPerDay || 3);
+    // `??`, not `||`: a saved 0 buffer ("None") must load as 0, not 30 (§87).
+    setDefaultLessonDuration(settingsData.defaultLessonDuration ?? 120);
+    setBufferTimeBetweenLessons(settingsData.bufferTimeBetweenLessons ?? 30);
+    setDefaultMaxStudentsPerDay(settingsData.defaultMaxStudentsPerDay ?? 3);
   }, [settingsData]);
 
   const saveMutation = useMutation({
@@ -880,8 +974,18 @@ const SchedulingSettings: React.FC = () => {
     },
   });
 
+  // Same check as General (§87): 0 buffer saves; 0 duration or 0 students is
+  // refused with a message, live once a Save has been refused.
+  const [checkFloors, setCheckFloors] = useState(false);
+  const schedulingValues = { defaultLessonDuration, bufferTimeBetweenLessons, defaultMaxStudentsPerDay };
+  const floorProblems = checkFloors ? numberFloorProblems(schedulingValues, SCHEDULING_NUMBER_FLOORS) : {};
+
   const handleSave = () => {
     setMessage(null);
+    if (Object.keys(numberFloorProblems(schedulingValues, SCHEDULING_NUMBER_FLOORS)).length > 0) {
+      setCheckFloors(true);
+      return;
+    }
     saveMutation.mutate();
   };
 
@@ -939,6 +1043,7 @@ const SchedulingSettings: React.FC = () => {
           <div className="flex items-center space-x-4">
             <NumberInput
               id="lesson-duration"
+              aria-invalid={!!floorProblems.defaultLessonDuration}
               value={defaultLessonDuration}
               onValueChange={setDefaultLessonDuration}
               parse={text => parseInt(text) || 0}
@@ -953,6 +1058,7 @@ const SchedulingSettings: React.FC = () => {
               ({(defaultLessonDuration / 60).toFixed(1)} hours)
             </span>
           </div>
+          <FloorError message={floorProblems.defaultLessonDuration} />
           <div className="mt-3 flex space-x-2">
             <button
               type="button"
@@ -996,6 +1102,7 @@ const SchedulingSettings: React.FC = () => {
           <div className="flex items-center space-x-4">
             <NumberInput
               id="buffer-time"
+              aria-invalid={!!floorProblems.bufferTimeBetweenLessons}
               value={bufferTimeBetweenLessons}
               onValueChange={setBufferTimeBetweenLessons}
               parse={text => parseInt(text) || 0}
@@ -1007,6 +1114,7 @@ const SchedulingSettings: React.FC = () => {
             />
             <span className="text-tx-secondary">minutes</span>
           </div>
+          <FloorError message={floorProblems.bufferTimeBetweenLessons} />
           <div className="mt-3 flex space-x-2">
             <button
               type="button"
@@ -1050,6 +1158,7 @@ const SchedulingSettings: React.FC = () => {
           <div className="flex items-center space-x-4">
             <NumberInput
               id="max-students"
+              aria-invalid={!!floorProblems.defaultMaxStudentsPerDay}
               value={defaultMaxStudentsPerDay}
               onValueChange={setDefaultMaxStudentsPerDay}
               parse={text => parseInt(text) || 0}
@@ -1060,6 +1169,7 @@ const SchedulingSettings: React.FC = () => {
             />
             <span className="text-tx-secondary">students</span>
           </div>
+          <FloorError message={floorProblems.defaultMaxStudentsPerDay} />
           <div className="mt-3 flex space-x-2">
             <button
               type="button"
@@ -1135,7 +1245,8 @@ const SchedulingSettings: React.FC = () => {
         </div>
 
         {/* Save Button */}
-        <div className="flex justify-end">
+        <div className="flex flex-col items-end gap-2">
+          <FloorSummary problems={floorProblems} />
           <button
             type="button"
             onClick={handleSave}

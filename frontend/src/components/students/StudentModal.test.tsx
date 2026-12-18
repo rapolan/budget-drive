@@ -15,6 +15,7 @@ vi.mock('@/api', async () => {
     studentsApi: {
       ...actual.studentsApi,
       create: vi.fn(),
+      update: vi.fn(),
       createWithGuardian: vi.fn(),
       getById: vi.fn().mockResolvedValue({ data: { hasCompletedInternalDe: false } }),
       archive: vi.fn(),
@@ -3270,5 +3271,110 @@ describe('StudentModal - training hours box shows what is typed, saves exactly t
     await user.tab();
     expect(box.value).toBe('0');
     expect((await submitNewStudent()).hoursRequired).toBe(0);
+  });
+});
+
+// fix/112-followups (docs/ARCHITECTURE.md section 87): Edit Student ->
+// Training Hours is saved (it used to be ignored on update). The box sends
+// hoursRequired only when it was changed, so an edit that leaves it alone
+// (a DE-only student, a finished program, a certificate on file) never trips
+// the server's refusal to change hours it cannot change.
+describe('StudentModal edit - Training Hours is saved when changed', () => {
+  const withHours = (hoursRequired: number) =>
+    editableStudent({
+      firstName: 'Existing',
+      lastName: 'Student',
+      phone: '(555) 555-0100', // a full phone, or Save Changes stays disabled
+      progress: { hoursRequired } as Student['progress'],
+    });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (studentsApi.update as ReturnType<typeof vi.fn>).mockResolvedValue({ data: { id: 'student-1' } });
+  });
+
+  const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+  const sentBody = () => (studentsApi.update as ReturnType<typeof vi.fn>).mock.calls[0][1];
+
+  it('shows the hours on file, and a changed number is sent with the edit', async () => {
+    const user = userEvent.setup();
+    renderModal(withHours(6));
+    const box = screen.getByTitle('Training hours required') as HTMLInputElement;
+    expect(box.value).toBe('6');
+
+    await user.clear(box);
+    await user.type(box, '7.5');
+    save();
+
+    await waitFor(() => expect(studentsApi.update).toHaveBeenCalled());
+    expect((studentsApi.update as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe('student-1');
+    expect(sentBody().hoursRequired).toBe(7.5);
+  });
+
+  it("an adult (lessons track: no hours in progress) opens showing their program's own hours, not the school default", () => {
+    renderModal(
+      editableStudent({
+        firstName: 'Existing',
+        lastName: 'Student',
+        phone: '(555) 555-0100',
+        dateOfBirth: new Date('1990-01-01'),
+        progress: { track: 'lessons' } as Student['progress'],
+        activeEnrollment: {
+          id: 'enrollment-1',
+          programType: 'driver_training',
+          status: 'active',
+          enrollmentDate: new Date('2026-01-01'),
+          completed: false,
+          completionReason: null,
+          withdrawnReason: null,
+          hoursRequired: 2.5,
+        },
+      })
+    );
+    expect((screen.getByTitle('Training hours required') as HTMLInputElement).value).toBe('2.5');
+  });
+
+  it('an edit that leaves the box alone does not send hoursRequired', async () => {
+    renderModal(withHours(6));
+    fireEvent.change(document.getElementsByName('student_firstname_input')[0], { target: { value: 'Renamed' } });
+    save();
+
+    await waitFor(() => expect(studentsApi.update).toHaveBeenCalled());
+    expect(sentBody()).not.toHaveProperty('hoursRequired');
+    expect(sentBody().firstName).toBe('Renamed');
+  });
+
+  it('typing the same number back is "unchanged" too', async () => {
+    const user = userEvent.setup();
+    renderModal(withHours(6));
+    const box = screen.getByTitle('Training hours required') as HTMLInputElement;
+    await user.clear(box);
+    await user.type(box, '6');
+    save();
+
+    await waitFor(() => expect(studentsApi.update).toHaveBeenCalled());
+    expect(sentBody()).not.toHaveProperty('hoursRequired');
+  });
+
+  it("the server's reason is shown when it refuses the change, and the form stays open", async () => {
+    const onClose = vi.fn();
+    (studentsApi.update as ReturnType<typeof vi.fn>).mockRejectedValue(
+      Object.assign(new Error('Request failed with status code 409'), {
+        response: {
+          status: 409,
+          data: { error: 'Training hours cannot change: a certificate is already on file for this program.' },
+        },
+      })
+    );
+    const user = userEvent.setup();
+    renderModal(withHours(6), { onClose });
+    const box = screen.getByTitle('Training hours required') as HTMLInputElement;
+    await user.clear(box);
+    await user.type(box, '10');
+    save();
+
+    expect(await screen.findByText(/a certificate is already on file/i)).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(box.value).toBe('10');
   });
 });

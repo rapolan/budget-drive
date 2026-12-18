@@ -16,8 +16,19 @@ import {
   validateTimeFields,
   validateTimeFieldsInList,
   validateOneOf,
+  validateNumberFloors,
+  NumberFloorRule,
 } from '../middleware/validate';
 import { TIME_OFF_REASONS } from '../utils/timeOffReasons';
+
+// Settings > Scheduling's boxes (fix/112-followups, docs/ARCHITECTURE.md
+// section 87): no buffer (0) is valid; a 0-minute lesson or a 0-student day
+// never is. Labels match the Scheduling tab, which shows the same messages.
+const SCHEDULING_SETTINGS_NUMBER_FLOORS: NumberFloorRule[] = [
+  { field: 'defaultLessonDuration', label: 'Default Lesson Duration', min: 0, allowMin: false },
+  { field: 'bufferTimeBetweenLessons', label: 'Buffer Time Between Lessons', min: 0, allowMin: true },
+  { field: 'defaultMaxStudentsPerDay', label: 'Default Max Students Per Instructor Per Day', min: 1, allowMin: true },
+];
 
 const router = Router();
 
@@ -123,6 +134,7 @@ router.get(
 router.put(
   '/availability/settings',
   settingsWriters,
+  validateNumberFloors(SCHEDULING_SETTINGS_NUMBER_FLOORS),
   availabilityController.updateSchedulingSettings
 );
 

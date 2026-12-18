@@ -182,8 +182,10 @@ export const updateInstructor = async (
       values.push(data.status);
     }
     if (data.hourlyRate !== undefined) {
+      // Empty or 0 = "not set" (NULL), same as createInstructor above - never
+      // a silent $0.00 rate (fix/112-followups, docs/ARCHITECTURE.md §87).
       fields.push(`hourly_rate = $${paramCount++}`);
-      values.push(data.hourlyRate);
+      values.push(data.hourlyRate || null);
     }
     if (data.employmentType !== undefined) {
       fields.push(`employment_type = $${paramCount++}`);

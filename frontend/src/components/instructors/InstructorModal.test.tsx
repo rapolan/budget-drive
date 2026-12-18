@@ -13,6 +13,7 @@ vi.mock('@/api', async () => {
     instructorsApi: {
       ...actual.instructorsApi,
       create: vi.fn(),
+      update: vi.fn(),
     },
   };
 });
@@ -396,5 +397,87 @@ describe('InstructorModal - hourly rate box shows what is typed, saves exactly t
     await waitFor(() =>
       expect(instructorsApi.create).toHaveBeenCalledWith(expect.objectContaining({ hourlyRate: sent }))
     );
+  });
+});
+
+// fix/112-followups (docs/ARCHITECTURE.md section 87): an empty hourly rate
+// means "not set" (stored NULL, the list shows N/A) - it is never sent as $0.
+describe('InstructorModal - an empty hourly rate is "not set", never $0', () => {
+  const existing = {
+    id: 'instructor-1',
+    tenantId: 'tenant-1',
+    fullName: 'Jane Doe',
+    email: 'jane.doe@example.com',
+    phone: '5550100',
+    employmentType: 'w2_employee',
+    hireDate: new Date('2026-01-01'),
+    status: 'active',
+    hourlyRate: '25.00' as unknown as number,
+    createdAt: new Date('2026-01-01'),
+    updatedAt: new Date('2026-01-01'),
+  } as Instructor;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (instructorsApi.update as ReturnType<typeof vi.fn>).mockResolvedValue({ data: { id: 'instructor-1' } });
+    (instructorsApi.create as ReturnType<typeof vi.fn>).mockResolvedValue({ data: { id: 'instructor-2' } });
+  });
+
+  it('says next to the box that empty means not set', () => {
+    renderModalEditing(existing);
+    expect(screen.getByText(/leave empty if no rate is set/i)).toBeInTheDocument();
+  });
+
+  it('editing: clearing a $25.00 rate saves "not set" (null), not 0', async () => {
+    const user = userEvent.setup();
+    renderModalEditing(existing);
+
+    const box = screen.getByPlaceholderText('35.00') as HTMLInputElement;
+    await user.clear(box);
+    await user.click(screen.getByRole('button', { name: /update instructor/i }));
+
+    await waitFor(() => expect(instructorsApi.update).toHaveBeenCalled());
+    const sent = (instructorsApi.update as ReturnType<typeof vi.fn>).mock.calls[0][1];
+    expect(sent.hourlyRate).toBeNull();
+  });
+
+  it('editing: typing 0 also saves "not set" (null), never $0', async () => {
+    const user = userEvent.setup();
+    renderModalEditing(existing);
+
+    const box = screen.getByPlaceholderText('35.00') as HTMLInputElement;
+    await user.clear(box);
+    await user.type(box, '0');
+    await user.click(screen.getByRole('button', { name: /update instructor/i }));
+
+    await waitFor(() => expect(instructorsApi.update).toHaveBeenCalled());
+    expect((instructorsApi.update as ReturnType<typeof vi.fn>).mock.calls[0][1].hourlyRate).toBeNull();
+  });
+
+  it('editing: a real rate is still sent exactly as typed', async () => {
+    const user = userEvent.setup();
+    renderModalEditing(existing);
+
+    const box = screen.getByPlaceholderText('35.00') as HTMLInputElement;
+    await user.clear(box);
+    await user.type(box, '42.50');
+    await user.click(screen.getByRole('button', { name: /update instructor/i }));
+
+    await waitFor(() => expect(instructorsApi.update).toHaveBeenCalled());
+    expect((instructorsApi.update as ReturnType<typeof vi.fn>).mock.calls[0][1].hourlyRate).toBe(42.5);
+  });
+
+  it('creating with the box left empty sends "not set" (null)', async () => {
+    renderModal();
+    fireEvent.change(screen.getByPlaceholderText('First'), { target: { value: 'Jane' } });
+    fireEvent.change(screen.getByPlaceholderText('Last'), { target: { value: 'Doe' } });
+    fireEvent.change(screen.getByPlaceholderText('instructor@email.com'), {
+      target: { name: 'email', value: 'jane.doe@example.com' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('(555) 123-4567'), { target: { value: '5550100' } });
+    fireEvent.click(screen.getByRole('button', { name: /create instructor/i }));
+
+    await waitFor(() => expect(instructorsApi.create).toHaveBeenCalled());
+    expect((instructorsApi.create as ReturnType<typeof vi.fn>).mock.calls[0][0].hourlyRate).toBeNull();
   });
 });

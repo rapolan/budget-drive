@@ -107,6 +107,9 @@ router.put(
   '/students/:id',
   validateUUID('id'),
   officeWrite,
+  // Training Hours is saved on update (§87): a non-number is a 400, not a
+  // database error.
+  validateNumeric(['hoursRequired']),
   studentController.updateStudent
 );
 

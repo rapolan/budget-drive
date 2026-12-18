@@ -3332,6 +3332,38 @@ The "empty box" cases passed on the old code too: they pin the saved value, whic
 
 **Pass:** the tests above pass, and at each width the click-through shows and saves exactly what was typed.
 
+### 2.121 Training hours on edit, "not set" hourly rate, Settings zeros (fix/112-followups)
+
+See `docs/ARCHITECTURE.md` §87 for the rules and the per-field decisions.
+
+**Automated, written first and run on the old code.** Route tests send the real frontend payload: StudentModal's whole edit form, InstructorModal's whole form, and Settings > General's whole form.
+
+| Test file | What it proves | On the old code |
+|---|---|---|
+| `studentTrainingHoursRealDb.integration.test.ts` (new, real Postgres) | changed hours saved on the active BTW enrollment, with the rest of the edit; the list and `GET` return them as `activeEnrollment.hoursRequired`; no `hoursRequired` sent leaves them alone; certificate on file → 409 and nothing saved; the same number with a certificate saves; no active program → 409 and nothing saved; a finished program's or DE-only student's shown number saves as unchanged; only the active enrollment changes; another school's student → 404 | saving, both 409s and the active-only case failed (hours stayed 6, status 200) |
+| `instructorHourlyRateNotSet.test.ts` (new) | edit with the box emptied (0 or null) stores NULL; a real rate is stored as typed | 0 was stored as 0 |
+| `settingsNumberFloors.test.ts` (new) | `PUT /tenant/settings` and `PUT /availability/settings`: each "0 not valid" field is a 400 naming the box, nothing saved; window 0 and buffer 0 save; several broken boxes in one message; the onboarding body | 16 of 19 failed (0 was accepted) |
+| `students/StudentModal.test.tsx` | edit sends changed hours only; untouched or retyped hours are not sent; a 409 shows the server's reason and keeps the form open; an adult's box shows their program's hours | unchanged/retyped sent `hoursRequired`; the 409 was an unhandled rejection; the adult saw the default |
+| `instructors/InstructorModal.test.tsx` | the "not set" note; emptied or 0 sends null on edit and create; a real rate is sent as typed | null cases sent 0; no note |
+| `pages/Settings.test.tsx` | General: each "0 not valid" box shows 0, Save is refused with its message under the box and by Save, nothing sent; window and DE discount save 0; fixing a box clears its message; the fee message points to the window. Scheduling: buffer 0 saves and a saved 0 loads as 0; duration and max students refused | every refusal case (0 was swapped for the fallback and saved); buffer 0 reloaded as 30 |
+
+The #112 tests that pinned the old fallbacks (an empty box shows 150/24/…) now pin the new rule.
+
+**Full suites:** backend all pass except the known Windows line-ending matrix test (real-DB tests included, against a local Postgres). Frontend 1538/1538 under UTC and LA. tsc, build and lint are clean (backend 141, frontend 111 warnings, as on `main`).
+
+**Click-through** on the production build served by Caddy, on fresh `npm run local-env` data, signed in as the owner, at 375×812 and 1366×900. The script reads what the app sent and what the database stored.
+- **Settings, General:** the 9 "0 not valid" boxes, emptied (375) or typed 0 (1366), all show 0. Save sends nothing; each message shows under its box and in the "Not saved:" line; each box is marked invalid. Typing 95 clears that box's message. Late Cancellation Window 0 is sent, stored 0, and shows 0 after a reload. The window's description explains 0.
+- **Settings, Scheduling:** duration 0 and max students 0 are refused with their messages, and nothing is sent. Buffer 0 (the "None" chip at 375, typed at 1366) is stored 0 and reloads as 0 with "None" selected.
+- **Instructor rate:** the note shows. 45.50 is stored as 45.50. Emptied (375) or typed 0 (1366), it is sent as null and stored NULL, and the Instructors list shows N/A.
+- **Edit Student hours:**
+  - On an active program, the box opens with the hours on file. A changed value (7.5 / 8.5 / 10.5) is sent, gets 200, and is stored on the active enrollment; reopening shows it.
+  - An edit that leaves the box alone doesn't send it, and saves.
+  - Finished program: a change is refused with the reason, and the form stays open with the typed value. Editing anything else still saves.
+  - Certificate on file (one issued certificate added to one student in the local database): refused with the reason.
+- **Result:** 45/45 at each width. The only console errors and failed responses are the two deliberate 409 refusals: the browser's own "Failed to load resource" line and the app's existing `Update student error` log.
+
+**Pass:** the tests above pass; at each width, 0 saves where it is valid and is refused with a clear message where it isn't, an empty rate is "not set", and Edit Student's hours save and show.
+
 ---
 
 ## 3. Known issues to route around
