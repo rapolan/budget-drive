@@ -14,7 +14,7 @@
     "signup:invite": "node dist/scripts/signupInviteCli.js",
     "test": "vitest run --coverage",
     "test:watch": "vitest",
-    "lint": "eslint src --ext .ts --max-warnings 142",
+    "lint": "eslint src --max-warnings 142",
     "format": "prettier --write \"src/**/*.ts\""
   },
   "keywords": [
@@ -46,6 +46,7 @@
     "pg": "^8.12.0"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/bcrypt": "^6.0.0",
     "@types/cors": "^2.8.17",
     "@types/express": "^4.17.21",
@@ -55,10 +56,10 @@
     "@types/pg": "^8.11.6",
     "@types/prompts": "^2.4.9",
     "@types/supertest": "^7.2.1",
-    "@typescript-eslint/eslint-plugin": "^7.16.1",
-    "@typescript-eslint/parser": "^7.16.1",
+    "@typescript-eslint/eslint-plugin": "^8.76.0",
+    "@typescript-eslint/parser": "^8.76.0",
     "@vitest/coverage-v8": "^4.1.10",
-    "eslint": "^8.57.0",
+    "eslint": "^10.17.0",
     "nodemon": "^3.1.4",
     "prettier": "^3.3.3",
     "prompts": "^2.4.2",

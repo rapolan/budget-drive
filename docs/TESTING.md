@@ -3262,6 +3262,33 @@ The script did these, in order:
 - The click-through is 24/24 at both widths.
 - After merge, the Dependency Audit is green.
 
+### 2.119 ESLint 10 and typescript-eslint 8, flat config (chore/eslint-10)
+
+See `docs/ARCHITECTURE.md` §85. This is a lint-config change only: no app code changed, so there's no click-through.
+
+**Parity check** (repeatable): run ESLint with `-f json` on `main` (ESLint 8, a temporary worktree) and on this branch (ESLint 10), each with its package's lint command. Then compare the reports by relative file, line and rule.
+
+| | Files linted | Errors | Warnings | Findings only in old | Findings only in new |
+|---|---|---|---|---|---|
+| Backend | 334 / 334 | 0 / 0 | 141 / 141 | none | none |
+| Frontend | 409 / 409 | 0 / 0 | 111 / 111 | none | none |
+
+Before the pinned defaults (ARCHITECTURE §85), the new versions added 12 errors and 3 warnings on the backend, and 2 errors and 2 warnings on the frontend.
+
+**Rules still fire:** code piped in on stdin (never written to the repo) gave:
+- a conditional `useState` → `react-hooks/rules-of-hooks` error;
+- `const x = require(...)` → `no-var-requires` error, in both packages;
+- `: any` → `no-explicit-any` warning.
+
+**Also:**
+- **Backend:** tsc and build clean. The full suite matches `main` (the only failure is the CRLF `apiRoutePermissions` matrix, local only).
+- **Frontend:** tsc and build clean. The full suite passes under UTC and LA.
+- **Audit:** the full `npm audit` (dev included) leaves only `@bsv/sdk` (moderate, backend).
+
+**Pass:**
+- `npm run lint` is 0 errors and within the caps (142 backend, 112 frontend) in both packages.
+- The three CI checks are green.
+
 ---
 
 ## 3. Known issues to route around
