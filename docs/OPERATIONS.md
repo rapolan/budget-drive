@@ -751,7 +751,7 @@ A minor/patch PR changes only `package-lock.json`. A major PR also changes `pack
 - **Red:** the run's **Summary** lists each high or critical finding, with the version that fixes it. Usually the fix is a Dependabot PR that's already open (often a major). If none is open, ask for it to be looked at.
 - It's never a check on a pull request, so it can't block a merge.
 - **Run it now:** Actions → **Dependency Audit** → **Run workflow** → branch `main` → **Run workflow**.
-- **Expected at first:** red, for `nodemailer` (backend, fixed by the major PR #106, which replaced #82) and `react-router` (frontend, fixed by the major PR #92). It turns green once both are merged.
+- **Expected at first:** red, for `nodemailer` (backend, fixed by the major PR #106, which replaced #82) and `react-router` (frontend, fixed by the react-router 7 PR, chore/react-router-7, which replaced #92). It turns green once both are merged.
 
 ### 11.3 Monthly maintenance checklist (about 45 minutes)
 

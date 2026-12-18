@@ -3213,6 +3213,55 @@ Email OFF is unchanged and still covered by `emailOffSafe*.test.ts`. The built s
 - The three CI checks are green.
 - After both this PR and the react-router PR are merged, the weekly Dependency Audit is green (OPERATIONS §11).
 
+### 2.118 react-router 7 (chore/react-router-7)
+
+See `docs/ARCHITECTURE.md` §84.
+
+**New file `App.routes.test.tsx`** (8 tests) renders the real `AppRoutes` (now exported from `App.tsx`) under a `MemoryRouter`. Only `useAuth`, `useTenant`, the two layout shells and four page bodies are stubbed. The routes, `ProtectedRoute`, `RequireRole`, the catch-all and `LoginPage` with `safeReturnPath` are real.
+- **Signed out:**
+  - `/settings` goes to `/login`, remembering `/settings`.
+  - `/payments/p-1/receipt?print=1` goes to `/login`, remembering the path and query.
+  - An unknown URL goes to `/` and then `/login`.
+- **Signed in:**
+  - `/login` with `from=/settings` returns to Settings.
+  - The receipt deep link renders with its `:id` and no app shell.
+  - An unknown URL goes to the dashboard.
+  - Staff opening `/settings` are sent to `/`.
+  - An instructor is sent to `/my/today`.
+
+**Order:**
+1. The test was written and passed 8/8 on 6.30.6.
+2. The v7 future flags were turned on, and the full suite passed on 6.30.6 under UTC and LA.
+3. Then came 7.18.8 (with the `future` prop removed): the full suite passed, 114 files and 1,436 tests, under `TZ=UTC` and `TZ=America/Los_Angeles`.
+
+`npm audit --omit=dev` on the frontend is 0 vulnerabilities. Before, on 6.30.6, it had GHSA-wrjc-x8rr-h8h6, GHSA-337j-9hxr-rhxg, GHSA-7m2v-44vx-v55w (moderate) and GHSA-x8j4-g9rr-8j87 (high).
+
+**Click-through** (Playwright, Chromium, 375×812 and 1366×900), on the setup of §2.113:
+- Caddy 2.11.9 (the official Windows release, SHA-512 checked) on port 4173 served a production build with `VITE_API_URL=http://localhost:4100/api/v1`, using `frontend/Caddyfile`.
+- The backend ran on 4100 against a fresh `npm run local-env` database, with local-env's overrides (email and SMS off) plus `ALLOWED_ORIGINS=http://localhost:4173`. The database was dropped afterwards.
+- `check-static-server.mjs` passed 38/38 against it first.
+
+The script did these, in order:
+1. Opened `/settings` signed out (the shell came back 200 `no-cache`) and landed on `/login`.
+2. Signed in through the real form as `admin@example.com` and was **returned to `/settings`**.
+3. Clicked all 14 sidebar links (through the menu on the phone), checking the URL and that each page rendered.
+4. Pressed browser **Back**.
+5. Reloaded `/settings`.
+6. Opened `/payments/<a real id>/receipt` and reloaded it (200, `no-cache`, same URL, receipt shown, no sidebar).
+7. Opened an unknown URL, which went to `/`.
+8. Logged out through the account menu (landed on `/login`, token cleared).
+9. Opened `/payments` signed out, which went to `/login`.
+
+- **Result:** 24/24 per viewport.
+- **No** console errors or warnings, **no** CSP report-only messages, **no** HTTP 4xx/5xx.
+
+**Pass:**
+- The frontend suite passes under UTC and LA.
+- tsc and build are clean, and lint shows 0 errors with 111 warnings (the limit is 112).
+- The three CI checks are green.
+- The click-through is 24/24 at both widths.
+- After merge, the Dependency Audit is green.
+
 ---
 
 ## 3. Known issues to route around

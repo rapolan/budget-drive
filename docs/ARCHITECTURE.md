@@ -3243,7 +3243,7 @@ Every finding left needs a major version:
   - `nodemailer` (high): #82, replaced by #106 (§83);
   - `node-cron` and its `uuid` (moderate): #78, done in #108 (§82);
   - `@bsv/sdk` < 2 (moderate): no PR yet. BSV is off (`BSV_ENABLED=false`), so the SDK is never called.
-- **Frontend production:** `react-router` / `react-router-dom` (high): #92.
+- **Frontend production:** `react-router` / `react-router-dom` (high): #92, done in chore/react-router-7 (§84).
 - **Dev only:** the eslint 8 / typescript-eslint 6-7 chain (`glob`, `minimatch`, `rimraf`, `flat-cache`, `file-entry-cache`): #93 and #102.
 
 `semver` (backend production, moderate) was fixed by the refresh.
@@ -3269,7 +3269,7 @@ Every finding left needs a major version:
   - npm exited non-zero with no high finding to explain it;
   - the report is unreadable.
 - Permissions: `contents: read`.
-- It is **red until #106 (which replaced #82) and #92 are merged** (nodemailer, react-router). Operator steps: OPERATIONS.md §11.
+- It is **red until #106 (which replaced #82) and the react-router 7 PR (chore/react-router-7, which replaced #92) are merged** (nodemailer, react-router). Operator steps: OPERATIONS.md §11.
 
 Tests: TESTING.md §2.115.
 
@@ -3308,6 +3308,34 @@ No app code changed. Our two message shapes, rendered by nodemailer's stream tra
 **Email is still OFF in production** (no `SMTP_*` variables are set), and nothing in this change sets any. When Phase 2 sets `SMTP_HOST`, `SMTP_USER` and `SMTP_PASS`, the same transport options reach nodemailer 10.
 
 Tests: TESTING.md §2.117.
+
+---
+
+## 84. react-router 7 (chore/react-router-7)
+
+`react-router-dom` (and `react-router` under it) 6.30.6 → **7.18.8** (Dependabot #92). This clears the frontend's high finding in the weekly Dependency Audit. One of the advisories it covers is GHSA-wrjc-x8rr-h8h6, the open-redirect path issue that `safeReturnPath` works around.
+
+**How:** the official v6 → v7 upgrade guide, in its order:
+1. We were already on the last v6 release (6.30.6).
+2. The v7 future flags that apply to a declarative `<BrowserRouter>` (`v7_startTransition`, `v7_relativeSplatPath`) were turned on, and the full suite was run on v6.
+3. The version was bumped, and the `future` prop removed: both behaviours are always on in v7, which no longer accepts the prop.
+
+The data-router flags (`v7_fetcherPersist`, `v7_normalizeFormMethod`, `v7_partialHydration`, `v7_skipActionErrorRevalidation`) don't apply, because the app uses no data router, loaders or actions.
+
+**Why little else changed:**
+- The route table is flat, with absolute paths.
+- The only splat is the `*` catch-all, which redirects to an absolute `/`. Every `Link`/`navigate()` target is absolute, so `v7_relativeSplatPath` changes nothing for us.
+- `v7_startTransition` wraps router state updates in `React.startTransition`. That works with React 18 and showed no visible change.
+- v7 needs React ≥ 18 and Node ≥ 20, and we have React 18.2 and Node 24.
+- **Imports stay on `react-router-dom`.** v7 still publishes it as a re-export of `react-router`. Moving about 60 imports to `react-router` is optional in the guide, so it isn't part of this upgrade.
+
+**Unchanged on purpose:**
+- `safeReturnPath` (Login's post-login return). It stays as defence in depth, even though the router itself is now patched.
+- The Caddy SPA fallback (`frontend/Caddyfile`), which needs no change.
+
+**App code changed:** only `App.tsx`. `AppRoutes` is now exported so the new route-table test can render it, and the `BrowserRouter` `future` prop came and went.
+
+Tests: TESTING.md §2.118.
 
 ---
 
