@@ -689,4 +689,37 @@ Merging the PR first deploys `budget-drive` the old way (`vite preview`, now Vit
 
 ---
 
+## 10. The backend's Node version
+
+The backend (`budget-drive-Backend`) runs on **Node 24**, an LTS line maintained until April 2028. Railway takes the version from `backend/package.json` → `engines` → `node` (`24.x`). It installs the newest Node 24 release that is at least 14 days old, so a brand-new Node release reaches production about two weeks later. No Railway variable or setting chooses the version; only that line in the code does. Node 20, which it ran before, reached end of life in April 2026.
+
+**Your laptop.** The scripts in §6-8 (`migrate`, `bootstrap:tenant`, `signup:invite`) still work on Node 22. npm prints an `EBADENGINE` warning, which is harmless. To match production, install Node 24 LTS from nodejs.org.
+
+### 10.1 After fix/backend-node-24 is merged (about 10 minutes)
+
+Nothing to change in Railway. Merging deploys the backend as usual: pre-deploy `npm run migrate`, then `npm start`. The app is unavailable for a moment while the new deployment takes over, as on every deploy. Logins stay valid.
+
+1. **[RAILWAY] Wait for the deploy.** `budget-drive-Backend` → **Deployments**: the new deployment (the merge commit) shows **Active**.
+2. **[RAILWAY] Check the build log.** Open it → **Build Logs**, near the top:
+   - `node │ 24.x.x │ package.json > engines > node (24.x)`. It used to say `20.20.2 │ ... (>=20.0.0)`.
+   - No more `npm warn EBADENGINE` lines for `@googleapis/calendar`, `google-auth-library`, `gcp-metadata`, `google-logging-utils` or `googleapis-common`.
+   - An `npm warn install-scripts ... bcrypt@6.0.0` line is expected and harmless (ARCHITECTURE.md §80).
+3. **[RAILWAY] Check the deploy log.** **Deploy Logs**:
+   - the pre-deploy step shows `0 newly applied, 16 already up to date`;
+   - the startup banner shows `Email: OFF`;
+   - no error mentioning the database, `JWT_SECRET`, `bcrypt` or a `DeprecationWarning`.
+4. **[BROWSER] Health page:** `https://budget-drive-backend-production.up.railway.app/health` shows `"status": "UP"` and `"database": "healthy"`.
+5. **[BROWSER] Log in** to the app with your owner account. This proves bcrypt works on the new Node, since it checks your password. Open Students, then Settings. Log out and back in once.
+
+**Rollback** (the deploy fails, `/health` isn't `UP`, or login fails, and you can't see why in a few minutes):
+1. **[GITHUB] Revert the PR.** On the merged pull request, click **Revert**, which opens a new PR putting `engines` back to `>=20.0.0`. Merge that revert PR. Railway deploys it on Node 20 again.
+
+   If you need it back faster, Railway → `budget-drive-Backend` → **Deployments** → the previous deployment (Node 20) → **⋮** → **Rollback**. Then still revert the PR, or the next merge would deploy Node 24 again.
+2. **[BROWSER]** `/health` is `UP`, and you can log in.
+3. Tell me what you saw: the build log lines from step 2 and the Deploy Logs.
+
+Nothing in the database changes with the Node version, so rolling back loses no data.
+
+---
+
 **For technical architecture, see [ARCHITECTURE.md](ARCHITECTURE.md). For blockchain implementation, see [BLOCKCHAIN.md](BLOCKCHAIN.md).**

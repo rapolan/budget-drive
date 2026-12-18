@@ -50,9 +50,11 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          # Same major as production's backend (backend/package.json
+          # engines.node, which Railpack follows).
+          node-version: '24'
           cache: 'npm'
           cache-dependency-path: backend/package-lock.json
 
@@ -89,7 +91,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           # Same major as production's frontend build (frontend/package.json
           # engines.node, which Railpack follows).
@@ -185,9 +187,9 @@ jobs:
           shellcheck -x ops/backup/backup.sh ops/backup/lib.sh ops/backup/test/*.sh
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
           cache-dependency-path: backend/package-lock.json
 

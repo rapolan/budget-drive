@@ -42,7 +42,7 @@ BDP is **free forever software** for the driving instruction industry, funded by
 | Layer | Technology |
 |-------|------------|
 | **Frontend** | React 18 + TypeScript + Vite 6 + Tailwind CSS |
-| **Backend** | Node.js 20 + Express + TypeScript |
+| **Backend** | Node.js 24 + Express + TypeScript |
 | **Database** | PostgreSQL 18 (multi-tenant) |
 | **Blockchain** | BSV + @bsv/sdk (overlay services via @bsv/overlay-express: planned, not yet installed) |
 | **Development** | LARS (Local Automated Runtime System) |
@@ -52,7 +52,7 @@ BDP is **free forever software** for the driving instruction industry, funded by
 ## Quick Start
 
 ### Prerequisites
-- Node.js 20+ (`backend/package.json` → `engines`)
+- Node.js 24 (`engines` in `backend/package.json` and `frontend/package.json`: `24.x`)
 - PostgreSQL 18 (what production and CI run)
 - Docker (for overlay services)
 

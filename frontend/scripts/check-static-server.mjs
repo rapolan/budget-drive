@@ -77,7 +77,9 @@ function checkSecurityHeaders(label, res) {
   const connect = /connect-src ([^;]*)/.exec(csp ?? '')?.[1] ?? '';
   check(`${label}: CSP is report-only (not enforced yet)`, csp && !res.headers['content-security-policy'], `got ${JSON.stringify(csp ?? null)}`);
   check(`${label}: CSP connect-src allows 'self' and ${apiOrigin}`, connect.split(/\s+/).includes("'self'") && connect.split(/\s+/).includes(apiOrigin), `connect-src: ${JSON.stringify(connect)}`);
-  check(`${label}: no Server header`, !res.headers.server, `got ${JSON.stringify(res.headers.server ?? null)}`);
+  // Caddy's own "Server: Caddy" is removed. Railway's edge adds its own
+  // ("railway-hikari") in front of it, which the Caddyfile can't control.
+  check(`${label}: no Caddy Server header`, !/caddy/i.test(res.headers.server ?? ''), `got ${JSON.stringify(res.headers.server ?? null)}`);
 }
 
 async function main() {
