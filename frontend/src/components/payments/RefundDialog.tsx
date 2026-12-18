@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { paymentsApi, approvalsApi } from '@/api';
 import { newApprovalRequest } from '@/api/approvals';
-import { ModalShell, Button } from '@/components/common';
+import { ModalShell, Button, NumberInput, blankWhenZero } from '@/components/common';
 import { ApprovalNotice } from '@/components/approvals/ApprovalNotice';
 import type { Payment, AdjustmentReasonCode } from '@/types';
 import { formatMoney } from '@/utils/moneyFormat';
@@ -144,14 +144,14 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({
           </label>
           <div className="relative">
             <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-tx-muted">$</span>
-            <input
+            <NumberInput
               id="refund-amount"
-              type="number"
               step="0.01"
               min="0.01"
               max={remainingAmount}
-              value={amount === 0 ? '' : amount}
-              onChange={(e) => setAmount(parseFloat(e.target.value) || 0)}
+              value={amount}
+              onValueChange={setAmount}
+              format={blankWhenZero}
               autoComplete="nope"
               className="block w-full rounded-lg border border-edge-strong py-2 pl-7 pr-3 bg-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
             />

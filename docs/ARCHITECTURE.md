@@ -3229,7 +3229,7 @@ Transitive changes worth knowing:
 - **`express-rate-limit` default export deprecated (8.7).** `middleware/rateLimiter.ts` now uses the named export: `import { rateLimit } from 'express-rate-limit'` (present in 8.5.2 too). The default export is wrapped in `util.deprecate`, so the server would have printed `[WRN_ERL_DEPRECATED_DEFAULT_EXPORT] DeprecationWarning` once at startup, which OPERATIONS.md §10.1 treats as a failed check.
 - **Booking cost box showed "099"** (`SmartBookingForm/ConfirmStep.tsx`). The input was bound to the number `cost` with `parseFloat(value) || 0`. Clearing it made the cost 0 and React wrote **"0"** into the box. Typing "99" then showed "099", because React leaves a number input alone when its text already equals the value ("099" == 99). The cost sent was still 99; only the box was wrong. user-event 14.6.15 simulates this as a browser does, so the existing test started failing (14.6.1 didn't). The box now holds the typed text and passes the number up. When `cost` changes from outside (the tenant default loading, a reset), the text follows unless it already reads as that number. A cleared box stays empty and counts as $0.00, as before.
 
-  The same `parseFloat(...) || 0` pattern is in 8 more inputs, not changed here: `RefundDialog`, `CorrectionDialog`, `InstructorModal` (hourly rate), `StudentModal` (hours required), and `Settings.tsx` (DE discount, lesson length, buffer, max students per day).
+  The same `parseFloat(...) || 0` pattern is in 8 more inputs, not changed here: `RefundDialog`, `CorrectionDialog`, `InstructorModal` (hourly rate), `StudentModal` (hours required), and `Settings.tsx` (DE discount, lesson length, buffer, max students per day). Fixed in §86, which found 21 in all.
 
 ### npm audit, before and after
 
@@ -3378,6 +3378,52 @@ Dev tooling only, for both packages (Dependabot #107 frontend and #102 backend).
 - react-hooks 7's React Compiler rules.
 
 Tests: TESTING.md §2.119.
+
+## 86. Number boxes show what was typed (fix/number-input-display)
+
+**The bug** (found in §81's booking cost box). A number box bound straight to a number (`value={n}`, `onChange` → `parseFloat(text) || fallback`) can't be empty. Clearing it sets the fallback, React writes that back into the box, and typing 99 then shows "099", or "699" / "15099" where the fallback isn't 0. Where the fallback isn't 0 the saved value was wrong too: typing 99 after clearing saved 699. Four boxes already blanked 0 (`value={n === 0 ? '' : n}`); there clearing worked, but typing `0.50` showed ".50".
+
+**The fix:** one shared component, `components/common/NumberInput.tsx`, the same approach as the booking cost box:
+- It keeps the typed text and reports `parse(text)` on every keystroke.
+- **`parse` is each box's old rule, unchanged** (its fallback and limits), so the number saved for any typed text is the same as before.
+- A value set from outside (loading, a quick-pick chip, a reset) replaces the text unless the text already reads as that value.
+- **On leaving the box**, text that doesn't read exactly as the saved value (empty, or past a limit such as 150 in a 1–100 box) becomes `format(value)`. The box then shows what will be saved.
+- `format` defaults to `String`. `blankWhenZero` (in `common/blankWhenZero.ts`) keeps the four money boxes that showed 0 as empty doing so. An empty amount there stays empty and the form's existing check still blocks it: Refund and Correction keep their button disabled, and Record payment shows "Amount must be greater than 0".
+- An `undefined` value (nothing loaded yet) shows an empty box, as before.
+
+No rounding or conversion changed. Money is still `parseFloat` of the typed text, sent as a number.
+
+**The 21 boxes:**
+
+| File | Box | parse (unchanged) | Empty box |
+|---|---|---|---|
+| `payments/RefundDialog.tsx` | Refund amount | `parseFloat \|\| 0` | stays empty, button disabled |
+| `payments/CorrectionDialog.tsx` | Corrected amount | `parseFloat \|\| 0` | stays empty, button disabled |
+| `payments/PaymentModal.tsx` | Record payment amount | `parseFloat \|\| 0` | stays empty, "Amount must be greater than 0" |
+| `instructors/InstructorModal.tsx` | Hourly rate | `parseFloat \|\| 0` | stays empty, saves 0 (as before) |
+| `students/StudentModal.tsx` | Training hours | `parseFloat \|\| 0` | shows 0 |
+| `lessons/LessonDetailsPanel.tsx` | Cost (Admin details) | `Number` | shows 0 |
+| `certificates/stock/CertificateStockSection.tsx` | Hand out: How many | clamp 1–100, `\|\| 1` | shows 1 |
+| `pages/Settings.tsx` General | Default hours required per student | `parseFloat \|\| 6` | shows 6 |
+| | Default hours, driver education | `parseFloat \|\| 30` | shows 30 |
+| | Default classroom DE cost | `parseFloat \|\| 150` | shows 150 |
+| | Default online DE cost | `parseFloat \|\| 150` | shows 150 |
+| | Archive inactivity grace period | `parseInt \|\| 90` | shows 90 |
+| | Standard lesson length | `parseInt \|\| 120` | shows 120 |
+| | Default lesson cost | `parseFloat \|\| 150` | shows 150 |
+| | Max lessons per student per day | `parseInt \|\| 1` | shows 1 |
+| | Driver education discount | `parseFloat \|\| 0` | shows 0 |
+| | Cancellation / no-show fee | `parseFloat \|\| 50` | shows 50 |
+| | Late cancellation window | `parseInt \|\| 24` | shows 24 |
+| `pages/Settings.tsx` Scheduling | Default lesson duration | `parseInt \|\| 0` | shows 0 |
+| | Buffer time between lessons | `parseInt \|\| 0` | shows 0 |
+| | Default max students per day | `parseInt \|\| 0` | shows 0 |
+
+**Not changed:**
+- The booking cost box (§81) is already fixed.
+- These boxes hold the raw text or map `''` to `undefined`, so they never had the bug: onboarding `StepDefaults`, `EnrollmentSubPanel`, `Classroom`, `VehicleModal`, `RefundCreditDialog`, StudentModal's DE cost, and LessonDetailsPanel's lesson number.
+
+Tests: TESTING.md §2.120.
 
 ---
 

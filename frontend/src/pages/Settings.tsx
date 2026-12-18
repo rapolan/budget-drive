@@ -10,6 +10,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { tenantsApi, schedulingApi } from '@/api';
 import { Settings as SettingsIcon, Sparkles, Bell, Palette, Info, Calendar, Users } from 'lucide-react';
 import { TeamSettings } from './TeamSettings';
+import { NumberInput } from '@/components/common/NumberInput';
 
 // Shared shape for every sub-tab's save-result banner below.
 type SaveMessage = { type: 'success' | 'error'; text: string } | null;
@@ -485,11 +486,11 @@ const GeneralSettings: React.FC = () => {
           <label htmlFor="settings-default-hours-required" className="block text-sm font-medium text-tx-secondary mb-1">Default Hours Required per Student</label>
           <p className="text-xs text-tx-muted mb-3">Applies to new enrollments. California requires 6 hours for students under 18.</p>
           <div className="flex items-center gap-3">
-            <input
+            <NumberInput
               id="settings-default-hours-required"
-              type="number"
               value={form.defaultHoursRequired}
-              onChange={e => setForm(f => ({ ...f, defaultHoursRequired: parseFloat(e.target.value) || 6 }))}
+              onValueChange={defaultHoursRequired => setForm(f => ({ ...f, defaultHoursRequired }))}
+              parse={text => parseFloat(text) || 6}
               min="1" max="100" step="0.5"
               className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
             />
@@ -517,11 +518,11 @@ const GeneralSettings: React.FC = () => {
           <label htmlFor="settings-default-de-hours-required" className="block text-sm font-medium text-tx-secondary mb-1">Default Hours Required per Driver Education Enrollment</label>
           <p className="text-xs text-tx-muted mb-3">Applies to new driver_education enrollments. California requires 30 hours of classroom instruction.</p>
           <div className="flex items-center gap-3">
-            <input
+            <NumberInput
               id="settings-default-de-hours-required"
-              type="number"
               value={form.defaultDeHoursRequired}
-              onChange={e => setForm(f => ({ ...f, defaultDeHoursRequired: parseFloat(e.target.value) || 30 }))}
+              onValueChange={defaultDeHoursRequired => setForm(f => ({ ...f, defaultDeHoursRequired }))}
+              parse={text => parseFloat(text) || 30}
               min="1" max="100" step="0.5"
               className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
             />
@@ -533,11 +534,11 @@ const GeneralSettings: React.FC = () => {
           <p className="text-xs text-tx-muted mb-3">Prefills the course fee when enrolling a new classroom driver education student - one flat fee at enrollment, not per class day. Still editable per enrollment.</p>
           <div className="flex items-center gap-3">
             <span className="text-sm text-tx-secondary">$</span>
-            <input
+            <NumberInput
               id="settings-default-de-classroom-cost"
-              type="number"
               value={form.defaultDeClassroomCost}
-              onChange={e => setForm(f => ({ ...f, defaultDeClassroomCost: parseFloat(e.target.value) || 150 }))}
+              onValueChange={defaultDeClassroomCost => setForm(f => ({ ...f, defaultDeClassroomCost }))}
+              parse={text => parseFloat(text) || 150}
               min="0" step="0.01"
               className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
             />
@@ -548,11 +549,11 @@ const GeneralSettings: React.FC = () => {
           <p className="text-xs text-tx-muted mb-3">Prefills the course fee when enrolling a new online driver education student. Still editable per enrollment.</p>
           <div className="flex items-center gap-3">
             <span className="text-sm text-tx-secondary">$</span>
-            <input
+            <NumberInput
               id="settings-default-de-online-cost"
-              type="number"
               value={form.defaultDeOnlineCost}
-              onChange={e => setForm(f => ({ ...f, defaultDeOnlineCost: parseFloat(e.target.value) || 150 }))}
+              onValueChange={defaultDeOnlineCost => setForm(f => ({ ...f, defaultDeOnlineCost }))}
+              parse={text => parseFloat(text) || 150}
               min="0" step="0.01"
               className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
             />
@@ -562,11 +563,11 @@ const GeneralSettings: React.FC = () => {
           <label htmlFor="settings-archive-inactivity-grace-days" className="block text-sm font-medium text-tx-secondary mb-1">Archive Inactivity Grace Period</label>
           <p className="text-xs text-tx-muted mb-3">A completed Behind-the-Wheel student with no learner's permit on file becomes archive-eligible after this many days of no lesson activity.</p>
           <div className="flex items-center gap-3">
-            <input
+            <NumberInput
               id="settings-archive-inactivity-grace-days"
-              type="number"
               value={form.archiveInactivityGraceDays}
-              onChange={e => setForm(f => ({ ...f, archiveInactivityGraceDays: parseInt(e.target.value, 10) || 90 }))}
+              onValueChange={archiveInactivityGraceDays => setForm(f => ({ ...f, archiveInactivityGraceDays }))}
+              parse={text => parseInt(text, 10) || 90}
               min="1" max="3650" step="1"
               className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
             />
@@ -577,11 +578,11 @@ const GeneralSettings: React.FC = () => {
           <label htmlFor="settings-standard-lesson-length" className="block text-sm font-medium text-tx-secondary mb-1">Standard Lesson Length</label>
           <p className="text-xs text-tx-muted mb-3">Used to show a minor's required hours as an equivalent lesson count in the Students list.</p>
           <div className="flex items-center gap-3">
-            <input
+            <NumberInput
               id="settings-standard-lesson-length"
-              type="number"
               value={form.standardLessonLengthMinutes}
-              onChange={e => setForm(f => ({ ...f, standardLessonLengthMinutes: parseInt(e.target.value, 10) || 120 }))}
+              onValueChange={standardLessonLengthMinutes => setForm(f => ({ ...f, standardLessonLengthMinutes }))}
+              parse={text => parseInt(text, 10) || 120}
               min="30" max="240" step="15"
               className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
             />
@@ -610,11 +611,11 @@ const GeneralSettings: React.FC = () => {
           <p className="text-xs text-tx-muted mb-3">Prefills the cost field when booking a new lesson - still editable per lesson.</p>
           <div className="flex items-center gap-3">
             <span className="text-sm text-tx-secondary">$</span>
-            <input
+            <NumberInput
               id="settings-default-lesson-cost"
-              type="number"
               value={form.defaultLessonCost}
-              onChange={e => setForm(f => ({ ...f, defaultLessonCost: parseFloat(e.target.value) || 150 }))}
+              onValueChange={defaultLessonCost => setForm(f => ({ ...f, defaultLessonCost }))}
+              parse={text => parseFloat(text) || 150}
               min="0" step="0.01"
               className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
             />
@@ -641,11 +642,11 @@ const GeneralSettings: React.FC = () => {
           <label htmlFor="settings-max-lessons-per-student-per-day" className="block text-sm font-medium text-tx-secondary mb-1">Max Lessons per Student per Day</label>
           <p className="text-xs text-tx-muted mb-3">Limits how many lessons a single student can have booked on the same day. Applies to new bookings, edits, and reschedules.</p>
           <div className="flex items-center gap-3">
-            <input
+            <NumberInput
               id="settings-max-lessons-per-student-per-day"
-              type="number"
               value={form.maxLessonsPerStudentPerDay}
-              onChange={e => setForm(f => ({ ...f, maxLessonsPerStudentPerDay: parseInt(e.target.value, 10) || 1 }))}
+              onValueChange={maxLessonsPerStudentPerDay => setForm(f => ({ ...f, maxLessonsPerStudentPerDay }))}
+              parse={text => parseInt(text, 10) || 1}
               min="1" max="10" step="1"
               className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
             />
@@ -692,11 +693,11 @@ const GeneralSettings: React.FC = () => {
           <p className="text-xs text-tx-muted mb-3">Automatically subtracted from each behind-the-wheel lesson's cost for a student who completed this school's own (internal) driver education.</p>
           <div className="flex items-center gap-3">
             <span className="text-sm text-tx-secondary">$</span>
-            <input
+            <NumberInput
               id="settings-de-discount-amount"
-              type="number"
               value={form.deDiscountAmount}
-              onChange={e => setForm(f => ({ ...f, deDiscountAmount: parseFloat(e.target.value) || 0 }))}
+              onValueChange={deDiscountAmount => setForm(f => ({ ...f, deDiscountAmount }))}
+              parse={text => parseFloat(text) || 0}
               min="0" step="0.01"
               className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
             />
@@ -737,11 +738,11 @@ const GeneralSettings: React.FC = () => {
           <p className="text-xs text-tx-muted mb-3">Flagged on the student's record for a no-show or a cancellation inside the window below &mdash; never charged automatically or billed.</p>
           <div className="flex items-center gap-3">
             <span className="text-sm text-tx-secondary">$</span>
-            <input
+            <NumberInput
               id="settings-cancellation-fee-amount"
-              type="number"
               value={form.cancellationFeeAmount}
-              onChange={e => setForm(f => ({ ...f, cancellationFeeAmount: parseFloat(e.target.value) || 50 }))}
+              onValueChange={cancellationFeeAmount => setForm(f => ({ ...f, cancellationFeeAmount }))}
+              parse={text => parseFloat(text) || 50}
               min="0" step="0.01"
               className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
             />
@@ -768,11 +769,11 @@ const GeneralSettings: React.FC = () => {
           <label htmlFor="settings-cancellation-fee-window-hours" className="block text-sm font-medium text-tx-secondary mb-1">Late Cancellation Window</label>
           <p className="text-xs text-tx-muted mb-3">Cancelling within this many hours of the lesson's start flags the fee above. Cancelling earlier flags nothing.</p>
           <div className="flex items-center gap-3">
-            <input
+            <NumberInput
               id="settings-cancellation-fee-window-hours"
-              type="number"
               value={form.cancellationFeeWindowHours}
-              onChange={e => setForm(f => ({ ...f, cancellationFeeWindowHours: parseInt(e.target.value, 10) || 24 }))}
+              onValueChange={cancellationFeeWindowHours => setForm(f => ({ ...f, cancellationFeeWindowHours }))}
+              parse={text => parseInt(text, 10) || 24}
               min="1" max="168" step="1"
               className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
             />
@@ -936,11 +937,11 @@ const SchedulingSettings: React.FC = () => {
             How long is a standard lesson? This will be the default when booking new lessons.
           </p>
           <div className="flex items-center space-x-4">
-            <input
+            <NumberInput
               id="lesson-duration"
-              type="number"
               value={defaultLessonDuration}
-              onChange={(e) => setDefaultLessonDuration(parseInt(e.target.value) || 0)}
+              onValueChange={setDefaultLessonDuration}
+              parse={text => parseInt(text) || 0}
               min="30"
               max="240"
               step="30"
@@ -993,11 +994,11 @@ const SchedulingSettings: React.FC = () => {
             Break time between consecutive lessons for instructor preparation and travel.
           </p>
           <div className="flex items-center space-x-4">
-            <input
+            <NumberInput
               id="buffer-time"
-              type="number"
               value={bufferTimeBetweenLessons}
-              onChange={(e) => setBufferTimeBetweenLessons(parseInt(e.target.value) || 0)}
+              onValueChange={setBufferTimeBetweenLessons}
+              parse={text => parseInt(text) || 0}
               min="0"
               max="60"
               step="15"
@@ -1047,11 +1048,11 @@ const SchedulingSettings: React.FC = () => {
             Maximum number of lessons an instructor can teach in one day. Instructors can override this for themselves.
           </p>
           <div className="flex items-center space-x-4">
-            <input
+            <NumberInput
               id="max-students"
-              type="number"
               value={defaultMaxStudentsPerDay}
-              onChange={(e) => setDefaultMaxStudentsPerDay(parseInt(e.target.value) || 0)}
+              onValueChange={setDefaultMaxStudentsPerDay}
+              parse={text => parseInt(text) || 0}
               min="1"
               max="10"
               autoComplete="nope"

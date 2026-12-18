@@ -21,6 +21,7 @@ import { format12Hour, parseLocalDate } from '@/utils/timeFormat';
 import { ModalShell } from '@/components/common/ModalShell';
 import { Skeleton } from '@/components/common/Skeleton';
 import { Button } from '@/components/common/Button';
+import { NumberInput } from '@/components/common/NumberInput';
 
 interface LessonDetailsPanelProps {
   lesson: Lesson;
@@ -523,11 +524,11 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
                     <span className="text-primary">$</span>
                     Cost
                   </label>
-                  <input
-                    type="number"
+                  <NumberInput
                     name="cost"
                     value={fields.cost}
-                    onChange={handleChange}
+                    onValueChange={(cost) => setFields((prev) => ({ ...prev, cost }))}
+                    parse={Number}
                     min="0"
                     step="0.01"
                     autoComplete="off"

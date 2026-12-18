@@ -1,6 +1,7 @@
 import type { ComponentProps } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClientProvider, QueryClient } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { StudentModal } from './StudentModal';
@@ -3222,5 +3223,52 @@ describe('StudentModal header - status chip, Balance chip, and the Balance box o
     expect(box).toHaveTextContent('Paid ahead $75.00');
     expect(box).not.toHaveTextContent('You owe them');
     expect(within(box).getByRole('button', { name: 'Refund credit' })).toBeInTheDocument();
+  });
+});
+
+// fix/number-input-display (docs/TESTING.md section 2.120): the training
+// hours box shows exactly what was typed, and that number is what is saved.
+describe('StudentModal - training hours box shows what is typed, saves exactly that', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (studentsApi.create as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: { id: 'student-new-1', fullName: 'Jane Doe', dateOfBirth: null },
+    });
+  });
+
+  async function submitNewStudent() {
+    fireEvent.change(document.getElementsByName('student_firstname_input')[0], { target: { value: 'Jane' } });
+    fireEvent.change(document.getElementsByName('student_lastname_input')[0], { target: { value: 'Doe' } });
+    fireEvent.change(document.getElementsByName('student_phone_input')[0], { target: { value: '5550100' } });
+    fireEvent.submit(screen.getByTitle('Date of Birth').closest('form')!);
+    await waitFor(() => expect(studentsApi.create).toHaveBeenCalled());
+    return (studentsApi.create as ReturnType<typeof vi.fn>).mock.calls[0][0];
+  }
+
+  it.each([
+    ['99', 99],
+    ['7.5', 7.5],
+  ])('clear, type %j: the box shows it and the student is saved with %s hours', async (typed, sent) => {
+    const user = userEvent.setup();
+    renderModal();
+    const box = screen.getByTitle('Training hours required') as HTMLInputElement;
+
+    await user.clear(box);
+    expect(box.value).toBe('');
+    await user.type(box, typed);
+    expect(box.value).toBe(typed);
+
+    expect((await submitNewStudent()).hoursRequired).toBe(sent);
+  });
+
+  it('a box left empty shows 0 once you leave it, and saves 0 (as before)', async () => {
+    const user = userEvent.setup();
+    renderModal();
+    const box = screen.getByTitle('Training hours required') as HTMLInputElement;
+
+    await user.clear(box);
+    await user.tab();
+    expect(box.value).toBe('0');
+    expect((await submitNewStudent()).hoursRequired).toBe(0);
   });
 });

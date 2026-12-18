@@ -21,6 +21,7 @@ import { MarkFeesPaidDialog } from '@/components/fees/MarkFeesPaidDialog';
 import { StudentFeeHistory } from '@/components/fees/StudentFeeHistory';
 import { ModalShell } from '@/components/common/ModalShell';
 import { Button } from '@/components/common/Button';
+import { NumberInput } from '@/components/common/NumberInput';
 import { useTenant } from '@/contexts/TenantContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { formatPhoneNumber } from '@/utils/phoneFormat';
@@ -1950,12 +1951,11 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       <>
                         <label className="block text-sm font-medium text-tx-secondary mb-1.5">Training Hours</label>
                         <div className="flex items-center gap-2">
-                          <input
-                            type="number"
+                          <NumberInput
                             name="hoursRequired"
                             title="Training hours required"
                             value={formData.hoursRequired}
-                            onChange={(e) => setFormData(prev => ({ ...prev, hoursRequired: parseFloat(e.target.value) || 0 }))}
+                            onValueChange={(hoursRequired) => setFormData(prev => ({ ...prev, hoursRequired }))}
                             min="0"
                             step="0.5"
                             className="w-20 px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { InstructorModal } from './InstructorModal';
 import { instructorsApi } from '@/api';
@@ -358,5 +359,42 @@ describe('InstructorModal driver education classroom teacher', () => {
     const checkbox = screen.getByLabelText(/qualified to teach driver education classes/i) as HTMLInputElement;
     expect(checkbox.checked).toBe(true);
     expect((screen.getByLabelText(/credential number/i) as HTMLInputElement).value).toBe('DE-CRED-9');
+  });
+});
+
+// fix/number-input-display (docs/TESTING.md section 2.120): the hourly rate
+// box shows exactly what was typed, and that number is what gets saved.
+describe('InstructorModal - hourly rate box shows what is typed, saves exactly that', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ['99', 99],
+    ['12.5', 12.5],
+    ['12.50', 12.5],
+    ['0.50', 0.5],
+  ])('clear, type %j: the box shows it and the instructor is saved with %s', async (typed, sent) => {
+    (instructorsApi.create as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ data: { id: 'instructor-1' } });
+    const user = userEvent.setup();
+    renderModal();
+
+    fireEvent.change(screen.getByPlaceholderText('First'), { target: { value: 'Jane' } });
+    fireEvent.change(screen.getByPlaceholderText('Last'), { target: { value: 'Doe' } });
+    fireEvent.change(screen.getByPlaceholderText('instructor@email.com'), {
+      target: { name: 'email', value: 'jane.doe@example.com' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('(555) 123-4567'), { target: { value: '5550100' } });
+
+    const box = screen.getByPlaceholderText('35.00') as HTMLInputElement;
+    await user.clear(box);
+    expect(box.value).toBe('');
+    await user.type(box, typed);
+    expect(box.value).toBe(typed);
+
+    await user.click(screen.getByRole('button', { name: /create instructor/i }));
+    await waitFor(() =>
+      expect(instructorsApi.create).toHaveBeenCalledWith(expect.objectContaining({ hourlyRate: sent }))
+    );
   });
 });

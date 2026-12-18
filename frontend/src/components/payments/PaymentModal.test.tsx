@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PaymentModal } from './PaymentModal';
 import { paymentsApi, studentsApi } from '@/api';
@@ -459,3 +460,44 @@ for (const zone of [
     );
   });
 }
+
+// fix/number-input-display (docs/TESTING.md section 2.120): the amount box
+// shows exactly what was typed, and that number is what gets recorded.
+describe('PaymentModal - amount box shows what is typed, records exactly that', () => {
+  it.each([
+    ['99', 99],
+    ['12.5', 12.5],
+    ['12.50', 12.5],
+    ['0.50', 0.5],
+  ])('clear, type %j: the box shows it and the payment records %s', async (typed, sent) => {
+    (paymentsApi.create as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: { id: 'payment-1', amount: String(sent), paymentMethod: 'cash' },
+    });
+    const user = userEvent.setup();
+    renderModal();
+    const box = (await screen.findByPlaceholderText('0.00')) as HTMLInputElement;
+
+    await user.clear(box);
+    expect(box.value).toBe('');
+    await user.type(box, typed);
+    expect(box.value).toBe(typed);
+
+    await user.click(screen.getByRole('button', { name: 'Cash' }));
+    await user.click(screen.getByRole('button', { name: /record payment/i }));
+    await waitFor(() => expect(paymentsApi.create).toHaveBeenCalledWith(expect.objectContaining({ amount: sent })));
+  });
+
+  it('an empty amount stays empty and is refused with "Amount must be greater than 0" (never recorded as 0)', async () => {
+    const user = userEvent.setup();
+    renderModal();
+    const box = (await screen.findByPlaceholderText('0.00')) as HTMLInputElement;
+
+    await user.clear(box);
+    await user.click(screen.getByRole('button', { name: 'Cash' }));
+    await user.click(screen.getByRole('button', { name: /record payment/i }));
+
+    expect(box.value).toBe('');
+    expect(await screen.findByText('Amount must be greater than 0')).toBeInTheDocument();
+    expect(paymentsApi.create).not.toHaveBeenCalled();
+  });
+});

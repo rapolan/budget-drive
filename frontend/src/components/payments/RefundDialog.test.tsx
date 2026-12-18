@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RefundDialog } from './RefundDialog';
 import { paymentsApi } from '@/api';
@@ -139,5 +140,44 @@ describe('RefundDialog', () => {
   it('renders nothing when closed', () => {
     renderDialog({ isOpen: false });
     expect(screen.queryByRole('heading', { name: 'Refund' })).not.toBeInTheDocument();
+  });
+});
+
+// fix/number-input-display (docs/TESTING.md section 2.120): what the box
+// shows while typing is exactly what was typed, and that number is sent.
+describe('RefundDialog amount box: shows what is typed, refunds exactly that', () => {
+  it.each([
+    ['99', 99],
+    ['12.5', 12.5],
+    ['12.50', 12.5],
+    ['0.50', 0.5],
+  ])('clear, type %j: the box shows it and the refund is %s', async (typed, sent) => {
+    (paymentsApi.createAdjustment as ReturnType<typeof vi.fn>).mockReset().mockResolvedValue({ data: {} });
+    const user = userEvent.setup();
+    renderDialog({ remainingAmount: 100 });
+    const box = screen.getByLabelText('Amount') as HTMLInputElement;
+
+    await user.clear(box);
+    expect(box.value).toBe('');
+    await user.type(box, typed);
+    expect(box.value).toBe(typed);
+
+    await user.click(screen.getByRole('button', { name: /^refund \$/i }));
+    await waitFor(() =>
+      expect(paymentsApi.createAdjustment).toHaveBeenCalledWith('payment-1', expect.objectContaining({ amount: sent }))
+    );
+  });
+
+  it('an empty amount stays empty and cannot be submitted (never sent as 0)', async () => {
+    (paymentsApi.createAdjustment as ReturnType<typeof vi.fn>).mockReset();
+    const user = userEvent.setup();
+    renderDialog({ remainingAmount: 100 });
+    const box = screen.getByLabelText('Amount') as HTMLInputElement;
+
+    await user.clear(box);
+    await user.tab();
+    expect(box.value).toBe('');
+    expect(screen.getByRole('button', { name: /^refund \$/i })).toBeDisabled();
+    expect(paymentsApi.createAdjustment).not.toHaveBeenCalled();
   });
 });

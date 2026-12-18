@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CertificateStockSection } from './CertificateStockSection';
 import { stockPermissionsFor } from './stockPermissions';
@@ -167,5 +168,51 @@ describe('Stock section (§74)', () => {
         issuedBeforeBdp: null,
       })
     );
+  });
+});
+
+// fix/number-input-display (docs/TESTING.md section 2.120): the hand-out
+// "How many" box shows exactly what was typed, and that count is what the
+// next-forms lookup uses (still kept between 1 and 100).
+describe('Hand out dialog - "How many" box shows what is typed, uses exactly that', () => {
+  async function openHandOut() {
+    renderSection('staff');
+    await screen.findByText(/10 received/);
+    fireEvent.click(screen.getByRole('button', { name: /^Hand out/ }));
+    return (await screen.findByLabelText('How many')) as HTMLInputElement;
+  }
+  const lastCount = () => vi.mocked(certificateStockApi.next).mock.calls.at(-1)?.[1];
+
+  it('clear, type "99": the box shows 99 and the next 99 forms are looked up', async () => {
+    const user = userEvent.setup();
+    const box = await openHandOut();
+    expect(box.value).toBe('5');
+
+    await user.clear(box);
+    expect(box.value).toBe('');
+    await user.type(box, '99');
+    expect(box.value).toBe('99');
+    await waitFor(() => expect(lastCount()).toBe(99));
+  });
+
+  it('a box left empty shows 1 once you leave it and looks up 1 (as before)', async () => {
+    const user = userEvent.setup();
+    const box = await openHandOut();
+
+    await user.clear(box);
+    await user.tab();
+    expect(box.value).toBe('1');
+    await waitFor(() => expect(lastCount()).toBe(1));
+  });
+
+  it('more than 100 is still capped: the lookup uses 100 and the box shows 100 once you leave it', async () => {
+    const user = userEvent.setup();
+    const box = await openHandOut();
+
+    await user.clear(box);
+    await user.type(box, '150');
+    await user.tab();
+    expect(box.value).toBe('100');
+    await waitFor(() => expect(lastCount()).toBe(100));
   });
 });
