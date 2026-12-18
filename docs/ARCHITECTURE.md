@@ -3275,4 +3275,17 @@ Tests: TESTING.md §2.115.
 
 ---
 
+## 82. node-cron 4 (chore/node-cron-4)
+
+`node-cron` 3.0.3 → 4.6.0 (Dependabot #78). It has one user: `backend/src/jobs/instructorLicenseCron.ts`.
+
+- **No code change was needed.** The job calls `schedule(expression, handler)` with no options and later `task.stop()`. Both exist in v4 with the same meaning. v4 passes the handler a context object (`{ date, task, ... }`) where v3 passed a `Date`, and our handler ignores its argument. The v3 options v4 removed (`scheduled`, `runOnInit`) were never used.
+- **Timezone unchanged:** no `timezone` option is passed, so v4 uses the server clock, as v3 did (production runs in UTC). The default `0 8 * * *` still fires once a day at 08:00 server time. Tenant days are still resolved inside the handler (see the `instructorLicenseCron` entry above).
+- **Types:** v4 ships its own types, so `@types/node-cron` (v3 types) was removed. `uuid` drops out of the tree: node-cron 3 was its only user.
+- **Startup log:** unchanged: `Initializing instructor license expiry cron job` then `Instructor license expiry cron job started successfully`.
+
+Tests: TESTING.md §2.116.
+
+---
+
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).

@@ -3167,6 +3167,27 @@ The workflow itself first runs after merge: Actions → **Dependency Audit** →
 - The three CI checks are green.
 - The click-through is 19/19 at both widths.
 
+### 2.116 node-cron 4 (chore/node-cron-4)
+
+See `docs/ARCHITECTURE.md` §82. Backend only, with no UI change, so there is no click-through.
+
+**New file `instructorLicenseCron.test.ts`** (6 tests). `node-cron`'s `schedule` is replaced by a recorder, and the database, tenant settings and license check are mocked.
+- The default expression is `0 8 * * *`, it passes `cron.validate`, and no `timezone` is passed, so it runs on the server clock.
+- `INSTRUCTOR_LICENSE_CRON_SCHEDULE` overrides the expression.
+- Calling the recorded handler with a v4-style context object runs `runInstructorLicenseCheck` once per tenant, each with `tenantToday(<that tenant's timezone>)`.
+- A failing tenant doesn't stop the others, and a database error doesn't throw out of the handler.
+- `stopInstructorLicenseCron()` calls the task's `stop()`.
+- The real v4 scheduler (`createTask` + `getNextRuns(2)`, with the same expression and options) gives the next two runs at 08:00 on the server clock, on different days. This is v4 API, so it was added after the upgrade. It passes under `TZ=UTC` and `TZ=America/Los_Angeles`.
+
+The first five tests were written first and passed on node-cron 3.0.3, then on 4.6.0 with no change to the job.
+
+**Startup:** `node dist/index.js` against a fresh `npm run local-env` database (dropped afterwards) logged `Initializing instructor license expiry cron job` and `Instructor license expiry cron job started successfully`, and `/health` was `UP`.
+
+**Pass:**
+- The backend suite matches `main`, plus the new file. The only failure is the `apiRoutePermissions` pinned matrix (CRLF, local only).
+- tsc and build are clean, and lint shows 0 errors with 141 warnings (the limit is 142).
+- The three CI checks are green.
+
 ---
 
 ## 3. Known issues to route around
