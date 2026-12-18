@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { CheckCircle, FileText } from 'lucide-react';
 import { Student } from '@/types';
 import { SlotWithProximity } from './GroupedAvailabilityView';
@@ -53,6 +53,16 @@ export const ConfirmStep: React.FC<ConfirmStepProps> = ({
   onConfirm,
   showPaymentNeededBanner,
 }) => {
+  // The cost box shows the text as typed; the parent keeps the number.
+  // Bound straight to the number, React wrote "0" into a cleared box and
+  // typing then showed "099". The text follows `cost` when it changes from
+  // outside (the tenant default arriving, a reset), unless it already reads
+  // as that number.
+  const [costText, setCostText] = useState(String(cost));
+  useEffect(() => {
+    setCostText((text) => ((parseFloat(text) || 0) === cost ? text : String(cost)));
+  }, [cost]);
+
   return (
     <div className="p-6 space-y-6">
       <div className="bg-status-info-bg rounded-lg p-6 border border-status-info-border">
@@ -136,8 +146,11 @@ export const ConfirmStep: React.FC<ConfirmStepProps> = ({
             type="number"
             title="Lesson cost"
             placeholder="Enter cost"
-            value={cost}
-            onChange={(e) => setCost(parseFloat(e.target.value) || 0)}
+            value={costText}
+            onChange={(e) => {
+              setCostText(e.target.value);
+              setCost(parseFloat(e.target.value) || 0);
+            }}
             min="0"
             step="0.01"
             autoComplete="nope"

@@ -963,6 +963,27 @@ describe('SmartBookingForm - default lesson cost prefill', () => {
       expect.objectContaining({ cost: 99 })
     );
   });
+
+  // A controlled number box holding a number made React write "0" the moment
+  // the box was cleared, so typing "99" then showed "099" (the cost sent was
+  // still 99). The box must show exactly what was typed.
+  it('clearing the cost leaves the box empty (not "0") and counts as $0.00', async () => {
+    const user = userEvent.setup();
+    mockTenantSettings = { defaultLessonCost: 150 };
+
+    await getToConfirmStep(user);
+
+    const costInput = screen.getByTitle('Lesson cost') as HTMLInputElement;
+    await waitFor(() => expect(costInput.value).toBe('150'));
+
+    await user.clear(costInput);
+    expect(costInput.value).toBe('');
+    expect(screen.getByRole('button', { name: /confirm booking - \$0\.00/i })).toBeInTheDocument();
+
+    await user.type(costInput, '12.5');
+    expect(costInput.value).toBe('12.5');
+    expect(screen.getByRole('button', { name: /confirm booking - \$12\.50/i })).toBeInTheDocument();
+  });
 });
 
 describe('SmartBookingForm - "Book Another" done button', () => {

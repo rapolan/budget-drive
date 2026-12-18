@@ -3,7 +3,7 @@
  * Throttles request volume to mitigate brute-force and abuse
  */
 
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { config } from '../config/env';
 
 const windowMs = config.RATE_LIMIT_WINDOW * 60 * 1000;
