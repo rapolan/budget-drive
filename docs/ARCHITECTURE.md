@@ -3207,4 +3207,72 @@ Post-merge checks and rollback: OPERATIONS.md §10. Tests: TESTING.md §2.114.
 
 ---
 
+## 81. Dependency catch-up and Dependabot setup (chore/dependency-catch-up)
+
+### Lockfile refresh
+
+Every minor and patch update that fits the ranges already in `package.json` was applied with `npm update` (Node 24.24.0, npm 11.21.3), backend and frontend separately. **Neither `package.json` changed**; only the two lockfiles did. This covers the open Dependabot PRs #94-#101 and #103. Majors stay out: #78 node-cron 4, #82 nodemailer 10, #92 react-router 7, #93 frontend eslint 10 + typescript-eslint 8, #102 backend eslint 10.
+
+| Package area | Direct dependencies moved (production in bold) |
+|---|---|
+| Backend | **@bsv/sdk** 1.9.9 → 1.10.4, **@googleapis/calendar** 20.1.0 → 20.2.0, **cors** 2.8.5 → 2.8.6, **express-rate-limit** 8.5.2 → 8.7.6, **google-auth-library** 11.2.0 → 11.4.1, **helmet** 8.3.0 → 8.3.1, **nodemailer** 7.0.10 → 7.0.13, **pg** 8.16.3 → 8.23.1; dev: @types/node 20.19.43, @types/nodemailer 7.0.12, @types/pg 8.23.1, vitest + @vitest/coverage-v8 4.1.12, nodemon 3.1.11, prettier 3.10.3, supertest 7.3.2 |
+| Frontend | **@tanstack/react-query** 5.90.3 → 5.108.8; dev: @playwright/test 1.66.1, @testing-library/* (jest-dom 7.0.1, react 16.3.3, user-event 14.6.15), @types/react 18.3.33, vitest + @vitest/coverage-v8 4.1.12, autoprefixer 10.7.1, postcss 8.5.35, tailwindcss 3.4.19, eslint-plugin-react-refresh 0.4.26 |
+
+Transitive changes worth knowing:
+- **gaxios 7.3.1 → 8.4.0** (backend, production). `google-auth-library` 11.4.1, `gcp-metadata` 9.3.0 and `googleapis-common` 9.4.2 themselves require `^8.3.1`. Our code never imports gaxios. The one thing we rely on is that a revoked refresh token rejects with `invalid_grant` in the error message (`googleCalendarService.getAuthenticatedClient` → "reconnect required"). A new contract test checks this with the real library (TESTING.md §2.115).
+- **24 `@aws-sdk/*` / `@smithy/*` packages removed** (backend, dev only). Old `@types/nodemailer` 7.0.3 pulled them in; 7.0.12 doesn't.
+- **vitest's nested Vite 8.1.5 removed** (frontend, dev only). vitest 4.1.12 now uses the top-level Vite 6.4.6, so tests and the build use the same Vite. That removes the critical Vite 8 advisory and the "esbuild option is deprecated, use oxc" warnings from test runs.
+- **nodemon held at 3.1.11**, not 3.1.14 (dev only). nodemon 3.1.12-3.1.14 require `minimatch ^10`, and every minimatch 10.x is in an advisory range (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4; fixed only in 11). 3.1.11 uses the patched minimatch 3.1.5. `dependabot.yml` ignores exactly 3.1.12-3.1.14, so a later fixed release is still offered.
+
+### Two code changes the updates required
+
+- **`express-rate-limit` default export deprecated (8.7).** `middleware/rateLimiter.ts` now uses the named export: `import { rateLimit } from 'express-rate-limit'` (present in 8.5.2 too). The default export is wrapped in `util.deprecate`, so the server would have printed `[WRN_ERL_DEPRECATED_DEFAULT_EXPORT] DeprecationWarning` once at startup, which OPERATIONS.md §10.1 treats as a failed check.
+- **Booking cost box showed "099"** (`SmartBookingForm/ConfirmStep.tsx`). The input was bound to the number `cost` with `parseFloat(value) || 0`. Clearing it made the cost 0 and React wrote **"0"** into the box. Typing "99" then showed "099", because React leaves a number input alone when its text already equals the value ("099" == 99). The cost sent was still 99; only the box was wrong. user-event 14.6.15 simulates this as a browser does, so the existing test started failing (14.6.1 didn't). The box now holds the typed text and passes the number up. When `cost` changes from outside (the tenant default loading, a reset), the text follows unless it already reads as that number. A cleared box stays empty and counts as $0.00, as before.
+
+  The same `parseFloat(...) || 0` pattern is in 8 more inputs, not changed here: `RefundDialog`, `CorrectionDialog`, `InstructorModal` (hourly rate), `StudentModal` (hours required), and `Settings.tsx` (DE discount, lesson length, buffer, max students per day).
+
+### npm audit, before and after
+
+| | Backend `--omit=dev` | Backend (all) | Frontend `--omit=dev` | Frontend (all) |
+|---|---|---|---|---|
+| Before | 5 (high 1, moderate 4) | 23 (critical 1, high 4, moderate 17, low 1) | 2 (high 1, moderate 1) | 26 (critical 1, high 14, moderate 11) |
+| After | 4 (high 1, moderate 3) | 15 (high 1, moderate 14) | 2 (high 1, moderate 1) | 13 (high 7, moderate 6) |
+
+Every finding left needs a major version:
+- **Backend production:**
+  - `nodemailer` (high): #82;
+  - `node-cron` and its `uuid` (moderate): #78;
+  - `@bsv/sdk` < 2 (moderate): no PR yet. BSV is off (`BSV_ENABLED=false`), so the SDK is never called.
+- **Frontend production:** `react-router` / `react-router-dom` (high): #92.
+- **Dev only:** the eslint 8 / typescript-eslint 6-7 chain (`glob`, `minimatch`, `rimraf`, `flat-cache`, `file-entry-cache`): #93 and #102.
+
+`semver` (backend production, moderate) was fixed by the refresh.
+
+### Dependabot (`.github/dependabot.yml`)
+
+- **npm, backend and frontend:** weekly (Monday), `open-pull-requests-limit: 5`, `versioning-strategy: increase-if-necessary`. That means an in-range update changes only the lockfile, as `npm update` does; `package.json` changes only for a major. Two groups per area:
+  - `<area>-minor-patch` (`applies-to: version-updates`);
+  - `<area>-security` (`applies-to: security-updates`).
+
+  Both match `*` with update types `minor` and `patch`. Majors match no group, so each is its own PR.
+- **github-actions:** weekly, one group for version updates and one for security updates, majors included. The PR's own CI run uses every action it changes.
+- **docker** (`/ops/backup`): weekly. The base image is pinned by tag and digest (OPERATIONS.md §8.6), so Dependabot proposes the new digest in a PR that Backup Image Dry Run tests.
+- **No custom labels.** The old file asked for `dependencies`/`backend`/`frontend`/`ci`, which don't exist in the repo, so Dependabot PRs had no labels at all. Dependabot's own default labels are used instead.
+
+### Weekly Dependency Audit (`.github/workflows/dependency-audit.yml`)
+
+- Runs Mondays 15:00 UTC, plus `workflow_dispatch`. There's no `pull_request` trigger, so it is never a PR check.
+- A matrix job for `backend` and `frontend` runs `npm audit --omit=dev --audit-level=high --json`. That needs only `package-lock.json`, so nothing is installed.
+- `.github/scripts/npm-audit-summary.mjs` prints each high or critical finding (package, range, advisory title and link, fixing version) and adds it to the job summary. It fails the job when:
+  - anything high or critical is listed;
+  - npm returned an error report;
+  - npm exited non-zero with no high finding to explain it;
+  - the report is unreadable.
+- Permissions: `contents: read`.
+- It is **red until #82 and #92 are merged** (nodemailer, react-router). Operator steps: OPERATIONS.md §11.
+
+Tests: TESTING.md §2.115.
+
+---
+
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).

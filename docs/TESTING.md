@@ -3088,6 +3088,85 @@ Each full run used a freshly created and migrated local database `bdp_local_node
 - All three CI checks pass on Node 24.
 - After merge, the backend's build log shows `node │ 24.x.x │ package.json > engines > node (24.x)`, and `/health` is `UP` (OPERATIONS §10).
 
+### 2.115 Dependency catch-up and Dependabot setup (chore/dependency-catch-up)
+
+See `docs/ARCHITECTURE.md` §81 and `docs/OPERATIONS.md` §11.
+
+**Setup.** Everything ran on Node 24.24.0 / npm 11.21.3, checked against nodejs.org's `SHASUMS256.txt` and kept outside the repo. The databases were fresh local **Postgres 18.7** ones (port 5433), with `TEST_DATABASE_URL` set so the real-database files ran. Only `DB_*`, `TEST_DATABASE_URL` and `TZ` were set, as in CI, and vitest was started from `C:\` (upper case, §2.110).
+
+**Baseline first.** Untouched `main` (4e77cf0) was checked out in a separate git worktree, `npm ci`'d and run the same way, so before and after are directly comparable.
+
+**New tests:**
+- **`backend/src/__tests__/googleAuthInvalidGrantContract.test.ts`** (3 tests). It uses the real `google-auth-library` `OAuth2Client`, with `endpoints.oauth2TokenUrl` pointed at a local HTTP server.
+  - Google's real 400 `{"error":"invalid_grant",...}` makes `getAccessToken()` reject with `invalid_grant` in the message, which `googleCalendarService` relies on.
+  - A 503 doesn't mention it.
+  - A 200 returns the new token.
+
+  It passes on both the old (11.2.0 / gaxios 7.3.1) and new (11.4.1 / gaxios 8.4.0) trees. It guards the gaxios 8 bump and future ones; `googleCalendarService.test.ts` mocks the error text.
+- **`backend/src/__tests__/rateLimiterNoDeprecation.test.ts`.** Importing `middleware/rateLimiter.ts` emits no `DeprecationWarning` / `WRN_ERL_*` warning. It has its own file because Node warns once per process. **Written first:** it failed on the default import with express-rate-limit 8.7.6, and passes with `import { rateLimit }`.
+- **`SmartBookingForm.test.tsx`**, new test "clearing the cost leaves the box empty (not "0") and counts as $0.00". After updating, the existing test "preserves an explicitly-entered cost..." failed with `expected '099' to be '99'` (user-event 14.6.15). **Written first:** both failed on the old `ConfirmStep`, and both pass with the fix.
+
+**Results, backend:**
+
+| Run | `main` (before) | This branch (after) |
+|---|---|---|
+| tsc | clean | clean |
+| Lint | 0 errors, 141 warnings | 0 errors, 141 warnings |
+| Build / `migrate` (001-016 on an empty database) | OK | OK |
+| Tests, `TZ=UTC` | 1,930 of 1,931 | 1,934 of 1,935 |
+| Tests, `TZ=America/Los_Angeles` | 1,915 pass, 14 skipped | 1,919 pass, 14 skipped |
+| `DeprecationWarning` lines (`--trace-deprecation`) | not run | 0 (78 before the `rateLimit` fix) |
+
+The only failures are the same on both sides:
+- `apiRoutePermissions`'s pinned matrix (CRLF, local only, §2.110);
+- under LA only, `tenantTimeHostileClock` and `migration006RealBackfill` (§2.98, §2.110).
+
+**Results, frontend:**
+
+| Run | `main` (before) | This branch (after) |
+|---|---|---|
+| tsc | clean | clean |
+| Lint | 0 errors, 111 warnings | 0 errors, 111 warnings |
+| Build | OK | OK |
+| Tests, `TZ=UTC` | 1,427 of 1,427 | 1,428 of 1,428 |
+| Tests, `TZ=America/Los_Angeles` | 1,427 of 1,427 | 1,428 of 1,428 |
+
+**Click-through** (Playwright 1.66 Chromium, 375×812 and 1366×900):
+- **Setup:**
+  - fake data from `npm run local-env` on Postgres 18;
+  - the built backend on port 4100, with local-env's overrides (email and SMS off) plus `ALLOWED_ORIGINS=http://localhost:4173`, started with `--trace-deprecation`;
+  - a production build (`VITE_API_URL=http://localhost:4100/api/v1`) served by Caddy 2.11.9 with `frontend/Caddyfile`. Caddy was downloaded from the official release and checked against its SHA-512.
+- **`check-static-server.mjs`:** 38 passed, 0 failed.
+- **Backend startup log:** `Email: OFF`, and no deprecation warning.
+- **The script did these, in order:**
+  1. Logged in as `admin@example.com`.
+  2. Read the sidebar links from the page, after the feature-flagged ones had loaded, and clicked each one, opening the menu first on the phone. There were 14: `/`, `/students`, `/instructors`, `/vehicles`, `/lessons`, `/scheduling`, `/certificates`, `/archive`, `/instructor-earnings`, `/payments`, `/approvals`, `/notifications`, `/notification-history`, `/settings`. Each check: the URL matched, there was no error boundary, and the page had content.
+  3. Opened `/payments/<id>/receipt` directly and **reloaded** it: 200, `no-cache`, same URL, receipt shown.
+  4. Opened **Students → More actions → Book lesson** → **Find available instructors** → the first instructor → the first slot → Confirm. In the cost box it pressed Ctrl+A and Backspace, typed `99`, then closed without booking.
+- **Result:** 19/19 at each width. Cost box: `150` → cleared `""` → `99`, button "Confirm Booking - $99.00". No CSP report-only messages, no console errors or warnings, no HTTP response of 400 or above.
+- **Same cost-box steps on `main`'s build** (same Caddy and backend): cleared **`"0"`**, typed **`"099"`**, at both widths. So the bug is real in a browser, not only in user-event.
+
+**Config checks:**
+- `.github/dependabot.yml` validates against SchemaStore's `dependabot-2.0.json`.
+- Both workflows validate against `github-workflow.json`.
+
+In each case a deliberate typo (`applies-to: version-update`, `workflow_dispach`) was rejected, which proves the validator checks.
+
+**`npm-audit-summary.mjs`,** run on:
+- the real `npm audit --omit=dev --audit-level=high --json` output for both packages: exit 1, listing nodemailer and react-router (the expected first result, OPERATIONS §11.2);
+- a moderate-only report: exit 0;
+- an npm error report (`ENOLOCK`): exit 1;
+- a non-zero npm exit with nothing high: exit 1;
+- a missing file: exit 1.
+
+The workflow itself first runs after merge: Actions → **Dependency Audit** → **Run workflow**.
+
+**Pass:**
+- The backend matches `main` file for file, plus the new tests.
+- The frontend passes in full under UTC and LA.
+- The three CI checks are green.
+- The click-through is 19/19 at both widths.
+
 ---
 
 ## 3. Known issues to route around

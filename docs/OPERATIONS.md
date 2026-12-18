@@ -722,4 +722,61 @@ Nothing in the database changes with the Node version, so rolling back loses no 
 
 ---
 
+## 11. Dependency updates and monthly maintenance
+
+### 11.1 What Dependabot opens
+
+Dependabot checks every **Monday** (`.github/dependabot.yml`). Each week you can expect at most:
+
+| Area | Pull requests |
+|---|---|
+| Backend (`backend/`) | **one** grouped PR with every minor and patch update ("the backend-minor-patch group"); **one** grouped security PR if a minor/patch security fix is out; **one PR per major update** |
+| Frontend (`frontend/`) | the same, for the frontend |
+| GitHub Actions (CI) | **one** grouped PR with every action update |
+| Backup image (`ops/backup/Dockerfile`) | one PR when a new Alpine base image is out |
+
+A minor/patch PR changes only `package-lock.json`. A major PR also changes `package.json`. No more than 5 open version-update PRs per area; GitHub keeps a separate limit for security PRs.
+
+**How to handle them:**
+- **Grouped minor/patch, security and GitHub Actions PRs:** wait until all three checks are green, then merge. If a check is red, don't merge: ask for it to be looked at.
+- **Major PRs** (title says e.g. "from 7.0.13 to 10.1.4"): don't merge straight away. Each one is its own piece of work, with its own testing.
+- **Backup image PR:** merge only when **Backup Image Dry Run** is green. Railway rebuilds `bdp-backup` after the merge; check the next night's run is green (§8.1).
+- Merging a backend or frontend PR redeploys that service on Railway. Afterwards, check `/health` is `UP` (§7 step 22) and log in once.
+
+### 11.2 The weekly Dependency Audit
+
+**GitHub → Actions → Dependency Audit** runs every Monday at 15:00 UTC (7 am Pacific in winter). It runs `npm audit --omit=dev --audit-level=high` for the backend and the frontend, which checks only what production runs.
+
+- **Green:** nothing high or critical in production dependencies.
+- **Red:** the run's **Summary** lists each high or critical finding, with the version that fixes it. Usually the fix is a Dependabot PR that's already open (often a major). If none is open, ask for it to be looked at.
+- It's never a check on a pull request, so it can't block a merge.
+- **Run it now:** Actions → **Dependency Audit** → **Run workflow** → branch `main` → **Run workflow**.
+- **Expected at first:** red, for `nodemailer` (backend, fixed by the major PR #82) and `react-router` (frontend, fixed by the major PR #92). It turns green once both are merged.
+
+### 11.3 Monthly maintenance checklist (about 45 minutes)
+
+Pick a fixed day, e.g. the first Monday of the month, and put it in your calendar.
+
+1. **[GITHUB] Dependabot PRs.** Merge the grouped minor/patch, security and GitHub Actions PRs whose three checks are green (§11.1). List the major PRs still open, and pick at most one to work on this month.
+2. **[GITHUB] Dependency Audit is green.** Actions → **Dependency Audit**: the latest run is green. If it's red, check that each finding has a PR open or planned (§11.2).
+3. **[YOUR LAPTOP] Restore test** (§8.4) with the newest nightly file. Write the counts in your calendar note.
+4. **[YOUR LAPTOP] Manual backup** (§8.3), if you didn't make one this month.
+5. **[HEALTHCHECKS] Backup history.** healthchecks.io → **BDP nightly backup** → the log shows a success ping every night of the past month, with no "down" in between. Each gap means a night with no backup: find out why (§8.1).
+6. **[RAILWAY] Usage.** Project **BDP** → **Usage** (or Workspace → **Usage**): this month's cost and the estimate for the month are what you expect for the Hobby plan, and no service is using much more memory or CPU than last month.
+7. **[BROWSER]** `https://budget-drive-backend-production.up.railway.app/health` shows `"status": "UP"` and `"database": "healthy"`.
+
+### 11.4 Yearly: Node LTS upgrade
+
+Node puts out a new LTS line every October, and each line gets security fixes for about 2.5 years. Both services run **Node 24** today, maintained until **April 2028**; Node 26 has been LTS since October 2026.
+
+**Once a year, after the October LTS release** (and always at least 6 months before the current line's end of life), plan one PR that moves to the newest LTS:
+- `engines.node` in `backend/package.json` and `frontend/package.json` (Railway follows these; §10, ARCHITECTURE.md §79-80);
+- `node-version` in `.github/workflows/ci.yml` (three jobs) and `.github/workflows/dependency-audit.yml`;
+- `@types/node` to the same major;
+- the full test suites on the old and the new Node, then the post-merge checks of §10.1.
+
+Don't skip a line just because nothing is broken: the move is smallest when it's done every year.
+
+---
+
 **For technical architecture, see [ARCHITECTURE.md](ARCHITECTURE.md). For blockchain implementation, see [BLOCKCHAIN.md](BLOCKCHAIN.md).**
