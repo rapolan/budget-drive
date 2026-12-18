@@ -1,31 +1,83 @@
+# Dependabot (docs/OPERATIONS.md §11).
+#
+# Each npm package area (backend, frontend) gets at most:
+#   - ONE grouped PR a week with every minor and patch update, and
+#   - ONE grouped PR for minor/patch security fixes, when there are any.
+# Major updates are never grouped: each one is its own PR, to be read and
+# tested on its own.
+#
+# versioning-strategy increase-if-necessary: an update that already fits the
+# range in package.json changes only package-lock.json (the same as
+# `npm update`); package.json changes only when the new version is outside its
+# range (a major). The lockfile is always updated.
+#
+# open-pull-requests-limit applies to version updates. GitHub keeps its own
+# separate limit for security updates.
 version: 2
 updates:
-  # Backend dependencies
   - package-ecosystem: "npm"
     directory: "/backend"
     schedule:
       interval: "weekly"
+      day: "monday"
     open-pull-requests-limit: 5
-    labels:
-      - "dependencies"
-      - "backend"
+    versioning-strategy: "increase-if-necessary"
+    groups:
+      backend-minor-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      backend-security:
+        applies-to: security-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      # nodemon 3.1.12-3.1.14 require minimatch ^10, and every 10.x has an
+      # advisory (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4; fixed only in 11).
+      # 3.1.11 uses the patched minimatch 3.1.5. Dev-only file watcher.
+      # A later nodemon release is still offered.
+      - dependency-name: "nodemon"
+        versions: ["3.1.12", "3.1.13", "3.1.14"]
 
-  # Frontend dependencies
   - package-ecosystem: "npm"
     directory: "/frontend"
     schedule:
       interval: "weekly"
+      day: "monday"
     open-pull-requests-limit: 5
-    labels:
-      - "dependencies"
-      - "frontend"
+    versioning-strategy: "increase-if-necessary"
+    groups:
+      frontend-minor-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      frontend-security:
+        applies-to: security-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
 
-  # GitHub Actions
+  # Every action in one weekly PR, majors included: the PR's own CI run uses
+  # each action it changes, so the three required checks test the update.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
-    open-pull-requests-limit: 3
-    labels:
-      - "dependencies"
-      - "ci"
+      day: "monday"
+    open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        applies-to: version-updates
+        patterns: ["*"]
+      github-actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  # The nightly backup image (ops/backup/Dockerfile). Its base is pinned by
+  # tag and digest; Dependabot proposes the new digest in a reviewed PR, which
+  # the Backup Image Dry Run check builds and tests (docs/OPERATIONS.md §8.6).
+  - package-ecosystem: "docker"
+    directory: "/ops/backup"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5

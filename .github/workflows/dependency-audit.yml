@@ -1,0 +1,45 @@
+name: Dependency Audit
+
+# Weekly check of the production dependencies (docs/OPERATIONS.md §11).
+# Fails, with a short summary, if npm audit lists anything high or critical.
+# Scheduled and manual only: never a pull request check, so it can't block a
+# merge. A red run is a to-do (usually: merge the waiting Dependabot PR).
+on:
+  schedule:
+    # Mondays 15:00 UTC (7 am Pacific in winter, 8 am in summer), after
+    # Dependabot's Monday run has opened its PRs.
+    - cron: '0 15 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: npm audit (${{ matrix.package }}, production, high+)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [backend, frontend]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      # npm audit reads package-lock.json; nothing needs installing.
+      - name: npm audit --omit=dev --audit-level=high
+        working-directory: ${{ matrix.package }}
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          set +e
+          npm audit --omit=dev --audit-level=high --json > "$RUNNER_TEMP/audit.json"
+          status=$?
+          set -e
+          node ../.github/scripts/npm-audit-summary.mjs "$PACKAGE" "$RUNNER_TEMP/audit.json" "$status"
