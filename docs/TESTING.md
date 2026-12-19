@@ -455,7 +455,7 @@ Requires both dev servers already running (backend on `:4000`, frontend on `:517
 
 **Pass looks like:** All 5 checks (1 login setup + 4 screenshot tests) pass, producing `setup-step-light.png`, `setup-step-dark.png`, `success-state-light.png`, `success-state-dark.png` in `frontend/e2e-screenshots/__screenshots__/` (gitignored — these are point-in-time captures for manual review, not committed golden-master baselines). Open each PNG and confirm: the setup-step screenshots show the three preset chips with "Next 2 Weeks" active and populated From/To dates; the success-state screenshots show "Lesson Booked!" with a visible "Book Another Lesson" button; dark-theme screenshots are actually dark, not a light-theme capture mislabeled.
 
-**If login times out with "Too many authentication attempts":** the backend's `authLimiter` (10 requests/15 min, in-memory) was exhausted by repeated runs. Either wait out the 15-minute window or restart the backend dev server, which resets its in-memory rate-limit store.
+**If login fails with "Too many failed sign-in attempts":** 10 wrong passwords for one email (or 30 across all emails) from this machine within 15 minutes. Successful sign-ins never count (ARCHITECTURE.md §89). Either wait out the 15-minute window or restart the backend dev server, which resets its in-memory rate-limit store.
 
 ### 2.23 Default lesson cost
 
@@ -3395,9 +3395,41 @@ See `docs/ARCHITECTURE.md` §88 for the design, and `docs/OPERATIONS.md` §12 fo
 
 Result (Dec 18, LA): 1 school, 7 logins, 3 instructors, 11 students, 24 lessons, 11 payments, 2 adjustments, 1 approval waiting, 1 late-cancel fee owed to the instructor, 75 forms, 1 certificate issued, and the same after each reset. A run with `STAGING_TIMEZONE=Pacific/Honolulu` showed the "later today" lesson. All five refusals refused.
 
-**Click-through** on the Caddy build with `VITE_APP_ENV=staging` and `BDP_NOINDEX=true`, at 375×812 and 1366×900. On the login page and after each of the 7 logins, the bar is at the top, the header sits below it, the tab title starts `[TEST]`, and `X-Robots-Tag` is present. Instructors land on My Schedule and the others on the Dashboard. On a phone the sidebar drawer opens below the bar. The production build at both widths: no bar, no `[TEST]`, no `X-Robots-Tag`, no gap. Note: 10 logins from one machine within 15 minutes trip the login limit (ARCHITECTURE §88); restart the local backend between rounds.
+**Click-through** on the Caddy build with `VITE_APP_ENV=staging` and `BDP_NOINDEX=true`, at 375×812 and 1366×900. On the login page and after each of the 7 logins, the bar is at the top, the header sits below it, the tab title starts `[TEST]`, and `X-Robots-Tag` is present. Instructors land on My Schedule and the others on the Dashboard. On a phone the sidebar drawer opens below the bar. The production build at both widths: no bar, no `[TEST]`, no `X-Robots-Tag`, no gap. Note: at the time, 10 logins from one machine within 15 minutes tripped the login limit, so the local backend was restarted between rounds. Since §2.123 successful logins don't count.
 
 **Pass:** the tests above pass; the seed is repeatable and refuses everywhere but staging; the bar shows in staging only.
+
+### 2.123 Sign-in and API rate limits (fix/login-rate-limits)
+
+See `docs/ARCHITECTURE.md` §89 for the rules and numbers. Earlier sections' notes that "the login limiter allows 10 sign-ins per 15 minutes per IP" (and the advice to restart the backend between click-through runs) no longer apply: successful sign-ins don't count.
+
+**Automated, written first and run on the old code.** `loginAndApiRateLimits.test.ts` (new) drives the real app and the real login code over a mocked database. Each test starts with fresh counters, and client addresses come through `X-Forwarded-For`.
+
+| Test | On the old code |
+|---|---|
+| 11 different staff sign in from one address: all 200 | failed (11th was 429) |
+| one person signs in 30 times in a row: all 200 | failed |
+| 10 wrong passwords for one email → 11th attempt (right password) 429 with the new message | failed on the message only |
+| email case and spaces count as the same account | passed |
+| one email blocked; a colleague on the same address still signs in | failed |
+| successful sign-ins in between don't hide failures | passed |
+| spray: 30 failures across 30 emails answered (401), the 31st 429 | failed (11th was 429) |
+| the spray cap is per address: another address still signs in | passed |
+| accept-invite: 10 failures answered, 11th 429, sign-in still works | failed (shared counter) |
+| 12 failed sign-ins don't use up the invite budget | failed |
+| API (`RATE_LIMIT_MAX_REQUESTS=5`): two signed-in users at one address each get 5 | failed |
+| API: a signed-in user's budget follows them to another address | failed |
+| API: requests without a token are limited per address | passed |
+| API: forged tokens (wrong secret, a new user id each time) share the address budget | passed |
+| API: expired tokens share the address budget | passed |
+| API: a signed-in user doesn't use up the signed-out budget of their address | failed |
+| no express-rate-limit configuration error or warning (`ERR_ERL_*`, e.g. the IPv6 key check) | n/a (new) |
+
+Also changed: `rateLimiter.test.ts` (the 11th failed attempt for one email is 429, replacing "the 11th login of any kind"), and `rateLimiterNoDeprecation.test.ts` (the new limiter names).
+
+**Full suite:** backend 2020 passed; the only failure is the known Windows line-ending matrix test (no routes changed). tsc, build and lint clean (141 warnings, as on `main`).
+
+**Pass:** an office signs in freely; one account's wrong passwords and a spray across accounts are both refused; invites have their own counter; signed-in users have their own API budget.
 
 ---
 

@@ -213,7 +213,7 @@ app.post(
 // -----------------------------------------------------------------------
 app.get(`${API_PREFIX}/google-calendar/oauth-callback`, publicRoute(), googleCalendarController.oauthCallback);
 
-app.use(`${API_PREFIX}/auth`, authRoutes); // Auth routes (authLimiter applied per-route in authRoutes.ts, credential endpoints only)
+app.use(`${API_PREFIX}/auth`, authRoutes); // Auth routes (sign-in and invite limiters applied per-route in authRoutes.ts, credential endpoints only)
 app.use(API_PREFIX, tenantRoutes);
 app.use(API_PREFIX, studentRoutes);
 app.use(API_PREFIX, enrollmentRoutes);

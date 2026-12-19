@@ -904,7 +904,7 @@ Production's `budget-drive` keeps only `VITE_API_URL`; never add `VITE_APP_ENV`,
 | Instructor (James Carter) | `instructor.james@example.test` |
 | Instructor (Priya Nair) | `instructor.priya@example.test` |
 
-Several staff can share one login, but practise is clearer with one each. **Until the login limit is changed** (see the staging PR), the app allows only **10 logins per 15 minutes from one internet connection**, counting successful ones: in the office, log in once and stay logged in.
+Several staff can share one login, but practise is clearer with one each. Successful sign-ins are never limited, so the whole office can sign in from one connection. **10 wrong passwords for one login** within 15 minutes block that login from that connection for 15 minutes (30 wrong passwords across all logins block the connection). A restart of `staging-backend` clears it (ARCHITECTURE.md §89).
 
 ### 12.4 Google Calendar for staging (Google Cloud, about 20 minutes, once)
 
