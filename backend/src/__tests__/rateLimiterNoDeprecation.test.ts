@@ -20,7 +20,9 @@ describe('rateLimiter.ts', () => {
     try {
       const limiters = await import('../middleware/rateLimiter');
       expect(typeof limiters.apiLimiter).toBe('function');
-      expect(typeof limiters.authLimiter).toBe('function');
+      expect(typeof limiters.loginFailuresPerAccountLimiter).toBe('function');
+      expect(typeof limiters.loginFailuresPerAddressLimiter).toBe('function');
+      expect(typeof limiters.acceptInviteLimiter).toBe('function');
       // process.emitWarning delivers on the next tick.
       await new Promise((resolve) => setImmediate(resolve));
     } finally {

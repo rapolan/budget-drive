@@ -33,21 +33,23 @@ describe('rate limiter scoping', () => {
     }
   });
 
-  it('the 11th login attempt within the window is rate-limited, the first 10 are not', async () => {
+  // Failed sign-ins: 10 per address + email, 30 per address across emails
+  // (fix/login-rate-limits; the full rules are in loginAndApiRateLimits.test.ts).
+  it('the 11th failed attempt for one email within the window is rate-limited, the first 10 are not', async () => {
     const { default: app } = await import('../app');
 
     for (let i = 0; i < 10; i++) {
       mockQuery.mockResolvedValueOnce(queryResult([])); // no user found - fast 401, not the point of this test
       const res = await request(app)
         .post('/api/v1/auth/login')
-        .send({ email: `nobody-${i}@example.com`, password: 'whatever123' });
+        .send({ email: 'nobody@example.com', password: `whatever-${i}` });
 
-      expect(res.status).not.toBe(429);
+      expect(res.status).toBe(401);
     }
 
     const eleventh = await request(app)
       .post('/api/v1/auth/login')
-      .send({ email: 'nobody-11@example.com', password: 'whatever123' });
+      .send({ email: 'nobody@example.com', password: 'whatever-11' });
 
     expect(eleventh.status).toBe(429);
   });

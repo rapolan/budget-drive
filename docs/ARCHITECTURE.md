@@ -3536,9 +3536,34 @@ A second Railway environment, `staging`, runs the same code from `main` against 
 - The backend's CORS reads `ALLOWED_ORIGINS`, which already existed, so it needed no code change.
 - `scripts/check-static-server.mjs --staging` checks the staging rules. CI runs Caddy twice: production mode (40 checks) and staging mode (41).
 
-**Login rate limit (finding, not changed here).** `authLimiter` (express-rate-limit, 10 requests per 15 minutes) is keyed per IP (default key, `trust proxy 1`). It counts successful logins, and `/login` and `/accept-invite` share it. An office on one connection is locked out after 10 logins in 15 minutes. The local click-through hit this on the 11th successful login. A per-IP+email change is proposed in the PR, awaiting approval.
+**Login rate limit (finding, not changed here).** `authLimiter` (express-rate-limit, 10 requests per 15 minutes) is keyed per IP (default key, `trust proxy 1`). It counts successful logins, and `/login` and `/accept-invite` share it. An office on one connection is locked out after 10 logins in 15 minutes. The local click-through hit this on the 11th successful login. A per-IP+email change was proposed in the PR. It was approved and made in §89.
 
 Tests: TESTING.md §2.122.
+
+---
+
+## 89. Sign-in and API rate limits: failures only, per account, per user (fix/login-rate-limits)
+
+The single `authLimiter` (§88's finding) counted every sign-in, success or not, per address, and `/login` and `/accept-invite` shared it. A school office on one connection was refused after its 10th sign-in in 15 minutes. The general limit was also per address, so a whole office shared one budget of 500 requests. All limiters are express-rate-limit with in-memory counters (one backend replica; a restart clears them). Addresses are `req.ip` behind `trust proxy 1` (Railway's proxy), with IPv6 grouped per /56 (`ipKeyGenerator`, the library's default).
+
+| Limiter (`middleware/rateLimiter.ts`) | Route | Counts | Key | Limit | Why this number |
+|---|---|---|---|---|---|
+| `loginFailuresPerAccountLimiter` | `POST /auth/login` | failed attempts only (status ≥ 400) | address + email (trimmed, lower-case, as `authService.login` matches it) | 10 per 15 min | Same budget per account as before. The 11th attempt is refused even with the right password, so guessing one account stays at 40 per hour per address |
+| `loginFailuresPerAddressLimiter` | `POST /auth/login` | failed attempts only | address | 30 per 15 min | Slows a spray (one password tried against many accounts) to 120 per hour per address. An office making 30 typos in 15 minutes is far beyond normal use |
+| `acceptInviteLimiter` | `POST /auth/accept-invite` | failed attempts only | address | 10 per 15 min | Its own counter: sign-in failures don't block invites and vice versa. Invite tokens are 256-bit, so 10 failures is generous, and accepted invites never count (a school onboarding its staff together) |
+| `apiLimiter` | every request | every request | `user:<userId>` when the token's signature is valid and unexpired, otherwise `ip:<address>` | `RATE_LIMIT_MAX_REQUESTS` (500) per `RATE_LIMIT_WINDOW` (15 min), unchanged | 500 was one office's shared budget; it is now each signed-in person's own (about 33 requests a minute, every minute, for 15 minutes). Signed-out traffic (sign-in page, invite page, `/health`) keeps 500 per address |
+| `signupCodeLimiter`, `signupLimiter` | self-service signup | every request | address | 10 per 15 min | Unchanged |
+
+Details:
+- **Successful sign-ins never count.** `skipSuccessfulRequests` takes back a request's count once its response is below 400.
+- **What counts as a failure:** a wrong password, an unknown email, a missing field (400), no active membership (403), and a server error (500). A request refused by the limiter itself (429) also counts, so hammering a blocked account keeps it blocked.
+- **Order on `/login`:** per-account first, then per-address. While one account is blocked, colleagues on the same connection still sign in, up to the per-address cap.
+- **Message:** a 429 says `Too many failed sign-in attempts. Please try again later.` (accept-invite: `Too many invite attempts...`), in the `{ success: false, error }` shape the frontend already shows.
+- **Keying by user without a database lookup:** the key reads the token with `verifyToken` (signature and expiry). A forged token (wrong secret) or an expired one names nobody and falls back to the address, so made-up user ids can't buy fresh budgets. A correctly signed token of a user who has since signed out still keys to that user's own budget, which is harmless: `authenticate` refuses it as before.
+- **Keyed by user, not tenant + user:** one person is one budget, whichever school they are working in.
+- No migration, no new dependency, no new variable.
+
+Tests: TESTING.md §2.123.
 
 ---
 
