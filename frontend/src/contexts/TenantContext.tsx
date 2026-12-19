@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 import { tenantsApi } from '@/api';
 import type { TenantSettings, Tenant, TenantType, TenantNow } from '@/types';
+import { withEnvTitle } from '@/config/appEnv';
 
 // How often to re-fetch tenantNow so a long-open tab doesn't drift once
 // midnight (or any other boundary) passes in the tenant's own timezone.
@@ -39,7 +40,8 @@ function applyTheme(settings: TenantSettings, tenantName: string) {
   const pr = hexToRgbString(settings.primaryColor);
   if (pr) root.style.setProperty('--color-primary-rgb', pr);
 
-  document.title = `${tenantName} - Management System`;
+  // "[TEST] " first in the staging build only (config/appEnv.ts).
+  document.title = withEnvTitle(`${tenantName} - Management System`);
 }
 
 export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) => {

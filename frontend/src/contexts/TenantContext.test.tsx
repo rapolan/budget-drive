@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, waitFor } from '@testing-library/react';
+import { render, waitFor, cleanup } from '@testing-library/react';
 import { TenantProvider } from './TenantContext';
 import { tenantsApi } from '@/api';
 
@@ -37,6 +37,29 @@ describe('TenantProvider - window focus refresh', () => {
       },
     });
   });
+
+  // feat/staging-env: the school name the provider puts in the tab title
+  // keeps "[TEST]" first in the staging build; production's is unchanged.
+  for (const [appEnv, expected] of [
+    ['', 'Test School - Management System'],
+    ['staging', '[TEST] Test School - Management System'],
+  ] as const) {
+    it(`sets the tab title to "${expected}" when VITE_APP_ENV is "${appEnv}"`, async () => {
+      vi.stubEnv('VITE_APP_ENV', appEnv);
+      try {
+        render(
+          <TenantProvider>
+            <div>child</div>
+          </TenantProvider>
+        );
+        await waitFor(() => expect(document.title).toBe(expected));
+      } finally {
+        cleanup();
+        (tenantsApi.getSettings as ReturnType<typeof vi.fn>).mockClear();
+        vi.unstubAllEnvs();
+      }
+    });
+  }
 
   it('re-fetches tenant settings when the window regains focus', async () => {
     render(

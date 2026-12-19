@@ -196,6 +196,9 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   transition: background-color 0.2s ease, color 0.2s ease;
+  /* Room for the staging TEST banner on pages outside the app shell (login,
+     signup...). Unset in production, so 0 (docs/ARCHITECTURE.md section 88). */
+  padding-top: var(--env-banner-h, 0px);
 }
 
 /* ─── Scrollbars ────────────────────────────────────────────────────────────── */

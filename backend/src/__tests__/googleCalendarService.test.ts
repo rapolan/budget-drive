@@ -242,6 +242,33 @@ describe('googleCalendarService.ts - handleOAuthCallback', () => {
     expect(insertParams.some(p => typeof p === 'string' && p.startsWith('v1.'))).toBe(true);
   });
 
+  // feat/staging-env: the dedicated calendar staging creates is named
+  // "[TEST] ..."; production's name is unchanged.
+  for (const [appEnv, expected] of [
+    [undefined, 'ABC Driving School - Driving Lessons'],
+    ['staging', '[TEST] ABC Driving School - Driving Lessons'],
+  ] as const) {
+    it(`names the new calendar "${expected}" when APP_ENV is ${appEnv ?? 'unset'}`, async () => {
+      if (appEnv) process.env.APP_ENV = appEnv;
+      else delete process.env.APP_ENV;
+      const state = await signValidState();
+      mockGetToken.mockResolvedValueOnce({
+        tokens: { access_token: 'a', refresh_token: 'r', expiry_date: Date.now() + 3600_000 },
+      });
+      mockCalendarsInsert.mockResolvedValueOnce({ data: { id: 'cal' } });
+      resetMockQuery();
+      mockQuery
+        .mockResolvedValueOnce(queryResult([]))
+        .mockResolvedValueOnce(queryResult([{ business_name: 'ABC Driving School', timezone: 'America/New_York' }]))
+        .mockResolvedValueOnce(queryResult([]));
+
+      const { handleOAuthCallback } = await import('../services/googleCalendarService');
+      await handleOAuthCallback('code', state);
+
+      expect(mockCalendarsInsert.mock.calls[0][0].requestBody.summary).toBe(expected);
+    });
+  }
+
   it('on a reconnect (existing row), reuses the existing calendar id and does not create a new calendar', async () => {
     const state = await signValidState();
     mockGetToken.mockResolvedValueOnce({
