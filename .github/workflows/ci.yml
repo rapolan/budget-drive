@@ -143,8 +143,16 @@ jobs:
           "$tmp/caddy" validate --config Caddyfile --adapter caddyfile
           # admin is off in the Caddyfile, so run in the background (no caddy start/stop).
           "$tmp/caddy" run --config Caddyfile --adapter caddyfile > "$tmp/caddy.log" 2>&1 &
+          caddy_pid=$!
           for i in $(seq 1 30); do curl -fsS -o /dev/null http://localhost:4173/health && break; sleep 1; done
           node scripts/check-static-server.mjs http://localhost:4173 --api-origin http://localhost:4100 || { cat "$tmp/caddy.log"; exit 1; }
+          # The staging environment's settings (docs/OPERATIONS.md section 12):
+          # its own backend in the CSP, and noindex + a disallow-all robots.txt.
+          kill "$caddy_pid"; wait "$caddy_pid" 2>/dev/null || true
+          export BDP_API_ORIGIN="https://staging-backend.example.test" BDP_NOINDEX=true
+          "$tmp/caddy" run --config Caddyfile --adapter caddyfile > "$tmp/caddy-staging.log" 2>&1 &
+          for i in $(seq 1 30); do curl -fsS -o /dev/null http://localhost:4173/health && break; sleep 1; done
+          node scripts/check-static-server.mjs http://localhost:4173 --api-origin https://staging-backend.example.test --staging || { cat "$tmp/caddy-staging.log"; exit 1; }
 
   backup:
     # The nightly backup image (ops/backup/, docs/OPERATIONS.md Part 6).

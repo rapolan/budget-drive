@@ -13,8 +13,9 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
   return (
     // One scroll area: the shell is fixed to the visible screen (not
     // h-screen/100vh, which is taller than the screen on phones), so only
-    // <main> scrolls. See docs/ARCHITECTURE.md section 63.
-    <div className="fixed inset-0 flex overflow-hidden bg-appbg">
+    // <main> scrolls. See docs/ARCHITECTURE.md section 63. The top offset
+    // is the staging TEST banner's height (0 in production, section 88).
+    <div className="fixed inset-0 top-[var(--env-banner-h,0px)] flex overflow-hidden bg-appbg">
       {/* Mobile overlay */}
       {sidebarOpen && (
         <div

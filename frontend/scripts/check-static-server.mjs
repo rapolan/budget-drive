@@ -3,13 +3,17 @@
  * Checks a running frontend server against the rules in frontend/Caddyfile
  * (docs/ARCHITECTURE.md §79). Node built-ins only, no dependencies.
  *
- *   node scripts/check-static-server.mjs <base-url> [--api-origin <origin>]
+ *   node scripts/check-static-server.mjs <base-url> [--api-origin <origin>] [--staging]
  *
  *   node scripts/check-static-server.mjs http://localhost:4173 --api-origin http://localhost:4100
  *   node scripts/check-static-server.mjs https://budget-drive-production.up.railway.app
  *
  * --api-origin defaults to the production backend. It must appear in the
  * Content-Security-Policy-Report-Only connect-src.
+ *
+ * --staging: the server runs with BDP_NOINDEX=true (docs/OPERATIONS.md
+ * section 12), so X-Robots-Tag: noindex, nofollow and a disallow-all robots.txt are
+ * REQUIRED. Without it (production) both must be ABSENT.
  *
  * Read-only: it only sends GET and HEAD requests, so it is safe to run
  * against production. Exits 1 if any check fails.
@@ -24,8 +28,9 @@ const argv = process.argv.slice(2);
 const base = argv.find((a) => !a.startsWith('--'));
 const apiIdx = argv.indexOf('--api-origin');
 const apiOrigin = apiIdx >= 0 ? argv[apiIdx + 1] : PROD_API_ORIGIN;
+const staging = argv.includes('--staging');
 if (!base) {
-  console.error('Usage: node scripts/check-static-server.mjs <base-url> [--api-origin <origin>]');
+  console.error('Usage: node scripts/check-static-server.mjs <base-url> [--api-origin <origin>] [--staging]');
   process.exit(2);
 }
 const baseUrl = new URL(base);
@@ -130,6 +135,22 @@ async function main() {
   // 6. Railway health route.
   const health = await request('GET', '/health');
   check('GET /health is 200', health.status === 200, String(health.status));
+
+  // 7. Search engines: kept out of staging only (BDP_NOINDEX).
+  const robots = await request('GET', '/robots.txt');
+  const robotsTag = (r) => lower(r.headers['x-robots-tag']);
+  if (staging) {
+    check('staging: GET / has X-Robots-Tag: noindex, nofollow', robotsTag(root) === 'noindex, nofollow', `got ${JSON.stringify(root.headers['x-robots-tag'] ?? null)}`);
+    check('staging: a hashed asset has X-Robots-Tag too', js ? robotsTag(await request('GET', js)) === 'noindex, nofollow' : false);
+    check(
+      'staging: GET /robots.txt is 200 text/plain and disallows everything',
+      robots.status === 200 && lower(robots.headers['content-type']).startsWith('text/plain') && /User-agent: \*\s*\nDisallow: \/\s*$/.test(robots.body),
+      `${robots.status} ${robots.headers['content-type']} ${JSON.stringify(robots.body.slice(0, 60))}`
+    );
+  } else {
+    check('production: no X-Robots-Tag header', !root.headers['x-robots-tag'], `got ${JSON.stringify(root.headers['x-robots-tag'] ?? null)}`);
+    check('production: GET /robots.txt is unchanged (the app shell, no disallow)', robots.status === 200 && robots.body === root.body, `${robots.status}`);
+  }
 }
 
 main()

@@ -655,7 +655,7 @@ The app's web pages (Railway service **`budget-drive`**, address `https://budget
 ```powershell
 node scripts/check-static-server.mjs https://budget-drive-production.up.railway.app
 ```
-**Pass:** `38 passed, 0 failed`.
+**Pass:** `40 passed, 0 failed` (since the staging PR it also checks that production sends no `noindex` and no staging robots.txt; the staging copy is checked with `--staging`, §12.3).
 
 ### 9.1 Switching production from `vite preview` to Caddy (one time, after fix/frontend-vite-6 is merged)
 
@@ -680,7 +680,7 @@ Merging the PR first deploys `budget-drive` the old way (`vite preview`, now Vit
    - **F12** → **Network**, reload, and click these entries to read their **Response Headers**:
      - the page (the first entry, your address): `cache-control: no-cache`, `x-content-type-options: nosniff`, `x-frame-options: DENY`, `strict-transport-security`, `content-security-policy-report-only`;
      - any file under `/assets/` (`index-….js` or `.css`): `cache-control: public, max-age=31536000, immutable`.
-5. **[YOUR LAPTOP] Run the checker** (from `frontend`): `node scripts/check-static-server.mjs https://budget-drive-production.up.railway.app`. **Pass:** `38 passed, 0 failed`. It only reads, so it changes nothing.
+5. **[YOUR LAPTOP] Run the checker** (from `frontend`): `node scripts/check-static-server.mjs https://budget-drive-production.up.railway.app`. **Pass:** `40 passed, 0 failed`. It only reads, so it changes nothing.
 
 **Rollback** (if the site doesn't load, login fails, or a reload shows an error, and you can't see why within a few minutes):
 1. **[RAILWAY]** `budget-drive` → **Settings** → **Deploy** → **Custom Start Command** → put back exactly `vite preview --host 0.0.0.0 --port 4173`.
@@ -776,6 +776,212 @@ Node puts out a new LTS line every October, and each line gets security fixes fo
 - the full test suites on the old and the new Node, then the post-merge checks of §10.1.
 
 Don't skip a line just because nothing is broken: the move is smallest when it's done every year.
+
+---
+
+## 12. The test environment ("staging") for staff practice
+
+A second copy of the app in the same Railway project (**BDP**), in its own Railway environment named **`staging`**. It runs the same code from `main` with **its own empty database** and **fake data only**. Every page shows a yellow **TEST ENVIRONMENT — practice data only** banner and every tab title starts with **[TEST]**. Email is off, there are no backups, and search engines are told to keep out. Staff practise every role in it, including Google Calendar with an instructor, and you can try changes in it before production. How it works: ARCHITECTURE.md §88.
+
+**Golden rules:**
+
+- Nothing in staging is real. Never type a real student's details into it.
+- Nothing in it is copied from production: no data, no `JWT_SECRET`, no `SMTP_*`, no production `GOOGLE_*`, no backup settings.
+- `bdp-backup` is never part of staging.
+- The practice data can be thrown away and reloaded at any time (§12.6). It is also how a staging problem is fixed: reset.
+
+### 12.1 Create the environment and its three services (about 30 minutes, once)
+
+We create an **empty** environment and add the services by hand. "Duplicate Environment" would copy production's services **and variables** (`JWT_SECRET`, the production Google keys) and `bdp-backup` into staging; don't use it.
+
+1. **[RAILWAY] New environment.** Project **BDP** → the environment menu at the top (it says **production**) → **+ New Environment** → name `staging` → **Empty Environment** → **Create**. The menu now says **staging**. Check this every time before you change anything: everything in §12 happens in **staging**, never in production.
+2. **[RAILWAY] Database.** In staging: **+ Create** → **Database** → **PostgreSQL**. When it's ready, open it → **Settings** → rename it **`Postgres-staging`**. Still in **Settings** → **Networking** → **Private Networking**: edit the private address so it starts with **`postgres-staging`** (it then reads `postgres-staging.railway.internal`). Each environment has its own private network, so a staging database could otherwise get the same internal address as production's, and the practice seed refuses any address that matches production's (§12.3). It's a brand-new, empty database with its own volume. It can't be production's: that one lives in the production environment and is named `Postgres-live`.
+3. **[RAILWAY] Backend.** In staging: **+ Create** → **GitHub Repo** → `rapolan/budget-drive`. Open the new service → **Settings**:
+   - name: **`staging-backend`**;
+   - **Source** → **Root Directory**: `/backend`; **Branch**: `main`;
+   - **Deploy** → **Pre-deploy Command**: `npm run migrate`; **Custom Start Command**: `npm start` (the same as production's backend);
+   - don't add a domain yet (§12.3).
+4. **[RAILWAY] Frontend.** In staging: **+ Create** → **GitHub Repo** → `rapolan/budget-drive` again → **Settings**:
+   - name: **`staging-frontend`**;
+   - **Root Directory**: `/frontend`; **Branch**: `main`;
+   - **no Start Command** (leave it empty, so Railway serves the files with Caddy, §9).
+5. If Railway asks whether a new service should also be added to other environments, answer **staging only**.
+6. Don't deploy yet. The variables come first (§12.2).
+
+### 12.2 Variables
+
+Open each service → **Variables** → **Raw Editor**, paste, and replace the `<...>` parts. Generate each secret marked "new" on your laptop with PowerShell (a different value each time):
+
+```powershell
+-join ((1..32) | ForEach-Object { '{0:x2}' -f (Get-Random -Maximum 256) })
+```
+
+**`staging-backend`** (★ = differs from production; all other values are the same as production's):
+
+| Variable | Value | |
+|---|---|---|
+| `APP_ENV` | `staging` | ★ new: turns on "[TEST]" in Google Calendar and allows the practice seed |
+| `NODE_ENV` | `production` | same as production (so staging behaves like production) |
+| `TZ` | `UTC` | same |
+| `BSV_ENABLED` | `false` | same |
+| `JWT_SECRET` | new 64-character secret | ★ never production's: a production login must not work in staging |
+| `DB_HOST` | `${{Postgres-staging.PGHOST}}` | ★ the staging database |
+| `DB_PORT` | `${{Postgres-staging.PGPORT}}` | ★ |
+| `DB_NAME` | `${{Postgres-staging.PGDATABASE}}` | ★ |
+| `DB_USER` | `${{Postgres-staging.PGUSER}}` | ★ |
+| `DB_PASSWORD` | `${{Postgres-staging.PGPASSWORD}}` | ★ |
+| `ALLOWED_ORIGINS` | `https://<staging-frontend domain>` | ★ set after §12.3 |
+| `FRONTEND_URL` | `https://<staging-frontend domain>` | ★ set after §12.3 (Google sends the instructor back here) |
+| `PRODUCTION_DB_HOST` | production's database host, see below | ★ new: the practice seed refuses to touch this host |
+| `STAGING_SEED_PASSWORD` | a password of 12+ characters | ★ new: the password of every test login. Staff will know it, so use it nowhere else |
+| `STAGING_SCHOOL_NAME` | optional, default `Practice Driving School (TEST)` | ★ new |
+| `STAGING_TIMEZONE` | optional, default `America/Los_Angeles` | ★ new |
+| `STAGING_LESSON_COST` | your lesson price in dollars, default `75` | ★ new |
+| `STAGING_LESSON_MINUTES` | your lesson length, default `120` (a multiple of 30) | ★ new |
+| `STAGING_CANCEL_WINDOW_HOURS` | your late-cancellation window, default `24` | ★ new |
+| `STAGING_CANCEL_FEE` | your late-cancellation fee in dollars, default `25` | ★ new |
+| `GOOGLE_OAUTH_CLIENT_ID` | from the **staging** OAuth client (§12.4) | ★ never production's |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | from the **staging** OAuth client (§12.4) | ★ never production's |
+| `GOOGLE_OAUTH_REDIRECT_URI` | `https://<staging-backend domain>/api/v1/google-calendar/oauth-callback` | ★ |
+| `GOOGLE_OAUTH_STATE_SECRET` | new 64-character secret | ★ |
+| `GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY` | new 64-character secret (exactly 64 hex characters) | ★ |
+
+The five `GOOGLE_*` variables are added together in §12.4; leave them out until then.
+
+**`PRODUCTION_DB_HOST`:** switch the environment menu to **production** → **budget-drive-Backend** → **Variables** → copy the value of **`DB_HOST`** (it ends in `.railway.internal`; a host name, not a password). Switch back to **staging** and paste it. If **Postgres-live** has a public address (its **Variables** show a **`RAILWAY_TCP_PROXY_DOMAIN`**), add that after a comma: `<DB_HOST value>,<proxy domain>`. Don't change anything while you're in production.
+
+**Never set in staging:** `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` or any `SMTP_*` (no `SMTP_*` means email stays **OFF**: nothing can be sent to anyone); production's `GOOGLE_*` values; anything from `bdp-backup` (`R2_*`, `AGE_*`, `HEALTHCHECK*` or similar). Staging has no `bdp-backup` service at all.
+
+**`staging-frontend`:**
+
+| Variable | Value | |
+|---|---|---|
+| `VITE_APP_ENV` | `staging` | ★ new: the TEST banner and "[TEST]" in the tab title (built in, so changing it needs a redeploy) |
+| `VITE_API_URL` | `https://<staging-backend domain>/api/v1` | ★ set after §12.3 |
+| `BDP_API_ORIGIN` | `https://<staging-backend domain>` | ★ new: the page's security policy (CSP) allows this backend |
+| `BDP_NOINDEX` | `true` | ★ new: `X-Robots-Tag: noindex, nofollow` on every response and a robots.txt that disallows everything |
+
+Production's `budget-drive` keeps only `VITE_API_URL`; never add `VITE_APP_ENV`, `BDP_NOINDEX` or `BDP_API_ORIGIN` there.
+
+### 12.3 Domains, first deploy and the practice data
+
+1. **[RAILWAY] Domains.** `staging-backend` → **Settings** → **Networking** → **Generate Domain**. Port: the one in its Deploy Logs line `Server running on port: ...` (production's backend uses 8080). `staging-frontend` → **Generate Domain** → port **4173**. Note both addresses (`https://...up.railway.app`).
+2. **[RAILWAY]** Fill in the variables that need them: `ALLOWED_ORIGINS`, `FRONTEND_URL`, `VITE_API_URL`, `BDP_API_ORIGIN`, `GOOGLE_OAUTH_REDIRECT_URI` (§12.2).
+3. **[RAILWAY] Deploy.** Review the staged changes (banner at the top → **Details**). Check the environment menu says **staging** and the list shows only `Postgres-staging`, `staging-backend`, `staging-frontend`. **Deploy**.
+4. **[RAILWAY] Check the backend's Deploy Logs:** the pre-deploy step `16 newly applied` (a fresh database), then `App environment: staging - TEST COPY, practice data only` and `Email: OFF`.
+5. **[YOUR LAPTOP] Load the practice data.** In PowerShell (Railway CLI, already installed):
+
+   ```powershell
+   railway ssh --service staging-backend --environment staging
+   ```
+
+   You're now inside the staging backend. Type:
+
+   ```sh
+   npm run staging:seed
+   exit
+   ```
+
+   It prints the school's "now", the counts, the lessons by day and the test logins. If it says **REFUSED**, it wrote nothing: read the reason. It refuses unless `APP_ENV=staging`, Railway's environment is `staging`, `PRODUCTION_DB_HOST` is set and isn't the database in use, and the database holds no school but its own practice school.
+6. **[BROWSER]** Open the staging frontend address: the yellow banner is at the top and the tab says `[TEST] ...`. Log in as `owner@example.test` with the `STAGING_SEED_PASSWORD`.
+7. **[YOUR LAPTOP] Check the frontend server** (from `frontend`):
+
+   ```powershell
+   node scripts/check-static-server.mjs https://<staging-frontend domain> --api-origin https://<staging-backend domain> --staging
+   ```
+
+   **Pass:** `41 passed, 0 failed`.
+
+**Test logins** (one password for all: the `STAGING_SEED_PASSWORD` variable):
+
+| Role | Email |
+|---|---|
+| Owner | `owner@example.test` |
+| Admin | `admin@example.test` |
+| Staff | `staff@example.test` |
+| Viewer | `viewer@example.test` |
+| Instructor (Maria Lopez) | `instructor.maria@example.test` |
+| Instructor (James Carter) | `instructor.james@example.test` |
+| Instructor (Priya Nair) | `instructor.priya@example.test` |
+
+Several staff can share one login, but practise is clearer with one each. **Until the login limit is changed** (see the staging PR), the app allows only **10 logins per 15 minutes from one internet connection**, counting successful ones: in the office, log in once and stay logged in.
+
+### 12.4 Google Calendar for staging (Google Cloud, about 20 minutes, once)
+
+Staging gets its **own** Google Cloud project and OAuth client, never production's. A separate project lets its consent screen stay in **Testing** mode (only people you list can connect) without touching production's.
+
+1. **[GOOGLE CLOUD]** console.cloud.google.com → project menu → **New Project** → name `BDP Staging` → **Create**, and select it.
+2. **APIs & Services** → **Library** → **Google Calendar API** → **Enable**.
+3. **Google Auth Platform** (or **APIs & Services → OAuth consent screen**) → **Get started**: app name `BDP Staging (TEST)`, your support email → audience **External** → your contact email → **Create**.
+4. **Audience**: publishing status stays **Testing**. **Test users → + Add users**: the Google account of each instructor who will practise (and yours). Only these accounts can connect. Up to 100.
+5. **Data Access** → **Add or remove scopes** → add `https://www.googleapis.com/auth/calendar.app.created` (Google Calendar API, "see and edit secondary calendars it creates"). Only this one. **Save**.
+6. **Clients** → **+ Create client** → **Web application** → name `BDP staging` → **Authorized redirect URIs** → **+ Add URI**: `https://<staging-backend domain>/api/v1/google-calendar/oauth-callback` (exactly; no trailing slash) → **Create**. Copy the **Client ID** and **Client secret** into staging's `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` (§12.2). Don't keep them anywhere else.
+7. **[RAILWAY]** Deploy the staged variable changes. Add all five `GOOGLE_*` variables together: once `GOOGLE_OAUTH_CLIENT_ID` is set, the backend refuses to start if any of the other four is missing (or the encryption key isn't 64 hex characters), and says which one in its Deploy Logs. Until this step, leave all five out: everything else works, only connecting Google Calendar doesn't.
+
+**Testing mode:** Google ends an app-in-Testing connection after **7 days**. The instructor then sees "reconnect" in My Profile and connects again. That's expected in staging.
+
+**How an instructor connects (staging):** log in as their instructor test login → **My Profile** → **Connect Google Calendar** → choose **their own** Google account (one on the test users list) → Google says the app isn't verified: **Continue** → allow → back on My Profile, **Connected**. A calendar named **[TEST] Practice Driving School (TEST) - Driving Lessons** appears in their Google Calendar, with their practice lessons, each titled **[TEST] ...**. Nothing else in their Google account is read or changed. **Disconnect:** My Profile → **Disconnect** deletes that calendar and its events. A reset (§12.6) does the same for every connected instructor.
+
+### 12.5 Turning it off to save money
+
+- **Pause the apps:** `staging-backend` and `staging-frontend` → **Settings** → **Deploy** → **Serverless** (app sleeping) on. They sleep when nobody uses them and wake on the next visit (the first page takes a few seconds).
+- **Stop them completely:** each service → **Deployments** → the active deployment → **⋮** → **Remove**. To start again: **⋮** → **Redeploy** on the latest one.
+- **Remove staging entirely:** environment menu → **staging** → **Settings** → **Delete environment**. This deletes its database too (only practice data). Production is not affected. To have it again, start over at §12.1.
+
+The database (`Postgres-staging`) costs a little for its storage even when the apps are off.
+
+### 12.6 Reset the practice data
+
+Do it whenever the data is messy, before a training session, or to get a fresh "today". It removes staging's calendars from instructors' Google accounts (using the stored connections), then **deletes everything in the staging database**, rebuilds it with the migrations and loads fresh practice data. Staff are logged out.
+
+```powershell
+railway ssh --service staging-backend --environment staging
+```
+
+then inside:
+
+```sh
+npm run staging:seed -- --reset
+exit
+```
+
+It first prints what it's about to delete (the school, logins, students, lessons, payments, Google connections) and waits **10 seconds**: press **Ctrl+C** to stop. Then for each instructor's Google calendar it says *deleted*, *already deleted*, or ***SKIPPED - access was revoked*** (that instructor deletes the "[TEST] ..." calendar in Google themselves). Instructors connect again after a reset.
+
+It refuses (and changes nothing) in production for four separate reasons: `APP_ENV` is not `staging` there, Railway's environment is `production`, the database host is `PRODUCTION_DB_HOST`, and the database holds a real school.
+
+### 12.7 After a code change: trying it in staging first
+
+Staging follows `main` like production, so a merge deploys to both. To try a pull request **before** merging: `staging-backend` and `staging-frontend` → **Settings** → **Source** → **Branch** → the PR's branch → deploy, try it, then set **Branch** back to `main`. If the branch has a new migration, reset staging afterwards (§12.6): its database is now ahead of `main`.
+
+### 12.8 Staff practice guide (print this page for staff)
+
+**TEST or LIVE?** The practice copy always has a **yellow "TEST ENVIRONMENT — practice data only" bar** at the top and **[TEST]** at the start of the tab title. The live app has neither. Practice addresses end in the staging address you were given; the live app is `budget-drive-production.up.railway.app`. If you don't see the yellow bar, **stop: you are in the live app.** Practice students are made up (Ava Thompson, Ben Ortiz, ...) and every email ends in `@example.test`. No email or text is ever sent from the practice copy.
+
+**Office (owner, admin, staff)** — try these:
+1. Book a lesson for **Kai Patel** (new student, nothing booked yet).
+2. Take a payment from Kai, then print the receipt.
+3. Find **Ben Ortiz**: he owes money. Take a payment for what he owes.
+4. **Chloe Park** has paid ahead: find where her credit shows.
+5. Cancel one of **Isla Brown**'s lessons as a late cancel by the student, and see the fee owed to the instructor. **Daniel Reyes** already has one.
+6. Staff: ask for a refund on **Emma Wilson**'s payment. Owner/admin: approve or decline it under **Approvals** (one is already waiting).
+7. **Felix Nguyen** has finished his hours. Record his certificate from **Maria Lopez**'s worksheet (Certificates → **Record from worksheet**, form TD000103).
+8. Certificates → **Stock**: hand out three blank DL 400D forms (TD000116-TD000118) to **Priya Nair**, then take them back (Return forms).
+9. Mark the lesson Ben had earlier today as completed (**Review Queue**).
+10. Owner/admin: correct a payment that was typed wrong (see **Jack Miller**'s for one that was corrected).
+11. Find the withdrawn student (**Henry Adams**) and the refund on **Ava Thompson**'s payment.
+
+**Instructor** — try these:
+1. Open **My Schedule**: today's, tomorrow's and this week's lessons.
+2. Complete today's lesson and write an after-lesson note.
+3. Write a note on a lesson from last week (Recently completed).
+4. Cancel a lesson and choose the reason.
+5. Open **My Students** and a student's progress.
+6. **My Certificates**: the blank forms you're holding (Maria holds TD000103-TD000110).
+7. **My Profile** → **Connect Google Calendar** with your own Google account (if you're on the list). Check the "[TEST]" lessons in Google Calendar, then **Disconnect**.
+
+**Viewer** — open the dashboard, students, payments and certificate stock, and check you can see but not change anything.
+
+**Something wrong or confusing?** Send me: the time, which test login you used, the page address, what you did, what you expected, and a screenshot including the yellow bar. Don't worry about breaking anything: the practice data is reset regularly.
 
 ---
 

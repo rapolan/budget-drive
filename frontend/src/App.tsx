@@ -8,6 +8,7 @@ import { AppLayout } from '@/components/layout/AppLayout';
 import { InstructorLayout } from '@/components/layout/InstructorLayout';
 import { RequireRole } from '@/components/routing/RequireRole';
 import { ErrorBoundary } from '@/components/common';
+import { EnvironmentBanner } from '@/components/common/EnvironmentBanner';
 import { DashboardPage } from '@/pages/Dashboard';
 import { StudentsPage } from '@/pages/Students';
 import { InstructorsPage } from '@/pages/Instructors';
@@ -498,6 +499,9 @@ export function AppRoutes() {
 function App() {
   return (
     <ThemeProvider>
+      {/* Staging build only: the TEST banner, on every page (outside the
+          routes and the error boundary, so even an error screen shows it). */}
+      <EnvironmentBanner />
       <ErrorBoundary>
         <QueryClientProvider client={queryClient}>
           <BrowserRouter>

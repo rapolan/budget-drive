@@ -5,6 +5,7 @@
 
 import app from './app';
 import { config } from './config/env';
+import { getAppEnv, isStaging, resolveAppEnv } from './config/appEnv';
 import pool from './config/database';
 import { isEmailConfigured, getEmailEnvWarnings } from './config/email';
 import { startInstructorLicenseCron, stopInstructorLicenseCron } from './jobs/instructorLicenseCron';
@@ -17,6 +18,11 @@ const server = app.listen(PORT, '0.0.0.0', () => {
   console.log('🚗 Budget Driving School - Backend API');
   console.log('==============================================');
   console.log(`Environment: ${config.NODE_ENV}`);
+  // APP_ENV: production unless set (config/appEnv.ts). Staging says so loudly.
+  console.log(`App environment: ${getAppEnv()}${isStaging() ? ' - TEST COPY, practice data only' : ''}`);
+  if (process.env.APP_ENV && resolveAppEnv(process.env.APP_ENV) !== process.env.APP_ENV.trim().toLowerCase()) {
+    console.warn(`WARNING: APP_ENV="${process.env.APP_ENV}" is not production, staging or development - behaving as production.`);
+  }
   console.log(`Server running on port: ${PORT}`);
   console.log(`API Base URL: http://localhost:${PORT}/api/${config.API_VERSION}`);
   console.log(`Health Check: http://localhost:${PORT}/health`);

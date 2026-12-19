@@ -7,10 +7,14 @@
 # caddyfile`. Its build log says "Using custom Caddyfile".
 # See docs/ARCHITECTURE.md §79 and docs/OPERATIONS.md §9.
 #
-# The two placeholders exist only for local testing; production uses the
-# defaults:
+# Placeholders. Production sets none of them and uses the defaults:
 #   BDP_DIST_DIR    the built files        (default /app/dist, Railpack's path)
-#   BDP_API_ORIGIN  the backend, for CSP   (default the production backend)
+#   BDP_API_ORIGIN  the backend, for CSP   (default the production backend;
+#                   the staging environment sets its own backend's address)
+#   BDP_NOINDEX     "true" in staging only: every response gets
+#                   X-Robots-Tag: noindex, nofollow and /robots.txt
+#                   disallows everything (default false: neither happens)
+# See docs/OPERATIONS.md section 12 (staging).
 #
 # Check a running server: node scripts/check-static-server.mjs <url>
 #
@@ -50,6 +54,16 @@
 		-Server
 	}
 
+	# Staging only (BDP_NOINDEX=true): not for search engines. With the
+	# variable unset the expression is "false" == "true", so these never
+	# match in production.
+	@noindex expression `"{$BDP_NOINDEX:false}" == "true"`
+	header @noindex X-Robots-Tag "noindex, nofollow"
+	@robotsNoindex {
+		path /robots.txt
+		expression `"{$BDP_NOINDEX:false}" == "true"`
+	}
+
 	root * {$BDP_DIST_DIR:/app/dist}
 	encode zstd gzip
 
@@ -62,6 +76,14 @@
 		# Railway / uptime health check.
 		handle /health {
 			respond 200
+		}
+
+		# Staging only: a robots.txt that keeps every crawler out.
+		handle @robotsNoindex {
+			header Content-Type "text/plain; charset=utf-8"
+			respond "User-agent: *
+Disallow: /
+" 200
 		}
 
 		# Vite's hashed build files: a new build gets new names, so they

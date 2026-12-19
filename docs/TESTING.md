@@ -3364,6 +3364,41 @@ The #112 tests that pinned the old fallbacks (an empty box shows 150/24/…) now
 
 **Pass:** the tests above pass; at each width, 0 saves where it is valid and is refused with a clear message where it isn't, an empty rate is "not set", and Edit Student's hours save and show.
 
+### 2.122 Test environment for staff practice (feat/staging-env)
+
+See `docs/ARCHITECTURE.md` §88 for the design, and `docs/OPERATIONS.md` §12 for the runbook.
+
+**Automated, written first and run on the old code.**
+
+| Test file | What it proves | On the old code |
+|---|---|---|
+| `appEnv.test.ts` (new) | `APP_ENV` unset, empty, a typo or `production` → production. `staging`/`development` recognised (case and spaces ignored). `[TEST] ` added only in staging, and only once | module missing |
+| `googleCalendarTestPrefix.test.ts` (new) | a synced event's title starts `[TEST] ` in staging only. Production's title is unchanged. An update keeps a single prefix | staging titles had no prefix |
+| `googleCalendarService.test.ts` | the instructor's calendar is named `[TEST] <school> - Driving Lessons` in staging, unchanged otherwise | staging case failed |
+| `stagingSeedGuard.test.ts` (new) | refuses with `APP_ENV` unset or `production`; with Railway's environment not `staging`; with `PRODUCTION_DB_HOST` unset; when `DB_HOST`, `PGHOST` or the `DATABASE_URL` host matches it (case-insensitive, comma list); when the database holds any school but the practice school; with a short or missing seed password. The wipe description names the school and counts | module missing |
+| `stagingGoogleCleanup.test.ts` (new) | each connection's calendar is deleted; a revoked token (`reconnect_required`) is skipped and reported; 404/410 is "already gone"; 503 is "not configured"; another error is "failed" and the rest still run; the report lists each | module missing |
+| `components/common/EnvironmentBanner.test.tsx` (new) | staging: the bar's text, `[TEST]` title, the banner-height variable. Production: nothing rendered, title and variable untouched | component missing |
+| `App.environmentBanner.test.tsx` (new) | the whole `App` at `/login`: the bar in staging, none in production | no bar in staging |
+| `contexts/TenantContext.test.tsx` | the school's tab title gets `[TEST] ` in staging only | staging case failed |
+| `scripts/check-static-server.mjs` | production: no `X-Robots-Tag`, robots.txt is the app shell (40 checks). `--staging`: `X-Robots-Tag: noindex, nofollow` on the page and an asset, robots.txt disallows all (41 checks). CI runs both | n/a (checker) |
+
+**Seed and reset, locally.** Use a throwaway database: `npm run local-env` always loads the standard seed, so create an empty one by hand and drop it afterwards. Run from `backend` after `npm run build`, with `APP_ENV=staging`, `PRODUCTION_DB_HOST=<any other host>`, `STAGING_SEED_PASSWORD` set and `DB_NAME` set to the throwaway database:
+1. `npm run staging:seed`: prints counts, the lessons by day (relative to the school's today) and the logins.
+2. `npm run staging:seed`: again, refused ("already loaded").
+3. `npm run staging:seed -- --reset` twice: the wipe description, the 10-second wait, the Google cleanup report, `16 newly applied`, then the same counts as step 1.
+4. Refusals, each `exit 1` and "Nothing was written":
+   - `APP_ENV` unset;
+   - `PRODUCTION_DB_HOST` equal to `DB_HOST`;
+   - `PRODUCTION_DB_HOST` unset;
+   - `RAILWAY_ENVIRONMENT_NAME=production`;
+   - a database holding another school.
+
+Result (Dec 18, LA): 1 school, 7 logins, 3 instructors, 11 students, 24 lessons, 11 payments, 2 adjustments, 1 approval waiting, 1 late-cancel fee owed to the instructor, 75 forms, 1 certificate issued, and the same after each reset. A run with `STAGING_TIMEZONE=Pacific/Honolulu` showed the "later today" lesson. All five refusals refused.
+
+**Click-through** on the Caddy build with `VITE_APP_ENV=staging` and `BDP_NOINDEX=true`, at 375×812 and 1366×900. On the login page and after each of the 7 logins, the bar is at the top, the header sits below it, the tab title starts `[TEST]`, and `X-Robots-Tag` is present. Instructors land on My Schedule and the others on the Dashboard. On a phone the sidebar drawer opens below the bar. The production build at both widths: no bar, no `[TEST]`, no `X-Robots-Tag`, no gap. Note: 10 logins from one machine within 15 minutes trip the login limit (ARCHITECTURE §88); restart the local backend between rounds.
+
+**Pass:** the tests above pass; the seed is repeatable and refuses everywhere but staging; the bar shows in staging only.
+
 ---
 
 ## 3. Known issues to route around

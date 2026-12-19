@@ -31,6 +31,7 @@ import {
 import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone } from '../utils/tenantTime';
 import { createLogger } from '../utils/logger';
+import { testPrefixed } from '../config/appEnv';
 import * as googleCalendarService from './googleCalendarService';
 import { GOOGLE_API_TIMEOUT_MS } from './googleCalendarService';
 
@@ -41,7 +42,8 @@ export const deriveGoogleEventId = (lessonId: string): string => lessonId.replac
 
 function toGoogleEventResource(content: ReturnType<typeof buildLessonEventContent>): calendar_v3.Schema$Event {
   return {
-    summary: content.summary,
+    // "[TEST] " first in staging only (config/appEnv.ts); production unchanged.
+    summary: testPrefixed(content.summary),
     description: content.description,
     location: content.location,
     start: { dateTime: content.startInstant.toISOString() },

@@ -31,8 +31,9 @@ export const InstructorLayout: React.FC<InstructorLayoutProps> = ({ children }) 
 
   return (
     // One scroll area, same as AppLayout: shell fixed to the visible
-    // screen, only <main> scrolls. See docs/ARCHITECTURE.md section 63.
-    <div className="fixed inset-0 flex overflow-hidden bg-appbg">
+    // screen, only <main> scrolls. See docs/ARCHITECTURE.md section 63. The
+    // top offset is the staging TEST banner's height (0 in production, §88).
+    <div className="fixed inset-0 top-[var(--env-banner-h,0px)] flex overflow-hidden bg-appbg">
       <div className="flex flex-1 flex-col overflow-hidden">
         <Header />
         <nav

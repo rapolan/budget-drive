@@ -3483,4 +3483,63 @@ Tests: TESTING.md §2.121.
 
 ---
 
+## 88. A test environment for staff practice ("staging") (feat/staging-env)
+
+A second Railway environment, `staging`, runs the same code from `main` against its own empty Postgres, holding fake data only. Staff practise every role in it, and changes can be tried before production. Setup, variables and the staff guide: OPERATIONS.md §12. Production behaves exactly as before: every staging behaviour below is off unless a staging-only variable is set.
+
+**Which environment am I? (`APP_ENV`, `VITE_APP_ENV`)**
+- Backend: `config/appEnv.ts` reads `APP_ENV` at call time. `staging` and `development` are recognised. Anything else, including unset or a typo, is `production`, so a missing variable can never turn staging behaviour on in production. Startup logs `App environment: <name>` (staging adds "TEST COPY, practice data only"), and warns on an unrecognised value.
+- Frontend: `VITE_APP_ENV` is built into the bundle (Vite). `frontend/src/config/appEnv.ts`: `isStagingBuild()` and `withEnvTitle()`.
+
+**TEST banner (frontend)**
+- `components/common/EnvironmentBanner.tsx`, mounted once at the top of `App`, so it's on every route including `/login`. It renders nothing unless `VITE_APP_ENV=staging`.
+- In staging: a fixed amber bar ("TEST ENVIRONMENT — practice data only", `role="status"`, above every overlay, z-index 100). It sets `--env-banner-h: 1.75rem` on `<html>`. The body's top padding, the fixed app shells (`AppLayout`, `InstructorLayout`: `top-[var(--env-banner-h,0px)]`) and the phone sidebar drawer use that variable to start below the bar. Without the bar the variable is unset, so everything falls back to `0px`, which is why production's layout is unchanged.
+- Tab title: `[TEST] ` is prefixed by the banner at mount and by `TenantContext` when it sets `<school> - Management System`. `withEnvTitle` never adds the prefix twice.
+
+**Email.** Unchanged: with no `SMTP_HOST`/`SMTP_USER`/`SMTP_PASS`, email is off (§65). Staging never sets them, so the startup log says `Email: OFF`.
+
+**Google Calendar in staging (§29)**
+- Production: all five `GOOGLE_*` variables are set (checked read-only, names only). The sync is one-directional, the app → one dedicated calendar per instructor (`calendar.app.created` scope), with tables `google_calendar_connections` and `google_calendar_events` (migration 005, tenant-scoped, tokens AES-256-GCM encrypted).
+- Staging uses its **own** Google Cloud project and OAuth client: its own `GOOGLE_*` values, redirect URI, state secret and encryption key. Production's are never copied, and staging's tokens can't be decrypted with production's key or the other way round.
+- Under `APP_ENV=staging`, `testPrefixed()` adds `[TEST] ` to every synced event's title (`googleCalendarSyncService.toGoogleEventResource`) and to the calendar's name (`googleCalendarService`: `[TEST] <school> - Driving Lessons`). It's added once, so updates don't stack it. Production titles are unchanged. The ICS invite attachment is email-only, so with email off it's unchanged and not prefixed.
+
+**Practice data: `npm run staging:seed` (`--reset`)**
+- `backend/src/scripts/stagingSeed.ts` (compiled to `dist/`, run inside the staging backend with `railway ssh`). It builds one school, `bdp-practice-school`, through the real services (`createTenantWithOwner`, `createLesson`, `paymentService`, `approvalService`, `feeFlagService`, the certificate stock service), so the data obeys every rule the app does. All names are fake and every email is `@example.test`.
+- **Logins:** owner, admin, staff, viewer, and 3 instructors (Mon-Sat 07:00-20:00). All share one password from `STAGING_SEED_PASSWORD` (12+ characters, never committed, never printed).
+- **Settings profile** from env, with defaults: timezone `America/Los_Angeles`, lesson cost $75, length 120 minutes, 24-hour window, $25 fee, fee payee `instructor`, "Staff can issue certificates" on.
+- **Dates** are relative to "today" in the school's timezone (`tenantToday`/`addTenantDays`):
+  - completed lessons spread over the past four weeks;
+  - a lesson earlier today, left unmarked (for the Review Queue);
+  - later today when the clock allows, otherwise tomorrow;
+  - tomorrow and the rest of this week.
+  - Sundays are skipped. A lesson that can't fit (a conflict, 409) moves to the next free slot or day.
+- **Practice situations:**
+  - money: balance owed, credit, a refund, a corrected payment, a pending refund approval;
+  - lessons: a late cancel with a fee owed to the instructor;
+  - certificates: a student with hours complete and their DL 400D waiting in Maria's hands for the worksheet; blank forms held by two instructors; one form issued and one voided through the worksheet; a DL 400B batch in the office;
+  - students: a withdrawn student, and a new one with nothing booked.
+- **Safety: four independent layers** (`stagingSeedGuard.ts`, pure and unit-tested), all checked before any write:
+  1. `APP_ENV` is exactly `staging`.
+  2. Inside Railway, `RAILWAY_ENVIRONMENT_NAME` (set by Railway, not by us) is `staging`.
+  3. `PRODUCTION_DB_HOST` is set, and no host this process would connect to (`DB_HOST`, `PGHOST`, `DATABASE_URL`) matches it. It checks the host, not the database name, because every Railway Postgres is named `railway`.
+  4. After connecting, the database holds no school other than the practice school. Production holds a real school, so this refuses even if 1-3 were all mis-set.
+  - A plain run on a database that already has the practice school refuses ("use --reset").
+- **`--reset`:**
+  1. Prints what it is about to wipe (database, host, school, counts) and waits 10 seconds (`--yes` skips the wait).
+  2. Google cleanup (`stagingGoogleCleanup.ts`): for each stored connection it deletes the app-created calendar, which removes every staging event, as Disconnect does. Results are reported per instructor: deleted, already gone (404/410), **skipped: access revoked** (`reconnect_required`), not configured (503), or failed. Cleanup never stops the reset.
+  3. `DROP SCHEMA public CASCADE` and re-runs every migration. The append-only triggers (audit log, approvals, certificates, adjustments, role history...) refuse `DELETE`/`TRUNCATE` by design, so dropping the schema is the only complete wipe. It never weakens those triggers.
+- No migration, no new dependency.
+
+**Not public, and CSP/CORS addresses (Caddy, backend)**
+- `frontend/Caddyfile`: with `BDP_NOINDEX=true`, every response carries `X-Robots-Tag: noindex, nofollow`, and `/robots.txt` answers `User-agent: * / Disallow: /` (text/plain). Unset (production): no header, and `/robots.txt` falls through to the app shell as before.
+- The CSP `connect-src` comes from `BDP_API_ORIGIN`, which already existed. Staging sets it to its backend, and production keeps the built-in default.
+- The backend's CORS reads `ALLOWED_ORIGINS`, which already existed, so it needed no code change.
+- `scripts/check-static-server.mjs --staging` checks the staging rules. CI runs Caddy twice: production mode (40 checks) and staging mode (41).
+
+**Login rate limit (finding, not changed here).** `authLimiter` (express-rate-limit, 10 requests per 15 minutes) is keyed per IP (default key, `trust proxy 1`). It counts successful logins, and `/login` and `/accept-invite` share it. An office on one connection is locked out after 10 logins in 15 minutes. The local click-through hit this on the 11th successful login. A per-IP+email change is proposed in the PR, awaiting approval.
+
+Tests: TESTING.md §2.122.
+
+---
+
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).

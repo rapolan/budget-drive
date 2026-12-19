@@ -20,6 +20,7 @@ import { OAuth2Client } from 'google-auth-library';
 import { calendar as googleCalendar } from '@googleapis/calendar';
 import { query } from '../config/database';
 import { config } from '../config/env';
+import { testPrefixed } from '../config/appEnv';
 import { keysToCamel } from '../utils/caseConversion';
 import { encryptToken, decryptToken } from '../utils/encryption';
 import { signOAuthState, verifyOAuthState } from '../utils/googleOAuthState';
@@ -139,7 +140,8 @@ export async function handleOAuthCallback(
     googleCalendarId = existing.googleCalendarId;
   } else {
     const tenantSettings = await getTenantSettings(tenantId);
-    const calendarName = `${tenantSettings?.businessName || 'Driving School'} - Driving Lessons`;
+    // "[TEST] " first in staging only (config/appEnv.ts); production unchanged.
+    const calendarName = testPrefixed(`${tenantSettings?.businessName || 'Driving School'} - Driving Lessons`);
 
     const cal = googleCalendar({ version: 'v3', auth: client });
     const created = await cal.calendars.insert(

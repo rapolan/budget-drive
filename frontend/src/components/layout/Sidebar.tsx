@@ -191,8 +191,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
 
   return (
     <div className={clsx(
-      'flex h-full w-64 flex-col bg-surface border-r border-edge text-tx-primary transition-colors',
+      // h-auto on phones: fixed top/bottom set its height (so the staging
+      // banner offset below never pushes the bottom off screen).
+      'flex h-auto lg:h-full w-64 flex-col bg-surface border-r border-edge text-tx-primary transition-colors',
       'fixed inset-y-0 left-0 z-50 transform transition-transform duration-300 ease-in-out',
+      // Below the staging TEST banner on phones (0 in production, §88).
+      'top-[var(--env-banner-h,0px)] lg:top-0',
       'lg:relative lg:translate-x-0',
       isOpen ? 'translate-x-0' : '-translate-x-full'
     )}>
