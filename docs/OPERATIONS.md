@@ -841,7 +841,7 @@ Run it again for the next secret. Never use `Get-Random`: it isn't cryptographic
 | `STAGING_LESSON_COST` | your lesson price in dollars, default `75` | ★ new |
 | `STAGING_LESSON_MINUTES` | your lesson length, default `120` (a multiple of 30) | ★ new |
 | `STAGING_CANCEL_WINDOW_HOURS` | your late-cancellation window, default `24` | ★ new |
-| `STAGING_CANCEL_FEE` | your late-cancellation fee in dollars, default `25` | ★ new |
+| `STAGING_CANCEL_FEE` | your late-cancellation fee in dollars, default `25`; `0` = fee off (no practice fee is created) | ★ new |
 | `GOOGLE_OAUTH_CLIENT_ID` | from the **staging** OAuth client (§12.4) | ★ never production's |
 | `GOOGLE_OAUTH_CLIENT_SECRET` | from the **staging** OAuth client (§12.4) | ★ never production's |
 | `GOOGLE_OAUTH_REDIRECT_URI` | `https://<staging-backend domain>/api/v1/google-calendar/oauth-callback` | ★ |

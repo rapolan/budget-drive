@@ -63,11 +63,15 @@ export const GuardianSubPanel: React.FC<GuardianSubPanelProps> = ({
         const unlinkDisabled = lastGuardianOfMinor;
 
         return (
+          // Wraps instead of overflowing (fix/118-followups, section 92): on a
+          // phone the name and contact details take the first line(s) and the
+          // relationship picker + Unlink move under them; on a wide screen it
+          // is still one row.
           <div
             key={g.key}
-            className="flex items-center justify-between gap-3 px-4 py-3 bg-surface2 rounded-lg"
+            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 bg-surface2 rounded-lg"
           >
-            <div className="flex items-center gap-2 min-w-0 flex-1">
+            <div className="flex items-center gap-x-2 gap-y-0.5 min-w-0 flex-1 basis-56 flex-wrap">
               <button
                 type="button"
                 onClick={() => onSetPrimary(g.key)}
@@ -84,28 +88,29 @@ export const GuardianSubPanel: React.FC<GuardianSubPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => onViewGuardian(g.key)}
-                  className="font-medium text-tx-primary truncate hover:text-primary hover:underline text-left"
+                  className="font-medium text-tx-primary truncate max-w-full hover:text-primary hover:underline text-left"
                   title="View guardian details"
                 >
                   {name}
                 </button>
               ) : (
-                <span className="font-medium text-tx-primary truncate">{name}</span>
+                <span className="font-medium text-tx-primary truncate max-w-full">{name}</span>
               )}
               {g.email && (
-                <span className="text-xs text-tx-muted flex items-center gap-1 flex-shrink-0">
-                  <Mail className="h-3 w-3" />
-                  {g.email}
+                <span className="text-xs text-tx-muted flex items-center gap-1 min-w-0 max-w-full" title={g.email}>
+                  <Mail className="h-3 w-3 flex-shrink-0" />
+                  <span className="truncate">{g.email}</span>
                 </span>
               )}
               {g.phone && (
-                <span className="text-xs text-tx-muted flex items-center gap-1 flex-shrink-0">
-                  <Phone className="h-3 w-3" />
+                <span className="text-xs text-tx-muted flex items-center gap-1 whitespace-nowrap">
+                  <Phone className="h-3 w-3 flex-shrink-0" />
                   {g.phone}
                 </span>
               )}
             </div>
 
+            <div className="flex items-center gap-2 flex-shrink-0 ml-auto">
             <select
               value={g.relationship ?? ''}
               onChange={(e) => onChangeRelationship(g.key, (e.target.value || null) as GuardianRelationship | null)}
@@ -130,6 +135,7 @@ export const GuardianSubPanel: React.FC<GuardianSubPanelProps> = ({
             >
               Unlink
             </button>
+            </div>
           </div>
         );
       })}

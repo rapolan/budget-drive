@@ -3608,4 +3608,28 @@ Tests: TESTING.md §2.125.
 
 ---
 
+## 92. Follow-ups to §91: Settings shows what the server does, staging $0 fee, guardian row on a phone (fix/118-followups)
+
+No migration, no new dependency.
+
+**1. Settings > General never shows a value the server won't use.** Every school gets a `tenant_settings` row at signup (with database defaults, e.g. fee $50, window 24 h), so a real school normally sees its saved values. But when there is no saved value (no row: `GET /tenant/settings` answers 404 and `settings` stays `null`), the screen used to fill in its own fallbacks, and three of them differed from what the server does in that case:
+
+| Box | Screen showed | Server does with nothing saved | Now shows |
+|---|---|---|---|
+| Cancellation / No-Show Fee | $50 | no fee (`noShowLesson`, `cancelLesson`, close-out: amount 0, so no flag, §91) | $0, plus "No fee is saved: no-shows and late cancellations flag nothing." |
+| Late Cancellation Window | 24 h | 0 h (no late-cancel fee) | 0 |
+| Driver Education Discount | $5 | $0 (`lessonService` `Number(...) \|\| 0`) | 0 |
+
+The other General boxes already matched the server's fallback: default training hours 6, lesson length 120, max lessons per day 1, DE hours 30, DE classroom/online cost 150, archive grace 90 days, fee payee instructor, timezone America/Los_Angeles. Default lesson cost (150) and lesson completion mode / driver education switch are read only by the screen, so there is no server value for them to disagree with. Scheduling already waited for its saved values (§91). The hint also shows whenever the fee box reads 0, saved or typed.
+
+While the school's settings are loading for the first time, the General tab shows a loading state instead of the fallbacks, so it never flashes a made-up fee. Later refreshes (after Save, tab focus, the 5-minute timer) keep the form on screen.
+
+**2. Staging seed: `STAGING_CANCEL_FEE=0` creates no practice fee.** The seed writes its practice late-cancel fee directly, so with the fee at 0 it used to record a $0 fee owed to the instructor. It now follows §91's rule ($0 = fee off): no fee record, and the run's notes say there is no "fee owed to the instructor" to practise with. The rule is `backend/src/scripts/stagingPracticeFee.ts`. Any amount above 0 behaves as before.
+
+**3. Edit Student guardian row on a phone.** At 375px the row's email, phone, relationship picker and Unlink overlapped and ran past the row. The row now wraps: name and contact details on top (a long email is shortened with "..."), the picker and Unlink below them, right-aligned. On a wide screen it is still one line. Layout only; nothing else changed.
+
+Tests: TESTING.md §2.126.
+
+---
+
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).
