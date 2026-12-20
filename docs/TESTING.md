@@ -3487,6 +3487,34 @@ See `docs/ARCHITECTURE.md` §91.
 
 **Pass:** each of the six behaves as above, and a fee above $0 behaves exactly as before.
 
+### 2.126 Follow-ups to Phase 1 polish (fix/118-followups)
+
+See `docs/ARCHITECTURE.md` §92.
+
+**Automated, written first and run on the old code.**
+
+| File | What | On the old code |
+|---|---|---|
+| frontend `Settings.test.tsx` | nothing saved (`settings` null): fee 0 with the "no fee is saved" hint, window 0, DE discount 0, $50 / 24h chips not selected; saved '0.00' shows 0 and the hint; first load shows "Loading general settings", no fee box. Guards: the other boxes keep 6/120/150/1/30/90; saved '50.00'/24/'5.00' show 50/24/5 with no hint; a later refresh keeps the form | 3 failed, 3 guards passed |
+| backend `stagingPracticeFee.test.ts` (new) | fee 0 or negative: no practice fee and a note; 25: one $25 fee; already flagged: none | module missing |
+
+The guardian row's layout can't be measured in jsdom, so it is covered by the click-through below.
+
+**Seed, end to end** on throwaway local databases (`APP_ENV=staging`, a fake `PRODUCTION_DB_HOST`):
+
+- Old code, `STAGING_CANCEL_FEE=0`: one "Late cancellation" fee flag of $0.00.
+- New code, `STAGING_CANCEL_FEE=0`: 0 fee flags, and the note "STAGING_CANCEL_FEE is $0 (fee off)...".
+- New code, default ($25): one $25.00 flag, as before.
+
+**Full suites:** backend 2130 passed. The only failure is the known Windows line-ending matrix test. Frontend 1595 passed under `TZ=UTC` and `TZ=America/Los_Angeles`. tsc and builds are clean, and lint is unchanged (backend 141, frontend 111 warnings).
+
+**Manual click-through** on a fresh `npm run local-env` database at 375px and desktop:
+
+- Edit Student, Ethan Brooks's guardian row: email, phone, picker and Unlink don't overlap, stay inside the row, and the row doesn't scroll sideways. On the old code the phone width failed all three (desktop passed); now 6 of 6 pass.
+- Settings > General, 18 of 18 pass: saved values (50 / 24 / 5) shown with no hint; typing 0 shows the hint; $0 saved and reloaded shows 0 and the hint; the original fee saved back; with `GET /tenant/settings` answering 404 (the server's "nothing saved") the boxes read 0 / 0 / 0 with the hint; a slow first load shows the loading state, then the saved fee.
+
+**Pass:** the General tab never shows a fee the server won't charge, the seed makes no fee at $0, and the guardian row reads cleanly at 375px.
+
 ---
 
 ## 3. Known issues to route around

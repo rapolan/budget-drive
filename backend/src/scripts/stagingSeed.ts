@@ -29,7 +29,8 @@
  *   STAGING_LESSON_COST             default 75     (dollars per lesson)
  *   STAGING_LESSON_MINUTES          default 120
  *   STAGING_CANCEL_WINDOW_HOURS     default 24     (late-cancellation window)
- *   STAGING_CANCEL_FEE              default 25     (dollars; payee = instructor)
+ *   STAGING_CANCEL_FEE              default 25     (dollars; payee = instructor; 0 = fee off,
+ *                                                   no practice fee record)
  */
 
 import path from 'path';
@@ -45,6 +46,7 @@ import {
   Verdict,
   WipeFacts,
 } from './stagingSeedGuard';
+import { practiceLateFeeToRecord, practiceFeeNote } from './stagingPracticeFee';
 
 const BACKEND_DIR = path.resolve(__dirname, '..', '..');
 const EMAIL_DOMAIN = 'example.test';
@@ -553,12 +555,16 @@ async function seed(s: PracticeSettings, password: string): Promise<SeedSummary>
   if (lateCancel) {
     await lessonService.cancelLesson(lateCancel.id, tenantId, staffId, false, 'student_requested');
     const flagged = await query(`SELECT 1 FROM fee_flags WHERE lesson_id = $1 AND tenant_id = $2`, [lateCancel.id, tenantId]);
-    if (flagged.rows.length === 0) {
-      // Tomorrow 9am was outside the window at this hour: record the fee the
-      // cancel itself would have recorded inside it (same service call).
-      await feeFlagService.createFeeFlag(tenantId, daniel, lateCancel.enrollmentId, lateCancel.id, s.cancelFee, 'Late cancellation');
+    // Tomorrow 9am may be outside the window at this hour: record the fee the
+    // cancel itself would have recorded inside it (same service call) -
+    // never with the fee off ($0 = no fee record, section 92).
+    const feeToRecord = practiceLateFeeToRecord(s.cancelFee, flagged.rows.length > 0);
+    if (feeToRecord !== null) {
+      await feeFlagService.createFeeFlag(tenantId, daniel, lateCancel.enrollmentId, lateCancel.id, feeToRecord, 'Late cancellation');
     }
   }
+  const feeNote = practiceFeeNote(s.cancelFee);
+  if (feeNote) notes.push(feeNote);
   await book(daniel, 4, 11, james);
 
   // Emma: paid for two; staff asked for a $50 refund -> PENDING APPROVAL.

@@ -47,7 +47,13 @@ const mockUpdateTheme = vi.fn();
 // Mutable so the timezone-suggestion tests can swap in a settings object
 // with timezone: null without a full vi.mock reset - reset to the
 // "explicitly set" fixture in each describe block's own beforeEach.
-let mockTenantSettings: typeof MOCK_SETTINGS | (Omit<typeof MOCK_SETTINGS, 'timezone'> & { timezone: null }) = MOCK_SETTINGS;
+let mockTenantSettings:
+  | typeof MOCK_SETTINGS
+  | (Omit<typeof MOCK_SETTINGS, 'timezone'> & { timezone: null })
+  | Record<string, unknown>
+  | null = MOCK_SETTINGS;
+// TenantContext still fetching (fix/118-followups).
+let mockTenantLoading = false;
 
 // The signed-in role - some actions are owner/admin only (§72). Owner
 // unless a test says otherwise.
@@ -61,7 +67,7 @@ vi.mock('@/contexts/TenantContext', () => ({
     settings: mockTenantSettings,
     tenant: MOCK_TENANT,
     tenantType: 'driving_school',
-    loading: false,
+    loading: mockTenantLoading,
     error: null,
     refreshSettings: mockRefreshSettings,
     updateTheme: mockUpdateTheme,
@@ -1005,5 +1011,88 @@ describe('Settings - Scheduling: max students while typing, buffer before load',
     expect(screen.getByText('(2 hours)')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '1.5 hrs' }));
     expect(screen.getByText('(1.5 hours)')).toBeInTheDocument();
+  });
+});
+
+// fix/118-followups (docs/ARCHITECTURE.md section 92): the General tab never
+// shows a value the server would not use. With nothing saved (no settings
+// row, GET 404), the server charges no fee (amount 0), has no late window
+// (0 hours) and gives no DE discount (0); the boxes say the same.
+describe('Settings - General shows what the server will actually do', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authRole.role = 'owner';
+    mockTenantLoading = false;
+    mockSchedulingSettingsLoad(15);
+  });
+  afterEach(() => {
+    mockTenantSettings = MOCK_SETTINGS;
+    mockTenantLoading = false;
+  });
+
+  async function openGeneral() {
+    renderSettingsPage();
+    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+  }
+  const value = async (label: RegExp) => ((await screen.findByLabelText(label)) as HTMLInputElement).value;
+
+  it('no settings saved: fee $0 with a "no fee" hint, window 0 hours, DE discount $0', async () => {
+    mockTenantSettings = null;
+    await openGeneral();
+    expect(await value(/cancellation \/ no-show fee/i)).toBe('0');
+    expect(screen.getByText(/no fee is saved/i)).toBeInTheDocument();
+    expect(await value(/late cancellation window/i)).toBe('0');
+    expect(await value(/driver education discount/i)).toBe('0');
+    // No chip pretends a $50 fee or a 24-hour window is set.
+    expect(screen.getByRole('button', { name: '$50 ⭐' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: '24h ⭐' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('no settings saved: the boxes the server defaults the same way are unchanged (6 h, 120 min, $150, 1/day, 30 h, 90 days)', async () => {
+    mockTenantSettings = null;
+    await openGeneral();
+    expect(await value(/^default hours required per student$/i)).toBe('6');
+    expect(await value(/standard lesson length/i)).toBe('120');
+    expect(await value(/default lesson cost/i)).toBe('150');
+    expect(await value(/max lessons per student per day/i)).toBe('1');
+    expect(await value(/default hours required per driver education/i)).toBe('30');
+    expect(await value(/archive inactivity grace period/i)).toBe('90');
+  });
+
+  it('saved values are shown as saved: a $50 fee, 24 hours, $5 discount, and no "no fee" hint', async () => {
+    mockTenantSettings = {
+      ...MOCK_SETTINGS,
+      cancellationFeeAmount: '50.00',
+      cancellationFeeWindowHours: 24,
+      deDiscountAmount: '5.00',
+    };
+    await openGeneral();
+    expect(await value(/cancellation \/ no-show fee/i)).toBe('50');
+    expect(await value(/late cancellation window/i)).toBe('24');
+    expect(await value(/driver education discount/i)).toBe('5');
+    expect(screen.queryByText(/no fee is saved/i)).not.toBeInTheDocument();
+  });
+
+  it('a saved $0 fee shows 0 and the "no fee" hint', async () => {
+    mockTenantSettings = { ...MOCK_SETTINGS, cancellationFeeAmount: '0.00' };
+    await openGeneral();
+    expect(await value(/cancellation \/ no-show fee/i)).toBe('0');
+    expect(screen.getByText(/no fee is saved/i)).toBeInTheDocument();
+  });
+
+  it('while the school settings are still loading, the General tab shows a loading state, not made-up values', async () => {
+    mockTenantSettings = null;
+    mockTenantLoading = true;
+    await openGeneral();
+    expect(await screen.findByRole('status')).toHaveTextContent(/loading general settings/i);
+    expect(screen.queryByLabelText(/cancellation \/ no-show fee/i)).not.toBeInTheDocument();
+  });
+
+  it('a later refresh (after Save, tab focus or the timer) keeps the form on screen', async () => {
+    mockTenantSettings = { ...MOCK_SETTINGS, cancellationFeeAmount: '50.00' };
+    mockTenantLoading = true; // settings already loaded, context refreshing
+    await openGeneral();
+    expect(await value(/cancellation \/ no-show fee/i)).toBe('50');
+    expect(screen.queryByText(/loading general settings/i)).not.toBeInTheDocument();
   });
 });
