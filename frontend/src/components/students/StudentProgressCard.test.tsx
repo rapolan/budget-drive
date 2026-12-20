@@ -154,6 +154,28 @@ describe('StudentProgressCard', () => {
     expect(screen.getByText(/Lesson count met, but only 4.5 of 6 required hours logged/i)).toBeInTheDocument();
   });
 
+  // fix/phase1-polish (section 91): numeric strings from the API show as "6", not "6.00".
+  it('hours that arrive as numeric strings ("6.00", "4.50") show without forced decimals', () => {
+    render(
+      <StudentProgressCard
+        student={makeStudent({
+          track: 'hours',
+          hoursCompleted: '4.50' as unknown as number,
+          hoursRequired: '6.00' as unknown as number,
+          hoursScheduled: 0,
+          lessonsCompleted: 3,
+          lessonsRequired: 3,
+          displayLabel: '4.5 / 6 hrs',
+          percentComplete: 100,
+          needsDateOfBirth: false,
+        })}
+        lessons={[]}
+      />
+    );
+    expect(screen.getByText(/California requires 6 behind-the-wheel hours/)).toBeInTheDocument();
+    expect(screen.getByText(/only 4\.5 of 6 required hours logged/)).toBeInTheDocument();
+  });
+
   it('does not flag the mismatch when both lesson count and hours are met', () => {
     render(
       <StudentProgressCard

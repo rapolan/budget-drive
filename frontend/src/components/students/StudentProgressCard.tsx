@@ -2,6 +2,7 @@ import React from 'react';
 import { Clock, AlertCircle } from 'lucide-react';
 import type { Student, Lesson } from '@/types';
 import { AchievementBadges } from './AchievementBadges';
+import { formatHours } from '@/utils/formatHours';
 
 interface StudentProgressCardProps {
   student: Student;
@@ -81,7 +82,7 @@ export const StudentProgressCard: React.FC<StudentProgressCardProps> = ({ studen
             <span className="text-sm font-semibold text-status-info-text">{progress.displayLabel}</span>
           </div>
           <p className="mt-1 text-xs text-tx-muted">
-            California requires {progress.hoursRequired} behind-the-wheel hours for minors - this is the legally required figure.
+            California requires {formatHours(progress.hoursRequired)} behind-the-wheel hours for minors - this is the legally required figure.
           </p>
         </div>
       )}
@@ -93,11 +94,11 @@ export const StudentProgressCard: React.FC<StudentProgressCardProps> = ({ studen
           alone. */}
       {progress.track === 'hours' &&
         (progress.lessonsCompleted ?? 0) >= (progress.lessonsRequired ?? 0) &&
-        (progress.hoursCompleted ?? 0) < (progress.hoursRequired ?? 0) && (
+        Number(progress.hoursCompleted ?? 0) < Number(progress.hoursRequired ?? 0) && (
           <div className="bg-status-warning-bg border border-status-warning-border rounded-lg p-3 flex items-start gap-2">
             <AlertCircle className="h-4 w-4 text-status-warning-text flex-shrink-0 mt-0.5" />
             <span className="text-sm text-status-warning-text">
-              Lesson count met, but only {progress.hoursCompleted} of {progress.hoursRequired} required hours logged -
+              Lesson count met, but only {formatHours(progress.hoursCompleted)} of {formatHours(progress.hoursRequired)} required hours logged -
               do not mark this program complete yet.
             </span>
           </div>

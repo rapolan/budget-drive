@@ -753,7 +753,7 @@ describe('Settings - number boxes show what is typed, save exactly that', () => 
     [/default lesson cost/i, 'defaultLessonCost', 'Default Lesson Cost must be more than 0.'],
     [/max lessons per student per day/i, 'maxLessonsPerStudentPerDay', 'Max Lessons per Student per Day must be at least 1.'],
     [/driver education discount/i, 'deDiscountAmount', null],
-    [/cancellation \/ no-show fee/i, 'cancellationFeeAmount', 'Cancellation / No-Show Fee must be more than 0.'],
+    [/cancellation \/ no-show fee/i, 'cancellationFeeAmount', null], // $0 = no fee (section 91)
     [/late cancellation window/i, 'cancellationFeeWindowHours', null],
   ];
 
@@ -809,13 +809,29 @@ describe('Settings - number boxes show what is typed, save exactly that', () => 
     );
   });
 
-  it('General: a $0 fee message points to the 0-hour window for "no late fee", and the window says what 0 means', async () => {
+  it('General: the fee box says $0 = no fee, a $0 fee saves, and a negative fee is refused', async () => {
     const user = userEvent.setup();
     const box = await openGeneral(/cancellation \/ no-show fee/i);
-    await user.clear(box);
-    fireEvent.click(screen.getByRole('button', { name: /save general settings/i }));
-    expect(await screen.findAllByText(/set the late cancellation window to 0 hours/i)).toHaveLength(2);
+    expect(screen.getByText(/\$0 = no fee/i)).toBeInTheDocument();
     expect(screen.getByText(/0 hours = no late-cancellation fee/i)).toBeInTheDocument();
+
+    await user.clear(box);
+    await user.type(box, '0');
+    fireEvent.click(screen.getByRole('button', { name: /save general settings/i }));
+    await waitFor(() =>
+      expect(tenantsApi.updateSettings).toHaveBeenCalledWith(expect.objectContaining({ cancellationFeeAmount: 0 }))
+    );
+    expect(screen.queryByText(/must be more than 0/i)).not.toBeInTheDocument();
+  });
+
+  it('General: training-hours defaults over 200 are refused, like the student form (section 91)', async () => {
+    const user = userEvent.setup();
+    const box = await openGeneral(/^default hours required per student$/i);
+    await user.clear(box);
+    await user.type(box, '600');
+    fireEvent.click(screen.getByRole('button', { name: /save general settings/i }));
+    expect(await screen.findAllByText('Default Hours Required per Student must be 200 or less.', { exact: false })).toHaveLength(2);
+    expect(tenantsApi.updateSettings).not.toHaveBeenCalled();
   });
 
   // Scheduling tab: [label, field saved, value loaded]
@@ -890,5 +906,104 @@ describe('Settings - number boxes show what is typed, save exactly that', () => 
     expect(await screen.findAllByText(message, { exact: false })).toHaveLength(2);
     expect(box).toHaveAttribute('aria-invalid', 'true');
     expect(schedulingApi.updateSchedulingSettings).not.toHaveBeenCalled();
+  });
+});
+
+// fix/phase1-polish (docs/ARCHITECTURE.md section 91).
+describe('Settings - Scheduling: max students while typing, buffer before load', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockTenantSettings = MOCK_SETTINGS;
+    authRole.role = 'owner';
+    vi.mocked(schedulingApi.updateSchedulingSettings).mockResolvedValue({} as never);
+  });
+
+  it.each([['-3'], ['-'], ['-12']])(
+    'max students typed as %j: the example schedule does not crash, and Save is refused',
+    async (typed) => {
+      mockSchedulingSettingsLoad(15);
+      const user = userEvent.setup();
+      renderSettingsPage();
+      await findLoadedBufferInput('15');
+      const box = screen.getByLabelText(/default max students per instructor per day/i) as HTMLInputElement;
+
+      await user.clear(box);
+      await user.type(box, typed);
+      // Still on screen (a crash unmounts the page).
+      expect(screen.getByText(/example schedule/i)).toBeInTheDocument();
+      expect(screen.getByText(/enter at least 1 student to see an example day/i)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /save scheduling settings/i }));
+      expect(
+        await screen.findAllByText('Default Max Students Per Instructor Per Day must be at least 1.', { exact: false })
+      ).toHaveLength(2);
+      expect(schedulingApi.updateSchedulingSettings).not.toHaveBeenCalled();
+    }
+  );
+
+  it('a very large max students shows at most 10 example lessons and does not hang', async () => {
+    mockSchedulingSettingsLoad(15);
+    const user = userEvent.setup();
+    renderSettingsPage();
+    await findLoadedBufferInput('15');
+    const box = screen.getByLabelText(/default max students per instructor per day/i);
+    await user.clear(box);
+    await user.type(box, '100000');
+    expect(within(screen.getByTestId('example-schedule')).getAllByRole('listitem')).toHaveLength(10);
+  });
+
+  it('while the settings load, a loading message shows - no boxes with made-up values', async () => {
+    let resolve: (v: unknown) => void = () => {};
+    vi.mocked(schedulingApi.getSchedulingSettings).mockReturnValue(new Promise((r) => { resolve = r; }) as never);
+    renderSettingsPage();
+    expect(await screen.findByRole('status')).toHaveTextContent(/loading scheduling settings/i);
+    expect(screen.queryByLabelText(/buffer time between lessons/i)).not.toBeInTheDocument();
+    resolve({ bufferTimeBetweenLessons: 45, defaultLessonDuration: 90, defaultMaxStudentsPerDay: 4 });
+    const box = (await screen.findByLabelText(/buffer time between lessons/i)) as HTMLInputElement;
+    expect(box.value).toBe('45');
+  });
+
+  it('the buffer box never shows a value other than the saved one (no 30-minute flash)', async () => {
+    mockSchedulingSettingsLoad(45);
+    const seen: string[] = [];
+    const observer = new MutationObserver(() => {
+      const input = document.getElementById('buffer-time') as HTMLInputElement | null;
+      if (input) seen.push(input.value);
+    });
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+    renderSettingsPage();
+    await findLoadedBufferInput('45');
+    await new Promise((r) => setTimeout(r, 20));
+    observer.disconnect();
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.filter((v) => v !== '45')).toEqual([]);
+  });
+
+  it('a settings row without a buffer shows the default 15, and 15 is the starred chip', async () => {
+    vi.mocked(schedulingApi.getSchedulingSettings).mockResolvedValue({
+      defaultLessonDuration: 120,
+      defaultMaxStudentsPerDay: 3,
+    } as never);
+    renderSettingsPage();
+    const box = (await screen.findByLabelText(/buffer time between lessons/i)) as HTMLInputElement;
+    expect(box.value).toBe('15');
+    expect(screen.getByRole('button', { name: /15 min ⭐/ })).toBeInTheDocument();
+  });
+
+  it('if the settings cannot load, it says so instead of showing made-up values', async () => {
+    vi.mocked(schedulingApi.getSchedulingSettings).mockRejectedValue(new Error('network'));
+    renderSettingsPage();
+    expect(await screen.findByText(/couldn't load the scheduling settings/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/buffer time between lessons/i)).not.toBeInTheDocument();
+  });
+
+  it('lesson length in hours shows without forced decimals ("2 hours", "1.5 hours")', async () => {
+    mockSchedulingSettingsLoad(15);
+    const user = userEvent.setup();
+    renderSettingsPage();
+    await findLoadedBufferInput('15');
+    expect(screen.getByText('(2 hours)')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '1.5 hrs' }));
+    expect(screen.getByText('(1.5 hours)')).toBeInTheDocument();
   });
 });

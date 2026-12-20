@@ -14,6 +14,7 @@ import { computeLicenseStatus, type LicenseStatus } from '@/utils/licenseExpiry'
 // parseLocalDate, never new Date() on them (fix/date-decisions section 61,
 // fix/date-display section 62).
 import { parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
+import { formatHours } from '@/utils/formatHours';
 
 type StatusFilter = 'all' | 'active' | 'on_leave' | 'terminated';
 type ViewMode = 'table' | 'cards';
@@ -366,7 +367,7 @@ export const InstructorsPage: React.FC = () => {
               <Calendar className="h-5 w-5 text-primary" />
             </div>
             <span className="text-xs font-medium text-primary bg-status-info-bg px-2 py-1 rounded-full">
-              {stats.totalHoursThisMonth} hrs
+              {formatHours(stats.totalHoursThisMonth)} hrs
             </span>
           </div>
           <div className="mt-3">

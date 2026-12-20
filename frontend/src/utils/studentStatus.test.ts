@@ -410,6 +410,11 @@ describe('computeDeStatus', () => {
     const info = computeDeStatus(de);
     expect(info.status).toBe('completed');
     expect(info.reason).toBe('Completed - 30 hours');
+    // fix/phase1-polish (section 91): the API's numeric string shows the same.
+    expect(computeDeStatus({ ...de, manualCompletedHours: '30.00' as unknown as number }).reason).toBe('Completed - 30 hours');
+    expect(
+      computeDeStatus({ ...de, completed: false, status: 'active', manualCompletedHours: '12.50' as unknown as number }).displayStatus
+    ).toBe('12.5 hours logged');
   });
 });
 

@@ -13,6 +13,7 @@
 import type { Student, Lesson, ActiveEnrollmentSummary, DeEnrollmentSummary } from '@/types';
 import { formatLocalDate, parseLocalDate, toDateOnlyString, daysBetween } from './timeFormat';
 import { getCloseOutReasonLabel } from './closeOutReasons';
+import { formatHours } from './formatHours';
 
 export type ComputedStatus = 'scheduled' | 'ready_to_book' | 'needs_attention' | 'completed' | 'inactive';
 
@@ -518,17 +519,18 @@ export function computeDeStatus(deEnrollment: DeEnrollmentSummary | null | undef
   // Online delivery (or classroom with no attendance data yet, e.g. not
   // assigned to a cohort) - manual-hours driven, same wording as
   // EnrollmentSubPanel's online branch.
-  const hours = deEnrollment.manualCompletedHours ?? 0;
+  // Numeric strings from the API ("12.50") - coerce first (section 91).
+  const hours = Number(deEnrollment.manualCompletedHours ?? 0) || 0;
   if (deEnrollment.completed) {
     return {
       status: 'completed',
       displayStatus: 'DE Completed',
-      reason: `Completed - ${deEnrollment.manualCompletedHours ?? '?'} hours`,
+      reason: `Completed - ${formatHours(deEnrollment.manualCompletedHours, '?')} hours`,
     };
   }
   return {
     status: hours > 0 ? 'enrolled' : 'unassigned',
-    displayStatus: `${hours} hours logged`,
+    displayStatus: `${formatHours(hours)} hours logged`,
     reason: 'Manually entered - DE hours logged so far',
   };
 }

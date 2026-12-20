@@ -3,6 +3,8 @@ import { Plus, CheckCircle, RotateCcw, LogOut, Award, Clock, FileText, Users, Do
 import type { Enrollment, ProgramType, Certificate } from '@/types';
 import type { DeCohort } from '@/api/classroom';
 import { useTenant } from '@/contexts/TenantContext';
+import { formatHours } from '@/utils/formatHours';
+import { trainingHoursProblem } from '@/utils/trainingHours';
 
 const PROGRAM_LABELS: Record<ProgramType, string> = {
   driver_education: 'Driver Education',
@@ -156,6 +158,9 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
   const [btwExternalDeDate, setBtwExternalDeDate] = React.useState('');
   const [btwExternalDeProvider, setBtwExternalDeProvider] = React.useState('');
   const [btwHoursRequired, setBtwHoursRequired] = React.useState('');
+  // Same rule as the server (section 91); an empty box = the school's default.
+  const draftHoursProblem = trainingHoursProblem(draftHoursRequired);
+  const btwHoursProblem = trainingHoursProblem(btwHoursRequired);
 
   React.useEffect(() => {
     if (isEnrollingBtw) {
@@ -309,8 +314,8 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
             ) : (
               <p className="text-sm text-tx-secondary">
                 {enrollment.completed
-                  ? `Completed - ${enrollment.manualCompletedHours ?? '?'} hours`
-                  : `Manually entered - ${enrollment.manualCompletedHours ?? '0'} hours logged so far`}
+                  ? `Completed - ${formatHours(enrollment.manualCompletedHours, '?')} hours`
+                  : `Manually entered - ${formatHours(enrollment.manualCompletedHours)} hours logged so far`}
               </p>
             )}
 
@@ -348,9 +353,11 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                 step="0.5"
                 value={draftHoursRequired}
                 onChange={(e) => setDraftHoursRequired(e.target.value)}
+                aria-invalid={!!draftHoursProblem}
                 className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
                 placeholder="6"
               />
+              {draftHoursProblem && <p className="mt-1 text-xs text-status-danger-text">{draftHoursProblem}</p>}
             </div>
           ) : (
             <>
@@ -498,6 +505,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
               }
               disabled={
                 isAddPending ||
+                (isAddingProgramType === 'driver_training' && !!draftHoursProblem) ||
                 (isAddingProgramType === 'driver_education' &&
                   (draftDeliveryMode === null || (draftDeliveryMode === 'classroom' && !draftCohortId)))
               }
@@ -589,9 +597,11 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
               step="0.5"
               value={btwHoursRequired}
               onChange={(e) => setBtwHoursRequired(e.target.value)}
+              aria-invalid={!!btwHoursProblem}
               className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
               placeholder="6"
             />
+            {btwHoursProblem && <p className="mt-1 text-xs text-status-danger-text">{btwHoursProblem}</p>}
           </div>
 
           {/* Permit capture - optional-but-prompted, never required; these
@@ -654,7 +664,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                     : undefined,
                 })
               }
-              disabled={isEnrollInBtwPending || !isEnrollInBtwEnabled}
+              disabled={isEnrollInBtwPending || !isEnrollInBtwEnabled || !!btwHoursProblem}
               className="px-3 py-2 text-sm font-medium bg-primary text-white rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
             >
               {isEnrollInBtwPending ? 'Enrolling...' : 'Enroll in BTW'}

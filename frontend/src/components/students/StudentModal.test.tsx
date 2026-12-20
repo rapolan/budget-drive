@@ -114,11 +114,13 @@ vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'user-1', role: authRole.role } }),
 }));
 
+// Stable object; a test may set defaultHoursRequired to the API's "6.00".
+const tenantSettingsMock = vi.hoisted(() => ({ defaultHoursRequired: 6 as number | string }));
 vi.mock('@/contexts/TenantContext', () => ({
   useTenant: () => ({
     tenant: null,
     tenantType: 'school',
-    settings: { defaultHoursRequired: 6 },
+    settings: tenantSettingsMock,
     tenantNow: tenantMock.tenantNow,
     loading: false,
     error: null,
@@ -2589,6 +2591,35 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
       );
     });
 
+    // fix/phase1-polish (section 91): the hours box follows the server's rule
+    // (more than 0, at most 200); empty still means "the school's default".
+    it.each([
+      ['0', 'Training hours must be more than 0.'],
+      ['-1', 'Training hours must be more than 0.'],
+      ['250', 'Training hours must be 200 or less.'],
+    ])('hours %j: a message under the box and Enroll in BTW stays disabled', async (typed, message) => {
+      (enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+      (studentsApi.getById as ReturnType<typeof vi.fn>).mockResolvedValue({ data: { hasCompletedInternalDe: true } });
+
+      renderModal(editableStudent({ id: 'student-1', learnerPermitNumber: undefined }));
+      fireEvent.click(screen.getByRole('button', { name: /^enrollments$/i }));
+      await screen.findByText('Behind-the-Wheel');
+      await waitFor(() => expect(screen.queryByText('Requires DE completion')).not.toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: /enroll in btw/i }));
+      await screen.findByText('Enroll in Behind-the-Wheel');
+
+      fireEvent.change(screen.getByLabelText(/hours required/i), { target: { value: typed } });
+      expect(screen.getByText(message)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^enroll in btw$/i })).toBeDisabled();
+
+      fireEvent.change(screen.getByLabelText(/hours required/i), { target: { value: '8' } });
+      expect(screen.queryByText(message)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /^enroll in btw$/i }));
+      await waitFor(() =>
+        expect(enrollmentsApi.enrollInBtw).toHaveBeenCalledWith('student-1', expect.objectContaining({ hoursRequired: 8 }))
+      );
+    });
+
     it('no reverse "Enroll in DE" affordance ever appears on a BTW enrollment', async () => {
       (enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
         data: [enrollment({ programType: 'driver_training', status: 'active' })],
@@ -2677,6 +2708,24 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
       })
     );
     await waitFor(() => expect(classroomApi.joinCohort).toHaveBeenCalledWith('cohort-1', 'enrollment-new'));
+  });
+
+  // fix/phase1-polish (section 91): the API sends numeric hours as "12.50".
+  it('an online driver education enrollment shows its hours without forced decimals', async () => {
+    (enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [
+        enrollment({
+          id: 'de-1',
+          programType: 'driver_education',
+          deDeliveryMode: 'online',
+          manualCompletedHours: '12.50' as unknown as number,
+          progress: undefined,
+        }),
+      ],
+    });
+    renderModal(editableStudent({ id: 'student-1' }));
+    fireEvent.click(screen.getByRole('button', { name: /^enrollments$/i }));
+    expect(await screen.findByText('Manually entered - 12.5 hours logged so far')).toBeInTheDocument();
   });
 
   it('disables "Add enrollment" for driver_education until a delivery mode (and, for classroom, a cohort) is chosen', async () => {
@@ -3262,7 +3311,8 @@ describe('StudentModal - training hours box shows what is typed, saves exactly t
     expect((await submitNewStudent()).hoursRequired).toBe(sent);
   });
 
-  it('a box left empty shows 0 once you leave it, and saves 0 (as before)', async () => {
+  // fix/phase1-polish (section 91): 0 hours is refused like the server does.
+  it('a box left empty shows 0 once you leave it, and Save is refused - nothing is sent', async () => {
     const user = userEvent.setup();
     renderModal();
     const box = screen.getByTitle('Training hours required') as HTMLInputElement;
@@ -3270,7 +3320,168 @@ describe('StudentModal - training hours box shows what is typed, saves exactly t
     await user.clear(box);
     await user.tab();
     expect(box.value).toBe('0');
-    expect((await submitNewStudent()).hoursRequired).toBe(0);
+    fireEvent.change(document.getElementsByName('student_firstname_input')[0], { target: { value: 'Jane' } });
+    fireEvent.change(document.getElementsByName('student_lastname_input')[0], { target: { value: 'Doe' } });
+    fireEvent.change(document.getElementsByName('student_phone_input')[0], { target: { value: '5550100' } });
+    fireEvent.submit(screen.getByTitle('Date of Birth').closest('form')!);
+    expect(await screen.findByText('Training hours must be more than 0.')).toBeInTheDocument();
+    expect(studentsApi.create).not.toHaveBeenCalled();
+  });
+});
+
+// fix/phase1-polish (docs/ARCHITECTURE.md section 91): the same training
+// hours rule as the server (more than 0, at most 200), checked before
+// anything is sent; and a refusal from the server is shown, not logged.
+describe('StudentModal - training hours rule and refusals', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (studentsApi.create as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: { id: 'student-new-1', fullName: 'Jane Doe', dateOfBirth: null },
+    });
+    (studentsApi.update as ReturnType<typeof vi.fn>).mockResolvedValue({ data: { id: 'student-1' } });
+  });
+
+  const fillAndSubmitNew = () => {
+    fireEvent.change(document.getElementsByName('student_firstname_input')[0], { target: { value: 'Jane' } });
+    fireEvent.change(document.getElementsByName('student_lastname_input')[0], { target: { value: 'Doe' } });
+    fireEvent.change(document.getElementsByName('student_phone_input')[0], { target: { value: '5550100' } });
+    fireEvent.submit(screen.getByTitle('Date of Birth').closest('form')!);
+  };
+
+  it.each([
+    ['-2', 'Training hours must be more than 0.'],
+    ['250', 'Training hours must be 200 or less.'],
+  ])('new student with %j hours: refused with a clear message, nothing sent', async (typed, message) => {
+    const user = userEvent.setup();
+    renderModal();
+    const box = screen.getByTitle('Training hours required') as HTMLInputElement;
+    await user.clear(box);
+    await user.type(box, typed);
+    fillAndSubmitNew();
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(studentsApi.create).not.toHaveBeenCalled();
+  });
+
+  it('200 hours is accepted (the ceiling itself)', async () => {
+    const user = userEvent.setup();
+    renderModal();
+    const box = screen.getByTitle('Training hours required') as HTMLInputElement;
+    await user.clear(box);
+    await user.type(box, '200');
+    fillAndSubmitNew();
+    await waitFor(() => expect(studentsApi.create).toHaveBeenCalled());
+    expect((studentsApi.create as ReturnType<typeof vi.fn>).mock.calls[0][0].hoursRequired).toBe(200);
+  });
+
+  const editWith = (hoursRequired: number | string) =>
+    editableStudent({
+      firstName: 'Existing',
+      lastName: 'Student',
+      phone: '(555) 555-0100',
+      progress: { track: 'lessons' } as Student['progress'],
+      activeEnrollment: {
+        id: 'enrollment-1',
+        programType: 'driver_training',
+        status: 'active',
+        enrollmentDate: new Date('2026-01-01'),
+        completed: false,
+        completionReason: null,
+        withdrawnReason: null,
+        // The API sends Postgres numeric as a string ("6.00").
+        hoursRequired: hoursRequired as number,
+      },
+    });
+  const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+  it('edit: hours changed to 0 are refused before sending', async () => {
+    const user = userEvent.setup();
+    renderModal(editWith(6));
+    const box = screen.getByTitle('Training hours required') as HTMLInputElement;
+    await user.clear(box);
+    await user.type(box, '0');
+    save();
+    expect(await screen.findByText('Training hours must be more than 0.')).toBeInTheDocument();
+    expect(studentsApi.update).not.toHaveBeenCalled();
+  });
+
+  // Found in the click-through: the school default arrives as "6.00" too.
+  describe('the school default arrives as "6.00"', () => {
+    beforeEach(() => {
+      tenantSettingsMock.defaultHoursRequired = '6.00';
+    });
+    afterEach(() => {
+      tenantSettingsMock.defaultHoursRequired = 6;
+    });
+
+    it('new student: the box shows 6 and 6 is sent as a number', async () => {
+      renderModal();
+      const box = screen.getByTitle('Training hours required') as HTMLInputElement;
+      expect(box.value).toBe('6');
+      fillAndSubmitNew();
+      await waitFor(() => expect(studentsApi.create).toHaveBeenCalled());
+      expect((studentsApi.create as ReturnType<typeof vi.fn>).mock.calls[0][0].hoursRequired).toBe(6);
+    });
+
+    it('edit, no active program (hours from the default): the box shows 6 and an unrelated edit sends no hours', async () => {
+      renderModal(
+        editableStudent({
+          firstName: 'Existing',
+          lastName: 'Student',
+          phone: '(555) 555-0100',
+          progress: { track: 'lessons' } as Student['progress'],
+          activeEnrollment: undefined,
+        })
+      );
+      const box = screen.getByTitle('Training hours required') as HTMLInputElement;
+      expect(box.value).toBe('6');
+      fireEvent.change(document.getElementsByName('student_firstname_input')[0], { target: { value: 'Renamed' } });
+      save();
+      await waitFor(() => expect(studentsApi.update).toHaveBeenCalled());
+      expect((studentsApi.update as ReturnType<typeof vi.fn>).mock.calls[0][1]).not.toHaveProperty('hoursRequired');
+    });
+  });
+
+  it('edit: hours on file as "6.00" show as 6, and leaving the box alone sends no hours', async () => {
+    renderModal(editWith('6.00'));
+    const box = screen.getByTitle('Training hours required') as HTMLInputElement;
+    expect(box.value).toBe('6');
+    fireEvent.change(document.getElementsByName('student_firstname_input')[0], { target: { value: 'Renamed' } });
+    save();
+    await waitFor(() => expect(studentsApi.update).toHaveBeenCalled());
+    expect((studentsApi.update as ReturnType<typeof vi.fn>).mock.calls[0][1]).not.toHaveProperty('hoursRequired');
+  });
+
+  it('edit: a deliberate refusal (409, certificate on file) shows the reason and logs no console error', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    (studentsApi.update as ReturnType<typeof vi.fn>).mockRejectedValue(
+      Object.assign(new Error('Request failed with status code 409'), {
+        response: {
+          status: 409,
+          data: { error: 'Training hours cannot change: a certificate is already on file for this program.' },
+        },
+      })
+    );
+    const user = userEvent.setup();
+    renderModal(editWith(6));
+    const box = screen.getByTitle('Training hours required') as HTMLInputElement;
+    await user.clear(box);
+    await user.type(box, '10');
+    save();
+    expect(await screen.findByText(/a certificate is already on file/i)).toBeInTheDocument();
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it('edit: an unexpected failure (500) is still logged for debugging', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    (studentsApi.update as ReturnType<typeof vi.fn>).mockRejectedValue(
+      Object.assign(new Error('Request failed with status code 500'), { response: { status: 500, data: {} } })
+    );
+    renderModal(editWith(6));
+    fireEvent.change(document.getElementsByName('student_firstname_input')[0], { target: { value: 'Renamed' } });
+    save();
+    await waitFor(() => expect(consoleError).toHaveBeenCalled());
+    consoleError.mockRestore();
   });
 });
 

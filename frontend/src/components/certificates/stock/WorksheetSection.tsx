@@ -18,6 +18,7 @@ import {
 import { Button, EmptyState, LoadingSpinner } from '@/components/common';
 import { apiErrorCode, apiErrorMessage, apiErrorMeta } from '@/utils/apiErrorMessage';
 import { formatCalendarDate } from '@/utils/timeFormat';
+import { formatHours } from '@/utils/formatHours';
 import { StateChip } from './CertificateStockSection';
 import type { StockState } from '@/api/certificateStock';
 
@@ -390,7 +391,7 @@ const IssuedFields: React.FC<{ serial: string; entry: WorksheetEntry; onChange: 
             <div>
               <dt className="text-xs text-tx-muted">BTW hours</dt>
               <dd className="text-tx-primary">
-                {chosen ? `${chosen.hoursCompleted} of ${chosen.hoursRequired ?? '?'}` : '—'}
+                {chosen ? `${formatHours(chosen.hoursCompleted)} of ${formatHours(chosen.hoursRequired, '?')}` : '—'}
               </dd>
             </div>
             <div>
@@ -401,7 +402,7 @@ const IssuedFields: React.FC<{ serial: string; entry: WorksheetEntry; onChange: 
           {chosen?.underRequired && (
             <p className="flex items-center gap-1.5 text-xs text-status-warning-text">
               <AlertTriangle className="h-3.5 w-3.5" />
-              Completed hours are under the {chosen.hoursRequired} required. Check before issuing.
+              Completed hours are under the {formatHours(chosen.hoursRequired, '?')} required. Check before issuing.
             </p>
           )}
           {incomplete && (
@@ -423,7 +424,7 @@ const IssuedFields: React.FC<{ serial: string; entry: WorksheetEntry; onChange: 
                 <option value="">Choose...</option>
                 {open.map((e) => (
                   <option key={e.enrollmentId} value={e.enrollmentId}>
-                    Completed {e.completionDate ? formatCalendarDate(e.completionDate) : ''} · {e.hoursCompleted} h
+                    Completed {e.completionDate ? formatCalendarDate(e.completionDate) : ''} · {formatHours(e.hoursCompleted)} h
                   </option>
                 ))}
               </select>
