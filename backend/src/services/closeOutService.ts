@@ -92,6 +92,12 @@ interface FutureLesson {
   hoursUntilStart: number;
 }
 
+// A dropped future lesson can carry a late-cancellation fee only inside the
+// window AND while the fee is on: a $0 Cancellation / No-Show Fee means the
+// school turned the fee off (section 91), so the drop dialog offers none.
+export const lateCancellationFeeApplies = (hoursUntilStart: number, windowHours: number, feeAmount: number): boolean =>
+  feeAmount > 0 && hoursUntilStart <= windowHours;
+
 interface CloseOutState {
   student: { id: string; fullName: string; archivedAt: Date | null };
   enrollments: { id: string; programType: 'driver_training' | 'driver_education'; status: string; completed: boolean }[];
@@ -277,7 +283,7 @@ export async function getCloseOutPreview(tenantId: string, studentId: string): P
     pastLessonsKept: state.pastLessonsKept,
     futureLessons: state.futureLessons.map(({ hoursUntilStart, ...lesson }) => ({
       ...lesson,
-      withinLateWindow: hoursUntilStart <= state.lateWindowHours,
+      withinLateWindow: lateCancellationFeeApplies(hoursUntilStart, state.lateWindowHours, state.lateFeeAmount),
     })),
     lateWindowHours: state.lateWindowHours,
     lateFeeAmount: state.lateFeeAmount,
@@ -477,7 +483,9 @@ export async function closeOutStudent(
     }
 
     const lateLessons = new Map(
-      state.futureLessons.filter((l) => l.hoursUntilStart <= state.lateWindowHours).map((l) => [l.id, l])
+      state.futureLessons
+        .filter((l) => lateCancellationFeeApplies(l.hoursUntilStart, state.lateWindowHours, state.lateFeeAmount))
+        .map((l) => [l.id, l])
     );
     const feeLessonIds = [...new Set(lateFeeLessonIds.map(String))];
     for (const id of feeLessonIds) {

@@ -27,7 +27,8 @@ import { TIME_OFF_REASONS } from '../utils/timeOffReasons';
 const SCHEDULING_SETTINGS_NUMBER_FLOORS: NumberFloorRule[] = [
   { field: 'defaultLessonDuration', label: 'Default Lesson Duration', min: 0, allowMin: false },
   { field: 'bufferTimeBetweenLessons', label: 'Buffer Time Between Lessons', min: 0, allowMin: true },
-  { field: 'defaultMaxStudentsPerDay', label: 'Default Max Students Per Instructor Per Day', min: 1, allowMin: true },
+  // integer column: a decimal is a clear 400, not a database error (section 91)
+  { field: 'defaultMaxStudentsPerDay', label: 'Default Max Students Per Instructor Per Day', min: 1, allowMin: true, integer: true },
 ];
 
 const router = Router();

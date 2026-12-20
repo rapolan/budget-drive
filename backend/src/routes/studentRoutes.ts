@@ -8,7 +8,7 @@ import * as studentController from '../controllers/studentController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
 import { requireRole, allowAnyRole, NOT_INSTRUCTOR, OFFICE } from '../middleware/requireRole';
-import { validateUUID, validateRequired, validateRequiredOneOf, validateOneOf, validateNumeric } from '../middleware/validate';
+import { validateUUID, validateRequired, validateRequiredOneOf, validateOneOf, validateNumeric, validateTrainingHours } from '../middleware/validate';
 import { CLOSE_OUT_REASONS, WRITE_OFF_REASONS, WRITE_OFF_REVERSAL_REASONS } from '../utils/closeOutReasons';
 
 const router = Router();
@@ -80,6 +80,7 @@ router.post(
   officeWrite,
   validateRequired(['fullName']),
   validateRequiredOneOf([['phone'], ['emergencyContactPhone']]),
+  validateTrainingHours(), // more than 0, at most 200 (section 91)
   studentController.createStudent
 );
 
@@ -91,6 +92,7 @@ router.post(
   '/students/with-guardian',
   officeWrite,
   validateRequired(['student', 'guardians']),
+  validateTrainingHours('hoursRequired', 'student'), // section 91
   studentController.createStudentWithGuardian
 );
 
@@ -107,9 +109,9 @@ router.put(
   '/students/:id',
   validateUUID('id'),
   officeWrite,
-  // Training Hours is saved on update (§87): a non-number is a 400, not a
-  // database error.
-  validateNumeric(['hoursRequired']),
+  // Training Hours is saved on update (§87): only when sent (the form sends
+  // it only when changed), more than 0 and at most 200 (section 91).
+  validateTrainingHours(),
   studentController.updateStudent
 );
 
@@ -138,6 +140,7 @@ router.post(
   validateUUID('id'),
   officeWrite,
   validateRequired(['programType']),
+  validateTrainingHours(), // section 91
   studentController.createEnrollmentForStudent
 );
 
@@ -148,6 +151,7 @@ router.post(
   '/students/:id/enroll-in-btw',
   validateUUID('id'),
   officeWrite,
+  validateTrainingHours(), // section 91
   studentController.enrollInBtw
 );
 

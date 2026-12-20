@@ -8,16 +8,25 @@ import * as tenantController from '../controllers/tenantController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
 import { requireRole, allowAnyRole } from '../middleware/requireRole';
-import { validateNumberFloors, NumberFloorRule } from '../middleware/validate';
+import { validateNumberFloors, NumberFloorRule, TRAINING_HOURS_MAX } from '../middleware/validate';
 
 // The school's number settings (fix/112-followups, docs/ARCHITECTURE.md
 // section 87): 0 is accepted where it means something - a 0-hour late
-// cancellation window is "no late-cancellation fee" - and refused, naming the
-// Settings box, where it never does. Labels match Settings > General, which
-// shows the same messages before it sends anything.
+// cancellation window is "no late-cancellation fee", a $0 Cancellation /
+// No-Show Fee is "no fee" (section 91) - and refused, naming the Settings
+// box, where it never does. Labels match Settings > General, which shows the
+// same messages before it sends anything. The two default-hours boxes share
+// the training-hours ceiling (section 91), so a default never makes every
+// new enrollment fail.
 export const TENANT_SETTINGS_NUMBER_FLOORS: NumberFloorRule[] = [
-  { field: 'defaultHoursRequired', label: 'Default Hours Required per Student', min: 0, allowMin: false },
-  { field: 'defaultDeHoursRequired', label: 'Default Hours Required per Driver Education Enrollment', min: 0, allowMin: false },
+  { field: 'defaultHoursRequired', label: 'Default Hours Required per Student', min: 0, allowMin: false, max: TRAINING_HOURS_MAX },
+  {
+    field: 'defaultDeHoursRequired',
+    label: 'Default Hours Required per Driver Education Enrollment',
+    min: 0,
+    allowMin: false,
+    max: TRAINING_HOURS_MAX,
+  },
   { field: 'defaultDeClassroomCost', label: 'Default Classroom Driver Education Cost', min: 0, allowMin: false },
   { field: 'defaultDeOnlineCost', label: 'Default Online Driver Education Cost', min: 0, allowMin: false },
   { field: 'archiveInactivityGraceDays', label: 'Archive Inactivity Grace Period', min: 1, allowMin: true },
@@ -28,8 +37,7 @@ export const TENANT_SETTINGS_NUMBER_FLOORS: NumberFloorRule[] = [
     field: 'cancellationFeeAmount',
     label: 'Cancellation / No-Show Fee',
     min: 0,
-    allowMin: false,
-    hint: 'For no late-cancellation fee, set the Late Cancellation Window to 0 hours.',
+    allowMin: true, // $0 = no fee for no-shows and late cancellations (section 91)
   },
   { field: 'cancellationFeeWindowHours', label: 'Late Cancellation Window', min: 0, allowMin: true },
 ];

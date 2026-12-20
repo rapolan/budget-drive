@@ -110,7 +110,7 @@ describe('PUT /tenant/settings - 0 where it means something, a clear 400 where i
     ['standardLessonLengthMinutes', 0, 'Standard Lesson Length must be more than 0.'],
     ['defaultLessonCost', 0, 'Default Lesson Cost must be more than 0.'],
     ['maxLessonsPerStudentPerDay', 0, 'Max Lessons per Student per Day must be at least 1.'],
-    ['cancellationFeeAmount', 0, 'Cancellation / No-Show Fee must be more than 0.'],
+    ['cancellationFeeAmount', -1, "Cancellation / No-Show Fee can't be less than 0."],
     ['cancellationFeeWindowHours', -1, "Late Cancellation Window can't be less than 0."],
   ])('%s = %s is refused with a clear message and nothing is saved', async (field, value, message) => {
     const res = await put('/api/v1/tenant/settings', generalForm({ [field]: value }));
@@ -119,9 +119,14 @@ describe('PUT /tenant/settings - 0 where it means something, a clear 400 where i
     expect(tenantService.updateTenantSettings).not.toHaveBeenCalled();
   });
 
-  it('a $0 cancellation fee points to the 0-hour window for "no late fee"', async () => {
+  it('a $0 Cancellation / No-Show Fee saves as 0 (= no fee, section 91)', async () => {
     const res = await put('/api/v1/tenant/settings', generalForm({ cancellationFeeAmount: 0 }));
-    expect(res.body.error).toMatch(/Late Cancellation Window to 0/);
+    expect(res.status).toBe(200);
+    expect(tenantService.updateTenantSettings).toHaveBeenCalledWith(
+      TENANT_ID,
+      expect.objectContaining({ cancellationFeeAmount: 0 }),
+      'owner-user'
+    );
   });
 
   it('several broken boxes are all named in one message', async () => {
