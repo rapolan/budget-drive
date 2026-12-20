@@ -810,11 +810,13 @@ We create an **empty** environment and add the services by hand. "Duplicate Envi
 
 ### 12.2 Variables
 
-Open each service → **Variables** → **Raw Editor**, paste, and replace the `<...>` parts. Generate each secret marked "new" on your laptop with PowerShell (a different value each time):
+Open each service → **Variables** → **Raw Editor**, paste, and replace the `<...>` parts. Generate each secret marked "new" on your laptop with PowerShell, a different value each time. This uses Windows' cryptographic random generator and works in Windows PowerShell 5.1 and PowerShell 7. It puts 64 hex characters on the clipboard and prints nothing, so paste it straight into Railway:
 
 ```powershell
--join ((1..32) | ForEach-Object { '{0:x2}' -f (Get-Random -Maximum 256) })
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { '{0:x2}' -f $_ }) | Set-Clipboard
 ```
+
+Run it again for the next secret. Never use `Get-Random`: it isn't cryptographically secure.
 
 **`staging-backend`** (★ = differs from production; all other values are the same as production's):
 
@@ -830,8 +832,8 @@ Open each service → **Variables** → **Raw Editor**, paste, and replace the `
 | `DB_NAME` | `${{Postgres-staging.PGDATABASE}}` | ★ |
 | `DB_USER` | `${{Postgres-staging.PGUSER}}` | ★ |
 | `DB_PASSWORD` | `${{Postgres-staging.PGPASSWORD}}` | ★ |
-| `ALLOWED_ORIGINS` | `https://<staging-frontend domain>` | ★ set after §12.3 |
-| `FRONTEND_URL` | `https://<staging-frontend domain>` | ★ set after §12.3 (Google sends the instructor back here) |
+| `ALLOWED_ORIGINS` | `https://<staging-frontend domain>` | ★ filled in once the domain exists (§12.3 step 4) |
+| `FRONTEND_URL` | `https://<staging-frontend domain>` | ★ filled in once the domain exists (§12.3 step 4); Google sends the instructor back here |
 | `PRODUCTION_DB_HOST` | production's database host, see below | ★ new: the practice seed refuses to touch this host |
 | `STAGING_SEED_PASSWORD` | a password of 12+ characters | ★ new: the password of every test login. Staff will know it, so use it nowhere else |
 | `STAGING_SCHOOL_NAME` | optional, default `Practice Driving School (TEST)` | ★ new |
@@ -848,6 +850,8 @@ Open each service → **Variables** → **Raw Editor**, paste, and replace the `
 
 The five `GOOGLE_*` variables are added together in §12.4; leave them out until then.
 
+**Count check (the Variables tab, not counting Railway's own `RAILWAY_*` ones):** once the addresses are filled in (§12.3 step 4), `staging-backend` has **18** variables before the Google step, or 20 if you also set the optional `STAGING_SCHOOL_NAME` and `STAGING_TIMEZONE`. After §12.4 it has **23** (or 25). `staging-frontend` has **4**. For the first deploy, before the addresses exist, the backend has 16 and the frontend 2.
+
 **`PRODUCTION_DB_HOST`:** switch the environment menu to **production** → **budget-drive-Backend** → **Variables** → copy the value of **`DB_HOST`** (it ends in `.railway.internal`; a host name, not a password). Switch back to **staging** and paste it. If **Postgres-live** has a public address (its **Variables** show a **`RAILWAY_TCP_PROXY_DOMAIN`**), add that after a comma: `<DB_HOST value>,<proxy domain>`. Don't change anything while you're in production.
 
 **Never set in staging:** `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` or any `SMTP_*` (no `SMTP_*` means email stays **OFF**: nothing can be sent to anyone); production's `GOOGLE_*` values; anything from `bdp-backup` (`R2_*`, `AGE_*`, `HEALTHCHECK*` or similar). Staging has no `bdp-backup` service at all.
@@ -857,34 +861,44 @@ The five `GOOGLE_*` variables are added together in §12.4; leave them out until
 | Variable | Value | |
 |---|---|---|
 | `VITE_APP_ENV` | `staging` | ★ new: the TEST banner and "[TEST]" in the tab title (built in, so changing it needs a redeploy) |
-| `VITE_API_URL` | `https://<staging-backend domain>/api/v1` | ★ set after §12.3 |
-| `BDP_API_ORIGIN` | `https://<staging-backend domain>` | ★ new: the page's security policy (CSP) allows this backend |
+| `VITE_API_URL` | `https://<staging-backend domain>/api/v1` | ★ filled in once the domain exists (§12.3 step 4) |
+| `BDP_API_ORIGIN` | `https://<staging-backend domain>` | ★ new: the page's security policy (CSP) allows this backend. Filled in once the domain exists (§12.3 step 4) |
 | `BDP_NOINDEX` | `true` | ★ new: `X-Robots-Tag: noindex, nofollow` on every response and a robots.txt that disallows everything |
 
 Production's `budget-drive` keeps only `VITE_API_URL`; never add `VITE_APP_ENV`, `BDP_NOINDEX` or `BDP_API_ORIGIN` there.
 
 ### 12.3 Domains, first deploy and the practice data
 
-1. **[RAILWAY] Domains.** `staging-backend` → **Settings** → **Networking** → **Generate Domain**. Port: the one in its Deploy Logs line `Server running on port: ...` (production's backend uses 8080). `staging-frontend` → **Generate Domain** → port **4173**. Note both addresses (`https://...up.railway.app`).
-2. **[RAILWAY]** Fill in the variables that need them: `ALLOWED_ORIGINS`, `FRONTEND_URL`, `VITE_API_URL`, `BDP_API_ORIGIN`, `GOOGLE_OAUTH_REDIRECT_URI` (§12.2).
-3. **[RAILWAY] Deploy.** Review the staged changes (banner at the top → **Details**). Check the environment menu says **staging** and the list shows only `Postgres-staging`, `staging-backend`, `staging-frontend`. **Deploy**.
-4. **[RAILWAY] Check the backend's Deploy Logs:** the pre-deploy step `16 newly applied` (a fresh database), then `App environment: staging - TEST COPY, practice data only` and `Email: OFF`.
-5. **[YOUR LAPTOP] Load the practice data.** In PowerShell (Railway CLI, already installed):
+Railway only creates a service's public address after its first deploy (until then **Networking** says "Public domain will be generated"). So the order is: deploy once without the address variables, create the addresses, fill them in, and deploy again.
+
+1. **[RAILWAY] Set every variable that isn't an address** (§12.2): on `staging-backend` everything except `ALLOWED_ORIGINS` and `FRONTEND_URL` (and no `GOOGLE_*` yet); on `staging-frontend`, `VITE_APP_ENV` and `BDP_NOINDEX`.
+2. **[RAILWAY] First deploy.** Review the staged changes (banner at the top → **Details**). Check the environment menu says **staging** and the list shows only `Postgres-staging`, `staging-backend`, `staging-frontend`. **Deploy**. A failed or half-working deploy here is harmless: the address variables aren't set yet, and nobody uses staging.
+3. **[RAILWAY] Generate the addresses.** `staging-backend` → **Settings** → **Networking** → **Public Networking** → **Generate Domain** → port **8080**. `staging-frontend` → the same → port **4173**. **Never on `Postgres-staging`**: the database stays private. Note both addresses (`https://...up.railway.app`). If the frontend still shows "Public domain will be generated" or no address, deploy it once more and press **Generate Domain** again.
+4. **[RAILWAY] Fill in the address variables** (§12.2): `ALLOWED_ORIGINS` and `FRONTEND_URL` on the backend (the frontend address); `VITE_API_URL` and `BDP_API_ORIGIN` on the frontend (the backend address). `GOOGLE_OAUTH_REDIRECT_URI` comes later, in §12.4. Check the counts in §12.2. **Deploy** again.
+5. **[RAILWAY] Check the backend's Deploy Logs:** the pre-deploy step `16 newly applied` on the first deploy (a fresh database; later deploys say 0), then `App environment: staging - TEST COPY, practice data only` and `Email: OFF`.
+6. **[YOUR LAPTOP] Load the practice data.** In PowerShell (Railway CLI, already installed), from any folder. The first time, link the CLI to staging:
+
+   ```powershell
+   railway link
+   ```
+
+   Pick your **workspace** → project **BDP** → environment **staging** → service **staging-backend**. If a later command says **"No linked project found"**, the CLI doesn't know which project you mean in this folder: run `railway link` again. Then:
 
    ```powershell
    railway ssh --service staging-backend --environment staging
    ```
 
-   You're now inside the staging backend. Type:
+   You're now inside the staging backend. `npm` isn't on the PATH there ("npm: command not found"), so run the seed with node directly:
 
    ```sh
-   npm run staging:seed
+   export PATH="/mise/shims:$PATH"
+   cd /app && node dist/scripts/stagingSeed.js
    exit
    ```
 
-   It prints the school's "now", the counts, the lessons by day and the test logins. If it says **REFUSED**, it wrote nothing: read the reason. It refuses unless `APP_ENV=staging`, Railway's environment is `staging`, `PRODUCTION_DB_HOST` is set and isn't the database in use, and the database holds no school but its own practice school.
-6. **[BROWSER]** Open the staging frontend address: the yellow banner is at the top and the tab says `[TEST] ...`. Log in as `owner@example.test` with the `STAGING_SEED_PASSWORD`.
-7. **[YOUR LAPTOP] Check the frontend server** (from `frontend`):
+   It prints the school's "now", the counts, the lessons by day and the test logins. If it says **REFUSED**, it wrote nothing: read the reason. It refuses unless `APP_ENV=staging`, Railway's environment is `staging`, `PRODUCTION_DB_HOST` is set and isn't the database in use, and the database holds no school but its own practice school. If it says the practice school is already loaded, use the reset in §12.6. Its message suggests `npm run staging:seed -- --reset`, which doesn't work inside `railway ssh`.
+7. **[BROWSER]** Open the staging frontend address: the yellow banner is at the top and the tab says `[TEST] ...`. Log in as `owner@example.test` with the `STAGING_SEED_PASSWORD`.
+8. **[YOUR LAPTOP] Check the frontend server** (from `frontend`):
 
    ```powershell
    node scripts/check-static-server.mjs https://<staging-frontend domain> --api-origin https://<staging-backend domain> --staging
@@ -938,10 +952,11 @@ Do it whenever the data is messy, before a training session, or to get a fresh "
 railway ssh --service staging-backend --environment staging
 ```
 
-then inside:
+(If it says "No linked project found", run `railway link` first, as in §12.3 step 6.) Then inside:
 
 ```sh
-npm run staging:seed -- --reset
+export PATH="/mise/shims:$PATH"
+cd /app && node dist/scripts/stagingSeed.js --reset
 exit
 ```
 
