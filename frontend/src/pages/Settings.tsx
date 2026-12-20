@@ -218,9 +218,12 @@ export const SettingsPage: React.FC = () => {
  * Full school info: name, tagline, address, contact, default hours
  */
 const GeneralSettings: React.FC = () => {
-  const { settings, refreshSettings } = useTenant();
+  const { settings, refreshSettings, loading } = useTenant();
   const [message, setMessage] = useState<SaveMessage>(null);
 
+  // Fallbacks below match what the SERVER does when no value is saved
+  // (fix/118-followups, ARCHITECTURE section 92): no fee, no late window and no
+  // DE discount. The screen must never show a fee that won't be charged.
   const [form, setForm] = useState({
     businessName:        settings?.businessName        || '',
     businessTagline:     settings?.businessTagline     || '',
@@ -241,12 +244,12 @@ const GeneralSettings: React.FC = () => {
     defaultLessonCost:   settings?.defaultLessonCost != null ? Number(settings.defaultLessonCost) : 150,
     maxLessonsPerStudentPerDay: settings?.maxLessonsPerStudentPerDay != null ? Number(settings.maxLessonsPerStudentPerDay) : 1,
     lessonCompletionMode: settings?.lessonCompletionMode || 'manual',
-    cancellationFeeAmount: settings?.cancellationFeeAmount != null ? Number(settings.cancellationFeeAmount) : 50,
-    cancellationFeeWindowHours: settings?.cancellationFeeWindowHours != null ? Number(settings.cancellationFeeWindowHours) : 24,
+    cancellationFeeAmount: settings?.cancellationFeeAmount != null ? Number(settings.cancellationFeeAmount) : 0,
+    cancellationFeeWindowHours: settings?.cancellationFeeWindowHours != null ? Number(settings.cancellationFeeWindowHours) : 0,
     cancellationFeePayee: settings?.cancellationFeePayee || 'instructor',
     timezone:            settings?.timezone || DEFAULT_TIMEZONE,
     enableDriverEducation: settings?.enableDriverEducation === true,
-    deDiscountAmount:    settings?.deDiscountAmount != null ? Number(settings.deDiscountAmount) : 5,
+    deDiscountAmount:    settings?.deDiscountAmount != null ? Number(settings.deDiscountAmount) : 0,
     defaultDeHoursRequired: settings?.defaultDeHoursRequired != null ? Number(settings.defaultDeHoursRequired) : 30,
     defaultDeClassroomCost: settings?.defaultDeClassroomCost != null ? Number(settings.defaultDeClassroomCost) : 150,
     defaultDeOnlineCost: settings?.defaultDeOnlineCost != null ? Number(settings.defaultDeOnlineCost) : 150,
@@ -272,12 +275,12 @@ const GeneralSettings: React.FC = () => {
       defaultLessonCost:   settings.defaultLessonCost != null ? Number(settings.defaultLessonCost) : 150,
       maxLessonsPerStudentPerDay: settings.maxLessonsPerStudentPerDay != null ? Number(settings.maxLessonsPerStudentPerDay) : 1,
       lessonCompletionMode: settings.lessonCompletionMode || 'manual',
-      cancellationFeeAmount: settings.cancellationFeeAmount != null ? Number(settings.cancellationFeeAmount) : 50,
-      cancellationFeeWindowHours: settings.cancellationFeeWindowHours != null ? Number(settings.cancellationFeeWindowHours) : 24,
+      cancellationFeeAmount: settings.cancellationFeeAmount != null ? Number(settings.cancellationFeeAmount) : 0,
+      cancellationFeeWindowHours: settings.cancellationFeeWindowHours != null ? Number(settings.cancellationFeeWindowHours) : 0,
       cancellationFeePayee: settings.cancellationFeePayee || 'instructor',
       timezone:            settings.timezone || DEFAULT_TIMEZONE,
       enableDriverEducation: settings.enableDriverEducation === true,
-      deDiscountAmount:    settings.deDiscountAmount != null ? Number(settings.deDiscountAmount) : 5,
+      deDiscountAmount:    settings.deDiscountAmount != null ? Number(settings.deDiscountAmount) : 0,
       defaultDeHoursRequired: settings.defaultDeHoursRequired != null ? Number(settings.defaultDeHoursRequired) : 30,
       defaultDeClassroomCost: settings.defaultDeClassroomCost != null ? Number(settings.defaultDeClassroomCost) : 150,
       defaultDeOnlineCost: settings.defaultDeOnlineCost != null ? Number(settings.defaultDeOnlineCost) : 150,
@@ -346,6 +349,22 @@ const GeneralSettings: React.FC = () => {
     }
     saveMutation.mutate();
   };
+
+  // While the school's settings first load, show a loading state rather than
+  // the fallbacks above (they would flash as if they were saved values). Only
+  // the FIRST load: TenantContext also sets loading on every refresh (after
+  // Save, on tab focus, on its timer), and the form must not blank then.
+  if (loading && !settings) {
+    return (
+      <div className="space-y-6" role="status" aria-label="Loading general settings">
+        <span className="sr-only">Loading general settings...</span>
+        <div className="animate-pulse">
+          <div className="h-8 bg-surface3 rounded w-1/3 mb-4"></div>
+          <div className="h-4 bg-surface3 rounded w-2/3"></div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -861,6 +880,9 @@ const GeneralSettings: React.FC = () => {
               ))}
             </div>
           </div>
+          {form.cancellationFeeAmount === 0 && (
+            <p className="mt-2 text-xs text-tx-muted">No fee is saved: no-shows and late cancellations flag nothing. Enter an amount and Save to turn the fee on.</p>
+          )}
           <FloorError message={floorProblems.cancellationFeeAmount} />
         </div>
         <div>
