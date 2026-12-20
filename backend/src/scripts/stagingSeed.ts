@@ -223,7 +223,7 @@ async function main(): Promise<void> {
     refuse(checkStagingDatabase(facts), 'staging:seed');
     const loaded = facts.tenants.some((t) => t.slug === PRACTICE_SCHOOL_SLUG);
     if (!RESET && loaded) {
-      console.error('\nThe practice school is already loaded. To start again from fresh data use: npm run staging:seed -- --reset\n');
+      console.error('\nThe practice school is already loaded. To start again from fresh data use (docs/OPERATIONS.md section 12.6): cd /app && node dist/scripts/stagingSeed.js --reset\n');
       process.exit(1);
     }
     if (RESET) {

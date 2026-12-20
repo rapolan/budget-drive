@@ -219,6 +219,7 @@ describe('googleCalendarSyncService.ts - syncAllUpcomingLessonsForInstructor (ba
 
   it('syncs every upcoming scheduled lesson for the instructor', async () => {
     const lessonIds = ['lesson-a', 'lesson-b', 'lesson-c'];
+    mockQuery.mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])); // the school's settings (its today)
     mockQuery.mockResolvedValueOnce(queryResult(lessonIds.map(id => ({ id })))); // the upcoming-lessons query
 
     // Each syncLessonToGoogle call: getConnectionRow -> null (short-circuits
@@ -234,6 +235,7 @@ describe('googleCalendarSyncService.ts - syncAllUpcomingLessonsForInstructor (ba
 
   it('does not let a failure on one lesson stop the rest from syncing', async () => {
     const lessonIds = ['lesson-a', 'lesson-b'];
+    mockQuery.mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])); // the school's settings
     mockQuery.mockResolvedValueOnce(queryResult(lessonIds.map(id => ({ id }))));
 
     mockGetConnectionRow

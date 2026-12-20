@@ -3431,6 +3431,27 @@ Also changed: `rateLimiter.test.ts` (the 11th failed attempt for one email is 42
 
 **Pass:** an office signs in freely; one account's wrong passwords and a spray across accounts are both refused; invites have their own counter; signed-in users have their own API budget.
 
+### 2.124 Google Calendar resync uses the school's today (fix/google-sync-tenant-today)
+
+See `docs/ARCHITECTURE.md` §90.
+
+**Automated, written first and run on the old code.** `googleCalendarUpcomingTenantDay.test.ts` is new. It fakes the clock, and its mocked database applies the query's own date filter: `CURRENT_DATE` is the UTC date, as on Railway's Postgres. The test records which lessons the per-lesson sync looks up. It was run under `TZ=UTC` and `TZ=America/Los_Angeles`, with the same results in both.
+
+| Test | On the old code |
+|---|---|
+| 5 pm Pacific (01:00 UTC the next day): yesterday's lesson is left out; later today's and tomorrow's are synced | failed (today's later lesson was skipped) |
+| 5 pm Pacific: the query's today is Dec 19 (Pacific), not Dec 20 (UTC) | failed |
+| Auckland, 00:30 on Dec 20 (UTC still Dec 19): yesterday's lessons there are not synced | failed (they were) |
+| 9 am Pacific, when both dates agree: today and later are synced | passed |
+| no timezone set: the app default (Los Angeles) is used | failed |
+| reads only this school's settings and this instructor's lessons | failed (no settings read) |
+
+`googleCalendarSyncService.test.ts`: the two existing backfill tests now queue the settings read before the lessons query.
+
+**Full suite:** backend 2026 passed. The only failure is the known Windows line-ending matrix test. tsc, build and lint are clean (141 warnings, as on `main`).
+
+**Pass:** a resync at any hour includes all of the school's today and nothing from its yesterday.
+
 ---
 
 ## 3. Known issues to route around
