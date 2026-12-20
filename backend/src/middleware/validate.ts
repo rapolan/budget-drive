@@ -206,13 +206,17 @@ export interface NumberFloorRule {
   min: number;
   allowMin: boolean;
   hint?: string;
+  /** Optional ceiling, allowed itself (fix/phase1-polish, section 91). */
+  max?: number;
+  /** Whole numbers only - for integer columns (fix/phase1-polish, section 91). */
+  integer?: boolean;
 }
 
 export const validateNumberFloors = (rules: NumberFloorRule[]) => {
   return (req: Request, _res: Response, next: NextFunction) => {
     const problems: string[] = [];
 
-    for (const { field, label, min, allowMin, hint } of rules) {
+    for (const { field, label, min, allowMin, hint, max, integer } of rules) {
       const raw = req.body?.[field];
       if (raw === undefined || raw === null) continue;
       const value = typeof raw === 'string' && raw.trim() === '' ? NaN : Number(raw);
@@ -224,6 +228,14 @@ export const validateNumberFloors = (rules: NumberFloorRule[]) => {
         const rule =
           allowMin && min === 0 ? "can't be less than 0" : allowMin ? `must be at least ${min}` : `must be more than ${min}`;
         problems.push(`${label} ${rule}.${hint ? ` ${hint}` : ''}`);
+        continue;
+      }
+      if (max !== undefined && value > max) {
+        problems.push(`${label} must be ${max} or less.`);
+        continue;
+      }
+      if (integer && !Number.isInteger(value)) {
+        problems.push(`${label} must be a whole number.`);
       }
     }
 
@@ -231,6 +243,40 @@ export const validateNumberFloors = (rules: NumberFloorRule[]) => {
       throw new AppError(problems.join(' '), 400);
     }
 
+    next();
+  };
+};
+
+// Training hours (enrollments.hours_required) - every route that accepts them
+// (fix/phase1-polish, docs/ARCHITECTURE.md section 91). More than 0 (a
+// 0-hour program can never be completed) and at most TRAINING_HOURS_MAX
+// (California behind-the-wheel is 6 h and driver education 30 h; 200 leaves
+// room for long programs but catches a typo like 600). undefined and null =
+// not provided, so an edit that doesn't send the box is never checked; ''
+// is an empty box sent on purpose and is refused. On success the value is
+// coerced to a Number (like validateNumeric, which this replaces on PUT).
+// `nestedIn` reads e.g. req.body.student.hoursRequired.
+export const TRAINING_HOURS_MAX = 200;
+
+export const trainingHoursProblem = (raw: unknown): string | null => {
+  if (raw === undefined || raw === null) return null;
+  const value = typeof raw === 'string' && raw.trim() === '' ? NaN : Number(raw);
+  if (typeof raw === 'boolean' || typeof raw === 'object' || Number.isNaN(value)) {
+    return 'Training hours must be a number.';
+  }
+  if (value <= 0) return 'Training hours must be more than 0.';
+  if (value > TRAINING_HOURS_MAX) return `Training hours must be ${TRAINING_HOURS_MAX} or less.`;
+  return null;
+};
+
+export const validateTrainingHours = (field: string = 'hoursRequired', nestedIn?: string) => {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const holder = nestedIn ? req.body?.[nestedIn] : req.body;
+    if (!holder || typeof holder !== 'object') return next();
+    const raw = holder[field];
+    const problem = trainingHoursProblem(raw);
+    if (problem) throw new AppError(problem, 400);
+    if (raw !== undefined && raw !== null) holder[field] = Number(raw);
     next();
   };
 };

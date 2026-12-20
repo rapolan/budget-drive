@@ -3463,16 +3463,16 @@ The boxes used to swap an emptied or 0 box for a hidden fallback (150, 24, 120�
 
 | Box (field) | 0 allowed? | Rule | Why |
 |---|---|---|---|
-| Default Hours Required per Student (`defaultHoursRequired`) | No | > 0 | Every new behind-the-wheel enrollment would start needing 0 hours |
-| Default Hours Required per DE Enrollment (`defaultDeHoursRequired`) | No | > 0 | Same, for driver education |
+| Default Hours Required per Student (`defaultHoursRequired`) | No | > 0, ≤ 200 | Every new behind-the-wheel enrollment would start needing 0 hours. The 200 ceiling is the training-hours rule (§91) |
+| Default Hours Required per DE Enrollment (`defaultDeHoursRequired`) | No | > 0, ≤ 200 | Same, for driver education |
 | Default Classroom DE Cost (`defaultDeClassroomCost`) | No | > 0 | Only a prefill. A single enrollment can still be $0 |
 | Default Online DE Cost (`defaultDeOnlineCost`) | No | > 0 | Same |
 | Archive Inactivity Grace Period (`archiveInactivityGraceDays`) | No | ≥ 1 | 0 days would make students archive-eligible immediately |
 | Standard Lesson Length (`standardLessonLengthMinutes`) | No | > 0 | Divides required hours into a lesson count |
 | Default Lesson Cost (`defaultLessonCost`) | No | > 0 | Only a prefill. A single lesson can still be booked at $0 |
 | Max Lessons per Student per Day (`maxLessonsPerStudentPerDay`) | No | ≥ 1 | 0 blocks every booking |
-| Cancellation / No-Show Fee (`cancellationFeeAmount`) | No | > 0 | A $0 fee would still flag every no-show as an outstanding $0 fee. The message points to a 0-hour window for "no late fee" |
-| Late Cancellation Window (`cancellationFeeWindowHours`) | **Yes** | ≥ 0 | 0 hours = no late-cancellation fee (no-shows are still flagged). `lessonService` and `closeOutService` already treat 0 that way. The description now says so |
+| Cancellation / No-Show Fee (`cancellationFeeAmount`) | **Yes** (since §91) | ≥ 0 | $0 = no fee: no-shows and late cancellations flag nothing (§91). It used to be refused, because a $0 fee flagged every no-show as an outstanding $0 fee |
+| Late Cancellation Window (`cancellationFeeWindowHours`) | **Yes** | ≥ 0 | 0 hours = no late-cancellation fee (no-shows are still flagged unless the fee is $0). `lessonService` and `closeOutService` already treat 0 that way. The description now says so |
 | Scheduling: Default Lesson Duration (`defaultLessonDuration`) | No | > 0 | A 0-minute lesson |
 | Scheduling: Buffer Time Between Lessons (`bufferTimeBetweenLessons`) | **Yes** | ≥ 0 | No buffer is valid (the "None" chip). A saved 0 used to reload as 30 (`\|\| 30`); it now loads as 0 |
 | Scheduling: Default Max Students Per Instructor Per Day (`defaultMaxStudentsPerDay`) | No | ≥ 1 | 0 means no lessons |
@@ -3579,6 +3579,32 @@ Found in #114. `syncAllUpcomingLessonsForInstructor` copies an instructor's upco
 This was the only date-based lesson query in the Google Calendar sync code. Per-lesson sync (create, update, cancel) works on one lesson by id and never compared dates. No migration, no new dependency.
 
 Tests: TESTING.md §2.124.
+
+---
+
+## 91. Phase 1 polish: training hours range, no-show fee off, scheduling and hours display (fix/phase1-polish)
+
+Six items found in #113. No migration, no new dependency.
+
+**1. Training hours (`enrollments.hours_required`): more than 0, at most 200.** `validateTrainingHours` in `middleware/validate.ts` runs on every route that takes them: `POST /students`, `POST /students/with-guardian` (`student.hoursRequired`), `PUT /students/:id` (replaces `validateNumeric`), `POST /students/:id/enrollments`, `POST /students/:id/enroll-in-btw` and `PATCH /enrollments/:id`. 0, negative, non-numeric, `''` and over 200 are a 400 naming the rule ("Training hours must be more than 0." / "...must be 200 or less." / "...must be a number."). A valid value is coerced to a number. `undefined` and `null` mean "not provided": the field is checked only when sent, and Edit Student sends it only when the box changed (§87), so an unrelated edit never trips on a value already on file. Why 200: California behind-the-wheel is 6 hours and driver education 30, and 200 leaves room for longer programs while catching a typo like 600. Settings' two default-hours boxes share the ceiling, so a school default can never make every new enrollment fail. The forms apply the same rule before sending (`frontend/src/utils/trainingHours.ts`): Add/Edit Student under the form, the enrollment panel's two hours boxes with a message under the box and the button disabled. In those two boxes an empty box still means "the school's default".
+
+**2. No-show fee can be turned off: $0 = no fee.** Before, Settings refused $0 on both sides (`allowMin: false`, a hint pointing at the 0-hour window), and `noShowLesson` always created a flag, with the amount the setting held. Now:
+
+- $0 saves (a negative amount is still refused).
+- `noShowLesson` and the late-cancellation check in `cancelLesson` create a flag only when the amount is above $0.
+- Drop student (`closeOutService.lateCancellationFeeApplies`) offers and accepts a late fee only when the amount is above $0.
+
+The **Cancellation / No-Show Fee** is one setting shared by both fees, so $0 turns off both. To keep the no-show fee but drop only the late-cancellation fee, set the window to 0 hours, as before. Keeping the late-cancellation fee with no no-show fee would need a new column, and is not offered. Flags already recorded are never changed by the setting.
+
+**3. Scheduling preview with a negative or partial max students.** The example schedule built `Array(n)` from the box, so `-3` threw a `RangeError` and blanked the tab, and `100000` hung it. The preview now draws a whole number of lessons from 0 to 10, the box's range, with a "Enter at least 1 student" line at 0. Save is still refused below 1, on the form and on the server. The server also refuses a decimal with "must be a whole number." (`NumberFloorRule.integer`), because the column is an integer and a decimal used to fail in Postgres.
+
+**4. Scheduling tab waits for the saved values.** The tab used to render its boxes with hard-coded defaults (buffer 30) for one frame before the saved values arrived. It now shows a loading state until the saved values are in. If the load fails it shows "We couldn't load the scheduling settings", not made-up values. Missing fields fall back to the database defaults (buffer 15, max students 3), and the ⭐ moved from 30 to 15 minutes to mark that default.
+
+**5. Hours shown without forced decimals.** `frontend/src/utils/formatHours.ts` is the one formatter: it coerces Postgres numeric strings ("6.00"), rounds to 2 decimals and drops trailing zeros ("6", "6.5"). It is used on the progress card, the driver education status line, the enrollment panel, Classroom's online hours, the certificate worksheet, the monthly hours totals, the weekly availability total and the Scheduling lesson length ("2 hours", not "2.0 hours"). Edit Student's Training Hours box coerces the value on file and the school default (`settings.defaultHoursRequired`), so "6.00" shows as 6 and "unchanged" compares numbers.
+
+**6. Edit Student: a refusal is not a console error.** `updateMutation.onError` no longer logs a 4xx, such as hours locked by a certificate: the reason stays on screen. Other failures (5xx, network) are still logged. The browser's own "Failed to load resource" line for the 4xx comes from the browser, not the app, and cannot be turned off.
+
+Tests: TESTING.md §2.125.
 
 ---
 

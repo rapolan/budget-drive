@@ -3,6 +3,7 @@ import { Copy } from 'lucide-react';
 import { schedulingApi } from '@/api';
 import { WeekDayAvailabilityInput } from '@/types';
 import { Button } from '@/components/common';
+import { formatHours } from '@/utils/formatHours';
 
 interface WeeklyAvailabilityGridProps {
   instructorId: string;
@@ -234,7 +235,7 @@ export const WeeklyAvailabilityGrid: React.FC<WeeklyAvailabilityGridProps> = ({
       <div className="flex justify-between items-center flex-wrap gap-2">
         <h3 className="text-lg font-semibold text-tx-primary">Weekly Availability</h3>
         <p className="text-sm text-tx-secondary" data-testid="week-summary">
-          {workingDays.length} {workingDays.length === 1 ? 'day' : 'days'} · {totalHours % 1 === 0 ? totalHours : totalHours.toFixed(1)} hrs
+          {workingDays.length} {workingDays.length === 1 ? 'day' : 'days'} · {formatHours(totalHours)} hrs
         </p>
       </div>
 

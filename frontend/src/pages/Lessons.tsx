@@ -17,6 +17,7 @@ import { useToast } from '@/hooks/useToast';
 import { useSessionState } from '@/hooks/useSessionState';
 import { useTenant } from '@/contexts/TenantContext';
 import { addCalendarDays, parseLocalDate } from '@/utils/timeFormat';
+import { formatHours } from '@/utils/formatHours';
 
 type ViewMode = 'table' | 'cards' | 'calendar' | 'weekly';
 const isViewMode = (v: string): v is ViewMode =>
@@ -957,7 +958,7 @@ export const LessonsPage: React.FC = () => {
               <CheckCircle className="h-5 w-5 text-status-success-text" />
             </div>
             <span className="text-xs font-medium text-status-success-text bg-status-success-bg px-2 py-1 rounded-full">
-              {stats.totalHoursThisMonth} hrs
+              {formatHours(stats.totalHoursThisMonth)} hrs
             </span>
           </div>
           <div className="mt-3">

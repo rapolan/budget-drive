@@ -308,6 +308,19 @@ describe('Classroom page - Online tab', () => {
     expect(screen.getByText('12 / 30 hours logged')).toBeInTheDocument();
   });
 
+  // fix/phase1-polish (section 91): Postgres numeric arrives as "12.50"/"30.00".
+  it('logged hours from the API as numeric strings show without forced decimals', async () => {
+    (classroomApi.getCohorts as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    (classroomApi.getOnlineDeInProgress as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [onlineEntry({ manualCompletedHours: '12.50' as unknown as number, hoursRequired: '30.00' as unknown as number })],
+    });
+
+    renderClassroomPage();
+    fireEvent.click(await screen.findByRole('tab', { name: /online/i }));
+
+    expect(await screen.findByText('12.5 / 30 hours logged')).toBeInTheDocument();
+  });
+
   it('saving hours calls enrollmentsApi.update with manualCompletedHours', async () => {
     (classroomApi.getCohorts as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
     (classroomApi.getOnlineDeInProgress as ReturnType<typeof vi.fn>).mockResolvedValue({

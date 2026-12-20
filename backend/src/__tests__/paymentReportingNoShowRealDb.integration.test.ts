@@ -293,6 +293,17 @@ describe('real-Postgres: no_show lessons excluded from student-facing balances',
 
     const { studentId, enrollmentId } = await makeStudentWithEnrollment(`FeeFlag NoShow ${Date.now()}`);
 
+    // The school charges a $30 no-show fee. Since fix/phase1-polish
+    // (ARCHITECTURE.md section 91) a school with no fee set ($0 or no
+    // settings row) gets no fee flag at all; this test needs a real one.
+    // The row is removed with the tenant (ON DELETE CASCADE).
+    await pool.query(
+      `INSERT INTO tenant_settings (tenant_id, business_name, cancellation_fee_amount)
+       VALUES ($1, 'No-Show Reporting Test School', 30)
+       ON CONFLICT (tenant_id) DO UPDATE SET cancellation_fee_amount = 30`,
+      [realTenantId]
+    );
+
     await paymentService.createPayment(realTenantId, {
       studentId,
       amount: 80,
@@ -319,6 +330,7 @@ describe('real-Postgres: no_show lessons excluded from student-facing balances',
     );
     expect(feeFlagResult.rows.length).toBe(1);
     expect(feeFlagResult.rows[0].status).toBe('outstanding');
+    expect(Number(feeFlagResult.rows[0].amount)).toBe(30);
 
     // Yet the student's balance is unaffected by that outstanding fee -
     // $80 paid, $0 cost-counted (the only lesson was a no-show), so

@@ -6,6 +6,7 @@ import type { DeCohort, CreateCohortSessionInput, OnlineDeInProgressEntry, Onlin
 import { Button, EmptyState, LoadingSpinner, Tabs } from '@/components/common';
 import type { TabItem } from '@/components/common';
 import { formatShortDate } from '@/utils/timeFormat';
+import { formatHours } from '@/utils/formatHours';
 import { CohortRoster } from '@/components/classroom/CohortRoster';
 
 const CURRICULUM_DAYS = [1, 2, 3, 4] as const;
@@ -319,7 +320,7 @@ export const ClassroomPage: React.FC = () => {
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-tx-primary truncate">{entry.studentName}</p>
                       <p className="text-xs text-tx-muted">
-                        {entry.manualCompletedHours ?? 0} hours logged
+                        {formatHours(entry.manualCompletedHours)} hours logged
                         {entry.completedAt ? ` · Completed ${formatShortDate(entry.completedAt)}` : ''}
                       </p>
                     </div>
@@ -347,14 +348,14 @@ interface OnlineDeRowProps {
 }
 
 const OnlineDeRow: React.FC<OnlineDeRowProps> = ({ entry, onSaveHours, onMarkComplete, isSavingHours, isCompleting }) => {
-  const [hoursInput, setHoursInput] = React.useState(String(entry.manualCompletedHours ?? ''));
+  const [hoursInput, setHoursInput] = React.useState(formatHours(entry.manualCompletedHours, ''));
 
   return (
     <div className="px-5 py-3 flex flex-col sm:flex-row sm:items-center gap-3">
       <div className="flex-1 min-w-0">
         <p className="text-sm font-medium text-tx-primary truncate">{entry.studentName}</p>
         <p className="text-xs text-tx-muted">
-          {entry.manualCompletedHours ?? 0} / {entry.hoursRequired} hours logged
+          {formatHours(entry.manualCompletedHours)} / {formatHours(entry.hoursRequired, '?')} hours logged
         </p>
       </div>
       <div className="flex items-center gap-2 flex-shrink-0">

@@ -3454,6 +3454,41 @@ See `docs/ARCHITECTURE.md` §90.
 
 ---
 
+### 2.125 Phase 1 polish (fix/phase1-polish)
+
+See `docs/ARCHITECTURE.md` §91.
+
+**Automated, written first and run on the old code.** The bodies are the screens' own: StudentModal's whole form (empty strings, `initialEnrollment`), the with-guardian body, the enrollment panel's `{ programType, hoursRequired }` and `{ hoursRequired, permit: undefined, externalDeCompleted: undefined }`, and Settings > General's whole form.
+
+| File | What | On the old code |
+|---|---|---|
+| backend `trainingHoursBounds.test.ts` (new) | all 6 routes: 0, -2, 'abc', '', true, 200.5, 600 refused with the message and nothing saved; 6, 7.5, 0.5, 200, '8' accepted; undefined/null pass; '8' reaches the service as 8; an edit without the field is not checked; Settings default hours over 200 refused | 44 failed |
+| backend `noShowFeeOff.test.ts` (new) | Settings $0 saves, negative refused; no-show with $0 or no settings row: no fee record; $50: one $50 record; late cancel $0: none, $50: unchanged; close-out `lateCancellationFeeApplies`; settings save never touches `fee_flags` | 6 failed |
+| backend `schedulingMaxStudents.test.ts` (new) | -3, 0, 2.5 refused; 1, 3, 10 save | 2.5 failed |
+| backend `settingsNumberFloors.test.ts` | updated: $0 fee now saves; -1 is refused | - |
+| backend `paymentReportingNoShowRealDb.integration.test.ts` (real Postgres, runs in CI) | updated: its school had no settings row, so its no-show used to get a $0 flag. It now sets a $30 fee and checks the flag is $30 and still doesn't change the balance | failed in CI on the first push (0 flags), as intended by "no fee set = no flag" |
+| frontend `Settings.test.tsx` | $0 fee saves with "$0 = no fee" shown; default hours 600 refused; max students "-3", "-", "-12": no crash, message, Save refused; "100000": 10 example lessons; loading state, then the saved value; the buffer box never shows anything but the saved value; missing buffer = 15 ⭐; load error message; "2 hours" / "1.5 hours" | 11 failed (the "100000" case took two minutes, drawing 100,000 lessons) |
+| frontend `formatHours.test.ts` (new) | 6, "6.00", "6.50", "6.25", 1.333, 0, "30.00", fallbacks | module missing |
+| frontend `StudentModal.test.tsx` | empty/0, -2, 250 hours refused before sending; 200 accepted; edit to 0 refused; "6.00" on file shows 6 and an unrelated edit sends no hours; a 409 refusal shows the reason with no console error; a 500 is still logged; Enroll in BTW hours 0, -1, 250: message and button disabled, 8 sent; online DE "12.50" hours shown as 12.5 | 11 failed (the 500 case passed: it was already logged) |
+| frontend `StudentProgressCard.test.tsx`, `Classroom.test.tsx`, `studentStatus.test.ts` | "6.00" / "4.50" / "12.50" / "30.00" from the API shown as 6 / 4.5 / 12.5 / 30 | 3 failed |
+
+**Found by the click-through, then tested first:** Edit Student still showed "6.00" for a student with no active program, because the school default arrives as "6.00" and NumberInput keeps text that already reads as the value. Two `StudentModal.test.tsx` cases, "the school default arrives as "6.00"" (new student and edit), failed, then passed once `defaultHoursRequired` was coerced.
+
+**Full suites:** backend 2124 passed. The only failure is the known Windows line-ending matrix test. Frontend 1589 passed under `TZ=UTC` and `TZ=America/Los_Angeles`. tsc and builds are clean, and lint is unchanged (backend 141, frontend 111 warnings).
+
+**Manual click-through:** on a fresh `npm run local-env` database at 375px and desktop, 25 of 25 checks passed:
+
+- Settings $0 fee saves, and "$0 = no fee" is shown.
+- The scheduling preview with "-3" stays up, shows its hint, and Save is refused.
+- The buffer only ever shows the saved value on load.
+- Lesson length reads "(2 hours)".
+- Edit Student shows 6, not "6.00". 0 and 250 hours are refused, and a server refusal is shown with no app console error.
+- Through the API, a no-show with the fee at $0 makes no fee record, and at $25 makes one.
+
+**Pass:** each of the six behaves as above, and a fee above $0 behaves exactly as before.
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.

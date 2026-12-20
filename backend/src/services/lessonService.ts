@@ -1356,11 +1356,17 @@ export const noShowLesson = async (
     }
 
     // Set an outstanding fee flag for this student - non-blocking, same
-    // rationale as the notification side-effect above.
+    // rationale as the notification side-effect above. A $0 Cancellation /
+    // No-Show Fee means the school has turned the fee off: no flag at all
+    // (section 91). Flags already recorded are never touched.
     try {
       const settings = await getTenantSettings(tenantId);
       const amount = settings?.cancellationFeeAmount != null ? Number(settings.cancellationFeeAmount) : 0;
-      await feeFlagService.createFeeFlag(tenantId, lesson.studentId, lesson.enrollmentId, lesson.id, amount, 'No-show');
+      if (amount > 0) {
+        await feeFlagService.createFeeFlag(tenantId, lesson.studentId, lesson.enrollmentId, lesson.id, amount, 'No-show');
+      } else {
+        logger.info('No-show fee is off ($0) - no fee flag', { tenantId, lessonId: lesson.id });
+      }
     } catch (feeFlagError) {
       logger.warn('Fee flag creation failed (non-blocking)', {
         tenantId,
@@ -1567,7 +1573,8 @@ export const cancelLesson = async (
       const startInstant = zonedWallClockToUtc(lessonDateStr, lesson.startTime, timezone);
       const hoursUntilStart = (startInstant.getTime() - Date.now()) / (60 * 60 * 1000);
 
-      if (hoursUntilStart > 0 && hoursUntilStart <= windowHours) {
+      // A $0 fee = the fee is off (section 91): no flag.
+      if (amount > 0 && hoursUntilStart > 0 && hoursUntilStart <= windowHours) {
         await feeFlagService.createFeeFlag(tenantId, lesson.studentId, lesson.enrollmentId, lesson.id, amount, 'Late cancellation');
       }
     } catch (feeFlagError) {

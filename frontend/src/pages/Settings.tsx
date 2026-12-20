@@ -11,6 +11,8 @@ import { tenantsApi, schedulingApi } from '@/api';
 import { Settings as SettingsIcon, Sparkles, Bell, Palette, Info, Calendar, Users } from 'lucide-react';
 import { TeamSettings } from './TeamSettings';
 import { NumberInput } from '@/components/common/NumberInput';
+import { formatHours } from '@/utils/formatHours';
+import { TRAINING_HOURS_MAX } from '@/utils/trainingHours';
 
 // Shared shape for every sub-tab's save-result banner below.
 type SaveMessage = { type: 'success' | 'error'; text: string } | null;
@@ -66,22 +68,26 @@ interface NumberFloor {
   min: number;
   allowMin: boolean;
   hint?: string;
+  /** Optional ceiling, allowed itself (section 91). */
+  max?: number;
 }
+// The default-hours boxes share the training-hours ceiling (section 91).
 const GENERAL_NUMBER_FLOORS: Record<string, NumberFloor> = {
-  defaultHoursRequired: { label: 'Default Hours Required per Student', min: 0, allowMin: false },
-  defaultDeHoursRequired: { label: 'Default Hours Required per Driver Education Enrollment', min: 0, allowMin: false },
+  defaultHoursRequired: { label: 'Default Hours Required per Student', min: 0, allowMin: false, max: TRAINING_HOURS_MAX },
+  defaultDeHoursRequired: {
+    label: 'Default Hours Required per Driver Education Enrollment',
+    min: 0,
+    allowMin: false,
+    max: TRAINING_HOURS_MAX,
+  },
   defaultDeClassroomCost: { label: 'Default Classroom Driver Education Cost', min: 0, allowMin: false },
   defaultDeOnlineCost: { label: 'Default Online Driver Education Cost', min: 0, allowMin: false },
   archiveInactivityGraceDays: { label: 'Archive Inactivity Grace Period', min: 1, allowMin: true },
   standardLessonLengthMinutes: { label: 'Standard Lesson Length', min: 0, allowMin: false },
   defaultLessonCost: { label: 'Default Lesson Cost', min: 0, allowMin: false },
   maxLessonsPerStudentPerDay: { label: 'Max Lessons per Student per Day', min: 1, allowMin: true },
-  cancellationFeeAmount: {
-    label: 'Cancellation / No-Show Fee',
-    min: 0,
-    allowMin: false,
-    hint: 'For no late-cancellation fee, set the Late Cancellation Window to 0 hours.',
-  },
+  // $0 = no fee for no-shows and late cancellations (section 91).
+  cancellationFeeAmount: { label: 'Cancellation / No-Show Fee', min: 0, allowMin: true },
   cancellationFeeWindowHours: { label: 'Late Cancellation Window', min: 0, allowMin: true },
 };
 const SCHEDULING_NUMBER_FLOORS: Record<string, NumberFloor> = {
@@ -93,7 +99,7 @@ const SCHEDULING_NUMBER_FLOORS: Record<string, NumberFloor> = {
 /** Field -> message, for every box below its floor. */
 const numberFloorProblems = (values: Record<string, unknown>, floors: Record<string, NumberFloor>) => {
   const problems: Record<string, string> = {};
-  for (const [field, { label, min, allowMin, hint }] of Object.entries(floors)) {
+  for (const [field, { label, min, allowMin, hint, max }] of Object.entries(floors)) {
     const value = Number(values[field]);
     if (Number.isNaN(value)) {
       problems[field] = `${label} must be a number.`;
@@ -101,6 +107,8 @@ const numberFloorProblems = (values: Record<string, unknown>, floors: Record<str
       const rule =
         allowMin && min === 0 ? "can't be less than 0" : allowMin ? `must be at least ${min}` : `must be more than ${min}`;
       problems[field] = `${label} ${rule}.${hint ? ` ${hint}` : ''}`;
+    } else if (max !== undefined && value > max) {
+      problems[field] = `${label} must be ${max} or less.`;
     }
   }
   return problems;
@@ -823,7 +831,7 @@ const GeneralSettings: React.FC = () => {
         </div>
         <div>
           <label htmlFor="settings-cancellation-fee-amount" className="block text-sm font-medium text-tx-secondary mb-1">Cancellation / No-Show Fee</label>
-          <p className="text-xs text-tx-muted mb-3">Flagged on the student's record for a no-show or a cancellation inside the window below &mdash; never charged automatically or billed.</p>
+          <p className="text-xs text-tx-muted mb-3">Flagged on the student's record for a no-show or a cancellation inside the window below &mdash; never charged automatically or billed. $0 = no fee: no-shows and late cancellations flag nothing.</p>
           <div className="flex items-center gap-3">
             <span className="text-sm text-tx-secondary">$</span>
             <NumberInput
@@ -857,7 +865,7 @@ const GeneralSettings: React.FC = () => {
         </div>
         <div>
           <label htmlFor="settings-cancellation-fee-window-hours" className="block text-sm font-medium text-tx-secondary mb-1">Late Cancellation Window</label>
-          <p className="text-xs text-tx-muted mb-3">Cancelling within this many hours of the lesson's start flags the fee above. Cancelling earlier flags nothing. 0 hours = no late-cancellation fee (a no-show is still flagged).</p>
+          <p className="text-xs text-tx-muted mb-3">Cancelling within this many hours of the lesson's start flags the fee above. Cancelling earlier flags nothing. 0 hours = no late-cancellation fee (a no-show is still flagged unless the fee is $0).</p>
           <div className="flex items-center gap-3">
             <NumberInput
               id="settings-cancellation-fee-window-hours"
@@ -937,24 +945,28 @@ const SchedulingSettings: React.FC = () => {
   const [message, setMessage] = useState<SaveMessage>(null);
 
   // Form state
+  // The database defaults (buffer 15, max students 3); never shown before
+  // the saved values are in (section 91: no 30-minute flash while loading).
   const [defaultLessonDuration, setDefaultLessonDuration] = useState(120);
-  const [bufferTimeBetweenLessons, setBufferTimeBetweenLessons] = useState(30);
+  const [bufferTimeBetweenLessons, setBufferTimeBetweenLessons] = useState(15);
   const [defaultMaxStudentsPerDay, setDefaultMaxStudentsPerDay] = useState(3);
+  const [seeded, setSeeded] = useState(false);
 
-  const { data: settingsData, isLoading: loading } = useQuery({
+  const { data: settingsData, isLoading: loading, isError: loadFailed } = useQuery({
     queryKey: ['scheduling-settings'],
     queryFn: () => schedulingApi.getSchedulingSettings(),
   });
 
   // Seed the individually-editable fields above once the fetched settings
   // arrive (or change out from under this tab - e.g. after a save
-  // elsewhere invalidates the query).
+  // elsewhere invalidates the query). The form waits for this (`seeded`).
   React.useEffect(() => {
     if (!settingsData) return;
-    // `??`, not `||`: a saved 0 buffer ("None") must load as 0, not 30 (§87).
+    // `??`, not `||`: a saved 0 buffer ("None") must load as 0, not 15 (§87).
     setDefaultLessonDuration(settingsData.defaultLessonDuration ?? 120);
-    setBufferTimeBetweenLessons(settingsData.bufferTimeBetweenLessons ?? 30);
+    setBufferTimeBetweenLessons(settingsData.bufferTimeBetweenLessons ?? 15);
     setDefaultMaxStudentsPerDay(settingsData.defaultMaxStudentsPerDay ?? 3);
+    setSeeded(true);
   }, [settingsData]);
 
   const saveMutation = useMutation({
@@ -989,20 +1001,37 @@ const SchedulingSettings: React.FC = () => {
     saveMutation.mutate();
   };
 
+  // The example schedule: a whole number of lessons, 0 to 10 (the box's own
+  // range), whatever is typed - a negative or partial value ("-", "-3") or a
+  // huge one must never crash or hang the preview (section 91). Save is
+  // refused separately by the floor check above.
+  const previewLessonCount = Number.isFinite(defaultMaxStudentsPerDay)
+    ? Math.min(10, Math.max(0, Math.floor(defaultMaxStudentsPerDay)))
+    : 0;
+
   // Calculate example day end time
   const calculateDayEndTime = () => {
     const startHour = 9; // Example: 9 AM
-    const totalMinutes = (defaultLessonDuration * defaultMaxStudentsPerDay) +
-      (bufferTimeBetweenLessons * (defaultMaxStudentsPerDay - 1));
+    const totalMinutes = (defaultLessonDuration * previewLessonCount) +
+      (bufferTimeBetweenLessons * (previewLessonCount - 1));
     const endTotalMinutes = (startHour * 60) + totalMinutes;
     const endHour = Math.floor(endTotalMinutes / 60);
     const endMinute = endTotalMinutes % 60;
     return `${endHour > 12 ? endHour - 12 : endHour}:${endMinute.toString().padStart(2, '0')} ${endHour >= 12 ? 'PM' : 'AM'}`;
   };
 
-  if (loading) {
+  if (loadFailed && !seeded) {
     return (
-      <div className="space-y-6">
+      <div className="rounded-md p-4 bg-status-danger-bg text-status-danger-text">
+        We couldn't load the scheduling settings. Refresh the page to try again.
+      </div>
+    );
+  }
+
+  if (loading || !seeded) {
+    return (
+      <div className="space-y-6" role="status" aria-label="Loading scheduling settings">
+        <span className="sr-only">Loading scheduling settings...</span>
         <div className="animate-pulse">
           <div className="h-8 bg-surface3 rounded w-1/3 mb-4"></div>
           <div className="h-4 bg-surface3 rounded w-2/3"></div>
@@ -1055,7 +1084,7 @@ const SchedulingSettings: React.FC = () => {
             />
             <span className="text-tx-secondary">minutes</span>
             <span className="text-sm text-tx-muted">
-              ({(defaultLessonDuration / 60).toFixed(1)} hours)
+              ({formatHours(defaultLessonDuration / 60)} hours)
             </span>
           </div>
           <FloorError message={floorProblems.defaultLessonDuration} />
@@ -1128,14 +1157,14 @@ const SchedulingSettings: React.FC = () => {
               onClick={() => setBufferTimeBetweenLessons(15)}
               className={`px-3 py-1 text-xs rounded ${bufferTimeBetweenLessons === 15 ? 'bg-primary text-white' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
             >
-              15 min
+              15 min ⭐
             </button>
             <button
               type="button"
               onClick={() => setBufferTimeBetweenLessons(30)}
               className={`px-3 py-1 text-xs rounded ${bufferTimeBetweenLessons === 30 ? 'bg-primary text-white' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
             >
-              30 min ⭐
+              30 min
             </button>
             <button
               type="button"
@@ -1211,8 +1240,11 @@ const SchedulingSettings: React.FC = () => {
               <p className="mt-2 text-sm text-status-info-text">
                 With these settings, if an instructor starts at <strong>9:00 AM</strong>, their day will look like:
               </p>
-              <ul className="mt-3 space-y-2 text-sm text-status-info-text">
-                {[...Array(defaultMaxStudentsPerDay)].map((_, i) => {
+              {previewLessonCount === 0 && (
+                <p className="mt-3 text-sm text-status-info-text">Enter at least 1 student to see an example day.</p>
+              )}
+              <ul className="mt-3 space-y-2 text-sm text-status-info-text" data-testid="example-schedule">
+                {[...Array(previewLessonCount)].map((_, i) => {
                   const startMin = (9 * 60) + (i * (defaultLessonDuration + bufferTimeBetweenLessons));
                   const endMin = startMin + defaultLessonDuration;
                   const startHr = Math.floor(startMin / 60);
@@ -1237,9 +1269,11 @@ const SchedulingSettings: React.FC = () => {
                   );
                 })}
               </ul>
-              <p className="mt-4 text-sm font-medium text-status-info-text">
-                Day ends at: <strong>{calculateDayEndTime()}</strong>
-              </p>
+              {previewLessonCount > 0 && (
+                <p className="mt-4 text-sm font-medium text-status-info-text">
+                  Day ends at: <strong>{calculateDayEndTime()}</strong>
+                </p>
+              )}
             </div>
           </div>
         </div>

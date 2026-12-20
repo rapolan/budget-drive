@@ -12,7 +12,7 @@ import * as enrollmentController from '../controllers/enrollmentController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
 import { requireRole, allowRoles, NOT_INSTRUCTOR, OFFICE } from '../middleware/requireRole';
-import { validateUUID, validateRequired } from '../middleware/validate';
+import { validateUUID, validateRequired, validateTrainingHours } from '../middleware/validate';
 
 const router = Router();
 
@@ -39,6 +39,7 @@ router.patch(
   '/enrollments/:id',
   validateUUID('id'),
   requireRole(...OFFICE),
+  validateTrainingHours(), // section 91
   enrollmentController.updateEnrollment
 );
 

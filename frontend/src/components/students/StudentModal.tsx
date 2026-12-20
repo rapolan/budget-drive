@@ -27,6 +27,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { formatPhoneNumber } from '@/utils/phoneFormat';
 import { formatShortDate, parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
 import { calculateAge } from '@/utils/age';
+import { trainingHoursProblem } from '@/utils/trainingHours';
 import { needsTurning18Alert } from '@/utils/turning18';
 import { isReadyToMarkComplete, MARK_COMPLETE_BUTTON_CLASSES } from '@/utils/studentActionEligibility';
 import { getNeedsAttentionReasons } from '@/utils/studentStatus';
@@ -214,7 +215,8 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   );
 
   // Get default hours from tenant settings (California default is 6)
-  const defaultHoursRequired = settings?.defaultHoursRequired ?? 6;
+  // Number(): Postgres numeric arrives as "6.00" - the box must show 6 (section 91).
+  const defaultHoursRequired = Number(settings?.defaultHoursRequired ?? 6) || 6;
   const adultHoursDefault = 2; // Adults (18+) typically want fewer lessons
 
   // Fetch lessons - used by the progress/history tabs AND by the
@@ -635,8 +637,11 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     if (student) {
       // The program's own hours (activeEnrollment - the one the list shows);
       // progress only carries them on the minors' hours track (§87).
-      const hoursOnFile =
-        student.activeEnrollment?.hoursRequired || student.progress?.hoursRequired || defaultHoursRequired;
+      // Number(): the API sends Postgres numeric as "6.00" - the box shows 6
+      // and "unchanged" compares numbers (section 91).
+      const hoursOnFile = Number(
+        student.activeEnrollment?.hoursRequired || student.progress?.hoursRequired || defaultHoursRequired
+      );
       openedHoursRequired.current = hoursOnFile;
       setFormData({
         fullName: student.fullName,
@@ -748,7 +753,12 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
       queryClient.invalidateQueries({ queryKey: ['students'] });
       onClose();
     },
-    onError: (error: Error & { response?: { data?: { error?: string } } }) => {
+    onError: (error: Error & { response?: { status?: number; data?: { error?: string } } }) => {
+      // A deliberate refusal (4xx: e.g. hours locked by a certificate) is shown
+      // on screen from updateMutation.error and is not a bug - no console
+      // error (section 91). Anything else is still logged for debugging.
+      const status = error.response?.status;
+      if (status !== undefined && status >= 400 && status < 500) return;
       console.error('Update student error:', error);
     },
   });
@@ -1313,6 +1323,15 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     };
     if (isEditing && submitData.hoursRequired === openedHoursRequired.current) {
       delete submitData.hoursRequired;
+    }
+    // Same rule as the server (section 91), only for hours actually being
+    // sent from the box on screen (a Driver Education create hides it).
+    if (!isDriverEducationCreate && submitData.hoursRequired !== undefined && submitData.hoursRequired !== null) {
+      const hoursProblem = trainingHoursProblem(submitData.hoursRequired);
+      if (hoursProblem) {
+        setValidationError(hoursProblem);
+        return;
+      }
     }
 
     let newStudentId: string | undefined;
