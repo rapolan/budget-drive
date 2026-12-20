@@ -29,7 +29,7 @@ import {
   CalendarLessonRow,
 } from './calendarFeedService';
 import { getTenantSettings } from './tenantService';
-import { resolveTenantTimezone } from '../utils/tenantTime';
+import { resolveTenantTimezone, tenantToday } from '../utils/tenantTime';
 import { createLogger } from '../utils/logger';
 import { testPrefixed } from '../config/appEnv';
 import * as googleCalendarService from './googleCalendarService';
@@ -219,13 +219,20 @@ export async function removeLessonEventFromInstructorCalendar(
  * individual lesson here is only retried the next time that lesson
  * itself changes, or the next time this function is called again
  * (resync), never automatically in the background.
+ *
+ * "Today" is the school's today (utils/tenantTime.ts), never the
+ * database's UTC CURRENT_DATE: on a UTC server that rolled over at 4 or
+ * 5 pm Pacific and dropped the rest of today's lessons (docs/ARCHITECTURE.md
+ * section 90).
  */
 export async function syncAllUpcomingLessonsForInstructor(instructorId: string, tenantId: string): Promise<void> {
+  const tenantSettings = await getTenantSettings(tenantId);
+  const today = tenantToday(resolveTenantTimezone(tenantSettings?.timezone));
   const result = await query(
     `SELECT id FROM lessons
-     WHERE instructor_id = $1 AND tenant_id = $2 AND status = 'scheduled' AND date >= CURRENT_DATE
+     WHERE instructor_id = $1 AND tenant_id = $2 AND status = 'scheduled' AND date >= $3::date
      ORDER BY date, start_time`,
-    [instructorId, tenantId]
+    [instructorId, tenantId, today]
   );
 
   for (const row of result.rows) {
