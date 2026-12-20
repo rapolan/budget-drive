@@ -3567,4 +3567,19 @@ Tests: TESTING.md §2.123.
 
 ---
 
+## 90. Google Calendar resync: "upcoming" starts at the school's today (fix/google-sync-tenant-today)
+
+Found in #114. `syncAllUpcomingLessonsForInstructor` copies an instructor's upcoming scheduled lessons into their Google Calendar. It runs right after they connect (§29) and when they press **Resync now**. It picked lessons with `date >= CURRENT_DATE`, which is the database's own date, and Railway's Postgres runs in UTC. Two problems followed:
+
+- **Pacific schools:** from 4 pm (PST) or 5 pm (PDT), UTC is already tomorrow. A connect or resync in the late afternoon or evening left the rest of today's lessons out of Google.
+- **Schools ahead of UTC:** the night before was still "today" in UTC, so yesterday's past lessons were copied as if upcoming.
+
+**Now:** the school's today is `tenantToday(resolveTenantTimezone(settings.timezone))` (§7), passed as `date >= $3::date`. It is read from `tenant_settings` by the school's own `tenant_id`. A school with no timezone set uses the app default, `America/Los_Angeles`, as everywhere else.
+
+This was the only date-based lesson query in the Google Calendar sync code. Per-lesson sync (create, update, cancel) works on one lesson by id and never compared dates. No migration, no new dependency.
+
+Tests: TESTING.md §2.124.
+
+---
+
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).
