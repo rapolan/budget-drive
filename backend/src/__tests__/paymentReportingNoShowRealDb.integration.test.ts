@@ -298,7 +298,8 @@ describe('real-Postgres: no_show lessons excluded from student-facing balances',
     // settings row) gets no fee flag at all; this test needs a real one.
     // The row is removed with the tenant (ON DELETE CASCADE).
     await pool.query(
-      `INSERT INTO tenant_settings (tenant_id, cancellation_fee_amount) VALUES ($1, 30)
+      `INSERT INTO tenant_settings (tenant_id, business_name, cancellation_fee_amount)
+       VALUES ($1, 'No-Show Reporting Test School', 30)
        ON CONFLICT (tenant_id) DO UPDATE SET cancellation_fee_amount = 30`,
       [realTenantId]
     );
