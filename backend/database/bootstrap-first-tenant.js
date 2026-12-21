@@ -38,7 +38,7 @@
  * tenant_settings, users, user_tenant_memberships. Never students,
  * lessons, or anything operational.
  */
-require('dotenv').config();
+require('dotenv').config({ quiet: true });
 const fs = require('fs');
 const path = require('path');
 const { Client } = require('pg');

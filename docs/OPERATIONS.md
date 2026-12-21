@@ -743,6 +743,13 @@ A minor/patch PR changes only `package-lock.json`. A major PR also changes `pack
 - **Backup image PR:** merge only when **Backup Image Dry Run** is green. Railway rebuilds `bdp-backup` after the merge; check the next night's run is green (§8.1).
 - Merging a backend or frontend PR redeploys that service on Railway. Afterwards, check `/health` is `UP` (§7 step 22) and log in once.
 
+**Ignored on purpose** (`ignore` in `dependabot.yml`, backend):
+
+- **Express 5** (`express`, `@types/express`): major updates only. Moving to Express 5 is a planned upgrade of its own (#121 failed CI and was closed). Express 4 minor, patch and security updates still come.
+- `nodemon` 3.1.12–3.1.14 (a dev-only file watcher; those versions pull in a vulnerable `minimatch`).
+
+**dotenv is quiet.** From dotenv 17 on, every `dotenv.config()` prints "◇ injected env (N) from .env" unless told not to. Every call in the backend passes `quiet: true`, and a test (`dotenvQuiet.test.ts`) fails if a new one doesn't. Production has no `.env` file and works as before: the variables come from Railway.
+
 ### 11.2 The weekly Dependency Audit
 
 **GitHub → Actions → Dependency Audit** runs every Monday at 15:00 UTC (7 am Pacific in winter). It runs `npm audit --omit=dev --audit-level=high` for the backend and the frontend, which checks only what production runs.
@@ -751,6 +758,7 @@ A minor/patch PR changes only `package-lock.json`. A major PR also changes `pack
 - **Red:** the run's **Summary** lists each high or critical finding, with the version that fixes it. Usually the fix is a Dependabot PR that's already open (often a major). If none is open, ask for it to be looked at.
 - It's never a check on a pull request, so it can't block a merge.
 - **Run it now:** Actions → **Dependency Audit** → **Run workflow** → branch `main` → **Run workflow**.
+- `@bsv/sdk`'s moderate advisory ("Authentication Signature Data Preparation") was fixed by moving to 4.3.0 (chore/deps-bsv-dotenv). `npm audit` for the backend then reported 0 vulnerabilities.
 - **Expected at first:** red, for `nodemailer` (backend, fixed by the major PR #106, which replaced #82) and `react-router` (frontend, fixed by the major PR #110, which replaced #92). It turns green once both are merged.
 
 ### 11.3 Monthly maintenance checklist (about 45 minutes)

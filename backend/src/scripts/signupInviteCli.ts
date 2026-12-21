@@ -189,7 +189,7 @@ function buildSignupLink(rawCode: string): string {
 }
 
 async function main() {
-  dotenv.config();
+  dotenv.config({ quiet: true });
 
   const { command, flags } = parseArgs(process.argv.slice(2));
 

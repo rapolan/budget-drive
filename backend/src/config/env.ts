@@ -5,7 +5,9 @@
 
 import dotenv from 'dotenv';
 
-dotenv.config();
+// quiet: dotenv 17+ otherwise prints "injected env (N) from .env" at every
+// start (docs/OPERATIONS.md section 11).
+dotenv.config({ quiet: true });
 
 interface EnvConfig {
   // Server
