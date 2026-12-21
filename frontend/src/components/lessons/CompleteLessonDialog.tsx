@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { Button, ModalShell } from '@/components/common';
+import { AFTER_LESSON_NOTE_HINT } from './noteCopy';
 
 /** Same limit the server enforces on the after-lesson note. */
 export const INSTRUCTOR_NOTE_MAX = 2000;
@@ -63,6 +64,7 @@ export const CompleteLessonDialog: React.FC<CompleteLessonDialogProps> = ({
           </label>
           <textarea
             id="after-lesson-note"
+            aria-describedby="after-lesson-note-hint"
             value={note}
             onChange={(e) => setNote(e.target.value)}
             maxLength={INSTRUCTOR_NOTE_MAX}
@@ -70,7 +72,9 @@ export const CompleteLessonDialog: React.FC<CompleteLessonDialogProps> = ({
             placeholder="What went well, what to practise next time"
             className="w-full rounded-lg border border-edge bg-surface px-3 py-2 text-sm text-tx-primary focus:border-primary focus:ring-primary"
           />
-          <p className="mt-1 text-xs text-tx-muted">You can edit this for 7 days.</p>
+          <p id="after-lesson-note-hint" className="mt-1 text-xs text-tx-muted">
+            {AFTER_LESSON_NOTE_HINT} You can edit this for 7 days.
+          </p>
         </div>
         {error && (
           <div role="alert" className="rounded-md bg-status-danger-bg p-3">

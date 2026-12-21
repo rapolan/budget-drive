@@ -22,6 +22,7 @@ import { ModalShell } from '@/components/common/ModalShell';
 import { Skeleton } from '@/components/common/Skeleton';
 import { Button } from '@/components/common/Button';
 import { NumberInput } from '@/components/common/NumberInput';
+import { NOTE_FOR_INSTRUCTOR_HINT } from './noteCopy';
 
 interface LessonDetailsPanelProps {
   lesson: Lesson;
@@ -404,11 +405,13 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
         {/* Notes - first editable field, same for scheduled and terminal
             lessons (the one field terminal lessons may still edit). */}
         <div>
-          <label className="flex items-center gap-2 text-sm font-medium text-tx-primary mb-2">
+          <label htmlFor="lesson-note-for-instructor" className="flex items-center gap-2 text-sm font-medium text-tx-primary mb-2">
             <FileText className="h-4 w-4 text-primary" />
-            Notes
+            Note for the instructor
           </label>
           <textarea
+            id="lesson-note-for-instructor"
+            aria-describedby="lesson-note-for-instructor-hint"
             name="notes"
             value={fields.notes}
             onChange={handleChange}
@@ -416,6 +419,9 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
             placeholder="Additional notes about this lesson..."
             className="w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all resize-none"
           />
+          <p id="lesson-note-for-instructor-hint" className="mt-1 text-xs text-tx-muted">
+            {NOTE_FOR_INSTRUCTOR_HINT}
+          </p>
         </div>
 
         {/* This lesson's after-lesson note - the instructor's own (§72),

@@ -82,6 +82,35 @@ export async function getConnectionRow(instructorId: string, tenantId: string): 
 }
 
 /**
+ * The connection the lesson sync may write to: only an ACTIVE instructor's
+ * (instructors.status = 'active') with an active login at this school (a
+ * membership linked to the instructor, status 'active'). Otherwise null, so
+ * a non-active instructor's Google Calendar is never written, even if their
+ * connection row is still there (a disconnect that failed, or one from
+ * before §93). Connecting needs the instructor's own login, so every real
+ * connection has a membership.
+ */
+export async function getSyncableConnectionRow(
+  instructorId: string,
+  tenantId: string
+): Promise<GoogleCalendarConnectionRow | null> {
+  const result = await query(
+    `SELECT c.*
+       FROM google_calendar_connections c
+       JOIN instructors i ON i.id = c.instructor_id AND i.tenant_id = c.tenant_id
+      WHERE c.instructor_id = $1 AND c.tenant_id = $2
+        AND i.status = 'active'
+        AND EXISTS (
+          SELECT 1 FROM user_tenant_memberships m
+           WHERE m.tenant_id = c.tenant_id AND m.instructor_id = c.instructor_id AND m.status = 'active'
+        )`,
+    [instructorId, tenantId]
+  );
+  if (result.rows.length === 0) return null;
+  return keysToCamel(result.rows[0]) as GoogleCalendarConnectionRow;
+}
+
+/**
  * Builds the Google consent URL an instructor is redirected to. Caller
  * (the route) is responsible for enforcing that only the instructor
  * themselves can reach this - see the route-level guard, deliberately
@@ -310,6 +339,7 @@ export default {
   handleOAuthCallback,
   getStatus,
   getConnectionRow,
+  getSyncableConnectionRow,
   getAuthenticatedClient,
   disconnect,
 };

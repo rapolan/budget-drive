@@ -226,6 +226,18 @@ describe('InstructorMyTodayPage', () => {
       await waitFor(() => expect(lessonsApi.complete).toHaveBeenCalledWith('now-lesson', false, 'Good mirror checks'));
     });
 
+    // docs/ARCHITECTURE.md §93: the note reaches the next lesson's calendar event.
+    it('the note box says who sees it', async () => {
+      (lessonsApi.getByInstructor as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [nowLesson()] });
+
+      renderPage();
+      fireEvent.click(await screen.findByRole('button', { name: /mark lesson as completed/i }));
+
+      expect(screen.getByLabelText(/after-lesson note/i)).toHaveAccessibleDescription(
+        expect.stringContaining("The office and the student's next instructor see this.")
+      );
+    });
+
     it('"Not yet" closes the dialog without completing', async () => {
       (lessonsApi.getByInstructor as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [nowLesson()] });
 
@@ -271,6 +283,10 @@ describe('InstructorMyTodayPage', () => {
 
     expect(screen.getByText('Old note')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Edit note' }));
+    // docs/ARCHITECTURE.md §93: the note reaches the next lesson's calendar event.
+    expect(screen.getByLabelText('After-lesson note')).toHaveAccessibleDescription(
+      "The office and the student's next instructor see this."
+    );
     fireEvent.change(screen.getByLabelText('After-lesson note'), { target: { value: 'New note' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save note' }));
 

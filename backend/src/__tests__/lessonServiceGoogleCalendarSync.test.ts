@@ -27,6 +27,7 @@ const mockRemoveLessonEventFromInstructorCalendar = vi.fn();
 vi.mock('../services/googleCalendarSyncService', () => ({
   syncLessonToGoogle: (...args: unknown[]) => mockSyncLessonToGoogle(...args),
   removeLessonEventFromInstructorCalendar: (...args: unknown[]) => mockRemoveLessonEventFromInstructorCalendar(...args),
+  queueStudentCalendarResync: vi.fn().mockResolvedValue(undefined),
 }));
 
 const TENANT_ID = 'tenant-abc-123';

@@ -6,13 +6,21 @@ vi.mock('../config/database', () => ({ query: mockQuery }));
 const TENANT_ID = 'tenant-abc';
 const INSTRUCTOR_ID = 'instructor-1';
 
+// The feed's own queries are queued per test (instructor, settings,
+// lessons); anything after them - the extras for guardians, progress and
+// the previous note (§93) - answers with no rows.
+const resetQueries = () => {
+  resetMockQuery();
+  mockQuery.mockResolvedValue(queryResult([]));
+};
+
 // Regression coverage: generateICSFeed used to hardcode a VTIMEZONE block
 // for America/Los_Angeles regardless of the tenant's actual configured
 // zone (X-WR-TIMEZONE too) - every instructor's calendar subscription
 // claimed Pacific Time no matter where the school actually was.
 describe('generateICSFeed - tenant-timezone-aware, no hardcoded Pacific', () => {
   beforeEach(() => {
-    resetMockQuery();
+    resetQueries();
   });
 
   it('never emits a VTIMEZONE block or a hardcoded America/Los_Angeles TZID', async () => {
@@ -34,8 +42,8 @@ describe('generateICSFeed - tenant-timezone-aware, no hardcoded Pacific', () => 
         lesson_number: 3,
         student_name: 'Jane Doe',
         student_phone: '555-0100',
-        parent_phone: null,
-        hours_required: '6',
+        emergency_contact_phone: null,
+        student_id: 'student-1', enrollment_id: 'enrollment-1', student_date_of_birth: null,
       }])); // lessons
 
     const ics = await generateICSFeed(INSTRUCTOR_ID, TENANT_ID);
@@ -77,8 +85,8 @@ describe('generateICSFeed - tenant-timezone-aware, no hardcoded Pacific', () => 
         lesson_number: null,
         student_name: 'Jane Doe',
         student_phone: '555-0100',
-        parent_phone: null,
-        hours_required: '6',
+        emergency_contact_phone: null,
+        student_id: 'student-1', enrollment_id: 'enrollment-1', student_date_of_birth: null,
       }]));
 
     const ics = await generateICSFeed(INSTRUCTOR_ID, TENANT_ID);
@@ -102,43 +110,46 @@ describe('generateICSFeed - tenant-timezone-aware, no hardcoded Pacific', () => 
   });
 });
 
-// Regression: estimatedTotal (Math.max(3, Math.ceil(hoursRequired / 2)))
-// is a rough estimate, not a hard cap - a reschedule or a student needing
-// extra lessons can legitimately push lesson_number past it. Printing
-// "Lesson #N of M" when N > M reads as a nonsensical "Lesson #4 of 3" in
-// the calendar event description.
-describe('generateICSFeed - "Lesson #N of M" description only when N <= M', () => {
+// §93: the old "Lesson #N of M" estimate (hours_required / 2) is gone. The
+// real progress comes from studentProgressService (calendarEventContent.test.ts);
+// without it, the lesson number the office set is shown alone.
+describe('generateICSFeed - no "Lesson #N of M" estimate', () => {
   beforeEach(() => {
-    resetMockQuery();
+    resetQueries();
   });
 
-  it('prints "Lesson #N of M" when the lesson number is within the estimate', async () => {
+  it('prints "Lesson N" with no estimated total when no progress is available', async () => {
     const { generateICSFeed } = await import('../services/calendarFeedService');
 
-    // hours_required '6' / 2hr lessons -> estimatedTotal = 3; lesson_number 3 <= 3.
     mockQuery
       .mockResolvedValueOnce(queryResult([{ full_name: 'Priya Patel' }]))
       .mockResolvedValueOnce(queryResult([{ timezone: 'America/New_York' }]))
-      .mockResolvedValueOnce(queryResult([lessonRow({ lesson_number: 3, hours_required: '6' })]));
+      .mockResolvedValueOnce(queryResult([lessonRow({ lesson_number: 4 })]));
 
     const ics = await generateICSFeed(INSTRUCTOR_ID, TENANT_ID);
 
-    expect(ics).toMatch(/Lesson #3 of 3/);
+    expect(ics).toMatch(/Lesson 4/);
+    expect(ics).not.toMatch(/Lesson #/);
+    expect(ics).not.toMatch(/Lesson 4 of/);
   });
 
-  it('prints just "Lesson #N" (no "of M") when the lesson number exceeds the estimate', async () => {
+  it('loads the extras for the whole feed in one batch, every query scoped to the school', async () => {
     const { generateICSFeed } = await import('../services/calendarFeedService');
 
-    // hours_required '6' / 2hr lessons -> estimatedTotal = 3; lesson_number 4 > 3.
     mockQuery
       .mockResolvedValueOnce(queryResult([{ full_name: 'Priya Patel' }]))
       .mockResolvedValueOnce(queryResult([{ timezone: 'America/New_York' }]))
-      .mockResolvedValueOnce(queryResult([lessonRow({ lesson_number: 4, hours_required: '6' })]));
+      .mockResolvedValueOnce(
+        queryResult([lessonRow({ id: 'l1' }), lessonRow({ id: 'l2' }), lessonRow({ id: 'l3' })])
+      );
 
-    const ics = await generateICSFeed(INSTRUCTOR_ID, TENANT_ID);
+    await generateICSFeed(INSTRUCTOR_ID, TENANT_ID);
 
-    expect(ics).toMatch(/Lesson #4(?! of)/);
-    expect(ics).not.toMatch(/Lesson #4 of/);
+    // instructor, settings, lessons, then guardians/enrollments/lessons/previous note: 7, not 3 + 4 per lesson.
+    expect(mockQuery).toHaveBeenCalledTimes(7);
+    for (const [, params] of mockQuery.mock.calls.slice(3)) {
+      expect(params[0]).toBe(TENANT_ID);
+    }
   });
 });
 
@@ -156,8 +167,8 @@ function lessonRow(overrides: Record<string, unknown> = {}) {
     lesson_number: 3,
     student_name: 'Jane Doe',
     student_phone: '555-0100',
-    parent_phone: null,
-    hours_required: '6',
+    emergency_contact_phone: null,
+    student_id: 'student-1', enrollment_id: 'enrollment-1', student_date_of_birth: null,
     ...overrides,
   };
 }
@@ -172,7 +183,7 @@ function lessonRow(overrides: Record<string, unknown> = {}) {
 // subscriber's calendar as a removal, not a silent gap.
 describe('generateICSFeed - cancellation reaches the subscribed calendar', () => {
   beforeEach(() => {
-    resetMockQuery();
+    resetQueries();
   });
 
   it('includes a cancelled lesson in the query and emits it with STATUS:CANCELLED, keeping the same UID', async () => {
@@ -239,7 +250,7 @@ describe('generateICSFeed - cancellation reaches the subscribed calendar', () =>
 // on the instructor's calendar for up to that long.
 describe('generateICSFeed - refresh hints', () => {
   beforeEach(() => {
-    resetMockQuery();
+    resetQueries();
   });
 
   it('emits X-PUBLISHED-TTL and REFRESH-INTERVAL of one hour on the VCALENDAR', async () => {

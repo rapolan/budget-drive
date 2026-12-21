@@ -18,7 +18,8 @@ vi.mock('../config/database', () => ({ query: mockQuery }));
 
 const mockGetConnectionRow = vi.fn();
 vi.mock('../services/googleCalendarService', () => ({
-  getConnectionRow: mockGetConnectionRow,
+  // §93: the sync asks for an ACTIVE instructor's connection.
+  getSyncableConnectionRow: mockGetConnectionRow,
   getAuthenticatedClient: vi.fn(),
   GOOGLE_API_TIMEOUT_MS: 10_000,
 }));

@@ -3517,6 +3517,39 @@ The guardian row's layout can't be measured in jsdom, so it is covered by the cl
 
 ---
 
+### 2.127 Instructor calendar content, re-sync and departures (feat/calendar-event-content)
+
+See `docs/ARCHITECTURE.md` §93.
+
+**Automated, written first and run on the old code: backend 36 of 45 failed, frontend 5 failed.** The 9 backend tests that passed on the old code are guards: nothing private in the text, no disconnect while active, a refused note does nothing, a sync failure never fails the request, the office note line, no "Last lesson" line when there is none.
+
+| File | What |
+|---|---|
+| backend `calendarEventContent.test.ts` (new, 19) | pure builder: minor with guardians (primary first, max 2, name-only), minor without a guardian, adult, unknown DOB, minor turning 18 by the school's today; hours/lessons/completed progress with "6.00" strings; "Lesson N" only when set; office note; "Last lesson (date, first name)"; forbidden content |
+| backend `calendarEventContentRealDb.integration.test.ts` (new, 7, real Postgres) | guardians from `student_guardians` with another school's link excluded; "Lesson 3 · 4 of 6 hours done"; previous note by another instructor, not the older one; nothing private in the event text; the ICS batch; James saves a note → Maria's upcoming Google event is rewritten; `getSyncableConnectionRow` and the feed refuse suspended or inactive instructors |
+| backend `googleCalendarStudentResync.test.ts` (new, 4) | inactive-instructor guard; re-sync each upcoming lesson to its own instructor from the school's today; runs for one student don't overlap; a failure is logged |
+| backend `lessonServiceStudentCalendarResync.test.ts` (new, 6) | complete / no-show / cancel / note save trigger the re-sync (note only after COMMIT); a refused note doesn't; a failing re-sync never fails the request |
+| backend `instructorLeavesCalendar.test.ts` (new, 9) | deactivate, on leave, delete, membership suspended, membership removed → feed token revoked and Google disconnected; reactivating or an unlinked membership → nothing; a failing disconnect is logged, not thrown |
+| frontend `ConfirmStep.noteForInstructor.test.tsx` (new), `LessonDetailsPanel.test.tsx`, `MyToday.test.tsx` | "Note for the instructor" label + hint linked by `aria-describedby`; the after-lesson note hints |
+
+Existing calendar tests were updated for the new guard name and query order. The "Lesson #N of M" tests from §2.62 became "no estimate" tests.
+
+**Full suites:** backend 2179 passed (with the real-database files, like CI). The only failure is the known Windows line-ending matrix test. Frontend 1599 passed under `TZ=UTC` and `TZ=America/Los_Angeles`. tsc and builds are clean, and lint is unchanged (backend 141, frontend 111 warnings).
+
+**Click-through** on a fresh `npm run local-env` database:
+
+- API and ICS, 14 of 14 pass:
+  - Mia Torres (a minor): "Guardian: Rosa Torres, ..." and "2 of 6 hours done".
+  - Ava Mitchell (an adult): "0 of 2 lessons done", and no emergency line since none is on file.
+  - A note saved by Marcus shows as "Last lesson (Dec 6, Marcus): ..." on the next lesson.
+  - Renee set inactive: her feed answers 404 and the token is revoked.
+  - Marcus's login suspended: his feed answers 404. Both were reactivated afterwards.
+- UI at 375px and 1280px, 22 of 22 pass: the lesson panel and booking Confirm step show "Note for the instructor" with the calendar hint; Marcus's Complete dialog and edit-note box show "The office and the student's next instructor see this."; there is no sideways scroll on any of these screens.
+
+Not covered locally: real Google. Check in staging (OPERATIONS §12.9).
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.

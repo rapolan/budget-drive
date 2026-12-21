@@ -3632,4 +3632,46 @@ Tests: TESTING.md §2.126.
 
 ---
 
+## 93. What instructors' calendars show, keeping them current, and closing them when an instructor leaves (feat/calendar-event-content)
+
+Both the Google Calendar sync and the ICS feed build an event with `calendarFeedService.buildLessonEventContent` (§29, §38). That function is now pure: it takes a `CalendarLessonEvent`, which is the lesson row plus pre-loaded extras. `loadCalendarExtras` loads the extras for a batch of lessons in 4 tenant-scoped queries (guardians, enrollments, the enrollments' lessons, and previous notes), so the ICS feed doesn't make one query per lesson. No migration, no new dependency.
+
+**Event description, in order:**
+
+```text
+Student phone: (555) 601-1111
+Guardian: Rosa Torres, (555) 603-2222        ← minor with a linked guardian (max 2, primary first)
+Emergency contact: (555) 609-9999            ← anyone else, or a minor with no guardian linked
+
+Lesson 3 · 4 of 6 hours done
+Type: Behind the wheel
+Duration: 120 minutes
+
+Notes: <lessons.notes, the office's "Note for the instructor">
+Last lesson (Dec 14, James): <that lesson's after-lesson note>
+```
+
+- **Minor** means under 18 by `date_of_birth`, judged by the school's today (`calculateAge(dob, timezone)`). An unknown date of birth counts as an adult, so it shows the emergency contact. A guardian with no phone shows the name only. The old "Parent/Guardian:" line showed `emergency_contact_phone`, which is not necessarily a parent.
+- **Progress** comes from `computeStudentProgress` (studentProgressService), the same numbers as the progress card. Hours are formatted like `formatHours` (coerced, no "6.00"). "Lesson N" is the office-set `lesson_number`, left out when it is empty. A lessons-based program shows "N of M lessons done", and a finished program shows "Program completed". The old "Lesson #N of M" (`hours_required / 2`) estimate is gone.
+- **Last lesson** follows the same rule as `getLastCompletedLessonNoteForStudent` (§80): the most recent completed lesson strictly before this one, by any instructor, in this school. If that lesson has no note, the line is left out. It never falls back to an older note.
+- **Never on the calendar:** student record notes, other lessons' after-lesson notes, money or balances, date of birth, permit number, email. A real-database test checks the whole event text.
+- **Office note box** (SmartBookingForm Confirm, LessonDetailsPanel) is labelled "Note for the instructor", with the hint "Shown on the instructor's calendar. Don't include payments or private details." The instructor's after-lesson note box (Complete dialog, Recently completed edit) says "The office and the student's next instructor see this." The texts are in `frontend/src/components/lessons/noteCopy.ts`.
+
+**Keeping other instructors' events current.** A lesson's "Last lesson" and progress lines depend on other lessons. So after an after-lesson note is saved or edited (after COMMIT), and after a lesson is completed, no-showed or cancelled, `lessonService.triggerStudentCalendarResync` calls `googleCalendarSyncService.queueStudentCalendarResync(tenantId, studentId)`. That re-syncs every scheduled lesson of the student from the school's today (`tenantToday`) onwards, each to its own instructor's calendar. It is fire-and-forget: a failure is logged as a warning and never fails the request. Runs for the same student are chained in memory, so two quick saves can't overwrite each other out of order (this relies on the single backend replica). Drop student's close-out cancellations are not re-synced this way: the student has no upcoming lessons left.
+
+**Instructor leaves.** `instructorDepartureService.closeCalendarsForDepartedInstructor` runs, fire-and-forget and logged:
+
+- when `updateInstructor` sets a status other than `active` (`inactive`, `on_leave`, `terminated`);
+- when `deleteInstructor` runs (sets `terminated`);
+- when `updateUserMembership` sets a membership linked to an instructor to anything other than `active`;
+- when `removeUserFromTenant` deletes such a membership.
+
+It revokes the ICS feed token (`calendar_feed_token = NULL`) and calls `googleCalendarService.disconnect`, which deletes the BDP calendar from their Google account. Separately, every Google write and delete now goes through `getSyncableConnectionRow`, which returns a connection only if the instructor is `active` **and** has an `active` membership. The ICS feed (`getInstructorByFeedToken`) is served only for an `active` instructor. So even a connection or feed left over from before this change, or one whose disconnect failed, never receives new lesson data. An instructor who comes back reconnects Google and makes a new feed address from My Profile.
+
+**Link to the lesson: not added.** No frontend route opens a single lesson. `/lessons` opens its panel from in-page state, and instructors only have `/my/today`. As asked, no route was built for this.
+
+Tests: TESTING.md §2.127.
+
+---
+
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).

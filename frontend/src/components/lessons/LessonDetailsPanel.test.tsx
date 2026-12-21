@@ -289,6 +289,31 @@ describe('LessonDetailsPanel - schedule fields are never editable', () => {
   });
 });
 
+// docs/ARCHITECTURE.md §93: the booking note is shown on the instructor's
+// calendar, so its box says so.
+describe('LessonDetailsPanel - note for the instructor', () => {
+  it('the note box is labelled "Note for the instructor" with the calendar hint', async () => {
+    renderPanel();
+    await waitForLoaded();
+
+    const box = screen.getByLabelText(/Note for the instructor/i);
+    expect(box.tagName).toBe('TEXTAREA');
+    expect(box).toHaveValue('Some notes');
+    expect(box).toHaveAccessibleDescription(
+      "Shown on the instructor's calendar. Don't include payments or private details."
+    );
+  });
+
+  it('a terminal lesson keeps the same label and hint', async () => {
+    renderPanel({ lesson: { ...LESSON, status: 'completed' } as Lesson });
+    await waitForLoaded();
+
+    expect(screen.getByLabelText(/Note for the instructor/i)).toHaveAccessibleDescription(
+      "Shown on the instructor's calendar. Don't include payments or private details."
+    );
+  });
+});
+
 describe('LessonDetailsPanel - Admin details collapsed by default', () => {
   it('starts collapsed and expands on click', async () => {
     renderPanel();

@@ -375,6 +375,8 @@ An instructor can now connect their own Google account from My Profile, and this
 
 This app is always the source of truth. Any lesson change overwrites the matching Google event, and a manual edit made directly in Google Calendar is silently replaced the next time that lesson changes here - the connect screen says so up front. A failed sync is retried automatically only when that lesson changes again, or on demand via a "Resync now" button; connecting for the first time also backfills every upcoming lesson already on the books.
 
+Each event (Google and ICS feed) shows the student's phone, the guardian's name and phone for a minor (or the emergency contact otherwise), real progress ("Lesson 3 · 4 of 6 hours done"), the office's "Note for the instructor", and the previous lesson's after-lesson note, whoever wrote it. When a note is saved or a lesson is completed, no-showed or cancelled, that student's upcoming events are refreshed on every instructor's calendar. When an instructor leaves (deactivated, or login suspended or removed), their Google calendar is deleted and their feed address turned off. See ARCHITECTURE §93.
+
 Connecting is something only the instructor themselves can do - not an admin on their behalf - since the Google sign-in screen binds whichever account is logged into the browser, and an admin connecting "for" an instructor would really tie the admin's own Google account to that instructor's record.
 
 See `docs/ARCHITECTURE.md` §29 for the full technical design (OAuth flow, token encryption, deterministic event ids, the fire-and-forget write path, and the one-time Google Cloud setup an operator needs to complete before any instructor can connect).
