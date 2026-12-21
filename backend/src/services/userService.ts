@@ -10,6 +10,7 @@ import { keysToCamel } from '../utils/caseConversion';
 import { createLogger } from '../utils/logger';
 import { hashPassword } from './authService';
 import { actorCte } from './auditService';
+import { closeCalendarsForDepartedInstructor } from './instructorDepartureService';
 import {
   UserWithMembership,
   CreateUserInput,
@@ -327,7 +328,15 @@ export const updateUserMembership = async (
 
   const res = await query(sql, values);
   if (res.rows.length === 0) throw new AppError('Membership not found', 404);
-  return keysToCamel(res.rows[0]) as UserTenantMembership;
+
+  // An instructor's login suspended (any status but active): their
+  // calendars stop receiving students' details (§93). Non-blocking.
+  const updated = res.rows[0];
+  if (updates.status !== undefined && updates.status !== 'active' && updated.instructor_id) {
+    closeCalendarsForDepartedInstructor(updated.instructor_id, tenantId, 'membership_status');
+  }
+
+  return keysToCamel(updated) as UserTenantMembership;
 };
 
 /**
@@ -445,7 +454,7 @@ export const removeUserFromTenant = async (
   callerId?: string
 ): Promise<void> => {
   const existing = await query(
-    `SELECT role FROM user_tenant_memberships WHERE user_id = $1 AND tenant_id = $2`,
+    `SELECT role, instructor_id FROM user_tenant_memberships WHERE user_id = $1 AND tenant_id = $2`,
     [userId, tenantId]
   );
   if (existing.rows.length === 0) throw new AppError('Membership not found', 404);
@@ -473,6 +482,12 @@ export const removeUserFromTenant = async (
       WHERE id IN (SELECT user_id FROM removed)`,
     [userId, tenantId, callerId ?? null]
   );
+
+  // An instructor's login removed: their calendars stop receiving
+  // students' details (§93). Non-blocking.
+  if (existing.rows[0].instructor_id) {
+    closeCalendarsForDepartedInstructor(existing.rows[0].instructor_id, tenantId, 'membership_removed');
+  }
 };
 
 /**

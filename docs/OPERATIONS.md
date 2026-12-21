@@ -998,6 +998,18 @@ Staging follows `main` like production, so a merge deploys to both. To try a pul
 
 **Something wrong or confusing?** Send me: the time, which test login you used, the page address, what you did, what you expected, and a screenshot including the yellow bar. Don't worry about breaking anything: the practice data is reset regularly.
 
+### 12.9 Checking instructors' calendar events (after feat/calendar-event-content)
+
+What an instructor's calendar shows is described in ARCHITECTURE §93. To check it in staging (its events start with "[TEST]"), connect Google as a practice instructor, then:
+
+1. Open a lesson for a minor with a guardian. You should see a "Guardian:" line, a "Lesson N · X of Y hours done" line, and no email, date of birth, permit or money.
+2. As a second instructor, complete the same student's lesson just before it, with a note. Within a few seconds the first instructor's event shows "Last lesson (date, name): note".
+3. Set the first instructor to Inactive. Their "Driving Lessons" calendar disappears from Google, and their feed address stops working.
+
+**In production, once after the merge:** each instructor with Google connected presses **Resync now** on My Profile, so existing events get the new text. Events also update by themselves the next time their lesson changes.
+
+**When an instructor leaves** (set to Inactive, On leave or Terminated, or their login suspended or removed), BDP deletes their Google "Driving Lessons" calendar and turns off their feed address. If they come back, they reconnect Google and make a new feed address from My Profile.
+
 ---
 
 **For technical architecture, see [ARCHITECTURE.md](ARCHITECTURE.md). For blockchain implementation, see [BLOCKCHAIN.md](BLOCKCHAIN.md).**

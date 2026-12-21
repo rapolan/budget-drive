@@ -9,6 +9,7 @@ import { Instructor } from '../types';
 import { AppError } from '../middleware/errorHandler';
 import { keysToCamel } from '../utils/caseConversion';
 import { createLogger } from '../utils/logger';
+import { closeCalendarsForDepartedInstructor } from './instructorDepartureService';
 
 const logger = createLogger('InstructorService');
 
@@ -285,6 +286,12 @@ export const updateInstructor = async (
       updatedFields: Object.keys(data),
     });
 
+    // Set to anything but active (inactive, on leave, terminated): their
+    // calendars stop receiving students' details (§93). Non-blocking.
+    if (data.status !== undefined && data.status !== 'active') {
+      closeCalendarsForDepartedInstructor(id, tenantId, 'instructor_status');
+    }
+
     return keysToCamel(result.rows[0]) as Instructor;
   } catch (error) {
     logger.error('Failed to update instructor', error as Error, {
@@ -315,6 +322,7 @@ export const deleteInstructor = async (
     }
 
     logger.info('Instructor terminated successfully', { tenantId, instructorId: id });
+    closeCalendarsForDepartedInstructor(id, tenantId, 'instructor_deleted');
   } catch (error) {
     logger.error('Failed to terminate instructor', error as Error, {
       tenantId,

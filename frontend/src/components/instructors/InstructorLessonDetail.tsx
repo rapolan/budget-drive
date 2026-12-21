@@ -6,6 +6,7 @@ import { lessonsApi } from '@/api';
 import type { FeeFlagForInstructor } from '@/api/feeFlags';
 import { Button } from '@/components/common';
 import { INSTRUCTOR_NOTE_MAX } from '@/components/lessons/CompleteLessonDialog';
+import { AFTER_LESSON_NOTE_HINT } from '@/components/lessons/noteCopy';
 import { format12Hour, formatShortDate } from '@/utils/timeFormat';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { OwesYouLines } from './InstructorStudentFees';
@@ -119,12 +120,16 @@ export const InstructorLessonDetail: React.FC<InstructorLessonDetailProps> = ({ 
                   <label htmlFor="edit-after-lesson-note" className="sr-only">After-lesson note</label>
                   <textarea
                     id="edit-after-lesson-note"
+                    aria-describedby="edit-after-lesson-note-hint"
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                     maxLength={INSTRUCTOR_NOTE_MAX}
                     rows={4}
                     className="w-full rounded-lg border border-edge bg-surface px-3 py-2 text-sm text-tx-primary focus:border-primary focus:ring-primary"
                   />
+                  <p id="edit-after-lesson-note-hint" className="text-xs text-tx-muted">
+                    {AFTER_LESSON_NOTE_HINT}
+                  </p>
                   {saveNote.isError && (
                     <p role="alert" className="text-xs text-status-danger-text">
                       {apiErrorMessage(saveNote.error, "Couldn't save the note. Try again.")}

@@ -28,7 +28,11 @@ import {
   instantBeforeTenantWallClock,
   utcTimestampParamSql,
 } from '../utils/tenantTime';
-import { syncLessonToGoogle, removeLessonEventFromInstructorCalendar } from './googleCalendarSyncService';
+import {
+  syncLessonToGoogle,
+  removeLessonEventFromInstructorCalendar,
+  queueStudentCalendarResync,
+} from './googleCalendarSyncService';
 
 const logger = createLogger('LessonService');
 
@@ -61,6 +65,30 @@ const triggerGoogleCalendarSync = (lessonId: string, instructorId: string, tenan
       error: error instanceof Error ? error.message : 'Unknown error',
     });
   });
+};
+
+// Re-syncs the student's upcoming events on every instructor's calendar
+// (docs/ARCHITECTURE.md §93): they show the student's progress and the
+// previous lesson's after-lesson note, which change when a lesson is
+// completed, no-showed or cancelled, or a note is saved. Fire-and-forget,
+// same guard as triggerGoogleCalendarSync above.
+const triggerStudentCalendarResync = (tenantId: string, studentId: string | null | undefined): void => {
+  if (!studentId) return;
+  try {
+    queueStudentCalendarResync(tenantId, studentId).catch((error) => {
+      logger.warn('Unexpected error firing the student calendar re-sync (non-blocking)', {
+        tenantId,
+        studentId,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      });
+    });
+  } catch (error) {
+    logger.warn('Unexpected error firing the student calendar re-sync (non-blocking)', {
+      tenantId,
+      studentId,
+      error: error instanceof Error ? error.message : 'Unknown error',
+    });
+  }
 };
 
 export const getAllLessons = async (
@@ -237,10 +265,11 @@ export const writeInstructorNote = async (
     await client.query('BEGIN');
     const found = await client.query(
       `SELECT l.instructor_id, l.status, l.instructor_note,
-              ${instructorNoteWindowOpenSql('l', 3, 4)} AS within_window
+              ${instructorNoteWindowOpenSql('l', 3, 4)} AS within_window,
+              (SELECT e.student_id FROM enrollments e WHERE e.id = l.enrollment_id AND e.tenant_id = l.tenant_id) AS student_id
          FROM lessons l
         WHERE l.id = $1 AND l.tenant_id = $2
-        FOR UPDATE`,
+        FOR UPDATE OF l`,
       [lessonId, tenantId, timezone, INSTRUCTOR_NOTE_EDIT_DAYS]
     );
     if (found.rows.length === 0) throw new AppError('Lesson not found', 404);
@@ -249,6 +278,7 @@ export const writeInstructorNote = async (
       status: string;
       instructor_note: string | null;
       within_window: boolean;
+      student_id: string | null;
     };
     if (!caller.instructorId || lesson.instructor_id !== caller.instructorId) {
       throw new AppError('Only the instructor who taught this lesson can write its note', 403);
@@ -283,6 +313,9 @@ export const writeInstructorNote = async (
     );
     await client.query('COMMIT');
     logger.info('Instructor note written', { tenantId, lessonId, cleared: note === null });
+    // After the commit: the student's next lesson's event shows this note,
+    // on whichever instructor's calendar it is (§93).
+    triggerStudentCalendarResync(tenantId, lesson.student_id);
     return keysToCamel(updated.rows[0]) as { id: string; instructorNote: string | null; instructorNoteUpdatedAt: Date | null };
   } catch (err) {
     await client.query('ROLLBACK');
@@ -1297,6 +1330,7 @@ export const completeLesson = async (
     // waives it.
 
     triggerGoogleCalendarSync(lesson.id, lesson.instructorId, tenantId);
+    triggerStudentCalendarResync(tenantId, lesson.studentId);
 
     return lesson;
   } catch (error) {
@@ -1376,6 +1410,7 @@ export const noShowLesson = async (
     }
 
     triggerGoogleCalendarSync(lesson.id, lesson.instructorId, tenantId);
+    triggerStudentCalendarResync(tenantId, lesson.studentId);
 
     return lesson;
   } catch (error) {
@@ -1588,6 +1623,7 @@ export const cancelLesson = async (
     logger.info('Lesson cancelled successfully', { tenantId, lessonId: id });
 
     triggerGoogleCalendarSync(lesson.id, lesson.instructorId, tenantId);
+    triggerStudentCalendarResync(tenantId, lesson.studentId);
 
     return lesson;
   } catch (error) {

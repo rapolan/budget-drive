@@ -23,11 +23,7 @@
 
 import { query } from '../config/database';
 import { calendar as googleCalendar, calendar_v3 } from '@googleapis/calendar';
-import {
-  getLessonForCalendarEvent,
-  buildLessonEventContent,
-  CalendarLessonRow,
-} from './calendarFeedService';
+import { getLessonForCalendarEvent, buildLessonEventContent } from './calendarFeedService';
 import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone, tenantToday } from '../utils/tenantTime';
 import { createLogger } from '../utils/logger';
@@ -97,9 +93,11 @@ async function upsertEventMapping(
  */
 export async function syncLessonToGoogle(lessonId: string, instructorId: string, tenantId: string): Promise<void> {
   try {
-    const connection = await googleCalendarService.getConnectionRow(instructorId, tenantId);
+    // Only an active instructor with an active login (§93): a non-active
+    // instructor's calendar is never written, even if a connection remains.
+    const connection = await googleCalendarService.getSyncableConnectionRow(instructorId, tenantId);
     if (!connection) {
-      return; // instructor hasn't connected Google - nothing to do
+      return; // not connected, or not an active instructor - nothing to do
     }
 
     const lesson = await getLessonForCalendarEvent(lessonId, tenantId);
@@ -110,7 +108,7 @@ export async function syncLessonToGoogle(lessonId: string, instructorId: string,
 
     const tenantSettings = await getTenantSettings(tenantId);
     const timezone = resolveTenantTimezone(tenantSettings?.timezone);
-    const content = buildLessonEventContent(lesson as CalendarLessonRow, timezone);
+    const content = buildLessonEventContent(lesson, timezone);
     const eventResource = toGoogleEventResource(content);
     const eventId = deriveGoogleEventId(lessonId);
 
@@ -174,7 +172,8 @@ export async function removeLessonEventFromInstructorCalendar(
   tenantId: string
 ): Promise<void> {
   try {
-    const connection = await googleCalendarService.getConnectionRow(instructorId, tenantId);
+    // Same rule as syncLessonToGoogle: never written for a non-active instructor.
+    const connection = await googleCalendarService.getSyncableConnectionRow(instructorId, tenantId);
     if (!connection) {
       return;
     }
@@ -238,4 +237,62 @@ export async function syncAllUpcomingLessonsForInstructor(instructorId: string, 
   for (const row of result.rows) {
     await syncLessonToGoogle(row.id, instructorId, tenantId);
   }
+}
+
+/**
+ * Re-syncs one student's upcoming (the school's today forward) scheduled
+ * lessons, each to ITS OWN instructor's calendar - every instructor who
+ * teaches the student, not only the one whose action triggered it. Their
+ * events show the student's progress and the previous lesson's note
+ * (docs/ARCHITECTURE.md §93), which change when a lesson is completed,
+ * no-showed or cancelled, or an after-lesson note is saved.
+ * syncLessonToGoogle skips any instructor who isn't connected or isn't
+ * active.
+ */
+export async function resyncStudentUpcomingLessons(tenantId: string, studentId: string): Promise<void> {
+  const tenantSettings = await getTenantSettings(tenantId);
+  const today = tenantToday(resolveTenantTimezone(tenantSettings?.timezone));
+  const result = await query(
+    `SELECT l.id, l.instructor_id
+       FROM lessons l
+       JOIN enrollments e ON e.id = l.enrollment_id AND e.tenant_id = l.tenant_id
+      WHERE l.tenant_id = $1 AND e.student_id = $2 AND l.status = 'scheduled' AND l.date >= $3::date
+      ORDER BY l.date, l.start_time`,
+    [tenantId, studentId, today]
+  );
+
+  for (const row of result.rows) {
+    await syncLessonToGoogle(row.id, row.instructor_id, tenantId);
+  }
+}
+
+// One re-sync chain per student (this backend runs a single replica, so an
+// in-process chain is enough). Completing a lesson with a note fires two
+// re-syncs back to back (complete, then the note); chained, the later one
+// always writes last, so Google ends with the newest content. Each run reads
+// the database fresh when it starts.
+const studentResyncChains = new Map<string, Promise<void>>();
+
+/**
+ * Fire-and-forget entry point for resyncStudentUpcomingLessons: queued
+ * behind any re-sync already running for the same student, never throws
+ * (failures are logged, as for every other Google sync).
+ */
+export function queueStudentCalendarResync(tenantId: string, studentId: string): Promise<void> {
+  const key = `${tenantId}:${studentId}`;
+  const previous = studentResyncChains.get(key) ?? Promise.resolve();
+  const next = previous
+    .then(() => resyncStudentUpcomingLessons(tenantId, studentId))
+    .catch((error) => {
+      logger.warn('Google Calendar student re-sync failed (non-blocking)', {
+        tenantId,
+        studentId,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      });
+    });
+  studentResyncChains.set(key, next);
+  void next.then(() => {
+    if (studentResyncChains.get(key) === next) studentResyncChains.delete(key);
+  });
+  return next;
 }

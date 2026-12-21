@@ -9,7 +9,8 @@ vi.mock('../config/database', () => ({ query: mockQuery }));
 const mockGetConnectionRow = vi.fn();
 const mockGetAuthenticatedClient = vi.fn();
 vi.mock('../services/googleCalendarService', () => ({
-  getConnectionRow: mockGetConnectionRow,
+  // §93: the sync asks for an ACTIVE instructor's connection.
+  getSyncableConnectionRow: mockGetConnectionRow,
   getAuthenticatedClient: mockGetAuthenticatedClient,
   GOOGLE_API_TIMEOUT_MS: 10_000,
 }));
@@ -49,18 +50,23 @@ const lessonRow = {
   notes: null,
   duration: 120,
   lesson_number: 3,
+  student_id: 'student-1',
+  enrollment_id: 'enrollment-1',
   student_name: 'Jane Doe',
   student_phone: '555-0100',
-  parent_phone: null,
-  hours_required: '6',
+  student_date_of_birth: null,
+  emergency_contact_phone: null,
 };
 
 async function syncOnce(insertFails409 = false): Promise<{ insertSummary: string; updateSummary?: string }> {
   mockGetConnectionRow.mockResolvedValueOnce(connectionRow);
-  mockQuery
-    .mockResolvedValueOnce(queryResult([lessonRow]))
-    .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }]))
-    .mockResolvedValue(queryResult([]));
+  // Routed by SQL: the lesson load, the school's settings, and empty
+  // results for the extras (guardians, progress, previous note) and writes.
+  mockQuery.mockImplementation(async (sql: string) => {
+    if (/FROM tenant_settings/.test(sql)) return queryResult([{ timezone: 'America/Los_Angeles' }]);
+    if (/JOIN students s/.test(sql)) return queryResult([lessonRow]);
+    return queryResult([]);
+  });
   if (insertFails409) {
     mockEventsInsert.mockRejectedValueOnce(Object.assign(new Error('exists'), { status: 409 }));
     mockEventsUpdate.mockResolvedValueOnce({ data: {} });

@@ -7,7 +7,8 @@ const mockGetConnectionRow = vi.fn();
 const mockGetAuthenticatedClient = vi.fn();
 
 vi.mock('../services/googleCalendarService', () => ({
-  getConnectionRow: mockGetConnectionRow,
+  // §93: the sync asks for an ACTIVE instructor's connection.
+  getSyncableConnectionRow: mockGetConnectionRow,
   getAuthenticatedClient: mockGetAuthenticatedClient,
   GOOGLE_API_TIMEOUT_MS: 10_000,
 }));
@@ -57,11 +58,24 @@ function lessonRow() {
     notes: null,
     duration: 120,
     lesson_number: 3,
+    student_id: 'student-1',
+    enrollment_id: 'enrollment-1',
     student_name: 'Jane Doe',
     student_phone: '555-0100',
-    parent_phone: null,
-    hours_required: '6',
+    student_date_of_birth: null,
+    emergency_contact_phone: null,
   };
+}
+
+// Routed by SQL (§93 added the extras queries - guardians, progress,
+// previous note - between the lesson load and the writes): the lesson
+// load, the school's settings, and empty results for everything else.
+function routeSyncQueries() {
+  mockQuery.mockImplementation(async (sql: string) => {
+    if (/FROM tenant_settings/.test(sql)) return queryResult([{ timezone: 'America/New_York' }]);
+    if (/JOIN students s/.test(sql)) return queryResult([lessonRow()]);
+    return queryResult([]);
+  });
 }
 
 function httpError(status: number) {
@@ -103,12 +117,8 @@ describe('googleCalendarSyncService.ts - syncLessonToGoogle', () => {
 
   it('inserts a new event with the deterministic id on first sync', async () => {
     mockGetConnectionRow.mockResolvedValueOnce(connectionRow());
-    mockQuery
-      .mockResolvedValueOnce(queryResult([lessonRow()])) // getLessonForCalendarEvent
-      .mockResolvedValueOnce(queryResult([{ timezone: 'America/New_York' }])); // getTenantSettings
+    routeSyncQueries();
     mockEventsInsert.mockResolvedValueOnce({ data: { id: 'ok' } });
-    mockQuery.mockResolvedValueOnce(queryResult([])); // upsertEventMapping
-    mockQuery.mockResolvedValueOnce(queryResult([])); // recordSyncOutcome
 
     const { syncLessonToGoogle, deriveGoogleEventId } = await import('../services/googleCalendarSyncService');
     await syncLessonToGoogle(LESSON_ID, INSTRUCTOR_ID, TENANT_ID);
@@ -129,13 +139,9 @@ describe('googleCalendarSyncService.ts - syncLessonToGoogle', () => {
 
   it('on a 409 from insert (double-create/retried sync), falls through to update with status confirmed', async () => {
     mockGetConnectionRow.mockResolvedValueOnce(connectionRow());
-    mockQuery
-      .mockResolvedValueOnce(queryResult([lessonRow()]))
-      .mockResolvedValueOnce(queryResult([{ timezone: 'America/New_York' }]));
+    routeSyncQueries();
     mockEventsInsert.mockRejectedValueOnce(httpError(409));
     mockEventsUpdate.mockResolvedValueOnce({ data: { id: 'ok' } });
-    mockQuery.mockResolvedValueOnce(queryResult([])); // upsertEventMapping
-    mockQuery.mockResolvedValueOnce(queryResult([])); // recordSyncOutcome
 
     const { syncLessonToGoogle, deriveGoogleEventId } = await import('../services/googleCalendarSyncService');
     await syncLessonToGoogle(LESSON_ID, INSTRUCTOR_ID, TENANT_ID);
@@ -153,13 +159,9 @@ describe('googleCalendarSyncService.ts - syncLessonToGoogle', () => {
     // (the tombstoned id still "exists") and must revive it, not just
     // leave it tombstoned/cancelled.
     mockGetConnectionRow.mockResolvedValueOnce(connectionRow(INSTRUCTOR_ID));
-    mockQuery
-      .mockResolvedValueOnce(queryResult([lessonRow()]))
-      .mockResolvedValueOnce(queryResult([{ timezone: 'America/New_York' }]));
+    routeSyncQueries();
     mockEventsInsert.mockRejectedValueOnce(httpError(409));
     mockEventsUpdate.mockResolvedValueOnce({ data: { id: 'ok' } });
-    mockQuery.mockResolvedValueOnce(queryResult([]));
-    mockQuery.mockResolvedValueOnce(queryResult([]));
 
     const { syncLessonToGoogle } = await import('../services/googleCalendarSyncService');
     await syncLessonToGoogle(LESSON_ID, INSTRUCTOR_ID, TENANT_ID);
@@ -170,11 +172,8 @@ describe('googleCalendarSyncService.ts - syncLessonToGoogle', () => {
 
   it('propagates a non-409 insert error into the catch block without calling update', async () => {
     mockGetConnectionRow.mockResolvedValueOnce(connectionRow());
-    mockQuery
-      .mockResolvedValueOnce(queryResult([lessonRow()]))
-      .mockResolvedValueOnce(queryResult([{ timezone: 'America/New_York' }]));
+    routeSyncQueries();
     mockEventsInsert.mockRejectedValueOnce(httpError(500));
-    mockQuery.mockResolvedValueOnce(queryResult([])); // recordSyncOutcome (error path)
 
     const { syncLessonToGoogle } = await import('../services/googleCalendarSyncService');
     await syncLessonToGoogle(LESSON_ID, INSTRUCTOR_ID, TENANT_ID);
@@ -259,7 +258,7 @@ describe('googleCalendarSyncService.ts - another instructor is never affected by
     mockGetAuthenticatedClient.mockResolvedValue({});
   });
 
-  it('getConnectionRow is called with the exact instructorId/tenantId passed in, never a different instructor', async () => {
+  it('the connection lookup is called with the exact instructorId/tenantId passed in, never a different instructor', async () => {
     mockGetConnectionRow.mockResolvedValueOnce(null);
     const { syncLessonToGoogle } = await import('../services/googleCalendarSyncService');
 

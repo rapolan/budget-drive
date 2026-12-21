@@ -5,6 +5,7 @@ import { SlotWithProximity } from './GroupedAvailabilityView';
 import { Button } from '@/components/common';
 import { OutstandingFeeFlagsBanner } from './SetupStep';
 import { PaymentNeededBanner } from './PaymentNeededBanner';
+import { NOTE_FOR_INSTRUCTOR_HINT } from '@/components/lessons/noteCopy';
 
 interface ConfirmStepProps {
   selectedStudent: Student | undefined;
@@ -159,19 +160,25 @@ export const ConfirmStep: React.FC<ConfirmStepProps> = ({
         </div>
       </div>
 
-      {/* Notes */}
+      {/* The booking note (lessons.notes) - shown on the instructor's
+          calendar event (docs/ARCHITECTURE.md §93). */}
       <div>
-        <label className="block text-sm font-medium text-tx-secondary mb-1.5">
+        <label htmlFor="booking-note-for-instructor" className="block text-sm font-medium text-tx-secondary mb-1.5">
           <FileText className="h-4 w-4 inline mr-1" />
-          Notes (optional)
+          Note for the instructor <span className="font-normal text-tx-muted">(optional)</span>
         </label>
         <textarea
+          id="booking-note-for-instructor"
+          aria-describedby="booking-note-for-instructor-hint"
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           placeholder="Add any notes for the instructor..."
           rows={2}
           className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm resize-none"
         />
+        <p id="booking-note-for-instructor-hint" className="mt-1 text-xs text-tx-muted">
+          {NOTE_FOR_INSTRUCTOR_HINT}
+        </p>
       </div>
 
       {/* Action Buttons */}
