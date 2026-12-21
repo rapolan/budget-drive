@@ -8,7 +8,7 @@ import type { JwtPayload } from '../utils/jwt';
 // throws at import time if DB_PASSWORD/JWT_SECRET are missing. dotenv does
 // not override already-set vars, so loading this first wins over any later
 // `dotenv.config()` call inside application modules.
-dotenv.config({ path: path.resolve(__dirname, '../../.env.test') });
+dotenv.config({ path: path.resolve(__dirname, '../../.env.test'), quiet: true });
 
 // Session check in FAKE-database test files only (fix/session-tokens,
 // docs/TESTING.md section 2.93).

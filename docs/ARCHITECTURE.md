@@ -3674,4 +3674,23 @@ Tests: TESTING.md §2.127.
 
 ---
 
+## 94. @bsv/sdk 4 and dotenv 18 (chore/deps-bsv-dotenv)
+
+Replaces Dependabot #122 and #123. No migration, no new dependency, no change to walletService or treasuryService.
+
+**@bsv/sdk 1.10.4 → 4.3.0.** This fixes the moderate advisory that `npm audit` reported. BSV stays disabled (`BSV_ENABLED=false`, `NoopLedgerService`). Only `walletService.ts` imports the SDK, and `treasuryService.ts` reaches it through walletService. It uses `PrivateKey`, `PublicKey.toAddress`, `Transaction`, `P2PKH`, `Script.fromASM`, `SatoshisPerKilobyte` and `ARC`. None of these changed in a way our code notices: tsc is clean with no edits, and an offline `sendSats` builds the same payment + OP_RETURN + change transaction, whose signature the SDK's interpreter accepts. Changes worth knowing:
+
+- SDK 4 requires Node 22 or newer (we run 24). It ships CommonJS and ESM builds. Production (`node dist/index.js`) uses the CommonJS one.
+- The SDK's default ARC HTTP client now uses `fetch` in Node. 1.x used Node's `https` module, and its ESM build (the one vitest loads) had no HTTP client at all.
+- `Script.fromASM` refuses empty tokens (double spaces). Our memo script is single-spaced.
+- A 2xx ARC answer with a failure status (REJECTED, DOUBLE_SPEND_ATTEMPTED, ...) is now returned as a failure. `sendSats` ignores the broadcast result either way (Found, not fixed, in the PR).
+
+**dotenv 16 → 18.** From 17 on, `config()` prints "◇ injected env (N) from .env" unless `quiet` is set. In 18 it goes to stderr, and it also prints when there is no `.env` file, as on Railway. The line names no variables, but every call (`config/env.ts`, `config/database.ts`, the two scripts, the six `database/*.js` tools, the test setup) now passes `quiet: true`, and `dotenvQuiet.test.ts` checks every call. A missing `.env` is still returned as an error, never thrown, so production reads its variables from the host as before. Also removed in 18, and unused here: `.env.vault` support and `-r dotenv/config` preloading.
+
+**Dependabot:** the `/backend` npm entry ignores semver-major updates of `express` and `@types/express` (OPERATIONS §11.1).
+
+Tests: TESTING.md §2.128.
+
+---
+
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).

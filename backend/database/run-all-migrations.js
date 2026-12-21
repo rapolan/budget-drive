@@ -36,7 +36,7 @@
 const { Client } = require('pg');
 const fs = require('fs');
 const path = require('path');
-require('dotenv').config({ path: path.join(__dirname, '../.env') });
+require('dotenv').config({ path: path.join(__dirname, '../.env'), quiet: true });
 
 // One-time bootstrap markers, scoped ONLY to migrations that could
 // predate schema_migrations existing at all. Never add to this list -

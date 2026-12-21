@@ -3550,6 +3550,33 @@ Not covered locally: real Google. Check in staging (OPERATIONS §12.9).
 
 ---
 
+### 2.128 @bsv/sdk 4 and dotenv 18 (chore/deps-bsv-dotenv)
+
+See `docs/ARCHITECTURE.md` §94.
+
+**Automated, written first:**
+
+| File | What | Result |
+|---|---|---|
+| backend `dotenvQuiet.test.ts` (new, 3) | every `dotenv.config()` call in `src/`, `database/` and `tools/` passes `quiet: true`; loading `config/env` and `config/database` prints no dotenv line; a missing `.env` (as on Railway) is silent and leaves `process.env` alone | dotenv 18 without the fix: 2 of 3 failed. dotenv 16: the scan failed (no `quiet` yet), the rest passed |
+| backend `walletServiceSdkCompat.test.ts` (new, 3) | testnet/mainnet addresses from a WIF; `sendSats` fully offline (fake `fetch`, Node `http`/`https` refused) builds payment + OP_RETURN + change, the SDK's interpreter accepts the signature, one broadcast to the testnet ARC; insufficient funds broadcasts nothing | 3 of 3 pass on 4.3.0. On 1.10.4, run under vitest's ESM build, the broadcast had no HTTP client, so 1 failed (nothing reached a network) |
+
+**Production path** (scratch script, throwaway local database, built `dist`, `NODE_ENV=production`, started from a folder with **no `.env`**):
+
+- **This branch: 10 of 10 pass.**
+  - Migrations run, with no dotenv line.
+  - The 6 modules that reach the SDK load from `dist`: walletService, treasuryService, Ledger index, BsvLedgerService, NoopLedgerService and treasuryController.
+  - CommonJS `sendSats` works offline, with ARC reached via `fetch`.
+  - `dist/index.js` starts and `/health` answers 200.
+  - No dotenv line and no secret value appear in any output.
+- **Dependabot #123 as-is: 4 failed.** "◇ injected env (0) from .env" was printed twice at server start, and once each for the migration and module-loading runs.
+
+**Full suite:** backend 2185 passed (real-database files included). The only failure is the known Windows line-ending matrix test. tsc and build are clean, and lint is unchanged (141 warnings). `npm audit` (backend): 0 vulnerabilities.
+
+**dependabot.yml:** checked against SchemaStore's `dependabot-2.0` schema (with ajv from `node_modules`). The new file and main's both validate, and a deliberately wrong `update-types` value is rejected.
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.

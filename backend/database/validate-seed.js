@@ -4,7 +4,7 @@
  */
 
 const { Client } = require('pg');
-require('dotenv').config();
+require('dotenv').config({ quiet: true });
 
 async function validateSeed() {
   const client = new Client({

@@ -54,7 +54,7 @@ const EMAIL_DOMAIN = 'example.test';
 // backend/.env, as run-all-migrations.js reads it (never overrides a variable
 // already set - on Railway there is no .env file). Loaded BEFORE the guard,
 // so the guard checks exactly what this process will use.
-dotenv.config({ path: path.join(BACKEND_DIR, '.env') });
+dotenv.config({ path: path.join(BACKEND_DIR, '.env'), quiet: true });
 
 const args = new Set(process.argv.slice(2));
 const RESET = args.has('--reset');

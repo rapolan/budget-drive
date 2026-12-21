@@ -38,6 +38,13 @@ updates:
       # A later nodemon release is still offered.
       - dependency-name: "nodemon"
         versions: ["3.1.12", "3.1.13", "3.1.14"]
+      # Express 5 is a planned upgrade of its own, not a weekly bump (#121
+      # failed CI and was closed). Only MAJOR updates are ignored: Express 4
+      # minor, patch and security updates still come.
+      - dependency-name: "express"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/express"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "npm"
     directory: "/frontend"

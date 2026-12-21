@@ -7,7 +7,7 @@
 const { Client } = require('pg');
 const fs = require('fs');
 const path = require('path');
-require('dotenv').config();
+require('dotenv').config({ quiet: true });
 const { assertLocalSeedTarget } = require('./seedGuard');
 
 // Fake data only ever goes into a local database - checked before any
