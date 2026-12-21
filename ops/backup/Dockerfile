@@ -13,7 +13,7 @@
 #   breaks the build on a routine fix. "apk upgrade" applies the same
 #   updates to the base's own packages (busybox, musl, openssl, apk-tools).
 # - The CI job prints every installed version (apk info -v) in its log.
-FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 RUN apk upgrade --no-cache \
  && apk add --no-cache \
