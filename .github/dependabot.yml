@@ -57,6 +57,16 @@ updates:
       # (docs/OPERATIONS.md section 11.4).
       - dependency-name: "@types/node"
         versions: [">=25.0.0"]
+      # TypeScript 7 (the native Go compiler) has no classic JS compiler API:
+      # require("typescript") exports only `version`. typescript-eslint
+      # (8.77.0, peer typescript <6.1.0) refuses it: "typescript-eslint does
+      # not support TS 7.0", tracked at
+      # github.com/typescript-eslint/typescript-eslint/issues/10940.
+      # ts-node (backend dev and seed scripts) also crashes on it. #127 was
+      # closed for this. Revisit when typescript-eslint supports TS 7
+      # (docs/OPERATIONS.md section 11.1). TypeScript 6.x is still offered.
+      - dependency-name: "typescript"
+        versions: [">=7.0.0"]
 
   - package-ecosystem: "npm"
     directory: "/frontend"
@@ -83,6 +93,10 @@ updates:
       # Same as the backend: @types/node stays on the Node major we run (24).
       - dependency-name: "@types/node"
         versions: [">=25.0.0"]
+      # Same as the backend: TypeScript 7 waits for typescript-eslint support
+      # (issue #10940); #127 was closed for this. 6.x is still offered.
+      - dependency-name: "typescript"
+        versions: [">=7.0.0"]
 
   # Every action in one weekly PR, majors included: the PR's own CI run uses
   # each action it changes, so the required checks test the update.
