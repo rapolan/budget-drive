@@ -766,6 +766,8 @@ A minor/patch PR changes only `package-lock.json`. A major PR also changes `pack
 
 An open PR whose branch was made before the job existed has no Backend Smoke Start result, so it can't merge until it is brought up to date. For a Dependabot PR, comment `@dependabot rebase`. For your own, press **Update branch**.
 
+**Majors that come together:** `vitest` and `@vitest/coverage-v8` require each other's exact version. A major PR for one alone fails `npm ci` in every check (#129 and #134 did, and were replaced by one PR). Their majors therefore come as one grouped PR per area (`backend-vitest-major`, `frontend-vitest-major`). If two separate PRs still appear for one package pair, don't merge either: ask for them to be combined.
+
 **Ignored on purpose** (`ignore` in `dependabot.yml`, backend):
 
 - **Express 5** (`express`, `@types/express`): major updates only. Moving to Express 5 is a planned upgrade of its own (#121 failed CI and was closed). Express 4 minor, patch and security updates still come.

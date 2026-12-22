@@ -3631,6 +3631,36 @@ Replaces Dependabot #128 (`@types/node` 20 → 26, backend). Both packages move 
 
 ---
 
+### 2.131 vitest 5 and @vitest/coverage-v8 5, backend (chore/vitest-5)
+
+Replaces Dependabot #129 (vitest 4.1.12 → 5.1.2) and #134 (@vitest/coverage-v8 4.1.12 → 5.1.2).
+
+**Why both failed CI:** each moved only one of the pair. `@vitest/coverage-v8` 4.1.12 requires `vitest` exactly 4.1.12, and the other way round. So `npm ci` stopped with `ERESOLVE` in every job that installs backend packages: Backend Build, Backend Smoke Start and the Backup Image Dry Run. No test ever ran. Moving both together installs cleanly.
+
+**No test or config change needed.** Results compared test by test (JSON reports, real database, as in CI):
+
+| | main (vitest 4) | this branch (vitest 5) |
+|---|---|---|
+| test files | 217 | 217 |
+| tests | 2186 | 2186 |
+| passed / failed / skipped / todo | 2185 / 1 / 0 / 0 | 2185 / 1 / 0 / 0 |
+| the one failure | the known Windows line-ending matrix test | the same |
+
+- 191 test titles are worded differently. vitest 5 prints string values in `test.each` titles without quotes or `\'` escapes, and fits 2 more characters before a "…". With that taken into account, all 2186 tests match one to one, with no status changes.
+- **Coverage** (`npm test` runs it): both versions measure the same 140 files. Statements 81.25 % on both. Lines 81.87 % (v4) vs 81.86 % (v5). The report still goes to `coverage/`. Note: vitest writes no coverage report when a test fails unless `--coverage.reportOnFailure`; that's the same in 4 and 5.
+- Other vitest 5 breaking changes we checked:
+  - mocks are cleared before each test;
+  - an un-awaited async assertion fails the test;
+  - `vi.mock` must be at the top level;
+  - the config file isn't looked up in parent folders;
+  - Node 22+ is required.
+
+  None changed a result.
+- **Built app:** `dist` is byte-identical to main's (564 files, same hash). Test tooling never reaches the build. tsc is clean and lint is unchanged (141 warnings).
+- **dependabot.yml:** new `backend-vitest-major` and `frontend-vitest-major` groups send these majors as one PR. Valid against SchemaStore's `dependabot-2.0` schema, and a wrong `update-types` value is rejected.
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.

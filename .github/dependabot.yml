@@ -27,6 +27,13 @@ updates:
         applies-to: version-updates
         patterns: ["*"]
         update-types: ["minor", "patch"]
+      # vitest and @vitest/coverage-v8 pin each other's exact version, so a
+      # major of one alone fails `npm ci` (#129 + #134). Their majors come as
+      # one PR. Minor/patch stay in the group above.
+      backend-vitest-major:
+        applies-to: version-updates
+        patterns: ["vitest", "@vitest/*"]
+        update-types: ["major"]
       backend-security:
         applies-to: security-updates
         patterns: ["*"]
@@ -63,6 +70,11 @@ updates:
         applies-to: version-updates
         patterns: ["*"]
         update-types: ["minor", "patch"]
+      # Same as the backend: vitest and @vitest/* majors in one PR.
+      frontend-vitest-major:
+        applies-to: version-updates
+        patterns: ["vitest", "@vitest/*"]
+        update-types: ["major"]
       frontend-security:
         applies-to: security-updates
         patterns: ["*"]
