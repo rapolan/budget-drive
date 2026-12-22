@@ -45,6 +45,11 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "@types/express"
         update-types: ["version-update:semver-major"]
+      # @types/node follows the Node major we run (24, package.json engines).
+      # 24.x updates still come; raise this with the yearly Node LTS upgrade
+      # (docs/OPERATIONS.md section 11.4).
+      - dependency-name: "@types/node"
+        versions: [">=25.0.0"]
 
   - package-ecosystem: "npm"
     directory: "/frontend"
@@ -62,6 +67,10 @@ updates:
         applies-to: security-updates
         patterns: ["*"]
         update-types: ["minor", "patch"]
+    ignore:
+      # Same as the backend: @types/node stays on the Node major we run (24).
+      - dependency-name: "@types/node"
+        versions: [">=25.0.0"]
 
   # Every action in one weekly PR, majors included: the PR's own CI run uses
   # each action it changes, so the required checks test the update.
