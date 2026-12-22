@@ -1,103 +1,101 @@
 /**
  * Logging Middleware
- * Automatically logs HTTP requests and responses with timing
+ *
+ * One log line per request, written when the response has been sent
+ * (docs/ARCHITECTURE.md §95):
+ *  - below 400: info "HTTP Response";
+ *  - 400-499 (an expected refusal: validation, sign-in, permission, not
+ *    found, rate limit): warn, with a short reason, never a stack;
+ *  - 500 and above: warn here too; the error itself, with its stack, is
+ *    errorHandler's own error-level line.
+ *
+ * Every line has the method, path, status, duration, and the user and
+ * school when the request was signed in. Never written: request bodies,
+ * headers, query strings (Google's OAuth code arrives in one), the ICS feed
+ * token (utils/redact.ts logPath), passwords or tokens.
+ *
+ * A handler can add to its request's line through res.locals (setLogDetails):
+ * the sign-in route names a failed sign-in and adds the masked email.
  */
 
+import { STATUS_CODES } from 'http';
 import { Request, Response, NextFunction } from 'express';
-import { logger, logRequest, logResponse, logApiError } from '../utils/logger';
-import { redactSensitive } from '../utils/redact';
+import { logger } from '../utils/logger';
+import { logPath } from '../utils/redact';
 
-/**
- * Middleware to log incoming requests and outgoing responses
- */
-export const requestLoggingMiddleware = (
-  req: Request,
-  res: Response,
-  next: NextFunction
-): void => {
+/** A request slower than this is flagged (slow: true, at least warn). */
+export const SLOW_REQUEST_MS = 1000;
+
+interface LogDetails {
+  /** Replaces "HTTP Response" as the line's message. */
+  message?: string;
+  /** A short reason for a refusal (an AppError's message). */
+  reason?: string;
+  /** Extra fields; must never hold a secret or a full email. */
+  context?: Record<string, unknown>;
+}
+
+const LOG_DETAILS = 'bdpLogDetails';
+
+/** Adds to this request's single log line. Later calls merge into earlier ones. */
+export const setLogDetails = (res: Response, details: LogDetails): void => {
+  // Logging must never break a response: without res.locals (only a
+  // hand-made response object), there is simply nothing to add to.
+  if (!res.locals) return;
+  const current = (res.locals[LOG_DETAILS] as LogDetails | undefined) ?? {};
+  res.locals[LOG_DETAILS] = {
+    ...current,
+    ...details,
+    context: { ...current.context, ...details.context },
+  };
+};
+
+/** The signed-in user and school, as far as this request got (never client-supplied headers). */
+export const requestIdentity = (req: Request): { userId?: string; tenantId?: string } => ({
+  ...(req.user?.userId && { userId: req.user.userId }),
+  ...((req.tenantId ?? req.user?.tenantId) && { tenantId: req.tenantId ?? req.user?.tenantId }),
+});
+
+export const requestLoggingMiddleware = (req: Request, res: Response, next: NextFunction): void => {
   const startTime = Date.now();
+  let logged = false;
 
-  // Log incoming request
-  logRequest(req);
+  const writeLine = (): void => {
+    if (logged) return;
+    logged = true;
 
-  // Capture original res.json to log response
-  const originalJson = res.json.bind(res);
-  const originalSend = res.send.bind(res);
+    const durationMs = Date.now() - startTime;
+    const statusCode = res.statusCode;
+    const details = (res.locals[LOG_DETAILS] as LogDetails | undefined) ?? {};
+    const slow = durationMs > SLOW_REQUEST_MS;
 
-  // Override res.json to log response
-  res.json = function (body: any) {
-    const duration = Date.now() - startTime;
-    logResponse(req, res, duration);
+    const context = {
+      method: req.method,
+      path: logPath(req.originalUrl || req.url),
+      statusCode,
+      duration: `${durationMs}ms`,
+      ...requestIdentity(req),
+      ...(statusCode >= 400 && { reason: details.reason ?? STATUS_CODES[statusCode] ?? 'Error' }),
+      ...(slow && { slow: true }),
+      ...(!res.writableFinished && { aborted: true }),
+      ...details.context,
+    };
+    const message = details.message ?? 'HTTP Response';
 
-    // Log response body in development - redacted BEFORE stringifying/
-    // truncating, so a redacted key's replacement text can't itself get
-    // cut off into something misleading.
-    if (process.env.NODE_ENV === 'development') {
-      const redactedBody = typeof body === 'object' ? redactSensitive(body) : body;
-      logger.debug('Response Body', {
-        path: req.path,
-        body: typeof redactedBody === 'object' ? JSON.stringify(redactedBody).substring(0, 500) : redactedBody,
-      });
+    // A 5xx is also a warn line here: the error itself, with its stack, is
+    // errorHandler's own error-level line, so each failure counts once at
+    // error level.
+    if (statusCode >= 400 || slow) {
+      logger.warn(message, context);
+    } else {
+      logger.info(message, context);
     }
-
-    return originalJson(body);
   };
 
-  // Override res.send to log response
-  res.send = function (body: any) {
-    const duration = Date.now() - startTime;
-    logResponse(req, res, duration);
-
-    return originalSend(body);
-  };
+  // 'finish': the response was handed to the network. 'close': the client
+  // went away first. Whichever comes first writes the one line.
+  res.on('finish', writeLine);
+  res.on('close', writeLine);
 
   next();
-};
-
-/**
- * Middleware to log errors
- */
-export const errorLoggingMiddleware = (
-  error: Error,
-  req: Request,
-  _res: Response,
-  next: NextFunction
-): void => {
-  // Log the error with full context - body/query/params redacted first,
-  // since a failed login or failed signup would otherwise log the
-  // submitted plaintext password/invite code straight into Winston
-  // output, which persists indefinitely on this app's hosting platform.
-  logApiError(error, req, {
-    body: redactSensitive(req.body),
-    query: redactSensitive(req.query),
-    params: redactSensitive(req.params),
-  });
-
-  // Pass error to next error handler
-  next(error);
-};
-
-/**
- * Middleware to log slow requests (>1000ms)
- */
-export const slowRequestMiddleware = (threshold: number = 1000) => {
-  return (req: Request, res: Response, next: NextFunction): void => {
-    const startTime = Date.now();
-
-    res.on('finish', () => {
-      const duration = Date.now() - startTime;
-
-      if (duration > threshold) {
-        logger.warn('Slow Request Detected', {
-          method: req.method,
-          path: req.path,
-          duration: `${duration}ms`,
-          threshold: `${threshold}ms`,
-          statusCode: res.statusCode,
-        });
-      }
-    });
-
-    next();
-  };
 };

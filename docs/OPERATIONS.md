@@ -1043,7 +1043,19 @@ What an instructor's calendar shows is described in ARCHITECTURE §93. To check 
 
 **In production, once after the merge:** each instructor with Google connected presses **Resync now** on My Profile, so existing events get the new text. Events also update by themselves the next time their lesson changes.
 
-**When an instructor leaves** (set to Inactive, On leave or Terminated, or their login suspended or removed), BDP deletes their Google "Driving Lessons" calendar and turns off their feed address. If they come back, they reconnect Google and make a new feed address from My Profile.
+**When an instructor leaves** (set to Inactive, On leave or Terminated, their login suspended or removed, or their role changed from Instructor to another role on the Team page), BDP deletes their Google "Driving Lessons" calendar and turns off their feed address. If they come back, or are made an instructor again, they reconnect Google and make a new feed address from My Profile.
+
+**When a lesson is moved** (another day, time or instructor), the student's other upcoming lessons are refreshed on every instructor's calendar within a few seconds, so their "Lesson N", progress and "Last lesson" lines stay in order.
+
+### 12.10 Reading the backend's log (after fix/calendar-followups-log-noise)
+
+Railway → the service → **Deployments** → the active deployment → **Deploy Logs** (or **Observability → Logs**). Each request is **one line**:
+
+- `"level":"info"`, `"message":"HTTP Response"`: a normal request, with `statusCode`, `duration`, and `userId`/`tenantId` when someone was signed in.
+- `"level":"warn"`: a refused request (signed out, not allowed, not found, a form error, too many attempts), with a short `reason` and no stack. A wrong password reads `"message":"Sign-in failed"` with the email shortened (`j***@school.example`). Several in a row from one email is worth a look; the occasional one is a typo.
+- `"level":"error"`, `"message":"Unhandled error"`: something actually broke. It has the stack (where in the code it happened). This is the one to ask about.
+
+A slow request (over 1 second) is a warn line with `"slow":true`. Passwords, tokens, request bodies, the ICS feed address and Google's sign-in codes are never in the log.
 
 ---
 

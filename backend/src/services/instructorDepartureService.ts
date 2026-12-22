@@ -2,8 +2,9 @@
  * Instructor Departure
  *
  * When an instructor leaves - their instructor record is set to anything
- * but active (inactive, on leave, terminated, or Delete), or their login at
- * the school is suspended or removed - their calendars stop receiving
+ * but active (inactive, on leave, terminated, or Delete), their login at
+ * the school is suspended or removed, or their role is changed from
+ * instructor to another role (§95) - their calendars stop receiving
  * students' details at once (docs/ARCHITECTURE.md §93):
  *  - Google Calendar is disconnected (googleCalendarService.disconnect
  *    deletes the school's calendar from their Google account and the stored
@@ -26,7 +27,8 @@ export type DepartureReason =
   | 'instructor_status'
   | 'instructor_deleted'
   | 'membership_status'
-  | 'membership_removed';
+  | 'membership_removed'
+  | 'role_changed';
 
 async function closeCalendars(instructorId: string, tenantId: string, reason: DepartureReason): Promise<void> {
   try {

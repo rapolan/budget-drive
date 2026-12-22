@@ -3,21 +3,16 @@
  * Main application configuration with middleware
  */
 
-import express, { Application, Request, Response } from 'express';
+import express, { Application, NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
-import morgan from 'morgan';
 import { config } from './config/env';
 import { query } from './config/database';
 import { errorHandler } from './middleware/errorHandler';
 import { publicRoute } from './middleware/requireRole';
 import { sanitizeBody, validateRequired } from './middleware/validate';
 import { apiLimiter, signupCodeLimiter, signupLimiter } from './middleware/rateLimiter';
-import {
-  requestLoggingMiddleware,
-  errorLoggingMiddleware,
-  slowRequestMiddleware,
-} from './middleware/loggingMiddleware';
+import { requestLoggingMiddleware } from './middleware/loggingMiddleware';
 import authRoutes from './routes/authRoutes';
 import tenantRoutes from './routes/tenantRoutes';
 import studentRoutes from './routes/studentRoutes';
@@ -61,7 +56,12 @@ app.set('trust proxy', 1);
 // MIDDLEWARE
 // =====================================================
 
-// Security headers - must be first
+// One log line per request, slow requests flagged on it (§95). First of all,
+// so a request refused by any later middleware (bad JSON or an oversized
+// body from the parsers, the rate limiter) still gets its line.
+app.use(requestLoggingMiddleware);
+
+// Security headers
 app.use(helmet());
 
 // CORS - Allow requests from frontend
@@ -81,17 +81,6 @@ app.use(
 // Body parsing
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
-
-// Structured logging middleware
-app.use(requestLoggingMiddleware);
-app.use(slowRequestMiddleware(1000)); // Warn for requests taking > 1s
-
-// Request logging (HTTP format for development)
-if (config.NODE_ENV === 'development') {
-  app.use(morgan('dev'));
-} else {
-  app.use(morgan('combined'));
-}
 
 // Sanitize all request bodies
 app.use(sanitizeBody);
@@ -136,7 +125,7 @@ const API_PREFIX = `/api/${config.API_VERSION}`;
 // PUBLIC: ICS calendar feed — no auth required, token IS the credential
 // Registered FIRST so no router-level auth middleware can intercept it
 // -----------------------------------------------------------------------
-app.get(`${API_PREFIX}/calendar-feed/:token.ics`, publicRoute(), async (req: Request, res: Response) => {
+app.get(`${API_PREFIX}/calendar-feed/:token.ics`, publicRoute(), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { token } = req.params;
     const instructor = await calendarFeedService.getInstructorByFeedToken(token);
@@ -170,8 +159,9 @@ app.get(`${API_PREFIX}/calendar-feed/:token.ics`, publicRoute(), async (req: Req
     res.setHeader('Cache-Control', 'private, max-age=300');
     return res.send(icsContent);
   } catch (error: any) {
-    console.error('Error generating calendar feed:', error);
-    return res.status(500).send('Error generating calendar feed');
+    // Through the error handler: logged once at error level with the stack,
+    // and with the token in the address redacted (§95).
+    return next(error);
   }
 });
 
@@ -259,10 +249,8 @@ app.use((_req: Request, res: Response) => {
 // ERROR HANDLING
 // =====================================================
 
-// Error logging middleware (before error handler)
-app.use(errorLoggingMiddleware);
-
-// Global error handler (must be last)
+// Global error handler (must be last). It also does the error logging:
+// a 4xx reason onto the request's line, a 5xx as an error with its stack.
 app.use(errorHandler);
 
 export default app;

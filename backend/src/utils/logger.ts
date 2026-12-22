@@ -28,6 +28,17 @@ interface LogEntry {
   environment: string;
 }
 
+/**
+ * The 4xx status an error carries (AppError.statusCode, or an http-errors
+ * style `status` such as body-parser's), or null for anything else.
+ */
+export function clientErrorStatus(error: unknown): number | null {
+  if (typeof error !== 'object' || error === null) return null;
+  const { statusCode, status } = error as { statusCode?: unknown; status?: unknown };
+  const code = typeof statusCode === 'number' ? statusCode : typeof status === 'number' ? status : null;
+  return code !== null && code >= 400 && code < 500 ? code : null;
+}
+
 class Logger {
   private service: string;
   private environment: string;
@@ -59,10 +70,14 @@ class Logger {
     }
 
     if (error) {
+      // The stack is kept in every environment: only unexpected errors reach
+      // here with one (an expected 4xx refusal is logged as a warn line
+      // without it, see error() below), and in production the stack is what
+      // makes them traceable.
       entry.error = {
         name: error.name,
         message: error.message,
-        stack: this.environment === 'development' ? error.stack : undefined,
+        ...(level === LogLevel.ERROR && { stack: error.stack }),
       };
     }
 
@@ -118,9 +133,20 @@ class Logger {
   }
 
   /**
-   * Log error message
+   * Log error message.
+   *
+   * An error that carries a 4xx status (an AppError(404), a body-parser 400)
+   * is an expected refusal, not a failure of the app: it is written as a warn
+   * line with its status and no stack. Services log their caught errors
+   * here without knowing which kind they caught.
    */
   error(message: string, error?: Error, context?: LogContext): void {
+    const clientStatus = clientErrorStatus(error);
+    if (clientStatus !== null) {
+      const entry = this.formatLogEntry(LogLevel.WARN, message, { ...context, statusCode: clientStatus }, error);
+      this.output(entry);
+      return;
+    }
     const entry = this.formatLogEntry(LogLevel.ERROR, message, context, error);
     this.output(entry);
   }
@@ -172,48 +198,5 @@ export const createLogger = (service: string): Logger => {
 
 // Default logger instance
 export const logger = new Logger();
-
-/**
- * Middleware logger for HTTP requests
- */
-export const logRequest = (req: any): void => {
-  logger.info('HTTP Request', {
-    method: req.method,
-    path: req.path,
-    ip: req.ip,
-    userAgent: req.get('user-agent'),
-    tenantId: req.headers['x-tenant-id'],
-  });
-};
-
-/**
- * Log HTTP response
- */
-export const logResponse = (req: any, res: any, duration: number): void => {
-  logger.info('HTTP Response', {
-    method: req.method,
-    path: req.path,
-    statusCode: res.statusCode,
-    duration: `${duration}ms`,
-    tenantId: req.headers['x-tenant-id'],
-  });
-};
-
-/**
- * Log API error with full context
- */
-export const logApiError = (
-  error: Error,
-  req: any,
-  context?: LogContext
-): void => {
-  logger.error('API Error', error, {
-    method: req.method,
-    path: req.path,
-    ip: req.ip,
-    tenantId: req.headers['x-tenant-id'],
-    ...context,
-  });
-};
 
 export default logger;

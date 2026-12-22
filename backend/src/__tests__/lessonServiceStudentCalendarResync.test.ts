@@ -9,6 +9,11 @@ import { mockQuery, resetMockQuery, queryResult, mockGetClient, mockClientQuery,
 
 vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockGetClient }));
 
+const mockValidateLessonBooking = vi.fn();
+vi.mock('../services/schedulingService', () => ({
+  validateLessonBooking: (...args: unknown[]) => mockValidateLessonBooking(...args),
+}));
+
 vi.mock('../services/lessonInviteService', () => ({
   default: { sendLessonInviteForLesson: vi.fn().mockResolvedValue(false) },
   sendLessonInviteForLesson: vi.fn().mockResolvedValue(false),
@@ -41,6 +46,7 @@ beforeEach(() => {
   resetMockQuery();
   resetMockClient();
   mockQueueStudentCalendarResync.mockReset().mockResolvedValue(undefined);
+  mockValidateLessonBooking.mockReset().mockResolvedValue({ valid: true, conflicts: [] });
   vi.resetModules();
 });
 
@@ -88,6 +94,111 @@ describe('student re-sync after a lesson changes status', () => {
     const { completeLesson } = await import('../services/lessonService');
 
     await expect(completeLesson(LESSON_ID, TENANT_ID, 'user-1')).resolves.toMatchObject({ id: LESSON_ID });
+  });
+});
+
+/**
+ * Moving a lesson (another date, another time, another instructor) changes
+ * the order of the student's lessons, so their other events' "Lesson N",
+ * progress and "Last lesson" lines may change too. Payloads are the real
+ * ones: SmartBookingForm's reschedule (scheduleFields, no studentId) and
+ * LessonDetailsPanel's details edit.
+ */
+describe('student re-sync after a lesson is moved (updateLesson)', () => {
+  const existingRow = {
+    ...lessonRow('scheduled'),
+    vehicle_id: 'vehicle-1',
+    existing_date_text: '2027-01-12',
+    date: new Date('2027-01-12T00:00:00.000Z'),
+  };
+
+  /** SmartBookingForm/index.tsx handleConfirmBooking, reschedule branch. */
+  const reschedulePayload = (over: Partial<Record<string, unknown>> = {}) => ({
+    instructorId: INSTRUCTOR_ID,
+    vehicleId: 'vehicle-1',
+    date: '2027-01-12',
+    startTime: '13:00:00',
+    endTime: '15:00:00',
+    duration: 120,
+    lessonType: 'behind_wheel',
+    cost: 75,
+    pickupAddress: null,
+    notes: undefined,
+    ...over,
+  });
+
+  /** existing row, instructor check, vehicle check, timezone, UPDATE. */
+  const queueReschedule = (updated: Record<string, unknown>) => {
+    mockQuery
+      .mockResolvedValueOnce(queryResult([existingRow]))
+      .mockResolvedValueOnce(queryResult([{ id: updated.instructor_id ?? INSTRUCTOR_ID }]))
+      .mockResolvedValueOnce(queryResult([{ id: 'vehicle-1' }]))
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }]))
+      .mockResolvedValueOnce(queryResult([{ ...existingRow, ...updated }]));
+  };
+
+  it('moved to another date: the student\'s upcoming events are re-synced', async () => {
+    queueReschedule({ date: new Date('2027-01-19T00:00:00.000Z') });
+    const { updateLesson } = await import('../services/lessonService');
+
+    await updateLesson(LESSON_ID, TENANT_ID, reschedulePayload({ date: '2027-01-19' }) as never, 'user-1');
+
+    expect(mockQueueStudentCalendarResync).toHaveBeenCalledWith(TENANT_ID, STUDENT_ID);
+  });
+
+  it('moved to another time on the same day: re-synced', async () => {
+    queueReschedule({ start_time: '09:00:00', end_time: '11:00:00' });
+    const { updateLesson } = await import('../services/lessonService');
+
+    await updateLesson(LESSON_ID, TENANT_ID, reschedulePayload({ startTime: '09:00:00', endTime: '11:00:00' }) as never, 'user-1');
+
+    expect(mockQueueStudentCalendarResync).toHaveBeenCalledWith(TENANT_ID, STUDENT_ID);
+  });
+
+  it('given to another instructor: re-synced', async () => {
+    queueReschedule({ instructor_id: 'instructor-2' });
+    const { updateLesson } = await import('../services/lessonService');
+
+    await updateLesson(LESSON_ID, TENANT_ID, reschedulePayload({ instructorId: 'instructor-2' }) as never, 'user-1');
+
+    expect(mockQueueStudentCalendarResync).toHaveBeenCalledWith(TENANT_ID, STUDENT_ID);
+  });
+
+  it('the same slot confirmed again (nothing moved): no re-sync', async () => {
+    queueReschedule({});
+    const { updateLesson } = await import('../services/lessonService');
+
+    await updateLesson(LESSON_ID, TENANT_ID, reschedulePayload() as never, 'user-1');
+
+    expect(mockQueueStudentCalendarResync).not.toHaveBeenCalled();
+  });
+
+  it('details edit (LessonDetailsPanel: type, cost, pickup, vehicle, note, lesson number): no re-sync', async () => {
+    mockQuery
+      .mockResolvedValueOnce(queryResult([existingRow]))
+      .mockResolvedValueOnce(queryResult([{ id: 'vehicle-1' }])) // vehicle check
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }]))
+      .mockResolvedValueOnce(queryResult([{ ...existingRow, notes: 'Bring glasses' }]));
+    const { updateLesson } = await import('../services/lessonService');
+
+    await updateLesson(
+      LESSON_ID,
+      TENANT_ID,
+      { lessonType: 'behind_wheel', cost: 75, pickupAddress: null, vehicleId: 'vehicle-1', notes: 'Bring glasses', lessonNumber: 3 } as never,
+      'user-1'
+    );
+
+    expect(mockQueueStudentCalendarResync).not.toHaveBeenCalled();
+  });
+
+  it('a failing re-sync never fails the move', async () => {
+    mockQueueStudentCalendarResync.mockRejectedValue(new Error('boom'));
+    queueReschedule({ date: new Date('2027-01-19T00:00:00.000Z') });
+    const { updateLesson } = await import('../services/lessonService');
+
+    await expect(
+      updateLesson(LESSON_ID, TENANT_ID, reschedulePayload({ date: '2027-01-19' }) as never, 'user-1')
+    ).resolves.toMatchObject({ id: LESSON_ID });
   });
 });
 
