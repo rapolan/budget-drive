@@ -181,7 +181,11 @@ describe('Hand out dialog - "How many" box shows what is typed, uses exactly tha
     fireEvent.click(screen.getByRole('button', { name: /^Hand out/ }));
     return (await screen.findByLabelText('How many')) as HTMLInputElement;
   }
-  const lastCount = () => vi.mocked(certificateStockApi.next).mock.calls.at(-1)?.[1];
+  // No Array.prototype.at: tsconfig's lib is ES2020 (at() is ES2022; @types/node 20 used to add it).
+  const lastCount = () => {
+    const calls = vi.mocked(certificateStockApi.next).mock.calls;
+    return calls[calls.length - 1]?.[1];
+  };
 
   it('clear, type "99": the box shows 99 and the next 99 forms are looked up', async () => {
     const user = userEvent.setup();

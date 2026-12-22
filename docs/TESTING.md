@@ -3615,6 +3615,22 @@ A fourth CI job, **Backend Smoke Start** (`smoke` in `.github/workflows/ci.yml`)
 
 ---
 
+### 2.130 @types/node follows Node 24 (chore/types-node-24)
+
+Replaces Dependabot #128 (`@types/node` 20 → 26, backend). Both packages move from `@types/node` ^20.14.10 (installed 20.19.43) to ^24.19.5, the Node major we run. `dependabot.yml` ignores `@types/node` >= 25 in both npm entries (OPERATIONS §11.1, §11.4).
+
+- **Type check:** the backend needed no change. The frontend had one error: `CertificateStockSection.test.tsx` used `Array.prototype.at`, which `@types/node` 20 declared globally. Version 24 leaves it to TypeScript's `lib`, and ours is ES2020. The test now reads the last call by index. `lib` stays ES2020 to match the build target.
+- **Runtime unchanged:** `dist` built from main and from this branch is byte-identical, for both the backend (564 files) and the frontend (3 files). Type packages don't change emitted code.
+- **Backend start:** `tools/smoke-start.js` on a throwaway local database (production env, no `.env`) passes: /health 200, nothing on stderr. Startup output can't differ, since `dist` is identical.
+- **Full suites:**
+  - Backend 2185 passed; the only failure is the known Windows line-ending matrix test.
+  - Frontend 1599 passed under `TZ=UTC` and `TZ=America/Los_Angeles`.
+  - tsc is clean in both packages, and lint is unchanged (141 / 111 warnings).
+  - The frontend build and the Caddy checker run in the Frontend Build & Type Check job.
+- **dependabot.yml:** valid against SchemaStore's `dependabot-2.0` schema. A misspelled key in either new ignore entry is rejected.
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.

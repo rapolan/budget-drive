@@ -770,6 +770,7 @@ An open PR whose branch was made before the job existed has no Backend Smoke Sta
 
 - **Express 5** (`express`, `@types/express`): major updates only. Moving to Express 5 is a planned upgrade of its own (#121 failed CI and was closed). Express 4 minor, patch and security updates still come.
 - `nodemon` 3.1.12–3.1.14 (a dev-only file watcher; those versions pull in a vulnerable `minimatch`).
+- **`@types/node` 25 and above** (backend and frontend): the Node type definitions follow the Node major we run (24). 24.x updates still come. A PR moving `@types/node` to a newer major than the Node we run is closed, not merged: the types would allow Node features that production doesn't have (#128, 20 → 26, was closed for this). Raise the limit with the yearly Node upgrade (§11.4).
 
 **dotenv is quiet.** From dotenv 17 on, every `dotenv.config()` prints "◇ injected env (N) from .env" unless told not to. Every call in the backend passes `quiet: true`, and a test (`dotenvQuiet.test.ts`) fails if a new one doesn't. Production has no `.env` file and works as before: the variables come from Railway.
 
@@ -802,8 +803,8 @@ Node puts out a new LTS line every October, and each line gets security fixes fo
 
 **Once a year, after the October LTS release** (and always at least 6 months before the current line's end of life), plan one PR that moves to the newest LTS:
 - `engines.node` in `backend/package.json` and `frontend/package.json` (Railway follows these; §10, ARCHITECTURE.md §79-80);
-- `node-version` in `.github/workflows/ci.yml` (three jobs) and `.github/workflows/dependency-audit.yml`;
-- `@types/node` to the same major;
+- `node-version` in `.github/workflows/ci.yml` (four jobs) and `.github/workflows/dependency-audit.yml`;
+- `@types/node` to the same major in both packages, and in `.github/dependabot.yml` raise both `@types/node` ignore lines (`versions: [">=25.0.0"]`) to the next major;
 - the full test suites on the old and the new Node, then the post-merge checks of §10.1.
 
 Don't skip a line just because nothing is broken: the move is smallest when it's done every year.
