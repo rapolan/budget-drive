@@ -93,10 +93,10 @@ jobs:
     name: Backend Smoke Start
     runs-on: ubuntu-latest
     timeout-minutes: 6
+    # NODE_ENV=production is set only on the migrate and start steps: on
+    # `npm ci` it would skip the devDependencies (TypeScript) the build needs.
     env:
       TZ: UTC
-      NODE_ENV: production
-      APP_ENV: production
       PORT: 4100
       DB_HOST: localhost
       DB_PORT: 5432
@@ -116,7 +116,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U postgres -d bdp_smoke"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -158,10 +158,16 @@ jobs:
 
       - name: Run migrations
         working-directory: backend
+        env:
+          NODE_ENV: production
+          APP_ENV: production
         run: npm run migrate
 
       - name: Start the built server and check /health
         working-directory: backend
+        env:
+          NODE_ENV: production
+          APP_ENV: production
         run: node tools/smoke-start.js
 
   frontend:
