@@ -12,6 +12,11 @@ import { startInstructorLicenseCron, stopInstructorLicenseCron } from './jobs/in
 
 const PORT = config.PORT;
 
+// DELIBERATE BREAK (throwaway branch tmp/smoke-start-break-demo, never merged):
+// a module that compiles but is missing at run time, like a broken dependency.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+require('./config/this-module-does-not-exist');
+
 // Start server
 const server = app.listen(PORT, '0.0.0.0', () => {
   console.log('==============================================');
