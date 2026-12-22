@@ -22,10 +22,18 @@ function filesUnder(dir: string, exts: string[]): string[] {
   return out;
 }
 
-/** The argument text of every `dotenv.config(...)` / `require('dotenv').config(...)` call. */
+/**
+ * The argument text of every dotenv config call:
+ *  - `dotenv.config(...)` (an import named dotenv);
+ *  - `require('dotenv').config(...)`;
+ *  - dotenv loaded by path, e.g.
+ *    `require(path.join(BACKEND_DIR, 'node_modules', 'dotenv')).config(...)`
+ *    (tools/local-env.js), which the first two patterns missed.
+ */
 function dotenvConfigCalls(source: string): string[] {
   const calls: string[] = [];
-  const re = /(?:\bdotenv|require\(\s*['"]dotenv['"]\s*\))\.config\(/g;
+  const re =
+    /(?:\bdotenv|require\(\s*(?:[\w.]+\([^()]*?)?['"](?:[^'"]*[/\\])?dotenv['"]\s*\)(?:\s*\))?)\s*\.config\(/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(source)) !== null) {
     let depth = 1;
@@ -66,7 +74,23 @@ describe('dotenv never prints at startup', () => {
     // The app's own two config modules must be among the calls checked.
     expect(found).toContain(path.join('src', 'config', 'env.ts'));
     expect(found).toContain(path.join('src', 'config', 'database.ts'));
+    // Loaded by path (require(path.join(..., 'dotenv'))): must be found too.
+    expect(found).toContain(path.join('tools', 'local-env.js'));
     expect(notQuiet).toEqual([]);
+  });
+
+  it('the call finder sees every way dotenv is loaded', () => {
+    const samples = [
+      `dotenv.config({ path: p })`,
+      `require('dotenv').config()`,
+      `require("dotenv").config({ quiet: true })`,
+      `require(path.join(BACKEND_DIR, 'node_modules', 'dotenv')).config({ path: x })`,
+      `require(path.resolve(__dirname, '../node_modules/dotenv')).config()`,
+    ];
+    for (const s of samples) expect(dotenvConfigCalls(s)).toHaveLength(1);
+    // Not dotenv: other modules' config() calls are ignored.
+    expect(dotenvConfigCalls(`require('winston').config()`)).toEqual([]);
+    expect(dotenvConfigCalls(`require(path.join(dir, 'my-dotenv-wrapper')).config()`)).toEqual([]);
   });
 
   describe('loading the app config prints nothing', () => {

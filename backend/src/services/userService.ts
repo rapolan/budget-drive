@@ -262,11 +262,12 @@ export const updateUserMembership = async (
   // Every change (role, status, instructor link) to an owner or admin - and
   // giving anyone the owner or admin role - is the owner's alone (§72).
   const existing = await query(
-    `SELECT role FROM user_tenant_memberships WHERE user_id = $1 AND tenant_id = $2`,
+    `SELECT role, instructor_id FROM user_tenant_memberships WHERE user_id = $1 AND tenant_id = $2`,
     [userId, tenantId]
   );
   if (existing.rows.length === 0) throw new AppError('Membership not found', 404);
   const currentRole: UserRole = existing.rows[0].role;
+  const previousInstructorId: string | null = existing.rows[0].instructor_id ?? null;
   assertCallerCanManage(callerRole, currentRole, updates.role);
 
   if (updates.role !== undefined) {
@@ -334,6 +335,15 @@ export const updateUserMembership = async (
   const updated = res.rows[0];
   if (updates.status !== undefined && updates.status !== 'active' && updated.instructor_id) {
     closeCalendarsForDepartedInstructor(updated.instructor_id, tenantId, 'membership_status');
+  } else if (currentRole === 'instructor' && updated.role !== 'instructor') {
+    // An instructor moved to another role (staff, admin, viewer...) while
+    // staying at the school: they no longer teach, so their calendars close
+    // exactly as for a departure (§95). Changing TO instructor does nothing
+    // here: the instructor connects Google and sets up a feed themselves.
+    // The instructor record linked before the change is the one to close,
+    // even if this same update re-linked or unlinked it.
+    const instructorId = previousInstructorId ?? updated.instructor_id;
+    if (instructorId) closeCalendarsForDepartedInstructor(instructorId, tenantId, 'role_changed');
   }
 
   return keysToCamel(updated) as UserTenantMembership;

@@ -8,6 +8,8 @@ import { asyncHandler } from '../middleware/errorHandler';
 import * as authService from '../services/authService';
 import * as userService from '../services/userService';
 import * as sessionService from '../services/sessionService';
+import { setLogDetails } from '../middleware/loggingMiddleware';
+import { maskEmail } from '../utils/redact';
 
 /**
  * @route   POST /api/v1/auth/login
@@ -16,6 +18,12 @@ import * as sessionService from '../services/sessionService';
  */
 export const login = asyncHandler(async (req: Request, res: Response) => {
   const { email, password } = req.body;
+
+  // A failed sign-in stays visible in the log as its request's warn line,
+  // named "Sign-in failed", with the email masked (j***@school.example) and
+  // never the password (§95). Set before the attempt: whatever refuses it
+  // (missing field, wrong password, no membership) writes the same line.
+  setLogDetails(res, { message: 'Sign-in failed', context: { email: maskEmail(email) } });
 
   // Validate required fields
   if (!email || !password) {
@@ -27,6 +35,9 @@ export const login = asyncHandler(async (req: Request, res: Response) => {
   }
 
   const result = await authService.login(email, password);
+
+  // Signed in: the same line (info) says so, with the same masked email.
+  setLogDetails(res, { message: 'Signed in' });
 
   res.json({
     success: true,

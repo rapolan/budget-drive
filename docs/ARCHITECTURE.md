@@ -3664,7 +3664,8 @@ Last lesson (Dec 14, James): <that lesson's after-lesson note>
 - when `updateInstructor` sets a status other than `active` (`inactive`, `on_leave`, `terminated`);
 - when `deleteInstructor` runs (sets `terminated`);
 - when `updateUserMembership` sets a membership linked to an instructor to anything other than `active`;
-- when `removeUserFromTenant` deletes such a membership.
+- when `removeUserFromTenant` deletes such a membership;
+- when `updateUserMembership` changes the role from `instructor` to another role (§95).
 
 It revokes the ICS feed token (`calendar_feed_token = NULL`) and calls `googleCalendarService.disconnect`, which deletes the BDP calendar from their Google account. Separately, every Google write and delete now goes through `getSyncableConnectionRow`, which returns a connection only if the instructor is `active` **and** has an `active` membership. The ICS feed (`getInstructorByFeedToken`) is served only for an `active` instructor. So even a connection or feed left over from before this change, or one whose disconnect failed, never receives new lesson data. An instructor who comes back reconnects Google and makes a new feed address from My Profile.
 
@@ -3690,6 +3691,44 @@ Replaces Dependabot #122 and #123. No migration, no new dependency, no change to
 **Dependabot:** the `/backend` npm entry ignores semver-major updates of `express` and `@types/express` (OPERATIONS §11.1).
 
 Tests: TESTING.md §2.128.
+
+---
+
+## 95. Calendar follow-ups to §93, and one log line per request (fix/calendar-followups-log-noise)
+
+No migration, no new dependency (`morgan` and `@types/morgan` were removed).
+
+**1. A role change away from instructor closes their calendars.** `userService.updateUserMembership`: when the membership's role was `instructor` and is now anything else (staff, admin, viewer...), `closeCalendarsForDepartedInstructor(instructorId, tenantId, 'role_changed')` runs, the same non-blocking path as a departure (§93): the ICS feed token is revoked and `googleCalendarService.disconnect` deletes the BDP calendar from their Google account. The instructor record linked before the change is the one closed. The Team page sends only `{ role }`, so the link stays. Changing *to* instructor does nothing automatically: the instructor connects Google and sets up a feed from My Profile. A change between two other roles does nothing, even for a member linked to an instructor record.
+
+**2. Moving a lesson refreshes the student's other events.** `lessonService.updateLesson` calls `triggerStudentCalendarResync` (§93) when `lessonWasMoved`:
+- the date, start time or end time differs from the stored value, or the instructor differs;
+- times are compared to the minute ("13:00" = "13:00:00"), the date as stored text;
+- SmartBookingForm's reschedule sends every schedule field, changed or not, so a field merely being present is not a move;
+- a details edit (LessonDetailsPanel: type, cost, pickup, vehicle, note, lesson number) re-syncs only the lesson itself, as before.
+
+The moved lesson syncs as before. A change of instructor already removed the event from the old instructor's calendar and created it on the new one (`removeLessonEventFromInstructorCalendar` + `syncLessonToGoogle`, each to its own calendar, with mapping rows keyed by lesson and instructor). That path was checked and had a test already. Now the student's other events are re-synced as well.
+
+**3. Logging: one line per request** (`middleware/loggingMiddleware.ts`, first middleware in `app.ts`). It is written on the response's `finish`, or on `close` if the client left first; a `logged` guard makes it once.
+
+| Status | Level | Line |
+|---|---|---|
+| below 400 | info | `HTTP Response`: method, path, status, duration, `userId` and `tenantId` when signed in |
+| 400-499 | warn | the same, plus `reason` (the AppError's message, or the HTTP status text), no stack |
+| 500 and above | warn | the same; the error itself is errorHandler's `Unhandled error` line at **error** level, with the stack |
+| slower than 1 s | at least warn | `slow: true` on the same line (the separate slow-request line is gone) |
+
+- **The double "HTTP Response":** the old middleware wrapped both `res.json` and `res.send`, and Express's `res.json` calls `res.send`, so every JSON response was logged twice. Also gone: the `HTTP Request` line on arrival, `morgan`'s access line, and `errorLoggingMiddleware` (an error-level `API Error` line with the redacted body for every refusal). So each request is now one line instead of four or five.
+- **Client errors aren't errors.** `errorHandler` puts a 4xx's reason on the request's line (`setLogDetails`) and logs only a 5xx itself. `logger.error` writes an error that carries a 4xx status (an AppError's `statusCode`, body-parser's `status`) as a warn line with its status and no stack, so a service that logs a caught `AppError(404)` no longer produces an error.
+- **Stacks:** real errors (error level) now keep their stack in every environment. It used to be dropped outside development, and the stack shown in production came from errorHandler's multi-line `console.error`.
+- **Never written:** request bodies, headers, query strings (`logPath` drops them; Google's OAuth callback carries `code` and `state` there, which `morgan` used to log), and the ICS feed token (`/calendar-feed/[redacted].ics`). `userId` and `tenantId` come from the verified session (`req.user`, `req.tenantId`), never from the client's `X-Tenant-ID` header.
+- **Sign-in:** `POST /auth/login` names its line `Sign-in failed` (warn) or `Signed in` (info), with the email masked by `utils/redact.ts maskEmail` (`j***@school.example`). Never the password. A refusal by the sign-in rate limit (429) comes before the controller, so it is a plain warn line with `reason: "Too Many Requests"`.
+- The ICS feed route's own `console.error` now goes through errorHandler (a 500 in the JSON envelope, logged once with the stack).
+
+**4. Port in use.** `index.ts` prints `utils/portInUseMessage.ts`: the port, and "stop that process, or set PORT to a free port". It no longer suggests the Windows-only `taskkill /F /IM node.exe /T`, which also ended every other Node process on the machine.
+
+**5. `tools/local-env.js` is quiet.** It loads dotenv by path (`require(path.join(..., 'dotenv'))`), which `dotenvQuiet.test.ts`'s call finder missed. It now passes `quiet: true`, and the finder also matches dotenv loaded by path (§94).
+
+Before/after log samples (production mode) are in the PR. Tests: TESTING.md §2.132.
 
 ---
 

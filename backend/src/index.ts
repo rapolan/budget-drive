@@ -9,6 +9,7 @@ import { getAppEnv, isStaging, resolveAppEnv } from './config/appEnv';
 import pool from './config/database';
 import { isEmailConfigured, getEmailEnvWarnings } from './config/email';
 import { startInstructorLicenseCron, stopInstructorLicenseCron } from './jobs/instructorLicenseCron';
+import { portInUseMessage } from './utils/portInUseMessage';
 
 const PORT = config.PORT;
 
@@ -76,8 +77,7 @@ process.on('unhandledRejection', (err: any) => {
 // Handle server-level errors (e.g., EADDRINUSE = port already in use)
 server.on('error', (err: NodeJS.ErrnoException) => {
   if (err.code === 'EADDRINUSE') {
-    console.error(`\n❌ Port ${PORT} is already in use!`);
-    console.error('Run: taskkill /F /IM node.exe /T  — then restart the server.\n');
+    console.error(`\n${portInUseMessage(PORT)}\n`);
   } else {
     console.error('Server error:', err);
   }

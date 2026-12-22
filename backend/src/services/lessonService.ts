@@ -91,6 +91,30 @@ const triggerStudentCalendarResync = (tenantId: string, studentId: string | null
   }
 };
 
+/** "13:00", "13:00:00" -> "13:00" (start/end times are stored to the minute). */
+const toHourMinute = (value: unknown): string => (typeof value === 'string' ? value.slice(0, 5) : '');
+
+/**
+ * Whether an update moved the lesson: another date, start or end time, or
+ * instructor than the stored one. Fields not sent count as unchanged.
+ * existingDateText is the stored date as text (never a parsed JS Date, see
+ * updateLesson).
+ */
+export const lessonWasMoved = (
+  existing: Pick<Lesson, 'startTime' | 'endTime' | 'instructorId'> & { existingDateText: string },
+  data: Partial<Lesson>
+): boolean => {
+  if (data.date !== undefined) {
+    const raw = data.date as unknown;
+    const newDate = raw instanceof Date ? raw.toISOString().slice(0, 10) : String(raw).slice(0, 10);
+    if (newDate !== existing.existingDateText) return true;
+  }
+  if (data.startTime !== undefined && toHourMinute(data.startTime) !== toHourMinute(existing.startTime)) return true;
+  if (data.endTime !== undefined && toHourMinute(data.endTime) !== toHourMinute(existing.endTime)) return true;
+  if (data.instructorId !== undefined && data.instructorId !== existing.instructorId) return true;
+  return false;
+};
+
 export const getAllLessons = async (
   tenantId: string,
   page: number = 1,
@@ -1250,6 +1274,15 @@ export const updateLesson = async (
     }
 
     triggerGoogleCalendarSync(id, updatedLesson.instructorId, tenantId);
+
+    // Moved to another day, time or instructor: the order of the student's
+    // lessons may have changed, so their other upcoming events ("Lesson N",
+    // progress, "Last lesson") are re-synced too (§95). Compared with what
+    // was stored, because SmartBookingForm sends every schedule field on a
+    // reschedule, changed or not.
+    if (lessonWasMoved(existing, data)) {
+      triggerStudentCalendarResync(tenantId, updatedLesson.studentId ?? existing.studentId);
+    }
 
     return updatedLesson;
   } catch (error) {

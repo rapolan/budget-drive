@@ -5,6 +5,11 @@
 
 import { Request, Response, NextFunction } from 'express';
 import { SchedulingConflict } from '../types';
+import { createLogger } from '../utils/logger';
+import { logPath } from '../utils/redact';
+import { setLogDetails, requestIdentity } from './loggingMiddleware';
+
+const errorLogger = createLogger('ErrorHandler');
 
 export class AppError extends Error {
   statusCode: number;
@@ -83,15 +88,21 @@ export const errorHandler = (
     isOperational = true;
   }
 
-  // Log error
-  console.error('Error:', {
-    message: err.message,
-    stack: err.stack,
-    statusCode,
-    isOperational,
-    path: req.path,
-    method: req.method,
-  });
+  // Logging (docs/ARCHITECTURE.md §95). A 4xx is an expected refusal (bad
+  // input, signed out, not allowed, not found): its reason goes on the
+  // request's single warn line, with no stack. Anything else is a real
+  // failure: an error line with the stack. Never the body or headers.
+  if (statusCode < 500) {
+    setLogDetails(res, { reason: message });
+  } else {
+    errorLogger.error('Unhandled error', err, {
+      method: req.method,
+      path: logPath(req.originalUrl || req.url || req.path),
+      statusCode,
+      isOperational,
+      ...requestIdentity(req),
+    });
+  }
 
   // Send response
   res.status(statusCode).json({

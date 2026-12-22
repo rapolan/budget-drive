@@ -37,7 +37,8 @@ const { spawn, spawnSync } = require('child_process');
 
 const BACKEND_DIR = path.resolve(__dirname, '..');
 const FRONTEND_DIR = path.resolve(BACKEND_DIR, '..', 'frontend');
-require(path.join(BACKEND_DIR, 'node_modules', 'dotenv')).config({ path: path.join(BACKEND_DIR, '.env') });
+// quiet: dotenv 17+ otherwise prints "injected env (N) from .env" (§94).
+require(path.join(BACKEND_DIR, 'node_modules', 'dotenv')).config({ path: path.join(BACKEND_DIR, '.env'), quiet: true });
 const { assertLocalSeedTarget, LOCAL_DB_PREFIX } = require(path.join(BACKEND_DIR, 'database', 'seedGuard'));
 
 const DB_NAME = `${LOCAL_DB_PREFIX}test`;

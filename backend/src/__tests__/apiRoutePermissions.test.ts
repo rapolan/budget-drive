@@ -174,8 +174,9 @@ describe('every API route has an explicit permission rule (deny by default)', ()
     const row = (r: FoundRoute) =>
       `${r.isPublic ? 'public   ' : ROLES.map((role, i) => (r.rule?.includes(role) ? 'OASVI'[i] : '-')).join(' ')}  ${r.key}`;
     const actual = routes.map(row).sort();
+    // \r?\n: a Windows checkout (core.autocrlf) has CRLF line endings.
     const pinned = readFileSync(join(__dirname, 'fixtures', 'routeRoleMatrix.txt'), 'utf8')
-      .split('\n')
+      .split(/\r?\n/)
       .filter((line) => line.trim() && !line.startsWith('#'))
       .sort();
     // toEqual, not a snapshot: a changed rule must be changed in the table by hand.

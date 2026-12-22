@@ -68,16 +68,21 @@ describe('redactSensitive - unit', () => {
   });
 });
 
-describe('errorLoggingMiddleware - no plaintext secrets reach the logs on a real request', () => {
-  let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
+// Request bodies are no longer logged at all (errorLoggingMiddleware is
+// gone, docs/ARCHITECTURE.md §95); these keep proving no submitted secret
+// reaches any log output on a real request through the real middleware chain.
+describe('no plaintext secrets reach the logs on a real request', () => {
+  let spies: Array<ReturnType<typeof vi.spyOn>>;
+  const allLoggedText = () =>
+    spies.flatMap((s) => s.mock.calls.map((call: unknown[]) => JSON.stringify(call))).join('\n');
 
   beforeEach(() => {
     resetMockQuery();
-    consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    spies = (['error', 'warn', 'info', 'log'] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}));
   });
 
   afterEach(() => {
-    consoleErrorSpy.mockRestore();
+    for (const s of spies) s.mockRestore();
   });
 
   it('a failed login never logs the submitted plaintext password', async () => {
@@ -87,9 +92,9 @@ describe('errorLoggingMiddleware - no plaintext secrets reach the logs on a real
     mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 0 }); // no user found -> AppError(401)
 
     await request(app).post('/api/v1/auth/login').send({ email: 'nobody@example.com', password: submittedPassword });
+    await new Promise((r) => setTimeout(r, 20)); // the request's line is written on 'finish'
 
-    const allLoggedText = consoleErrorSpy.mock.calls.map((call) => JSON.stringify(call)).join('\n');
-    expect(allLoggedText).not.toContain(submittedPassword);
+    expect(allLoggedText()).not.toContain(submittedPassword);
   });
 
   // A matching "failed signup never logs the plaintext password/code"
@@ -99,14 +104,18 @@ describe('errorLoggingMiddleware - no plaintext secrets reach the logs on a real
   // endpoint that already exists today (login).
 });
 
-describe('sanity: errorLoggingMiddleware does actually log something on a 401', () => {
-  it('console.error is called at least once for a failed login (proves the redaction test above is not vacuous)', async () => {
-    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+describe('sanity: a failed login is actually logged', () => {
+  it('as one warn line, nothing at error level (proves the test above is not vacuous)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     resetMockQuery();
     mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 0 });
     const { default: app } = await import('../app');
     await request(app).post('/api/v1/auth/login').send({ email: 'nobody@example.com', password: 'whatever123' });
-    expect(spy.mock.calls.length).toBeGreaterThan(0);
-    spy.mockRestore();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes('Sign-in failed'))).toHaveLength(1);
+    expect(error).not.toHaveBeenCalled();
+    warn.mockRestore();
+    error.mockRestore();
   });
 });

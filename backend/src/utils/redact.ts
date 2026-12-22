@@ -1,11 +1,12 @@
 /**
- * Redacts likely-sensitive values out of an arbitrary object before it's
- * logged. Built for errorLoggingMiddleware, which previously passed
- * req.body/req.query/req.params straight into Winston on every error - a
- * failed login or failed signup logged the submitted plaintext password
- * verbatim, which (per the existing BSV wallet-key safety precedent,
- * docs/ARCHITECTURE.md §23) persists indefinitely on this app's hosting
- * platform.
+ * Log redaction helpers.
+ *
+ * redactSensitive: redacts likely-sensitive values out of an arbitrary
+ * object before it's logged. Built for the old errorLoggingMiddleware, which
+ * passed req.body/req.query/req.params into the log on every error (a failed
+ * login logged the submitted password). Request bodies are no longer logged
+ * at all (docs/ARCHITECTURE.md §95); this stays for any object a caller does
+ * choose to log.
  *
  * A key is redacted if it exactly matches one of the known sensitive
  * field names this codebase actually uses, or matches /pass|token|secret|code/i
@@ -27,6 +28,30 @@ const ZIP_KEY_ALLOWLIST = new Set(['zipcode', 'zip_code', 'postalcode', 'postal_
 function isSensitiveKey(key: string): boolean {
   if (ZIP_KEY_ALLOWLIST.has(key.toLowerCase())) return false;
   return EXPLICIT_SENSITIVE_KEYS.has(key) || SENSITIVE_KEY_PATTERN.test(key);
+}
+
+/**
+ * An email shortened for a log line: the first character, "***", and the
+ * domain ("jordan.rivera@school.example" -> "j***@school.example"). Enough
+ * to tell one person's failed sign-ins apart from another's, not enough to
+ * read the address back. Anything that isn't a plausible address -> "***".
+ */
+export function maskEmail(email: unknown): string {
+  if (typeof email !== 'string') return '***';
+  const trimmed = email.trim().toLowerCase();
+  const at = trimmed.lastIndexOf('@');
+  if (at < 1 || at === trimmed.length - 1) return '***';
+  return `${trimmed[0]}***@${trimmed.slice(at + 1)}`;
+}
+
+/**
+ * The request's path as written to the log: never the query string (Google's
+ * OAuth callback carries `code` and `state` there), and the ICS feed token,
+ * which is the feed's only credential, replaced.
+ */
+export function logPath(originalUrl: string): string {
+  const path = originalUrl.split('?')[0].split('#')[0];
+  return path.replace(/(\/calendar-feed\/)[^/]+\.ics$/i, '$1[redacted].ics');
 }
 
 export function redactSensitive(value: unknown): unknown {

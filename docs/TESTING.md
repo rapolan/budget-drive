@@ -3661,6 +3661,31 @@ Replaces Dependabot #129 (vitest 4.1.12 → 5.1.2) and #134 (@vitest/coverage-v8
 
 ---
 
+### 2.132 Calendar follow-ups and one log line per request (fix/calendar-followups-log-noise)
+
+ARCHITECTURE §95. The new tests were written first and run against the old code: **19 of 41 failed**, every one on the behaviour being added; the 22 that passed were the cases that should not change.
+
+| File | New tests | Failed on old code | What they prove |
+|---|---|---|---|
+| `instructorLeavesCalendar.test.ts` | role instructor → staff / admin / viewer closes Google and the feed; to instructor, same role, or staff → admin closes nothing; a failing disconnect never fails the change | 4 | Team page payload `{ role }` |
+| `lessonServiceStudentCalendarResync.test.ts` | updateLesson re-syncs the student on another date, another time, another instructor; not on the same slot re-confirmed or a details edit; a failing re-sync never fails the move | 3 | real payloads: SmartBookingForm's reschedule (`scheduleFields`, no `studentId`) and LessonDetailsPanel's details edit |
+| `httpLogging.test.ts` (new) | /health is exactly one info line; a 401, a 404 and a bad-JSON 400 are one warn line each, nothing at error, no stack; a failed sign-in is one `Sign-in failed` warn line with `j***@school.example`, never the email or password; the ICS feed token and Google's `code`/`state` never appear; a 5xx is an error line with the stack; `logger.error` with an `AppError(404)` becomes a warn line without a stack | 9 | supertest through the real middleware chain, every console method and stdout/stderr captured |
+| `portInUseMessage.test.ts` (new) | names the port and PORT, no `taskkill` or other platform command; index.ts uses it | 2 | |
+| `dotenvQuiet.test.ts` | `tools/local-env.js` is among the calls found; the finder matches every way dotenv is loaded, and not other modules | 1 | |
+
+Changed to the new behaviour, for the reasons stated:
+- `logRedaction.test.ts`: the "sanity" test expected `console.error` on a failed login. It now expects one `Sign-in failed` warn line and nothing at error, and the password check covers every console method.
+- `apiRoutePermissions.test.ts`: the matrix fixture is read with `split(/\r?\n/)`. On a Windows checkout (`core.autocrlf`), CRLF line endings made the "known Windows line-ending matrix test" fail locally (§2.130, §2.131). CI was never affected.
+
+**Results:**
+- Backend: **2205 passed, 4 skipped, 0 failed** (217 files), against the local test database.
+- tsc and build are clean. Lint has 0 errors and 135 warnings (was 141, under the cap of 142).
+- The frontend is untouched.
+
+**Before/after log samples:** the built app (`dist/app.js`, `NODE_ENV=production`) on a local database, main against this branch, with GET /health and an unsigned GET /api/v1/students. /health went from 5 writes to 2: the one line, plus the pool's one-time "Database connected". The 401 went from 6 writes (an `API Error` error line, a 10-line stack, two "HTTP Response" lines and a morgan line) to 1 warn line. The samples are in the PR.
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.
