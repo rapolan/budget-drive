@@ -64,7 +64,7 @@ updates:
         update-types: ["minor", "patch"]
 
   # Every action in one weekly PR, majors included: the PR's own CI run uses
-  # each action it changes, so the three required checks test the update.
+  # each action it changes, so the required checks test the update.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

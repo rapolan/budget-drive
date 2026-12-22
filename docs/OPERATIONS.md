@@ -738,10 +738,33 @@ Dependabot checks every **Monday** (`.github/dependabot.yml`). Each week you can
 A minor/patch PR changes only `package-lock.json`. A major PR also changes `package.json`. No more than 5 open version-update PRs per area; GitHub keeps a separate limit for security PRs.
 
 **How to handle them:**
-- **Grouped minor/patch, security and GitHub Actions PRs:** wait until all three checks are green, then merge. If a check is red, don't merge: ask for it to be looked at.
+- **Grouped minor/patch, security and GitHub Actions PRs:** wait until all four checks are green, then merge. If a check is red, don't merge: ask for it to be looked at.
 - **Major PRs** (title says e.g. "from 7.0.13 to 10.1.4"): don't merge straight away. Each one is its own piece of work, with its own testing.
 - **Backup image PR:** merge only when **Backup Image Dry Run** is green. Railway rebuilds `bdp-backup` after the merge; check the next night's run is green (§8.1).
 - Merging a backend or frontend PR redeploys that service on Railway. Afterwards, check `/health` is `UP` (§7 step 22) and log in once.
+
+**The four required checks** (ruleset **Protect Main**) run on every PR to `main`, Dependabot's included:
+
+| Check | What it proves |
+|---|---|
+| Backend Build & Type Check | backend tsc, lint, migrations, tests, build |
+| Frontend Build & Type Check | frontend tsc, lint, tests, build, served by Caddy |
+| Backup Image Dry Run | the nightly backup image works (§8.6) |
+| **Backend Smoke Start** | the **built** backend actually starts as production runs it: fresh PostgreSQL 18, migrations, `node dist/index.js` with `NODE_ENV=production`; `/health` answers 200 within 60 s; nothing printed to stderr; clean shutdown. About 1 minute |
+
+**If Backend Smoke Start is red:** open the check → **Start the built server and check /health**. The log says `SMOKE START FAILED:` and the reason (didn't answer in 60 s, exited early, printed to stderr, or didn't shut down), followed by everything the server printed. Typical causes: a dependency update that breaks loading, a new startup warning, or a migration that fails on a fresh database. Don't merge; ask for it to be looked at. It uses no repository secrets: the database password is a fixed test value and the other secrets are random for each run.
+
+**Making it required (once, after the PR that adds it is merged):**
+
+1. GitHub → the **budget-drive** repository → **Settings** (top tab).
+2. Left menu, under **Code and automation** → **Rules** → **Rulesets**.
+3. Click **Protect Main**.
+4. Scroll to **Branch rules** → **Require status checks to pass** (already ticked) → click **+ Add checks**.
+5. Type `Backend Smoke Start` and pick it (the entry marked **GitHub Actions**). It is listed only after it has run at least once.
+6. Check the list now shows four checks: Backend Build & Type Check, Frontend Build & Type Check, Backup Image Dry Run, Backend Smoke Start.
+7. Scroll to the bottom → **Save changes**.
+
+An open PR whose branch was made before the job existed has no Backend Smoke Start result, so it can't merge until it is brought up to date. For a Dependabot PR, comment `@dependabot rebase`. For your own, press **Update branch**.
 
 **Ignored on purpose** (`ignore` in `dependabot.yml`, backend):
 
@@ -765,7 +788,7 @@ A minor/patch PR changes only `package-lock.json`. A major PR also changes `pack
 
 Pick a fixed day, e.g. the first Monday of the month, and put it in your calendar.
 
-1. **[GITHUB] Dependabot PRs.** Merge the grouped minor/patch, security and GitHub Actions PRs whose three checks are green (§11.1). List the major PRs still open, and pick at most one to work on this month.
+1. **[GITHUB] Dependabot PRs.** Merge the grouped minor/patch, security and GitHub Actions PRs whose four checks are green (§11.1). List the major PRs still open, and pick at most one to work on this month.
 2. **[GITHUB] Dependency Audit is green.** Actions → **Dependency Audit**: the latest run is green. If it's red, check that each finding has a PR open or planned (§11.2).
 3. **[YOUR LAPTOP] Restore test** (§8.4) with the newest nightly file. Write the counts in your calendar note.
 4. **[YOUR LAPTOP] Manual backup** (§8.3), if you didn't make one this month.

@@ -3577,6 +3577,44 @@ See `docs/ARCHITECTURE.md` §94.
 
 ---
 
+### 2.129 Backend Smoke Start (CI, ci/backend-smoke-start)
+
+A fourth CI job, **Backend Smoke Start** (`smoke` in `.github/workflows/ci.yml`), proves on every PR that the built server starts as production runs it (OPERATIONS §11.1).
+
+**What it runs:**
+
+1. A PostgreSQL 18 service container, `npm ci`, and `npm run build`.
+2. Throwaway secrets, random and masked: `JWT_SECRET` and the Google Calendar values, so `env.ts`'s Google checks run as in production. The database password is a fixed CI value. Email is off.
+3. `npm run migrate`, then `node tools/smoke-start.js`.
+
+`NODE_ENV=production` is set only on the last two steps; on `npm ci` it would skip TypeScript.
+
+**`backend/tools/smoke-start.js`** starts `node dist/index.js` and polls `GET /health`. After a 200 it waits 2 s, then sends SIGTERM. It fails, and prints the server's stderr and the last 60 lines of stdout (secret values redacted), when:
+
+- no 200 arrives within 60 s (`SMOKE_TIMEOUT_SECONDS`);
+- the server exits early;
+- anything at all is printed to stderr;
+- the server doesn't exit 0 within 15 s of SIGTERM;
+- a secret it was given appears in its output.
+
+**Run it locally:** build, then run it from `backend/` with the server's variables set and a throwaway local database. Set `SMOKE_CWD` to an empty folder so your own `backend/.env` isn't read. On Windows the graceful shutdown can't be caught, so the exit-code check is skipped there.
+
+**Checked locally** on a throwaway database, before CI:
+
+| Case | Result |
+|---|---|
+| normal start | pass: /health 200 in 1.6 s, nothing on stderr |
+| `JWT_SECRET` empty | fail: "exited before /health answered", stderr shows "Missing required environment variable: JWT_SECRET" |
+| wrong database password for the server | fail after the timeout: last answer 503 `"database":"unreachable"`, stderr shows the auth errors |
+| `APP_ENV=prodution` (typo) | fail: "printed to stderr", shows the APP_ENV warning |
+
+**In CI:**
+
+- **#131: green.** The first run was red for a real reason in the job itself: `NODE_ENV=production` on `npm ci` skipped TypeScript (exit 127). After the fix, the job took **40 s** in total. /health answered in 0.5 s, followed by "Shutting down gracefully... HTTP server closed... Database connections closed".
+- **Deliberate break, throwaway draft PR #132** (branch `tmp/smoke-start-break-demo`, closed and deleted): `index.ts` required a module that doesn't exist. tsc, lint and the unit tests don't see it. Backend Build & Type Check, Frontend and Backup stayed green, and **Backend Smoke Start failed** with "the server exited before /health answered (code 1)" and `Cannot find module './config/this-module-does-not-exist'`. Run: https://github.com/rapolan/budget-drive/actions/runs/50933212519
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.
