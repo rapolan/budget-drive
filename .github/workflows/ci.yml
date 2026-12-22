@@ -82,6 +82,88 @@ jobs:
         working-directory: backend
         run: npm run build
 
+  smoke:
+    # Proves the BUILT server starts as production runs it (docs/OPERATIONS.md
+    # section 11, docs/TESTING.md section 2.129): a fresh PostgreSQL 18,
+    # migrations, then `node dist/index.js` with NODE_ENV=production. Fails if
+    # /health isn't 200 within 60 s, the server exits early or doesn't shut
+    # down cleanly, or it prints anything to stderr (backend/tools/smoke-start.js).
+    # Test-only values: the database password is a fixed CI value, the secrets
+    # are random per run. No repository secrets, so Dependabot PRs run it too.
+    name: Backend Smoke Start
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      TZ: UTC
+      NODE_ENV: production
+      APP_ENV: production
+      PORT: 4100
+      DB_HOST: localhost
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: ci-only-smoke-password
+      DB_NAME: bdp_smoke
+      FRONTEND_URL: http://localhost:5173
+      BSV_ENABLED: 'false'
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-only-smoke-password
+          POSTGRES_DB: bdp_smoke
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Build backend
+        working-directory: backend
+        run: npm run build
+
+      # Random, masked, used once. Google Calendar is configured (as in
+      # production) so env.ts's startup checks for it run too; nothing calls
+      # Google during a start. Email stays off (no SMTP_*), as in staging.
+      - name: Make throwaway secrets
+        run: |
+          set -euo pipefail
+          for name in JWT_SECRET GOOGLE_OAUTH_CLIENT_SECRET GOOGLE_OAUTH_STATE_SECRET GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY; do
+            value="$(openssl rand -hex 32)"
+            echo "::add-mask::${value}"
+            echo "${name}=${value}" >> "$GITHUB_ENV"
+          done
+          {
+            echo "GOOGLE_OAUTH_CLIENT_ID=ci-smoke-test.apps.googleusercontent.com"
+            echo "GOOGLE_OAUTH_REDIRECT_URI=http://localhost:4100/api/v1/google-calendar/oauth-callback"
+          } >> "$GITHUB_ENV"
+
+      - name: Run migrations
+        working-directory: backend
+        run: npm run migrate
+
+      - name: Start the built server and check /health
+        working-directory: backend
+        run: node tools/smoke-start.js
+
   frontend:
     name: Frontend Build & Type Check
     runs-on: ubuntu-latest
