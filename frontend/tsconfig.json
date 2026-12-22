@@ -5,6 +5,10 @@
     "lib": ["ES2020", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "skipLibCheck": true,
+    /* TypeScript 6 no longer loads every installed @types package by
+       default (types now defaults to []). Node's types were loaded that way
+       until 5.9; tests use process and node:fs. Listed explicitly. */
+    "types": ["node"],
 
     /* Bundler mode */
     "moduleResolution": "bundler",
@@ -21,8 +25,9 @@
     "noFallthroughCasesInSwitch": true,
     "forceConsistentCasingInFileNames": true,
 
-    /* Path aliases */
-    "baseUrl": ".",
+    /* Path aliases. No baseUrl (deprecated in TypeScript 6, removed in 7):
+       "paths" entries resolve from this file's folder. Vite and Vitest set
+       the same "@" alias themselves (vite.config.ts, vitest.config.ts). */
     "paths": {
       "@/*": ["./src/*"]
     }

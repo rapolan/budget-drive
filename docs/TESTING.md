@@ -3686,6 +3686,25 @@ Changed to the new behaviour, for the reasons stated:
 
 ---
 
+### 2.133 TypeScript 6, backend and frontend (chore/typescript-6)
+
+ARCHITECTURE §96. Replaces Dependabot #138. No test changes: this is a compiler and config change, so the evidence is that everything still compiles, emits the same, runs and passes.
+
+- **Emitted code:** the backend was built from the same sources with 5.9.3 (main's tsconfig) and 6.0.3 (the new one). All 284 `.js` and `.d.ts` files are byte-identical, and the 284 source maps differ only in their recorded source path. Comparing against a separate main checkout instead shows 8 "different" files, but those are only Windows checkout line endings inside SQL template strings. The frontend's JS and CSS bundles are byte-identical to main's; `index.html` differs only in checkout line endings.
+- **tsc:** clean in both packages, with no `ignoreDeprecations`.
+- **Lint:** 0 errors in both; backend 135 and frontend 111 warnings, unchanged. typescript-eslint 8.76 raised no unsupported-version warning.
+- **ts-node 10.9.2:**
+  - a type-checked run and a `--transpile-only` run both work;
+  - the dev server (`ts-node src/index.ts`, as nodemon runs it) answered /health 200 in 10 s on the local dev database;
+  - seedGuard's ts-node run of `seedLocalTestData.ts` passes in the suite.
+- **Smoke start** (`tools/smoke-start.js`): built `dist` on a fresh local throwaway database (16 migrations), production env and no `.env`. /health 200 in 1.1 s, nothing on stderr, clean shutdown; the database was dropped afterwards. Run from a copy without `backend/.env`: with the developer's `.env` present, its own SMTP warning goes to stderr, which CI never has.
+- **Suites** (JSON reports, run one after another):
+  - backend 2205 passed, 4 skipped, 0 failed (2209), against the local test database;
+  - frontend 1599 passed, 0 skipped, 0 failed under both `TZ=UTC` and `TZ=America/Los_Angeles`.
+- **Caddy checker:** runs in the Frontend Build & Type Check job (Caddy isn't installed locally). The served files are byte-identical to main's.
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.
