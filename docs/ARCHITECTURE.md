@@ -3732,4 +3732,31 @@ Before/after log samples (production mode) are in the PR. Tests: TESTING.md §2.
 
 ---
 
+## 96. TypeScript 6, backend and frontend together (chore/typescript-6)
+
+Replaces Dependabot #138 (typescript 5.9.3 → 6.0.3, backend only). Both packages are now on `typescript` ^6.0.3. TypeScript 6 is the last version with the JavaScript compiler API, and the bridge to 7 (the native compiler, §11.1's ignore). Everything 6 reports as deprecated is fixed, not silenced: there is no `ignoreDeprecations` anywhere. No migration, no new dependency.
+
+**Why #138 failed:** `tsc` stopped with `TS5107: Option 'moduleResolution=node10' is deprecated and will stop functioning in TypeScript 7.0`. The backend's `"moduleResolution": "node"` is that option.
+
+**Backend (`backend/tsconfig.json`):** `"moduleResolution": "bundler"` replaces `"node"`, and `"module"` stays `"commonjs"` (TypeScript 6 allows this pair). The emitted JavaScript is unchanged: built from the same sources, all 284 `.js` and `.d.ts` files are byte-identical to TypeScript 5.9's. The source maps match apart from their recorded source path.
+
+`"module": "node20"` (or `nodenext`) was tried and rejected. It makes TypeScript treat our `await import('../x')` calls as real ES-module imports: they would need `.js` extensions and would load differently at runtime, for 40 errors and a changed build.
+
+**Frontend (`frontend/tsconfig.json`):**
+- `baseUrl` removed (`TS5101`: deprecated in 6, gone in 7). `paths` (`"@/*": ["./src/*"]`) resolves from the tsconfig's own folder without it. Vite and Vitest set the same `@` alias themselves, so the bundle doesn't depend on it.
+- `"types": ["node"]` added. TypeScript 6 no longer loads every installed `@types/*` package (`types` now defaults to `[]`). Tests use `process` and `node:fs`, which `@types/node` provided implicitly until 5.9. The backend already listed it.
+- The build's JS and CSS are byte-identical to main's. `index.html` differs only in a Windows checkout's line endings.
+
+**Tools that use TypeScript:**
+- **typescript-eslint** 8.76 (peer `>=4.8.4 <6.1.0`) accepts 6.0.3. Lint is clean in both packages with the same warning counts.
+- **ts-node** 10.9.2 works:
+  - `npm run dev` (nodemon → `ts-node src/index.ts`, type-checked) starts and answers /health;
+  - `ts-node --transpile-only` (seedGuard's run of `seedLocalTestData.ts`) passes in the suite.
+  - The seed and staging scripts run from `dist` (plain `node`).
+- **Vite, @vitejs/plugin-react and Vitest** don't type-check with TypeScript (esbuild strips types), so they're unaffected.
+
+Tests: TESTING.md §2.133.
+
+---
+
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).
