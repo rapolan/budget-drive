@@ -8,7 +8,7 @@ import * as tenantController from '../controllers/tenantController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
 import { requireRole, allowAnyRole } from '../middleware/requireRole';
-import { validateNumberFloors, NumberFloorRule, TRAINING_HOURS_MAX } from '../middleware/validate';
+import { validateHexColor, validateNumberFloors, NumberFloorRule, TRAINING_HOURS_MAX } from '../middleware/validate';
 
 // The school's number settings (fix/112-followups, docs/ARCHITECTURE.md
 // section 87): 0 is accepted where it means something - a 0-hour late
@@ -79,6 +79,7 @@ router.put(
   requireTenantContext,
   requireRole('owner'),
   validateNumberFloors(TENANT_SETTINGS_NUMBER_FLOORS),
+  validateHexColor('primaryColor', 'Brand color'),
   tenantController.updateTenantSettings
 );
 

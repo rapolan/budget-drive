@@ -335,12 +335,12 @@ export const LessonsCalendarView = forwardRef<LessonsCalendarViewRef, LessonsCal
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="bg-status-info-bg rounded-xl p-4 border border-status-info-border">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-primary rounded-lg">
-              <CalendarDays className="h-5 w-5 text-white" />
+            <div className="p-2 bg-accent-soft rounded-lg">
+              <CalendarDays className="h-5 w-5 text-primary" />
             </div>
             <div>
               <p className="text-2xl font-bold text-status-info-text">{monthlyStats.totalLessons}</p>
-              <p className="text-xs text-primary font-medium">Lessons This Month</p>
+              <p className="text-xs text-status-info-text font-medium">Lessons This Month</p>
             </div>
           </div>
         </div>
@@ -393,7 +393,7 @@ export const LessonsCalendarView = forwardRef<LessonsCalendarViewRef, LessonsCal
               onClick={() => setSelectedInstructorId(ALL_INSTRUCTORS)}
               className={`flex items-center px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 ${
                 selectedInstructorId === ALL_INSTRUCTORS
-                  ? 'bg-primary text-white shadow-md'
+                  ? 'bg-accent-soft text-primary shadow-md'
                   : 'bg-surface2 text-tx-secondary hover:bg-surface3'
               }`}
             >
@@ -413,12 +413,12 @@ export const LessonsCalendarView = forwardRef<LessonsCalendarViewRef, LessonsCal
                   title={inst.fullName}
                   className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg transition-all duration-200 ${
                     isSelected
-                      ? 'bg-primary text-white shadow-md'
+                      ? 'bg-accent-soft text-primary shadow-md'
                       : 'bg-surface2 text-tx-secondary hover:bg-surface3'
                   }`}
                 >
                   <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold ${
-                    isSelected ? 'bg-white/20 text-white' : 'bg-surface3 text-tx-secondary'
+                    isSelected ? 'bg-surface text-primary' : 'bg-surface3 text-tx-secondary'
                   }`}>
                     {initials}
                   </div>
@@ -560,7 +560,7 @@ export const LessonsCalendarView = forwardRef<LessonsCalendarViewRef, LessonsCal
                     !calendarDay.isCurrentMonth
                       ? 'text-tx-muted'
                       : isTodayDate
-                      ? 'flex h-8 w-8 items-center justify-center rounded-full bg-primary text-white shadow-md'
+                      ? 'flex h-8 w-8 items-center justify-center rounded-full bg-accent-soft text-primary shadow-md'
                       : 'text-tx-primary'
                   }`}
                 >
@@ -582,7 +582,7 @@ export const LessonsCalendarView = forwardRef<LessonsCalendarViewRef, LessonsCal
 
                 {/* Today badge */}
                 {isTodayDate && (
-                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-primary text-white animate-pulse">
+                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-accent-soft text-primary animate-pulse">
                     TODAY
                   </span>
                 )}
@@ -691,7 +691,7 @@ export const LessonsCalendarView = forwardRef<LessonsCalendarViewRef, LessonsCal
                 <p className="text-xs font-semibold text-tx-muted uppercase tracking-wider mb-1.5">Lessons</p>
                 <div className="flex flex-wrap gap-2">
                   {data.scheduled > 0 && (
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-status-info-bg text-primary font-medium">
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-status-info-bg text-status-info-text font-medium">
                       {data.scheduled} scheduled
                     </span>
                   )}

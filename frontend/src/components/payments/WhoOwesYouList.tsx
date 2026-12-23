@@ -9,6 +9,7 @@ import { paymentsApi } from '@/api';
 import type { WhoOwesYouRow } from '@/types';
 import { formatMoney } from '@/utils/moneyFormat';
 import { getCloseOutReasonLabel } from '@/utils/closeOutReasons';
+import { Button } from '@/components/common/Button';
 
 interface WhoOwesYouListProps {
   // Opens that student's existing PaymentHistoryModal (Payments.tsx
@@ -132,7 +133,7 @@ export const WhoOwesYouList: React.FC<WhoOwesYouListProps> = ({
                 onSelectStudent(row);
               }
             }}
-            className="w-full flex items-center justify-between gap-3 rounded-lg border border-edge p-3 text-left hover:bg-surface2 transition-colors cursor-pointer"
+            className="w-full flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 rounded-lg border border-edge p-3 text-left hover:bg-surface2 transition-colors cursor-pointer"
           >
             <div className="min-w-0">
               <p className="text-sm font-medium text-tx-primary truncate">{row.studentName}</p>
@@ -147,7 +148,9 @@ export const WhoOwesYouList: React.FC<WhoOwesYouListProps> = ({
                   : 'No payments on file'}
               </p>
             </div>
-            <div className="flex items-center gap-3 flex-shrink-0">
+            {/* On phones the badge, amount and 44px buttons are wider than the
+                row, so they wrap instead of pushing the page sideways. */}
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 sm:flex-shrink-0">
               {/* Payments-adjustments: a row on an agreed arrangement shows
                   an amber "Payment arrangement" badge INSTEAD OF the red
                   age-bucket badge - the whole point of the marker is to
@@ -171,18 +174,18 @@ export const WhoOwesYouList: React.FC<WhoOwesYouListProps> = ({
               <span className="text-sm font-semibold text-status-danger-text">
                 {formatMoney(row.amountOwed)}
               </span>
-              <button
+              <Button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   onRecordPayment(row);
                 }}
-                className="inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-medium text-white hover:brightness-90 transition-all"
+                size="sm"
                 title={`Record a payment from ${row.studentName}`}
               >
                 <DollarSign className="h-3.5 w-3.5" />
                 Record payment
-              </button>
+              </Button>
               {canManageStudents && (
                 <ActionMenu label={`More actions for ${row.studentName}`} items={rowMenuItems(row)} />
               )}

@@ -10,16 +10,17 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const variantClasses: Record<ButtonVariant, string> = {
-  primary: 'bg-primary text-white hover:brightness-90 focus-visible:ring-primary',
+  primary: 'bg-action text-on-action hover:opacity-90 focus-visible:ring-primary',
   secondary:
-    'bg-surface text-tx-secondary border border-edge-strong hover:bg-surface2 focus-visible:ring-edge-strong',
-  ghost: 'text-tx-muted hover:text-tx-secondary hover:bg-surface2 focus-visible:ring-edge-strong',
+    'bg-surface text-tx-secondary border border-edge-strong hover:bg-surface2 focus-visible:ring-primary',
+  ghost: 'text-tx-muted hover:text-tx-secondary hover:bg-surface2 focus-visible:ring-primary',
   destructive: 'bg-red-600 text-white hover:brightness-90 focus-visible:ring-red-500',
 };
 
 const sizeClasses: Record<ButtonSize, string> = {
-  sm: 'px-3 py-1.5 text-sm gap-1.5',
-  md: 'px-4 py-2 text-sm gap-2',
+  // Touch height (44px) on phones, compact from the sm breakpoint up.
+  sm: 'min-h-[44px] sm:min-h-[36px] px-3 py-1.5 text-sm gap-1.5',
+  md: 'min-h-[44px] px-4 py-2 text-sm gap-2',
 };
 
 /**
@@ -27,6 +28,9 @@ const sizeClasses: Record<ButtonSize, string> = {
  * (unlike FilterButton's dynamic `focus:ring-${variant}-500` classes, which
  * Tailwind's static JIT scanner can't detect and so mostly don't generate
  * any CSS at all).
+ *
+ * `primary` is near-black in light mode and near-white in dark - the `action`
+ * pair, never the school color (docs/ARCHITECTURE.md section 99).
  */
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ variant = 'primary', size = 'md', loading = false, disabled, className = '', children, ...rest }, ref) => {
@@ -35,7 +39,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         ref={ref}
         type={rest.type ?? 'button'}
         disabled={disabled || loading}
-        className={`inline-flex items-center justify-center rounded-lg font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 ${sizeClasses[size]} ${variantClasses[variant]} ${className}`}
+        className={`inline-flex items-center justify-center rounded-full font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${sizeClasses[size]} ${variantClasses[variant]} ${className}`}
         {...rest}
       >
         {loading && (

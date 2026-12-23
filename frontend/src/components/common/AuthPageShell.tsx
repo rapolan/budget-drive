@@ -31,7 +31,7 @@ interface AuthPageShellProps {
  * The card itself (bg-surface/50 backdrop-blur-2xl, a light 1px border,
  * an inner top highlight, a soft shadow) is still built only from
  * existing semantic tokens (bg-surface, border-edge-glass, the tenant's
- * own --color-primary-rgb) - no new tokens added to index.css/tailwind
+ * own --accent-raw-rgb) - no new tokens added to index.css/tailwind
  * config, per the explicit constraint.
  */
 export const AuthPageShell: React.FC<AuthPageShellProps> = ({
@@ -68,8 +68,8 @@ export const AuthPageShell: React.FC<AuthPageShellProps> = ({
         style={{
           background:
             'linear-gradient(135deg, ' +
-            'rgb(var(--color-primary-rgb) / 0.55) 0%, ' +
-            'rgb(var(--color-primary-rgb) / 0.25) 35%, ' +
+            'rgb(var(--accent-raw-rgb) / 0.55) 0%, ' +
+            'rgb(var(--accent-raw-rgb) / 0.25) 35%, ' +
             'rgb(var(--bg-base-rgb)) 70%)',
         }}
         aria-hidden="true"
@@ -78,17 +78,17 @@ export const AuthPageShell: React.FC<AuthPageShellProps> = ({
           a glass surface needs something vivid to sit on top of. */}
       <div
         className="pointer-events-none absolute -top-32 -left-32 w-[32rem] h-[32rem] rounded-full blur-3xl opacity-40 dark:opacity-50"
-        style={{ background: 'rgb(var(--color-primary-rgb))' }}
+        style={{ background: 'rgb(var(--accent-raw-rgb))' }}
         aria-hidden="true"
       />
       <div
         className="pointer-events-none absolute top-1/3 -right-40 w-[36rem] h-[36rem] rounded-full blur-3xl opacity-30 dark:opacity-40"
-        style={{ background: 'rgb(var(--color-primary-rgb) / 0.8)', filter: 'hue-rotate(35deg)' }}
+        style={{ background: 'rgb(var(--accent-raw-rgb) / 0.8)', filter: 'hue-rotate(35deg)' }}
         aria-hidden="true"
       />
       <div
         className="pointer-events-none absolute -bottom-40 left-1/4 w-[28rem] h-[28rem] rounded-full blur-3xl opacity-30 dark:opacity-40"
-        style={{ background: 'rgb(var(--color-primary-rgb))', filter: 'hue-rotate(-30deg)' }}
+        style={{ background: 'rgb(var(--accent-raw-rgb))', filter: 'hue-rotate(-30deg)' }}
         aria-hidden="true"
       />
 
@@ -112,7 +112,7 @@ export const AuthPageShell: React.FC<AuthPageShellProps> = ({
                     <li key={b} className="flex items-start gap-3 text-tx-secondary">
                       <span
                         className="mt-1.5 h-1.5 w-1.5 rounded-full flex-shrink-0"
-                        style={{ background: 'rgb(var(--color-primary-rgb))' }}
+                        style={{ background: 'rgb(var(--accent-raw-rgb))' }}
                       />
                       <span className="text-base">{b}</span>
                     </li>

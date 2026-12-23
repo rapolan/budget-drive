@@ -75,10 +75,10 @@ describe('LessonsCalendarView - hostile clock (tenant America/Los_Angeles, brows
   it("highlights the calendar cell matching the tenant's today, not the browser's", () => {
     renderCalendar();
     // The today cell's day number gets a distinct filled-circle style
-    // (bg-primary text-white) - day "1" (2026-03-01, the tenant's today)
+    // (bg-accent-soft text-primary) - day "1" (2026-03-01, the tenant's today)
     // should carry it; other "1"s in the grid (adjacent months) should not.
     const dayCells = screen.getAllByText('1');
-    const highlighted = dayCells.some((el) => el.className.includes('bg-primary') && el.className.includes('text-white'));
+    const highlighted = dayCells.some((el) => el.className.includes('bg-accent-soft') && el.className.includes('text-primary'));
     expect(highlighted).toBe(true);
   });
 

@@ -155,8 +155,8 @@ export const OnboardingWizardPage: React.FC = () => {
       }
     >
       <div className="text-center mb-6">
-        <div className="inline-flex items-center justify-center w-14 h-14 bg-primary rounded-2xl shadow-lg mb-3">
-          <Car className="h-7 w-7 text-white" />
+        <div className="inline-flex items-center justify-center w-14 h-14 bg-accent-soft rounded-2xl shadow-lg mb-3">
+          <Car className="h-7 w-7 text-primary" />
         </div>
         <h1 className="text-xl font-bold tracking-tight text-tx-primary">Set up your school</h1>
       </div>

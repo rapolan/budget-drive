@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Calendar, Copy, RefreshCw, Check, ExternalLink, ChevronDown, ChevronUp } from 'lucide-react';
 import { calendarFeedApi } from '@/api';
+import { Button } from '@/components/common/Button';
 
 interface CalendarSyncProps {
   instructorId: string;
@@ -123,10 +124,10 @@ export const CalendarSync: React.FC<CalendarSyncProps> = ({ instructorId }) => {
                 type="button"
                 onClick={copyToClipboard}
                 title="Copy URL to clipboard"
-                className={`px-4 py-2 rounded-lg transition-all flex items-center gap-2 font-medium ${
+                className={`px-4 py-2 rounded-full transition-all flex items-center gap-2 font-medium ${
                   copied
                     ? 'bg-status-success-text text-white'
-                    : 'bg-primary text-white hover:brightness-90 hover:bg-primary'
+                    : 'bg-action text-on-action hover:opacity-90'
                 }`}
               >
                 {copied ? (
@@ -250,11 +251,11 @@ export const CalendarSync: React.FC<CalendarSyncProps> = ({ instructorId }) => {
           <p className="text-sm text-tx-muted mb-6 max-w-md mx-auto">
             Enable calendar sync to generate a feed URL that the instructor can subscribe to in their calendar app.
           </p>
-          <button
+          <Button
             type="button"
             onClick={() => setupMutation.mutate()}
             disabled={setupMutation.isPending}
-            className="px-6 py-3 bg-primary text-white rounded-lg hover:brightness-90 hover:bg-primary transition-colors flex items-center gap-2 mx-auto font-medium"
+            className="mx-auto"
           >
             {setupMutation.isPending ? (
               <>
@@ -267,7 +268,7 @@ export const CalendarSync: React.FC<CalendarSyncProps> = ({ instructorId }) => {
                 Enable Calendar Sync
               </>
             )}
-          </button>
+          </Button>
         </div>
       )}
     </div>

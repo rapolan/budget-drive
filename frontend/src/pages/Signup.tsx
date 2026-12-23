@@ -6,6 +6,7 @@ import { signupApi } from '@/api/signup';
 import { useAuth } from '@/contexts/AuthContext';
 import { CURRENT_TERMS_VERSION } from '@/content/legalContent';
 import { AuthPageShell, GlassInput } from '@/components/common';
+import { Button } from '@/components/common/Button';
 
 const BENEFITS = [
   'Scheduling, payments, and student records in one place',
@@ -107,8 +108,8 @@ export const SignupPage: React.FC = () => {
   return (
     <AuthPageShell headline="Set up your school in a few minutes" benefits={BENEFITS}>
       <div className="text-center mb-7">
-        <div className="inline-flex items-center justify-center w-14 h-14 bg-primary rounded-2xl shadow-lg mb-4">
-          <Car className="h-7 w-7 text-white" />
+        <div className="inline-flex items-center justify-center w-14 h-14 bg-accent-soft rounded-2xl shadow-lg mb-4">
+          <Car className="h-7 w-7 text-primary" />
         </div>
         <h1 className="text-2xl font-bold tracking-tight text-tx-primary">Create your school's account</h1>
         <p className="text-tx-secondary mt-1 text-sm">Set up your driving school in a few minutes</p>
@@ -230,10 +231,10 @@ export const SignupPage: React.FC = () => {
             </label>
           </div>
 
-          <button
+          <Button
             type="submit"
             disabled={isSubmitting}
-            className="w-full h-12 bg-primary text-white rounded-[14px] font-medium hover:brightness-90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center"
+            className="w-full h-12"
           >
             {isSubmitting ? (
               <svg className="animate-spin h-5 w-5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -247,7 +248,7 @@ export const SignupPage: React.FC = () => {
             ) : (
               'Create Account'
             )}
-          </button>
+          </Button>
         </form>
       )}
 

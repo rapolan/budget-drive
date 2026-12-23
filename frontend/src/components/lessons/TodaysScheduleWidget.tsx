@@ -22,7 +22,7 @@ interface LessonActionButtonsProps {
   onComplete: () => void;
   onNoShow: () => void;
   onCancel: () => void;
-  // 'now' (on the primary-colored "Now" card) needs light-on-dark buttons;
+  // 'now' (on the school-tinted "Now" card) leads with the main button;
   // 'pastDue' (on the warning-colored "Needs marking" card) needs buttons
   // that read against a light amber background. Same three actions, same
   // handlers - only the surrounding card's palette differs.
@@ -38,9 +38,9 @@ const LessonActionButtons: React.FC<LessonActionButtonsProps> = ({ onComplete, o
   const baseClasses = 'flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-lg text-sm font-medium transition-colors';
   const classes = variant === 'now'
     ? {
-        complete: `${baseClasses} bg-white text-primary hover:bg-blue-50`,
-        noShow: `${baseClasses} bg-surface/20 text-white hover:bg-surface/30`,
-        cancel: `${baseClasses} bg-surface/20 text-white hover:bg-surface/30`,
+        complete: `${baseClasses} bg-action text-on-action hover:opacity-90`,
+        noShow: `${baseClasses} bg-surface text-tx-secondary border border-edge-strong hover:bg-surface2`,
+        cancel: `${baseClasses} bg-surface text-tx-secondary border border-edge-strong hover:bg-surface2`,
       }
     : {
         complete: `${baseClasses} bg-status-success-text text-white hover:brightness-90`,
@@ -317,15 +317,15 @@ export const TodaysScheduleWidget: React.FC<TodaysScheduleWidgetProps> = ({
               page/review queue call, no second "what does Complete/
               No-show/Cancel do" here. */}
           {currentLessons.map((lesson) => (
-            <div key={lesson.id} className="bg-primary text-white rounded-lg p-3 space-y-3">
+            <div key={lesson.id} className="bg-accent-soft text-primary border border-primary rounded-lg p-3 space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex-1">
                   <div className="flex items-center gap-2 mb-1">
-                    <span className="text-xs font-bold uppercase tracking-wider text-blue-100">Now</span>
-                    <Clock className="h-3 w-3 text-blue-200" />
+                    <span className="text-xs font-bold uppercase tracking-wider">Now</span>
+                    <Clock className="h-3 w-3" />
                   </div>
-                  <p className="font-semibold">{getStudentName(lesson.studentId)}</p>
-                  <p className="text-sm text-blue-100">
+                  <p className="font-semibold text-tx-primary">{getStudentName(lesson.studentId)}</p>
+                  <p className="text-sm">
                     {formatTime(lesson.startTime)} - {formatTime(lesson.endTime)} • {getInstructorName(lesson.instructorId)}
                   </p>
                   {renderLessonExtra?.(lesson)}
@@ -333,7 +333,7 @@ export const TodaysScheduleWidget: React.FC<TodaysScheduleWidgetProps> = ({
                 <button
                   type="button"
                   onClick={(e) => { e.stopPropagation(); onViewLesson(lesson); }}
-                  className="p-2 rounded-lg bg-surface/20 hover:bg-surface/30 transition-colors flex-shrink-0"
+                  className="p-2 rounded-lg bg-surface hover:bg-surface2 transition-colors flex-shrink-0"
                   aria-label="View lesson details"
                   title="View details"
                 >
@@ -357,10 +357,10 @@ export const TodaysScheduleWidget: React.FC<TodaysScheduleWidgetProps> = ({
               <div className="flex items-center justify-between">
                 <div className="flex-1">
                   <div className="flex items-center gap-2 mb-1">
-                    <span className="text-xs font-bold uppercase tracking-wider text-primary">Next {getTimeUntil(nextLesson.startTime)}</span>
+                    <span className="text-xs font-bold uppercase tracking-wider text-status-info-text">Next {getTimeUntil(nextLesson.startTime)}</span>
                   </div>
                   <p className="font-semibold text-tx-primary">{getStudentName(nextLesson.studentId)}</p>
-                  <p className="text-sm text-primary">
+                  <p className="text-sm text-status-info-text">
                     {formatTime(nextLesson.startTime)} - {formatTime(nextLesson.endTime)} • {getInstructorName(nextLesson.instructorId)}
                   </p>
                   {renderLessonExtra?.(nextLesson)}

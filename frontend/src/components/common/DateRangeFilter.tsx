@@ -96,7 +96,7 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
             onClick={() => handlePresetClick(preset.value)}
             className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition-all hover:scale-105 active:scale-95 ${
               value.preset === preset.value
-                ? 'bg-primary text-white border-primary'
+                ? 'bg-accent-soft text-primary border-primary'
                 : 'bg-surface text-tx-secondary border-edge-strong hover:bg-surface2'
             }`}
           >

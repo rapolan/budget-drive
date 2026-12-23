@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams, useLocation, Link } from 'react-router-do
 import { Car, Lock, Eye, EyeOff, AlertCircle, CheckCircle2, User } from 'lucide-react';
 import { authApi } from '@/api/auth';
 import { useAuth } from '@/contexts/AuthContext';
+import { Button } from '@/components/common/Button';
 
 const NAME_MAX_LENGTH = 100;
 
@@ -96,11 +97,11 @@ export const AcceptInvitePage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center p-4">
+    <div className="min-h-screen bg-gradient-to-br from-accent-soft to-appbg flex items-center justify-center p-4">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-primary rounded-2xl shadow-lg mb-4">
-            <Car className="h-8 w-8 text-white" />
+          <div className="inline-flex items-center justify-center w-16 h-16 bg-accent-soft rounded-2xl shadow-lg mb-4">
+            <Car className="h-8 w-8 text-primary" />
           </div>
           <h1 className="text-2xl font-bold text-tx-primary">Accept Invite</h1>
           <p className="text-tx-secondary mt-1">
@@ -139,13 +140,13 @@ export const AcceptInvitePage: React.FC = () => {
               {authLoading ? null : !user ? (
                 <>
                   <p className="text-sm text-tx-secondary">You already have an account. Sign in to join this school.</p>
-                  <button
+                  <Button
                     type="button"
                     onClick={() => navigate('/login', { state: { from: location } })}
-                    className="w-full bg-primary text-white py-3 px-4 rounded-lg font-medium hover:brightness-90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-all"
+                    className="w-full"
                   >
                     Sign in to join
-                  </button>
+                  </Button>
                 </>
               ) : inviteEmail && user.email.toLowerCase() !== inviteEmail.toLowerCase() ? (
                 <>
@@ -167,14 +168,14 @@ export const AcceptInvitePage: React.FC = () => {
                     You're signed in as <span className="font-medium text-tx-primary break-all">{user.email}</span>. Join this
                     school with this account.
                   </p>
-                  <button
+                  <Button
                     type="button"
                     onClick={handleJoin}
                     disabled={isSubmitting}
-                    className="w-full bg-primary text-white py-3 px-4 rounded-lg font-medium hover:brightness-90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+                    className="w-full"
                   >
                     {isSubmitting ? 'Joining...' : 'Join this school'}
-                  </button>
+                  </Button>
                 </>
               )}
             </div>
@@ -280,13 +281,13 @@ export const AcceptInvitePage: React.FC = () => {
                 </div>
               </div>
 
-              <button
+              <Button
                 type="submit"
                 disabled={isSubmitting || !token}
-                className="w-full bg-primary text-white py-3 px-4 rounded-lg font-medium hover:brightness-90 hover:bg-primary focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center"
+                className="w-full"
               >
                 {isSubmitting ? 'Activating...' : 'Activate Account'}
-              </button>
+              </Button>
             </form>
           )}
 

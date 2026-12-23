@@ -1494,7 +1494,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
         <div className="sticky top-0 bg-surface/95 border-b border-edge-glass/40 px-6 py-4 z-10">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="h-12 w-12 rounded-full bg-primary text-white flex items-center justify-center font-semibold text-lg flex-shrink-0">
+              <div className="h-12 w-12 rounded-full bg-accent-soft text-primary flex items-center justify-center font-semibold text-lg flex-shrink-0">
                 {isEditing && student
                   ? student.fullName.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()
                   : <User className="h-5 w-5" />
@@ -1520,18 +1520,17 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   it opens a plain blank booking. Not gated on mostRecentLesson
                   - always shown once onBookLesson is provided. */}
               {isEditing && student && onBookLesson && (
-                <button
+                <Button
                   type="button"
                   onClick={() => {
                     onBookLesson(student, mostRecentLesson);
                     onClose();
                   }}
-                  className="flex items-center gap-2 px-4 py-2 bg-primary text-white text-sm font-medium rounded-lg hover:brightness-90 hover:bg-primary transition-colors"
                 >
                   <Plus className="h-4 w-4" />
                   <span className="hidden sm:inline">Book Lesson</span>
                   <span className="sm:hidden">Book</span>
-                </button>
+                </Button>
               )}
               {/* Drop student (§67) - owner/admin only, and only when the
                   server says it is available for this student (the same
@@ -1753,8 +1752,8 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           }}
                           className={`px-3 py-1.5 text-sm rounded-full border transition-colors ${
                             initialProgramType === option.value
-                              ? 'bg-primary text-white border-primary'
-                              : 'bg-surface text-tx-secondary border-edge-strong hover:border-blue-400'
+                              ? 'bg-accent-soft text-primary border-primary'
+                              : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
                           }`}
                         >
                           {option.label}
@@ -1781,8 +1780,8 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                               }}
                               className={`px-3 py-1.5 text-xs rounded-full border transition-colors capitalize ${
                                 initialDeliveryMode === mode
-                                  ? 'bg-primary text-white border-primary'
-                                  : 'bg-surface text-tx-secondary border-edge-strong hover:border-blue-400'
+                                  ? 'bg-accent-soft text-primary border-primary'
+                                  : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
                               }`}
                             >
                               {mode}
@@ -1980,7 +1979,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     {isDriverEducationCreate ? (
                       studentAge !== null && (
                         <div className="flex items-center h-full pt-6">
-                          <span className={`text-xs px-2 py-1 rounded ${isAdult ? 'bg-status-info-bg text-primary' : 'bg-status-warning-bg text-status-warning-text'}`}>
+                          <span className={`text-xs px-2 py-1 rounded ${isAdult ? 'bg-status-info-bg text-status-info-text' : 'bg-status-warning-bg text-status-warning-text'}`}>
                             {isAdult ? `Adult (${studentAge})` : `Minor (${studentAge})`}
                           </span>
                         </div>
@@ -2000,7 +1999,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           />
                           <span className="text-sm text-tx-muted">hrs</span>
                           {studentAge !== null && (
-                            <span className={`text-xs px-2 py-1 rounded ${isAdult ? 'bg-status-info-bg text-primary' : 'bg-status-warning-bg text-status-warning-text'}`}>
+                            <span className={`text-xs px-2 py-1 rounded ${isAdult ? 'bg-status-info-bg text-status-info-text' : 'bg-status-warning-bg text-status-warning-text'}`}>
                               {isAdult ? `Adult (${studentAge})` : `Minor (${studentAge})`}
                             </span>
                           )}
@@ -2451,14 +2450,14 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         pushes into stagedGuardians - nothing hits the
                         database until the whole form is submitted. */}
                     {(guardianMode === 'selected-existing' || guardianMode === 'fields') && (
-                      <button
+                      <Button
                         type="button"
                         onClick={() => (isEditing ? submitGuardianForEdit() : stageGuardian())}
                         disabled={linkGuardianMutation.isPending}
-                        className="w-full px-3 py-2 bg-primary text-white text-sm font-medium rounded-lg hover:brightness-90 disabled:opacity-60 transition-colors"
+                        size="sm" className="w-full"
                       >
                         {linkGuardianMutation.isPending ? 'Adding...' : 'Add Guardian'}
-                      </button>
+                      </Button>
                     )}
                   </div>
                 )}
@@ -2719,10 +2718,9 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   >
                     Cancel
                   </button>
-                  <button
+                  <Button
                     type="submit"
                     disabled={createMutation.isPending || createWithGuardianMutation.isPending || updateMutation.isPending || joinCohortAfterCreateMutation.isPending || !formData.firstName || !formData.lastName || !hasRequiredContact || (isAdult && !formData.email)}
-                    className="px-6 py-2.5 bg-primary text-white text-sm font-medium rounded-lg hover:brightness-90 hover:bg-primary disabled:bg-surface3 disabled:text-tx-muted disabled:cursor-not-allowed transition-colors"
                   >
                     {createMutation.isPending || createWithGuardianMutation.isPending || updateMutation.isPending || joinCohortAfterCreateMutation.isPending
                       ? 'Saving...'
@@ -2733,7 +2731,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       : !isEditing && initialProgramType === 'driver_education'
                       ? 'Create & enroll'
                       : 'Create Student'}
-                  </button>
+                  </Button>
                 </div>
               ) : (
                 <div ref={successBlockRef} className="pt-4 border-t border-edge">
@@ -2834,30 +2832,28 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         already happened) - no further action needed
                         beyond Close. */}
                     {initialProgramType === 'driver_training' && onBookLesson && (
-                      <button
+                      <Button
                         type="button"
                         onClick={() => {
                           onBookLesson(createdStudent, null);
                           onClose();
                         }}
-                        className="flex items-center gap-2 px-5 py-2.5 bg-primary text-white text-sm font-medium rounded-lg hover:brightness-90 hover:bg-primary transition-colors"
                       >
                         <Plus className="h-4 w-4" />
                         Book Lesson
-                      </button>
+                      </Button>
                     )}
                     {initialProgramType === 'driver_education' && !initialCohortId && (
-                      <button
+                      <Button
                         type="button"
                         onClick={() => {
                           navigate('/classroom');
                           onClose();
                         }}
-                        className="flex items-center gap-2 px-5 py-2.5 bg-primary text-white text-sm font-medium rounded-lg hover:brightness-90 hover:bg-primary transition-colors"
                       >
                         <GraduationCap className="h-4 w-4" />
                         Go to Classroom
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>
@@ -3014,14 +3010,14 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         >
                           Cancel
                         </button>
-                        <button
+                        <Button
                           type="button"
                           onClick={() => externalDeMutation.mutate()}
                           disabled={externalDeMutation.isPending}
-                          className="px-3 py-2 text-sm font-medium bg-primary text-white rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
+                          size="sm"
                         >
                           {externalDeMutation.isPending ? 'Saving...' : 'Save'}
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   )}
@@ -3056,14 +3052,14 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                             {/* The flag's own payee, fixed when it was
                                 created - never the current setting (§72). */}
                             {canTakeFees && flag.payee === 'school' && (
-                              <button
+                              <Button
                                 type="button"
                                 onClick={() => recordFeeFlagPaymentMutation.mutate(flag.id)}
                                 disabled={recordFeeFlagPaymentMutation.isPending}
-                                className="px-3 py-1.5 text-xs font-medium bg-primary text-white rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
+                                size="sm"
                               >
                                 Record payment
-                              </button>
+                              </Button>
                             )}
                             {canManageFees && waivingFeeFlagId !== flag.id && (
                               <button

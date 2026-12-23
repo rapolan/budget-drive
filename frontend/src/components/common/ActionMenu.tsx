@@ -33,7 +33,7 @@ const VIEWPORT_MARGIN = 8;
  *   between items; Escape closes and returns focus to the trigger; Tab
  *   closes. WAI-ARIA menu-button roles (aria-haspopup, aria-expanded,
  *   role=menu/menuitem).
- * - Phones: a 40px trigger and 44px rows (touch targets), and the menu is
+ * - Phones: a 44px trigger and 44px rows (touch targets), and the menu is
  *   kept inside the viewport horizontally and flips above the trigger when
  *   there isn't room below.
  * - Rendered in a portal with fixed positioning (the same reason as
@@ -153,7 +153,7 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({ label, items }) => {
         ref={triggerRef}
         variant="ghost"
         size="sm"
-        className="h-10 w-10 !p-0"
+        className="h-11 w-11 sm:h-10 sm:w-10 !p-0"
         aria-label={label}
         title={label}
         aria-haspopup="menu"

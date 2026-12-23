@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Bell, Mail, MessageSquare, Save, TestTube } from 'lucide-react';
+import { Button } from '@/components/common/Button';
 
 export const NotificationSettingsPage: React.FC = () => {
   const [settings, setSettings] = useState({
@@ -93,7 +94,7 @@ export const NotificationSettingsPage: React.FC = () => {
             <button
               onClick={() => handleToggle('emailBookingConfirmation')}
               className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                settings.emailBookingConfirmation ? 'bg-primary' : 'bg-surface3'
+                settings.emailBookingConfirmation ? 'bg-primary' : 'bg-edge-strong'
               }`}
             >
               <span
@@ -115,7 +116,7 @@ export const NotificationSettingsPage: React.FC = () => {
             <button
               onClick={() => handleToggle('emailReminder24h')}
               className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                settings.emailReminder24h ? 'bg-primary' : 'bg-surface3'
+                settings.emailReminder24h ? 'bg-primary' : 'bg-edge-strong'
               }`}
             >
               <span
@@ -137,7 +138,7 @@ export const NotificationSettingsPage: React.FC = () => {
             <button
               onClick={() => handleToggle('emailReminder1h')}
               className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                settings.emailReminder1h ? 'bg-primary' : 'bg-surface3'
+                settings.emailReminder1h ? 'bg-primary' : 'bg-edge-strong'
               }`}
             >
               <span
@@ -159,7 +160,7 @@ export const NotificationSettingsPage: React.FC = () => {
             <button
               onClick={() => handleToggle('emailCancellation')}
               className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                settings.emailCancellation ? 'bg-primary' : 'bg-surface3'
+                settings.emailCancellation ? 'bg-primary' : 'bg-edge-strong'
               }`}
             >
               <span
@@ -181,7 +182,7 @@ export const NotificationSettingsPage: React.FC = () => {
             <button
               onClick={() => handleToggle('emailRescheduled')}
               className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                settings.emailRescheduled ? 'bg-primary' : 'bg-surface3'
+                settings.emailRescheduled ? 'bg-primary' : 'bg-edge-strong'
               }`}
             >
               <span
@@ -267,7 +268,7 @@ export const NotificationSettingsPage: React.FC = () => {
             <button
               onClick={() => handleToggle('sendToStudent')}
               className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                settings.sendToStudent ? 'bg-primary' : 'bg-surface3'
+                settings.sendToStudent ? 'bg-primary' : 'bg-edge-strong'
               }`}
             >
               <span
@@ -288,7 +289,7 @@ export const NotificationSettingsPage: React.FC = () => {
             <button
               onClick={() => handleToggle('sendToInstructor')}
               className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                settings.sendToInstructor ? 'bg-primary' : 'bg-surface3'
+                settings.sendToInstructor ? 'bg-primary' : 'bg-edge-strong'
               }`}
             >
               <span
@@ -309,7 +310,7 @@ export const NotificationSettingsPage: React.FC = () => {
             <button
               onClick={() => handleToggle('sendToAdmin')}
               className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                settings.sendToAdmin ? 'bg-primary' : 'bg-surface3'
+                settings.sendToAdmin ? 'bg-primary' : 'bg-edge-strong'
               }`}
             >
               <span
@@ -338,14 +339,13 @@ export const NotificationSettingsPage: React.FC = () => {
               {saveMessage}
             </span>
           )}
-          <button
+          <Button
             onClick={handleSave}
             disabled={isSaving}
-            className="flex items-center rounded-md bg-primary px-6 py-2 text-white hover:bg-opacity-90 disabled:opacity-50"
           >
-            <Save className="mr-2 h-4 w-4" />
+            <Save className="h-4 w-4" />
             {isSaving ? 'Saving...' : 'Save Settings'}
-          </button>
+          </Button>
         </div>
       </div>
 

@@ -32,7 +32,7 @@ export const ProgressStepper: React.FC<ProgressStepperProps> = ({ steps, current
                       isCompleted
                         ? 'border-status-success-text bg-status-success-text text-white scale-110'
                         : isActive
-                        ? 'border-primary bg-primary text-white scale-110 shadow-lg'
+                        ? 'border-primary bg-accent-soft text-primary scale-110 shadow-lg'
                         : 'border-edge-strong bg-surface text-tx-muted'
                     }
                   `}

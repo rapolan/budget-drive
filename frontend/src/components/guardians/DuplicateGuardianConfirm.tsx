@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { AlertCircle } from 'lucide-react';
 import { guardiansApi } from '@/api';
 import type { Guardian } from '@/types';
+import { Button } from '@/components/common/Button';
 
 interface DuplicateGuardianConfirmProps {
   matches: Guardian[];
@@ -85,13 +86,12 @@ export const DuplicateGuardianConfirm: React.FC<DuplicateGuardianConfirmProps> =
         >
           Cancel
         </button>
-        <button
+        <Button
           type="button"
           onClick={onCreateSeparate}
-          className="px-6 py-2.5 bg-primary text-white text-sm font-medium rounded-lg hover:brightness-90 transition-colors"
         >
           Create separate record
-        </button>
+        </Button>
       </div>
     </div>
   );

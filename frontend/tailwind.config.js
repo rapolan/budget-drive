@@ -8,7 +8,19 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Brand — driven by TenantContext at runtime. rgb(var(...) / <alpha-value>)
+        // Main buttons: near-black in light, near-white in dark, the same at
+        // every school (docs/ARCHITECTURE.md section 99).
+        action:      'rgb(var(--action-rgb) / <alpha-value>)',
+        'on-action': 'rgb(var(--on-action-rgb) / <alpha-value>)',
+        // The school color: `accent-soft` is the tint behind selected items
+        // and avatars (with text-primary on it), `accent-raw` the color as
+        // picked - decoration only, never behind words.
+        'accent-raw':  'rgb(var(--accent-raw-rgb) / <alpha-value>)',
+        'accent-soft': 'rgb(var(--accent-soft-rgb) / <alpha-value>)',
+        // The school color's readable shade: links, borders, focus rings.
+        // Dark in light mode but LIGHT in dark mode, so never pair bg-primary
+        // with text-white (solidPrimaryWithWhite.test.ts).
+        // Set by utils/applyAccent.ts at runtime. rgb(var(...) / <alpha-value>)
         // is required (not a bare var()) so Tailwind's opacity-modifier classes
         // (e.g. bg-primary/10) can actually interpolate an alpha channel - a bare
         // var() reference is opaque to Tailwind and silently drops the class.

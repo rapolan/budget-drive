@@ -5,6 +5,7 @@ import type { DeCohort } from '@/api/classroom';
 import { useTenant } from '@/contexts/TenantContext';
 import { formatHours } from '@/utils/formatHours';
 import { trainingHoursProblem } from '@/utils/trainingHours';
+import { Button } from '@/components/common/Button';
 
 const PROGRAM_LABELS: Record<ProgramType, string> = {
   driver_education: 'Driver Education',
@@ -378,8 +379,8 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                       }}
                       className={`px-3 py-1.5 text-xs rounded-full border transition-colors capitalize ${
                         draftDeliveryMode === mode
-                          ? 'bg-primary text-white border-primary'
-                          : 'bg-surface text-tx-secondary border-edge-strong hover:border-blue-400'
+                          ? 'bg-accent-soft text-primary border-primary'
+                          : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
                       }`}
                     >
                       {mode}
@@ -484,7 +485,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
             >
               Cancel
             </button>
-            <button
+            <Button
               type="button"
               onClick={() =>
                 onConfirmAdd(
@@ -509,10 +510,10 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                 (isAddingProgramType === 'driver_education' &&
                   (draftDeliveryMode === null || (draftDeliveryMode === 'classroom' && !draftCohortId)))
               }
-              className="px-3 py-2 text-sm font-medium bg-primary text-white rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
+              size="sm"
             >
               {isAddPending ? 'Adding...' : 'Add enrollment'}
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -534,9 +535,9 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
           <button
             type="button"
             onClick={onStartEnrollInBtw}
-            className={`flex items-center gap-1.5 text-sm font-medium px-3 py-1.5 rounded-lg transition-colors flex-shrink-0 ${
+            className={`flex items-center gap-1.5 text-sm font-medium px-3 py-1.5 rounded-full transition-colors flex-shrink-0 ${
               isDeEligible
-                ? 'bg-primary text-white hover:brightness-90'
+                ? 'bg-action text-on-action hover:opacity-90'
                 : 'text-tx-secondary hover:bg-surface3'
             }`}
           >
@@ -647,7 +648,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
             >
               Cancel
             </button>
-            <button
+            <Button
               type="button"
               onClick={() =>
                 onConfirmEnrollInBtw({
@@ -665,10 +666,10 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                 })
               }
               disabled={isEnrollInBtwPending || !isEnrollInBtwEnabled || !!btwHoursProblem}
-              className="px-3 py-2 text-sm font-medium bg-primary text-white rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
+              size="sm"
             >
               {isEnrollInBtwPending ? 'Enrolling...' : 'Enroll in BTW'}
-            </button>
+            </Button>
           </div>
         </div>
       )}

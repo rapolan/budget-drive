@@ -54,9 +54,7 @@ export const UnifiedSearchResults: React.FC<UnifiedSearchResultsProps> = ({
         >
           <div className="flex items-center gap-3 min-w-0">
             <div
-              className={`w-9 h-9 rounded-full flex items-center justify-center text-white flex-shrink-0 ${
-                result.type === 'student' ? 'bg-gradient-to-br from-blue-500 to-blue-600' : 'bg-primary'
-              }`}
+              className="w-9 h-9 rounded-full flex items-center justify-center bg-accent-soft text-primary flex-shrink-0"
             >
               <User className="h-4 w-4" />
             </div>
@@ -66,7 +64,7 @@ export const UnifiedSearchResults: React.FC<UnifiedSearchResultsProps> = ({
                 <span
                   className={`text-xs px-2 py-0.5 rounded-full flex-shrink-0 ${
                     result.type === 'student'
-                      ? 'bg-status-info-bg text-primary'
+                      ? 'bg-status-info-bg text-status-info-text'
                       : 'bg-surface3 text-tx-secondary'
                   }`}
                 >

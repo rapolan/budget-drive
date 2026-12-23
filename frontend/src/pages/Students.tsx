@@ -30,6 +30,7 @@ import { useTenant } from '@/contexts/TenantContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { parseLocalDate, getMonthBoundaries } from '@/utils/timeFormat';
 import { LIFECYCLE_STATUSES, isLifecycleStatus } from '@/utils/studentLifecycle';
+import { Button } from '@/components/common/Button';
 
 // The BTW/All status-filter bar is exactly 6 chips: all/scheduled/
 // ready_to_book/needs_attention/completed/inactive. turning_18 stays a
@@ -820,14 +821,13 @@ export const StudentsPage: React.FC = () => {
               Guardians
             </button>
           </div>
-          <button
+          <Button
             type="button"
             onClick={activeView === 'students' ? handleAddNew : handleAddGuardian}
-            className="flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-white hover:brightness-90 hover:bg-primary hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-all"
           >
-            <Plus className="mr-2 h-5 w-5 flex-shrink-0" />
+            <Plus className="h-5 w-5 flex-shrink-0" />
             {activeView === 'students' ? 'Add Student' : 'Add Guardian'}
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -987,7 +987,7 @@ export const StudentsPage: React.FC = () => {
               <UserCheck className="h-5 w-5 text-primary" />
             </div>
             {statusCounts.ready_to_book > 0 && (
-              <span className="text-xs font-medium text-primary bg-status-info-bg px-2 py-1 rounded-full">
+              <span className="text-xs font-medium text-status-info-text bg-status-info-bg px-2 py-1 rounded-full">
                 Book now
               </span>
             )}
@@ -1313,14 +1313,13 @@ export const StudentsPage: React.FC = () => {
                     : "Get started by adding your first student"
                 }
                 action={
-                  <button
+                  <Button
                     type="button"
                     onClick={handleAddNew}
-                    className="flex items-center rounded-md bg-primary px-4 py-2 text-white hover:brightness-90 hover:bg-primary transition-colors"
                   >
-                    <Plus className="mr-2 h-4 w-4" />
+                    <Plus className="h-4 w-4" />
                     Add Student
-                  </button>
+                  </Button>
                 }
               />
             </div>
@@ -1339,7 +1338,7 @@ export const StudentsPage: React.FC = () => {
                   {/* Header */}
                   <div className="flex items-start justify-between mb-4">
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-12 h-12 rounded-full bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center text-white font-bold text-lg flex-shrink-0">
+                      <div className="w-12 h-12 rounded-full bg-accent-soft flex items-center justify-center text-primary font-bold text-lg flex-shrink-0">
                         {getInitials(student)}
                       </div>
                       <div className="min-w-0">
@@ -1410,14 +1409,14 @@ export const StudentsPage: React.FC = () => {
 
                   {/* Actions */}
                   <div className="flex items-center gap-2 pt-3 border-t border-edge">
-                    <button
+                    <Button
                       type="button"
                       onClick={() => handleBookLesson(student, null)}
-                      className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-primary text-white text-sm font-medium rounded-lg hover:brightness-90 hover:bg-primary transition-colors"
+                      size="sm" className="flex-1"
                     >
                       <Calendar className="h-4 w-4" />
                       Book
-                    </button>
+                    </Button>
                     {statusInfo.status === 'needs_attention' && (
                       <button
                         type="button"
@@ -1568,14 +1567,13 @@ export const StudentsPage: React.FC = () => {
                           : "Get started by adding your first student"
                       }
                       action={
-                        <button
+                        <Button
                           type="button"
                           onClick={handleAddNew}
-                          className="flex items-center rounded-md bg-primary px-4 py-2 text-white hover:brightness-90 hover:bg-primary transition-colors"
                         >
-                          <Plus className="mr-2 h-4 w-4" />
+                          <Plus className="h-4 w-4" />
                           Add Student
-                        </button>
+                        </Button>
                       }
                     />
                   </td>
@@ -1591,7 +1589,7 @@ export const StudentsPage: React.FC = () => {
                       {/* Student Name with Avatar */}
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center text-white font-semibold text-sm flex-shrink-0">
+                          <div className="w-10 h-10 rounded-full bg-accent-soft flex items-center justify-center text-primary font-semibold text-sm flex-shrink-0">
                             {getInitials(student)}
                           </div>
                           <div className="min-w-0">

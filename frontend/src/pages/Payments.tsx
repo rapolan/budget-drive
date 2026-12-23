@@ -16,6 +16,7 @@ import { getMonthBoundaries, formatInstantDateInTenantZone, DEFAULT_TENANT_TIMEZ
 import { formatMoney } from '@/utils/moneyFormat';
 import { resolvePaymentPeriod } from '@/utils/paymentPeriod';
 import { getCloseOutLabel } from '@/utils/studentStatus';
+import { Button } from '@/components/common/Button';
 
 type ViewMode = 'table' | 'cards';
 const isViewMode = (v: string): v is ViewMode => v === 'table' || v === 'cards';
@@ -538,17 +539,16 @@ export const PaymentsPage: React.FC = () => {
             <Download className="mr-2 h-5 w-5 flex-shrink-0" />
             Export CSV
           </button>
-          <button
+          <Button
             type="button"
             onClick={() => {
               setSelectedStudent(null);
               setIsPaymentModalOpen(true);
             }}
-            className="flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-white hover:brightness-90 hover:bg-primary hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-all"
           >
-            <Plus className="mr-2 h-5 w-5 flex-shrink-0" />
+            <Plus className="h-5 w-5 flex-shrink-0" />
             Record Payment
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -727,7 +727,7 @@ export const PaymentsPage: React.FC = () => {
                   {/* Header - Student Name & Status */}
                   <div className="flex items-start justify-between mb-4">
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center text-white font-bold text-sm flex-shrink-0">
+                      <div className="w-10 h-10 rounded-full bg-accent-soft flex items-center justify-center text-primary font-bold text-sm flex-shrink-0">
                         {student.fullName.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
                       </div>
                       <div className="min-w-0">
@@ -791,7 +791,7 @@ export const PaymentsPage: React.FC = () => {
                         <Wallet className="h-3.5 w-3.5" />
                         Credit on account
                       </span>
-                      <span className="font-semibold text-primary">{formatMoney(payment.credit)}</span>
+                      <span className="font-semibold text-status-info-text">{formatMoney(payment.credit)}</span>
                     </div>
                   )}
 
@@ -813,17 +813,17 @@ export const PaymentsPage: React.FC = () => {
 
                   {/* Actions */}
                   <div className="flex items-center gap-2 pt-3 border-t border-edge">
-                    <button
+                    <Button
                       type="button"
                       onClick={() => {
                         setSelectedStudent(student);
                         setIsPaymentModalOpen(true);
                       }}
-                      className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-primary text-white text-sm font-medium rounded-lg hover:brightness-90 hover:bg-primary transition-colors"
+                      size="sm" className="flex-1"
                     >
                       <Plus className="h-4 w-4" />
                       Add Payment
-                    </button>
+                    </Button>
                     <button
                       type="button"
                       onClick={() => {

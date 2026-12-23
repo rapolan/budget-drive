@@ -18,6 +18,7 @@ import { useSessionState } from '@/hooks/useSessionState';
 import { useTenant } from '@/contexts/TenantContext';
 import { addCalendarDays, parseLocalDate } from '@/utils/timeFormat';
 import { formatHours } from '@/utils/formatHours';
+import { Button } from '@/components/common/Button';
 
 type ViewMode = 'table' | 'cards' | 'calendar' | 'weekly';
 const isViewMode = (v: string): v is ViewMode =>
@@ -796,7 +797,7 @@ export const LessonsPage: React.FC = () => {
         </td>
         <td className="whitespace-nowrap px-6 py-4">
           <div className="flex items-center gap-2">
-            <div className="h-8 w-8 rounded-full bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center text-white text-xs font-medium">
+            <div className="h-8 w-8 rounded-full bg-accent-soft flex items-center justify-center text-primary text-xs font-medium">
               {getStudentName(lesson.studentId).split(' ').map(n => n[0]).join('').slice(0, 2)}
             </div>
             <div className="text-sm font-medium text-tx-primary">{getStudentName(lesson.studentId)}</div>
@@ -894,13 +895,12 @@ export const LessonsPage: React.FC = () => {
             <Keyboard className="h-5 w-5" />
           </button>
 
-          <button
+          <Button
             onClick={handleAddNew}
-            className="flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-white hover:brightness-90 hover:bg-primary hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-all"
           >
-            <Plus className="mr-2 h-5 w-5 flex-shrink-0" />
+            <Plus className="h-5 w-5 flex-shrink-0" />
             Book New Lesson
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -1081,7 +1081,7 @@ export const LessonsPage: React.FC = () => {
               }}
               className={`flex items-center justify-center px-3 py-2 text-sm font-medium transition-all ${
                 viewMode === 'table'
-                  ? 'bg-primary text-white'
+                  ? 'bg-accent-soft text-primary'
                   : 'text-tx-secondary hover:bg-surface2'
               }`}
               title="Table view"
@@ -1096,7 +1096,7 @@ export const LessonsPage: React.FC = () => {
               }}
               className={`flex items-center justify-center px-3 py-2 text-sm font-medium transition-all ${
                 viewMode === 'cards'
-                  ? 'bg-primary text-white'
+                  ? 'bg-accent-soft text-primary'
                   : 'text-tx-secondary hover:bg-surface2'
               }`}
               title="Card view"
@@ -1111,7 +1111,7 @@ export const LessonsPage: React.FC = () => {
               }}
               className={`flex items-center justify-center px-3 py-2 text-sm font-medium transition-all ${
                 viewMode === 'calendar'
-                  ? 'bg-primary text-white'
+                  ? 'bg-accent-soft text-primary'
                   : 'text-tx-secondary hover:bg-surface2'
               }`}
               title="Month view"
@@ -1126,7 +1126,7 @@ export const LessonsPage: React.FC = () => {
               }}
               className={`flex items-center justify-center px-3 py-2 text-sm font-medium transition-all ${
                 viewMode === 'weekly'
-                  ? 'bg-primary text-white'
+                  ? 'bg-accent-soft text-primary'
                   : 'text-tx-secondary hover:bg-surface2'
               }`}
               title="Weekly view"
@@ -1198,14 +1198,13 @@ export const LessonsPage: React.FC = () => {
                       : "Get started by scheduling your first lesson"
                   }
                   action={
-                    <button
+                    <Button
                       type="button"
                       onClick={() => setIsSmartBookingOpen(true)}
-                      className="flex items-center rounded-md bg-primary px-4 py-2 text-white hover:brightness-90 hover:bg-primary transition-colors"
                     >
-                      <Plus className="mr-2 h-4 w-4" />
+                      <Plus className="h-4 w-4" />
                       Schedule Lesson
-                    </button>
+                    </Button>
                   }
                 />
               </div>
@@ -1276,7 +1275,7 @@ export const LessonsPage: React.FC = () => {
                     {/* Student & Instructor */}
                     <div className="space-y-2 mb-3">
                       <div className="flex items-center gap-2">
-                        <div className="h-7 w-7 rounded-full bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center text-white text-xs font-medium flex-shrink-0">
+                        <div className="h-7 w-7 rounded-full bg-accent-soft flex items-center justify-center text-primary text-xs font-medium flex-shrink-0">
                           {getStudentName(lesson.studentId).split(' ').map(n => n[0]).join('').slice(0, 2)}
                         </div>
                         <div className="min-w-0">
@@ -1363,17 +1362,17 @@ export const LessonsPage: React.FC = () => {
                         </>
                       )}
                       {lesson.status === 'cancelled' && (
-                        <button
+                        <Button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             handleBookAgainFromCancelled(lesson);
                           }}
-                          className="flex-1 flex items-center justify-center gap-1 px-3 py-2 bg-primary text-white text-sm font-medium rounded-lg hover:brightness-90 hover:bg-primary transition-colors"
+                          size="sm" className="flex-1"
                         >
                           <RefreshCw className="h-4 w-4" />
                           Book Again
-                        </button>
+                        </Button>
                       )}
                       {/* Completed/no_show cards had NO visible action at
                           all before this - the card's own onClick=
@@ -1454,14 +1453,13 @@ export const LessonsPage: React.FC = () => {
                         : "Get started by scheduling your first lesson"
                     }
                     action={
-                      <button
+                      <Button
                         type="button"
                         onClick={() => setIsSmartBookingOpen(true)}
-                        className="flex items-center rounded-md bg-primary px-4 py-2 text-white hover:brightness-90 hover:bg-primary transition-colors"
                       >
-                        <Plus className="mr-2 h-4 w-4" />
+                        <Plus className="h-4 w-4" />
                         Schedule Lesson
-                      </button>
+                      </Button>
                     }
                   />
                 </td>

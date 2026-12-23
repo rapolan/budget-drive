@@ -107,7 +107,7 @@ const Treasury: React.FC = () => {
             </div>
             <div className="ml-3">
               <h3 className="text-sm font-medium text-status-info-text">Cost-Based Satoshi Fees</h3>
-              <p className="mt-2 text-sm text-primary">
+              <p className="mt-2 text-sm text-status-info-text">
                 <strong>NOT percentage extraction.</strong> Each transaction pays a fixed satoshi fee
                 based on computational cost (5 sats = ~$0.000002). Providers get 99.999996% of transaction
                 value. Scales profitably at volume: 100M bookings = 5 BSV = ~$235 USD passive income.

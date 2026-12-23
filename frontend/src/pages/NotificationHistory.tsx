@@ -9,6 +9,7 @@ import { Bell, RefreshCw, AlertCircle, CheckCircle, XCircle, Mail, Clock } from 
 import { getNotificationHistory, processNotificationQueue } from '../api/notifications';
 import { BackButton } from '@/components/common';
 import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
+import { Button } from '@/components/common/Button';
 
 export default function NotificationHistory() {
   // Enable swipe-to-go-back on mobile
@@ -88,14 +89,13 @@ export default function NotificationHistory() {
               <Bell className="w-6 h-6 sm:w-8 sm:h-8 text-primary" />
               <h1 className="text-xl sm:text-3xl font-bold text-tx-primary">Notification History</h1>
             </div>
-            <button
+            <Button
               onClick={handleProcessQueue}
               disabled={isProcessing}
-              className="flex items-center justify-center space-x-2 px-4 py-2 bg-primary text-white rounded-lg hover:brightness-90 hover:bg-primary hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 transition-all"
             >
               <RefreshCw className={`w-4 h-4 flex-shrink-0 ${isProcessing ? 'animate-spin' : ''}`} />
               <span>{isProcessing ? 'Processing...' : 'Process Queue'}</span>
-            </button>
+            </Button>
           </div>
           <p className="mt-2 text-sm sm:text-base text-tx-secondary">
             View sent and failed email notifications. BDP fee: 1 satoshi per notification.

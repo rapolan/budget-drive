@@ -446,7 +446,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                   onClick={() => handleQuickAmount(chip.amount)}
                   className={`px-3 py-1.5 text-xs font-medium rounded-full border transition-colors ${
                     selected
-                      ? 'bg-primary text-white border-primary'
+                      ? 'bg-accent-soft text-primary border-primary'
                       : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary/60'
                   }`}
                 >
@@ -481,7 +481,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                   onClick={() => handleMethodSelect(chip.value)}
                   className={`px-3 py-1.5 text-xs font-medium rounded-full border transition-colors ${
                     selected
-                      ? 'bg-primary text-white border-primary'
+                      ? 'bg-accent-soft text-primary border-primary'
                       : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary/60'
                   }`}
                 >
@@ -500,7 +500,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                 onClick={() => handleMethodSelect('bsv')}
                 className={`px-3 py-1.5 text-xs font-medium rounded-full border transition-colors ${
                   formData.paymentMethod === 'bsv'
-                    ? 'bg-primary text-white border-primary'
+                    ? 'bg-accent-soft text-primary border-primary'
                     : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary/60'
                 }`}
               >
@@ -514,7 +514,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                 onClick={() => handleMethodSelect('mnee')}
                 className={`px-3 py-1.5 text-xs font-medium rounded-full border transition-colors ${
                   formData.paymentMethod === 'mnee'
-                    ? 'bg-primary text-white border-primary'
+                    ? 'bg-accent-soft text-primary border-primary'
                     : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary/60'
                 }`}
               >
@@ -582,7 +582,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
         {/* Overpay note (item 5) - allowed, not blocked */}
         {isOverpay && (
           <div className="rounded-lg bg-status-info-bg px-4 py-3">
-            <p className="text-sm text-primary">
+            <p className="text-sm text-status-info-text">
               This will leave {formatMoney(Math.abs(newBalance))} credit on account.
             </p>
           </div>

@@ -111,8 +111,8 @@ export const StudentProgressCard: React.FC<StudentProgressCardProps> = ({ studen
           <div className="text-xs text-status-success-text mt-1">Completed</div>
         </div>
         <div className="text-center p-3 bg-status-info-bg rounded-lg">
-          <div className="text-2xl font-bold text-primary">{scheduledLessons}</div>
-          <div className="text-xs text-primary mt-1">Scheduled</div>
+          <div className="text-2xl font-bold text-status-info-text">{scheduledLessons}</div>
+          <div className="text-xs text-status-info-text mt-1">Scheduled</div>
         </div>
         <div className="text-center p-3 bg-purple-50 rounded-lg">
           <div className="text-2xl font-bold text-purple-700">{totalLessons}</div>

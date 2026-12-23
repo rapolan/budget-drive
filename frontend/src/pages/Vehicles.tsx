@@ -7,6 +7,7 @@ import { VehicleModal } from '@/components/vehicles/VehicleModal';
 import { EmptyState, LoadingSpinner, BackButton } from '@/components/common';
 import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 import { useSessionState } from '@/hooks/useSessionState';
+import { Button } from '@/components/common/Button';
 
 type ViewMode = 'table' | 'cards';
 const isViewMode = (v: string): v is ViewMode => v === 'table' || v === 'cards';
@@ -114,14 +115,13 @@ export const VehiclesPage: React.FC = () => {
               <LayoutGrid className="h-4 w-4" />
             </button>
           </div>
-          <button
+          <Button
             type="button"
             onClick={handleAddNew}
-            className="flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-white hover:brightness-90 hover:bg-primary hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-all"
           >
-            <Plus className="mr-2 h-5 w-5 flex-shrink-0" />
+            <Plus className="h-5 w-5 flex-shrink-0" />
             Add Vehicle
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -156,14 +156,13 @@ export const VehiclesPage: React.FC = () => {
                     : "Get started by adding your first vehicle to the fleet"
                 }
                 action={
-                  <button
+                  <Button
                     type="button"
                     onClick={handleAddNew}
-                    className="flex items-center rounded-md bg-primary px-4 py-2 text-white hover:brightness-90 hover:bg-primary transition-colors"
                   >
-                    <Plus className="mr-2 h-4 w-4" />
+                    <Plus className="h-4 w-4" />
                     Add Vehicle
-                  </button>
+                  </Button>
                 }
               />
             </div>
@@ -182,7 +181,7 @@ export const VehiclesPage: React.FC = () => {
                 {/* Header - Vehicle Name & Status */}
                 <div className="flex items-start justify-between mb-4">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-12 h-12 rounded-lg bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center text-white flex-shrink-0">
+                    <div className="w-12 h-12 rounded-lg bg-accent-soft flex items-center justify-center text-primary flex-shrink-0">
                       <Car className="h-6 w-6" />
                     </div>
                     <div className="min-w-0">
@@ -229,17 +228,17 @@ export const VehiclesPage: React.FC = () => {
 
                 {/* Actions */}
                 <div className="flex items-center gap-2 pt-3 border-t border-edge">
-                  <button
+                  <Button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       handleEdit(vehicle);
                     }}
-                    className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-primary text-white text-sm font-medium rounded-lg hover:brightness-90 hover:bg-primary transition-colors"
+                    size="sm" className="flex-1"
                   >
                     <Edit className="h-4 w-4" />
                     Edit
-                  </button>
+                  </Button>
                   <button
                     type="button"
                     onClick={(e) => {
@@ -304,14 +303,13 @@ export const VehiclesPage: React.FC = () => {
                         : "Get started by adding your first vehicle to the fleet"
                     }
                     action={
-                      <button
+                      <Button
                         type="button"
                         onClick={handleAddNew}
-                        className="flex items-center rounded-md bg-primary px-4 py-2 text-white hover:brightness-90 hover:bg-primary transition-colors"
                       >
-                        <Plus className="mr-2 h-4 w-4" />
+                        <Plus className="h-4 w-4" />
                         Add Vehicle
-                      </button>
+                      </Button>
                     }
                   />
                 </td>

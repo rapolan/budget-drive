@@ -419,6 +419,27 @@ export const validateOneOf = (
   };
 };
 
+// An optional #RRGGBB color (docs/ARCHITECTURE.md section 99). undefined and
+// null = not provided: a null is removed from the body, like validateOneOf's,
+// so it can never be stored as "no color". Anything else must be complete -
+// the Branding box used to save a half-typed "#3".
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+
+export const validateHexColor = (field: string, label: string = field) => {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const value = req.body?.[field];
+    if (value === undefined || value === null) {
+      if (req.body && value === null) delete req.body[field];
+      next();
+      return;
+    }
+    if (typeof value !== 'string' || !HEX_COLOR.test(value)) {
+      throw new AppError(`${label} must be # and 6 characters (0-9, A-F), like #3B82F6.`, 400);
+    }
+    next();
+  };
+};
+
 // A person's full name as typed into a profile/invite form. Trims (in
 // place - like validateNumeric, this MUTATES req.body so downstream layers
 // only ever see the trimmed value), requires a non-empty string of at most

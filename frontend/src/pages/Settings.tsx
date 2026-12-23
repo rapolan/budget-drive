@@ -13,6 +13,9 @@ import { TeamSettings } from './TeamSettings';
 import { NumberInput } from '@/components/common/NumberInput';
 import { formatHours } from '@/utils/formatHours';
 import { TRAINING_HOURS_MAX } from '@/utils/trainingHours';
+import { Button } from '@/components/common/Button';
+import { DEFAULT_SCHOOL_COLOR, isHexColor } from '@/utils/accentColor';
+import { accentVars } from '@/utils/applyAccent';
 
 // Shared shape for every sub-tab's save-result banner below.
 type SaveMessage = { type: 'success' | 'error'; text: string } | null;
@@ -604,8 +607,8 @@ const GeneralSettings: React.FC = () => {
                   onClick={() => setForm(f => ({ ...f, defaultHoursRequired: h }))}
                   className={`px-3 py-1 text-xs rounded-full border transition-colors ${
                     form.defaultHoursRequired === h
-                      ? 'bg-primary text-white border-primary'
-                      : 'bg-surface text-tx-secondary border-edge-strong hover:border-blue-400'
+                      ? 'bg-accent-soft text-primary border-primary'
+                      : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
                   }`}
                 >
                   {h}h{h === 6 ? ' ⭐' : ''}
@@ -706,8 +709,8 @@ const GeneralSettings: React.FC = () => {
                   onClick={() => setForm(f => ({ ...f, standardLessonLengthMinutes: m }))}
                   className={`px-3 py-1 text-xs rounded-full border transition-colors ${
                     form.standardLessonLengthMinutes === m
-                      ? 'bg-primary text-white border-primary'
-                      : 'bg-surface text-tx-secondary border-edge-strong hover:border-blue-400'
+                      ? 'bg-accent-soft text-primary border-primary'
+                      : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
                   }`}
                 >
                   {m}m{m === 120 ? ' ⭐' : ''}
@@ -740,8 +743,8 @@ const GeneralSettings: React.FC = () => {
                   onClick={() => setForm(f => ({ ...f, defaultLessonCost: c }))}
                   className={`px-3 py-1 text-xs rounded-full border transition-colors ${
                     form.defaultLessonCost === c
-                      ? 'bg-primary text-white border-primary'
-                      : 'bg-surface text-tx-secondary border-edge-strong hover:border-blue-400'
+                      ? 'bg-accent-soft text-primary border-primary'
+                      : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
                   }`}
                 >
                   ${c}{c === 150 ? ' ⭐' : ''}
@@ -774,8 +777,8 @@ const GeneralSettings: React.FC = () => {
                   onClick={() => setForm(f => ({ ...f, maxLessonsPerStudentPerDay: n }))}
                   className={`px-3 py-1 text-xs rounded-full border transition-colors ${
                     form.maxLessonsPerStudentPerDay === n
-                      ? 'bg-primary text-white border-primary'
-                      : 'bg-surface text-tx-secondary border-edge-strong hover:border-blue-400'
+                      ? 'bg-accent-soft text-primary border-primary'
+                      : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
                   }`}
                 >
                   {n}{n === 1 ? ' ⭐' : ''}
@@ -839,8 +842,8 @@ const GeneralSettings: React.FC = () => {
                 onClick={() => setForm(f => ({ ...f, lessonCompletionMode: mode }))}
                 className={`px-3 py-1 text-xs rounded-full border transition-colors capitalize ${
                   form.lessonCompletionMode === mode
-                    ? 'bg-primary text-white border-primary'
-                    : 'bg-surface text-tx-secondary border-edge-strong hover:border-blue-400'
+                    ? 'bg-accent-soft text-primary border-primary'
+                    : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
                 }`}
               >
                 {mode}{mode === 'manual' ? ' ⭐' : ''}
@@ -871,8 +874,8 @@ const GeneralSettings: React.FC = () => {
                   onClick={() => setForm(f => ({ ...f, cancellationFeeAmount: c }))}
                   className={`px-3 py-1 text-xs rounded-full border transition-colors ${
                     form.cancellationFeeAmount === c
-                      ? 'bg-primary text-white border-primary'
-                      : 'bg-surface text-tx-secondary border-edge-strong hover:border-blue-400'
+                      ? 'bg-accent-soft text-primary border-primary'
+                      : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
                   }`}
                 >
                   ${c}{c === 50 ? ' ⭐' : ''}
@@ -908,8 +911,8 @@ const GeneralSettings: React.FC = () => {
                   onClick={() => setForm(f => ({ ...f, cancellationFeeWindowHours: h }))}
                   className={`px-3 py-1 text-xs rounded-full border transition-colors ${
                     form.cancellationFeeWindowHours === h
-                      ? 'bg-primary text-white border-primary'
-                      : 'bg-surface text-tx-secondary border-edge-strong hover:border-blue-400'
+                      ? 'bg-accent-soft text-primary border-primary'
+                      : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
                   }`}
                 >
                   {h}h{h === 24 ? ' ⭐' : ''}
@@ -933,8 +936,8 @@ const GeneralSettings: React.FC = () => {
                 onClick={() => setForm(f => ({ ...f, cancellationFeePayee: payee }))}
                 className={`px-3 py-1 text-xs rounded-full border transition-colors capitalize ${
                   form.cancellationFeePayee === payee
-                    ? 'bg-primary text-white border-primary'
-                    : 'bg-surface text-tx-secondary border-edge-strong hover:border-blue-400'
+                    ? 'bg-accent-soft text-primary border-primary'
+                    : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
                 }`}
               >
                 {payee}{payee === 'instructor' ? ' ⭐' : ''}
@@ -946,14 +949,13 @@ const GeneralSettings: React.FC = () => {
 
       <div className="flex flex-col items-end gap-2 pt-2">
         <FloorSummary problems={floorProblems} />
-        <button
+        <Button
           type="button"
           onClick={handleSave}
           disabled={saveMutation.isPending}
-          className="px-6 py-2.5 bg-primary text-white rounded-lg hover:brightness-90 hover:bg-primary transition-colors text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
         >
           {saveMutation.isPending ? 'Saving…' : 'Save General Settings'}
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -1114,28 +1116,28 @@ const SchedulingSettings: React.FC = () => {
             <button
               type="button"
               onClick={() => setDefaultLessonDuration(60)}
-              className={`px-3 py-1 text-xs rounded ${defaultLessonDuration === 60 ? 'bg-primary text-white' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
+              className={`px-3 py-1 text-xs rounded ${defaultLessonDuration === 60 ? 'bg-accent-soft text-primary' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
             >
               1 hr
             </button>
             <button
               type="button"
               onClick={() => setDefaultLessonDuration(90)}
-              className={`px-3 py-1 text-xs rounded ${defaultLessonDuration === 90 ? 'bg-primary text-white' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
+              className={`px-3 py-1 text-xs rounded ${defaultLessonDuration === 90 ? 'bg-accent-soft text-primary' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
             >
               1.5 hrs
             </button>
             <button
               type="button"
               onClick={() => setDefaultLessonDuration(120)}
-              className={`px-3 py-1 text-xs rounded ${defaultLessonDuration === 120 ? 'bg-primary text-white' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
+              className={`px-3 py-1 text-xs rounded ${defaultLessonDuration === 120 ? 'bg-accent-soft text-primary' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
             >
               2 hrs ⭐
             </button>
             <button
               type="button"
               onClick={() => setDefaultLessonDuration(180)}
-              className={`px-3 py-1 text-xs rounded ${defaultLessonDuration === 180 ? 'bg-primary text-white' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
+              className={`px-3 py-1 text-xs rounded ${defaultLessonDuration === 180 ? 'bg-accent-soft text-primary' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
             >
               3 hrs
             </button>
@@ -1170,28 +1172,28 @@ const SchedulingSettings: React.FC = () => {
             <button
               type="button"
               onClick={() => setBufferTimeBetweenLessons(0)}
-              className={`px-3 py-1 text-xs rounded ${bufferTimeBetweenLessons === 0 ? 'bg-primary text-white' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
+              className={`px-3 py-1 text-xs rounded ${bufferTimeBetweenLessons === 0 ? 'bg-accent-soft text-primary' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
             >
               None
             </button>
             <button
               type="button"
               onClick={() => setBufferTimeBetweenLessons(15)}
-              className={`px-3 py-1 text-xs rounded ${bufferTimeBetweenLessons === 15 ? 'bg-primary text-white' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
+              className={`px-3 py-1 text-xs rounded ${bufferTimeBetweenLessons === 15 ? 'bg-accent-soft text-primary' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
             >
               15 min ⭐
             </button>
             <button
               type="button"
               onClick={() => setBufferTimeBetweenLessons(30)}
-              className={`px-3 py-1 text-xs rounded ${bufferTimeBetweenLessons === 30 ? 'bg-primary text-white' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
+              className={`px-3 py-1 text-xs rounded ${bufferTimeBetweenLessons === 30 ? 'bg-accent-soft text-primary' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
             >
               30 min
             </button>
             <button
               type="button"
               onClick={() => setBufferTimeBetweenLessons(45)}
-              className={`px-3 py-1 text-xs rounded ${bufferTimeBetweenLessons === 45 ? 'bg-primary text-white' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
+              className={`px-3 py-1 text-xs rounded ${bufferTimeBetweenLessons === 45 ? 'bg-accent-soft text-primary' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
             >
               45 min
             </button>
@@ -1225,28 +1227,28 @@ const SchedulingSettings: React.FC = () => {
             <button
               type="button"
               onClick={() => setDefaultMaxStudentsPerDay(2)}
-              className={`px-3 py-1 text-xs rounded ${defaultMaxStudentsPerDay === 2 ? 'bg-primary text-white' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
+              className={`px-3 py-1 text-xs rounded ${defaultMaxStudentsPerDay === 2 ? 'bg-accent-soft text-primary' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
             >
               2
             </button>
             <button
               type="button"
               onClick={() => setDefaultMaxStudentsPerDay(3)}
-              className={`px-3 py-1 text-xs rounded ${defaultMaxStudentsPerDay === 3 ? 'bg-primary text-white' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
+              className={`px-3 py-1 text-xs rounded ${defaultMaxStudentsPerDay === 3 ? 'bg-accent-soft text-primary' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
             >
               3 ⭐
             </button>
             <button
               type="button"
               onClick={() => setDefaultMaxStudentsPerDay(4)}
-              className={`px-3 py-1 text-xs rounded ${defaultMaxStudentsPerDay === 4 ? 'bg-primary text-white' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
+              className={`px-3 py-1 text-xs rounded ${defaultMaxStudentsPerDay === 4 ? 'bg-accent-soft text-primary' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
             >
               4
             </button>
             <button
               type="button"
               onClick={() => setDefaultMaxStudentsPerDay(5)}
-              className={`px-3 py-1 text-xs rounded ${defaultMaxStudentsPerDay === 5 ? 'bg-primary text-white' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
+              className={`px-3 py-1 text-xs rounded ${defaultMaxStudentsPerDay === 5 ? 'bg-accent-soft text-primary' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
             >
               5
             </button>
@@ -1278,7 +1280,7 @@ const SchedulingSettings: React.FC = () => {
 
                   return (
                     <li key={i} className="flex items-center">
-                      <span className="inline-flex items-center justify-center h-6 w-6 rounded-full bg-primary text-white text-xs font-medium mr-3">
+                      <span className="inline-flex items-center justify-center h-6 w-6 rounded-full bg-accent-soft text-primary text-xs font-medium mr-3">
                         {i + 1}
                       </span>
                       <span className="font-medium">
@@ -1303,14 +1305,13 @@ const SchedulingSettings: React.FC = () => {
         {/* Save Button */}
         <div className="flex flex-col items-end gap-2">
           <FloorSummary problems={floorProblems} />
-          <button
+          <Button
             type="button"
             onClick={handleSave}
             disabled={saveMutation.isPending}
-            className="px-6 py-3 bg-primary text-white rounded-lg hover:brightness-90 hover:bg-primary transition-colors font-medium disabled:bg-surface3 disabled:cursor-not-allowed shadow-lg hover:shadow-xl"
           >
             {saveMutation.isPending ? 'Saving...' : 'Save Scheduling Settings'}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
@@ -1393,7 +1394,7 @@ const FeaturesSettings: React.FC = () => {
                   <SettingsIcon className="h-5 w-5 text-primary" />
                 </div>
                 <div className="ml-3">
-                  <p className="text-sm text-primary">
+                  <p className="text-sm text-status-info-text">
                     <strong>Note:</strong> BSV blockchain integration runs automatically in the background
                     regardless of this setting. This toggle only controls the <strong>visibility</strong> of blockchain
                     details in the UI. Your transactions are always recorded on-chain for immutability.
@@ -1412,7 +1413,7 @@ const FeaturesSettings: React.FC = () => {
               className={`
                 relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent
                 transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2
-                ${powerModeEnabled ? 'bg-primary' : 'bg-surface3'}
+                ${powerModeEnabled ? 'bg-primary' : 'bg-edge-strong'}
                 ${toggleMutation.isPending ? 'opacity-50 cursor-not-allowed' : ''}
               `}
             >
@@ -1538,18 +1539,24 @@ const BrandingSettings: React.FC = () => {
   const { settings, refreshSettings } = useTenant();
   const [message, setMessage] = useState<SaveMessage>(null);
 
+  // What the app is showing now. A bad value stored before the server checked
+  // it ("#3") shows as the default blue everywhere, so it does here too.
+  const savedColor = isHexColor(settings?.primaryColor) ? settings.primaryColor : DEFAULT_SCHOOL_COLOR;
+
   const [form, setForm] = useState({
-    logoUrl:      settings?.logoUrl      || '',
-    primaryColor: settings?.primaryColor || '#3B82F6',
+    logoUrl:      settings?.logoUrl || '',
+    primaryColor: savedColor,
   });
+  const colorComplete = isHexColor(form.primaryColor);
+  const shownColor = colorComplete ? form.primaryColor : savedColor;
 
   React.useEffect(() => {
     if (!settings) return;
     setForm({
       logoUrl:      settings.logoUrl      || '',
-      primaryColor: settings.primaryColor || '#3B82F6',
+      primaryColor: savedColor,
     });
-  }, [settings]);
+  }, [settings, savedColor]);
 
   const set = (field: string) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm(f => ({ ...f, [field]: e.target.value }));
@@ -1638,7 +1645,7 @@ const BrandingSettings: React.FC = () => {
                 onClick={() => setForm(f => ({ ...f, primaryColor: p.primary }))}
                 className={`flex items-center gap-2 px-3 py-2 border rounded-lg text-xs font-medium transition-colors ${
                   form.primaryColor === p.primary
-                    ? 'border-primary bg-primary/10 text-primary'
+                    ? 'border-primary bg-accent-soft text-primary'
                     : 'border-edge bg-surface text-tx-secondary hover:border-edge-strong'
                 }`}
               >
@@ -1657,7 +1664,7 @@ const BrandingSettings: React.FC = () => {
               id="brand-color-picker"
               type="color"
               title="Pick a brand color"
-              value={form.primaryColor}
+              value={shownColor}
               onChange={set('primaryColor')}
               className="w-10 h-10 rounded-lg border border-edge-strong cursor-pointer p-0.5"
             />
@@ -1671,30 +1678,40 @@ const BrandingSettings: React.FC = () => {
                 if (/^#[0-9A-Fa-f]{0,6}$/.test(v)) setForm(f => ({ ...f, primaryColor: v }));
               }}
               maxLength={7}
+              aria-invalid={!colorComplete}
+              aria-describedby={colorComplete ? undefined : 'brand-color-hex-error'}
               className="w-32 px-3 py-2 border border-edge-strong rounded-lg text-sm font-mono focus:ring-2 focus:ring-primary focus:border-transparent"
             />
           </div>
-          <div className="h-2 rounded-full mt-1" style={{ background: form.primaryColor }} />
+          {!colorComplete && (
+            <p id="brand-color-hex-error" className="text-sm text-status-danger-text">
+              Finish the color code: # and 6 characters, like #3B82F6.
+            </p>
+          )}
+          <div className="h-2 rounded-full mt-1" style={{ background: shownColor }} />
         </div>
 
-        {/* Live preview */}
-        <div className="mt-2 rounded-lg overflow-hidden border border-edge">
-          <div className="px-4 py-3 text-sm font-medium text-white flex items-center gap-3" style={{ background: form.primaryColor }}>
-            <span className="w-2 h-2 rounded-full bg-white/60" />
-            Brand color preview — nav, buttons, badges
-          </div>
+        {/* Live preview, in the current theme - the same classes the app uses,
+            with this color's shades instead of the saved one's. */}
+        <div
+          data-testid="brand-color-preview"
+          className="accent-scope mt-2 flex flex-wrap items-center gap-4 rounded-lg border border-edge bg-surface px-4 py-3 text-sm font-medium"
+          style={accentVars(shownColor) as React.CSSProperties}
+        >
+          <span className="rounded-full bg-action px-4 py-2 text-on-action">Main button</span>
+          <span className="rounded-full bg-accent-soft px-3 py-1.5 text-primary">Selected</span>
+          <span className="text-primary underline">Link</span>
         </div>
       </div>
 
       <div className="flex justify-end pt-2">
-        <button
+        <Button
           type="button"
           onClick={handleSave}
-          disabled={saveMutation.isPending}
-          className="px-6 py-2.5 bg-primary text-white rounded-lg hover:brightness-90 transition-colors text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
+          disabled={saveMutation.isPending || !colorComplete}
         >
           {saveMutation.isPending ? 'Saving…' : 'Save Branding'}
-        </button>
+        </Button>
       </div>
     </div>
   );

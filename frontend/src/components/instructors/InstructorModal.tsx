@@ -12,6 +12,7 @@ import { formatPhoneNumber } from '@/utils/phoneFormat';
 import { useTenant } from '@/contexts/TenantContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { computeLicenseStatus } from '@/utils/licenseExpiry';
+import { Button } from '@/components/common/Button';
 
 interface InstructorModalProps {
   instructor: Instructor | null;
@@ -644,14 +645,13 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                     Grant this instructor access to the app so they can manage their own schedule and students.
                   </p>
                 </div>
-                <button
+                <Button
                   type="button"
                   onClick={handleGrantAccess}
                   disabled={inviteMutation.isPending}
-                  className="px-4 py-2 bg-purple-600 text-white text-sm font-medium rounded-lg hover:bg-purple-700 disabled:opacity-50"
                 >
                   {inviteMutation.isPending ? 'Sending Invite...' : 'Grant Access'}
-                </button>
+                </Button>
               </div>
               {missingEmailError && (
                 <div className="mt-2 bg-status-danger-bg rounded-lg px-4 py-3 flex items-start gap-2">
@@ -679,12 +679,11 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
             >
               Cancel
             </button>
-            <button
+            <Button
               type="submit"
-              className="rounded-lg bg-purple-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-offset-2 transition-all hover:scale-105 active:scale-95"
             >
               {isEditing ? 'Update' : 'Create'} Instructor
-            </button>
+            </Button>
           </div>
         </form>
       </div>

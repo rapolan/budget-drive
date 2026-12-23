@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { X, Plus, AlertCircle } from 'lucide-react';
 import { instructorsApi } from '@/api';
+import { Button } from '@/components/common/Button';
 
 interface InstructorServiceAreasProps {
   instructorId: string;
@@ -135,14 +136,13 @@ export const InstructorServiceAreas: React.FC<InstructorServiceAreasProps> = ({
       </div>
 
       <div className="mt-3 flex items-center gap-3">
-        <button
+        <Button
           type="button"
           onClick={handleSave}
           disabled={saveMutation.isPending}
-          className="rounded-lg bg-purple-600 px-4 py-2 text-sm font-medium text-white hover:bg-purple-700 disabled:opacity-50 transition-colors"
         >
           {saveMutation.isPending ? 'Saving...' : 'Save Service Area'}
-        </button>
+        </Button>
         {saveMutation.isSuccess && (
           <span className="text-sm text-status-success-text">Saved</span>
         )}

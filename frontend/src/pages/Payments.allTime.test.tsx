@@ -70,7 +70,7 @@ const chip = (name: RegExp) => screen.getByRole('button', { name });
 const exportButton = () => screen.getByRole('button', { name: /export csv/i });
 async function openPage(client?: QueryClient) {
   const view = wrap(<PaymentsPage />, client);
-  await waitFor(() => expect(chip(/^this month$/i).className).toContain('bg-primary'));
+  await waitFor(() => expect(chip(/^this month$/i).className).toContain('bg-accent-soft'));
   return view;
 }
 

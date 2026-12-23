@@ -39,7 +39,7 @@ const variantClasses = {
     inactive: 'bg-surface text-status-danger-text border-status-danger-border/50 hover:bg-status-danger-text/10 focus-visible:ring-red-500',
   },
   info: {
-    active: 'bg-primary text-white focus-visible:ring-primary',
+    active: 'bg-accent-soft text-primary border-primary focus-visible:ring-primary',
     inactive: 'bg-surface text-primary border-primary/30 hover:bg-primary/10 focus-visible:ring-primary',
   },
 };

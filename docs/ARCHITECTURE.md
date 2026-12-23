@@ -3859,4 +3859,59 @@ Tests: TESTING.md §2.136.
 
 ---
 
+## 99. New shared look, light and dark (redesign PR 1)
+
+**Main buttons use `action`, never `primary`.** They are near-black in light mode and near-white in dark mode at every school. The school color (`tenant_settings.primary_color`, default `#3B82F6`) is the accent: links, selected items, soft tints, focus rings and the glow behind the page. Status colors (success, warning, danger, info, terracotta, gold) never follow it.
+
+**Why:** white text on the raw color failed contrast (3.68:1 on the default blue, 3.77:1 on Emerald), and as text on a dark card Midnight (`#1E40AF`) was about 1.7:1.
+
+**Which class to use:**
+
+| Tailwind name | What it is | Use it for |
+|---|---|---|
+| `action` / `on-action` | near-black / white; swapped in dark | the main button. `common/Button` does it for you |
+| `primary` | the school color's readable shade for the current mode | words, icons, borders, focus rings. Never a fill under white text: in dark mode it is a light shade |
+| `accent-soft` | the school color's tint | selected tabs, days and chips, avatars, step circles; `text-primary` goes on it |
+| `accent-raw` | the school color as picked | decoration only: the page glow, the sign-in gradients. Never behind or as words that rely on it |
+| `status-*`, `gold-*` | fixed | anything that means a status. Words in an info box are `text-status-info-text`, not `text-primary` |
+
+**Tokens** (`index.css`; each has an `-rgb` companion):
+
+| Tailwind name | Light | Dark |
+|---|---|---|
+| `appbg` | `#f4f6f9` | `#0a0e17` |
+| `surface` | `#ffffff` | `#151b28` |
+| `surface2` | `#f1f5f9` | `#1b2333` |
+| `surface3` | `#e2e8f0` | `#263043` |
+| `edge` | `#e6eaf0` | `#263043` |
+| `edge-strong` (control borders, 3:1 on `surface`) | `#7f8b9d` | `#64748b` |
+| `tx-primary` | `#0b1220` | `#f1f5f9` |
+| `tx-secondary` | `#4b5768` | `#a9b6ca` |
+| `tx-muted` | `#556276` | `#94a3b8` |
+| `action` | `#0b1220` | `#f8fafc` |
+| `on-action` | `#ffffff` | `#0b1220` |
+
+**The accent rule** (`utils/accentColor.ts`, pure):
+
+| | `soft` | `text` |
+|---|---|---|
+| light | 16% color + 84% `#ffffff` | HSL lightness lowered, hue and saturation kept, until 5:1 on `soft` |
+| dark | 26% color + 74% `#151b28` | HSL lightness raised until 5:1 on `soft` |
+
+A missing or invalid color counts as `#3B82F6`. Only `#RRGGBB` is valid.
+
+**Applying it.** `applyAccent()` (`utils/applyAccent.ts`), called from `TenantContext`, is the only place the school color reaches the page. It writes both modes' shades onto `<html>`, and the CSS picks the pair for the current theme. So a theme switch runs no code for the accent, can't flash the old shade, and doesn't depend on ThemeProvider sitting outside TenantProvider. `index.css` holds the default color's shades for signed-out pages. `.accent-scope` lets one part of a page show another color (the Branding preview).
+
+**Buttons.** `common/Button` is a pill in every variant. `md` is at least 44px tall; `sm` is at least 44px on phones and 36px from the `sm` breakpoint. The focus ring is the readable shade with a gap in the surface color.
+
+**Page glow.** `PageGlow` in `AppLayout` and `InstructorLayout`: a radial gradient of `accent-raw`, `aria-hidden`, `pointer-events-none`, not printed. It is weak enough (`--glow-alpha`, 0.1 light and 0.16 dark) that muted text on it stays at 4.5:1 for any school color. The single scroll area (§63) and the staging banner offset (§88) are unchanged.
+
+**Printing.** The dark tokens sit inside `@media screen`, so paper always gets the light tokens on white. The certificate, payment receipt and DL 803 say the same words in the same places as before.
+
+**School color setting.** `PUT /tenant/settings` answers 400 unless `primaryColor` is `#RRGGBB` (`validateHexColor` in `middleware/validate.ts`). Absent or `null` means unchanged. The route is still owner-only and tenant-scoped. Settings > Branding keeps Save off while the code is incomplete and says why beside the field. A bad color already stored shows as the default and can be replaced.
+
+Tests: TESTING.md §2.137.
+
+---
+
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).

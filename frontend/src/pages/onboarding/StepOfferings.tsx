@@ -76,11 +76,11 @@ export const StepOfferings: React.FC<StepOfferingsProps> = ({ onContinue }) => {
           aria-checked={enableDriverEducation}
           onClick={() => setEnableDriverEducation(!enableDriverEducation)}
           className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-            enableDriverEducation ? 'bg-primary' : 'bg-surface3'
+            enableDriverEducation ? 'bg-primary' : 'bg-edge-strong'
           }`}
         >
           <span
-            className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+            className={`inline-block h-4 w-4 transform rounded-full bg-surface transition-transform ${
               enableDriverEducation ? 'translate-x-6' : 'translate-x-1'
             }`}
           />
@@ -98,11 +98,11 @@ export const StepOfferings: React.FC<StepOfferingsProps> = ({ onContinue }) => {
           aria-checked={enableCertificates}
           onClick={() => setEnableCertificates(!enableCertificates)}
           className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-            enableCertificates ? 'bg-primary' : 'bg-surface3'
+            enableCertificates ? 'bg-primary' : 'bg-edge-strong'
           }`}
         >
           <span
-            className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+            className={`inline-block h-4 w-4 transform rounded-full bg-surface transition-transform ${
               enableCertificates ? 'translate-x-6' : 'translate-x-1'
             }`}
           />

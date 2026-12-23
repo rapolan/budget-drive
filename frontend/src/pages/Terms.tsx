@@ -5,11 +5,11 @@ import { TERMS_CONTENT } from '@/content/legalContent';
 
 export const TermsPage: React.FC = () => {
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 py-12 px-4">
+    <div className="min-h-screen bg-gradient-to-br from-accent-soft to-appbg py-12 px-4">
       <div className="w-full max-w-2xl mx-auto">
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-primary rounded-2xl shadow-lg mb-4">
-            <Car className="h-8 w-8 text-white" />
+          <div className="inline-flex items-center justify-center w-16 h-16 bg-accent-soft rounded-2xl shadow-lg mb-4">
+            <Car className="h-8 w-8 text-primary" />
           </div>
           <h1 className="text-2xl font-bold text-tx-primary">Terms of Service</h1>
         </div>

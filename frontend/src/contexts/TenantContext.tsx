@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState, ReactNode } from
 import { tenantsApi } from '@/api';
 import type { TenantSettings, Tenant, TenantType, TenantNow } from '@/types';
 import { withEnvTitle } from '@/config/appEnv';
+import { applyAccent } from '@/utils/applyAccent';
 
 // How often to re-fetch tenantNow so a long-open tab doesn't drift once
 // midnight (or any other boundary) passes in the tenant's own timezone.
@@ -20,25 +21,8 @@ interface TenantContextType {
 
 const TenantContext = createContext<TenantContextType | undefined>(undefined);
 
-/**
- * Convert #rrggbb or #rgb to "r g b" (space-separated) for Tailwind's
- * rgb(var(--token) / <alpha-value>) opacity-modifier pattern. Returns null
- * on invalid input.
- */
-function hexToRgbString(hex: string): string | null {
-  const clean = hex.replace('#', '');
-  const full = clean.length === 3 ? clean.split('').map(c => c + c).join('') : clean;
-  const num = parseInt(full, 16);
-  if (isNaN(num)) return null;
-  return `${(num >> 16) & 255} ${(num >> 8) & 255} ${num & 255}`;
-}
-
 function applyTheme(settings: TenantSettings, tenantName: string) {
-  const root = document.documentElement;
-  root.style.setProperty('--color-primary', settings.primaryColor);
-
-  const pr = hexToRgbString(settings.primaryColor);
-  if (pr) root.style.setProperty('--color-primary-rgb', pr);
+  applyAccent(settings.primaryColor);
 
   // "[TEST] " first in the staging build only (config/appEnv.ts).
   document.title = withEnvTitle(`${tenantName} - Management System`);

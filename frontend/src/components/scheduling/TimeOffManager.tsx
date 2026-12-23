@@ -3,6 +3,7 @@ import { schedulingApi } from '@/api';
 import { InstructorTimeOff } from '@/types';
 import { TIME_OFF_REASONS, getTimeOffReasonLabel } from '@/utils/timeOffReasons';
 import { parseLocalDate } from '@/utils/timeFormat';
+import { Button } from '@/components/common/Button';
 
 /**
  * A time-off start/end date is a DATE column - a calendar day with no time
@@ -233,12 +234,11 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
         </div>
 
         {instructorId && (
-          <button
+          <Button
             onClick={() => setShowAddForm(!showAddForm)}
-            className="px-4 py-2 bg-primary text-white rounded-lg hover:brightness-90 hover:bg-primary transition-colors"
           >
             {showAddForm ? 'Cancel' : '+ Request Time Off'}
-          </button>
+          </Button>
         )}
       </div>
 

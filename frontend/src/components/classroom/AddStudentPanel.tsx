@@ -5,6 +5,7 @@ import { classroomApi } from '@/api';
 import type { DeCohort, RosterAddCandidate } from '@/api/classroom';
 import { ModalShell, LoadingSpinner } from '@/components/common';
 import { useDebounce } from '@/hooks/useDebounce';
+import { Button } from '@/components/common/Button';
 
 interface AddStudentPanelProps {
   cohort: DeCohort;
@@ -193,15 +194,15 @@ const CandidateRow: React.FC<{
         <p className="text-xs text-tx-muted">{ageLabel}</p>
         <div className="mt-0.5">{statusNode}</div>
       </div>
-      <button
+      <Button
         type="button"
         onClick={onAdd}
         disabled={!addable || disabled || isPending}
-        className="flex-shrink-0 flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-primary text-white rounded-lg hover:brightness-90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+        size="sm" className="flex-shrink-0"
       >
         <UserPlus className="h-3.5 w-3.5" />
         Add to class
-      </button>
+      </Button>
     </li>
   );
 };

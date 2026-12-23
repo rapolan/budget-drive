@@ -15,6 +15,7 @@ import { computeLicenseStatus, type LicenseStatus } from '@/utils/licenseExpiry'
 // fix/date-display section 62).
 import { parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
 import { formatHours } from '@/utils/formatHours';
+import { Button } from '@/components/common/Button';
 
 type StatusFilter = 'all' | 'active' | 'on_leave' | 'terminated';
 type ViewMode = 'table' | 'cards';
@@ -260,7 +261,7 @@ export const InstructorsPage: React.FC = () => {
   const getEmploymentTypeColor = (type: string) => {
     switch (type) {
       case 'w2_employee':
-        return 'bg-status-info-bg text-primary';
+        return 'bg-status-info-bg text-status-info-text';
       case 'independent_contractor':
         return 'bg-purple-50 text-purple-700';
       default:
@@ -327,14 +328,13 @@ export const InstructorsPage: React.FC = () => {
             </button>
           </div>
           {canManageInstructors && (
-            <button
+            <Button
               type="button"
               onClick={handleAddNew}
-              className="flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-white hover:brightness-90 hover:bg-primary hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-all"
             >
-              <Plus className="mr-2 h-5 w-5 flex-shrink-0" />
+              <Plus className="h-5 w-5 flex-shrink-0" />
               Add Instructor
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -366,7 +366,7 @@ export const InstructorsPage: React.FC = () => {
             <div className="p-2 bg-status-info-bg rounded-lg group-hover:brightness-95 transition-colors">
               <Calendar className="h-5 w-5 text-primary" />
             </div>
-            <span className="text-xs font-medium text-primary bg-status-info-bg px-2 py-1 rounded-full">
+            <span className="text-xs font-medium text-status-info-text bg-status-info-bg px-2 py-1 rounded-full">
               {formatHours(stats.totalHoursThisMonth)} hrs
             </span>
           </div>
@@ -503,14 +503,13 @@ export const InstructorsPage: React.FC = () => {
                 }
                 action={
                   canManageInstructors ? (
-                    <button
+                    <Button
                       type="button"
                       onClick={handleAddNew}
-                      className="flex items-center rounded-md bg-primary px-4 py-2 text-white hover:brightness-90 hover:bg-primary transition-colors"
                     >
-                      <Plus className="mr-2 h-4 w-4" />
+                      <Plus className="h-4 w-4" />
                       Add Instructor
-                    </button>
+                    </Button>
                   ) : undefined
                 }
               />
@@ -587,17 +586,17 @@ export const InstructorsPage: React.FC = () => {
 
                 {/* Actions */}
                 <div className="flex items-center gap-2 pt-3 border-t border-edge">
-                  <button
+                  <Button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       handleEdit(instructor);
                     }}
-                    className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-primary text-white text-sm font-medium rounded-lg hover:brightness-90 hover:bg-primary transition-colors"
+                    size="sm" className="flex-1"
                   >
                     <Edit className="h-4 w-4" />
                     Edit
-                  </button>
+                  </Button>
                   {canManageInstructors && (
                     <button
                       type="button"
@@ -672,14 +671,13 @@ export const InstructorsPage: React.FC = () => {
                       }
                       action={
                         canManageInstructors ? (
-                          <button
+                          <Button
                             type="button"
                             onClick={handleAddNew}
-                            className="flex items-center rounded-md bg-primary px-4 py-2 text-white hover:brightness-90 hover:bg-primary transition-colors"
                           >
-                            <Plus className="mr-2 h-4 w-4" />
+                            <Plus className="h-4 w-4" />
                             Add Instructor
-                          </button>
+                          </Button>
                         ) : undefined
                       }
                     />

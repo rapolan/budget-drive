@@ -205,18 +205,18 @@ export const InstructorEarningsPage: React.FC = () => {
               </div>
 
               {/* Net Earnings */}
-              <div className="rounded-lg bg-gradient-to-br from-primary to-blue-700 p-6 shadow">
+              <div className="rounded-lg bg-accent-soft p-6 shadow">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-medium text-white/90">Net Earnings</p>
-                    <p className="mt-2 text-3xl font-bold text-white">
+                    <p className="text-sm font-medium text-tx-secondary">Net Earnings</p>
+                    <p className="mt-2 text-3xl font-bold text-primary">
                       ${earnings.netEarnings.toFixed(2)}
                     </p>
-                    <p className="mt-1 text-xs text-white/80">
+                    <p className="mt-1 text-xs text-tx-secondary">
                       After BDP fees
                     </p>
                   </div>
-                  <DollarSign className="h-12 w-12 text-white/90" />
+                  <DollarSign className="h-12 w-12 text-primary" />
                 </div>
               </div>
             </div>

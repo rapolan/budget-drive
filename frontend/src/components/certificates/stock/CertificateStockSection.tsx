@@ -41,7 +41,7 @@ const Chip: React.FC<{ tone: 'ok' | 'warn' | 'danger' | 'info' | 'muted'; childr
     ok: 'bg-status-success-bg text-status-success-text',
     warn: 'bg-status-warning-bg text-status-warning-text',
     danger: 'bg-status-danger-bg text-status-danger-text',
-    info: 'bg-status-info-bg text-primary',
+    info: 'bg-status-info-bg text-status-info-text',
     muted: 'bg-surface2 text-tx-secondary',
   };
   return (
