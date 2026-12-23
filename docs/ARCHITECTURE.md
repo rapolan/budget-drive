@@ -3873,6 +3873,7 @@ Tests: TESTING.md §2.136.
 | `primary` | the school color's readable shade for the current mode | words, icons, borders, focus rings. Never a fill under white text: in dark mode it is a light shade |
 | `accent-soft` | the school color's tint | selected tabs, days and chips, avatars, step circles; `text-primary` goes on it |
 | `accent-raw` | the school color as picked | decoration only: the page glow, the sign-in gradients. Never behind or as words that rely on it |
+| `status-{success,warning,danger}-strong` / `on-status-*-strong` | green, amber or red with the words that go on it | a solid button, badge or icon tile in a status color. Hover is `hover:brightness-90`, never a fixed shade |
 | `status-*`, `gold-*` | fixed | anything that means a status. Words in an info box are `text-status-info-text`, not `text-primary` |
 
 **Tokens** (`index.css`; each has an `-rgb` companion):
@@ -3890,6 +3891,14 @@ Tests: TESTING.md §2.136.
 | `tx-muted` | `#556276` | `#94a3b8` |
 | `action` | `#0b1220` | `#f8fafc` |
 | `on-action` | `#ffffff` | `#0b1220` |
+| `status-success-strong` | `#166534` | `#4ade80` |
+| `status-warning-strong` | `#92400e` | `#fbbf24` |
+| `status-danger-strong` | `#991b1b` | `#f87171` |
+| `on-status-*-strong` | `#ffffff` | `#0b1220` |
+
+(The four `strong` rows exist only as `-rgb` tokens.)
+
+**Never put white words on `bg-status-*-text`.** Those are word colors and turn light in dark mode: the Dashboard's "Complete" was 1.4:1. The older `status-*-solid` tokens are a different thing: one fixed shade in both modes, used by `FilterButton` only.
 
 **The accent rule** (`utils/accentColor.ts`, pure):
 
@@ -3903,6 +3912,8 @@ A missing or invalid color counts as `#3B82F6`. Only `#RRGGBB` is valid.
 **Applying it.** `applyAccent()` (`utils/applyAccent.ts`), called from `TenantContext`, is the only place the school color reaches the page. It writes both modes' shades onto `<html>`, and the CSS picks the pair for the current theme. So a theme switch runs no code for the accent, can't flash the old shade, and doesn't depend on ThemeProvider sitting outside TenantProvider. `index.css` holds the default color's shades for signed-out pages. `.accent-scope` lets one part of a page show another color (the Branding preview).
 
 **Buttons.** `common/Button` is a pill in every variant. `md` is at least 44px tall; `sm` is at least 44px on phones and 36px from the `sm` breakpoint. The focus ring is the readable shade with a gap in the surface color.
+
+**Form boxes.** In dark mode a base rule in `index.css` gives inputs, selects and textareas the `surface` color, in place of the browser's grey. It is written with `:where()`, so it has no weight and any `bg-*` class wins (the payment amount stays `bg-transparent`). Checkboxes, radios, color pickers, sliders, file inputs and disabled fields are left to the browser. Light mode has no such rule.
 
 **Page glow.** `PageGlow` in `AppLayout` and `InstructorLayout`: a radial gradient of `accent-raw`, `aria-hidden`, `pointer-events-none`, not printed. It is weak enough (`--glow-alpha`, 0.1 light and 0.16 dark) that muted text on it stays at 4.5:1 for any school color. The single scroll area (§63) and the staging banner offset (§88) are unchanged.
 

@@ -36,7 +36,7 @@ const MatchRow: React.FC<{
       <button
         type="button"
         onClick={() => onLinkExisting(match.id)}
-        className="mt-2 px-3 py-1.5 text-sm font-medium bg-status-warning-text text-white rounded-lg hover:brightness-90 transition-colors"
+        className="mt-2 px-3 py-1.5 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors"
       >
         Link to this guardian
       </button>

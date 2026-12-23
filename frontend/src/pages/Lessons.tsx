@@ -1319,7 +1319,7 @@ export const LessonsPage: React.FC = () => {
                               e.stopPropagation();
                               handleComplete(lesson.id);
                             }}
-                            className="flex-1 flex items-center justify-center gap-1 px-3 py-2 bg-status-success-text text-white text-sm font-medium rounded-lg hover:bg-green-700 transition-colors"
+                            className="flex-1 flex items-center justify-center gap-1 px-3 py-2 bg-status-success-strong text-on-status-success-strong text-sm font-medium rounded-lg hover:brightness-90 transition-colors"
                           >
                             <CheckCircle className="h-4 w-4" />
                             Complete

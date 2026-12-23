@@ -111,7 +111,7 @@ export const CalendarFeedSettings: React.FC<CalendarFeedSettingsProps> = ({
                   title="Copy URL to clipboard"
                   className={`px-3 py-2 rounded-full transition-all flex items-center gap-1 ${
                     copied
-                      ? 'bg-status-success-text text-white'
+                      ? 'bg-status-success-strong text-on-status-success-strong'
                       : 'bg-action text-on-action hover:opacity-90'
                   }`}
                 >

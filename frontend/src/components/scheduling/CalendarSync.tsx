@@ -126,7 +126,7 @@ export const CalendarSync: React.FC<CalendarSyncProps> = ({ instructorId }) => {
                 title="Copy URL to clipboard"
                 className={`px-4 py-2 rounded-full transition-all flex items-center gap-2 font-medium ${
                   copied
-                    ? 'bg-status-success-text text-white'
+                    ? 'bg-status-success-strong text-on-status-success-strong'
                     : 'bg-action text-on-action hover:opacity-90'
                 }`}
               >

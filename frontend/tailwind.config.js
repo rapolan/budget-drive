@@ -81,18 +81,21 @@ export default {
             text:   'rgb(var(--status-success-text-rgb) / <alpha-value>)',
             border: 'rgb(var(--status-success-border-rgb) / <alpha-value>)',
             solid:  'rgb(var(--status-success-solid-rgb) / <alpha-value>)',
+            strong: 'rgb(var(--status-success-strong-rgb) / <alpha-value>)',
           },
           warning: {
             bg:     'rgb(var(--status-warning-bg-rgb) / <alpha-value>)',
             text:   'rgb(var(--status-warning-text-rgb) / <alpha-value>)',
             border: 'rgb(var(--status-warning-border-rgb) / <alpha-value>)',
             solid:  'rgb(var(--status-warning-solid-rgb) / <alpha-value>)',
+            strong: 'rgb(var(--status-warning-strong-rgb) / <alpha-value>)',
           },
           danger: {
             bg:     'rgb(var(--status-danger-bg-rgb) / <alpha-value>)',
             text:   'rgb(var(--status-danger-text-rgb) / <alpha-value>)',
             border: 'rgb(var(--status-danger-border-rgb) / <alpha-value>)',
             solid:  'rgb(var(--status-danger-solid-rgb) / <alpha-value>)',
+            strong: 'rgb(var(--status-danger-strong-rgb) / <alpha-value>)',
           },
           // Warm reddish-orange, reserved for a reversible administrative
           // hold (suspended) - distinct from danger red, which stays
@@ -103,6 +106,11 @@ export default {
             border: 'rgb(var(--status-terracotta-border-rgb) / <alpha-value>)',
           },
         },
+        // Words on a status `strong` button, badge or icon tile, e.g.
+        // bg-status-success-strong text-on-status-success-strong.
+        'on-status-success-strong': 'rgb(var(--on-status-success-strong-rgb) / <alpha-value>)',
+        'on-status-warning-strong': 'rgb(var(--on-status-warning-strong-rgb) / <alpha-value>)',
+        'on-status-danger-strong':  'rgb(var(--on-status-danger-strong-rgb) / <alpha-value>)',
         // Gold - the positive-milestone intent (certificates, "ready to
         // complete" stars, the guided Mark Complete action), reachable as
         // bg-gold, text-gold, border-gold, and the two gradient stops as

@@ -7,6 +7,8 @@ import ts from 'typescript';
 // shade - dark in light mode but light in dark mode - so white on solid
 // bg-primary is unreadable in dark mode. Main buttons are bg-action
 // text-on-action (common/Button); selected items bg-accent-soft text-primary.
+// The status-*-text colors turn light in dark mode the same way: a button in a
+// status color is bg-status-*-strong text-on-status-*-strong.
 
 const SRC = path.resolve(process.cwd(), 'src');
 const files = (dir: string): string[] =>
@@ -17,13 +19,13 @@ const files = (dir: string): string[] =>
   });
 
 // bg-primary itself, not bg-primary/10 (a tint) or hover:bg-primary.
-const SOLID = /(?<![\w:-])(?:bg|from)-primary(?![\w/-])/;
+const SOLID = /(?<![\w:-])(?:bg|from)-(?:primary|status-[a-z]+-text)(?![\w/-])/;
 const WHITE = /(?<![\w:-])text-white(?![\w-])/;
 
 /**
- * Line numbers where solid primary meets white text: in one string, in one
+ * Line numbers where solid primary (or a status word color) meets white text: in one string, in one
  * className (a ternary's other half included), or a white child (icon) right
- * inside a solid-primary element.
+ * inside such an element.
  */
 function offences(source: string): number[] {
   const sf = ts.createSourceFile('x.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -54,12 +56,16 @@ function offences(source: string): number[] {
   return [...found];
 }
 
-describe('no white text on solid primary', () => {
+describe('no white text on solid primary or a status word color', () => {
   it('the scan catches each way it used to be written', () => {
     expect(offences(`<b className="bg-primary px-2 text-white" />`)).toEqual([1]);
     expect(offences('<b className={`text-white ${on ? "bg-primary" : "bg-red-600"}`} />')).toEqual([1]);
     expect(offences(`<b className="bg-primary"><Icon className="h-5 text-white" /></b>`)).toEqual([1]);
     expect(offences(`const v = { active: 'bg-primary text-white' };`)).toEqual([1]);
+    expect(offences(`<b className="bg-status-success-text px-2 text-white hover:brightness-90" />`)).toEqual([1]);
+    expect(offences(`<b className="p-2 bg-status-warning-text"><Icon className="h-5 text-white" /></b>`)).toEqual([1]);
+    expect(offences(`<b className="bg-status-success-strong text-on-status-success-strong" />`)).toEqual([]);
+    expect(offences(`<b className="hover:bg-status-danger-text/10 text-status-danger-text" />`)).toEqual([]);
     expect(offences(`<b className="bg-primary/10 text-primary" />`)).toEqual([]);
     expect(offences(`<b className="bg-action text-on-action" />`)).toEqual([]);
     expect(offences(`<b className="h-2 bg-primary" />`)).toEqual([]);

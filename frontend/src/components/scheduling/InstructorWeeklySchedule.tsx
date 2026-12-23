@@ -508,8 +508,8 @@ export const InstructorWeeklySchedule = forwardRef<InstructorWeeklyScheduleRef, 
 
         <div className="bg-status-success-bg rounded-xl p-4 border border-status-success-border">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-status-success-text rounded-lg">
-              <Clock className="h-5 w-5 text-white" />
+            <div className="p-2 bg-status-success-strong rounded-lg">
+              <Clock className="h-5 w-5 text-on-status-success-strong" />
             </div>
             <div>
               <p className="text-2xl font-bold text-status-success-text">{weeklyStats.openSlots}</p>
@@ -532,8 +532,8 @@ export const InstructorWeeklySchedule = forwardRef<InstructorWeeklyScheduleRef, 
 
         <div className="bg-status-warning-bg rounded-xl p-4 border border-status-warning-border">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-status-warning-text rounded-lg">
-              <TrendingUp className="h-5 w-5 text-white" />
+            <div className="p-2 bg-status-warning-strong rounded-lg">
+              <TrendingUp className="h-5 w-5 text-on-status-warning-strong" />
             </div>
             <div>
               <p className="text-2xl font-bold text-status-warning-text">{weeklyStats.utilizationRate}%</p>

@@ -1505,7 +1505,7 @@ export const StudentsPage: React.FC = () => {
                             }
                           }}
                           disabled={completeEnrollmentMutation.isPending}
-                          className="px-3 py-1.5 text-sm font-medium bg-status-success-text text-white rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
+                          className="px-3 py-1.5 text-sm font-medium bg-status-success-strong text-on-status-success-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                         >
                           {completeEnrollmentMutation.isPending ? 'Saving...' : 'Confirm complete'}
                         </button>
@@ -1797,7 +1797,7 @@ export const StudentsPage: React.FC = () => {
                                   }
                                 }}
                                 disabled={completeEnrollmentMutation.isPending}
-                                className="px-3 py-1.5 text-sm font-medium bg-status-success-text text-white rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
+                                className="px-3 py-1.5 text-sm font-medium bg-status-success-strong text-on-status-success-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                               >
                                 {completeEnrollmentMutation.isPending ? 'Saving...' : 'Confirm complete'}
                               </button>

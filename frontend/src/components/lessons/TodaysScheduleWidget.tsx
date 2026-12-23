@@ -43,7 +43,7 @@ const LessonActionButtons: React.FC<LessonActionButtonsProps> = ({ onComplete, o
         cancel: `${baseClasses} bg-surface text-tx-secondary border border-edge-strong hover:bg-surface2`,
       }
     : {
-        complete: `${baseClasses} bg-status-success-text text-white hover:brightness-90`,
+        complete: `${baseClasses} bg-status-success-strong text-on-status-success-strong hover:brightness-90`,
         noShow: `${baseClasses} bg-surface text-status-warning-text border border-status-warning-border hover:bg-status-warning-bg`,
         cancel: `${baseClasses} bg-surface text-status-danger-text border border-status-danger-border hover:bg-status-danger-bg`,
       };

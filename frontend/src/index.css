@@ -147,6 +147,19 @@
   --status-danger-solid-rgb:  220 38 38;   /* red-600 */
 }
 
+/* Status "strong" pair - a button, badge or icon tile in a status color, with
+   the words that go on it (ARCHITECTURE section 99). Dark words on a bright
+   color in dark mode, like the main buttons. Never white on a -text color:
+   those turn light in dark mode. Hover is hover:brightness-90. */
+:root {
+  --status-success-strong-rgb:    22 101 52;
+  --on-status-success-strong-rgb: 255 255 255;
+  --status-warning-strong-rgb:    146 64 14;
+  --on-status-warning-strong-rgb: 255 255 255;
+  --status-danger-strong-rgb:     153 27 27;
+  --on-status-danger-strong-rgb:  255 255 255;
+}
+
 /* ─── Semantic surface/text tokens — dark mode ──────────────────────────────── */
 /* Screen only: paper is white, so anything printed (certificate, receipt,
    DL 803) keeps the light tokens above whatever the theme. */
@@ -212,6 +225,13 @@
     --status-danger-border:  #7f1d1d;
     --status-danger-border-rgb:  127 29 29;
 
+    --status-success-strong-rgb:    74 222 128;
+    --on-status-success-strong-rgb: 11 18 32;
+    --status-warning-strong-rgb:    251 191 36;
+    --on-status-warning-strong-rgb: 11 18 32;
+    --status-danger-strong-rgb:     248 113 113;
+    --on-status-danger-strong-rgb:  11 18 32;
+
     --status-terracotta-bg:        #3f1f13;
     --status-terracotta-bg-rgb:        63 31 19;
     --status-terracotta-text:      #fdba8c;
@@ -229,6 +249,21 @@
     --gold-gradient-from-rgb: 212 148 31;
     --gold-gradient-to:   #92660f;
     --gold-gradient-to-rgb:   146 102 15;
+  }
+}
+
+/* Form boxes with no background class would show the browser's own dark grey.
+   :where() has no weight, so any bg-* class still wins. Disabled fields keep
+   the browser's disabled look; light mode is already white. */
+@layer base {
+  @media screen {
+    :where(.dark) :where(
+      input:not([type='checkbox'], [type='radio'], [type='color'], [type='range'], [type='file'], [type='button'], [type='submit'], [type='reset'], [type='image'], :disabled),
+      select:not(:disabled),
+      textarea:not(:disabled)
+    ) {
+      background-color: var(--bg-surface);
+    }
   }
 }
 

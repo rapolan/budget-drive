@@ -2894,7 +2894,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       <button
                         type="button"
                         onClick={() => setShowCompletionPrompt(true)}
-                        className="px-3 py-2 text-sm font-medium bg-status-warning-text text-white rounded-lg hover:brightness-90 transition-colors"
+                        className="px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors"
                       >
                         Mark program complete
                       </button>
@@ -2921,7 +2921,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           type="button"
                           onClick={() => completeMutation.mutate()}
                           disabled={completeMutation.isPending}
-                          className="px-3 py-2 text-sm font-medium bg-status-warning-text text-white rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
+                          className="px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                         >
                           {completeMutation.isPending ? 'Saving...' : 'Confirm Complete'}
                         </button>
@@ -3121,7 +3121,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                     setWaivingFeeFlagId(null);
                                   }}
                                   disabled={!waiveReason.trim() || waiveFeeFlagMutation.isPending}
-                                  className="px-3 py-1.5 text-xs font-medium bg-status-danger-text text-white rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
+                                  className="px-3 py-1.5 text-xs font-medium bg-status-danger-strong text-on-status-danger-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                                 >
                                   Confirm Waive
                                 </button>
@@ -3258,7 +3258,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                               type="button"
                               onClick={() => archiveEarlyMutation.mutate()}
                               disabled={archiveEarlyMutation.isPending}
-                              className="px-3 py-2 text-sm font-medium bg-status-warning-text text-white rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
+                              className="px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                             >
                               {archiveEarlyMutation.isPending ? 'Archiving...' : 'Confirm archive'}
                             </button>
@@ -3294,7 +3294,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                               type="button"
                               onClick={() => archiveHoldMutation.mutate()}
                               disabled={!archiveHoldReason.trim() || archiveHoldMutation.isPending}
-                              className="px-3 py-2 text-sm font-medium bg-status-warning-text text-white rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
+                              className="px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                             >
                               Confirm hold
                             </button>
@@ -3428,7 +3428,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       type="button"
                       onClick={() => completeEnrollmentMutation.mutate({ id: completingEnrollmentId })}
                       disabled={completeEnrollmentMutation.isPending}
-                      className="px-3 py-2 text-sm font-medium bg-status-success-text text-white rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
+                      className="px-3 py-2 text-sm font-medium bg-status-success-strong text-on-status-success-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                     >
                       {completeEnrollmentMutation.isPending ? 'Saving...' : 'Confirm complete'}
                     </button>
@@ -3478,7 +3478,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       type="button"
                       onClick={() => reopenEnrollmentMutation.mutate({ id: reopeningEnrollmentId, reason: reopenReason })}
                       disabled={!reopenReason.trim() || reopenEnrollmentMutation.isPending}
-                      className="px-3 py-2 text-sm font-medium bg-status-warning-text text-white rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
+                      className="px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                     >
                       {reopenEnrollmentMutation.isPending ? 'Reopening...' : 'Confirm reopen'}
                     </button>
@@ -3528,7 +3528,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       type="button"
                       onClick={() => withdrawEnrollmentMutation.mutate({ id: withdrawingEnrollmentId, reason: withdrawReason })}
                       disabled={!withdrawReason.trim() || withdrawEnrollmentMutation.isPending}
-                      className="px-3 py-2 text-sm font-medium bg-status-danger-text text-white rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
+                      className="px-3 py-2 text-sm font-medium bg-status-danger-strong text-on-status-danger-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                     >
                       {withdrawEnrollmentMutation.isPending ? 'Withdrawing...' : 'Confirm withdraw'}
                     </button>
@@ -3598,7 +3598,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         })
                       }
                       disabled={!certificateSerialNumber.trim() || !certificateIssueDate || recordCertificateMutation.isPending}
-                      className="px-3 py-2 text-sm font-medium bg-status-warning-text text-white rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
+                      className="px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                     >
                       {recordCertificateMutation.isPending ? 'Recording...' : 'Record certificate'}
                     </button>
