@@ -3769,6 +3769,66 @@ The frontend rendered a `YYYY-MM-DD` string correctly before this change too. Th
 - the issue date pre-fills with that day;
 - record the certificate, then view and print-preview it: "Completed" shows the school's day.
 
+### 2.135 The student record's "Record certificate" pre-fills the school's day (fix/student-record-certificate-date)
+
+ARCHITECTURE §97.1.
+
+**Real database, two schools** (`backend/src/__tests__/studentRecordCompletionDateRealDb.integration.test.ts`, 14 tests). Each test is an explicit no-op without `TEST_DATABASE_URL`. Calls `enrollmentService.getEnrollmentsForStudent`, the read behind `GET /students/:id/enrollments`:
+
+| Stored `completed_at` (UTC) | Los Angeles | New York |
+|---|---|---|
+| 2026-12-22 01:30 | 2026-12-21 | 2026-12-21 |
+| 2026-12-22 06:30 | 2026-12-21 | 2026-12-22 |
+| 2026-07-16 00:30 (summer time) | 2026-07-15 | 2026-07-15 |
+| 2026-12-21 17:00 (morning: no change) | 2026-12-21 | 2026-12-21 |
+
+It also checks:
+- a completed driver education enrollment gets its school day, and an active, not-completed one gets `null`; the order (by `created_at`) is unchanged;
+- a row marked completed with no `completed_at` gets `null`;
+- `completedAt` and every other column equal a plain `SELECT *` of the same rows;
+- one school asking for the other school's student gets an empty list.
+
+Run it three times; every answer must be identical:
+
+```
+TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/driving_school TZ=UTC \
+  npx vitest run src/__tests__/studentRecordCompletionDateRealDb.integration.test.ts
+# then again with TZ=America/Los_Angeles and TZ=Pacific/Kiritimati
+```
+
+**Pass looks like:** 14 passed under each zone.
+
+**Failing first, on main's code** (`TZ=UTC`): 11 of 14 failed, with `completionDate` undefined. The 3 that passed are the zone report, "every other column unchanged" and the tenant check, which guard what must not change.
+
+**New frontend tests** (`StudentModal.test.tsx`, 3 tests). The fixture sends the real payload: `completedAt` as the UTC instant string `2026-12-22T01:30:00.000Z` and `completionDate: '2026-12-21'`:
+- behind-the-wheel: the issue date pre-fills `2026-12-21`, and pressing Record sends `issueDate: '2026-12-21'`;
+- driver education (online): the issue date pre-fills `2026-12-21`;
+- `completionDate: null` leaves the issue date empty, even with `completedAt` set.
+
+On main's code all three failed under both `TZ=UTC` and `TZ=America/Los_Angeles`, receiving `2026-12-22` (and `2026-12-22` instead of empty).
+
+**Mocked unit tests changed** (setup only: the tenant-settings answer is now queued before the enrollments SELECT, and a settings answer is added where the student has no enrollments; no assertion changed or removed):
+- `enrollmentClassroomAttendance.test.ts` (4 tests)
+- `enrollmentWasMinorAtCompletion.test.ts` (3 tests)
+- `studentProgressAttachment.test.ts` (7 tests in `GET /students/:id`)
+- `studentByIdPaymentSummary.test.ts` (3 tests)
+- `studentCreate.test.ts` (2 tests)
+- `studentEmailOptional.test.ts` (shared create sequence)
+- `studentPickupAddress.test.ts` (2 tests)
+
+Some of these still passed under the new order before their setup was fixed. Their checks happened not to depend on the swapped answer. They were reordered anyway so every queued answer means what its comment says.
+
+**Suites:**
+- backend: 2244 passed, 0 failed, 221 files, against the local database; `npx vitest run` without a database: 2240 passed, 4 skipped.
+- frontend: 1607 passed under both `TZ=UTC` and `TZ=America/Los_Angeles`.
+- tsc, lint (0 errors) and build are clean in both packages.
+
+**Click-through** (local fake data, 375 px and desktop; `frontend/e2e-screenshots/student-record-certificate-date.spec.ts` with `playwright.student-record-certificate-date.config.ts`, against `npm run local-env -- --keep`):
+- Setup: fake students completed at 5:30 PM on 2026-12-21 in the Los Angeles school (stored `2026-12-22 01:30` UTC). Remy Prefilltest and Rowan Recordtest are behind-the-wheel; Sam Sunsetde is online driver education.
+- Students → Completed → All → open the student → Enrollments → Record certificate: the issue date shows 12/21/2026, for both programs, at both widths.
+- Record Rowan's certificate with the default date: the badge says "Certificate issued" and the stored issue date is 2026-12-21. On the Certificates page, View certificate shows "Completed: December 21, 2026" and "Issued December 21, 2026".
+- The spec writes a certificate (certificates can't be deleted). Add a fresh fake student before running it again.
+
 ---
 
 ## 3. Known issues to route around

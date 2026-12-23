@@ -3371,9 +3371,8 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                 withdrawingEnrollmentId={withdrawingEnrollmentId}
                 onStartRecordCertificate={canManageFees ? (enrollmentId) => {
                   const enrollment = enrollments.find(e => e.id === enrollmentId);
-                  setCertificateIssueDate(
-                    enrollment?.completedAt ? new Date(enrollment.completedAt).toISOString().slice(0, 10) : ''
-                  );
+                  // The school's day, as the server sent it (ARCHITECTURE §97).
+                  setCertificateIssueDate(enrollment?.completionDate ?? '');
                   setRecordingCertificateEnrollmentId(enrollmentId);
                 } : undefined}
                 recordingCertificateEnrollmentId={recordingCertificateEnrollmentId}

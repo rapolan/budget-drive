@@ -489,6 +489,10 @@ export interface Enrollment {
   // attended, ACROSS ANY cohort. Undefined for driver_training and online
   // driver_education.
   classroomAttendance?: { attendedCurriculumDays: number[]; isComplete: boolean };
+  // The school's calendar day of completedAt (YYYY-MM-DD), resolved by the
+  // server; null when there is none. Sent by GET /students/:id/enrollments.
+  // Use it as sent - never derive a day from completedAt in the browser.
+  completionDate?: string | null;
 
   createdBy: string | null;
   updatedBy: string | null;

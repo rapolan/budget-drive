@@ -94,10 +94,10 @@ describe('POST /api/v1/students', () => {
       .mockResolvedValueOnce(queryResult([{ id: 'student-1', tenant_id: TENANT_ID, full_name: formPayload.fullName, date_of_birth: formPayload.dateOfBirth }])) // student row
       .mockResolvedValueOnce(queryResult([])) // tenant settings
       .mockResolvedValueOnce(queryResult([])) // guardian counts (minor per DOB above)
+      .mockResolvedValueOnce(queryResult([])) // tenant settings (getEnrollmentsForStudent)
       .mockResolvedValueOnce(
         queryResult([{ id: 'enrollment-1', student_id: 'student-1', tenant_id: TENANT_ID, program_type: 'driver_training', status: 'active', hours_required: 6, license_type: 'car', completed: false }])
       ) // enrollments for student
-      .mockResolvedValueOnce(queryResult([])) // tenant settings (attachProgressAndPayments)
       .mockResolvedValueOnce(queryResult([])) // lessons for enrollment
       .mockResolvedValueOnce(queryResult([])); // payments for enrollment
 
@@ -148,10 +148,10 @@ describe('POST /api/v1/students', () => {
       .mockResolvedValueOnce(queryResult([])) // guardian counts (minor per DOB)
       .mockResolvedValueOnce(queryResult([])) // getGuardiansForStudent (minor)
       .mockResolvedValueOnce(queryResult([])) // getOutstandingFlagsForStudent
+      .mockResolvedValueOnce(queryResult([])) // getEnrollmentsForStudent's getTenantSettings
       .mockResolvedValueOnce(
         queryResult([{ id: 'enrollment-2', student_id: 'student-2', tenant_id: TENANT_ID, program_type: 'driver_education', status: 'active', de_delivery_mode: 'classroom', completed: false }])
       ) // getEnrollmentsForStudent's own SELECT
-      .mockResolvedValueOnce(queryResult([])) // attachProgressAndPayments's getTenantSettings
       .mockResolvedValueOnce(queryResult([])) // attachProgressAndPayments's lessons query
       .mockResolvedValueOnce(queryResult([])) // attachProgressAndPayments's payments query
       .mockResolvedValueOnce(queryResult([])); // getClassroomAttendanceSummaries (this classroom DE enrollment has none yet)

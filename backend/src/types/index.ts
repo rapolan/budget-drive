@@ -663,6 +663,11 @@ export interface Enrollment {
   // a non-completed enrollment. Attached by the same enrollment read paths
   // as progress/paymentSummary.
   wasMinorAtCompletion?: boolean;
+  // The SCHOOL's calendar day of completedAt, YYYY-MM-DD text resolved in
+  // SQL (tenantLocalDateSql, ARCHITECTURE §97); null when there is no
+  // completedAt. Attached only by getEnrollmentsForStudent (the student
+  // record), where the "Record certificate" form pre-fills from it.
+  completionDate?: string | null;
 
   createdBy: string | null;
   updatedBy: string | null;

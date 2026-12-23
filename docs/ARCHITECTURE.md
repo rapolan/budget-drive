@@ -3782,10 +3782,35 @@ Under a Node process zone east of UTC, the certificate's `issue_date` and `date_
   - line ~1856: the inactivity clock for a BTW enrollment with no permit expiry and no completed lesson starts from the UTC day of `completed_at`. An evening completion becomes archive-ready one day late, and the next day is shown as its reason date.
   - line ~1869: the DE year-end rollover uses the UTC year. A DE completed on the evening of December 31 (after 4 PM in Los Angeles) counts as the next year and becomes archive-ready a full year late.
   - line ~1874: the `de_year_end` reason date is the UTC day. Left as it is so the shown date agrees with the year that rule used.
-- `StudentModal.tsx` ~3375: the student record's own "Record certificate" form pre-fills the issue date from `new Date(completedAt).toISOString()`, the UTC day. The enrollments endpoint carries no school's day, and adding one reorders queries that many mocked tests queue by call order. It is left for its own change.
+- `StudentModal.tsx` ~3375: the student record's own "Record certificate" form pre-fills the issue date from `new Date(completedAt).toISOString()`, the UTC day. The enrollments endpoint carries no school's day, and adding one reorders queries that many mocked tests queue by call order. It is left for its own change. **Fixed by fix/student-record-certificate-date, below.**
 - `calculateAge` / `parseTenantDateOnly` (`parseISO` of a date-only string is local midnight) are off by one day when the Node process runs east of UTC. Production runs `TZ=UTC`, so there is no effect today. Shared helpers, not touched.
 
 Tests: TESTING.md §2.134.
+
+### 97.1 The student record's "Record certificate" form (fix/student-record-certificate-date)
+
+**The bug:** on the student record's Enrollments tab, "Record certificate" pre-filled the issue date with `new Date(enrollment.completedAt).toISOString().slice(0, 10)`, the UTC day. A 5:30 PM completion in Los Angeles on December 21 pre-filled December 22. It is the same bug as the Certificates page above, on a different screen.
+
+**What changed (default issue date only; no migration, no stored record touched):**
+- `enrollmentService.getEnrollmentsForStudent` (behind `GET /students/:id/enrollments`, and the enrollments inside `GET /students/:id`) adds one field to each row: `completionDate: string | null`. It is the school's day of `completed_at` as `YYYY-MM-DD` text, from `tenantLocalDateSql('completed_at', $3)` with the tenant's resolved zone. It is null when `completed_at` is null (not completed, or a legacy row marked completed with no time).
+- `completedAt` and every other field, the row order (`ORDER BY created_at ASC`) and the `tenant_id` filter are unchanged.
+- The function now reads tenant settings **before** its SELECT (it needs the zone) and passes them on to `attachProgressAndPayments`, which no longer reads them a second time. For a student with enrollments the number of queries is the same; only the first two swap. A student with none now costs one extra settings read.
+- `StudentModal` pre-fills the issue date with `completionDate` exactly as sent, or leaves it empty when it is null. The browser no longer works out a day.
+- Types: `completionDate?: string | null` on `Enrollment` in both packages. It is optional because only this read path attaches it (`getEnrollmentById`, the reopen response and others do not).
+- Instructors: `enrollmentForInstructor` is a whitelist, so instructors do not get the new field. They cannot record certificates.
+
+**Not changed:** `completed_at`, `completion_hash`, every stored certificate and its `issue_date`, and permissions.
+
+**Found, not fixed (a real timestamp read as its UTC day in the browser):**
+- `Students.tsx` ~642: the "new this month / last month / same month last year" counts take the day from `createdAt` with `split('T')`. A student added after 4 PM (PST) or 5 PM (PDT) in Los Angeles on the last day of a month counts as next month's.
+- `Students.tsx` ~661: "Completed this month" takes the day from `updatedAt`, not the completion. Any later edit to the student moves the completion into the month of the edit. An edit on the evening of the last day of a month also lands in the next month (UTC day).
+- `InstructorModal.tsx` ~54: a new instructor's default hire date is `new Date().toISOString()`, the UTC day of now. After 4–5 PM in Los Angeles it pre-fills tomorrow. It should come from `tenantNow.today`.
+
+**Found, not fixed (display, seen in the click-through):**
+- `EnrollmentSubPanel.tsx` ~222: the "Certificate issued" badge's tooltip prints the raw `issueDate` the API sends for a DATE column (`issued 2026-12-21T00:00:00.000Z`). The day is right but the text is not friendly.
+- `EnrollmentSubPanel.tsx`, enrollment row header at 375 px: for a completed enrollment awaiting a certificate, the status badges ("completed", "Awaiting certificate") overlap the Reopen and Record certificate buttons. The row doesn't wrap. The buttons still work.
+
+Tests: TESTING.md §2.135.
 
 ---
 

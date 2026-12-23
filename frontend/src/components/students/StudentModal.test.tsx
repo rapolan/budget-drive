@@ -2458,6 +2458,84 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
     });
   });
 
+  // fix/student-record-certificate-date (ARCHITECTURE §97): "Record
+  // certificate" pre-fills the issue date with the school's completion day
+  // exactly as the server sent it (completionDate), never a day the browser
+  // works out from completedAt. The payload is the real JSON shape:
+  // completedAt is the UTC instant as a string. A 5:30 PM completion in Los
+  // Angeles is 2026-12-22T01:30Z - the 22nd in UTC, the 21st at the school.
+  describe('Record certificate pre-fills the server\'s completion day (fix/student-record-certificate-date)', () => {
+    const EVENING_COMPLETION_UTC = '2026-12-22T01:30:00.000Z' as unknown as Date;
+
+    function issueDateInput(): HTMLInputElement {
+      const form = screen.getByPlaceholderText('CS7218767').closest('div.grid') as HTMLElement;
+      return form.querySelector('input[type="date"]') as HTMLInputElement;
+    }
+
+    it('behind-the-wheel: pre-fills 2026-12-21 for an evening completion, and records that date', async () => {
+      (enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
+        data: [
+          enrollment({ completed: true, status: 'completed', completedAt: EVENING_COMPLETION_UTC, completionDate: '2026-12-21' }),
+        ],
+      });
+
+      renderModal(editableStudent({ id: 'student-1', dateOfBirth: new Date('2010-03-15') }));
+      fireEvent.click(screen.getByRole('button', { name: /^enrollments$/i }));
+      await screen.findByText(/^driver training$/i);
+      fireEvent.click(screen.getByRole('button', { name: /record certificate/i }));
+
+      expect(issueDateInput().value).toBe('2026-12-21');
+
+      fireEvent.change(screen.getByPlaceholderText('CS7218767'), { target: { value: 'CS123' } });
+      const recordButtons = screen.getAllByRole('button', { name: /record certificate/i });
+      fireEvent.click(recordButtons[recordButtons.length - 1]);
+
+      await waitFor(() =>
+        expect(certificatesApi.record).toHaveBeenCalledWith('enrollment-1', { serialNumber: 'CS123', issueDate: '2026-12-21' })
+      );
+    });
+
+    it('driver education: pre-fills 2026-12-21 for an evening completion', async () => {
+      (enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
+        data: [
+          enrollment({
+            id: 'enrollment-de',
+            programType: 'driver_education',
+            deDeliveryMode: 'online',
+            hoursRequired: 30,
+            manualCompletedHours: 30,
+            completed: true,
+            status: 'completed',
+            completedAt: EVENING_COMPLETION_UTC,
+            completionDate: '2026-12-21',
+          }),
+        ],
+      });
+
+      renderModal(editableStudent({ id: 'student-1', dateOfBirth: new Date('2010-03-15') }));
+      fireEvent.click(screen.getByRole('button', { name: /^enrollments$/i }));
+      await screen.findByText(/^driver education/i);
+      fireEvent.click(screen.getByRole('button', { name: /record certificate/i }));
+
+      expect(issueDateInput().value).toBe('2026-12-21');
+    });
+
+    it('a null completionDate leaves the issue date empty, even when completedAt is set', async () => {
+      (enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
+        data: [
+          enrollment({ completed: true, status: 'completed', completedAt: EVENING_COMPLETION_UTC, completionDate: null }),
+        ],
+      });
+
+      renderModal(editableStudent({ id: 'student-1', dateOfBirth: new Date('2010-03-15') }));
+      fireEvent.click(screen.getByRole('button', { name: /^enrollments$/i }));
+      await screen.findByText(/^driver training$/i);
+      fireEvent.click(screen.getByRole('button', { name: /record certificate/i }));
+
+      expect(issueDateInput().value).toBe('');
+    });
+  });
+
   it('offers only "add driver education" (no "Enroll in BTW" row) when an active driver_training enrollment already exists', async () => {
     (enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [enrollment()],
