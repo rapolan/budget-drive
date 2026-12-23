@@ -133,7 +133,9 @@ export const validateDateRangePair = (startField: string, endField: string) => {
 // summaries, CSV export) can't use the body-based validator above. Unlike
 // validateDateRangePair, both params are REQUIRED here (no "both omitted
 // is fine" case) - every caller of this validator has no sensible default
-// range to fall back to silently.
+// range to fall back to silently. An endpoint that can also answer for "all
+// time" uses validateDateRangeOrAllQuery below, where that is asked for
+// explicitly and never by leaving the dates out.
 export const validateDateRangeQuery = (startField: string, endField: string) => {
   return (req: Request, _res: Response, next: NextFunction) => {
     const start = req.query[startField];
@@ -147,6 +149,32 @@ export const validateDateRangeQuery = (startField: string, endField: string) => 
     }
     if (end < start) {
       throw new AppError(`${endField} must not be before ${startField}`, 400);
+    }
+
+    next();
+  };
+};
+
+// A query-string range (?start=&end=) OR an explicit ?all=true meaning no
+// date limits (fix/payments-all-time, docs/ARCHITECTURE.md section 98).
+// Leaving the dates out without all=true is still a 400: a caller that lost
+// its dates must not quietly get every record. all=true sent together with a
+// date (even an empty one) is contradictory, and any value of `all` other
+// than exactly "true" is refused, "false" included.
+export const validateDateRangeOrAllQuery = (startField: string, endField: string) => {
+  const validateDates = validateDateRangeQuery(startField, endField);
+  return (req: Request, res: Response, next: NextFunction) => {
+    const { all } = req.query;
+
+    if (all === undefined) {
+      validateDates(req, res, next);
+      return;
+    }
+    if (all !== 'true') {
+      throw new AppError('all query parameter must be true when it is sent', 400);
+    }
+    if (req.query[startField] !== undefined || req.query[endField] !== undefined) {
+      throw new AppError(`Send either all=true or ${startField} and ${endField}, not both`, 400);
     }
 
     next();

@@ -1030,7 +1030,7 @@ All four are `GET`, role-gated to owner/admin/staff (`requireRole('owner', 'admi
 - `GET /payments/:id/receipt`
 - `GET /payments/export?start=YYYY-MM-DD&end=YYYY-MM-DD` - returns `text/csv` with `Content-Disposition: attachment`, columns: date, student, amount, method, status, reference, receipt number. Not wrapped in the `{success, data, message}` envelope, since the response body is the file itself.
 
-`start`/`end` are validated by a new `validateDateRangeQuery` middleware (`backend/src/middleware/validate.ts`) - unlike the existing `validateDateRangePair`, both parameters are **required** here (there is no "all time" mode for these endpoints at the route layer; the frontend substitutes a tenant-resolved "this month" range when the user's own filter preset is unset).
+`start`/`end` are validated by a new `validateDateRangeQuery` middleware (`backend/src/middleware/validate.ts`) - unlike the existing `validateDateRangePair`, both parameters are **required** here (there is no "all time" mode for these endpoints at the route layer; the frontend substitutes a tenant-resolved "this month" range when the user's own filter preset is unset). **Superseded by §98:** both endpoints now also accept an explicit `all=true`, and the frontend no longer substitutes this month.
 
 ### Frontend
 
@@ -3811,6 +3811,51 @@ Tests: TESTING.md §2.134.
 - `EnrollmentSubPanel.tsx`, enrollment row header at 375 px: for a completed enrollment awaiting a certificate, the status badges ("completed", "Awaiting certificate") overlap the Reopen and Record certificate buttons. The row doesn't wrap. The buttons still work.
 
 Tests: TESTING.md §2.135.
+
+## 98. Payments "All Time" really is all time (fix/payments-all-time)
+
+**The bug:** on the Payments page, a period without both dates quietly became this month.
+1. `PaymentPeriodSummaryPanel`: the All Time chip carries no dates, so the request fell back to this month's. The chip said All Time and the totals were this month's.
+2. The CSV export had the same fallback. All Time downloaded one month, under a file name with that month's dates.
+3. Custom with one date filled mixed that date with a month boundary. A start after this month's end made the server answer 400.
+4. When the summary request failed, the cards showed `$0.00`.
+
+**Server.** `GET /payments/period-summary` and `GET /payments/export` accept `?all=true`, meaning no date limits, as well as `?start=&end=`:
+
+| Request | Answer |
+|---|---|
+| `start` and `end` | the dated period, as before |
+| `all=true` | all time |
+| no dates, or one date | 400, as before |
+| `all=true` with `start` or `end` (even an empty one) | 400 |
+| any other value of `all` (`yes`, `false`, empty, sent twice) | 400 |
+
+- The check is `validateDateRangeOrAllQuery` in `middleware/validate.ts`. Leaving the dates out never means "everything": it has to be asked for.
+- `getPaymentPeriodSummary` and `getPaymentsForExport` take `start`/`end` as both dates or both `null`. With both `null` they run the same queries without the date conditions. There is no far-away stand-in date. One `null` and one date is refused.
+- The rules are the dated ones: Collected is the gross of `confirmed` payments; Refunded is every refund and void plus legacy `status = 'refunded'` payments; pending and failed payments count in neither. So All Time equals the sum of any set of periods that covers every record.
+- The response's `start` and `end` are `null` for all time (`string | null` in both packages' types). Nothing in the frontend reads them; the backend controller uses its own `start` for the CSV file name.
+- `outstanding` and `paidNotYetScheduled` never depended on the period and still don't.
+- The export's file name is `payments-all-time.csv`. Dated names are unchanged.
+- Roles, tenant scoping and the route role matrix are unchanged.
+
+**Frontend.**
+- `utils/paymentPeriod.ts` (`resolvePaymentPeriod`) decides what the filter asks for: all time, a complete pair of dates, or nothing yet. The totals and the export both use it, so they can't cover different periods.
+- All Time calls `paymentsApi.getAllTimeSummary` / `exportAllTimeCsv`. These are separate methods, so a missing date can't turn into `all=true`.
+- Query keys: `['payments', 'period-summary', start, end]` for dates, `['payments', 'period-summary', 'all-time']` for all time.
+- Custom with a missing date sends nothing, shows "Choose a start and end date" in place of the cards, and turns Export CSV off. An end before the start does the same with "The end date is before the start date".
+- A failed summary shows "Could not load the payment totals." with Retry in place of the cards. An amount is shown only from an answer the server gave; until then it is a dash. A real zero shows `$0.00`.
+- A failed export shows the existing error toast.
+- The page still opens on This Month. That default is now worked out from `tenantNow` instead of starting at All Time and switching, because All Time is now a real request.
+
+`DateRangeFilter` itself is unchanged, so the Lessons page is unaffected. "Net collected this month" is unchanged.
+
+**Found, not fixed:**
+- **A legacy payment with `status = 'refunded'` makes Net too low by its full amount.** It is counted in Refunded but not in Collected (which takes `confirmed` only). Measured: an $80 legacy refunded payment on its own gives Collected $0.00, Refunded $80.00, Net -$80.00. The money came in and went back out, so the true net is $0.00. The period holding that payment's `date`, and All Time, are each low by $80.00, on screen and when adding up the CSV. "Net collected this month" and the Dashboard's Revenue This Month use the same figures, for a legacy row dated in their month. Refunds made since migration 007 are not affected: their payment stays `confirmed`, so it is in both. Balances are not affected.
+- "Net collected this month" still shows `$0.00` when its own request fails. The Payments period totals above it now show the error.
+- `DateRangeFilter` at 375 px: with Custom selected, the end date runs past the card's edge and the clear (X) button is off screen. The Lessons page uses the same component.
+- `WhoOwesYouList` at 375 px: the row's text is squeezed into a narrow column under the badge and button.
+
+Tests: TESTING.md §2.136.
 
 ---
 

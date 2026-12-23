@@ -141,6 +141,16 @@ export const paymentsApi = {
     return response.data;
   },
 
+  // The same figures with no date limits. A separate method, so all=true is
+  // only ever sent on purpose and never because a date was missing.
+  getAllTimeSummary: async () => {
+    const response = await apiClient.get<ApiResponse<PaymentPeriodSummary>>(
+      '/payments/period-summary',
+      { params: { all: true } }
+    );
+    return response.data;
+  },
+
   getWhoOwesYou: async () => {
     const response = await apiClient.get<ApiResponse<WhoOwesYouRow[]>>('/payments/who-owes-you');
     return {
@@ -191,6 +201,15 @@ export const paymentsApi = {
   exportCsv: async (start: string, end: string) => {
     const response = await apiClient.get<string>('/payments/export', {
       params: { start, end },
+      responseType: 'text',
+    });
+    return response.data;
+  },
+
+  // Every payment and refund/void, with no date limits.
+  exportAllTimeCsv: async () => {
+    const response = await apiClient.get<string>('/payments/export', {
+      params: { all: true },
       responseType: 'text',
     });
     return response.data;

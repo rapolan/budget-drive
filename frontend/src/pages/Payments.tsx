@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { DollarSign, Search, Plus, Check, X, LayoutGrid, LayoutList, Mail, Phone, History, ArrowUpDown, ArrowUp, ArrowDown, Users, TrendingUp, Download, Wallet } from 'lucide-react';
@@ -14,6 +14,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/useToast';
 import { getMonthBoundaries, formatInstantDateInTenantZone, DEFAULT_TENANT_TIMEZONE } from '@/utils/timeFormat';
 import { formatMoney } from '@/utils/moneyFormat';
+import { resolvePaymentPeriod } from '@/utils/paymentPeriod';
 import { getCloseOutLabel } from '@/utils/studentStatus';
 
 type ViewMode = 'table' | 'cards';
@@ -69,16 +70,19 @@ export const PaymentsPage: React.FC = () => {
   // Bottom sheet for row actions at phone width (item 8) - holds which
   // student's sheet is open, or null when closed.
   const [actionsSheetStudent, setActionsSheetStudent] = useState<Student | null>(null);
-  // Period summary's own date range - defaults to "This Month", not "All
-  // Time". Starts at the 'all' preset because tenantNow (and therefore
-  // the tenant-resolved month boundaries) isn't available synchronously
-  // on first render - the effect below promotes it to 'this_month' the
-  // moment tenantNow loads, but only while the user hasn't touched the
-  // filter yet (tracked by defaultApplied, not by re-checking preset ===
-  // 'all', since 'all' is also the user's own valid choice via the "All
-  // Time" chip and must stay sticky once explicitly chosen).
-  const [periodRange, setPeriodRange] = useState<DateRangeValue>({ start: '', end: '', preset: 'all' });
-  const [defaultPeriodApplied, setDefaultPeriodApplied] = useState(false);
+  // Period summary's own date range, shared with the CSV export. Until the
+  // user picks a chip it is "This Month", from the school's own month
+  // boundaries; null while those aren't loaded yet, so nothing is requested
+  // for the wrong period first ("All Time" is a real request now, not a
+  // placeholder).
+  const [chosenPeriodRange, setChosenPeriodRange] = useState<DateRangeValue | null>(null);
+  const periodRange: DateRangeValue | null =
+    chosenPeriodRange ??
+    (tenantNow
+      ? { start: tenantNow.monthBoundaries.start, end: tenantNow.monthBoundaries.end, preset: 'this_month' }
+      : null);
+  const period = periodRange && resolvePaymentPeriod(periodRange);
+  const canExport = period !== null && period.kind !== 'none';
 
   // Fetch students
   const { data: studentsData, isLoading, error } = useQuery({
@@ -121,21 +125,6 @@ export const PaymentsPage: React.FC = () => {
 
   const students = studentsData?.data || [];
   const payments = paymentsData?.data || [];
-
-  // Promote the period filter from 'all' to 'this_month' the moment
-  // tenant-resolved month boundaries are available, but only once and
-  // only if the user hasn't already made their own choice (switching to
-  // "All Time", "Today", etc. before this fires must stick - this is a
-  // one-time default, not a value that keeps re-asserting itself).
-  useEffect(() => {
-    if (defaultPeriodApplied || !tenantNow) return;
-    setDefaultPeriodApplied(true);
-    setPeriodRange({
-      start: tenantNow.monthBoundaries.start,
-      end: tenantNow.monthBoundaries.end,
-      preset: 'this_month',
-    });
-  }, [tenantNow, defaultPeriodApplied]);
 
   // Loading state
   if (isLoading) {
@@ -416,21 +405,30 @@ export const PaymentsPage: React.FC = () => {
     }
   };
 
-  // CSV export for the period panel's own date range, falling back to
-  // "this month" the same way PaymentPeriodSummaryPanel's own query does
-  // when no explicit range is selected yet - same blob/anchor-click
-  // pattern StudentModal.tsx's transcript download already uses.
+  // CSV export for exactly the period the panel above shows (All Time, or
+  // the selected dates). The button is off while there is no complete
+  // period. Same blob/anchor-click pattern StudentModal.tsx's transcript
+  // download already uses.
   const handleExportCsv = async () => {
-    const start = periodRange.start || tenantNow?.monthBoundaries.start;
-    const end = periodRange.end || tenantNow?.monthBoundaries.end;
-    if (!start || !end) return;
+    if (!period || period.kind === 'none') return;
 
-    const csvText = await paymentsApi.exportCsv(start, end);
+    let csvText: string;
+    try {
+      csvText =
+        period.kind === 'all'
+          ? await paymentsApi.exportAllTimeCsv()
+          : await paymentsApi.exportCsv(period.start, period.end);
+    } catch (err) {
+      console.error('Failed to export payments:', err);
+      toastError('Could not export payments', 'Please try again.');
+      return;
+    }
     const blob = new Blob([csvText], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `payments-${start}-to-${end}.csv`;
+    link.download =
+      period.kind === 'all' ? 'payments-all-time.csv' : `payments-${period.start}-to-${period.end}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -533,7 +531,8 @@ export const PaymentsPage: React.FC = () => {
           <button
             type="button"
             onClick={handleExportCsv}
-            className="flex items-center justify-center rounded-lg border border-edge-strong bg-surface px-4 py-2 text-tx-secondary hover:bg-surface2 hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-all"
+            disabled={!canExport}
+            className="flex items-center justify-center rounded-lg border border-edge-strong bg-surface px-4 py-2 text-tx-secondary enabled:hover:bg-surface2 enabled:hover:scale-105 enabled:active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-all"
             title="Export payments for the selected period as CSV"
           >
             <Download className="mr-2 h-5 w-5 flex-shrink-0" />
@@ -553,7 +552,7 @@ export const PaymentsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Period summary - chips (Today/This Week/This Month/Custom) plus
+      {/* Period summary - chips (All Time/Today/This Week/This Month/Custom) plus
           Collected/Refunded/Net/Outstanding/Paid-not-yet-scheduled cards
           and a collected-by-method breakdown, all scoped to the selected
           period. "Outstanding" here and "Collected This Calendar Month"
@@ -561,7 +560,7 @@ export const PaymentsPage: React.FC = () => {
           tenant-wide balance, one fixed-to-this-month collected amount) -
           see the removed "Total Outstanding" card's comment below for the
           duplicate-figure bug this replaced. */}
-      <PaymentPeriodSummaryPanel range={periodRange} onRangeChange={setPeriodRange} />
+      <PaymentPeriodSummaryPanel range={periodRange} onRangeChange={setChosenPeriodRange} />
 
       {/* "Who owes you" - counts only lessons that have already happened,
           aged from the oldest unpaid completed lesson. */}

@@ -387,16 +387,25 @@ export const correctPayment = asyncHandler(async (req: Request, res: Response) =
 });
 
 /**
- * @route   GET /api/v1/payments/period-summary?start=&end=
+ * The period a reporting request asked for. validateDateRangeOrAllQuery has
+ * already run, so it is exactly all=true or a valid start/end pair.
+ */
+const reportingPeriod = (req: Request): paymentReportingService.ReportingPeriod =>
+  req.query.all === 'true'
+    ? { start: null, end: null }
+    : { start: req.query.start as string, end: req.query.end as string };
+
+/**
+ * @route   GET /api/v1/payments/period-summary?start=&end= (or ?all=true)
  * @desc    Collected/Refunded/Net/Outstanding/Paid-not-yet-scheduled for a
- *          date range, plus a collected-by-method breakdown. Validated by
- *          validateDateRangeQuery at the route layer.
+ *          date range, or for all time (start and end are then null), plus a
+ *          collected-by-method breakdown. Validated by
+ *          validateDateRangeOrAllQuery at the route layer.
  * @access  Private (owner/admin/staff)
  */
 export const getPeriodSummary = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = getTenantId(req);
-  const start = req.query.start as string;
-  const end = req.query.end as string;
+  const { start, end } = reportingPeriod(req);
 
   const summary = await paymentReportingService.getPaymentPeriodSummary(tenantId, start, end);
 
@@ -470,16 +479,15 @@ export const getPaymentReceipt = asyncHandler(async (req: Request, res: Response
 });
 
 /**
- * @route   GET /api/v1/payments/export?start=&end=
- * @desc    CSV export of payments within a date range (date, student,
- *          amount, method, status, reference, receipt number). Validated
- *          by validateDateRangeQuery at the route layer.
+ * @route   GET /api/v1/payments/export?start=&end= (or ?all=true)
+ * @desc    CSV export of payments within a date range, or of all time (date,
+ *          student, amount, method, status, reference, receipt number).
+ *          Validated by validateDateRangeOrAllQuery at the route layer.
  * @access  Private (owner/admin/staff)
  */
 export const exportPaymentsCsv = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = getTenantId(req);
-  const start = req.query.start as string;
-  const end = req.query.end as string;
+  const { start, end } = reportingPeriod(req);
 
   const rows = await paymentReportingService.getPaymentsForExport(tenantId, start, end);
 
@@ -502,6 +510,7 @@ export const exportPaymentsCsv = asyncHandler(async (req: Request, res: Response
   ];
 
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', `attachment; filename="payments-${start}-to-${end}.csv"`);
+  const periodName = start === null ? 'all-time' : `${start}-to-${end}`;
+  res.setHeader('Content-Disposition', `attachment; filename="payments-${periodName}.csv"`);
   res.send(lines.join('\r\n'));
 });

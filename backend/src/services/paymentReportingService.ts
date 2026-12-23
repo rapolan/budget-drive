@@ -44,9 +44,27 @@ export interface CollectedByMethod {
   count: number;
 }
 
+/**
+ * What a payment report covers: a dated period (both dates, inclusive), or
+ * all time (both null).
+ */
+export type ReportingPeriod = { start: string; end: string } | { start: null; end: null };
+
+/**
+ * True for all time, false for a dated period. One date without the other
+ * is refused rather than guessed at: a missing date must never quietly turn
+ * a report into a longer one.
+ */
+function isAllTime(start: string | null, end: string | null): boolean {
+  if (start === null && end === null) return true;
+  if (!start || !end) throw new AppError('A report period needs both a start and an end date', 400);
+  return false;
+}
+
 export interface PaymentPeriodSummary {
-  start: string;
-  end: string;
+  // Both null for all time (fix/payments-all-time, section 98).
+  start: string | null;
+  end: string | null;
   collected: { amount: number; count: number };
   refunded: { amount: number; count: number };
   net: number;
@@ -71,12 +89,17 @@ export interface PaymentPeriodSummary {
  * does no timezone work itself, matching daysBetweenTenantDates's own
  * "pure calendar-day arithmetic on two already-unambiguous strings"
  * convention).
+ *
+ * start and end both null means all time: the same queries and the same
+ * rules, with only the date conditions left out - never a made-up far-away
+ * date.
  */
 export async function getPaymentPeriodSummary(
   tenantId: string,
-  start: string,
-  end: string
+  start: string | null,
+  end: string | null
 ): Promise<PaymentPeriodSummary> {
+  const allTime = isAllTime(start, end);
   const tenantSettings = await getTenantSettings(tenantId);
   const timezone = resolveTenantTimezone(tenantSettings?.timezone);
 
@@ -90,11 +113,13 @@ export async function getPaymentPeriodSummary(
   // the payment (PaymentModal's own EMPTY_FORM default, payment-form-v2)
   // - already tenant-local by construction, no AT TIME ZONE conversion
   // needed, unlike created_at below (a real instant).
+  const paymentDateLimit = allTime ? '' : 'AND date >= $2 AND date <= $3';
+  const paymentParams = allTime ? [tenantId] : [tenantId, start, end];
   const collectedResult = await query(
     `SELECT COALESCE(SUM(amount), 0) AS amount, COUNT(*) AS count
      FROM payments
-     WHERE tenant_id = $1 AND status = 'confirmed' AND date >= $2 AND date <= $3`,
-    [tenantId, start, end]
+     WHERE tenant_id = $1 AND status = 'confirmed' ${paymentDateLimit}`,
+    paymentParams
   );
   // "Refunded" (payments-adjustments) now counts by the ADJUSTMENT's own
   // created_at date, not the original payment's date - a refund issued
@@ -116,6 +141,10 @@ export async function getPaymentPeriodSummary(
   // a bare `created_at::date` (which answers "what date in UTC," not "what
   // date for this school" - two different, frequently disagreeing
   // answers for a tenant whose timezone isn't UTC).
+  const adjustmentDateLimit = allTime
+    ? ''
+    : `AND ${tenantLocalDateSql('created_at', 4)} >= $2 AND ${tenantLocalDateSql('created_at', 4)} <= $3`;
+  const legacyRefundDateLimit = allTime ? '' : 'AND date >= $2::date AND date <= $3::date';
   const refundedResult = await query(
     // $2/$3 are cast explicitly on BOTH sides of this UNION ALL - without
     // the ::date cast in the second branch, Postgres infers $2/$3's type
@@ -127,20 +156,20 @@ export async function getPaymentPeriodSummary(
     // instance, not a hypothetical.
     `SELECT COALESCE(SUM(amount), 0) AS amount, COALESCE(COUNT(*), 0) AS count FROM (
        SELECT amount FROM payment_adjustments
-       WHERE tenant_id = $1 AND ${tenantLocalDateSql('created_at', 4)} >= $2 AND ${tenantLocalDateSql('created_at', 4)} <= $3
+       WHERE tenant_id = $1 ${adjustmentDateLimit}
        UNION ALL
        SELECT amount FROM payments
-       WHERE tenant_id = $1 AND status = 'refunded' AND date >= $2::date AND date <= $3::date
+       WHERE tenant_id = $1 AND status = 'refunded' ${legacyRefundDateLimit}
      ) refunded_events`,
-    [tenantId, start, end, timezone]
+    allTime ? [tenantId] : [tenantId, start, end, timezone]
   );
   const byMethodResult = await query(
     `SELECT payment_method, COALESCE(SUM(amount), 0) AS amount, COUNT(*) AS count
      FROM payments
-     WHERE tenant_id = $1 AND status = 'confirmed' AND date >= $2 AND date <= $3
+     WHERE tenant_id = $1 AND status = 'confirmed' ${paymentDateLimit}
      GROUP BY payment_method
      ORDER BY amount DESC`,
-    [tenantId, start, end]
+    paymentParams
   );
 
   // Point-in-time, tenant-wide outstanding/credit totals from the ONE
@@ -774,12 +803,16 @@ export interface PaymentExportRow {
  * their own rows, carrying the ORIGINAL payment's receipt number (an
  * adjustment has no receipt number of its own - it corrects a specific
  * payment, identified by that payment's number) and student name.
+ *
+ * start and end both null means all time: every payment and adjustment of
+ * this tenant, by the same rules without the date conditions.
  */
 export async function getPaymentsForExport(
   tenantId: string,
-  start: string,
-  end: string
+  start: string | null,
+  end: string | null
 ): Promise<PaymentExportRow[]> {
+  const allTime = isAllTime(start, end);
   const tenantSettings = await getTenantSettings(tenantId);
   const timezone = resolveTenantTimezone(tenantSettings?.timezone);
 
@@ -793,9 +826,9 @@ export async function getPaymentsForExport(
      FROM payments p
      JOIN enrollments e ON e.id = p.enrollment_id
      JOIN students s ON s.id = e.student_id
-     WHERE p.tenant_id = $1 AND p.date >= $2 AND p.date <= $3
+     WHERE p.tenant_id = $1 ${allTime ? '' : 'AND p.date >= $2 AND p.date <= $3'}
      ORDER BY p.date ASC`,
-    [tenantId, start, end]
+    allTime ? [tenantId] : [tenantId, start, end]
   );
 
   const paymentRows: PaymentExportRow[] = result.rows.map((row) => ({
@@ -816,19 +849,19 @@ export async function getPaymentsForExport(
   // and for the exported date column itself - never a bare
   // created_at::date (answers "what date in UTC") and never a JS-side
   // new Date(...) parse (reads the server process's own local timezone).
+  const adjustmentDaySql = tenantLocalDateSql('pa.created_at', 2);
   const adjustmentsResult = await query(
     `SELECT pa.id, pa.payment_id, pa.adjustment_type, pa.amount, pa.reason_code,
-            ${tenantLocalDateSql('pa.created_at', 4)} AS created_at_date_local,
+            ${adjustmentDaySql} AS created_at_date_local,
             p.id AS original_payment_id, s.full_name AS student_name
      FROM payment_adjustments pa
      JOIN payments p ON p.id = pa.payment_id
      JOIN enrollments e ON e.id = p.enrollment_id
      JOIN students s ON s.id = e.student_id
      WHERE pa.tenant_id = $1
-       AND ${tenantLocalDateSql('pa.created_at', 4)} >= $2
-       AND ${tenantLocalDateSql('pa.created_at', 4)} <= $3
+       ${allTime ? '' : `AND ${adjustmentDaySql} >= $3 AND ${adjustmentDaySql} <= $4`}
      ORDER BY pa.created_at ASC`,
-    [tenantId, start, end, timezone]
+    allTime ? [tenantId, timezone] : [tenantId, timezone, start, end]
   );
   const adjustmentRows: PaymentExportRow[] = adjustmentsResult.rows.map((row) => ({
     rowType: 'adjustment',

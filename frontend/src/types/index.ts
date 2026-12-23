@@ -802,8 +802,9 @@ export interface CollectedByMethod {
 }
 
 export interface PaymentPeriodSummary {
-  start: string;
-  end: string;
+  // Both null for all time.
+  start: string | null;
+  end: string | null;
   collected: { amount: number; count: number };
   refunded: { amount: number; count: number };
   net: number;
