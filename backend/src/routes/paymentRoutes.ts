@@ -8,7 +8,7 @@ import * as paymentController from '../controllers/paymentController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
 import { requireRole } from '../middleware/requireRole';
-import { validateUUID, validateRequired, validateDateRangeQuery } from '../middleware/validate';
+import { validateUUID, validateRequired, validateDateRangeOrAllQuery } from '../middleware/validate';
 
 const router = Router();
 
@@ -34,11 +34,12 @@ const paymentsOnly = requireRole('owner', 'admin', 'staff');
 const adjustmentsOnly = requireRole('owner', 'admin');
 
 // Period summary (collected/refunded/net/outstanding/paid-not-yet-
-// scheduled, collected-by-method) - payments-phase1 (must be before /:id)
+// scheduled, collected-by-method) for ?start=&end= or ?all=true -
+// payments-phase1 (must be before /:id)
 router.get(
   '/payments/period-summary',
   paymentsOnly,
-  validateDateRangeQuery('start', 'end'),
+  validateDateRangeOrAllQuery('start', 'end'),
   paymentController.getPeriodSummary
 );
 
@@ -58,11 +59,11 @@ router.get(
   paymentController.getCreditsToRefund
 );
 
-// CSV export for a date range - payments-phase1 (must be before /:id)
+// CSV export for ?start=&end= or ?all=true - payments-phase1 (must be before /:id)
 router.get(
   '/payments/export',
   paymentsOnly,
-  validateDateRangeQuery('start', 'end'),
+  validateDateRangeOrAllQuery('start', 'end'),
   paymentController.exportPaymentsCsv
 );
 

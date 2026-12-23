@@ -3829,6 +3829,47 @@ Some of these still passed under the new order before their setup was fixed. The
 - Record Rowan's certificate with the default date: the badge says "Certificate issued" and the stored issue date is 2026-12-21. On the Certificates page, View certificate shows "Completed: December 21, 2026" and "Issued December 21, 2026".
 - The spec writes a certificate (certificates can't be deleted). Add a fresh fake student before running it again.
 
+### 2.136 Payments "All Time" totals and export (fix/payments-all-time)
+
+**What changed:** ARCHITECTURE.md §98. On the Payments page, All Time showed and exported only this month, a half-filled Custom range was completed with a month boundary, and a failed load showed `$0.00`.
+
+**New backend test, real database:** `paymentAllTimeRealDb.integration.test.ts` (34 tests; skipped without `TEST_DATABASE_URL`). Two fake Los Angeles schools. School A has payments in 2019, last month and this month, a refund made in a later month than its payment (and at 03:00 UTC on the 1st, still last month for the school), a void, a pending payment and a legacy `refunded` payment. It checks:
+- each dated period against numbers worked out by hand;
+- All Time collected, refunded, net and by-method equal the sum of the three periods, and hand-worked numbers;
+- Outstanding and Paid, Not Yet Scheduled are the same for All Time and This Month;
+- the All Time CSV holds every row and adds up to the All Time totals; its name is `payments-all-time.csv`;
+- neither school sees the other's money, in the totals or the CSV;
+- the 400 cases on both routes: no dates, one date, `all=true` with a date, `all=yes`, `all=false`, empty, sent twice;
+- instructor and viewer get 403 for All Time, as for a dated period;
+- today's legacy-refund rule, pinned as a measured fact (ARCHITECTURE §98, "Found, not fixed").
+
+```
+TZ=UTC TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwaway_db> \
+  npx vitest run src/__tests__/paymentAllTimeRealDb.integration.test.ts
+```
+
+**Failing first, on main's code:** 11 of 34 failed: the 5 All Time tests, and 6 refusals where a wrong `all` was ignored and the dates answered with 200. The 23 that passed include every hand-worked dated number, which is what shows that dated answers did not change.
+
+**New frontend tests:** `Payments.allTime.test.tsx` (16 tests). The HTTP client is mocked, not `paymentsApi`, so they check the parameters that leave the browser:
+- the page opens on This Month and never asks for all time on the way;
+- All Time sends `all=true` with no dates, for the totals and the export; the file name is right;
+- going back to This Month shows this month's figures; "Net collected this month" doesn't move;
+- Custom with no date, one date or an end before the start sends nothing, says why, and turns Export off; complete, it sends exactly those dates;
+- loading shows dashes; a failure shows a message and Retry with no amount; a real zero shows `$0.00`; a failed export shows the toast.
+
+On main's code 12 of 16 failed. No existing test was changed.
+
+**Suites:**
+- backend: 2278 passed, 0 failed, 222 files, against the local database.
+- frontend: 1623 passed under both `TZ=UTC` and `TZ=America/Los_Angeles`.
+- tsc, lint (0 errors) and build are clean in both packages.
+
+**Click-through** (local fake data, 375 px and desktop; `frontend/e2e-screenshots/payments-all-time.spec.ts` with `playwright.payments-all-time.config.ts`, against `npm run local-env`). First add two old fake payments to the Budget Driving School in `bdp_local_test`, on any enrollment: $210.50 check, `confirmed`, dated 2019-03-15, and $80 check, `refunded`, dated 2019-06-01. The spec opens each downloaded CSV, adds it up and compares it with the screen:
+- This Month, All Time and a complete Custom range: the CSV's Collected, Refunded and Net equal the cards;
+- All Time collects more than This Month; Outstanding and Paid, Not Yet Scheduled are the same;
+- Custom half filled, then back to front: the message shows, Export is off and nothing is sent;
+- a blocked summary request: the error and Retry show with no amounts, and Retry then loads the figures; a blocked export: the toast shows.
+
 ---
 
 ## 3. Known issues to route around
