@@ -90,20 +90,26 @@ describe('classroomService.getOnlineDeCompleted', () => {
     resetMockQuery();
   });
 
+  // Since fix/certificate-completion-dates the school's timezone is read
+  // first and the query returns the school's completion DAY as text
+  // (completion_date), never the UTC instant - proven against a real
+  // database in certificateCompletionDatesRealDb.integration.test.ts.
   it('lists a completed online DE enrollment with its logged hours and completion date', async () => {
     const { getOnlineDeCompleted } = await import('../services/classroomService');
 
-    mockQuery.mockResolvedValueOnce(
-      queryResult([
-        {
-          enrollment_id: 'enr-3',
-          student_id: 'stu-3',
-          student_name: 'Done Online',
-          manual_completed_hours: '30.00',
-          completed_at: '2026-08-01T00:00:00.000Z',
-        },
-      ])
-    );
+    mockQuery
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // getTenantSettings
+      .mockResolvedValueOnce(
+        queryResult([
+          {
+            enrollment_id: 'enr-3',
+            student_id: 'stu-3',
+            student_name: 'Done Online',
+            manual_completed_hours: '30.00',
+            completion_date: '2026-08-01',
+          },
+        ])
+      );
 
     const entries = await getOnlineDeCompleted(TENANT_ID);
 
@@ -113,24 +119,26 @@ describe('classroomService.getOnlineDeCompleted', () => {
       studentId: 'stu-3',
       studentName: 'Done Online',
       manualCompletedHours: 30,
-      completedAt: '2026-08-01T00:00:00.000Z',
+      completedAt: '2026-08-01',
     });
   });
 
   it('coerces a null completedAt to null rather than throwing', async () => {
     const { getOnlineDeCompleted } = await import('../services/classroomService');
 
-    mockQuery.mockResolvedValueOnce(
-      queryResult([
-        {
-          enrollment_id: 'enr-4',
-          student_id: 'stu-4',
-          student_name: 'No Timestamp',
-          manual_completed_hours: '10.00',
-          completed_at: null,
-        },
-      ])
-    );
+    mockQuery
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // getTenantSettings
+      .mockResolvedValueOnce(
+        queryResult([
+          {
+            enrollment_id: 'enr-4',
+            student_id: 'stu-4',
+            student_name: 'No Timestamp',
+            manual_completed_hours: '10.00',
+            completion_date: null,
+          },
+        ])
+      );
 
     const entries = await getOnlineDeCompleted(TENANT_ID);
 
@@ -140,16 +148,19 @@ describe('classroomService.getOnlineDeCompleted', () => {
   it('scopes the query to tenant_id, program_type, delivery mode, completed=true, ordered newest-first', async () => {
     const { getOnlineDeCompleted } = await import('../services/classroomService');
 
-    mockQuery.mockResolvedValueOnce(queryResult([]));
+    mockQuery
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/New_York' }])) // getTenantSettings
+      .mockResolvedValueOnce(queryResult([]));
 
     await getOnlineDeCompleted(TENANT_ID);
 
-    const [sql, params] = mockQuery.mock.calls[0];
+    const [sql, params] = mockQuery.mock.calls[1];
     expect(sql).toMatch(/tenant_id = \$1/);
     expect(sql).toMatch(/program_type = 'driver_education'/);
     expect(sql).toMatch(/de_delivery_mode = 'online'/);
     expect(sql).toMatch(/completed = true/);
     expect(sql).toMatch(/ORDER BY e\.completed_at DESC/);
-    expect(params[0]).toBe(TENANT_ID);
+    expect(sql).toMatch(/\(\(e\.completed_at AT TIME ZONE 'UTC'\) AT TIME ZONE \$2\)::date::text AS completion_date/);
+    expect(params).toEqual([TENANT_ID, 'America/New_York']);
   });
 });

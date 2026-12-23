@@ -111,7 +111,7 @@ function onlineCompletedEntry(overrides: Partial<OnlineDeCompletedEntry> = {}): 
     studentId: 'student-2',
     studentName: 'Dana Finished',
     manualCompletedHours: 30,
-    completedAt: '2026-08-01T00:00:00.000Z',
+    completedAt: '2026-08-01', // the school's day, as the server sends it
     ...overrides,
   };
 }
@@ -460,6 +460,19 @@ describe('Classroom page - Online tab Completed section (item 4)', () => {
     expect(screen.getByText(/30 hours logged/i)).toBeInTheDocument();
     const row = screen.getByText('Dana Finished').closest('div')!.parentElement as HTMLElement;
     expect(within(row).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  // fix/certificate-completion-dates: the school's day as sent, never shifted.
+  it("shows the completion day exactly as the server sent it", async () => {
+    (classroomApi.getCohorts as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    (classroomApi.getOnlineDeCompleted as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [onlineCompletedEntry({ completedAt: '2026-12-21' })],
+    });
+
+    renderClassroomPage();
+    fireEvent.click(await screen.findByRole('tab', { name: /online/i }));
+
+    expect(await screen.findByText(/Completed Mon, Dec 21/)).toBeInTheDocument();
   });
 
   it('shows both in-progress and completed online students in their own sections', async () => {

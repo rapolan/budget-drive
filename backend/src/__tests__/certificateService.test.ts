@@ -23,16 +23,16 @@ describe('certificateService.getAwaitingCertificateWorklist', () => {
     resetMockQuery();
   });
 
+  // Since fix/certificate-completion-dates the worklist query itself returns
+  // the school's completion day (completion_date, text) and the age on that
+  // day (age_at_completion, computed in SQL from date_of_birth). The rows
+  // below are that shape; the SQL is proven against a real database in
+  // certificateCompletionDatesRealDb.integration.test.ts.
   it('includes a completed enrollment whose student was a minor AS OF the completion date, even if they are an adult today', async () => {
     const { getAwaitingCertificateWorklist } = await import('../services/certificateService');
 
-    // Completed 3 years ago, when the student was 17 (a minor) - today
-    // they'd be 20, but eligibility must be evaluated at completion time.
-    const completedAt = new Date();
-    completedAt.setFullYear(completedAt.getFullYear() - 3);
-    const dob = new Date(completedAt);
-    dob.setFullYear(dob.getFullYear() - 17);
-
+    // Completed 3 years ago at 17 (a minor) - an adult today, but
+    // eligibility is the age on the completion day, never today's age.
     mockQuery
       .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // getTenantSettings
       .mockResolvedValueOnce(
@@ -40,9 +40,9 @@ describe('certificateService.getAwaitingCertificateWorklist', () => {
           {
             enrollment_id: ENROLLMENT_ID,
             student_id: STUDENT_ID,
-            completed_at: completedAt.toISOString(),
+            completion_date: '2023-12-21',
+            age_at_completion: 17,
             student_name: 'Jane Minor',
-            date_of_birth: dob.toISOString(),
             last_lesson_instructor_id: INSTRUCTOR_ID,
             assigned_instructor_id: null,
           },
@@ -54,16 +54,18 @@ describe('certificateService.getAwaitingCertificateWorklist', () => {
 
     expect(worklist).toHaveLength(1);
     expect(worklist[0].enrollmentId).toBe(ENROLLMENT_ID);
+    expect(worklist[0].completedAt).toBe('2023-12-21');
     expect(worklist[0].suggestedInstructorId).toBe(INSTRUCTOR_ID);
     expect(worklist[0].suggestedInstructorName).toBe('Coach Lee');
+
+    // The age is taken on the school's completion day, in the school's zone.
+    const [sql, params] = mockQuery.mock.calls[1];
+    expect(sql).toMatch(/age\(\(\(\(e\.completed_at AT TIME ZONE 'UTC'\) AT TIME ZONE \$2\)::date::text\)::date, s\.date_of_birth\)/);
+    expect(params).toEqual([TENANT_ID, 'America/Los_Angeles']);
   });
 
   it('excludes a completed enrollment whose student was already an adult AS OF the completion date', async () => {
     const { getAwaitingCertificateWorklist } = await import('../services/certificateService');
-
-    const completedAt = new Date();
-    const dob = new Date(completedAt);
-    dob.setFullYear(dob.getFullYear() - 25); // adult at completion
 
     mockQuery
       .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }]))
@@ -72,9 +74,9 @@ describe('certificateService.getAwaitingCertificateWorklist', () => {
           {
             enrollment_id: ENROLLMENT_ID,
             student_id: STUDENT_ID,
-            completed_at: completedAt.toISOString(),
+            completion_date: '2026-12-21',
+            age_at_completion: 25, // adult at completion
             student_name: 'John Adult',
-            date_of_birth: dob.toISOString(),
             last_lesson_instructor_id: null,
             assigned_instructor_id: null,
           },
@@ -88,10 +90,6 @@ describe('certificateService.getAwaitingCertificateWorklist', () => {
   it('surfaces a completed classroom driver_education enrollment, defaulting the instructor to the home cohort teacher', async () => {
     const { getAwaitingCertificateWorklist } = await import('../services/certificateService');
 
-    const completedAt = new Date();
-    const dob = new Date(completedAt);
-    dob.setFullYear(dob.getFullYear() - 16);
-
     mockQuery
       .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }]))
       .mockResolvedValueOnce(
@@ -99,9 +97,9 @@ describe('certificateService.getAwaitingCertificateWorklist', () => {
           {
             enrollment_id: ENROLLMENT_ID,
             student_id: STUDENT_ID,
-            completed_at: completedAt.toISOString(),
+            completion_date: '2026-12-21',
+            age_at_completion: 16,
             student_name: 'Jane Minor',
-            date_of_birth: dob.toISOString(),
             last_lesson_instructor_id: null, // classroom DE has no lessons
             cohort_teacher_instructor_id: INSTRUCTOR_ID,
             assigned_instructor_id: null,
@@ -120,10 +118,6 @@ describe('certificateService.getAwaitingCertificateWorklist', () => {
   it('falls back to assigned_instructor_id when the enrollment has no completed lesson', async () => {
     const { getAwaitingCertificateWorklist } = await import('../services/certificateService');
 
-    const completedAt = new Date();
-    const dob = new Date(completedAt);
-    dob.setFullYear(dob.getFullYear() - 16);
-
     mockQuery
       .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }]))
       .mockResolvedValueOnce(
@@ -131,9 +125,9 @@ describe('certificateService.getAwaitingCertificateWorklist', () => {
           {
             enrollment_id: ENROLLMENT_ID,
             student_id: STUDENT_ID,
-            completed_at: completedAt.toISOString(),
+            completion_date: '2026-12-21',
+            age_at_completion: 16,
             student_name: 'Jane Minor',
-            date_of_birth: dob.toISOString(),
             last_lesson_instructor_id: null,
             assigned_instructor_id: INSTRUCTOR_ID,
           },
@@ -158,6 +152,7 @@ describe('certificateService.getDeReadyForIssuanceWorklist', () => {
     dob.setFullYear(dob.getFullYear() - 16);
 
     mockQuery
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // getTenantSettings
       .mockResolvedValueOnce(queryResult([])) // branch 1: completed DE, no cert - none
       .mockResolvedValueOnce(
         queryResult([{
@@ -186,6 +181,7 @@ describe('certificateService.getDeReadyForIssuanceWorklist', () => {
     const worklist = await getDeReadyForIssuanceWorklist(TENANT_ID);
 
     expect(worklist).toHaveLength(1);
+    expect(worklist[0].readyAt).toBe('2026-08-15'); // a plain date, unshifted
     expect(worklist[0].readyReason).toBe('attendance_complete');
     expect(worklist[0].deDeliveryMode).toBe('classroom');
     expect(worklist[0].cohortName).toBe('Fall Weekend Class');
@@ -199,6 +195,7 @@ describe('certificateService.getDeReadyForIssuanceWorklist', () => {
     dob.setFullYear(dob.getFullYear() - 16);
 
     mockQuery
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // getTenantSettings
       .mockResolvedValueOnce(queryResult([])) // branch 1
       .mockResolvedValueOnce(
         queryResult([{
@@ -230,12 +227,14 @@ describe('certificateService.getDeReadyForIssuanceWorklist', () => {
     dob.setFullYear(dob.getFullYear() - 17);
 
     mockQuery
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // getTenantSettings
       .mockResolvedValueOnce(
         queryResult([{
           enrollment_id: ENROLLMENT_ID,
           student_id: STUDENT_ID,
           de_delivery_mode: 'online',
-          ready_at: completedAt.toISOString(),
+          ready_date: '2026-12-21',
+          ready_instant: completedAt,
           student_name: 'Jamie Online',
           date_of_birth: dob.toISOString(),
           cohort_teacher_instructor_id: null,
@@ -249,8 +248,13 @@ describe('certificateService.getDeReadyForIssuanceWorklist', () => {
     const worklist = await getDeReadyForIssuanceWorklist(TENANT_ID);
 
     expect(worklist).toHaveLength(1);
+    expect(worklist[0].readyAt).toBe('2026-12-21');
     expect(worklist[0].readyReason).toBe('completed');
     expect(worklist[0].deDeliveryMode).toBe('online');
+    // The school's day is resolved in SQL, in the school's zone.
+    const [sql, params] = mockQuery.mock.calls[1];
+    expect(sql).toMatch(/\(\(e\.completed_at AT TIME ZONE 'UTC'\) AT TIME ZONE \$2\)::date::text AS ready_date/);
+    expect(params).toEqual([TENANT_ID, 'America/Los_Angeles']);
     expect(worklist[0].suggestedInstructorName).toBe('Coach Lee');
   });
 
@@ -268,12 +272,14 @@ describe('certificateService.getDeReadyForIssuanceWorklist', () => {
     dob.setFullYear(dob.getFullYear() - 25); // adult
 
     mockQuery
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // getTenantSettings
       .mockResolvedValueOnce(
         queryResult([{
           enrollment_id: ENROLLMENT_ID,
           student_id: STUDENT_ID,
           de_delivery_mode: 'online',
-          ready_at: completedAt.toISOString(),
+          ready_date: '2026-12-21',
+          ready_instant: completedAt,
           student_name: 'Adult Student',
           date_of_birth: dob.toISOString(),
           cohort_teacher_instructor_id: null,
@@ -591,21 +597,10 @@ describe('certificateService.getCertificateDetail', () => {
   it('assembles school, student, instructor, and dates for an issued certificate, resolved in tenant time', async () => {
     const { getCertificateDetail } = await import('../services/certificateService');
 
+    // Since fix/certificate-completion-dates, settings are read FIRST (the
+    // query needs the school's timezone) and every date arrives as
+    // YYYY-MM-DD text: completion_date is the school's day of completed_at.
     mockQuery
-      .mockResolvedValueOnce(
-        queryResult([{
-          id: 'cert-1',
-          serial_number: 'CS1000001',
-          form_type: 'DL_400D',
-          status: 'issued',
-          issue_date: '2026-08-20',
-          student_name: 'Ruby Sandoval',
-          date_of_birth: '2009-05-10',
-          completed_at: '2026-08-19T00:00:00.000Z',
-          instructor_name: 'Coach Lee',
-          instructor_license_number: 'INS-555',
-        }])
-      ) // certificate detail join
       .mockResolvedValueOnce(
         queryResult([{
           tenant_id: TENANT_ID,
@@ -619,9 +614,28 @@ describe('certificateService.getCertificateDetail', () => {
           zip_code: '95814',
           support_phone: '916-555-0100',
         }])
-      ); // getTenantSettings
+      ) // getTenantSettings
+      .mockResolvedValueOnce(
+        queryResult([{
+          id: 'cert-1',
+          serial_number: 'CS1000001',
+          form_type: 'DL_400D',
+          status: 'issued',
+          issue_date: '2026-08-20',
+          student_name: 'Ruby Sandoval',
+          date_of_birth: '2009-05-10',
+          completion_date: '2026-08-19',
+          instructor_name: 'Coach Lee',
+          instructor_license_number: 'INS-555',
+        }])
+      ); // certificate detail join
 
     const detail = await getCertificateDetail('cert-1', TENANT_ID);
+    const [sql, params] = mockQuery.mock.calls[1];
+    expect(sql).toMatch(/\(\(e\.completed_at AT TIME ZONE 'UTC'\) AT TIME ZONE \$3\)::date::text AS completion_date/);
+    expect(sql).toMatch(/c\.issue_date::text AS issue_date/);
+    expect(sql).toMatch(/s\.date_of_birth::text AS date_of_birth/);
+    expect(params).toEqual(['cert-1', TENANT_ID, 'America/Los_Angeles']);
 
     expect(detail.serialNumber).toBe('CS1000001');
     expect(detail.formType).toBe('DL_400D');
@@ -637,20 +651,22 @@ describe('certificateService.getCertificateDetail', () => {
   it('rejects viewing a void certificate - it was never issued to a student', async () => {
     const { getCertificateDetail } = await import('../services/certificateService');
 
-    mockQuery.mockResolvedValueOnce(
-      queryResult([{
-        id: 'cert-void-1',
-        serial_number: 'CS9999999',
-        form_type: 'NOT_APPLICABLE',
-        status: 'void',
-        issue_date: '2026-08-20',
-        student_name: null,
-        date_of_birth: null,
-        completed_at: null,
-        instructor_name: null,
-        instructor_license_number: null,
-      }])
-    );
+    mockQuery
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // getTenantSettings
+      .mockResolvedValueOnce(
+        queryResult([{
+          id: 'cert-void-1',
+          serial_number: 'CS9999999',
+          form_type: 'NOT_APPLICABLE',
+          status: 'void',
+          issue_date: '2026-08-20',
+          student_name: null,
+          date_of_birth: null,
+          completion_date: null,
+          instructor_name: null,
+          instructor_license_number: null,
+        }])
+      );
 
     await expect(getCertificateDetail('cert-void-1', TENANT_ID)).rejects.toMatchObject({ statusCode: 400 });
   });
@@ -658,7 +674,9 @@ describe('certificateService.getCertificateDetail', () => {
   it('rejects an unknown certificate id (404)', async () => {
     const { getCertificateDetail } = await import('../services/certificateService');
 
-    mockQuery.mockResolvedValueOnce(queryResult([]));
+    mockQuery
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // getTenantSettings
+      .mockResolvedValueOnce(queryResult([]));
 
     await expect(getCertificateDetail('missing', TENANT_ID)).rejects.toMatchObject({ statusCode: 404 });
   });

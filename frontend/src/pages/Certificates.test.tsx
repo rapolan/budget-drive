@@ -40,7 +40,7 @@ function worklistEntry(overrides: Partial<AwaitingCertificateEntry> = {}): Await
     enrollmentId: 'enrollment-1',
     studentId: 'student-1',
     studentName: 'Test Student',
-    completedAt: '2026-08-01T00:00:00.000Z',
+    completedAt: '2026-08-01',
     suggestedInstructorId: 'instructor-1',
     suggestedInstructorName: 'Devon Ashby',
     ...overrides,
@@ -54,7 +54,7 @@ function deWorklistEntry(overrides: Partial<DeReadyForIssuanceEntry> = {}): DeRe
     studentName: 'Test DE Student',
     deDeliveryMode: 'classroom',
     readyReason: 'attendance_complete',
-    readyAt: '2026-08-01T00:00:00.000Z',
+    readyAt: '2026-08-01',
     suggestedInstructorId: 'instructor-1',
     suggestedInstructorName: 'Devon Ashby',
     cohortName: 'Summer Cohort A',
@@ -332,7 +332,7 @@ describe('Certificates - worklist record form issue date default', () => {
   it('defaults the issue date input to entry.completedAt, not today', async () => {
     const { default: userEvent } = await import('@testing-library/user-event');
     (certificatesApi.getWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [worklistEntry({ studentName: 'Leo Whitfield', completedAt: '2026-07-15T00:00:00.000Z' })],
+      data: [worklistEntry({ studentName: 'Leo Whitfield', completedAt: '2026-07-15' })],
     });
 
     renderCertificatesPage();
@@ -342,6 +342,85 @@ describe('Certificates - worklist record form issue date default', () => {
 
     const issueDateInput = screen.getByLabelText(/issue date/i) as HTMLInputElement;
     expect(issueDateInput.value).toBe('2026-07-15');
+  });
+});
+
+// fix/certificate-completion-dates: the server sends the SCHOOL's day
+// (YYYY-MM-DD) - for a 5:30 PM completion in Los Angeles that is the 21st,
+// though the stored UTC timestamp is the 22nd. The page shows and pre-fills
+// exactly that day, under any browser zone (suite runs under TZ=UTC and
+// TZ=America/Los_Angeles).
+describe('Certificates - completion date is the day the server sent', () => {
+  it('BTW worklist: "Completed" text and the default issue date are the server date', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    (certificatesApi.getWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [worklistEntry({ studentName: 'Evening Student', completedAt: '2026-12-21' })],
+    });
+
+    renderCertificatesPage();
+    await waitFor(() => expect(screen.getByText('Evening Student')).toBeInTheDocument());
+    expect(screen.getByText(/Completed Mon, Dec 21/)).toBeInTheDocument();
+    expect(screen.queryByText(/Dec 22/)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getAllByRole('button', { name: /record certificate/i })[0]);
+    expect((screen.getByLabelText(/issue date/i) as HTMLInputElement).value).toBe('2026-12-21');
+  });
+
+  it('DE worklist, completed entry: "Completed" text and the default issue date are the server date', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    (certificatesApi.getWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    (certificatesApi.getDeWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [
+        deWorklistEntry({
+          enrollmentId: 'de-evening',
+          studentName: 'Evening Online',
+          deDeliveryMode: 'online',
+          readyReason: 'completed',
+          readyAt: '2026-12-31',
+        }),
+      ],
+    });
+    (certificatesApi.getLog as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+
+    renderCertificatesPage();
+    await userEvent.click(screen.getByRole('tab', { name: /driver education/i }));
+    await waitFor(() => expect(screen.getByText('Evening Online')).toBeInTheDocument());
+    expect(screen.getByText(/Completed Thu, Dec 31/)).toBeInTheDocument();
+
+    const recordButtons = screen.getAllByRole('button', { name: /^record certificate$/i });
+    await userEvent.click(recordButtons[recordButtons.length - 1]);
+    expect((screen.getByLabelText(/issue date/i) as HTMLInputElement).value).toBe('2026-12-31');
+  });
+
+  it('DE worklist, attendance-complete entry: "4/4 days attended" text and the default issue date are the server date', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    (certificatesApi.getWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    (certificatesApi.getDeWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [deWorklistEntry({ enrollmentId: 'de-class', studentName: 'Class Student', readyAt: '2026-12-20' })],
+    });
+    (certificatesApi.getLog as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+
+    renderCertificatesPage();
+    await userEvent.click(screen.getByRole('tab', { name: /driver education/i }));
+    await waitFor(() => expect(screen.getByText('Class Student')).toBeInTheDocument());
+    expect(screen.getByText(/4\/4 days attended Sun, Dec 20/)).toBeInTheDocument();
+
+    const actionButtons = screen.getAllByRole('button', { name: /complete & issue certificate/i });
+    await userEvent.click(actionButtons[actionButtons.length - 1]);
+    expect((screen.getByLabelText(/issue date/i) as HTMLInputElement).value).toBe('2026-12-20');
+  });
+
+  it('a record with no completion date shows no date and leaves the issue date empty, rather than crashing', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    (certificatesApi.getWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [worklistEntry({ studentName: 'Legacy Student', completedAt: null })],
+    });
+
+    renderCertificatesPage();
+    await waitFor(() => expect(screen.getByText('Legacy Student')).toBeInTheDocument());
+
+    await userEvent.click(screen.getAllByRole('button', { name: /record certificate/i })[0]);
+    expect((screen.getByLabelText(/issue date/i) as HTMLInputElement).value).toBe('');
   });
 });
 
@@ -572,7 +651,7 @@ describe('Certificates - Driver Education tab and worklist', () => {
           enrollmentId: 'de-1',
           studentName: 'Ada Chen',
           readyReason: 'attendance_complete',
-          readyAt: '2026-08-10T00:00:00.000Z',
+          readyAt: '2026-08-10',
         }),
       ],
     });
@@ -612,7 +691,7 @@ describe('Certificates - Driver Education tab and worklist', () => {
           studentName: 'Priya Nair',
           deDeliveryMode: 'online',
           readyReason: 'completed',
-          readyAt: '2026-08-05T00:00:00.000Z',
+          readyAt: '2026-08-05',
         }),
       ],
     });

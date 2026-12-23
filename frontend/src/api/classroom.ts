@@ -121,6 +121,7 @@ export interface OnlineDeCompletedEntry {
   studentId: string;
   studentName: string;
   manualCompletedHours: number | null;
+  // The school's completion day, YYYY-MM-DD, resolved server-side.
   completedAt: string | null;
 }
 

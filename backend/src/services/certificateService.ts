@@ -21,8 +21,7 @@ import { AppError } from '../middleware/errorHandler';
 import { keysToCamel } from '../utils/caseConversion';
 import { createLogger } from '../utils/logger';
 import { getTenantSettings } from './tenantService';
-import { resolveTenantTimezone, tenantLocalDateSql } from '../utils/tenantTime';
-import { calculateAge } from './studentProgressService';
+import { resolveTenantTimezone, tenantLocalDateSql, tenantToday, zonedWallClockToUtc } from '../utils/tenantTime';
 import { getClassroomAttendanceSummaries } from './classroomAttendanceService';
 import { requireDateOfBirth } from '../utils/dobRequired';
 import { Queryable, poolQueryable } from './balanceService';
@@ -285,7 +284,10 @@ export interface AwaitingCertificateEntry {
   enrollmentId: string;
   studentId: string;
   studentName: string;
-  completedAt: Date;
+  // The SCHOOL's calendar day of completion, YYYY-MM-DD, resolved in SQL in
+  // the tenant's timezone (never the UTC day of completed_at). Null only for
+  // a legacy row marked completed with no completed_at.
+  completedAt: string | null;
   suggestedInstructorId: string | null;
   suggestedInstructorName: string | null;
 }
@@ -307,25 +309,32 @@ export const getAwaitingCertificateWorklist = async (
   const tenantSettings = await getTenantSettings(tenantId);
   const timezone = resolveTenantTimezone(tenantSettings?.timezone);
 
+  // completion_date: the school's day, as text (tenantTime.ts).
+  // age_at_completion: whole years from date_of_birth to that same school
+  // day, in SQL - the same answer calculateAge gave against the completion
+  // instant in the school's zone (birthday on the school day = that age),
+  // but independent of the Node process's zone, which calculateAge is not
+  // (its date-only parse is process-local). NULL (no date of birth, or a
+  // legacy completed row with no completed_at) surfaces, as before.
   const result = await query(
     `SELECT
        e.id AS enrollment_id,
        e.student_id,
-       e.completed_at,
+       ${tenantLocalDateSql('e.completed_at', 2)} AS completion_date,
+       EXTRACT(YEAR FROM age((${tenantLocalDateSql('e.completed_at', 2)})::date, s.date_of_birth))::int AS age_at_completion,
        s.full_name AS student_name,
-       s.date_of_birth,
        (SELECT l.instructor_id FROM lessons l
-        WHERE l.enrollment_id = e.id AND l.status = 'completed'
+        WHERE l.enrollment_id = e.id AND l.tenant_id = e.tenant_id AND l.status = 'completed'
         ORDER BY l.date DESC, l.start_time DESC
         LIMIT 1) AS last_lesson_instructor_id,
        (SELECT dc.teacher_instructor_id FROM de_cohort_enrollments dce
-        JOIN de_cohorts dc ON dc.id = dce.cohort_id
-        WHERE dce.enrollment_id = e.id
+        JOIN de_cohorts dc ON dc.id = dce.cohort_id AND dc.tenant_id = dce.tenant_id
+        WHERE dce.enrollment_id = e.id AND dce.tenant_id = e.tenant_id
         LIMIT 1) AS cohort_teacher_instructor_id,
        e.assigned_instructor_id
      FROM enrollments e
-     JOIN students s ON s.id = e.student_id
-     LEFT JOIN certificates c ON c.enrollment_id = e.id AND c.status = 'issued'
+     JOIN students s ON s.id = e.student_id AND s.tenant_id = e.tenant_id
+     LEFT JOIN certificates c ON c.enrollment_id = e.id AND c.tenant_id = e.tenant_id AND c.status = 'issued'
      WHERE e.tenant_id = $1
        AND (
          e.program_type = 'driver_training'
@@ -334,11 +343,11 @@ export const getAwaitingCertificateWorklist = async (
        AND e.completed = true
        AND c.id IS NULL
      ORDER BY e.completed_at ASC`,
-    [tenantId]
+    [tenantId, timezone]
   );
 
   const minorRows = result.rows.filter((row: any) => {
-    const age = calculateAge(row.date_of_birth, timezone, new Date(row.completed_at));
+    const age: number | null = row.age_at_completion;
     return age === null || age < 18;
   });
 
@@ -371,7 +380,7 @@ export const getAwaitingCertificateWorklist = async (
       enrollmentId: row.enrollment_id,
       studentId: row.student_id,
       studentName: row.student_name,
-      completedAt: row.completed_at,
+      completedAt: row.completion_date ?? null,
       suggestedInstructorId,
       suggestedInstructorName: suggestedInstructorId ? instructorNames.get(suggestedInstructorId) ?? null : null,
     };
@@ -391,11 +400,13 @@ export interface DeReadyForIssuanceEntry {
   // fallback) with no certificate yet - the plain recordCertificate path
   // applies, exactly like the BTW worklist.
   readyReason: 'attendance_complete' | 'completed';
-  // The date to default the issue-date field to: completedAt for the
-  // 'completed' case (mirrors the BTW worklist's own default-to-
-  // completion-date behavior); the most recent attended session's date
-  // for 'attendance_complete', since there is no completedAt yet.
-  readyAt: Date;
+  // The date to default the issue-date field to, YYYY-MM-DD, the SCHOOL's
+  // calendar day: the completion day for the 'completed' case (mirrors the
+  // BTW worklist's own default-to-completion-date behavior); the most
+  // recent attended session's date (a plain date, unshifted) for
+  // 'attendance_complete', since there is no completion yet. Null only for
+  // a legacy row marked completed with no completed_at.
+  readyAt: string | null;
   suggestedInstructorId: string | null;
   suggestedInstructorName: string | null;
   cohortName: string | null;
@@ -425,36 +436,38 @@ export interface DeReadyForIssuanceEntry {
 export const getDeReadyForIssuanceWorklist = async (
   tenantId: string
 ): Promise<DeReadyForIssuanceEntry[]> => {
+  const timezone = resolveTenantTimezone((await getTenantSettings(tenantId))?.timezone);
 
   // Branch 1: completed DE enrollments (any delivery mode) with no
   // certificate yet - identical shape to the BTW worklist's own query,
-  // scoped to driver_education.
+  // scoped to driver_education. ready_date is the school's day as text;
+  // ready_instant (a timestamptz) is only the sort key.
   const completedResult = await query(
     `SELECT
        e.id AS enrollment_id,
        e.student_id,
        e.de_delivery_mode,
-       e.completed_at AS ready_at,
+       ${tenantLocalDateSql('e.completed_at', 2)} AS ready_date,
+       (e.completed_at AT TIME ZONE 'UTC') AS ready_instant,
        s.full_name AS student_name,
-       s.date_of_birth,
        (SELECT dc.teacher_instructor_id FROM de_cohort_enrollments dce
-        JOIN de_cohorts dc ON dc.id = dce.cohort_id
-        WHERE dce.enrollment_id = e.id
+        JOIN de_cohorts dc ON dc.id = dce.cohort_id AND dc.tenant_id = dce.tenant_id
+        WHERE dce.enrollment_id = e.id AND dce.tenant_id = e.tenant_id
         LIMIT 1) AS cohort_teacher_instructor_id,
        (SELECT dc.name FROM de_cohort_enrollments dce
-        JOIN de_cohorts dc ON dc.id = dce.cohort_id
-        WHERE dce.enrollment_id = e.id
+        JOIN de_cohorts dc ON dc.id = dce.cohort_id AND dc.tenant_id = dce.tenant_id
+        WHERE dce.enrollment_id = e.id AND dce.tenant_id = e.tenant_id
         LIMIT 1) AS cohort_name,
        e.assigned_instructor_id
      FROM enrollments e
-     JOIN students s ON s.id = e.student_id
-     LEFT JOIN certificates c ON c.enrollment_id = e.id AND c.status = 'issued'
+     JOIN students s ON s.id = e.student_id AND s.tenant_id = e.tenant_id
+     LEFT JOIN certificates c ON c.enrollment_id = e.id AND c.tenant_id = e.tenant_id AND c.status = 'issued'
      WHERE e.tenant_id = $1
        AND e.program_type = 'driver_education'
        AND e.de_delivery_mode IS NOT NULL
        AND e.completed = true
        AND c.id IS NULL`,
-    [tenantId]
+    [tenantId, timezone]
   );
 
   // Branch 2: classroom DE enrollments with 4/4 attendance, not yet
@@ -465,18 +478,17 @@ export const getDeReadyForIssuanceWorklist = async (
        e.id AS enrollment_id,
        e.student_id,
        s.full_name AS student_name,
-       s.date_of_birth,
        (SELECT dc.teacher_instructor_id FROM de_cohort_enrollments dce
-        JOIN de_cohorts dc ON dc.id = dce.cohort_id
-        WHERE dce.enrollment_id = e.id
+        JOIN de_cohorts dc ON dc.id = dce.cohort_id AND dc.tenant_id = dce.tenant_id
+        WHERE dce.enrollment_id = e.id AND dce.tenant_id = e.tenant_id
         LIMIT 1) AS cohort_teacher_instructor_id,
        (SELECT dc.name FROM de_cohort_enrollments dce
-        JOIN de_cohorts dc ON dc.id = dce.cohort_id
-        WHERE dce.enrollment_id = e.id
+        JOIN de_cohorts dc ON dc.id = dce.cohort_id AND dc.tenant_id = dce.tenant_id
+        WHERE dce.enrollment_id = e.id AND dce.tenant_id = e.tenant_id
         LIMIT 1) AS cohort_name,
        e.assigned_instructor_id
      FROM enrollments e
-     JOIN students s ON s.id = e.student_id
+     JOIN students s ON s.id = e.student_id AND s.tenant_id = e.tenant_id
      WHERE e.tenant_id = $1
        AND e.program_type = 'driver_education'
        AND e.de_delivery_mode = 'classroom'
@@ -488,9 +500,9 @@ export const getDeReadyForIssuanceWorklist = async (
     enrollment_id: string;
     student_id: string;
     de_delivery_mode?: 'classroom' | 'online';
-    ready_at?: Date;
+    ready_date?: string | null;
+    ready_instant?: Date | null;
     student_name: string;
-    date_of_birth: Date | null;
     cohort_teacher_instructor_id: string | null;
     cohort_name: string | null;
     assigned_instructor_id: string | null;
@@ -506,36 +518,50 @@ export const getDeReadyForIssuanceWorklist = async (
     .filter((row) => attendanceByEnrollment.get(row.enrollment_id)?.isComplete)
     .map((row) => row.enrollment_id);
 
-  const lastSessionDateByEnrollment = new Map<string, Date>();
+  // session_date is a plain `date` (already the school's day): read as
+  // text, never parsed into a JS Date, so it cannot shift.
+  const lastSessionDateByEnrollment = new Map<string, string>();
   if (readyClassroomIds.length > 0) {
     const lastSessionResult = await query(
-      `SELECT a.enrollment_id, MAX(s.session_date) AS last_session_date
+      `SELECT a.enrollment_id, MAX(s.session_date)::text AS last_session_date
        FROM de_attendance a
-       JOIN de_cohort_sessions s ON s.id = a.session_id
+       JOIN de_cohort_sessions s ON s.id = a.session_id AND s.tenant_id = a.tenant_id
        WHERE a.enrollment_id = ANY($1::uuid[]) AND a.tenant_id = $2 AND a.present = true
        GROUP BY a.enrollment_id`,
       [readyClassroomIds, tenantId]
     );
-    for (const row of lastSessionResult.rows as { enrollment_id: string; last_session_date: Date }[]) {
+    for (const row of lastSessionResult.rows as { enrollment_id: string; last_session_date: string }[]) {
       lastSessionDateByEnrollment.set(row.enrollment_id, row.last_session_date);
     }
   }
 
+  // Sort key: the real completion instant for a completed row (a legacy
+  // row with no completed_at sorts first, as before). An attendance-
+  // complete row has no completion time, only a school day - it sorts at
+  // the start of that day in the school's zone, so the list always reads in
+  // the order of the dates it shows.
   const completedEntries = (completedResult.rows as RawRow[]).map((row) => ({
     row,
     readyReason: 'completed' as const,
     deDeliveryMode: row.de_delivery_mode as 'classroom' | 'online',
-    readyAt: row.ready_at as Date,
+    readyAt: row.ready_date ?? null,
+    sortKey: row.ready_instant ? new Date(row.ready_instant).getTime() : 0,
   }));
 
   const attendanceCompleteEntries = (classroomCandidatesResult.rows as RawRow[])
     .filter((row) => attendanceByEnrollment.get(row.enrollment_id)?.isComplete)
-    .map((row) => ({
-      row,
-      readyReason: 'attendance_complete' as const,
-      deDeliveryMode: 'classroom' as const,
-      readyAt: lastSessionDateByEnrollment.get(row.enrollment_id) ?? new Date(),
-    }));
+    .map((row) => {
+      // 4/4 attended always has attendance rows; the school's today is
+      // only a defensive fallback.
+      const readyAt = lastSessionDateByEnrollment.get(row.enrollment_id) ?? tenantToday(timezone);
+      return {
+        row,
+        readyReason: 'attendance_complete' as const,
+        deDeliveryMode: 'classroom' as const,
+        readyAt,
+        sortKey: zonedWallClockToUtc(readyAt, '00:00', timezone).getTime(),
+      };
+    });
 
   const allEntries = [...completedEntries, ...attendanceCompleteEntries];
 
@@ -559,6 +585,7 @@ export const getDeReadyForIssuanceWorklist = async (
   }
 
   return allEntries
+    .sort((a, b) => a.sortKey - b.sortKey)
     .map(({ row, readyReason, deDeliveryMode, readyAt }) => {
       const suggestedInstructorId = row.cohort_teacher_instructor_id || row.assigned_instructor_id || null;
       return {
@@ -572,8 +599,7 @@ export const getDeReadyForIssuanceWorklist = async (
         suggestedInstructorName: suggestedInstructorId ? instructorNames.get(suggestedInstructorId) ?? null : null,
         cohortName: row.cohort_name,
       };
-    })
-    .sort((a, b) => new Date(a.readyAt).getTime() - new Date(b.readyAt).getTime());
+    });
 };
 
 export interface CertificateCounts {
@@ -699,22 +725,24 @@ export interface CertificateDetail {
 }
 
 /**
- * Formats a `date` or `timestamp without time zone` column value (already
- * the tenant's own wall-clock reading by construction - see tenantTime.ts's
- * "Storage is unchanged" note) as a human-readable date, e.g. "August 20,
- * 2026". Reads UTC getters directly (matching calculateAge's proven
- * pattern for date_of_birth) rather than formatInTenantZone, which is for
- * converting a genuine UTC instant into a target zone - applying it to a
- * value that's already the tenant's wall-clock time would double-convert
- * and shift the date by up to a day.
+ * Formats a school calendar day, YYYY-MM-DD text read straight from SQL
+ * (a `date` column as `::text`, or a timestamp already resolved to the
+ * school's day with tenantLocalDateSql), as e.g. "August 20, 2026". Pure
+ * string work: never `new Date(...)`, which would read the day back through
+ * the Node process's own zone (a `date` parsed by pg is local midnight - the
+ * previous UTC day in any zone east of UTC) or the UTC day of a timestamp
+ * (the next day for any US evening).
  */
-function formatWallClockDate(value: Date | string): string {
-  const d = new Date(value);
+function formatWallClockDate(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) {
+    throw new AppError('Unexpected certificate date format', 500);
+  }
   const MONTHS = [
     'January', 'February', 'March', 'April', 'May', 'June',
     'July', 'August', 'September', 'October', 'November', 'December',
   ];
-  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+  return `${MONTHS[Number(match[2]) - 1]} ${Number(match[3])}, ${match[1]}`;
 }
 
 /**
@@ -734,18 +762,26 @@ export const getCertificateDetail = async (
   certificateId: string,
   tenantId: string
 ): Promise<CertificateDetail> => {
+  // The school's timezone is needed by the query itself (completion_date),
+  // so settings are read first.
+  const tenantSettings = await getTenantSettings(tenantId);
+  const timezone = resolveTenantTimezone(tenantSettings?.timezone);
+
+  // Every date comes back as YYYY-MM-DD text: issue_date and date_of_birth
+  // are plain dates (never shifted); completion_date is the school's day of
+  // completed_at (a UTC timestamp).
   const result = await query(
     `SELECT
-       c.id, c.serial_number, c.form_type, c.status, c.issue_date,
-       s.full_name AS student_name, s.date_of_birth,
-       e.completed_at,
+       c.id, c.serial_number, c.form_type, c.status, c.issue_date::text AS issue_date,
+       s.full_name AS student_name, s.date_of_birth::text AS date_of_birth,
+       ${tenantLocalDateSql('e.completed_at', 3)} AS completion_date,
        i.full_name AS instructor_name, i.instructor_license_number
      FROM certificates c
-     LEFT JOIN enrollments e ON e.id = c.enrollment_id
-     LEFT JOIN students s ON s.id = e.student_id
-     LEFT JOIN instructors i ON i.id = c.issued_by_instructor_id
+     LEFT JOIN enrollments e ON e.id = c.enrollment_id AND e.tenant_id = c.tenant_id
+     LEFT JOIN students s ON s.id = e.student_id AND s.tenant_id = c.tenant_id
+     LEFT JOIN instructors i ON i.id = c.issued_by_instructor_id AND i.tenant_id = c.tenant_id
      WHERE c.id = $1 AND c.tenant_id = $2`,
-    [certificateId, tenantId]
+    [certificateId, tenantId, timezone]
   );
 
   if (result.rows.length === 0) {
@@ -756,8 +792,6 @@ export const getCertificateDetail = async (
   if (row.status !== 'issued') {
     throw new AppError('A void certificate has no document to view', 400);
   }
-
-  const tenantSettings = await getTenantSettings(tenantId);
 
   return {
     id: row.id,
@@ -779,7 +813,7 @@ export const getCertificateDetail = async (
       fullName: row.student_name,
       dateOfBirthLocal: row.date_of_birth ? formatWallClockDate(row.date_of_birth) : null,
     },
-    completionDateLocal: row.completed_at ? formatWallClockDate(row.completed_at) : null,
+    completionDateLocal: row.completion_date ? formatWallClockDate(row.completion_date) : null,
     instructor: row.instructor_name
       ? { fullName: row.instructor_name, licenseNumber: row.instructor_license_number ?? null }
       : null,
