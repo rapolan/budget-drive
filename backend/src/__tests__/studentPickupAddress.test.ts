@@ -35,6 +35,7 @@ describe('students.pickup_address_* columns', () => {
       .mockResolvedValueOnce(queryResult([])) // guardian counts
       .mockResolvedValueOnce(queryResult([])) // guardians for student
       .mockResolvedValueOnce(queryResult([])) // outstanding fees
+      .mockResolvedValueOnce(queryResult([])) // tenant settings (getEnrollmentsForStudent)
       .mockResolvedValueOnce(queryResult([])); // enrollments for student
 
     await studentService.createStudent(
@@ -90,6 +91,7 @@ describe('students.pickup_address_* columns', () => {
       .mockResolvedValueOnce(queryResult([]))
       .mockResolvedValueOnce(queryResult([]))
       .mockResolvedValueOnce(queryResult([]))
+      .mockResolvedValueOnce(queryResult([])) // tenant settings (getEnrollmentsForStudent)
       .mockResolvedValueOnce(queryResult([]));
 
     await studentService.createStudent(

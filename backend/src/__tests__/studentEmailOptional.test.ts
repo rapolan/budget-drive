@@ -58,10 +58,10 @@ function mockCreateStudentSequence(studentId: string) {
     .mockResolvedValueOnce(queryResult([])) // guardian counts
     .mockResolvedValueOnce(queryResult([])) // guardians for student (minor, none linked)
     .mockResolvedValueOnce(queryResult([])) // outstanding fees
+    .mockResolvedValueOnce(queryResult([])) // tenant settings (getEnrollmentsForStudent)
     .mockResolvedValueOnce(
       queryResult([{ id: 'enrollment-1', student_id: studentId, tenant_id: TENANT_ID, program_type: 'driver_training', status: 'active', hours_required: 6, completed: false }])
     ) // enrollments for student
-    .mockResolvedValueOnce(queryResult([])) // tenant settings (attachProgressAndPayments)
     .mockResolvedValueOnce(queryResult([])) // lessons for enrollment
     .mockResolvedValueOnce(queryResult([])); // payments for enrollment
 }

@@ -22,7 +22,7 @@ import { AppError } from '../middleware/errorHandler';
 import { keysToCamel } from '../utils/caseConversion';
 import { createLogger } from '../utils/logger';
 import { getTenantSettings } from './tenantService';
-import { resolveTenantTimezone } from '../utils/tenantTime';
+import { resolveTenantTimezone, tenantLocalDateSql } from '../utils/tenantTime';
 import { computePaymentSummary, loadEnrollmentBalances, Queryable, poolQueryable } from './balanceService';
 import { requireDateOfBirth } from '../utils/dobRequired';
 import { computeStudentProgress, calculateAge } from './studentProgressService';
@@ -43,11 +43,14 @@ const logger = createLogger('EnrollmentService');
 async function attachProgressAndPayments(
   enrollments: Enrollment[],
   student: Pick<Student, 'dateOfBirth'>,
-  tenantId: string
+  tenantId: string,
+  // Already-read tenant settings, when the caller has them - saves a
+  // second read of the same row. Undefined means "read them here".
+  preloadedSettings?: Awaited<ReturnType<typeof getTenantSettings>>
 ): Promise<Enrollment[]> {
   if (enrollments.length === 0) return enrollments;
 
-  const tenantSettings = await getTenantSettings(tenantId);
+  const tenantSettings = preloadedSettings !== undefined ? preloadedSettings : await getTenantSettings(tenantId);
   const timezone = resolveTenantTimezone(tenantSettings?.timezone);
   const standardLessonLengthMinutes = tenantSettings?.standardLessonLengthMinutes ?? 120;
 
@@ -123,18 +126,28 @@ export { computePaymentSummary };
 /**
  * Get every enrollment for a student, with progress + payment summary
  * attached. Used by the student detail view (Item 4's Enrollments tab).
+ *
+ * Each row also carries `completionDate`: the SCHOOL's calendar day of
+ * completed_at as YYYY-MM-DD text, resolved in SQL with tenantLocalDateSql
+ * (docs/ARCHITECTURE.md §97), or null when there is no completed_at. The
+ * student record's "Record certificate" form pre-fills its issue date from
+ * it as sent. completedAt itself is unchanged.
  */
 export const getEnrollmentsForStudent = async (
   studentId: string,
   tenantId: string,
   student: Pick<Student, 'dateOfBirth'>
 ): Promise<Enrollment[]> => {
+  const tenantSettings = await getTenantSettings(tenantId);
+  const timezone = resolveTenantTimezone(tenantSettings?.timezone);
   const result = await query(
-    `SELECT * FROM enrollments WHERE student_id = $1 AND tenant_id = $2 ORDER BY created_at ASC`,
-    [studentId, tenantId]
+    `SELECT *,
+            CASE WHEN completed_at IS NULL THEN NULL ELSE ${tenantLocalDateSql('completed_at', 3)} END AS completion_date
+       FROM enrollments WHERE student_id = $1 AND tenant_id = $2 ORDER BY created_at ASC`,
+    [studentId, tenantId, timezone]
   );
   const enrollments = result.rows.map(keysToCamel) as Enrollment[];
-  return attachProgressAndPayments(enrollments, student, tenantId);
+  return attachProgressAndPayments(enrollments, student, tenantId, tenantSettings);
 };
 
 export const getEnrollmentById = async (

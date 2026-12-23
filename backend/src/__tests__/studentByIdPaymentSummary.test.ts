@@ -59,6 +59,7 @@ describe('GET /api/v1/students/:id - paymentSummary attachment (payments-actions
     ); // student row
     mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])); // tenant settings (age calc - adult, guardian queries skipped)
     mockQuery.mockResolvedValueOnce(queryResult([])); // outstanding fees
+    mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])); // tenant settings (getEnrollmentsForStudent)
     mockQuery.mockResolvedValueOnce(
       queryResult([{
         id: ENROLLMENT_ID,
@@ -71,7 +72,6 @@ describe('GET /api/v1/students/:id - paymentSummary attachment (payments-actions
         total_cost: '300.00',
       }])
     ); // enrollments for student
-    mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])); // tenant settings (attachProgressAndPayments)
     mockQuery.mockResolvedValueOnce(queryResult([])); // lessons for enrollment (none)
     mockQuery.mockResolvedValueOnce(
       queryResult([balanceRow(ENROLLMENT_ID, 'driver_training', '300.00', '100.00')])
@@ -100,6 +100,7 @@ describe('GET /api/v1/students/:id - paymentSummary attachment (payments-actions
     ); // student row
     mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])); // tenant settings (age calc)
     mockQuery.mockResolvedValueOnce(queryResult([])); // outstanding fees
+    mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])); // tenant settings (getEnrollmentsForStudent)
     mockQuery.mockResolvedValueOnce(
       queryResult([
         {
@@ -123,7 +124,6 @@ describe('GET /api/v1/students/:id - paymentSummary attachment (payments-actions
         },
       ])
     ); // enrollments for student (both programs)
-    mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])); // tenant settings
     mockQuery.mockResolvedValueOnce(queryResult([])); // lessons (none for either enrollment)
     mockQuery.mockResolvedValueOnce(
       queryResult([
@@ -154,6 +154,7 @@ describe('GET /api/v1/students/:id - paymentSummary attachment (payments-actions
     ); // student row
     mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])); // tenant settings (age calc)
     mockQuery.mockResolvedValueOnce(queryResult([])); // outstanding fees
+    mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])); // tenant settings (getEnrollmentsForStudent)
     mockQuery.mockResolvedValueOnce(queryResult([])); // enrollments for student (none)
 
     const res = await request(app)

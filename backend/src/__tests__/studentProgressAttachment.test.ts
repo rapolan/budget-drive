@@ -239,8 +239,9 @@ describe('GET /api/v1/students - progress attachment', () => {
 
     // getStudentById: student row, tenant settings (age calc), guardian
     // counts (minor), guardians for student (minor), outstanding fees,
-    // enrollments for student, then attachProgressAndPayments' own tenant
-    // settings + lessons + payments.
+    // getEnrollmentsForStudent's tenant settings (read before its SELECT,
+    // for the school-day completionDate), enrollments for student, then
+    // attachProgressAndPayments' lessons + payments.
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: STUDENT_ID, tenant_id: TENANT_ID, date_of_birth: tenYearsAgo.toISOString() }])
     ); // student row
@@ -248,10 +249,10 @@ describe('GET /api/v1/students - progress attachment', () => {
     mockQuery.mockResolvedValueOnce(queryResult([])); // guardian counts (minor, none linked)
     mockQuery.mockResolvedValueOnce(queryResult([])); // guardians for student (minor, none linked)
     mockQuery.mockResolvedValueOnce(queryResult([])); // outstanding fees
+    mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])); // tenant settings (getEnrollmentsForStudent)
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: ENROLLMENT_ID, student_id: STUDENT_ID, tenant_id: TENANT_ID, program_type: 'driver_training', status: 'active', hours_required: 6, completed: false }])
     ); // enrollments for student
-    mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])); // tenant settings (attachProgressAndPayments)
     mockQuery.mockResolvedValueOnce(queryResult([])); // lessons for enrollment (none)
     mockQuery.mockResolvedValueOnce(queryResult([])); // payments for enrollment (none)
 
@@ -282,6 +283,7 @@ describe('GET /api/v1/students - progress attachment', () => {
     mockQuery.mockResolvedValueOnce(queryResult([])); // guardian counts (minor, none linked)
     mockQuery.mockResolvedValueOnce(queryResult([])); // guardians for student (minor, none linked)
     mockQuery.mockResolvedValueOnce(queryResult([])); // outstanding fees
+    mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])); // tenant settings (getEnrollmentsForStudent)
     mockQuery.mockResolvedValueOnce(queryResult([])); // enrollments for student (none)
 
     const res = await request(app)
@@ -733,6 +735,7 @@ describe('GET /api/v1/students/:id - display enrollment resolution', () => {
     mockQuery.mockResolvedValueOnce(queryResult([])); // guardian counts (minor, none linked)
     mockQuery.mockResolvedValueOnce(queryResult([])); // guardians for student (minor, none linked)
     mockQuery.mockResolvedValueOnce(queryResult([])); // outstanding fees
+    mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])); // tenant settings (getEnrollmentsForStudent)
     mockQuery.mockResolvedValueOnce(
       queryResult([{
         id: ONLY_ENROLLMENT_ID,
@@ -746,7 +749,6 @@ describe('GET /api/v1/students/:id - display enrollment resolution', () => {
         completion_reason: 'Finished all required hours',
       }])
     ); // getEnrollmentsForStudent
-    mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])); // tenant settings (attachProgressAndPayments)
     mockQuery.mockResolvedValueOnce(queryResult([])); // lessons
     mockQuery.mockResolvedValueOnce(queryResult([])); // payments
 
@@ -771,6 +773,7 @@ describe('GET /api/v1/students/:id - display enrollment resolution', () => {
     mockQuery.mockResolvedValueOnce(queryResult([])); // guardian counts
     mockQuery.mockResolvedValueOnce(queryResult([])); // guardians for student (minor, none linked)
     mockQuery.mockResolvedValueOnce(queryResult([])); // outstanding fees
+    mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])); // tenant settings (getEnrollmentsForStudent)
     mockQuery.mockResolvedValueOnce(queryResult([])); // getEnrollmentsForStudent - no rows
 
     const res = await request(app)
@@ -795,6 +798,7 @@ describe('GET /api/v1/students/:id - display enrollment resolution', () => {
     mockQuery.mockResolvedValueOnce(queryResult([])); // guardian counts
     mockQuery.mockResolvedValueOnce(queryResult([])); // guardians for student (minor, none linked)
     mockQuery.mockResolvedValueOnce(queryResult([])); // outstanding fees
+    mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])); // tenant settings (getEnrollmentsForStudent)
     mockQuery.mockResolvedValueOnce(
       queryResult([
         {
@@ -824,7 +828,6 @@ describe('GET /api/v1/students/:id - display enrollment resolution', () => {
     // attachProgressAndPayments runs once for BOTH enrollments in this list
     // (getEnrollmentsForStudent attaches progress/paymentSummary to every
     // enrollment it returns, not just the resolved display one).
-    mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])); // tenant settings
     mockQuery.mockResolvedValueOnce(queryResult([])); // lessons for both enrollments
     mockQuery.mockResolvedValueOnce(queryResult([])); // payments for both enrollments
 
@@ -850,6 +853,7 @@ describe('GET /api/v1/students/:id - display enrollment resolution', () => {
     mockQuery.mockResolvedValueOnce(queryResult([])); // guardian counts
     mockQuery.mockResolvedValueOnce(queryResult([])); // guardians for student
     mockQuery.mockResolvedValueOnce(queryResult([])); // outstanding fees
+    mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])); // tenant settings (getEnrollmentsForStudent)
     mockQuery.mockResolvedValueOnce(
       queryResult([{
         id: DE_ENROLLMENT_ID,
@@ -865,7 +869,6 @@ describe('GET /api/v1/students/:id - display enrollment resolution', () => {
         manual_completed_hours: 30,
       }])
     ); // getEnrollmentsForStudent - one completed DE enrollment
-    mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])); // tenant settings (attachProgressAndPayments)
     mockQuery.mockResolvedValueOnce(queryResult([])); // lessons
     mockQuery.mockResolvedValueOnce(queryResult([])); // payments
     // Online DE - no classroom attendance query.
@@ -890,6 +893,7 @@ describe('GET /api/v1/students/:id - display enrollment resolution', () => {
     mockQuery.mockResolvedValueOnce(queryResult([])); // guardian counts
     mockQuery.mockResolvedValueOnce(queryResult([])); // guardians for student
     mockQuery.mockResolvedValueOnce(queryResult([])); // outstanding fees
+    mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])); // tenant settings (getEnrollmentsForStudent)
     mockQuery.mockResolvedValueOnce(
       queryResult([{
         id: DE_ENROLLMENT_ID,
@@ -905,7 +909,6 @@ describe('GET /api/v1/students/:id - display enrollment resolution', () => {
         manual_completed_hours: 12,
       }])
     ); // getEnrollmentsForStudent - one in-progress DE enrollment
-    mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }]));
     mockQuery.mockResolvedValueOnce(queryResult([])); // lessons
     mockQuery.mockResolvedValueOnce(queryResult([])); // payments
 
@@ -928,6 +931,7 @@ describe('GET /api/v1/students/:id - display enrollment resolution', () => {
     mockQuery.mockResolvedValueOnce(queryResult([])); // guardian counts
     mockQuery.mockResolvedValueOnce(queryResult([])); // guardians for student
     mockQuery.mockResolvedValueOnce(queryResult([])); // outstanding fees
+    mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])); // tenant settings (getEnrollmentsForStudent)
     mockQuery.mockResolvedValueOnce(queryResult([])); // getEnrollmentsForStudent - no rows
 
     const res = await request(app)

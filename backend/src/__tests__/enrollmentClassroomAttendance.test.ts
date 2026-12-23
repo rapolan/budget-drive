@@ -23,6 +23,7 @@ describe('enrollmentService.getEnrollmentsForStudent - classroomAttendance', () 
     const { getEnrollmentsForStudent } = await import('../services/enrollmentService');
 
     mockQuery
+      .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])) // tenant settings
       .mockResolvedValueOnce(
         queryResult([{
           id: ENROLLMENT_ID,
@@ -38,7 +39,6 @@ describe('enrollmentService.getEnrollmentsForStudent - classroomAttendance', () 
           track_override: null,
         }])
       ) // enrollments for student
-      .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])) // tenant settings
       .mockResolvedValueOnce(queryResult([])) // lessons for enrollment
       .mockResolvedValueOnce(queryResult([])) // payments for enrollment
       .mockResolvedValueOnce(
@@ -60,6 +60,7 @@ describe('enrollmentService.getEnrollmentsForStudent - classroomAttendance', () 
     const { getEnrollmentsForStudent } = await import('../services/enrollmentService');
 
     mockQuery
+      .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }]))
       .mockResolvedValueOnce(
         queryResult([{
           id: ENROLLMENT_ID,
@@ -76,7 +77,6 @@ describe('enrollmentService.getEnrollmentsForStudent - classroomAttendance', () 
           manual_completed_hours: 10,
         }])
       )
-      .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }]))
       .mockResolvedValueOnce(queryResult([]))
       .mockResolvedValueOnce(queryResult([]));
     // No 5th mock needed - getClassroomAttendanceSummaries should not even
@@ -92,6 +92,7 @@ describe('enrollmentService.getEnrollmentsForStudent - classroomAttendance', () 
     const { getEnrollmentsForStudent } = await import('../services/enrollmentService');
 
     mockQuery
+      .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }]))
       .mockResolvedValueOnce(
         queryResult([{
           id: ENROLLMENT_ID,
@@ -106,7 +107,6 @@ describe('enrollmentService.getEnrollmentsForStudent - classroomAttendance', () 
           track_override: null,
         }])
       )
-      .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }]))
       .mockResolvedValueOnce(queryResult([]))
       .mockResolvedValueOnce(queryResult([]));
 
@@ -120,6 +120,7 @@ describe('enrollmentService.getEnrollmentsForStudent - classroomAttendance', () 
     const { getEnrollmentsForStudent } = await import('../services/enrollmentService');
 
     mockQuery
+      .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }]))
       .mockResolvedValueOnce(
         queryResult([{
           id: ENROLLMENT_ID,
@@ -135,7 +136,6 @@ describe('enrollmentService.getEnrollmentsForStudent - classroomAttendance', () 
           track_override: null,
         }])
       )
-      .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }]))
       .mockResolvedValueOnce(queryResult([]))
       .mockResolvedValueOnce(queryResult([]))
       .mockResolvedValueOnce(
