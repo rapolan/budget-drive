@@ -950,7 +950,8 @@ const WorklistRow: React.FC<WorklistRowProps> = ({ entry, canIssue: canAct, prep
   // Staff whose certificate is already waiting can't send a second one.
   const canIssue = canAct && !(prepareOnly && pendingReview);
   const [serialNumber, setSerialNumber] = React.useState('');
-  const [issueDate, setIssueDate] = React.useState(entry.completedAt.slice(0, 10));
+  // completedAt is already the school's day (YYYY-MM-DD) - used exactly as sent.
+  const [issueDate, setIssueDate] = React.useState(entry.completedAt ?? '');
   const [issuedByInstructorId, setIssuedByInstructorId] = React.useState(entry.suggestedInstructorId ?? '');
 
   return (
@@ -963,7 +964,7 @@ const WorklistRow: React.FC<WorklistRowProps> = ({ entry, canIssue: canAct, prep
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-tx-primary truncate">{entry.studentName}</p>
           <p className="text-xs text-tx-muted truncate">
-            Completed {formatShortDate(entry.completedAt.slice(0, 10))}
+            {entry.completedAt ? `Completed ${formatShortDate(entry.completedAt)}` : 'Completed'}
             {entry.suggestedInstructorName ? ` - ${entry.suggestedInstructorName}` : ''}
           </p>
         </div>
@@ -1067,7 +1068,8 @@ const DeWorklistRow: React.FC<DeWorklistRowProps> = ({
   error,
 }) => {
   const [serialNumber, setSerialNumber] = React.useState('');
-  const [issueDate, setIssueDate] = React.useState(entry.readyAt.slice(0, 10));
+  // readyAt is already the school's day (YYYY-MM-DD) - used exactly as sent.
+  const [issueDate, setIssueDate] = React.useState(entry.readyAt ?? '');
   const [issuedByInstructorId, setIssuedByInstructorId] = React.useState(entry.suggestedInstructorId ?? '');
 
   const canIssue = canAct && !(prepareOnly && pendingReview);
@@ -1087,8 +1089,8 @@ const DeWorklistRow: React.FC<DeWorklistRowProps> = ({
             {deliveryLabel}
             {entry.cohortName ? ` - ${entry.cohortName}` : ''}
             {isCombinedAction
-              ? ` - 4/4 days attended ${formatShortDate(entry.readyAt.slice(0, 10))}`
-              : ` - Completed ${formatShortDate(entry.readyAt.slice(0, 10))}`}
+              ? ` - 4/4 days attended${entry.readyAt ? ` ${formatShortDate(entry.readyAt)}` : ''}`
+              : ` - Completed${entry.readyAt ? ` ${formatShortDate(entry.readyAt)}` : ''}`}
             {entry.suggestedInstructorName ? ` - ${entry.suggestedInstructorName}` : ''}
           </p>
         </div>

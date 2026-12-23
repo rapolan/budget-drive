@@ -3757,6 +3757,36 @@ Replaces Dependabot #138 (typescript 5.9.3 → 6.0.3, backend only). Both packag
 
 Tests: TESTING.md §2.133.
 
+## 97. Certificate completion dates are the school's day (fix/certificate-completion-dates)
+
+**The bug:** `enrollments.completed_at` is a `timestamp without time zone` holding UTC. Three certificate reads used its UTC day, not the school's day. A Los Angeles completion at 5:30 PM on 2026-12-21 is stored as `2026-12-22 01:30`, so the app showed December 22:
+1. `certificateService.getAwaitingCertificateWorklist` returned the raw `completed_at`. The Certificates page sliced it to 10 characters for "Completed ..." and for the record form's default issue date.
+2. `getDeReadyForIssuanceWorklist` returned the raw `completed_at` as `readyAt`, sliced the same way.
+3. `getCertificateDetail` passed `completed_at` to `formatWallClockDate`, which read UTC parts. That is the "Completed" date on the viewed and printed certificate.
+
+Under a Node process zone east of UTC, the certificate's `issue_date` and `date_of_birth` also printed one day early: a `date` parsed by pg is local midnight, and the formatter read its UTC parts.
+
+**What changed (display and defaults only; no migration, no stored record touched):**
+- **Both worklists** return the school's day as `YYYY-MM-DD` text: `tenantLocalDateSql('e.completed_at', $tz)` (§ Tenant Timezone Authority), never parsed into a JS `Date`. `completedAt` / `readyAt` are now `string | null` in the backend and frontend types. Null appears only for a legacy row marked completed with no `completed_at`; the page then shows no date and leaves the issue date empty.
+- **The attendance-complete DE row's** `readyAt` is the last attended `session_date` as text (a plain date, never shifted). If none is found, the fallback is the school's today (`tenantToday`), no longer the server's `new Date()`.
+- **The certificate detail** reads `issue_date::text`, `date_of_birth::text` and the school's day of `completed_at`. `formatWallClockDate` now formats `YYYY-MM-DD` text by pure string work: "December 21, 2026", the same format as before.
+- **The Classroom page's completed online list** (`classroomService.getOnlineDeCompleted`, display only) returns the school's day the same way.
+- **Order is unchanged:** both lists still sort by the real completion time, not the day. The BTW list keeps `ORDER BY e.completed_at`. The DE list sorts by the completion instant (`completed_at AT TIME ZONE 'UTC'`, a timestamptz). An attendance-complete row has no completion time, so it sorts at the start of its school day in the school's zone. The list therefore always reads in the order of the dates it shows.
+- **The BTW list's under-18 check** is now computed in SQL: `EXTRACT(YEAR FROM age(<school's completion day>, date_of_birth))`. It gives the same answers as the old `calculateAge(dob, tz, completedAt)` (a birthday on the school's completion day counts; leap-day birthdays and a missing date of birth behave as before). It no longer depends on the Node process's zone, which `calculateAge`'s date-only parse does.
+- **Tenant scoping** in the touched queries: the student, certificate, cohort, lesson, session, enrollment and instructor joins now also match `tenant_id`. Rows can't change; the joins were already reached through tenant-owned ids.
+
+**Not changed:** `completion_hash`, the fingerprint, how `completed_at` is written, and every stored certificate. Certificates already recorded keep their saved `issue_date`.
+
+**Found, not fixed (same cause):**
+- `studentService` archive-ready list. These drive archive rules, so they were left alone:
+  - line ~1856: the inactivity clock for a BTW enrollment with no permit expiry and no completed lesson starts from the UTC day of `completed_at`. An evening completion becomes archive-ready one day late, and the next day is shown as its reason date.
+  - line ~1869: the DE year-end rollover uses the UTC year. A DE completed on the evening of December 31 (after 4 PM in Los Angeles) counts as the next year and becomes archive-ready a full year late.
+  - line ~1874: the `de_year_end` reason date is the UTC day. Left as it is so the shown date agrees with the year that rule used.
+- `StudentModal.tsx` ~3375: the student record's own "Record certificate" form pre-fills the issue date from `new Date(completedAt).toISOString()`, the UTC day. The enrollments endpoint carries no school's day, and adding one reorders queries that many mocked tests queue by call order. It is left for its own change.
+- `calculateAge` / `parseTenantDateOnly` (`parseISO` of a date-only string is local midnight) are off by one day when the Node process runs east of UTC. Production runs `TZ=UTC`, so there is no effect today. Shared helpers, not touched.
+
+Tests: TESTING.md §2.134.
+
 ---
 
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).

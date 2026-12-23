@@ -5,7 +5,10 @@ export interface AwaitingCertificateEntry {
   enrollmentId: string;
   studentId: string;
   studentName: string;
-  completedAt: string;
+  // The school's completion day, YYYY-MM-DD, resolved server-side in the
+  // school's timezone - render and pre-fill it as-is, never re-parse it.
+  // Null only for a legacy record completed with no completion time.
+  completedAt: string | null;
   suggestedInstructorId: string | null;
   suggestedInstructorName: string | null;
 }
@@ -23,7 +26,9 @@ export interface DeReadyForIssuanceEntry {
   studentName: string;
   deDeliveryMode: 'classroom' | 'online';
   readyReason: 'attendance_complete' | 'completed';
-  readyAt: string;
+  // YYYY-MM-DD, the school's day (completion day, or last attended class
+  // day). Same rules as completedAt above.
+  readyAt: string | null;
   suggestedInstructorId: string | null;
   suggestedInstructorName: string | null;
   cohortName: string | null;

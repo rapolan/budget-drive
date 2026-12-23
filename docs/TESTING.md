@@ -3703,6 +3703,72 @@ ARCHITECTURE §96. Replaces Dependabot #138. No test changes: this is a compiler
   - frontend 1599 passed, 0 skipped, 0 failed under both `TZ=UTC` and `TZ=America/Los_Angeles`.
 - **Caddy checker:** runs in the Frontend Build & Type Check job (Caddy isn't installed locally). The served files are byte-identical to main's.
 
+### 2.134 Certificate completion dates are the school's day (fix/certificate-completion-dates)
+
+ARCHITECTURE §97.
+
+**Real database, two schools** (`backend/src/__tests__/certificateCompletionDatesRealDb.integration.test.ts`, 21 tests). Each test is an explicit no-op without `TEST_DATABASE_URL`. Schools: Los Angeles and New York. Each completion is a completed online DE enrollment, so it appears on both the BTW and DE worklists:
+
+| Stored `completed_at` (UTC) | Los Angeles | New York |
+|---|---|---|
+| 2026-12-22 01:30 | 2026-12-21 | 2026-12-21 |
+| 2026-12-22 06:30 | 2026-12-21 | 2026-12-22 |
+| 2026-07-16 00:30 (summer time) | 2026-07-15 | 2026-07-15 |
+| 2026-12-21 17:00 (morning: no change) | 2026-12-21 | 2026-12-21 |
+| 2027-01-01 01:00 (New Year) | 2026-12-31 | 2026-12-31 |
+
+It also checks:
+- the printed certificate says "December 21, 2026" and "December 31, 2026";
+- `issue_date` and `date_of_birth` don't shift;
+- both lists keep the real-time order (three completions on the same LA day);
+- every date is `YYYY-MM-DD`;
+- the attendance-complete row shows its last class day unshifted;
+- the under-18 check: born 2008-12-22, completed on the evening of the 21st (LA) → listed; at 1:00 AM on the 22nd → not listed; a leap-day birthday and a missing date of birth → listed;
+- the Classroom page's completed online list;
+- one school never sees the other's rows, and the other school's certificate returns 404.
+
+Run it three times; every answer must be identical:
+
+```
+TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/driving_school TZ=UTC \
+  npx vitest run src/__tests__/certificateCompletionDatesRealDb.integration.test.ts
+# then again with TZ=America/Los_Angeles and TZ=Pacific/Kiritimati
+```
+
+**Pass looks like:** 21 passed under each zone.
+
+**Failing first, on main's code:**
+- under `TZ=UTC`, 16 of 21 failed. Each date came back as the UTC instant (e.g. `2026-12-22T01:30:00.000Z`), and the certificate said "December 22, 2026".
+- under `TZ=Pacific/Kiritimati`, the issue date also printed as "December 20, 2026", and the under-18 check listed the student who was already 18.
+- the under-18 cases passed on main's code under `TZ=UTC`: the answers are unchanged.
+
+**Mocked unit tests changed** (to the new query shape; none weakened or removed):
+- `certificateService.test.ts`:
+  - the BTW worklist rows now carry `completion_date` and `age_at_completion` (the age moved into SQL) instead of `completed_at` and `date_of_birth`;
+  - the DE worklist and certificate detail now read tenant settings first, so the settings answer is queued first;
+  - new assertions check that the SQL resolves the day in the school's zone, and that `readyAt` / `completedAt` are the plain day.
+- `classroomOnlineDe.test.ts`: settings queued first; `completedAt` is now the school's day.
+- Frontend `Certificates.test.tsx` and `Classroom.test.tsx`: fixtures now send `YYYY-MM-DD`, the real payload shape, instead of an ISO instant.
+
+**New frontend tests** (`Certificates.test.tsx` and `Classroom.test.tsx`, 5 tests):
+- the "Completed" text and the default issue date equal the date the server sent, on the BTW form and on both DE forms (completed, and 4/4 attended);
+- a record with no date shows none and leaves the issue date empty;
+- the Classroom completed list shows the day as sent.
+
+The frontend rendered a `YYYY-MM-DD` string correctly before this change too. These tests pin the behaviour; the failing-first proof is the backend test above.
+
+**Suites:**
+- backend:
+  - 2230 passed, 0 failed, 220 files, against the local database;
+  - `npm test` without a database: 2226 passed, 4 skipped.
+- frontend: 1604 passed under both `TZ=UTC` and `TZ=America/Los_Angeles`.
+- tsc, lint (0 errors) and build are clean in both packages.
+
+**Click-through** (local fake data, 375 px and desktop):
+- an evening completion shows the school's day on both worklists;
+- the issue date pre-fills with that day;
+- record the certificate, then view and print-preview it: "Completed" shows the school's day.
+
 ---
 
 ## 3. Known issues to route around

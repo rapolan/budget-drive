@@ -15,7 +15,7 @@ import { AppError } from '../middleware/errorHandler';
 import { keysToCamel } from '../utils/caseConversion';
 import { createLogger } from '../utils/logger';
 import { getTenantSettings } from './tenantService';
-import { resolveTenantTimezone } from '../utils/tenantTime';
+import { resolveTenantTimezone, tenantLocalDateSql } from '../utils/tenantTime';
 import { calculateAge } from './studentProgressService';
 
 const logger = createLogger('ClassroomService');
@@ -548,6 +548,7 @@ export interface OnlineDeCompletedEntry {
   studentId: string;
   studentName: string;
   manualCompletedHours: number | null;
+  // The school's calendar day of completion, YYYY-MM-DD (never the UTC day).
   completedAt: string | null;
 }
 
@@ -560,17 +561,18 @@ export interface OnlineDeCompletedEntry {
  * record below" split.
  */
 export const getOnlineDeCompleted = async (tenantId: string): Promise<OnlineDeCompletedEntry[]> => {
+  const timezone = resolveTenantTimezone((await getTenantSettings(tenantId))?.timezone);
   const result = await query(
     `SELECT e.id AS enrollment_id, e.student_id, s.full_name AS student_name,
-       e.manual_completed_hours, e.completed_at
+       e.manual_completed_hours, ${tenantLocalDateSql('e.completed_at', 2)} AS completion_date
      FROM enrollments e
-     JOIN students s ON s.id = e.student_id
+     JOIN students s ON s.id = e.student_id AND s.tenant_id = e.tenant_id
      WHERE e.tenant_id = $1
        AND e.program_type = 'driver_education'
        AND e.de_delivery_mode = 'online'
        AND e.completed = true
      ORDER BY e.completed_at DESC NULLS LAST`,
-    [tenantId]
+    [tenantId, timezone]
   );
 
   return result.rows.map((row) => ({
@@ -578,7 +580,7 @@ export const getOnlineDeCompleted = async (tenantId: string): Promise<OnlineDeCo
     studentId: row.student_id,
     studentName: row.student_name,
     manualCompletedHours: row.manual_completed_hours === null ? null : Number(row.manual_completed_hours),
-    completedAt: row.completed_at ? new Date(row.completed_at).toISOString() : null,
+    completedAt: row.completion_date ?? null,
   }));
 };
 
