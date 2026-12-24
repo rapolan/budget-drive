@@ -4,7 +4,7 @@
 
 /* ─── Accent: the school color, made readable (ARCHITECTURE section 99) ──────
    utils/applyAccent.ts overwrites the five --accent-raw/-light-/-dark- values
-   on <html> when the school's color arrives. BOTH modes' shades are always
+   on <html> with the person's own color or the school's (section 100). BOTH modes' shades are always
    there and the .dark block below only picks between them, so a theme switch
    needs no JavaScript, can't flash, and doesn't depend on which provider
    renders first. The values here are the default color's (#3B82F6), used
@@ -315,6 +315,10 @@ body {
   :root {
     --bg-base: #ffffff;
     --bg-base-rgb: 255 255 255;
+    /* The school's color, not the color the person printing picked for
+       their own screen (ARCHITECTURE section 100). */
+    --accent-soft-rgb: var(--accent-print-soft-rgb, var(--accent-light-soft-rgb));
+    --color-primary-rgb: var(--accent-print-text-rgb, var(--accent-light-text-rgb));
   }
 
   /* A color transition would start from the dark theme's value and be printed

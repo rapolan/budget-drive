@@ -16,6 +16,8 @@ import { TRAINING_HOURS_MAX } from '@/utils/trainingHours';
 import { Button } from '@/components/common/Button';
 import { DEFAULT_SCHOOL_COLOR, isHexColor } from '@/utils/accentColor';
 import { accentVars } from '@/utils/applyAccent';
+import { getMyLook } from '@/utils/myLook';
+import { COLOR_PRESETS } from '@/utils/colorPresets';
 
 // Shared shape for every sub-tab's save-result banner below.
 type SaveMessage = { type: 'success' | 'error'; text: string } | null;
@@ -1539,8 +1541,8 @@ const BrandingSettings: React.FC = () => {
   const { settings, refreshSettings } = useTenant();
   const [message, setMessage] = useState<SaveMessage>(null);
 
-  // What the app is showing now. A bad value stored before the server checked
-  // it ("#3") shows as the default blue everywhere, so it does here too.
+  // A bad value stored before the server checked it ("#3") shows as the
+  // default blue everywhere, so it does here too.
   const savedColor = isHexColor(settings?.primaryColor) ? settings.primaryColor : DEFAULT_SCHOOL_COLOR;
 
   const [form, setForm] = useState({
@@ -1565,8 +1567,14 @@ const BrandingSettings: React.FC = () => {
     mutationFn: () => tenantsApi.updateSettings(form),
     onSuccess: async () => {
       await refreshSettings();
-      setMessage({ type: 'success', text: 'Branding saved! Colors updated live.' });
-      setTimeout(() => setMessage(null), 3000);
+      const ownColor = getMyLook().look.color !== null;
+      setMessage({
+        type: 'success',
+        text: ownColor
+          ? 'Branding saved! Your own screen keeps the color you picked in My look.'
+          : 'Branding saved! Colors updated live.',
+      });
+      setTimeout(() => setMessage(null), ownColor ? 8000 : 3000);
     },
     onError: (error) => {
       setMessage({ type: 'error', text: mutationErrorText(error, 'Failed to save. Please try again.') });
@@ -1578,20 +1586,11 @@ const BrandingSettings: React.FC = () => {
     saveMutation.mutate();
   };
 
-  const presets = [
-    { name: 'Ocean Blue', primary: '#3B82F6' },
-    { name: 'Slate Pro',  primary: '#475569' },
-    { name: 'Emerald',    primary: '#059669' },
-    { name: 'Crimson',    primary: '#DC2626' },
-    { name: 'Midnight',   primary: '#1E40AF' },
-    { name: 'Violet',     primary: '#7C3AED' },
-  ];
-
   return (
     <div className="space-y-6">
       <div>
         <h2 className="text-lg font-semibold text-tx-primary">Branding</h2>
-        <p className="mt-1 text-sm text-tx-muted">Customize your school's visual identity. Changes apply live across the app.</p>
+        <p className="mt-1 text-sm text-tx-muted">Customize your school's visual identity.</p>
       </div>
 
       {message && (
@@ -1636,20 +1635,23 @@ const BrandingSettings: React.FC = () => {
 
         {/* Presets */}
         <div>
+          <p className="text-sm text-tx-muted mb-3">
+            The starting color for everyone at your school. Each person can pick their own in My look.
+          </p>
           <p className="text-xs text-tx-muted mb-3">Choose a preset or pick a custom color below.</p>
           <div className="flex flex-wrap gap-2">
-            {presets.map(p => (
+            {COLOR_PRESETS.map(p => (
               <button
                 key={p.name}
                 type="button"
-                onClick={() => setForm(f => ({ ...f, primaryColor: p.primary }))}
+                onClick={() => setForm(f => ({ ...f, primaryColor: p.color }))}
                 className={`flex items-center gap-2 px-3 py-2 border rounded-lg text-xs font-medium transition-colors ${
-                  form.primaryColor === p.primary
+                  form.primaryColor === p.color
                     ? 'border-primary bg-accent-soft text-primary'
                     : 'border-edge bg-surface text-tx-secondary hover:border-edge-strong'
                 }`}
               >
-                <span className="w-3 h-3 rounded-full" style={{ background: p.primary }} />
+                <span className="w-3 h-3 rounded-full" style={{ background: p.color }} />
                 {p.name}
               </button>
             ))}

@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { LogOut, UserCircle } from 'lucide-react';
+import { LogOut, Palette, UserCircle } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { getDisplayName, getInitials, hasFullName } from '@/utils/userDisplay';
 
 /**
  * The round avatar in the header (the signed-in user's initials) and the
- * small menu it opens: My profile, Log out. Shared by the admin/staff and
+ * small menu it opens: My profile, My look, Log out. Shared by the admin/staff and
  * the instructor layouts via Header. Everything shown comes from the auth
  * context - never localStorage and never a hard-coded name.
  */
@@ -78,6 +78,15 @@ export const UserMenu: React.FC = () => {
           >
             <UserCircle className="h-4 w-4" />
             My profile
+          </Link>
+          <Link
+            to="/profile#my-look"
+            role="menuitem"
+            onClick={() => setOpen(false)}
+            className="flex items-center gap-2 px-4 py-2.5 text-sm text-tx-secondary hover:bg-surface2 hover:text-tx-primary transition-colors"
+          >
+            <Palette className="h-4 w-4" />
+            My look
           </Link>
           <button
             type="button"

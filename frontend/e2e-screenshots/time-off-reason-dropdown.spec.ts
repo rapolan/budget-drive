@@ -34,14 +34,14 @@ test.beforeAll(async ({ request }) => {
 
 async function openScheduling(context: BrowserContext, theme: string): Promise<Page> {
   await context.addInitScript(
-    ({ token, tenantId, themeName }) => {
+    ({ token, tenantId }) => {
       window.localStorage.setItem('auth_token', token);
       window.localStorage.setItem('tenant_id', tenantId);
-      window.localStorage.setItem('theme', themeName);
     },
-    { token: session.token, tenantId: session.tenantId, themeName: theme }
+    { token: session.token, tenantId: session.tenantId }
   );
   const page = await context.newPage();
+  await page.emulateMedia({ colorScheme: theme as 'light' | 'dark' });
   await page.goto('/scheduling');
   const instructorSelect = page.locator('select').first();
   await expect(instructorSelect.locator('option')).not.toHaveCount(1); // instructors loaded

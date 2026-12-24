@@ -1,8 +1,8 @@
-import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState, ReactNode } from 'react';
 import { tenantsApi } from '@/api';
 import type { TenantSettings, Tenant, TenantType, TenantNow } from '@/types';
 import { withEnvTitle } from '@/config/appEnv';
-import { applyAccent } from '@/utils/applyAccent';
+import { setSchoolColor } from '@/utils/myLook';
 
 // How often to re-fetch tenantNow so a long-open tab doesn't drift once
 // midnight (or any other boundary) passes in the tenant's own timezone.
@@ -22,7 +22,8 @@ interface TenantContextType {
 const TenantContext = createContext<TenantContextType | undefined>(undefined);
 
 function applyTheme(settings: TenantSettings, tenantName: string) {
-  applyAccent(settings.primaryColor);
+  // Only reports it: a person with a color of their own keeps it (section 100).
+  setSchoolColor(settings.primaryColor);
 
   // "[TEST] " first in the staging build only (config/appEnv.ts).
   document.title = withEnvTitle(`${tenantName} - Management System`);
@@ -34,6 +35,16 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const [tenantNow, setTenantNow] = useState<TenantNow | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // False once this person has signed out: an answer still on its way must not
+  // put their school's color and name on the next person's screen.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const tenantType: TenantType = tenant?.tenantType || 'school';
 
@@ -61,6 +72,7 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         tenantsApi.getCurrentTenant().catch(() => null),
         tenantsApi.getSettings(),
       ]);
+      if (!mounted.current) return;
 
       const resolvedTenant = tenantResponse?.success ? tenantResponse.data ?? null : null;
       if (resolvedTenant) setTenant(resolvedTenant);

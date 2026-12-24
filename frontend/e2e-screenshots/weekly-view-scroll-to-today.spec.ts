@@ -11,7 +11,7 @@ import { test, expect, type Page } from '@playwright/test';
  */
 
 async function setTheme(page: Page, theme: 'light' | 'dark') {
-  await page.evaluate((t) => localStorage.setItem('theme', t), theme);
+  await page.emulateMedia({ colorScheme: theme });
   await page.reload();
 }
 

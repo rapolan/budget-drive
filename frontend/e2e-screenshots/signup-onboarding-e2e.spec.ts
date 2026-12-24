@@ -92,7 +92,7 @@ test('light/dark contrast: Signup and Login pages', async ({ browser }) => {
   for (const theme of ['light', 'dark'] as const) {
     const context = await browser.newContext();
     const page = await context.newPage();
-    await page.addInitScript((t) => localStorage.setItem('theme', t), theme);
+    await page.emulateMedia({ colorScheme: theme });
 
     await page.goto(`/signup#code=${darkScreenshotCode}`);
     await expect(page).toHaveURL('/signup');

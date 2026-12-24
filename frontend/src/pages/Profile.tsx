@@ -5,6 +5,7 @@ import { authApi } from '@/api/auth';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTenant } from '@/contexts/TenantContext';
 import { Button } from '@/components/common/Button';
+import { MyLookCard } from '@/components/profile/MyLookCard';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 
 const NAME_MAX_LENGTH = 100;
@@ -194,6 +195,8 @@ export const ProfilePage: React.FC = () => {
           Save changes
         </Button>
       </form>
+
+      <MyLookCard />
 
       <form onSubmit={onSubmitPassword} className="space-y-4 rounded-lg border border-edge bg-surface p-4 sm:p-6" noValidate>
         <h2 className="text-sm font-semibold text-tx-primary">Change password</h2>

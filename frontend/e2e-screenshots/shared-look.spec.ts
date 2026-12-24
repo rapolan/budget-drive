@@ -33,8 +33,7 @@ function login(role: string) {
 }
 
 async function open(browser: Browser, size: Size, mode: Mode, color?: string): Promise<Page> {
-  const context = await browser.newContext({ viewport: SIZES[size], deviceScaleFactor: size === '375' ? 2 : 1 });
-  await context.addInitScript((m) => localStorage.setItem('theme', m), mode);
+  const context = await browser.newContext({ viewport: SIZES[size], colorScheme: mode, deviceScaleFactor: size === '375' ? 2 : 1 });
   const page = await context.newPage();
   await page.route('**/tenant/settings', async (route) => {
     if (route.request().method() !== 'GET') return route.continue();

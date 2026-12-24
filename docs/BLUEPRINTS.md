@@ -369,6 +369,16 @@ Building this required auditing every endpoint an instructor could now reach, wh
 
 See `docs/ARCHITECTURE.md` §28 for the full access-control audit, the exact endpoints fixed, and how each was live-verified.
 
+### My Look: Everyone Picks Their Own Light or Dark, and Color
+
+Each person, in every role, can set how the app looks for them: **Light, Dark or Match my device**, and the **School color**, a ready-made color, or any color they like. Open the round avatar menu at the top right and choose **My look**. Changes apply at once, and only that person sees them.
+
+The choice is saved in the browser, separately for each person, so people sharing an office computer each get their own look back when they sign in. On another device they choose again. The sun/moon button at the top is a shortcut for Light and Dark.
+
+The owner still sets the school's color in **Settings > Branding**. It is the starting color for everyone, and people who stay on School color follow it when it changes. Receipts and certificates always print in light, with the school's color.
+
+See `docs/ARCHITECTURE.md` §100.
+
 ### Real-Time Google Calendar Sync for Instructors
 
 An instructor can now connect their own Google account from My Profile, and this app creates a dedicated "Driving Lessons" calendar in their Google account - separate from their personal calendar - that stays live-updated the moment a lesson is booked, changed, completed, marked no-show, or cancelled. This is purely additive: the existing no-setup ICS calendar feed is completely unchanged and remains the fallback for any instructor who doesn't connect Google.

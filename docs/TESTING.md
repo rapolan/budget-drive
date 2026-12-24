@@ -389,9 +389,9 @@ curl http://localhost:4000/api/v1/treasury/status \
 
 ### 2.15 Theme toggle
 
-**Do:** Click the sun/moon icon in the header to toggle dark mode. Hard-reload the page (not just a client-side navigation).
+**Do:** Sign in and click the sun/moon icon in the header. Hard-reload the page (not just a client-side navigation).
 
-**Pass looks like:** The UI switches between light/dark immediately on toggle (a `dark` class is added/removed on the `<html>` element). After a hard reload, the same theme is still active — check `localStorage.getItem('theme')` in devtools, it should read `"light"` or `"dark"` matching what's currently displayed.
+**Pass looks like:** The UI switches between light and dark at once (a `dark` class is added/removed on `<html>`). After a hard reload the same theme is still there, with no flash of the other one. In devtools, `localStorage` has `my_look:<your user id>` with `"mode":"light"` or `"dark"`, and no `theme` key. The My look card (§2.138) shows the same choice.
 
 ### 2.16 Treasury status (ledger seam)
 
@@ -3896,6 +3896,26 @@ On main's code 12 of 16 failed. No existing test was changed.
 **Click-through** (local fake data, 375 px and desktop, light and dark; `frontend/e2e-screenshots/shared-look.spec.ts` with `playwright.shared-look.config.ts`, against `npm run local-env`): owner, staff and instructor pages, then Dashboard and booking with `#1E40AF` and `#FACC15`. The spec takes the screenshots and fails on sideways scrolling, clipped button text, or a window's button that can't be reached. One overflow is allowed by name because main has it too: the student record at 375 px (125 px).
 
 **By hand:** in dark mode, open a certificate, a payment receipt and a DL 803 and use the browser's print preview: dark words on white paper.
+
+### 2.138 My look: each person's own light/dark and color (redesign PR 2)
+
+**What changed:** ARCHITECTURE.md §100. Frontend only.
+
+**New tests (43):**
+- `App.myLook.test.tsx` (32): the whole app over a fake server (`test/lookApp.tsx`). Two people on one browser; nothing saved; settings refresh by focus and interval; a new school color; Match my device; reload while the sign-in check runs; sign-out; bad, blocked and old storage; another tab; the Branding messages; the card for all five roles; header button and card in step; keyboard; no network request.
+- `__tests__/lookStart.test.ts` (11): `public/look-start.js` gives the same theme as `utils/myLook.ts` for good and bad stored values, on a light and a dark device; no inline script; print keeps the school's color.
+
+**Failing first, on main's code:** 28 of the 32 in `App.myLook.test.tsx`. The 4 that pass there guard behavior main already had (three bad-value cases and opening without a session token). `lookStart.test.ts` can't load there: the files it tests are new.
+
+**Existing tests changed:** only the setup of `contexts/accentTheme.test.tsx`. It chose light or dark through the old `theme` key, which is now removed; it uses `my_look:<id>` instead. Its checks are the same.
+
+**Screenshot specs changed:** 51 files in `e2e-screenshots/` also set the `theme` key. They now set the browser's own light/dark, which Match my device follows.
+
+**Suites:** frontend 1802 passed, 128 files, under both `TZ=UTC` and `TZ=America/Los_Angeles`. tsc, lint (0 errors) and build are clean. No backend file changed.
+
+**Click-through** (local fake data, 375 px and desktop): `frontend/e2e-screenshots/my-look.spec.ts` with `playwright.my-look.config.ts`, against `npm run local-env`. It walks the card in light and dark with Violet and `#FACC15`, owner then staff then owner again, an instructor by keyboard, a reload with the app's code held back (already dark), and a receipt printed from dark mode. It fails on sideways scrolling and on targets under 44 px.
+
+**By hand:** open the app in two tabs as the same person and change the look in one; the other follows. Switch the device between light and dark while on Match my device.
 
 ---
 
