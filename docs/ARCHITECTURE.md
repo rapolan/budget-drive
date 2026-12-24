@@ -4012,6 +4012,35 @@ Frontend only. The server stays the only authority on who may do what; this sect
 
 Tests: TESTING.md §2.139.
 
+## 102. Pickup ZIP: read the ZIP, not the street number (fix/pickup-zip)
+
+Scheduling suggestions only. This changes how instructors are **ranked and labeled** ("Travel distance", "coming from"), never which times are offered. No migration, no stored data changed.
+
+**Before:**
+- `extractZipCode` took the **first** 5-digit number. "12345 Poway Rd, Poway, CA 92064" gave 12345; "10500 Main St, San Diego, CA" gave 10500. On the server this is where an instructor is "coming from" after a lesson (`findRankedAvailableSlots`); in the booking wizard it is the ZIP the search uses.
+- `calculateProximityScore` had no neighbors for San Diego: 91950 (National City) and 92101 (San Diego) scored 30, "different, not adjacent".
+- In the wizard, editing the pickup address to one with no ZIP kept the ZIP read from the **previous** address.
+
+**Which number is the ZIP** (`utils/zipCode.ts`, backend and frontend). First hit wins:
+
+| | Rule | Example |
+|---|---|---|
+| a | the whole text is a ZIP, with or without `-1234` | `91950-1234` → 91950 |
+| b | straight after `CA` or `California`, with or without a comma | `…, CA, 92064` → 92064 |
+| c | at the very end, allowing `-1234` and a trailing `USA` / `United States` | `…, Poway 92064, USA` → 92064 |
+| d | the last 5-digit number from 90000 to 96199 that is not the first thing in the text | `342 Test Ave 91950, front gate` → 91950 |
+| e | otherwise none | `10500 Main St, San Diego, CA` → none |
+
+A number at the start followed by a street name is a street number, never a ZIP. In (c) and (d) a number right after Suite/Ste/Apt/Unit/Room/Bldg/Box/Space/Lot/# is a unit, never a ZIP. When there is none: the server falls back to the instructor's home ZIP (as before); the wizard falls back to the student's saved pickup ZIP, then home ZIP, then none.
+
+**Neighbors.** SD_NORTH (919), SD_CENTRAL (920) and SD_SOUTH (921) are neighbors of each other, both ways (score 50). SD_EAST (922) is unchanged. No region renamed, no score value changed; every other pair scores exactly as before.
+
+**The wizard** (`SmartBookingForm`). `resolvePickupZip(address, student)` in `utils/studentPickupAddress.ts` is the one rule: the address's ZIP, else the student's saved pickup ZIP, else their home ZIP, else none. It is recomputed from scratch on **every** address change (`index.tsx`), and used when a student is picked (`SetupStep.tsx`) or preselected. With no ZIP, "Find available instructors" stays disabled as before.
+
+**Two copies.** `backend/src/utils/zipCode.ts` and `frontend/src/utils/zipCode.ts` keep `extractZipCode`, the region table and `calculateProximityScore` identical. `backend/src/__tests__/zipCodeParity.test.ts` loads both and runs one address table and every prefix pair through each. Addresses are never logged.
+
+Tests: TESTING.md §2.140.
+
 ---
 
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).

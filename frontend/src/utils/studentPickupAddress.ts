@@ -1,4 +1,16 @@
 import type { Student } from '@/types';
+import { extractZipCode } from '@/utils/zipCode';
+
+// The ZIP the booking wizard searches with for a typed pickup address: the
+// ZIP read from that address, else the student's saved pickup ZIP, else
+// their home ZIP, else none. Recomputed from scratch every time the address
+// changes, so a ZIP read from a PREVIOUS address can never stick around.
+export function resolvePickupZip(
+  address: string | null | undefined,
+  student: Pick<Student, 'pickupZipCode' | 'zipCode'> | null | undefined
+): string | null {
+  return extractZipCode(address) || student?.pickupZipCode || student?.zipCode || null;
+}
 
 // One source of truth for "what address does the booking wizard default
 // to for this student" - reused by SmartBookingForm's preselected-student

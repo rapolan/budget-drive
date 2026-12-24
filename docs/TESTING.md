@@ -3941,6 +3941,23 @@ On main's code 12 of 16 failed. No existing test was changed.
 
 **By hand:** open the sign-in page in two tabs. Sign in as the owner in the first and start a payment. Sign in as staff in the second. The first shows the message; Continue opens the staff dashboard, and Payments has no new payment.
 
+### 2.140 Pickup ZIP: read the ZIP, not the street number (fix/pickup-zip)
+
+**What changed:** ARCHITECTURE.md §102. Ranking and labels only.
+
+**New tests:**
+- `backend/src/__tests__/zipCodeParity.test.ts` (53): one table of 22 addresses through **both** the backend and the frontend `extractZipCode`; every pair of 52 prefixes scored the same by both; 919/920/921 neighbors both ways; 922 unchanged; every pair outside the three new San Diego pairs scores exactly as the frozen old neighbor table did, including all of Los Angeles.
+- `schedulingRanked.test.ts` (+3): with a 5-digit street number in the last lesson's pickup address, the nearby instructor ranks above the farther one; a street number alone falls back to the home ZIP; the set of offered times is identical with and without previous pickup addresses.
+- `frontend/src/utils/__tests__/zipCode.test.ts` (+12) and `SmartBookingForm.test.tsx` (+3): changing the typed address to one with no ZIP falls back to the student's saved ZIP, then to none (search disabled); a ZIP from the previous address never stays.
+
+**Failing first, on main's code:** backend 22 (16 addresses, 4 San Diego, 2 ranking); frontend 10 (7 in `zipCode.test.ts`, 3 in the form). The rest pass on both, by design: the unchanged addresses, the "same times" check and "nothing else changed".
+
+**Existing tests changed:** none.
+
+**Click-through** (local fake data, 375 px and desktop): `frontend/e2e-screenshots/pickup-zip.spec.ts` with `playwright.pickup-zip.config.ts`, against `npm run local-env`. Books Marcus Lee at "12345 Poway Rd, Poway, CA 92064" (shows 92064), then "Book another" and changes the address to "10500 Main St, Poway" (shows his saved 90001, not 92064).
+
+**By hand:** open Book for a student, type "12345 Poway Rd, Poway, CA 92064": "Zip code detected: 92064". Change it to "10500 Main St, Poway": the student's saved ZIP shows, not 92064 or 10500.
+
 ---
 
 ## 3. Known issues to route around

@@ -932,3 +932,100 @@ describe('findRankedAvailableSlots - service area ranking (never filters)', () =
     expect(result.slots[0].proximityScore).toBeLessThan(100); // lower score, still ranks first
   });
 });
+
+// fix/pickup-zip: the "coming from" ZIP used to be the FIRST 5-digit number
+// in the previous lesson's pickup address, so a 5-digit street number
+// ("12345 Poway Rd ...") was read as the ZIP. That changed only ranking and
+// labels - never which times are offered - and this block proves both.
+describe('findRankedAvailableSlots - 5-digit street numbers in the previous pickup address', () => {
+  beforeEach(() => {
+    resetMockQuery();
+  });
+
+  const tomorrowStr = tenantTomorrow(TEST_TIMEZONE);
+  const dayOfWeek = tenantDayOfWeek(tomorrowStr, TEST_TIMEZONE);
+
+  // Both instructors live at an unmapped (NY) home ZIP so only their last
+  // lesson's pickup address can affect the score.
+  const queueSearch = (nearAddress: string | null, farAddress: string | null) => {
+    mockQuery.mockResolvedValueOnce(queryResult([TENANT_SETTINGS_ROW]));
+    mockQuery.mockResolvedValueOnce(
+      queryResult([
+        { id: 'instructor-far', full_name: 'Farther Away', zip_code: '10001' },
+        { id: 'instructor-near', full_name: 'Nearby', zip_code: '10001' },
+      ])
+    );
+    mockQuery.mockResolvedValueOnce(queryResult([])); // service areas batch (empty)
+    mockQuery.mockResolvedValueOnce(
+      queryResult([
+        { instructor_id: 'instructor-near', date: tomorrowStr, start_time: '07:00:00', end_time: '08:00:00', pickup_address: nearAddress },
+        { instructor_id: 'instructor-far', date: tomorrowStr, start_time: '07:00:00', end_time: '08:00:00', pickup_address: farAddress },
+      ])
+    );
+    for (const instId of ['instructor-far', 'instructor-near']) {
+      mockQuery.mockResolvedValueOnce(queryResult([SETTINGS_ROW]));
+      mockQuery.mockResolvedValueOnce(queryResult([TENANT_SETTINGS_ROW]));
+      mockQuery.mockResolvedValueOnce(
+        queryResult([{ instructor_id: instId, day_of_week: dayOfWeek, start_time: '09:00:00', end_time: '17:00:00', max_students: 3 }])
+      );
+      mockQuery.mockResolvedValueOnce(queryResult([])); // time off
+      mockQuery.mockResolvedValueOnce(queryResult([])); // lessons
+      mockQuery.mockResolvedValueOnce(queryResult([])); // student's own lessons
+    }
+  };
+
+  const search = async () => {
+    const { findRankedAvailableSlots } = await import('../services/schedulingService');
+    return findRankedAvailableSlots({
+      tenantId: TENANT_ID,
+      studentId: STUDENT_ID,
+      pickupZip: '92064', // Poway
+      duration: 60,
+      startDate: tomorrowStr,
+      endDate: tomorrowStr,
+    });
+  };
+
+  it('ranks the instructor whose last lesson is nearby above the farther one', async () => {
+    // Near: same ZIP as the pickup, behind a 5-digit street number - the old
+    // code read 12345 (unknown region, 50). Far: Oceanside, same SD region (70).
+    queueSearch('12345 Poway Rd, Poway, CA 92064', '400 Coast Hwy, Oceanside, CA 92054');
+
+    const result = await search();
+
+    expect(result.slots.length).toBeGreaterThan(0);
+    expect(result.slots[0].instructorId).toBe('instructor-near');
+    expect(result.slots[0].instructorZip).toBe('92064');
+    expect(result.slots[0].proximityScore).toBe(100);
+    const far = result.slots.find((s) => s.instructorId === 'instructor-far');
+    expect(far?.instructorZip).toBe('92054');
+    expect(far?.proximityScore).toBe(70);
+  });
+
+  it('falls back to the home ZIP when the previous address has only a street number', async () => {
+    queueSearch('10500 Main St, San Diego, CA', null);
+
+    const result = await search();
+
+    const near = result.slots.filter((s) => s.instructorId === 'instructor-near');
+    expect(near.length).toBeGreaterThan(0);
+    for (const slot of near) {
+      expect(slot.comingFrom).toBe('lesson');
+      expect(slot.instructorZip).toBe('10001'); // home, not "10500"
+    }
+  });
+
+  it('offers exactly the same set of times whatever the previous pickup addresses say', async () => {
+    const key = (s: { instructorId: string; date: string; startTime: string; endTime: string }) =>
+      `${s.instructorId}|${s.date}|${s.startTime}|${s.endTime}`;
+
+    queueSearch('12345 Poway Rd, Poway, CA 92064', '400 Coast Hwy, Oceanside, CA 92054');
+    const withAddresses = await search();
+    resetMockQuery();
+    queueSearch(null, null);
+    const withoutAddresses = await search();
+
+    expect(withAddresses.slots.length).toBeGreaterThan(0);
+    expect(withAddresses.slots.map(key).sort()).toEqual(withoutAddresses.slots.map(key).sort());
+  });
+});

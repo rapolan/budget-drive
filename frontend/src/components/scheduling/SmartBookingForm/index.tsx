@@ -6,8 +6,7 @@ import { Student, Instructor, Lesson, CreateLessonInput, FindRankedSlotsResult }
 import { ProgressStepper } from '@/components/common';
 import { useTenant } from '@/contexts/TenantContext';
 import { formatShortDate, formatLocalDate, addCalendarDays, daysBetween } from '@/utils/timeFormat';
-import { extractZipCode } from '@/utils/zipCode';
-import { resolveStudentPickupAddress } from '@/utils/studentPickupAddress';
+import { resolveStudentPickupAddress, resolvePickupZip } from '@/utils/studentPickupAddress';
 import { getConflictMessage } from '@/utils/conflictMessages';
 import { SlotWithProximity } from './GroupedAvailabilityView';
 import { SetupStep, TimePreference, LessonType, DatePreset } from './SetupStep';
@@ -237,17 +236,18 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
       setSelectedStudentId(preselectedStudent.id);
       const addr = prefilledPickupAddress || resolveStudentPickupAddress(preselectedStudent);
       setPickupAddress(addr);
-      setPickupZip(extractZipCode(addr) || preselectedStudent.pickupZipCode || preselectedStudent.zipCode || null);
+      setPickupZip(resolvePickupZip(addr, preselectedStudent));
     }
   }, [preselectedStudent, prefilledPickupAddress]);
 
-  // Update pickup zip when address changes
+  // Recompute the pickup zip whenever the address changes. It used to set
+  // the zip only when the new address had one, so a zip read from the
+  // PREVIOUS address stuck around after it was edited out. Now it always
+  // resolves fresh: the address's own zip, else the student's saved zip,
+  // else none.
   useEffect(() => {
-    const zip = extractZipCode(pickupAddress);
-    if (zip) {
-      setPickupZip(zip);
-    }
-  }, [pickupAddress]);
+    setPickupZip(resolvePickupZip(pickupAddress, selectedStudent));
+  }, [pickupAddress, selectedStudent]);
 
   // Calculate suggested lesson number - completedOrScheduled.length + 1 is
   // correct even from an empty array (a student with zero prior lessons
