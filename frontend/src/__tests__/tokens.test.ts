@@ -107,17 +107,21 @@ describe.each(['light', 'dark'] as const)('tokens - %s', (mode) => {
       const i = Math.min(Math.floor(x), 4);
       return fade[i] + (fade[i + 1] - fade[i]) * (x - i);
     };
+    // Read once: these don't depend on the school color, and jsdom takes long
+    // enough over each read for thousands of them to pass the time limit.
+    const base = tokenHex('--bg-base-rgb');
+    const words = ['--text-secondary-rgb', '--text-muted-rgb'].map((text) => [text, tokenHex(text)]);
     for (const color of MANY_COLORS) {
       const { far, nearAlpha, farAlpha } = glow(color, mode);
       for (let step = 0; step <= 20; step++) {
         // The middles are at least one radius apart (next test).
         const page = mixHex(
           color,
-          mixHex(far, tokenHex('--bg-base-rgb'), farAlpha * at(fades[1], 1 - step / 20)),
+          mixHex(far, base, farAlpha * at(fades[1], 1 - step / 20)),
           nearAlpha * at(fades[0], step / 20)
         );
-        for (const text of ['--text-secondary-rgb', '--text-muted-rgb'])
-          expect(contrastRatio(tokenHex(text), page), `${text}, ${color}, ${step}`).toBeGreaterThanOrEqual(4.5);
+        for (const [text, hex] of words)
+          expect(contrastRatio(hex, page), `${text}, ${color}, ${step}`).toBeGreaterThanOrEqual(4.5);
         expect(contrastRatio(accentColor(color, mode).text, page), `accent, ${color}, ${step}`).toBeGreaterThanOrEqual(4.5);
       }
     }

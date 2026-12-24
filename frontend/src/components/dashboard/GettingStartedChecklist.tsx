@@ -62,25 +62,25 @@ export const GettingStartedChecklist: React.FC = () => {
   };
 
   return (
-    <div className="bg-surface rounded-xl border border-edge overflow-hidden" data-testid="getting-started-checklist">
-      <div className="px-5 py-4 border-b border-edge bg-surface2 flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-tx-primary">Getting Started</h2>
+    <div className="page-card overflow-hidden" data-testid="getting-started-checklist">
+      <div className="flex items-center justify-between pl-5 pr-2 pt-2">
+        <h2 className="text-base font-semibold text-tx-primary">Getting Started</h2>
         <button
           type="button"
           onClick={handleDismiss}
           aria-label="Dismiss getting started checklist"
-          className="text-tx-muted hover:text-tx-secondary"
+          className="flex h-11 w-11 items-center justify-center rounded-full text-tx-muted hover:bg-surface2 hover:text-tx-secondary"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
-      <div className="p-3 space-y-1">
+      <div className="px-3 pb-3 sm:grid sm:grid-cols-2">
         {items.map((item) => (
           <button
             key={item.label}
             type="button"
             onClick={() => navigate(item.href)}
-            className="w-full flex items-center gap-3 px-2 py-2 rounded-lg hover:bg-surface2 text-left transition-colors"
+            className="w-full flex items-center gap-3 px-2 py-2 min-h-[44px] rounded-lg hover:bg-surface2 text-left transition-colors"
           >
             {item.done ? (
               <CheckCircle2 className="h-5 w-5 text-status-success-text flex-shrink-0" />

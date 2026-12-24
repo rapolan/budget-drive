@@ -2,6 +2,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { lessonsApi } from '@/api';
 import type { CancelReason } from '@/utils/cancelReasons';
 
+export type MarkAction = 'complete' | 'noShow' | 'cancel';
+
 // Complete/No-show/Cancel - the same three status-transition mutations
 // Dashboard.tsx, Lessons.tsx, and ReviewQueue.tsx each define inline.
 // `allowCorrection` distinguishes a normal transition (never set from a
@@ -22,6 +24,8 @@ export function useLessonStatusActions() {
         query.queryKey[0] === 'instructor-lessons',
     });
     queryClient.invalidateQueries({ queryKey: ['dashboard', 'review-queue'] });
+    // A no-show raises the follow-up alert (noShowLesson, server-side).
+    queryClient.invalidateQueries({ queryKey: ['dashboard', 'no-show-alerts'] });
   };
 
   const completeLessonMutation = useMutation({
@@ -64,6 +68,14 @@ export function useLessonStatusActions() {
     }
   };
 
+  // Home (§104): no confirm here - MarkLessonDialog is the confirmation.
+  const markLesson = (action: MarkAction, id: string, allowCorrection = false) =>
+    ({
+      complete: completeLessonMutation,
+      noShow: noShowLessonMutation,
+      cancel: cancelLessonMutation,
+    })[action].mutateAsync({ id, allowCorrection });
+
   // The instructor's cancel (§71): no confirm here - CancelLessonDialog is
   // the confirmation, and it has already required a reason.
   const cancelLessonWithReason = (id: string, cancelReason: CancelReason, allowCorrection = false) =>
@@ -75,6 +87,8 @@ export function useLessonStatusActions() {
     completeLessonMutation.mutateAsync({ id, allowCorrection, instructorNote });
 
   return {
+    markLesson,
+    refreshLessons: invalidateAllLessonQueries,
     handleCompleteLesson,
     completeLessonWithNote,
     isCompleting: completeLessonMutation.isPending,

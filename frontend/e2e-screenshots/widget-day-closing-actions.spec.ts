@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 
 /**
  * Screenshots the widget's new day-closing capabilities, both light and
- * dark theme, captured on BOTH the Dashboard and the Lessons page to
+ * dark theme, on the Lessons page (the Dashboard had it too until §104) to
  * prove parity (same shared TodaysScheduleWidget, same behavior):
  *
  * 1. "Now" section with inline Complete/No-show/Cancel action buttons.
@@ -297,7 +297,8 @@ test.beforeAll(async ({ request }) => {
 });
 
 for (const theme of ['light', 'dark'] as const) {
-  for (const pageUrl of ['/dashboard', '/lessons'] as const) {
+  // Home has its own day since §104; its marking is in new-home.spec.ts.
+  for (const pageUrl of ['/lessons'] as const) {
     test(`Today's Schedule widget shows Now/Needs-marking action buttons and Completed Today with Correct on ${pageUrl} (${theme})`, async ({ browser }) => {
       const context = await browser.newContext({ viewport: VIEWPORT });
       const page = await context.newPage();

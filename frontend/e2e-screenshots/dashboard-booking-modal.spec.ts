@@ -4,7 +4,7 @@ import { test, type Page } from '@playwright/test';
  * Screenshots the Dashboard's booking modal fixes, both light and dark
  * theme:
  *
- * 1. "Schedule Lesson" (and the empty-state "Schedule a Lesson" CTA)
+ * 1. "Book a lesson" (at the top, and on a day without lessons)
  *    previously navigated to /lessons; they now open SmartBookingForm
  *    in place on the dashboard, using the shared ModalShell chrome.
  * 2. The create-student modal's "Book Lesson" follow-up (only shown once
@@ -25,7 +25,7 @@ async function setTheme(page: Page, theme: 'light' | 'dark') {
 const VIEWPORT = { width: 1400, height: 900 };
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`Dashboard "Schedule Lesson" opens the booking modal in place, no navigation (${theme})`, async ({ browser }) => {
+  test(`Home "Book a lesson" opens the booking modal in place, no navigation (${theme})`, async ({ browser }) => {
     const context = await browser.newContext({ viewport: VIEWPORT });
     const page = await context.newPage();
     await page.goto('/dashboard');
@@ -33,11 +33,11 @@ for (const theme of ['light', 'dark'] as const) {
     await page.waitForTimeout(800);
 
     const urlBefore = page.url();
-    await page.getByRole('button', { name: /^schedule lesson$/i }).click();
+    await page.getByRole('button', { name: 'Book a lesson' }).first().click();
     await page.waitForTimeout(600);
 
     if (page.url() !== urlBefore) {
-      throw new Error(`Schedule Lesson navigated away (from ${urlBefore} to ${page.url()}) instead of opening a modal in place`);
+      throw new Error(`Book a lesson navigated away (from ${urlBefore} to ${page.url()}) instead of opening a modal in place`);
     }
     await page.getByText('Smart Booking').waitFor({ state: 'visible' });
 
@@ -56,7 +56,7 @@ for (const theme of ['light', 'dark'] as const) {
     await setTheme(page, theme);
     await page.waitForTimeout(800);
 
-    await page.getByRole('button', { name: /^student$/i }).click();
+    await page.getByRole('button', { name: 'Add a student' }).click();
     await page.waitForTimeout(600);
 
     const rand = Math.floor(Math.random() * 1000000);

@@ -1,176 +1,94 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { at, book, home, installHome, lessonAt, removeHome, renderHome } from '@/test/homePage';
 import { DashboardPage } from './Dashboard';
-import { studentsApi, instructorsApi, lessonsApi, paymentsApi } from '@/api';
-import type { Lesson } from '@/types';
 
-// Hostile-clock regression suite: proves Dashboard renders the TENANT's
-// "today"/boundaries, never the browser's own clock, even when the two
-// genuinely disagree on the calendar date. See docs/ARCHITECTURE.md §7.
+// Hostile-clock regression suite: Home shows the TENANT's today and time,
+// never the browser's own, even when the two disagree on the calendar date.
+// See docs/ARCHITECTURE.md §7.
 //
-// Axis separation is the whole point of this file:
-//   - process.env.TZ fakes what the BROWSER's clock would compute if any
-//     leftover new Date() call existed in Dashboard.tsx - this is a
-//     regression guard against reintroducing that bug.
-//   - the mocked tenantNow below fakes what the BACKEND resolved and
-//     threaded through TenantContext, which is what should actually render.
-// Verified empirically during planning: reassigning process.env.TZ at
-// runtime correctly and immediately changes both Intl.DateTimeFormat's
-// reported zone and every Date.prototype getter, including across DST
-// boundaries and repeated reassignments within one process.
+//   - process.env.TZ and the faked Date are what the BROWSER would say if any
+//     leftover new Date() decided something here.
+//   - home.tenantNow is what the BACKEND resolved, and what must be shown.
+vi.mock('@/contexts/AuthContext', async () => (await import('@/test/homePage')).authContext);
+vi.mock('@/contexts/TenantContext', async () => (await import('@/test/homePage')).tenantContext);
 
-vi.mock('@/api', async () => {
-  const actual = await vi.importActual<typeof import('@/api')>('@/api');
-  return {
-    ...actual,
-    studentsApi: { ...actual.studentsApi, getAll: vi.fn() },
-    instructorsApi: { ...actual.instructorsApi, getAll: vi.fn() },
-    lessonsApi: { ...actual.lessonsApi, getAll: vi.fn() },
-    paymentsApi: { ...actual.paymentsApi, getAll: vi.fn() },
-    dashboardApi: {
-      ...actual.dashboardApi,
-      getNoShowAlerts: vi.fn().mockResolvedValue({ data: [] }),
-      dismissAlert: vi.fn(),
-      getReviewQueue: vi.fn().mockResolvedValue({ data: { days: [], totalCount: 0 } }),
-      getLicenseExpiryAlerts: vi.fn().mockResolvedValue({ data: [] }),
-    },
-  };
-});
-
-vi.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({ user: { role: 'admin' } }),
-}));
-
-// Tenant is America/Los_Angeles, "today" is 2026-03-01 - a fixed, mocked
-// tenantNow (never derived from the browser clock under test).
-const TENANT_NOW = {
-  timezone: 'America/Los_Angeles',
-  today: '2026-03-01',
-  tomorrow: '2026-03-02',
-  currentTime: '12:00',
-  weekStart: '2026-02-22',
-  weekEnd: '2026-02-28',
-  monthBoundaries: { start: '2026-03-01', end: '2026-03-31' },
+const realZone = process.env.TZ;
+const browserSays = (zone: string, now: string) => {
+  process.env.TZ = zone;
+  vi.useFakeTimers({ now: new Date(now), shouldAdvanceTime: true });
 };
+beforeEach(() => installHome());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  removeHome();
+  process.env.TZ = realZone;
+});
 
-vi.mock('@/contexts/TenantContext', () => ({
-  useTenant: () => ({ tenantNow: TENANT_NOW }),
-}));
-
-afterEach(cleanup);
-
-function lesson(overrides: Partial<Lesson>): Lesson {
-  return {
-    id: 'lesson-1',
-    tenantId: 'tenant-1',
-    studentId: 'student-1',
-    instructorId: 'instructor-1',
-    vehicleId: null,
-    date: TENANT_NOW.today as unknown as Date,
-    startTime: '10:00:00',
-    endTime: '12:00:00',
-    duration: 120,
-    lessonType: 'behind_wheel',
-    status: 'scheduled',
-    cost: 150,
-    createdAt: new Date('2026-01-01'),
-    updatedAt: new Date('2026-01-01'),
-    ...overrides,
-  } as Lesson;
-}
-
-function renderDashboard() {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
-        <DashboardPage />
-      </MemoryRouter>
-    </QueryClientProvider>
-  );
-}
-
-describe('Dashboard - hostile clock (tenant America/Los_Angeles, browser America/New_York)', () => {
-  const ORIGINAL_TZ = process.env.TZ;
-
+describe.each([
+  ['America/New_York', '2026-03-02T04:30:00Z'],
+  ['America/Los_Angeles', '2026-02-28T09:00:00Z'],
+  ['Pacific/Kiritimati', '2026-03-01T20:00:00Z'], // already March 2
+  ['Pacific/Pago_Pago', '2019-07-04T03:00:00Z'],
+])('Home with a browser in %s at %s', (zone, now) => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    process.env.TZ = 'America/New_York';
-    (instructorsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
-    (paymentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    browserSays(zone, now);
+    home.tenantNow = at('2026-03-01', '12:00');
   });
 
-  afterEach(() => {
-    process.env.TZ = ORIGINAL_TZ;
-  });
-
-  it("counts a lesson dated the tenant's today, even though the browser's own clock would call it a different day", async () => {
-    (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
-    (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [lesson({ id: 'today-lesson', date: TENANT_NOW.today as unknown as Date })],
-    });
-
-    renderDashboard();
-
-    await waitFor(() => {
-      expect(screen.getByText(/1 lesson scheduled today/)).toBeInTheDocument();
-    });
-  });
-
-  it('does not count a lesson dated the day before the tenant\'s today as part of "today"', async () => {
-    (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
-    (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [lesson({ id: 'yesterday-lesson', date: '2026-02-28' as unknown as Date })],
-    });
-
-    renderDashboard();
-
-    await waitFor(() => {
-      expect(screen.getByText('No lessons scheduled today')).toBeInTheDocument();
-    });
-  });
-
-  it('renders the header date label from tenantNow.today, not a browser-local date', async () => {
-    (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
-    (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
-
-    renderDashboard();
-
+  it("is the school's day: only its lessons, in the state of its time", async () => {
+    book(
+      lessonAt('Yesterday Yan', '10:00', '12:00', { date: '2026-02-28', status: 'completed' }),
+      lessonAt('Ava Mitchell', '10:00', '12:00', { date: '2026-03-01' }),
+      lessonAt('Mia Torres', '12:00', '13:00', { date: '2026-03-01' }),
+      lessonAt('Tomorrow Tom', '10:00', '12:00', { date: '2026-03-02' })
+    );
+    renderHome(<DashboardPage />);
     // 2026-03-01 is a Sunday.
-    await waitFor(() => {
-      expect(screen.getByText('Sunday, March 1, 2026')).toBeInTheDocument();
-    });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sunday' })).toBeInTheDocument();
+    expect(screen.getByText(/^2 lessons, 0 done/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Ava Mitchell, .*, mark this$/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Mia Torres, .*, now$/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Yesterday|Tomorrow)/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sun, Today, Mar 1, 2 lessons' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mon, Mar 2, 1 lesson' })).toBeInTheDocument();
+  });
+
+  it('a lesson of the day before is not today', async () => {
+    book(lessonAt('Yesterday Yan', '10:00', '12:00', { date: '2026-02-28', status: 'completed' }));
+    renderHome(<DashboardPage />);
+    expect(await screen.findByText('No lessons today')).toBeInTheDocument();
   });
 });
 
-describe('Dashboard - hostile clock, reversed (tenant America/New_York, browser America/Los_Angeles)', () => {
-  const ORIGINAL_TZ = process.env.TZ;
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    process.env.TZ = 'America/Los_Angeles';
-    (instructorsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
-    (paymentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+describe('the day goes on while Home stays open', () => {
+  it('midnight brings the new day, its lessons, and its name', async () => {
+    browserSays('Asia/Tokyo', '2026-03-01T03:00:00Z');
+    home.tenantNow = at('2026-03-01', '23:59');
+    book(lessonAt('Ava Mitchell', '10:00', '12:00', { date: '2026-03-01', status: 'completed' }), lessonAt('Tomorrow Tom', '00:00', '01:00', { date: '2026-03-02' }));
+    renderHome(<DashboardPage />);
+    await screen.findByRole('heading', { level: 1, name: 'Sunday' });
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(screen.getByRole('heading', { level: 1, name: 'Monday' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Tomorrow Tom, .*, now$/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Ava Mitchell/ })).not.toBeInTheDocument();
   });
 
-  afterEach(() => {
-    process.env.TZ = ORIGINAL_TZ;
-  });
-
-  it("still counts a lesson dated the tenant's today when the browser's own zone is on the opposite coast", async () => {
-    (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
-    (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [lesson({ id: 'today-lesson', date: TENANT_NOW.today as unknown as Date })],
-    });
-
-    renderDashboard();
-
-    await waitFor(() => {
-      expect(screen.getByText(/1 lesson scheduled today/)).toBeInTheDocument();
-    });
+  // Los Angeles: 2:00 AM on March 8, 2026 does not exist; 1:00 AM on
+  // November 1 comes twice. Lessons are wall-clock strings, so they stay put.
+  it.each([
+    ['2026-03-08', '03:00'],
+    ['2026-11-01', '01:59'],
+  ])('on %s every lesson keeps its own hours', async (date, currentTime) => {
+    browserSays('Europe/London', '2026-06-01T00:00:00Z');
+    home.tenantNow = at(date, currentTime);
+    book(lessonAt('Early Eve', '01:00', '02:00', { date }), lessonAt('Ava Mitchell', '10:15', '12:15', { date }));
+    renderHome(<DashboardPage />);
+    const block = await screen.findByRole('button', { name: 'Ava Mitchell, 10:15 AM to 12:15 PM, Marcus Webb, upcoming' });
+    // The grid starts at 1 AM and ends at 5 PM: 16 hours, whatever the zone did.
+    expect(parseFloat(block.closest('li')!.style.left)).toBeCloseTo((9.25 / 16) * 100, 3);
+    const over = currentTime >= '02:00';
+    await waitFor(() => expect(screen.getByRole('button', { name: new RegExp(`^Early Eve, .*, ${over ? 'mark this' : 'now'}$`) })).toBeInTheDocument());
   });
 });

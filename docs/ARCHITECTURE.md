@@ -189,7 +189,7 @@ interface TenantNow {
 `frontend/src/contexts/TenantContext.tsx` exposes this via `useTenant().tenantNow`, refetched every 5 minutes alongside the rest of `TenantSettings` (no separate API call). Sunday week-start is a documented convention inside `getTenantNow`, not a hardcoded law — it may become a tenant setting later, mirroring `cancellation_fee_window_hours` and similar.
 
 Every previously browser-local surface now consumes `tenantNow` (or a value derived from it) instead of `new Date()`:
-- **`Dashboard.tsx`**: renders a loading state until `tenantNow` resolves — deliberately no browser-`Date` fallback, since a brief wrong-day flash is worse than a brief spinner. Today's-lessons count, the 30-day permit-expiry boundary, monthly revenue, and the "Next 7 Days" grid all key off `tenantNow`.
+- **`Dashboard.tsx`**: renders a loading state until `tenantNow` resolves — deliberately no browser-`Date` fallback, since a brief wrong-day flash is worse than a brief spinner. Everything on it keys off `tenantNow`, through `useSchoolClock` (§104).
 - **`Lessons.tsx`**: status counts, stats, and `groupLessonsByDate`'s Today/Tomorrow/This Week/Later/Past buckets compare `lesson.date` (a plain `YYYY-MM-DD` string) directly against `tenantNow` fields — never `new Date(lesson.date).toISOString().split('T')[0]`, which UTC-shifts a date-only value.
 - **`LessonsCalendarView.tsx`** / **`InstructorWeeklySchedule.tsx`**: month/week navigation and the "today" highlight seed from `tenantNow.today`/`tenantNow.weekStart` via `parseLocalDate`; subsequent calendar-grid math (`.getDay()`, `.getDate()`, `setDate`) operates on that already-tenant-anchored `Date`, which is safe — it's pure calendar arithmetic on a resolved value, not a fresh read of the browser's instant (the same distinction `parseLocalDate`/`formatLocalDate`/`addCalendarDays` in `timeFormat.ts` document for themselves).
 - **`utils/studentStatus.ts`**: `computeStudentStatus`/`studentNeedsFollowup`/`getFollowupReason` all take a **required** `now: Date` parameter — no default — so a caller that forgets to pass tenant time is a compile error, not a silent browser-time fallback. Callers (`Dashboard.tsx`, `Students.tsx`) pass `parseLocalDate(tenantNow.today)`.
@@ -606,7 +606,7 @@ New shared `UserRole` type (`frontend/src/types/roles.ts`), matching the backend
 
 **Component reuse**: `TodaysScheduleWidget` and `CalendarFeedSettings` are used completely unchanged - both were already generic enough (a flat `lessons` prop plus callback handlers; a plain `instructorId` prop) to drop straight into the instructor pages. `common/Tabs` powers My Students' Active/History switch, matching the Students page's own BTW/DE/All convention. Genuinely new: `InstructorLayout` (a minimal three-item nav shell, not a filtered `AppLayout` - the admin sidebar carries ~15 grouped items, mobile-drawer logic, and an account switcher, all unnecessary here; `Header` is reused as-is since it's already generic), `WeekStrip` (a compact 7-day lesson-count strip, the same day-bucketing `Dashboard.tsx`'s own `weeklyLessons` memo already did), and the three pages themselves.
 
-**`useLessonStatusActions`** (`frontend/src/hooks/useLessonStatusActions.ts`): the Complete/No-show/Cancel mutation + confirm-dialog wiring was previously copy-pasted three times (`Dashboard.tsx`, `Lessons.tsx`, `ReviewQueue.tsx`). Building a fourth copy for the instructor My Schedule page was the trigger to finally extract it. `Dashboard.tsx` was retrofitted to use it (byte-identical behavior, confirmed before switching). `Lessons.tsx` and `ReviewQueue.tsx` were deliberately left as their own copies - `Lessons.tsx`'s handlers additionally fire a success toast and reset the status filter after completing/no-showing, and `ReviewQueue.tsx` has no confirm dialog at all (its row actions call the mutations directly) plus its own `completeAllInDay` mutation the shared hook doesn't cover - both real behavioral differences, not incidental duplication, so folding them in would have silently changed their behavior.
+**`useLessonStatusActions`** (`frontend/src/hooks/useLessonStatusActions.ts`): the Complete/No-show/Cancel mutation + confirm-dialog wiring was previously copy-pasted three times (`Dashboard.tsx`, `Lessons.tsx`, `ReviewQueue.tsx`). Building a fourth copy for the instructor My Schedule page was the trigger to finally extract it. `Dashboard.tsx` was retrofitted to use it (byte-identical behavior, confirmed before switching). Since §104 Home calls the hook's `markLesson`, with its own dialog in place of the browser popup. `Lessons.tsx` and `ReviewQueue.tsx` were deliberately left as their own copies - `Lessons.tsx`'s handlers additionally fire a success toast and reset the status filter after completing/no-showing, and `ReviewQueue.tsx` has no confirm dialog at all (its row actions call the mutations directly) plus its own `completeAllInDay` mutation the shared hook doesn't cover - both real behavioral differences, not incidental duplication, so folding them in would have silently changed their behavior.
 
 ### Live-verified
 
@@ -1357,7 +1357,7 @@ A plain `date` column (`payments.date`, `lessons.date`) needs no `AT TIME ZONE` 
 
 `Payments.tsx`'s card used to sum raw `payments` rows client-side (`sumConfirmedInRange`) - gross collected only, silently ignoring every refund/void, and a second, independent definition of "collected" from the one `getPaymentPeriodSummary` (the period panel above it) already computes server-side. Rewritten to call `paymentsApi.getPeriodSummary` twice (this month, last month - both via `tenantNow.monthBoundaries`/`getMonthBoundaries`, never browser-clock-derived), reusing the exact same server function, and shows **net** (collected minus refunded) as the big figure with a small "$X collected, $Y refunded" line underneath. The month-over-month comparison is also net-to-net, not gross-to-gross - two months with identical gross collections but different refund activity are not meaningfully "the same," which a gross-only comparison would have shown. A refund counts in the month it was **refunded**, matching `getPaymentPeriodSummary`'s own existing, unchanged rule (a refund issued this month against a payment collected last month lowers only this month's net).
 
-**The same bug, found in a second place**: `Dashboard.tsx`'s "Revenue This Month" row had the identical shape - a client-side sum of raw `payments` rows (gross only, every refund ignored), with an additional, separate defect: it checked only `paymentDateStr >= monthBoundaries.start`, never `<= monthBoundaries.end`, so a payment dated in a future month would have been counted into "this month" too. Fixed identically - a single `getPaymentPeriodSummary` query for the tenant's own current month, rendering its `net` field.
+**The same bug, found in a second place**: `Dashboard.tsx`'s "Revenue This Month" row had the identical shape - a client-side sum of raw `payments` rows (gross only, every refund ignored), with an additional, separate defect: it checked only `paymentDateStr >= monthBoundaries.start`, never `<= monthBoundaries.end`, so a payment dated in a future month would have been counted into "this month" too. Fixed identically - a single `getPaymentPeriodSummary` query for the tenant's own current month, rendering its `net` field. (Gone from the Dashboard since §104: the figure is on Payments only.)
 
 ---
 
@@ -1426,7 +1426,7 @@ The lesson itself now carries its student's name, so no separate lookup can ever
 - `Dashboard.tsx`: `getStudentName` checks the same lessons-derived lookup first, falling back to the existing `students.find(...)` roster lookup.
 - `InstructorWeeklySchedule.tsx` and `Lessons.tsx`: both already had the full `Lesson` object in scope at every call site (`slot.lesson`, `lesson` respectively), so their `getStudentName`/`getStudentInitials` helpers check `lesson.studentName` directly, falling back to the existing roster-map/list lookup.
 
-`TodaysScheduleWidget.tsx` (the shared widget both `MyToday.tsx` and `Dashboard.tsx` render into) was **not** changed - its `getStudentName: (id: string) => string` prop signature only ever receives a bare `studentId` at its own internal call sites, so the fix lives entirely in the per-page closure passed into it, not in the widget itself.
+`TodaysScheduleWidget.tsx` (the shared widget both `MyToday.tsx` and, until §104, `Dashboard.tsx` render into) was **not** changed - its `getStudentName: (id: string) => string` prop signature only ever receives a bare `studentId` at its own internal call sites, so the fix lives entirely in the per-page closure passed into it, not in the widget itself.
 
 ### Other call sites checked
 
@@ -2684,7 +2684,7 @@ A route added later without a rule fails CI.
 
 The lesson list and the complete, no-show and cancel responses drop `cost` and `deDiscountApplied` for an instructor (`lessonForCaller`).
 
-**Frontend.** A viewer's screens are the Dashboard and Profile. On the Dashboard, a viewer sees no write buttons: Student, Schedule Lesson, Payment, the empty-day "Schedule a Lesson", alert dismiss, and the schedule widget's Complete, No-show, Cancel and Correct (`TodaysScheduleWidget readOnly`). It also makes no call the server refuses, because the payments, period-summary and getting-started queries are off and Revenue This Month is hidden. Pre-existing and not changed here: the sidebar still lists Students, Lessons and Notifications for a viewer, but those pages are owner/admin/staff only and send a viewer back to the Dashboard. (Closed in §71: the viewer's sidebar now has Dashboard only.)
+**Frontend.** A viewer's screens are the Dashboard and Profile. On the Dashboard, a viewer sees no write buttons: Student, Schedule Lesson, Payment, the empty-day "Schedule a Lesson", alert dismiss, and the schedule widget's Complete, No-show, Cancel and Correct (`TodaysScheduleWidget readOnly`). It also makes no call the server refuses, because the payments, period-summary and getting-started queries are off and Revenue This Month is hidden. Pre-existing and not changed here: the sidebar still lists Students, Lessons and Notifications for a viewer, but those pages are owner/admin/staff only and send a viewer back to the Dashboard. (Closed in §71: the viewer's sidebar now has Dashboard only.) Home was rebuilt in §104: the same rule, with the new buttons, and revenue is gone for everyone.
 
 **Still open (follow-up PR):** all closed in §71.
 
@@ -2756,7 +2756,7 @@ As before, a viewer gets 403 on payments, users, notifications, certificates, tr
 
 **Not changed, noted for later:**
 
-- The Dashboard's stat rows (Active Students, Lessons This Week, Active Instructors) still link a viewer to pages that send them back to the Dashboard.
+- The Dashboard's stat rows (Active Students, Lessons This Week, Active Instructors) still link a viewer to pages that send them back to the Dashboard. (The stat rows are gone since §104; a viewer's "Needs you" buttons still do this.)
 - On My Schedule, when the only lesson of the day is cancelled, the widget says "All lessons completed for today!". That wording is pre-existing.
 
 See TESTING.md §2.104.
@@ -3002,7 +3002,7 @@ The school's stock of blank DMV certificate forms, one row per printed form, fro
 
 - `GET /certificate-stock` returns, per batch, counts by state, with `addsUp` (received = in office + with instructors + issued + issued before BDP + voided + lost). It also lists who holds which forms.
 - `daysHeld` = the school's today minus the school day it was handed out, both resolved in SQL in the tenant's time zone.
-- "Over 45 days" means 46 or more (`HELD_TOO_LONG_DAYS`). It shows on the Stock page and as a Dashboard alert (office and viewer), via `GET /certificate-stock/held-too-long`.
+- "Over 45 days" means 46 or more (`HELD_TOO_LONG_DAYS`). It shows on the Stock page and under "Needs you" on Home (office and viewer, §104), via `GET /certificate-stock/held-too-long`.
 
 **DL 803** (`GET /certificate-stock/batches/:id/dl803[?format=csv]`, office):
 
@@ -3040,7 +3040,7 @@ Only DL 400D forms are ever handed out (400 for B/C; also a CHECK). DL 400B/C st
 - **DL 803**: `/certificate-stock/batches/:id/dl803`, a bare print page with a CSV button.
 - **Viewer**: "Certificate stock" sidebar item (`/certificate-stock`), read-only, no student data.
 - **Instructor**: "My Certificates" (`/my/certificates`), read-only, with a disabled "Scan · coming soon" button.
-- **Dashboard**: the held-too-long alert.
+- **Home**: the held-too-long row under "Needs you" (§104).
 
 See TESTING.md §2.107.
 
@@ -4076,6 +4076,62 @@ Frontend only. The wide sidebar, the top header, the phone drawer and the instru
 **Font.** Inter, one file: `src/assets/fonts/inter/` (Latin, variable, woff2, from `@fontsource-variable/inter` 5.3.2, with its OFL license). It is copied in, not a dependency, and served from our own site, which the policy in `frontend/Caddyfile` allows (`font-src 'self'`). `font-display: swap`, with the old fonts behind it. The certificate, the receipt and the DL 803 sheet carry `.font-document`, the old font list, so paper is unchanged.
 
 Tests: TESTING.md §2.141.
+
+## 104. Home: today, what to mark, what needs someone (redesign PR 4)
+
+Frontend only, over calls that already existed. `pages/Dashboard.tsx` puts it together; the parts are in `components/home/`. It replaces the Dashboard's stat boxes, alert tiles, "Next 7 Days" and `TodaysScheduleWidget`. The widget itself is unchanged and stays on Lessons and the instructor's page.
+
+| | 1024px and up | below 1024px |
+|---|---|---|
+| Title | weekday; "18 lessons, 7 done, 3 to mark" | weekday; the date. The lesson count is beside "Today" |
+| Buttons | Find a student, Add a student, Take a payment, **Book a lesson** | Take a payment, Add a student, under today's list (Book is in the bar, §103) |
+| Today | `DayGrid` | tiles (To approve, To mark, Alerts), then `TodayList` |
+| Then | To mark, Needs you, the next 7 days. From 1600px the grid is on the left and these on the right | To mark (when there is something), Needs you, the next 5 lessons |
+
+Getting Started stays above it all until done or dismissed (never for a viewer).
+
+**Clock.** `hooks/useSchoolClock.ts` is the ticking clock that was inside `TodaysScheduleWidget`; both use it now. It starts from every fresh `tenantNow` (5 minutes, §7), ticks each minute, and moves `today` on at midnight. It never works out a daylight-saving change: the server's next answer brings it, so the clock can be an hour out for up to 5 minutes.
+
+**States** (`utils/homeDay.ts`, `lessonState`), always in words:
+
+| State | Rule |
+|---|---|
+| Done | status `completed`, never the clock |
+| Mark this ("To mark" for a viewer) | `scheduled` and end time <= now |
+| Now | `scheduled`, start <= now < end |
+| Upcoming | `scheduled`, start later |
+| Cancelled, No-show | the status; small and dashed; not counted in the lesson total |
+
+**The grid** works on wall-clock strings only, with no `Date`, so no time zone can move a lesson. 8 AM to 5 PM, longer in whole hours when a lesson needs it. An hour is never narrower than 112px; a longer day scrolls inside the card, names stay in view, and "1 later lesson" points past the edge. A lesson shorter than an hour is drawn an hour wide with a bar for its real length. Lessons whose drawn boxes would touch go on separate lines. The blocks are one `<ol>` in time order laid over the drawing, so Tab and screen readers follow the day.
+
+**To mark** is `GET /dashboard/review-queue` as it is, so it always equals the Review Queue page. It is asked again when a lesson of today ends.
+
+**Marking** goes through `MarkLessonDialog`, with the calls of `useLessonStatusActions` (`markLesson`), which now also refreshes the no-show alerts, for every page using that hook. The dialog stays open until the server answers; a failure is shown in it and the row stays. The fee sentence (`feeNote`) repeats `lessonService`'s rules: a no-show adds the fee whenever the school has an amount; a cancel only before the start and inside the window. **Change them together.** "Correct" is in `LessonDetailsPanel` (`onCorrect`, passed by Home only).
+
+**Needs you** (`hooks/useNeedsYou.ts`), in this order:
+
+| Row | Source and rule | Who | Opens |
+|---|---|---|---|
+| Certificate forms held too long | `/certificate-stock/held-too-long` (§74) | office, viewer; certificates on | Stock (`/certificate-stock` for a viewer) |
+| Licenses, if any has expired | `/dashboard/license-expiry-alerts` | all | Instructors |
+| Requests to approve | `/approvals/summary` `waiting`, count only | office | Approvals |
+| Your requests waiting | the same, `myPending` | staff | Approvals |
+| Permits expiring | today to 30 days | all | the student when there is one, else Students |
+| Licenses, if only expiring | as above | all | Instructors |
+| No-show follow-up | `/dashboard/no-show-alerts`; Dismiss when there is one, office only | all | Students, filtered |
+| Turning 18 | `needsTurning18Alert` | all | Students, filtered |
+| Students to follow up | `computeStudentStatus` = `needs_attention` | all | Students, filtered |
+| Pending payments | `status = 'pending'`, count only | office | Payments |
+
+"Nothing needs you right now" shows only when every part loaded. A part that failed says so, with Try again; the same goes for today's lessons and To mark.
+
+**No money totals.** Revenue This Month left Home on purpose; it is "Collected This Calendar Month" on Payments, from the same period summary. Home does not request it.
+
+**Find a student** is the Students page's `GET /search/people`, cut to students. Office only. Enter never opens a result of what was typed before.
+
+**Viewer:** the same day, To mark without buttons, Needs you without Dismiss, and `LessonSummary` in place of the editable details panel. No call the server refuses (§70, §73).
+
+Tests: TESTING.md §2.142.
 
 ---
 

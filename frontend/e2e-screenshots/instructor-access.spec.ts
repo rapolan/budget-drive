@@ -172,7 +172,7 @@ for (const width of [375, 1280]) {
     // set-up wizard for them (unchanged); "Finish later" would write, and
     // this spec is read-only, so the owner check stops at the wizard loading
     // cleanly and staff covers the Dashboard itself.
-    test(`${vp} / ${who}: ${who === 'owner' ? 'home (set-up wizard) loads' : 'Dashboard keeps its write buttons and revenue'} (unchanged)`, async ({ browser }) => {
+    test(`${vp} / ${who}: ${who === 'owner' ? 'home (set-up wizard) loads' : 'Home has its write buttons and asks for no revenue'}`, async ({ browser }) => {
       const { page, failures } = await openAs(browser, office.email, width, '/');
       const ok = okCalls(page);
       if (who === 'owner') {
@@ -183,14 +183,14 @@ for (const width of [375, 1280]) {
         await page.context().close();
         return;
       }
-      await expect(page.getByRole('heading', { name: "Today's Schedule" })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Needs you' })).toBeVisible();
       await page.waitForLoadState('networkidle');
-      for (const name of [/^student$/i, /^schedule lesson$/i, /^payment$/i]) {
-        await expect(page.getByRole('button', { name }), `${who} sees ${name}`).toBeVisible();
+      // Below 1024px, booking is the bar's own "Book" (§103).
+      for (const name of ['Add a student', 'Take a payment', width < 1024 ? 'Book' : 'Book a lesson']) {
+        await expect(page.getByRole('button', { name, exact: true }).first(), `${who} sees ${name}`).toBeVisible();
       }
-      await expect(page.getByText('Revenue This Month')).toBeVisible();
       await shot(page, `${who}-dashboard-${vp}`);
-      expect(ok.some((u) => /\/payments\/period-summary$/.test(u)), `${who} got 200 for the period summary`).toBeTruthy();
+      expect(ok.some((u) => /period-summary/.test(u)), 'Home asks for revenue (§104)').toBeFalsy();
       expect(failures, 'failed API calls').toEqual([]);
       await page.context().close();
     });
@@ -202,13 +202,12 @@ for (const width of [375, 1280]) {
   test(`${vp} / viewer: Dashboard and Profile load with no failed calls and no write buttons`, async ({ browser }) => {
     const { page, failures } = await openAs(browser, VIEWER.email, width, '/');
     const ok = okCalls(page);
-    await expect(page.getByRole('heading', { name: "Today's Schedule" })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Needs you' })).toBeVisible();
     await page.waitForLoadState('networkidle');
-    for (const name of [/^student$/i, /schedule (a )?lesson/i, /^payment$/i, /mark lesson as/i, /^cancel lesson$/i, /dismiss/i]) {
+    for (const name of [/^add a student$/i, /^book( a lesson)?$/i, /^take a payment$/i, /^mark /i, /^(completed|no-show|cancel)\b/i, /dismiss/i]) {
       await expect(page.getByRole('button', { name }), `viewer sees no ${name} button`).toHaveCount(0);
     }
     await expect(page.getByText('Correct', { exact: true })).toHaveCount(0);
-    await expect(page.getByText('Revenue This Month')).toHaveCount(0);
     await noHorizontalScroll(page);
     await shot(page, `viewer-dashboard-${vp}`);
 

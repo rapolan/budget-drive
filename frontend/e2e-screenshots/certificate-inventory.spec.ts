@@ -81,6 +81,10 @@ async function pastOnboarding(page: Page) {
   }
 }
 
+/** Home's row for forms held too long, under "Needs you" (§104). */
+const heldRow = (page: Page) =>
+  page.getByRole('region', { name: 'Needs you' }).getByRole('listitem').filter({ hasText: /certificate forms? held over 45 days/ });
+
 async function noSideScroll(page: Page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow, 'no sideways scrolling').toBeLessThanOrEqual(1);
@@ -175,10 +179,10 @@ test('local database: one hand-out backdated 50 days (the guard allows it with v
 test('desktop / owner: the 45-day flag on the Dashboard and the Stock page', async ({ browser }) => {
   const { page, failures } = await open(browser, 'owner', 1280, '/');
   await pastOnboarding(page);
-  const alert = page.getByRole('alert').filter({ hasText: /been with an instructor for more than 45 days/ });
+  const alert = heldRow(page);
   await expect(alert).toContainText('Marcus Webb (1)');
   await shot(page, 'owner-dashboard-flag-desktop');
-  await alert.getByRole('link', { name: /View stock/ }).click();
+  await alert.getByRole('button', { name: /^Open/ }).click();
   await page.waitForLoadState('networkidle');
   await expect(page.getByText('1 over 45 days')).toBeVisible();
   await expect(page.getByText(/50 days/)).toBeVisible();
@@ -290,7 +294,7 @@ test('desktop / owner: mark a form lost or stolen; batches add up; DL 803', asyn
 test('phone / owner: Stock, worksheet, DL 803 and the Dashboard flag fit at 375px', async ({ browser, request }) => {
   const { page, failures } = await open(browser, 'owner', 375, '/');
   await pastOnboarding(page);
-  await expect(page.getByRole('alert').filter({ hasText: /more than 45 days/ })).toBeVisible();
+  await expect(heldRow(page)).toBeVisible();
   await noSideScroll(page);
   await shot(page, 'owner-dashboard-flag-phone');
   await go(page, '/certificates?section=stock');
@@ -344,8 +348,9 @@ for (const { size, width } of [{ size: 'phone', width: 375 }, { size: 'desktop',
 
   test(`${size} / viewer: Certificate stock, read-only, no student data`, async ({ browser }) => {
     const { page, failures } = await open(browser, 'viewer', width, '/');
-    await expect(page.getByRole('alert').filter({ hasText: /more than 45 days/ }).getByRole('link')).toHaveAttribute('href', '/certificate-stock');
-    await go(page, '/certificate-stock');
+    await heldRow(page).getByRole('button', { name: /^Open/ }).click();
+    await page.waitForURL('**/certificate-stock');
+    await page.waitForLoadState('networkidle');
     await expect(page.getByRole('heading', { name: 'Certificate stock' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Hand out' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Receive forms' })).toHaveCount(0);

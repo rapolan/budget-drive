@@ -132,7 +132,7 @@ const forms = {
     path: '/',
     request: 'POST /payments',
     async fill() {
-      await click(await screen.findByRole('button', { name: 'Payment' }));
+      await click(await screen.findByRole('button', { name: 'Take a payment' }));
       await screen.findByRole('option', { name: new RegExp(PRIVATE) });
       const picker = screen.getByRole('option', { name: new RegExp(PRIVATE) }).closest('select')!;
       fireEvent.change(picker, { target: { value: 's-1' } });
@@ -147,7 +147,7 @@ const forms = {
     path: '/',
     request: 'POST /lessons',
     async fill() {
-      await click((await screen.findAllByRole('button', { name: /schedule lesson/i }))[0]);
+      await click((await screen.findAllByRole('button', { name: 'Book a lesson' }))[0]);
       const search = await screen.findByPlaceholderText(/search/i);
       await click(search);
       await userEvent.setup().type(search, 'Olive');
@@ -284,7 +284,16 @@ describe('someone else signs in from another tab', () => {
     await signedIn(ANA);
     await click(screen.getByRole('button', { name: 'Account menu' }));
     await signsInElsewhere(BEN, { event: false });
-    await click(screen.getByRole('menuitem', { name: 'Log out' }));
+    // The sign-out request is held back, so the app finishes signing out at its
+    // 5-second limit. That has to happen here: left running, it ends the session
+    // of whichever test is on screen by then.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Log out' }));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(5000)));
+    } finally {
+      vi.useRealTimers();
+    }
     await expectOnlyTheMessage();
     expect(writes()).toEqual([]);
     expect(stored()).toBe(tokenFor(BEN));

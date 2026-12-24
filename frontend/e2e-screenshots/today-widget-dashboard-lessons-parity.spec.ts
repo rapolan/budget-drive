@@ -22,6 +22,10 @@ import { test, type Page } from '@playwright/test';
  * of a hand-rolled duplicate - "completed" everywhere means status ===
  * 'completed', never a clock inference.
  *
+ * Since feat/new-home (docs/ARCHITECTURE.md §104) the Dashboard is Home and has
+ * its own day grid instead of the widget. The rule is the same: only status
+ * 'completed' is done, so the two pages must still agree.
+ *
  * Not a general E2E suite. Requires both dev servers already running
  * (backend :4000, frontend :5173 - see docs/TESTING.md §1). This spec
  * itself drives today's real seeded lessons to completion via the
@@ -76,20 +80,16 @@ for (const theme of ['light', 'dark'] as const) {
     });
   });
 
-  test(`Today's Schedule shows the same "all done" celebration and progress bar on Dashboard (${theme})`, async ({ page }) => {
+  test(`Home calls the same lessons done as the Lessons page (${theme})`, async ({ page }) => {
     await completeAllOfTodaysLessons(page);
+    const ratio = await page.locator('text=/\\d+\\/\\d+ complete/').textContent();
+    const total = ratio?.match(/(\d+)\/(\d+) complete/)?.[2];
 
-    await page.goto('/dashboard');
+    await page.goto('/');
     await setTheme(page, theme);
-    await page.waitForTimeout(800);
-
-    await page.getByText(/all lessons completed for today/i).waitFor({ state: 'visible' });
-    const completeLabel = page.locator('text=/\\d+\\/\\d+ complete/');
-    await completeLabel.waitFor({ state: 'visible' });
-    const text = await completeLabel.textContent();
-    const match = text?.match(/(\d+)\/(\d+) complete/);
-    if (!match || match[1] !== match[2]) {
-      throw new Error(`Expected a fully-complete ratio (N/N), got "${text}"`);
+    await page.getByText(new RegExp(`^${total} lessons?, ${total} done`)).waitFor({ state: 'visible' });
+    if (await page.locator('[data-state="mark"], [data-state="now"], [data-state="upcoming"]').count()) {
+      throw new Error('Home shows a lesson of today as not done');
     }
 
     await page.screenshot({
