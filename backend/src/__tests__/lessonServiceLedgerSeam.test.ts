@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
+import { mockQuery, resetMockQuery, queryResult, mockBookingGetClient } from './mocks/database';
 
 // Regression coverage (bug found via a full codebase health audit):
 // lessonService.ts directly imported and called treasuryService.
@@ -34,7 +34,7 @@ describe('Structural: lessonService.ts routes treasury/BSV activity through the 
   });
 });
 
-vi.mock('../config/database', () => ({ query: mockQuery }));
+vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockBookingGetClient }));
 
 const mockValidateLessonBooking = vi.fn();
 vi.mock('../services/schedulingService', () => ({

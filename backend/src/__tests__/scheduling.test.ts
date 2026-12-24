@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
 import { formatInTenantZone } from '../utils/tenantTime';
 
@@ -268,7 +268,8 @@ describe('scheduling conflict detection', () => {
 
   it('detects buffer-time violation (allowBackToBackLessons: false)', async () => {
     const { checkSchedulingConflicts } = await import('../services/schedulingService');
-    mockConflictSequence({ bufferViolation: [{ id: 'lesson-too-close' }] });
+    // 10:00-12:00 UTC is 03:00-05:00 at the school; this lesson ends 15 minutes before.
+    mockConflictSequence({ bufferViolation: [{ id: 'lesson-too-close', start_time: '01:45:00', end_time: '02:45:00' }] });
 
     const conflicts = await checkSchedulingConflicts(
       TENANT_ID,
@@ -557,6 +558,10 @@ function mockSlotsSequence(overrides: Partial<{
 }
 
 describe('findAvailableSlots - student dimension', () => {
+  // The fixtures' day, 2026-08-03, is still to come: started times are never offered.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-08-01T12:00:00Z') }); });
+  afterEach(() => { vi.useRealTimers(); });
+
   beforeEach(() => {
     resetMockQuery();
   });
@@ -625,6 +630,10 @@ describe('findAvailableSlots - student dimension', () => {
 // theoretical slot's own time overlaps the existing lesson - a distinct,
 // stronger rule than the time-overlap exclusion tested above.
 describe('findAvailableSlots - student daily limit', () => {
+  // The fixtures' day, 2026-08-03, is still to come: started times are never offered.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-08-01T12:00:00Z') }); });
+  afterEach(() => { vi.useRealTimers(); });
+
   beforeEach(() => {
     resetMockQuery();
   });
@@ -702,6 +711,10 @@ describe('findAvailableSlots - student daily limit', () => {
 });
 
 describe('findAvailableSlots - split shifts', () => {
+  // The fixtures' day, 2026-08-03, is still to come: started times are never offered.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-08-01T12:00:00Z') }); });
+  afterEach(() => { vi.useRealTimers(); });
+
   beforeEach(() => {
     resetMockQuery();
   });
@@ -754,6 +767,10 @@ describe('findAvailableSlots - split shifts', () => {
 });
 
 describe('findAvailableSlots - partial-day time off', () => {
+  // The fixtures' day, 2026-08-03, is still to come: started times are never offered.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-08-01T12:00:00Z') }); });
+  afterEach(() => { vi.useRealTimers(); });
+
   beforeEach(() => {
     resetMockQuery();
   });

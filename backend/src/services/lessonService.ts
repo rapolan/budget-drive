@@ -14,6 +14,7 @@ import { AppError } from '../middleware/errorHandler';
 import { ledger } from './Ledger';
 import lessonInviteService from './lessonInviteService';
 import { validateLessonBooking } from './schedulingService';
+import { withBookingLocks } from './bookingLocks';
 import { getTenantSettings } from './tenantService';
 import { keysToCamel } from '../utils/caseConversion';
 import { type CancelReason, cancelReasonWaivesFee } from '../utils/cancelReasons';
@@ -640,6 +641,9 @@ export const createLesson = async (
     // the Vehicle dimension's conflict check actually runs for the common
     // case of booking without explicitly picking a vehicle - and so the
     // fallback doesn't always pick the same (possibly already-busy) car.
+    // Which school car is free is only decided under the locks below, so
+    // every car it may pick is locked.
+    let schoolCarsToPickFrom: string[] = [];
     if (data.vehicleId) {
       const vehicleCheck = await query(
         'SELECT id FROM vehicles WHERE id = $1 AND tenant_id = $2',
@@ -677,111 +681,122 @@ export const createLesson = async (
         if (schoolVehiclesExistResult.rows.length === 0) {
           logger.warn('No vehicle available to auto-assign - instructor will assign later', { tenantId });
         } else {
-          const availableSchoolVehicleResult = await query(
-            `SELECT v.id FROM vehicles v
-             WHERE v.tenant_id = $1 AND v.status = 'active' AND v.ownership_type = 'school_owned'
-             AND NOT EXISTS (
-               SELECT 1 FROM lessons l
-               WHERE l.vehicle_id = v.id AND l.tenant_id = $1 AND l.date = $2
-               AND l.status NOT IN ('cancelled', 'no_show')
-               AND (
-                 (l.start_time <= $3 AND l.end_time > $3)
-                 OR (l.start_time < $4 AND l.end_time >= $4)
-                 OR (l.start_time >= $3 AND l.end_time <= $4)
-               )
-             )
-             LIMIT 1`,
-            [tenantId, lessonDate, lessonStartTime, endTime]
-          );
-
-          if (availableSchoolVehicleResult.rows.length > 0) {
-            data.vehicleId = availableSchoolVehicleResult.rows[0].id;
-            logger.debug('Auto-assigned available school-owned vehicle', { tenantId, instructorId: data.instructorId, vehicleId: data.vehicleId });
-          } else {
-            logger.warn('All school-owned vehicles are busy at the requested time', { tenantId, instructorId: data.instructorId, lessonDate, lessonStartTime, endTime });
-            const vehicleConflict: SchedulingConflict[] = [
-              { type: 'vehicle_busy', message: 'Vehicle is already assigned to another lesson' },
-            ];
-            throw new AppError('Scheduling conflict: Vehicle is already assigned to another lesson', 409, vehicleConflict);
-          }
+          schoolCarsToPickFrom = schoolVehiclesExistResult.rows.map((row: { id: string }) => row.id);
         }
       }
     }
 
-    // Check for scheduling conflicts before booking
-    const { valid, conflicts } = await validateLessonBooking(
-      tenantId,
-      data.instructorId,
-      data.studentId,
-      data.vehicleId || null,
-      startDate,
-      endDate
-    );
-    if (!valid) {
-      logger.warn('Scheduling conflict detected', { tenantId, conflicts });
-      throw new AppError('Scheduling conflict: ' + conflicts.map((c: any) => c.message).join('; '), 409, conflicts);
-    }
+    // From here to the commit nobody else can book this instructor, this
+    // student or these cars on this day (docs/ARCHITECTURE.md §106). Only
+    // `db` inside; email and calendar wait until after the commit.
+    const lockTarget = {
+      date: formatInTenantZone(startDate, timezone, 'yyyy-MM-dd'),
+      instructorId: data.instructorId,
+      studentId: data.studentId,
+      vehicleIds: data.vehicleId ? [data.vehicleId] : schoolCarsToPickFrom,
+    };
+    const lesson = await withBookingLocks(tenantId, lockTarget, async (db) => {
+      if (schoolCarsToPickFrom.length > 0) {
+        const availableSchoolVehicleResult = await db.query(
+          `SELECT v.id FROM vehicles v
+           WHERE v.tenant_id = $1 AND v.status = 'active' AND v.ownership_type = 'school_owned'
+           AND v.id = ANY($5)
+           AND NOT EXISTS (
+             SELECT 1 FROM lessons l
+             WHERE l.vehicle_id = v.id AND l.tenant_id = $1 AND l.date = $2
+             AND l.status NOT IN ('cancelled', 'no_show')
+             AND (
+               (l.start_time <= $3 AND l.end_time > $3)
+               OR (l.start_time < $4 AND l.end_time >= $4)
+               OR (l.start_time >= $3 AND l.end_time <= $4)
+             )
+           )
+           LIMIT 1`,
+          [tenantId, lessonDate, lessonStartTime, endTime, schoolCarsToPickFrom]
+        );
 
-    // BTW discount: authoritative, not advisory - recomputed and applied
-    // server-side against whatever cost the client sent (the booking
-    // wizard's defaultLessonCost is only ever a UI prefill, never
-    // enforced - see enrollmentService.ts's computePaymentSummary comment).
-    // "Internal" DE is structural (see hasCompletedInternalDriverEducation)
-    // - an externally-completed DE never creates a driver_education
-    // enrollment row, so it's automatically excluded, no flag to check.
-    // Deliberately checked here, right before the INSERT, rather than
-    // earlier alongside the other validations - every early-exit path
-    // above (student/instructor/vehicle not found, scheduling conflict)
-    // must stay unaffected by this feature.
-    let deDiscountApplied: number | null = null;
-    const requestedCost = data.cost || 0;
-    const hasInternalDe = await hasCompletedInternalDriverEducation(data.studentId, tenantId);
-    if (hasInternalDe) {
-      const tenantSettingsForCreate = await getTenantSettings(tenantId);
-      const discountAmount = Number(tenantSettingsForCreate?.deDiscountAmount) || 0;
-      if (discountAmount > 0) {
-        deDiscountApplied = Math.min(discountAmount, requestedCost);
+        if (availableSchoolVehicleResult.rows.length > 0) {
+          data.vehicleId = availableSchoolVehicleResult.rows[0].id;
+          logger.debug('Auto-assigned available school-owned vehicle', { tenantId, instructorId: data.instructorId, vehicleId: data.vehicleId });
+        } else {
+          logger.warn('All school-owned vehicles are busy at the requested time', { tenantId, instructorId: data.instructorId, lessonDate, lessonStartTime, endTime });
+          const vehicleConflict: SchedulingConflict[] = [
+            { type: 'vehicle_busy', message: 'Vehicle is already assigned to another lesson' },
+          ];
+          throw new AppError('Scheduling conflict: Vehicle is already assigned to another lesson', 409, vehicleConflict);
+        }
       }
-    }
-    const finalCost = deDiscountApplied ? requestedCost - deDiscountApplied : requestedCost;
 
-    // payment-reminder-only: booking a lesson is never blocked by payment
-    // (see paymentStatusService.ts's own doc comment - this used to
-    // be a row-locked transaction wrapping this INSERT, solely to
-    // serialize the now-removed payment-before-booking eligibility check
-    // against a second simultaneous booking; nothing else in this
-    // function needed that transaction/lock, so it's removed along with
-    // the check, restoring the plain module-level `query` INSERT this
-    // path used before that feature existed).
-    logger.debug('Inserting lesson into database', { tenantId, deDiscountApplied });
-    const result = await query(
-      `INSERT INTO lessons (
-        tenant_id, enrollment_id, instructor_id, vehicle_id, date, start_time, end_time,
-        duration, lesson_number, lesson_type, cost, de_discount_applied, status, pickup_address, notes,
-        created_by, updated_by
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'scheduled', $13, $14, $15, $15)
-      RETURNING *, $16 AS student_id`,
-      [
+      // Check for scheduling conflicts before booking
+      const { valid, conflicts } = await validateLessonBooking(
         tenantId,
-        activeEnrollment.id,
         data.instructorId,
-        data.vehicleId,
-        lessonDate,
-        lessonStartTime,
-        endTime,
-        duration,
-        data.lessonNumber || null,
-        data.lessonType || 'behind_wheel',
-        finalCost,
-        deDiscountApplied,
-        data.pickupAddress || null,
-        data.notes || null,
-        userId || null,
         data.studentId,
-      ]
-    );
+        data.vehicleId || null,
+        startDate,
+        endDate,
+        undefined,
+        db
+      );
+      if (!valid) {
+        logger.warn('Scheduling conflict detected', { tenantId, conflicts });
+        throw new AppError('Scheduling conflict: ' + conflicts.map((c: any) => c.message).join('; '), 409, conflicts);
+      }
 
-    const lesson = keysToCamel(result.rows[0]) as Lesson;
+      // BTW discount: authoritative, not advisory - recomputed and applied
+      // server-side against whatever cost the client sent (the booking
+      // wizard's defaultLessonCost is only ever a UI prefill, never
+      // enforced - see enrollmentService.ts's computePaymentSummary comment).
+      // "Internal" DE is structural (see hasCompletedInternalDriverEducation)
+      // - an externally-completed DE never creates a driver_education
+      // enrollment row, so it's automatically excluded, no flag to check.
+      // Deliberately checked here, right before the INSERT, rather than
+      // earlier alongside the other validations - every early-exit path
+      // above (student/instructor/vehicle not found, scheduling conflict)
+      // must stay unaffected by this feature.
+      let deDiscountApplied: number | null = null;
+      const requestedCost = data.cost || 0;
+      const hasInternalDe = await hasCompletedInternalDriverEducation(data.studentId, tenantId, db);
+      if (hasInternalDe) {
+        const tenantSettingsForCreate = await getTenantSettings(tenantId, db);
+        const discountAmount = Number(tenantSettingsForCreate?.deDiscountAmount) || 0;
+        if (discountAmount > 0) {
+          deDiscountApplied = Math.min(discountAmount, requestedCost);
+        }
+      }
+      const finalCost = deDiscountApplied ? requestedCost - deDiscountApplied : requestedCost;
+
+      // Booking is never blocked by payment (paymentStatusService.ts).
+      logger.debug('Inserting lesson into database', { tenantId, deDiscountApplied });
+      const result = await db.query(
+        `INSERT INTO lessons (
+          tenant_id, enrollment_id, instructor_id, vehicle_id, date, start_time, end_time,
+          duration, lesson_number, lesson_type, cost, de_discount_applied, status, pickup_address, notes,
+          created_by, updated_by
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'scheduled', $13, $14, $15, $15)
+        RETURNING *, $16 AS student_id`,
+        [
+          tenantId,
+          activeEnrollment.id,
+          data.instructorId,
+          data.vehicleId,
+          lessonDate,
+          lessonStartTime,
+          endTime,
+          duration,
+          data.lessonNumber || null,
+          data.lessonType || 'behind_wheel',
+          finalCost,
+          deDiscountApplied,
+          data.pickupAddress || null,
+          data.notes || null,
+          userId || null,
+          data.studentId,
+        ]
+      );
+
+      return keysToCamel(result.rows[0]) as Lesson;
+    });
     logger.info('Lesson created successfully', {
       tenantId,
       lessonId: lesson.id,
@@ -1011,6 +1026,33 @@ export const createLesson = async (
   }
 };
 
+/** Someone else changed the lesson between reading it and locking its times. */
+class LessonChangedSinceRead extends Error {}
+
+type StoredLesson = Lesson & { existingDateText: string };
+
+/** One lesson as stored; with `lock`, nobody else can change it until the transaction ends. */
+const readStoredLesson = async (id: string, tenantId: string, db: Queryable, lock = false): Promise<StoredLesson | null> => {
+  const { rows } = await db.query(
+    // l.date::text (timezone-audit): a JS Date from pg is unsafe under a
+    // hostile process TZ, so the date-merge in updateLesson uses the text.
+    `SELECT l.*, l.date::text AS existing_date_text, e.student_id AS student_id
+     FROM lessons l
+     JOIN enrollments e ON e.id = l.enrollment_id
+     WHERE l.id = $1 AND l.tenant_id = $2${lock ? ' FOR UPDATE OF l' : ''}`,
+    [id, tenantId]
+  );
+  return rows.length > 0 ? (keysToCamel(rows[0]) as StoredLesson) : null;
+};
+
+const sameBooking = (a: StoredLesson, b: StoredLesson): boolean =>
+  a.existingDateText === b.existingDateText &&
+  a.startTime === b.startTime &&
+  a.endTime === b.endTime &&
+  a.instructorId === b.instructorId &&
+  a.vehicleId === b.vehicleId &&
+  a.enrollmentId === b.enrollmentId;
+
 export const updateLesson = async (
   id: string,
   tenantId: string,
@@ -1024,24 +1066,11 @@ export const updateLesson = async (
   });
 
   try {
-    const existingResult = await query(
-      // l.date::text (timezone-audit): read alongside l.* (which pg would
-      // otherwise parse into a JS Date - confirmed by direct probe to be
-      // unsafe under a hostile process TZ, not "UTC-midnight-safe" as a
-      // prior comment here claimed) specifically so the date-merge logic
-      // below can use the text form directly, never re-deriving it via
-      // `existing.date.toISOString().split('T')[0]`.
-      `SELECT l.*, l.date::text AS existing_date_text, e.student_id AS student_id
-       FROM lessons l
-       JOIN enrollments e ON e.id = l.enrollment_id
-       WHERE l.id = $1 AND l.tenant_id = $2`,
-      [id, tenantId]
-    );
-    if (existingResult.rows.length === 0) {
+    const existing = await readStoredLesson(id, tenantId, poolQueryable);
+    if (!existing) {
       logger.warn('Lesson not found for update', { tenantId, lessonId: id });
       throw new AppError('Lesson not found', 404);
     }
-    const existing = keysToCamel(existingResult.rows[0]) as Lesson & { existingDateText: string };
 
     const fields: string[] = [];
     const values: any[] = [];
@@ -1202,6 +1231,16 @@ export const updateLesson = async (
       data.vehicleId !== undefined ||
       (data.studentId !== undefined && data.studentId !== existing.studentId);
 
+    values.push(id, tenantId);
+    const save = (db: Queryable) =>
+      db.query(
+        `UPDATE lessons SET ${fields.join(', ')}
+         WHERE id = $${paramCount} AND tenant_id = $${paramCount + 1}
+         RETURNING *, (SELECT e.student_id FROM enrollments e WHERE e.id = lessons.enrollment_id) AS student_id`,
+        values
+      );
+
+    let result;
     if (touchesSchedule) {
       const mergedInstructorId = data.instructorId ?? existing.instructorId;
       const mergedStudentId = data.studentId ?? existing.studentId;
@@ -1229,29 +1268,39 @@ export const updateLesson = async (
       const startDate = zonedWallClockToUtc(mergedDate, mergedStartTime, timezone);
       const endDate = zonedWallClockToUtc(mergedDate, mergedEndTime, timezone);
 
-      const { valid, conflicts } = await validateLessonBooking(
-        tenantId,
-        mergedInstructorId,
-        mergedStudentId,
-        mergedVehicleId || null,
-        startDate,
-        endDate,
-        id
-      );
-      if (!valid) {
-        logger.warn('Scheduling conflict detected on lesson update', { tenantId, lessonId: id, conflicts });
-        throw new AppError('Scheduling conflict: ' + conflicts.map((c: any) => c.message).join('; '), 409, conflicts);
-      }
+      const lockTarget = {
+        date: formatInTenantZone(startDate, timezone, 'yyyy-MM-dd'),
+        instructorId: mergedInstructorId,
+        studentId: mergedStudentId,
+        vehicleIds: mergedVehicleId ? [mergedVehicleId] : [],
+      };
+      // Same locks as createLesson, around the same check and the save.
+      result = await withBookingLocks(tenantId, lockTarget, async (db) => {
+        // Everything above was worked out from `existing`. If another edit
+        // got in first, start again from what is stored now.
+        const current = await readStoredLesson(id, tenantId, db, true);
+        if (!current) throw new AppError('Lesson not found', 404);
+        if (!sameBooking(existing, current)) throw new LessonChangedSinceRead();
+
+        const { valid, conflicts } = await validateLessonBooking(
+          tenantId,
+          mergedInstructorId,
+          mergedStudentId,
+          mergedVehicleId || null,
+          startDate,
+          endDate,
+          id,
+          db
+        );
+        if (!valid) {
+          logger.warn('Scheduling conflict detected on lesson update', { tenantId, lessonId: id, conflicts });
+          throw new AppError('Scheduling conflict: ' + conflicts.map((c: any) => c.message).join('; '), 409, conflicts);
+        }
+        return save(db);
+      });
+    } else {
+      result = await save(poolQueryable);
     }
-
-    values.push(id, tenantId);
-
-    const result = await query(
-      `UPDATE lessons SET ${fields.join(', ')}
-       WHERE id = $${paramCount} AND tenant_id = $${paramCount + 1}
-       RETURNING *, (SELECT e.student_id FROM enrollments e WHERE e.id = lessons.enrollment_id) AS student_id`,
-      values
-    );
 
     if (result.rows.length === 0) {
       logger.warn('Lesson not found for update', { tenantId, lessonId: id });
@@ -1294,6 +1343,8 @@ export const updateLesson = async (
 
     return updatedLesson;
   } catch (error) {
+    // Ends: every new start means another edit of this lesson was saved.
+    if (error instanceof LessonChangedSinceRead) return updateLesson(id, tenantId, data, userId);
     logger.error('Failed to update lesson', error as Error, {
       tenantId,
       lessonId: id,

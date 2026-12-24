@@ -403,8 +403,14 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     },
   });
 
+  // A ref, not state: the second click of a fast double click comes before the
+  // next render disables the button. Freed by a failure or "Book another";
+  // after a success it stays taken, so a late click can't book again.
+  const confirmSent = useRef(false);
+
   const handleConfirmBooking = async () => {
-    if (!selectedSlot) return;
+    if (!selectedSlot || confirmSent.current) return;
+    confirmSent.current = true;
 
     setError(null);
 
@@ -490,6 +496,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
       } else {
         setError(getConflictMessage(conflictType, errorMsg));
       }
+      confirmSent.current = false;
       console.error(isReschedule ? 'Error rescheduling lesson:' : 'Error creating lesson:', err);
     }
   };
@@ -506,6 +513,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   // (the just-booked slot's date), not a timezone interpretation.
   const handleBookAnother = () => {
     const bookedDate = selectedSlot?.date;
+    confirmSent.current = false;
     setSelectedSlot(null);
     setCost(defaultLessonCost);
     setCostTouched(false);

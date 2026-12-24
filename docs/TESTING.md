@@ -4038,6 +4038,24 @@ cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c
 
 **By hand:** open Lessons on a laptop. Press the right arrow key a few times quickly: the dates in the top row always match the lessons shown. Open Day, click a lesson, close it with X: the focus is back on that lesson. Press ? for the keys.
 
+### 2.144 Booking safety: no double bookings, only bookable times (fix/booking-safety)
+
+**Automated, backend** (needs `TEST_DATABASE_URL`, a migrated throwaway local database):
+
+```bash
+cd backend && npx vitest run bookingRaceRealDb openTimesRealDb
+```
+
+- `bookingRaceRealDb.integration.test.ts`: 20 rounds each of two requests at the same moment: the same booking twice, one instructor with two students, one student with two instructors, one car (picked, or left to the server), a reschedule against a new booking, and two edits of one lesson. Always one lesson and one 409. Then: nothing shared, both booked; 30 at once without a deadlock or a used-up pool; a failure at the last step leaves no lesson, no change and no lock; a refused booking sends nothing; two schools never block or see each other.
+- `openTimesRealDb.integration.test.ts`: started times, time off, buffer, dates and daily maximum, with the server in five time zones. In a busy week around each daylight-saving change, the offered times are exactly those the booking check accepts.
+
+**Automated, frontend:** `cd frontend && npx vitest run SmartBookingForm.oneRequest`: double click, double Enter, a late click, a reschedule, and trying again after a failure.
+
+**By hand** (local fake data):
+1. Lessons, "Book a lesson": pick a student and a time, then double click the final button. **Pass looks like:** one lesson in the calendar, and one `POST /lessons` in the browser's network tab.
+2. Open the same time for the same instructor in two windows, and book in both. **Pass looks like:** the second says the time is taken.
+3. Give an instructor approved time off tomorrow from noon. **Pass looks like:** the booking form offers no afternoon time with them tomorrow.
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.

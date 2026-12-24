@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
-import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
+import { mockQuery, resetMockQuery, queryResult, mockBookingGetClient } from './mocks/database';
 
 // Regression coverage for the notification_queue table having no migration
 // anywhere in the repo (bug found via a full codebase health audit):
@@ -13,7 +13,7 @@ import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
 // claimed to, and that GET /notifications/history genuinely succeeds
 // against real data instead of 500ing on the missing relation.
 
-vi.mock('../config/database', () => ({ query: mockQuery }));
+vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockBookingGetClient }));
 
 vi.mock('../services/treasuryService', () => ({
   default: { createTransaction: vi.fn() },

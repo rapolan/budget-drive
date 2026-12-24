@@ -4156,7 +4156,7 @@ The view and the instructor are kept for the session (`lessons-view-mode`, `less
 **States** are Home's (§104) on today. On another day a scheduled lesson is "Mark this" if the day is over, else upcoming (`stateOn`). The number on a heading leaves out cancelled lessons and says so.
 
 **Open times** (`hooks/useOpenTimes.ts`), only for roles that can book, on a laptop, from today on:
-- One `POST /availability/find-slots` for all days and instructors, with the school's default lesson length. `bookableTimes` then removes what find-slots wrongly returns: times already started, times inside the school's buffer of another lesson, times inside approved time off, and days outside the range.
+- One `POST /availability/find-slots` for all days and instructors, with the school's default lesson length. Since §106 find-slots itself offers only bookable times; `bookableTimes` stays as a second guard, for a page left open: times already started, times inside the school's buffer of another lesson, times inside approved time off, and days outside the range.
 - Time off has no route for all instructors, so it is read once for each instructor find-slots named.
 - All or nothing: if any part fails there are no open times, and one line says "Open times couldn't be loaded".
 - Booking, rescheduling, marking and changing hours refresh them (everything under `['availability']`).
@@ -4175,6 +4175,44 @@ The view and the instructor are kept for the session (`lessons-view-mode`, `less
 **Viewer.** The components have a read-only form (`LessonSummary`, no buttons that write, no refused call), but the route stays office-only (§71), so a viewer is still sent home.
 
 Tests: TESTING.md §2.143.
+
+---
+
+## 106. Booking safety: one booking per time, and only bookable times offered (fix/booking-safety)
+
+**Double bookings.** `createLesson` and `updateLesson` ran the conflict check and then saved, with nothing held in between, so two requests at the same moment could both pass the check. Now everything that gives a lesson a time, an instructor, a student or a car does both inside `withBookingLocks` (`services/bookingLocks.ts`):
+
+- One transaction: take the locks, check, save, commit. The one that comes second waits, then sees the first one's lesson and gets the usual 409.
+- `pg_advisory_xact_lock` on school + day + instructor, school + day + student, and school + day + car. They end with the transaction, whatever happens. The day is the school's.
+- The key is a 64-bit number from a SHA-256 of the name. Locks are taken one by one in the order of the numbers, so two bookings can't wait for each other.
+- Without a chosen car the server picks a free school car under the locks, so every active school car is locked for that day. Two bookings then get two cars.
+- **Inside the callback use only the `db` it gives you.** Asking the pool for a second connection while holding a lock can leave every connection waiting. The check and what it reads (`validateLessonBooking`, `getTenantSettings`, `getSchedulingSettings`, `hasCompletedInternalDriverEducation`) take `db` as the last argument.
+- **Email, calendar sync, invites and the ledger run after the commit**, never for a refused booking.
+- An edit works out the new time from the stored lesson, so after the locks it reads the row again (`FOR UPDATE`). If someone else moved the lesson meanwhile, it starts over from what is stored now.
+- Edits that touch none of these (notes, a status) take no lock and run no check, as before.
+
+New code that creates or moves lessons must go through `withBookingLocks`.
+
+**Open times.** `findAvailableSlots` (find-slots and the ranked search) offered times the booking check then refused. The rules now live once, in `utils/bookingRules.ts`, and both use them:
+
+| Rule | What was wrong |
+|---|---|
+| Not started | There was no rule. `hasStarted` compares instants, so no time zone can be wrong. The booking check itself still accepts a past time, as before |
+| Time off | `start_date`/`end_date` arrived as JS `Date`s and were compared with text, which never matched. They are read as `::text` |
+| Buffer | Only the fixed positions left a gap; a lesson elsewhere in the day was compared without the buffer. `lessonInsideBuffer`, with `allowBackToBackLessons`. It counts the instructor's lessons only |
+| Dates asked for | `2026-08-03T00:00:00Z` was read as an instant: the evening of the 2nd in the US. The day is now used as written, for find-slots and inside the ranked search. Anything that isn't a date is a 400 |
+| Daily maximum | It only limited how many positions were made. `dailyMaximum`, with the check's own count |
+
+The positions, the ranking and the scores are unchanged.
+
+Found on the way and fixed, because the rules above depend on them:
+- `tenantDayOfWeek` gave the wrong weekday on a server east of UTC.
+- The booking check looked at only one approved time off per day. With two on one day, the second was ignored.
+- Two first-ever reads of a school's scheduling settings could collide on creating the row.
+
+**The final button.** `SmartBookingForm` sets a ref before it sends, so a second click or Enter in the same instant is ignored. It is freed after a failure, and by "Book another".
+
+Tests: TESTING.md §2.144.
 
 ---
 

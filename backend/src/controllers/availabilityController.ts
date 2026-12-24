@@ -4,7 +4,8 @@
  */
 
 import { Request, Response } from 'express';
-import { asyncHandler } from '../middleware/errorHandler';
+import { AppError, asyncHandler } from '../middleware/errorHandler';
+import { isCalendarDate } from '../utils/studentDateRules';
 import * as availabilityService from '../services/availabilityService';
 import * as schedulingService from '../services/schedulingService';
 import * as bookingPresetsService from '../services/bookingPresetsService';
@@ -272,6 +273,17 @@ export const updateSchedulingSettings = asyncHandler(async (req: Request, res: R
 // =====================================================
 
 /**
+ * The calendar day written in a request's date. Only the day is meant: read as
+ * an instant, `2027-05-03T00:00:00Z` is still May 2 at a school in California,
+ * and the search answered for a day nobody asked for (docs/ARCHITECTURE.md §106).
+ */
+const writtenDay = (value: unknown, field: string): string => {
+  const [, day] = /^(\d{4}-\d{2}-\d{2})(?:$|[T ])/.exec(String(value)) ?? [];
+  if (!day || !isCalendarDate(day)) throw new AppError(`${field} must be a date (YYYY-MM-DD)`, 400);
+  return day;
+};
+
+/**
  * @route   POST /api/v1/availability/find-slots
  * @desc    Find available time slots
  * @access  Private
@@ -284,8 +296,8 @@ export const findAvailableSlots = asyncHandler(async (req: Request, res: Respons
     tenantId,
     instructorId,
     vehicleId,
-    startDate: new Date(startDate),
-    endDate: new Date(endDate),
+    startDate: writtenDay(startDate, 'startDate'),
+    endDate: writtenDay(endDate, 'endDate'),
     duration,
     studentId,
     excludeLessonId,

@@ -14,8 +14,9 @@ interface OpenTimes {
 
 /**
  * The times that can still be booked in `range` (docs/ARCHITECTURE.md §105): one
- * find-slots call for all its days and instructors. find-slots overlooks
- * approved time off, so that is read too, for the instructors it named.
+ * find-slots call for all its days and instructors. find-slots already leaves
+ * out what can't be booked (§106); bookableTimes checks again, so approved
+ * time off is read too, for the instructors it named.
  * All or nothing: if any part fails there are no times, never doubtful ones.
  */
 export function useOpenTimes({ enabled, range, lessons, clock }: {
@@ -36,8 +37,7 @@ export function useOpenTimes({ enabled, range, lessons, clock }: {
   });
   const duration = Number(settings.data?.defaultLessonDuration) || 0;
 
-  // find-slots reads the school's day of each instant, so it can answer for a
-  // day too many at either end; bookableTimes keeps to the range.
+  // find-slots reads only the days written here (§106).
   const slots = useQuery({
     queryKey: [...OPEN_TIMES_KEY, from, range?.end, duration],
     queryFn: () => schedulingApi.findAvailableSlots({ startDate: `${from}T00:00:00Z`, endDate: `${range!.end}T23:59:59Z`, duration }),

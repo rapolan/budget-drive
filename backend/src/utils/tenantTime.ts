@@ -214,12 +214,14 @@ export function tenantWeekBoundaries(
 
 /**
  * Day of week (0 = Sunday, 6 = Saturday) for a YYYY-MM-DD date string,
- * interpreted in the tenant's timezone. Replaces reading .getDay() off a
- * Date constructed in the process's own local time.
+ * interpreted in the tenant's timezone. Formatted in that zone ('i' is
+ * 1 = Monday to 7 = Sunday), never read off a Date's getters: that gave the
+ * day before on every server east of UTC. Noon, because in some zones
+ * midnight is skipped by a clock change.
  */
 export function tenantDayOfWeek(dateStr: string, timezone: string): number {
-  const zonedInstant = fromZonedTime(`${dateStr} 00:00:00`, timezone);
-  return toZonedTime(zonedInstant, timezone).getUTCDay();
+  const noon = fromZonedTime(`${dateStr} 12:00:00`, timezone);
+  return Number(formatInTimeZone(noon, timezone, 'i')) % 7;
 }
 
 /**

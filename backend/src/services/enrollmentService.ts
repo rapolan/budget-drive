@@ -228,9 +228,10 @@ export const getActiveDriverTrainingEnrollmentsBatch = async (
  */
 export const hasCompletedInternalDriverEducation = async (
   studentId: string,
-  tenantId: string
+  tenantId: string,
+  db: Queryable = poolQueryable
 ): Promise<boolean> => {
-  const result = await query(
+  const result = await db.query(
     `SELECT 1 FROM enrollments
      WHERE student_id = $1 AND tenant_id = $2 AND program_type = 'driver_education' AND completed = true
      LIMIT 1`,

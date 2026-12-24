@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
+import { mockQuery, resetMockQuery, queryResult, mockBookingGetClient } from './mocks/database';
 
-vi.mock('../config/database', () => ({ query: mockQuery }));
+vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockBookingGetClient }));
 
 const mockValidateLessonBooking = vi.fn();
 vi.mock('../services/schedulingService', () => ({
@@ -65,7 +65,9 @@ describe('lessonService.createLesson - vehicle auto-assignment', () => {
       STUDENT_ID,
       'vehicle-instructor-owned',
       expect.any(Date),
-      expect.any(Date)
+      expect.any(Date),
+      undefined,
+      expect.objectContaining({ release: expect.any(Function) }) // the locked client, not the pool
     );
 
     // No school-owned fallback query should have run - the instructor has their own vehicle
@@ -123,7 +125,9 @@ describe('lessonService.createLesson - vehicle auto-assignment', () => {
       STUDENT_ID,
       'car-B',
       expect.any(Date),
-      expect.any(Date)
+      expect.any(Date),
+      undefined,
+      expect.objectContaining({ release: expect.any(Function) }) // the locked client, not the pool
     );
 
     // Confirm the fallback query excludes vehicles with an overlapping lesson,
@@ -132,7 +136,7 @@ describe('lessonService.createLesson - vehicle auto-assignment', () => {
       ([sql]) => typeof sql === 'string' && sql.includes('school_owned') && sql.includes('NOT EXISTS')
     );
     expect(overlapAwareCall).toBeDefined();
-    expect(overlapAwareCall![1]).toEqual([TENANT_ID, '2026-08-03', '10:00:00', '12:00:00']);
+    expect(overlapAwareCall![1]).toEqual([TENANT_ID, '2026-08-03', '10:00:00', '12:00:00', ['car-A', 'car-B']]);
   });
 
   it('with both school cars busy at the requested time, the booking fails with vehicle_busy', async () => {
@@ -210,7 +214,9 @@ describe('lessonService.createLesson - vehicle auto-assignment', () => {
       STUDENT_ID,
       null,
       expect.any(Date),
-      expect.any(Date)
+      expect.any(Date),
+      undefined,
+      expect.objectContaining({ release: expect.any(Function) }) // the locked client, not the pool
     );
 
     // The overlap-filtered NOT EXISTS query should never run since there

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { vi } from 'vitest';
 import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
 
@@ -40,6 +40,10 @@ function mockSlotsSequence(tenantSettingsRow: Record<string, unknown>, availabil
 // reads *Local directly rather than parsing the ISO instant with the
 // browser's own getHours() (see docs/ARCHITECTURE.md §7).
 describe('findAvailableSlots - startTimeLocal/endTimeLocal', () => {
+  // The fixtures' day, 2026-08-03, is still to come: started times are never offered.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-08-01T12:00:00Z') }); });
+  afterEach(() => { vi.useRealTimers(); });
+
   beforeEach(() => {
     resetMockQuery();
   });
