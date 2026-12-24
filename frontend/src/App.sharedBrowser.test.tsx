@@ -284,7 +284,16 @@ describe('someone else signs in from another tab', () => {
     await signedIn(ANA);
     await click(screen.getByRole('button', { name: 'Account menu' }));
     await signsInElsewhere(BEN, { event: false });
-    await click(screen.getByRole('menuitem', { name: 'Log out' }));
+    // The sign-out request is held back, so the app finishes signing out at its
+    // 5-second limit. That has to happen here: left running, it ends the session
+    // of whichever test is on screen by then.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Log out' }));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(5000)));
+    } finally {
+      vi.useRealTimers();
+    }
     await expectOnlyTheMessage();
     expect(writes()).toEqual([]);
     expect(stored()).toBe(tokenFor(BEN));
