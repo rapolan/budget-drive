@@ -244,7 +244,7 @@ export const DashboardPage: React.FC = () => {
         {canWrite && <GettingStartedChecklist />}
 
         {wide ? (
-          <div className="grid grid-cols-1 items-start gap-5 min-[1600px]:grid-cols-[minmax(0,69fr)_minmax(0,31fr)] min-[1600px]:gap-6">
+          <div className="grid grid-cols-1 items-start gap-5 min-[1600px]:grid-cols-[minmax(0,695fr)_minmax(0,305fr)] min-[1600px]:gap-6">
             <HomeSection title="Today" hideTitleOnLaptop>
               {day}
             </HomeSection>

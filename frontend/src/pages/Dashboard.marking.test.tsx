@@ -248,4 +248,3 @@ describe('Marking from the day', () => {
     await waitFor(() => expect(button).toHaveFocus());
   });
 });
-
