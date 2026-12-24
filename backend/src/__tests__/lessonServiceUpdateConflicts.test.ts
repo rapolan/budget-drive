@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
+import { mockQuery, resetMockQuery, queryResult, mockBookingGetClient } from './mocks/database';
 import { AppError } from '../middleware/errorHandler';
 
-vi.mock('../config/database', () => ({ query: mockQuery }));
+vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockBookingGetClient }));
 
 const mockValidateLessonBooking = vi.fn();
 vi.mock('../services/schedulingService', () => ({
@@ -35,6 +35,7 @@ const existingLessonRow = {
   instructor_id: INSTRUCTOR_ID,
   vehicle_id: VEHICLE_ID,
   date: new Date('2026-08-03T00:00:00.000Z'),
+  existing_date_text: '2026-08-03',
   start_time: '10:00:00',
   end_time: '12:00:00',
   duration: 120,

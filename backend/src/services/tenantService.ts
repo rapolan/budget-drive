@@ -4,6 +4,7 @@
  */
 
 import { query, getClient } from '../config/database';
+import { Queryable, poolQueryable } from './balanceService';
 import { recordAudit } from './auditService';
 import { TenantSettings, TenantFullInfo } from '../types';
 import { AppError } from '../middleware/errorHandler';
@@ -63,8 +64,11 @@ export const getTenantBySlug = async (slug: string): Promise<TenantFullInfo | nu
 /**
  * Get tenant settings
  */
-export const getTenantSettings = async (tenantId: string): Promise<TenantSettings | null> => {
-  const result = await query(
+export const getTenantSettings = async (
+  tenantId: string,
+  db: Queryable = poolQueryable
+): Promise<TenantSettings | null> => {
+  const result = await db.query(
     'SELECT * FROM tenant_settings WHERE tenant_id = $1',
     [tenantId]
   );

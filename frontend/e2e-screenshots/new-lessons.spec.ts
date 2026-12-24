@@ -216,6 +216,9 @@ test('the pictures: week, day and phone', async ({ browser }) => {
 test('book from an open time, mark, reschedule and cancel: the calendar follows', async ({ browser }) => {
   const { page, bad } = await open(browser, 'staff', 1366, 'light');
   const shot = (name: string) => page.screenshot({ path: `${OUT}/action-${name}.png` });
+  // Every write to a lesson the page sends, so a second one can't hide.
+  const sent: string[] = [];
+  page.on('request', (r) => /\/lessons(\/[^/]+)?$/.test(new URL(r.url()).pathname) && /POST|PUT/.test(r.method()) && sent.push(r.method()));
   const table = page.getByRole('table', { name: /^Lessons/ });
   const openTimes = table.getByRole('button', { name: /open times? for/ });
   await openTimes.first().waitFor();
@@ -237,12 +240,13 @@ test('book from an open time, mark, reschedule and cancel: the calendar follows'
   await form.getByRole('button', { name: 'Continue' }).click();
   await settle(page);
   await shot('3-book-confirm');
-  await form.getByRole('button', { name: /confirm booking/i }).click();
+  await form.getByRole('button', { name: /confirm booking/i }).dblclick();
   await expect(form).toHaveCount(0);
   await expect(table.getByRole('button', { name: new RegExp(`^Joy Lane,.*with ${instructor}, upcoming$`) })).toBeVisible();
   await expect(openTimes).toHaveCount(before - 1);
   await settle(page);
   await shot('4-booked');
+  expect(sent, 'a double click books once').toEqual(['POST']);
 
   // Mark, beside the day.
   await page.getByRole('button', { name: 'Day', exact: true }).click();
@@ -278,11 +282,13 @@ test('book from an open time, mark, reschedule and cancel: the calendar follows'
   // A later week: the first ones offered may be inside the notice period.
   await move.getByRole('button', { name: /\d:\d\d [AP]M/ }).nth(12).click();
   await shot('8b-reschedule-confirm');
-  await move.getByRole('button', { name: /confirm/i }).click();
+  sent.length = 0;
+  await move.getByRole('button', { name: /confirm/i }).dblclick();
   await expect(move).toHaveCount(0);
   await settle(page);
   await expect(page.getByRole('button', { name: from })).toHaveCount(0);
   await shot('9-rescheduled');
+  expect(sent, 'a double click moves it once').toEqual(['PUT']);
   await page.getByRole('button', { name: 'Next week' }).click();
   await expect(table.getByRole('button', { name: /^Joy Lane,.*upcoming$/ })).toBeVisible();
   await settle(page);

@@ -1563,8 +1563,10 @@ export interface AvailabilityRequest {
   tenantId: string;
   instructorId?: string; // Optional: specific instructor or any available
   vehicleId?: string; // Optional: specific vehicle or any available
-  startDate: Date;
-  endDate: Date;
+  // First and last day, both included. YYYY-MM-DD is that calendar day at the
+  // school; a Date is an instant, and means the school's day at that instant.
+  startDate: Date | string;
+  endDate: Date | string;
   duration: number; // minutes
   studentId?: string; // Optional: for checking if student has conflicts
   // Internal only: findRankedAvailableSlots resolves the tenant's timezone

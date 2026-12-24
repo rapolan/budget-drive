@@ -103,8 +103,9 @@ export interface OpenTime {
 }
 
 /**
- * What find-slots answers, less the times nobody should be offered. It returns
- * times that have started, and times inside the buffer or approved time off.
+ * What find-slots answers, less the times nobody should be offered. The server
+ * leaves these out itself (§106); this is a second guard, for example for a
+ * time that starts while the page is open.
  */
 export function bookableTimes(
   slots: Pick<TimeSlot, 'instructorId' | 'date' | 'startTimeLocal' | 'endTimeLocal'>[],

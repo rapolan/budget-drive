@@ -10,8 +10,9 @@ import type { HomeRole } from './homePage';
 /**
  * The Lessons page over a fake server, with the real api modules (as homePage.tsx
  * does for Home). The server keeps the real one's habits: /lessons gives one page
- * of the newest lessons, find-slots ignores the clock, the buffer and time off
- * (docs/ARCHITECTURE.md §105), and a viewer is refused what §70 refuses them.
+ * of the newest lessons, and a viewer is refused what §70 refuses them. Its
+ * find-slots still ignores the clock, the buffer and time off, which the real
+ * one no longer does (docs/ARCHITECTURE.md §106), to test the page's own filter.
  */
 export const THURSDAY = '2027-01-14';
 export const schoolNow = (today: string, currentTime: string) => ({

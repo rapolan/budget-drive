@@ -4,6 +4,7 @@
  */
 
 import { query, getClient } from '../config/database';
+import { Queryable, poolQueryable } from './balanceService';
 import { InstructorAvailability, InstructorTimeOff, SchedulingSettings } from '../types';
 import { AppError } from '../middleware/errorHandler';
 import { createLogger } from '../utils/logger';
@@ -753,21 +754,24 @@ const transformSchedulingSettings = (row: any): SchedulingSettings => ({
 });
 
 export const getSchedulingSettings = async (
-  tenantId: string
+  tenantId: string,
+  db: Queryable = poolQueryable
 ): Promise<SchedulingSettings> => {
   logger.debug('Fetching scheduling settings', { tenantId });
 
-  const result = await query(
+  const result = await db.query(
     'SELECT * FROM scheduling_settings WHERE tenant_id = $1',
     [tenantId]
   );
 
   if (result.rows.length === 0) {
     logger.info('Creating default scheduling settings', { tenantId });
-    // Create default settings if none exist
-    const createResult = await query(
+    // Create default settings if none exist. Two first requests can both get
+    // here; the no-op update hands the second one the row that is there.
+    const createResult = await db.query(
       `INSERT INTO scheduling_settings (tenant_id)
        VALUES ($1)
+       ON CONFLICT (tenant_id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id
        RETURNING *`,
       [tenantId]
     );

@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { mockQuery, resetMockQuery, queryResult, mockGetClient, mockClientQuery, resetMockClient } from './mocks/database';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { mockQuery, resetMockQuery, queryResult, mockGetClient, mockClientQuery, resetMockClient, mockBookingGetClient } from './mocks/database';
 
 /**
  * docs/ARCHITECTURE.md §93: completing, no-showing or cancelling a lesson,
@@ -105,6 +105,9 @@ describe('student re-sync after a lesson changes status', () => {
  * LessonDetailsPanel's details edit.
  */
 describe('student re-sync after a lesson is moved (updateLesson)', () => {
+  beforeEach(() => { mockGetClient.mockImplementation(mockBookingGetClient as never); });
+  afterEach(() => { mockGetClient.mockReset(); });
+
   const existingRow = {
     ...lessonRow('scheduled'),
     vehicle_id: 'vehicle-1',

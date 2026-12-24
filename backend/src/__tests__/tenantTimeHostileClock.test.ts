@@ -190,6 +190,10 @@ function mockSlotsSequence(tenantSettingsRow: Record<string, unknown>, availabil
 // both a DST-observing and a no-DST US tenant while the process itself
 // runs UTC.
 describe('findAvailableSlots slot dates under a forced UTC process clock', () => {
+  // The fixtures' day, 2026-08-03, is still to come: started times are never offered.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-08-01T12:00:00Z') }); });
+  afterEach(() => { vi.useRealTimers(); });
+
   beforeEach(() => {
     resetMockQuery();
   });

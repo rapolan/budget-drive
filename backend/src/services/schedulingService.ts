@@ -4,6 +4,7 @@
  */
 
 import { query } from '../config/database';
+import { Queryable, poolQueryable } from './balanceService';
 import {
   TimeSlot,
   SchedulingConflict,
@@ -26,20 +27,23 @@ import {
   zonedWallClockToUtc,
   parseTenantDateOnly,
 } from '../utils/tenantTime';
-
-// Helper function to parse time string to minutes since midnight
-const timeToMinutes = (timeStr: string): number => {
-  const [hours, minutes] = timeStr.split(':').map(Number);
-  return hours * 60 + minutes;
-};
+import {
+  HOLDS_ITS_TIME_SQL,
+  blockingTimeOff,
+  bookingWindow,
+  dailyMaximum,
+  hasStarted,
+  lessonInsideBuffer,
+  timeToMinutes,
+} from '../utils/bookingRules';
 
 // Resolves the tenant's configured timezone (Constraint B/C - all date/
 // wall-clock interpretation in this file goes through backend/src/utils/
 // tenantTime.ts, never server-local Date getters). Exported so other
 // services (e.g. bookingPresetsService) reuse this exact resolution
 // instead of duplicating the getTenantSettings/resolveTenantTimezone pair.
-export const resolveTimezone = async (tenantId: string): Promise<string> => {
-  const settings = await getTenantSettings(tenantId);
+export const resolveTimezone = async (tenantId: string, db: Queryable = poolQueryable): Promise<string> => {
+  const settings = await getTenantSettings(tenantId, db);
   return resolveTenantTimezone(settings?.timezone);
 };
 
@@ -55,6 +59,9 @@ const formatDate = (date: Date, timezone: string): string =>
  * (settings, instructor list, availability, time-off, lessons) rather than
  * looping per-day-per-instructor, then computes availability/time-off/slot
  * generation entirely in memory from the pre-fetched data.
+ *
+ * The rules themselves (started, time off, buffer, daily maximum) are the
+ * booking check's own, from utils/bookingRules.ts.
  */
 export const findAvailableSlots = async (
   request: AvailabilityRequest
@@ -75,8 +82,11 @@ export const findAvailableSlots = async (
   const timezone = request.timezone ?? (await resolveTimezone(tenantId));
   const settings = await getSchedulingSettings(tenantId);
   const bufferTime = settings.bufferTimeBetweenLessons;
-  const startDateStr = formatDate(startDate, timezone);
-  const endDateStr = formatDate(endDate, timezone);
+  // A calendar day is used as it is written; only a real instant is asked
+  // which day it is at the school.
+  const schoolDay = (day: Date | string) => (typeof day === 'string' ? day : formatDate(day, timezone));
+  const startDateStr = schoolDay(startDate);
+  const endDateStr = schoolDay(endDate);
 
   // Student daily limit (tenant_settings.max_lessons_per_student_per_day,
   // default 1) - only needed when a studentId is given; a day the student
@@ -122,7 +132,9 @@ export const findAvailableSlots = async (
   // Query 2: approved time-off for ALL candidate instructors overlapping the
   // whole requested date range.
   const timeOffResult = await query(
-    `SELECT instructor_id, start_date, end_date, start_time, end_time
+    // ::text: as JS Dates these never matched the YYYY-MM-DD days below, so
+    // approved time off was ignored.
+    `SELECT instructor_id, start_date::text AS start_date, end_date::text AS end_date, start_time, end_time
      FROM instructor_time_off
      WHERE instructor_id = ANY($1) AND tenant_id = $2
      AND start_date <= $4 AND end_date >= $3
@@ -150,7 +162,7 @@ export const findAvailableSlots = async (
      FROM lessons
      WHERE instructor_id = ANY($1) AND tenant_id = $2
      AND date >= $3 AND date <= $4
-     AND status NOT IN ('cancelled', 'no_show')
+     AND ${HOLDS_ITS_TIME_SQL}
      ${excludeLessonId ? 'AND id != $5' : ''}`,
     excludeLessonId
       ? [instructorsToCheck, tenantId, startDateStr, endDateStr, excludeLessonId]
@@ -192,7 +204,7 @@ export const findAvailableSlots = async (
        WHERE enrollment_id IN (SELECT id FROM enrollments WHERE student_id = $1 AND tenant_id = $2)
        AND tenant_id = $2
        AND date >= $3 AND date <= $4
-       AND status NOT IN ('cancelled', 'no_show')
+       AND ${HOLDS_ITS_TIME_SQL}
        ${excludeLessonId ? 'AND id != $5' : ''}`,
       excludeLessonId
         ? [studentId, tenantId, startDateStr, endDateStr, excludeLessonId]
@@ -225,18 +237,10 @@ export const findAvailableSlots = async (
         continue; // Instructor doesn't work on this day
       }
 
-      // Time off: whole-day time-off (no start_time/end_time set) blocks the
-      // entire day; partial-day time-off only excludes overlapping blocks,
-      // handled per-block below (matches checkSchedulingConflicts's logic).
       const timeOffForInstructor = timeOffByInstructor.get(instId) || [];
       const timeOffToday = timeOffForInstructor.filter(
         (t) => t.start_date <= dateStr && t.end_date >= dateStr
       );
-      const wholeDayBlocked = timeOffToday.some((t) => !t.start_time || !t.end_time);
-      if (wholeDayBlocked) {
-        continue;
-      }
-      const partialDayTimeOff = timeOffToday.filter((t) => t.start_time && t.end_time);
 
       const instructorLessons = lessonsByInstructorDate.get(`${instId}|${dateStr}`) || [];
       const studentLessonsToday = studentLessonsByDate.get(dateStr) || [];
@@ -251,8 +255,8 @@ export const findAvailableSlots = async (
       }
 
       // Combine instructor's lessons with the student's own lessons that day
-      // (Student dimension) - findSlotsInBlock excludes any theoretical slot
-      // overlapping ANY entry in this list, regardless of whose lesson it is
+      // (Student dimension) - a slot overlapping ANY entry in this list is
+      // never offered, regardless of whose lesson it is
       const existingLessons = [...instructorLessons, ...studentLessonsToday];
 
       for (const block of blocksForDay) {
@@ -260,23 +264,7 @@ export const findAvailableSlots = async (
         const blockEnd = timeToMinutes(block.end_time);
         const maxSlotsForBlock = block.max_students ?? settings.defaultMaxStudentsPerDay;
 
-        let slots = findSlotsInBlock(
-          blockStart,
-          blockEnd,
-          maxSlotsForBlock,
-          existingLessons,
-          duration,
-          bufferTime
-        );
-
-        // Exclude any slot overlapping a partial-day time-off window
-        for (const timeOff of partialDayTimeOff) {
-          const offStart = timeToMinutes(timeOff.start_time);
-          const offEnd = timeToMinutes(timeOff.end_time);
-          slots = slots.filter((slot) => !(slot.start < offEnd && slot.end > offStart));
-        }
-
-        for (const slot of slots) {
+        for (const slot of theoreticalSlots(blockStart, blockEnd, maxSlotsForBlock, duration, bufferTime)) {
           // The slot's minutes-since-midnight are tenant wall-clock minutes
           // on dateStr - zonedWallClockToUtc converts that intended
           // wall-clock moment to the correct UTC instant, replacing the old
@@ -286,6 +274,14 @@ export const findAvailableSlots = async (
           const endHHMM = `${String(Math.floor(slot.end / 60)).padStart(2, '0')}:${String(slot.end % 60).padStart(2, '0')}`;
           const slotStart = zonedWallClockToUtc(dateStr, startHHMM, timezone);
           const slotEnd = zonedWallClockToUtc(dateStr, endHHMM, timezone);
+
+          if (hasStarted(slotStart)) continue;
+          const window = bookingWindow(slotStart, slotEnd, bufferTime, timezone);
+          if (existingLessons.some((l) => window.start < l.end_time && window.end > l.start_time)) continue;
+          if (lessonInsideBuffer(instructorLessons, window, settings.allowBackToBackLessons)) continue;
+          if (blockingTimeOff(timeOffToday, window)) continue;
+          const blocksAroundSlot = blocksForDay.filter((b) => b.start_time <= window.start && b.end_time >= window.end);
+          if (instructorLessons.length >= dailyMaximum(blocksAroundSlot, settings.defaultMaxStudentsPerDay)) continue;
 
           availableSlots.push({
             date: dateStr,
@@ -314,96 +310,30 @@ export const findAvailableSlots = async (
 };
 
 /**
- * Find free slots within a single availability block using capacity-based
- * scheduling. Generates up to maxSlots slots, but never lets a slot run past
- * the block's own end_time - once a theoretical slot would end after
- * blockEnd, generation stops (this matters once an instructor can have
- * multiple blocks/day, e.g. a split shift, and each block is capped to its
- * own window rather than bleeding into the next block's time).
- *
- * @param blockStart - Block's start time in minutes since midnight
- * @param blockEnd - Block's end time in minutes since midnight
- * @param maxSlots - Maximum number of students per day (from settings or instructor override)
- * @param existingLessons - Already booked lessons for this day
- * @param duration - Lesson duration in minutes (e.g., 120 for 2 hours)
- * @param bufferTime - Buffer time between lessons in minutes (e.g., 30)
- * @returns Array of available time slots
+ * The fixed positions of the times in one block of hours, free or not: one
+ * lesson, one buffer, the next lesson. At most maxSlots, and never past the
+ * block's own end (an instructor can have several blocks a day).
  *
  * Example: blockStart=540 (9am), blockEnd=1020 (5pm), maxSlots=3, duration=120, buffer=30
- * Generates up to 3 slots, each capped to end by 5pm:
- *   Slot 1: 9:00-11:00 (540-660)
- *   Slot 2: 11:30-1:30 (690-810)
- *   Slot 3: 2:00-4:00 (840-960)
+ *   9:00-11:00 (540-660), 11:30-1:30 (690-810), 2:00-4:00 (840-960)
  */
-function findSlotsInBlock(
+function theoreticalSlots(
   blockStart: number,
   blockEnd: number,
   maxSlots: number,
-  existingLessons: any[],
   duration: number,
   bufferTime: number
 ): Array<{ start: number; end: number }> {
   const slots: Array<{ start: number; end: number }> = [];
-
-  // Defense in depth: the route layer (validateNumeric) already guarantees
-  // a real number for any request reaching this via the HTTP API, but this
-  // function has other/future callers (direct service calls, scripts) that
-  // could bypass that gate - coerce here too so `currentTime + duration`
-  // below can never silently string-concatenate (e.g. 540 + "60.00" =
-  // "54060.00") instead of adding, which would make every theoretical slot
-  // fail the blockEnd check on the very first iteration.
-  const safeDuration = Number(duration);
-  if (!Number.isFinite(safeDuration)) {
-    throw new AppError(`Invalid lesson duration: ${duration}`, 400);
+  for (let start = blockStart; slots.length < maxSlots && start + duration <= blockEnd; start += duration + bufferTime) {
+    slots.push({ start, end: start + duration });
   }
-
-  // Generate the theoretical slots for the block (based on capacity, capped
-  // to the block's own end_time)
-  const theoreticalSlots: Array<{ start: number; end: number }> = [];
-  let currentTime = blockStart;
-
-  for (let i = 0; i < maxSlots; i++) {
-    const slotStart = currentTime;
-    const slotEnd = currentTime + safeDuration;
-
-    if (slotEnd > blockEnd) {
-      break; // This and any further slot would run past the block's end
-    }
-
-    theoreticalSlots.push({ start: slotStart, end: slotEnd });
-
-    // Move to next slot (add lesson duration + buffer)
-    currentTime = slotEnd + bufferTime;
-  }
-
-  // Filter out slots that conflict with existing lessons
-  for (const theoreticalSlot of theoreticalSlots) {
-    let hasConflict = false;
-
-    for (const lesson of existingLessons) {
-      const lessonStart = timeToMinutes(lesson.start_time);
-      const lessonEnd = timeToMinutes(lesson.end_time);
-
-      // Check if theoretical slot overlaps with existing lesson
-      if (
-        (theoreticalSlot.start < lessonEnd && theoreticalSlot.end > lessonStart) ||
-        (theoreticalSlot.start >= lessonStart && theoreticalSlot.start < lessonEnd)
-      ) {
-        hasConflict = true;
-        break;
-      }
-    }
-
-    if (!hasConflict) {
-      slots.push(theoreticalSlot);
-    }
-  }
-
   return slots;
 }
 
 /**
- * Check for scheduling conflicts before booking a lesson
+ * Check for scheduling conflicts before booking a lesson. Every read goes
+ * through `db`: inside withBookingLocks, pass the client that holds the locks.
  */
 export const checkSchedulingConflicts = async (
   tenantId: string,
@@ -412,25 +342,21 @@ export const checkSchedulingConflicts = async (
   vehicleId: string | null,
   startTime: Date,
   endTime: Date,
-  excludeLessonId?: string
+  excludeLessonId?: string,
+  db: Queryable = poolQueryable
 ): Promise<SchedulingConflict[]> => {
   const conflicts: SchedulingConflict[] = [];
-  const timezone = await resolveTimezone(tenantId);
-  const settings = await getSchedulingSettings(tenantId);
+  const timezone = await resolveTimezone(tenantId, db);
+  const settings = await getSchedulingSettings(tenantId, db);
 
   const dateStr = formatDate(startTime, timezone);
   const dayOfWeek = tenantDayOfWeek(dateStr, timezone);
-  const startTimeStr = formatInTenantZone(startTime, timezone, 'HH:mm:ss');
-  const endTimeStr = formatInTenantZone(endTime, timezone, 'HH:mm:ss');
-  const startMinutes = timeToMinutes(startTimeStr);
-  const endMinutes = timeToMinutes(endTimeStr);
+  const bufferMinutes = settings.bufferTimeBetweenLessons;
+  const window = bookingWindow(startTime, endTime, bufferMinutes, timezone);
+  const { start: startTimeStr, end: endTimeStr } = window;
 
   // 1. Check if instructor has availability on this day/time
-  // ORDER BY narrows to the most specific containing block first, so that
-  // if more than one row happens to satisfy the containment filter (e.g.
-  // overlapping availability rows), which block's max_students gets used
-  // below is deterministic rather than whatever order Postgres returns.
-  const availabilityResult = await query(
+  const availabilityResult = await db.query(
     `SELECT * FROM instructor_availability
      WHERE instructor_id = $1 AND tenant_id = $2 AND day_of_week = $3 AND is_active = true
      AND start_time <= $4 AND end_time >= $5
@@ -448,13 +374,12 @@ export const checkSchedulingConflicts = async (
   // 2. Check capacity: instructor's non-cancelled lesson count for this day
   // against max_students (the containing availability block's override from
   // check #1 above, else tenant default)
-  const maxStudentsForDay =
-    availabilityResult.rows[0]?.max_students ?? settings.defaultMaxStudentsPerDay;
+  const maxStudentsForDay = dailyMaximum(availabilityResult.rows, settings.defaultMaxStudentsPerDay);
 
   let dailyLessonCountQuery = `
     SELECT COUNT(*) FROM lessons
     WHERE instructor_id = $1 AND tenant_id = $2 AND date = $3
-    AND status NOT IN ('cancelled', 'no_show')
+    AND ${HOLDS_ITS_TIME_SQL}
   `;
   const dailyLessonCountParams: any[] = [instructorId, tenantId, dateStr];
 
@@ -463,7 +388,7 @@ export const checkSchedulingConflicts = async (
     dailyLessonCountParams.push(excludeLessonId);
   }
 
-  const dailyLessonCountResult = await query(dailyLessonCountQuery, dailyLessonCountParams);
+  const dailyLessonCountResult = await db.query(dailyLessonCountQuery, dailyLessonCountParams);
 
   const dailyLessonCount = parseInt(dailyLessonCountResult.rows[0].count, 10);
 
@@ -475,7 +400,7 @@ export const checkSchedulingConflicts = async (
   }
 
   // 3. Check for instructor time off
-  const timeOffResult = await query(
+  const timeOffResult = await db.query(
     `SELECT * FROM instructor_time_off
      WHERE instructor_id = $1 AND tenant_id = $2
      AND start_date <= $3 AND end_date >= $3
@@ -483,26 +408,16 @@ export const checkSchedulingConflicts = async (
     [instructorId, tenantId, dateStr]
   );
 
-  if (timeOffResult.rows.length > 0) {
-    const timeOff = timeOffResult.rows[0];
-    // Check if time overlaps (if specific times are set)
-    if (!timeOff.start_time || !timeOff.end_time) {
-      conflicts.push({
-        type: 'time_off',
-        message: 'Instructor has time off on this day',
-        conflictingTimeOffId: timeOff.id,
-      });
-    } else {
-      const offStart = timeToMinutes(timeOff.start_time);
-      const offEnd = timeToMinutes(timeOff.end_time);
-      if (startMinutes < offEnd && endMinutes > offStart) {
-        conflicts.push({
-          type: 'time_off',
-          message: 'Instructor has time off during this period',
-          conflictingTimeOffId: timeOff.id,
-        });
-      }
-    }
+  const timeOff = blockingTimeOff(timeOffResult.rows, window);
+  if (timeOff) {
+    conflicts.push({
+      type: 'time_off',
+      message:
+        !timeOff.start_time || !timeOff.end_time
+          ? 'Instructor has time off on this day'
+          : 'Instructor has time off during this period',
+      conflictingTimeOffId: timeOff.id,
+    });
   }
 
   // 4. Check for overlapping lessons for instructor
@@ -510,7 +425,7 @@ export const checkSchedulingConflicts = async (
     SELECT id FROM lessons
     WHERE instructor_id = $1 AND tenant_id = $2
     AND date = $3
-    AND status NOT IN ('cancelled', 'no_show')
+    AND ${HOLDS_ITS_TIME_SQL}
     AND (
       (start_time <= $4 AND end_time > $4)
       OR (start_time < $5 AND end_time >= $5)
@@ -524,7 +439,7 @@ export const checkSchedulingConflicts = async (
     lessonParams.push(excludeLessonId);
   }
 
-  const instructorLessonsResult = await query(lessonQuery, lessonParams);
+  const instructorLessonsResult = await db.query(lessonQuery, lessonParams);
 
   if (instructorLessonsResult.rows.length > 0) {
     conflicts.push({
@@ -535,49 +450,32 @@ export const checkSchedulingConflicts = async (
   }
 
   // 5. Check for buffer time violations
-  const bufferMinutes = settings.bufferTimeBetweenLessons;
-  const beforeBufferStart = new Date(startTime);
-  beforeBufferStart.setMinutes(beforeBufferStart.getMinutes() - bufferMinutes);
-  const afterBufferEnd = new Date(endTime);
-  afterBufferEnd.setMinutes(afterBufferEnd.getMinutes() + bufferMinutes);
-
-  let bufferQuery = `
-    SELECT id FROM lessons
+  let sameDayQuery = `
+    SELECT id, start_time, end_time FROM lessons
     WHERE instructor_id = $1 AND tenant_id = $2 AND date = $3
-    AND status NOT IN ('cancelled', 'no_show')
-    AND (
-      (end_time > $4 AND end_time <= $5)
-      OR (start_time >= $6 AND start_time < $7)
-    )
+    AND ${HOLDS_ITS_TIME_SQL}
   `;
-  const bufferParams: any[] = [
-    instructorId,
-    tenantId,
-    dateStr,
-    formatInTenantZone(beforeBufferStart, timezone, 'HH:mm:ss'),
-    startTimeStr,
-    endTimeStr,
-    formatInTenantZone(afterBufferEnd, timezone, 'HH:mm:ss'),
-  ];
+  const sameDayParams: any[] = [instructorId, tenantId, dateStr];
 
   if (excludeLessonId) {
-    bufferQuery += ` AND id != $8`;
-    bufferParams.push(excludeLessonId);
+    sameDayQuery += ` AND id != $4`;
+    sameDayParams.push(excludeLessonId);
   }
 
-  const bufferViolationResult = await query(bufferQuery, bufferParams);
+  const sameDayResult = await db.query(sameDayQuery, sameDayParams);
+  const tooClose = lessonInsideBuffer(sameDayResult.rows, window, settings.allowBackToBackLessons);
 
-  if (bufferViolationResult.rows.length > 0 && !settings.allowBackToBackLessons) {
+  if (tooClose) {
     conflicts.push({
       type: 'buffer_violation',
       message: `Insufficient buffer time (${bufferMinutes} minutes required)`,
-      conflictingLessonId: bufferViolationResult.rows[0].id,
+      conflictingLessonId: tooClose.id,
     });
   }
 
   // 6. Check vehicle availability (if vehicle is school-owned)
   if (vehicleId) {
-    const vehicleCheck = await query(
+    const vehicleCheck = await db.query(
       `SELECT ownership_type, owner_instructor_id FROM vehicles WHERE id = $1 AND tenant_id = $2`,
       [vehicleId, tenantId]
     );
@@ -590,7 +488,7 @@ export const checkSchedulingConflicts = async (
         let vehicleLessonQuery = `
           SELECT id FROM lessons
           WHERE vehicle_id = $1 AND tenant_id = $2 AND date = $3
-          AND status NOT IN ('cancelled', 'no_show')
+          AND ${HOLDS_ITS_TIME_SQL}
           AND (
             (start_time <= $4 AND end_time > $4)
             OR (start_time < $5 AND end_time >= $5)
@@ -604,7 +502,7 @@ export const checkSchedulingConflicts = async (
           vehicleParams.push(excludeLessonId);
         }
 
-        const vehicleLessonsResult = await query(vehicleLessonQuery, vehicleParams);
+        const vehicleLessonsResult = await db.query(vehicleLessonQuery, vehicleParams);
 
         if (vehicleLessonsResult.rows.length > 0) {
           conflicts.push({
@@ -623,7 +521,7 @@ export const checkSchedulingConflicts = async (
       SELECT id FROM lessons
       WHERE enrollment_id IN (SELECT id FROM enrollments WHERE student_id = $1 AND tenant_id = $2)
       AND tenant_id = $2 AND date = $3
-      AND status NOT IN ('cancelled', 'no_show')
+      AND ${HOLDS_ITS_TIME_SQL}
       AND (
         (start_time <= $4 AND end_time > $4)
         OR (start_time < $5 AND end_time >= $5)
@@ -637,7 +535,7 @@ export const checkSchedulingConflicts = async (
       studentParams.push(excludeLessonId);
     }
 
-    const studentLessonsResult = await query(studentLessonQuery, studentParams);
+    const studentLessonsResult = await db.query(studentLessonQuery, studentParams);
 
     if (studentLessonsResult.rows.length > 0) {
       conflicts.push({
@@ -654,14 +552,14 @@ export const checkSchedulingConflicts = async (
     // non-overlapping lesson the same day. excludeLessonId honored so
     // rescheduling one of the student's own lessons within its own day
     // (moving its time but keeping the date) doesn't trip against itself.
-    const tenantSettings = await getTenantSettings(tenantId);
+    const tenantSettings = await getTenantSettings(tenantId, db);
     const maxLessonsPerStudentPerDay = tenantSettings?.maxLessonsPerStudentPerDay ?? 1;
 
     let studentDailyCountQuery = `
       SELECT COUNT(*) FROM lessons
       WHERE enrollment_id IN (SELECT id FROM enrollments WHERE student_id = $1 AND tenant_id = $2)
       AND tenant_id = $2 AND date = $3
-      AND status NOT IN ('cancelled', 'no_show')
+      AND ${HOLDS_ITS_TIME_SQL}
     `;
     const studentDailyCountParams: string[] = [studentId, tenantId, dateStr];
 
@@ -670,7 +568,7 @@ export const checkSchedulingConflicts = async (
       studentDailyCountParams.push(excludeLessonId);
     }
 
-    const studentDailyCountResult = await query(studentDailyCountQuery, studentDailyCountParams);
+    const studentDailyCountResult = await db.query(studentDailyCountQuery, studentDailyCountParams);
     const studentDailyCount = parseInt(studentDailyCountResult.rows[0].count, 10);
 
     if (studentDailyCount >= maxLessonsPerStudentPerDay) {
@@ -694,7 +592,8 @@ export const validateLessonBooking = async (
   vehicleId: string | null,
   startTime: Date,
   endTime: Date,
-  excludeLessonId?: string
+  excludeLessonId?: string,
+  db: Queryable = poolQueryable
 ): Promise<{ valid: boolean; conflicts: SchedulingConflict[] }> => {
   const conflicts = await checkSchedulingConflicts(
     tenantId,
@@ -703,7 +602,8 @@ export const validateLessonBooking = async (
     vehicleId,
     startTime,
     endTime,
-    excludeLessonId
+    excludeLessonId,
+    db
   );
 
   return {
@@ -752,9 +652,6 @@ export const findRankedAvailableSlots = async (
   if (spanDays > MAX_DATE_RANGE_DAYS) {
     throw new AppError(`Search range cannot exceed ${MAX_DATE_RANGE_DAYS} days`, 400);
   }
-
-  const startDate = zonedWallClockToUtc(startDateStr, '00:00', timezone);
-  const endDate = zonedWallClockToUtc(endDateStr, '00:00', timezone);
 
   // Candidate instructors: either just the one requested, or every active instructor
   let candidateInstructors: Array<{ id: string; full_name: string; zip_code: string | null }> = [];
@@ -805,7 +702,7 @@ export const findRankedAvailableSlots = async (
      FROM lessons
      WHERE instructor_id = ANY($1) AND tenant_id = $2
      AND date >= $3 AND date <= $4
-     AND status NOT IN ('cancelled', 'no_show')
+     AND ${HOLDS_ITS_TIME_SQL}
      ${excludeLessonId ? 'AND id != $5' : ''}`,
     excludeLessonId
       ? [candidateIds, tenantId, startDateStr, endDateStr, excludeLessonId]
@@ -887,8 +784,8 @@ export const findRankedAvailableSlots = async (
       const slots = await findAvailableSlots({
         tenantId,
         instructorId: instructor.id,
-        startDate,
-        endDate,
+        startDate: startDateStr,
+        endDate: endDateStr,
         duration,
         studentId,
         timezone,

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
+import { mockQuery, resetMockQuery, queryResult, mockBookingGetClient } from './mocks/database';
 
-vi.mock('../config/database', () => ({ query: mockQuery }));
+vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockBookingGetClient }));
 
 const mockValidateLessonBooking = vi.fn();
 vi.mock('../services/schedulingService', () => ({
@@ -45,6 +45,7 @@ describe('lessonService.updateLesson - clearing vehicleId back to null', () => {
           instructor_id: 'instructor-1',
           vehicle_id: 'vehicle-1',
           date: '2026-08-03',
+          existing_date_text: '2026-08-03',
           start_time: '10:00:00',
           end_time: '12:00:00',
           status: 'scheduled',
@@ -92,6 +93,7 @@ describe('lessonService.updateLesson - clearing vehicleId back to null', () => {
           instructor_id: 'instructor-1',
           vehicle_id: null,
           date: '2026-08-03',
+          existing_date_text: '2026-08-03',
           start_time: '10:00:00',
           end_time: '12:00:00',
           status: 'scheduled',
@@ -116,6 +118,7 @@ describe('lessonService.updateLesson - clearing vehicleId back to null', () => {
           instructor_id: 'instructor-1',
           vehicle_id: null,
           date: '2026-08-03',
+          existing_date_text: '2026-08-03',
           start_time: '10:00:00',
           end_time: '12:00:00',
           status: 'scheduled',

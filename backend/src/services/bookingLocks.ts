@@ -1,0 +1,63 @@
+/**
+ * One booking at a time for the same instructor, student or car on the same
+ * day at one school (docs/ARCHITECTURE.md §106). Everything that gives a
+ * lesson a time, an instructor, a student or a car runs its conflict check
+ * and its save inside withBookingLocks.
+ */
+
+import { createHash } from 'crypto';
+import { getClient } from '../config/database';
+import type { Queryable } from './balanceService';
+
+export interface BookingLockTarget {
+  /** The school's calendar day, YYYY-MM-DD. */
+  date: string;
+  instructorId: string;
+  studentId: string;
+  /** The car, or every car the server may still choose from. */
+  vehicleIds: string[];
+}
+
+/**
+ * The lock numbers, in the order they are taken. Sorted by the number itself,
+ * not by the name: every booking then takes shared locks in the same order,
+ * even if two names ever hashed to one number.
+ */
+export function bookingLockKeys(tenantId: string, { date, instructorId, studentId, vehicleIds }: BookingLockTarget): bigint[] {
+  const names = [`instructor:${instructorId}`, `student:${studentId}`, ...vehicleIds.map((id) => `vehicle:${id}`)];
+  const keys = names.map((name) =>
+    createHash('sha256').update(`booking:${tenantId}:${date}:${name}`.toLowerCase()).digest().readBigInt64BE()
+  );
+  return [...new Set(keys)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+/**
+ * Runs `work` in one transaction that holds the locks. `work` must use only
+ * the client it is given: asking the pool for a second connection while
+ * holding a lock could leave every connection waiting for another. Nothing
+ * outside the database (email, calendar) belongs in it.
+ */
+export async function withBookingLocks<T>(
+  tenantId: string,
+  target: BookingLockTarget,
+  work: (db: Queryable) => Promise<T>
+): Promise<T> {
+  const client = await getClient();
+  let broken: Error | undefined;
+  try {
+    await client.query('BEGIN');
+    // One statement each: the order must not be the planner's to choose.
+    for (const key of bookingLockKeys(tenantId, target)) {
+      await client.query('SELECT pg_advisory_xact_lock($1::bigint)', [key.toString()]);
+    }
+    const result = await work(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    // If even the rollback fails, the connection is closed, which frees its locks.
+    await client.query('ROLLBACK').catch((rollbackError: Error) => { broken = rollbackError; });
+    throw error;
+  } finally {
+    client.release(broken);
+  }
+}
