@@ -16,7 +16,7 @@ for (const theme of ['light', 'dark'] as const) {
     // app's origin - about:blank (the default new-page state) throws a
     // SecurityError on access.
     await page.goto('/students');
-    await page.evaluate((t) => localStorage.setItem('theme', t), theme);
+    await page.emulateMedia({ colorScheme: theme });
     await page.reload();
 
     const row = page.locator('tbody tr', { hasText: STUDENT_NAME });

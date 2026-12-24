@@ -20,7 +20,7 @@ async function setTheme(page: Page, theme: 'light' | 'dark') {
   // localStorage is only accessible once the page has navigated to the
   // app's origin - about:blank (the default new-page state) throws a
   // SecurityError on access.
-  await page.evaluate((t) => localStorage.setItem('theme', t), theme);
+  await page.emulateMedia({ colorScheme: theme });
   await page.reload();
 }
 

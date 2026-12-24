@@ -44,7 +44,8 @@ let uninstall: () => void;
 beforeEach(() => {
   uninstall = installIndexCss();
   localStorage.setItem('auth_token', 'test-token');
-  localStorage.setItem('theme', 'light');
+  localStorage.setItem('my_look_last_person', 'user-1');
+  localStorage.setItem('my_look:user-1', JSON.stringify({ mode: 'light', color: null }));
   vi.mocked(tenantsApi.getCurrentTenant).mockResolvedValue({ success: true, data: undefined } as never);
 });
 afterEach(() => {
@@ -67,7 +68,7 @@ describe('the accent in the running app', () => {
   });
 
   it('follows a new school color without a reload, in dark mode too', async () => {
-    localStorage.setItem('theme', 'dark');
+    localStorage.setItem('my_look:user-1', JSON.stringify({ mode: 'dark', color: null }));
     schoolColor('#1E40AF');
     start();
     await waitFor(() => expect(shown()).toEqual(accentColor('#1E40AF', 'dark')));

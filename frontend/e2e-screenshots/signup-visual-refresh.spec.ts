@@ -81,7 +81,7 @@ test('visual refresh: light/dark screenshots + contrast checks for Signup, Login
   for (const theme of ['light', 'dark'] as const) {
     const context = await browser.newContext();
     const page = await context.newPage();
-    await page.addInitScript((t) => localStorage.setItem('theme', t), theme);
+    await page.emulateMedia({ colorScheme: theme });
 
     // --- Signup: empty ---
     await page.goto(`/signup#code=${code}`);
@@ -128,7 +128,7 @@ test('visual refresh: light/dark screenshots + contrast checks for Signup, Login
  * directly: it lands on a different step than expected).
  */
 async function runWizardPass(page: import('@playwright/test').Page, theme: 'light' | 'dark', code: string) {
-  await page.addInitScript((t) => localStorage.setItem('theme', t), theme);
+  await page.emulateMedia({ colorScheme: theme });
 
   await page.goto(`/signup#code=${code}`);
   await page.locator('#schoolName').fill('Visual Refresh School');
@@ -196,7 +196,7 @@ test('visual refresh: mobile width (390px) - Signup and one wizard step, light a
   for (const theme of ['light', 'dark'] as const) {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const page = await context.newPage();
-    await page.addInitScript((t) => localStorage.setItem('theme', t), theme);
+    await page.emulateMedia({ colorScheme: theme });
 
     const code = generateInviteCode();
     await page.goto(`/signup#code=${code}`);

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TenantProvider, useTenant } from '@/contexts/TenantContext';
@@ -78,9 +78,11 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
 // AuthenticatedApp wraps TenantProvider INSIDE the auth check so it only
 // fetches tenant data when the user is actually logged in.
 const AuthenticatedApp: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   if (!isAuthenticated) return <>{children}</>;
-  return <TenantProvider>{children}</TenantProvider>;
+  // Keyed by person: going straight from one to another (signing up while
+  // signed in) must not keep the last one's school settings.
+  return <TenantProvider key={user?.id}>{children}</TenantProvider>;
 };
 
 // Redirects to the dashboard when a feature flag is off - unlike the
@@ -133,6 +135,16 @@ const RoleLandingRedirect: React.FC = () => {
 // else the standard one.
 const ProfileRoute: React.FC = () => {
   const { user } = useAuth();
+  const { hash, key } = useLocation();
+
+  // The user menu's "My look" link. The router doesn't scroll to a #, and
+  // `key` is new for every click, so a second click works too.
+  useEffect(() => {
+    const card = hash === '#my-look' ? document.getElementById('my-look') : null;
+    card?.scrollIntoView({ block: 'start' });
+    card?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
+  }, [hash, key]);
+
   const Layout = user?.role === 'instructor' ? InstructorLayout : AppLayout;
   return (
     <Layout>

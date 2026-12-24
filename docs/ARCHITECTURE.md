@@ -3909,7 +3909,7 @@ Tests: TESTING.md §2.136.
 
 A missing or invalid color counts as `#3B82F6`. Only `#RRGGBB` is valid.
 
-**Applying it.** `applyAccent()` (`utils/applyAccent.ts`), called from `TenantContext`, is the only place the school color reaches the page. It writes both modes' shades onto `<html>`, and the CSS picks the pair for the current theme. So a theme switch runs no code for the accent, can't flash the old shade, and doesn't depend on ThemeProvider sitting outside TenantProvider. `index.css` holds the default color's shades for signed-out pages. `.accent-scope` lets one part of a page show another color (the Branding preview).
+**Applying it.** `applyAccent()` (`utils/applyAccent.ts`) is the only place the color reaches the page. Since §100 only `utils/myLook.ts` calls it, with the person's own color or the school's; `TenantContext` just reports the school color. It writes both modes' shades onto `<html>`, and the CSS picks the pair for the current theme. So a theme switch runs no code for the accent, can't flash the old shade, and doesn't depend on ThemeProvider sitting outside TenantProvider. `index.css` holds the default color's shades for signed-out pages. `.accent-scope` lets one part of a page show another color (the Branding preview).
 
 **Buttons.** `common/Button` is a pill in every variant. `md` is at least 44px tall; `sm` is at least 44px on phones and 36px from the `sm` breakpoint. The focus ring is the readable shade with a gap in the surface color.
 
@@ -3922,6 +3922,39 @@ A missing or invalid color counts as `#3B82F6`. Only `#RRGGBB` is valid.
 **School color setting.** `PUT /tenant/settings` answers 400 unless `primaryColor` is `#RRGGBB` (`validateHexColor` in `middleware/validate.ts`). Absent or `null` means unchanged. The route is still owner-only and tenant-scoped. Settings > Branding keeps Save off while the code is incomplete and says why beside the field. A bad color already stored shows as the default and can be replaced.
 
 Tests: TESTING.md §2.137.
+
+## 100. My look: each person picks light or dark and their own color (redesign PR 2)
+
+Every signed-in role chooses, for themselves only: **Light, Dark or Match my device**, and **School color, one of the six presets, or any color**. It is kept in this browser and never sent to the server. No backend change.
+
+**Storage** (localStorage):
+
+| Key | Holds |
+|---|---|
+| `my_look:<user id>` | `{ "mode": "light" \| "dark" \| "device", "color": "#RRGGBB" \| null }`. `null` is School color. Absent until the person chooses something |
+| `my_look_last_person` | the user id last signed in here, for the reload below. Removed on sign-out |
+
+- Each field is checked on read. A bad one falls back on its own (Match my device, School color) and the good one is kept.
+- The old `theme` key is deleted on load and not converted: the app wrote it even when nobody chose, so it can't be told from a choice. Everyone starts on Match my device.
+- If the browser refuses the save, the choice is held in memory for that person until the page is closed, and the card says so instead of "Saved".
+
+**One place decides.** `utils/myLook.ts` holds the look and is the only caller of `applyAccent()` and the only writer of the `dark` class. The final color is the person's, else the school's, else `#3B82F6`. Others only report to it: `AuthContext` who is signed in, `TenantContext` the school color (on load, on focus and every 5 minutes), the card and the header button a choice. So a background refresh can't overwrite a personal color. It is a plain module, read with `useMyLook()`, because `ThemeProvider` sits outside the auth and tenant providers.
+
+**Changing person without a reload.** `AuthContext` reports the new person in a layout effect, before the paint, and the school color goes back to the default until the new person's settings arrive. `TenantProvider` ignores an answer that comes after its person signed out, and is keyed by user id, so signing up while signed in doesn't keep the last school's settings.
+
+**No flash on reload.** Two steps, both only if there is still a session token:
+1. `public/look-start.js`, a blocking script in `<head>`, sets light or dark before the first paint. It is a file because the CSP allows no inline script (§79). It repeats a few lines of `myLook.ts`; `lookStart.test.ts` keeps the two in agreement.
+2. `ThemeProvider` starts `myLook.ts` on its first render with the last person's look, color included, while the sign-in check runs.
+
+The school color itself is not remembered, so someone on School color still sees the default blue until the settings load, as before.
+
+**Printing** uses the light tokens (§99) and the **school's** color, never a personal one: a receipt goes to a customer. `applyAccent()` writes the pair `--accent-print-*` for this.
+
+**Card.** `components/profile/MyLookCard.tsx` on `/profile`, below "Your details": two native radio groups and a color picker, each choice saved at once. The user menu's "My look" goes to `/profile#my-look`; `ProfileRoute` scrolls to it and moves focus to its heading. The header's sun/moon button sets Light or Dark, the same as the card.
+
+**Branding** (§99) stays owner-only and sets the starting color. The presets are shared (`utils/colorPresets.ts`). If the owner has a color of their own, the success message says their own screen keeps it.
+
+Tests: TESTING.md §2.138.
 
 ---
 

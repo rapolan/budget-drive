@@ -1,32 +1,25 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-
-type Theme = 'light' | 'dark';
+import type { ColorMode } from '@/utils/accentColor';
+import { changeMyLook, startMyLook, watchMyLook } from '@/utils/myLook';
+import { useMyLook } from '@/hooks/useMyLook';
 
 interface ThemeContextType {
-  theme: Theme;
+  /** What is on the screen. */
+  theme: ColorMode;
+  /** The header button: Light or Dark, for the signed-in person. */
   toggleTheme: () => void;
 }
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
+/** Starts "My look" with the page (utils/myLook.ts holds and applies it). */
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [theme, setTheme] = useState<Theme>(() => {
-    const stored = localStorage.getItem('theme') as Theme | null;
-    if (stored === 'light' || stored === 'dark') return stored;
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  });
+  // Before the first paint, so not in an effect.
+  useState(startMyLook);
+  useEffect(watchMyLook, []);
 
-  useEffect(() => {
-    const root = document.documentElement;
-    if (theme === 'dark') {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
-    localStorage.setItem('theme', theme);
-  }, [theme]);
-
-  const toggleTheme = () => setTheme(t => t === 'dark' ? 'light' : 'dark');
+  const { theme } = useMyLook();
+  const toggleTheme = () => changeMyLook({ mode: theme === 'dark' ? 'light' : 'dark' });
 
   return (
     <ThemeContext.Provider value={{ theme, toggleTheme }}>

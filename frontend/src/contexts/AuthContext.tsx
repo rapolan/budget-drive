@@ -1,6 +1,7 @@
-import React, { createContext, useContext, useEffect, useState, ReactNode, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useLayoutEffect, useState, ReactNode, useCallback } from 'react';
 import { authApi, CurrentUser } from '@/api/auth';
 import { signupApi, SignupRequest } from '@/api/signup';
+import { setLookPerson } from '@/utils/myLook';
 import { SESSION_ENDED_EVENT, clearSessionEndedNotice } from '@/api/sessionEnd';
 
 interface AuthContextType {
@@ -26,6 +27,14 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [error, setError] = useState<string | null>(null);
 
   const isAuthenticated = !!user;
+
+  // Each person has their own look (ARCHITECTURE section 100). Before the
+  // paint, so nobody sees the last person's. While the first check runs, the
+  // page keeps the look it opened with.
+  const personId = user?.id ?? null;
+  useLayoutEffect(() => {
+    if (!isLoading) setLookPerson(personId);
+  }, [isLoading, personId]);
 
   // Check if we have a stored token and fetch user info
   const refreshUser = useCallback(async () => {

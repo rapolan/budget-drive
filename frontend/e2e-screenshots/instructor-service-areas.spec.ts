@@ -17,7 +17,7 @@ const STUDENT_NAME = 'Marcus Lee'; // seeded pickup zip 90012 (Los Angeles)
 const OUT_OF_AREA_ZIP = '10001'; // NYC - guaranteed not to include Marcus Lee's LA pickup zip
 
 async function setTheme(page: Page, theme: 'light' | 'dark') {
-  await page.evaluate((t) => localStorage.setItem('theme', t), theme);
+  await page.emulateMedia({ colorScheme: theme });
   await page.reload();
 }
 

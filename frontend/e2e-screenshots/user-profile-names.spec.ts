@@ -85,16 +85,17 @@ const THEMES = ['light', 'dark'] as const;
 
 async function openAs(context: BrowserContext, session: Session | null, theme: string): Promise<Page> {
   await context.addInitScript(
-    ({ token, tenantId, themeName }) => {
+    ({ token, tenantId }) => {
       if (token) {
         window.localStorage.setItem('auth_token', token);
         window.localStorage.setItem('tenant_id', tenantId);
       }
-      window.localStorage.setItem('theme', themeName);
     },
-    { token: session?.token ?? '', tenantId: session?.tenantId ?? '', themeName: theme }
+    { token: session?.token ?? '', tenantId: session?.tenantId ?? '' }
   );
-  return context.newPage();
+  const page = await context.newPage();
+  await page.emulateMedia({ colorScheme: theme as 'light' | 'dark' });
+  return page;
 }
 
 const shot = (page: Page, name: string, viewport: string, theme: string) =>
