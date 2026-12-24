@@ -6,7 +6,7 @@ import { dayNumber, longDay, shortName, shortWeekday, timesInWords, type OpenTim
 import { format12Hour, toDateOnlyString } from '@/utils/timeFormat';
 
 interface WeekGridProps {
-  /** What the table is called: "Lessons, Jan 11 to 16". */
+  /** What the table is called: "Lessons, Jan 10 to 16". */
   label: string;
   dates: string[];
   today: string;

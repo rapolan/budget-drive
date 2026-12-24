@@ -33,9 +33,12 @@ const A_SUNDAY = '2023-01-01';
 /** 0 is Sunday. */
 export const weekday = (date: string): number => ((daysBetween(A_SUNDAY, date) % 7) + 7) % 7;
 
-/** Monday to Sunday. tenantNow.weekStart is a Sunday, so it is not used here. */
+/**
+ * The one week rule: Sunday to Saturday, for any day of it. For today it is
+ * tenantNow.weekStart to weekEnd, which the server works out by the same rule.
+ */
 export function weekOf(date: string): DateRange {
-  const start = addCalendarDays(date, -((weekday(date) + 6) % 7));
+  const start = addCalendarDays(date, -weekday(date));
   return { start, end: addCalendarDays(start, 6) };
 }
 export const monthOf = (date: string): DateRange => getMonthBoundaries(date, 0);

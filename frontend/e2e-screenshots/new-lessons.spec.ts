@@ -28,8 +28,6 @@ const sessions = {} as Record<Role, { token: string; tenantId: string }>;
 
 test.describe.configure({ mode: 'serial' });
 
-
-
 test.beforeAll(async ({ request }) => {
   const file = path.join(os.tmpdir(), 'bdp-local-env', 'bdp_local_test.json');
   const { logins } = JSON.parse(fs.readFileSync(file, 'utf8')) as { logins: { role: string; email: string; password: string }[] };
@@ -127,6 +125,9 @@ const problems = (page: Page) =>
     return [...new Set(out)];
   });
 
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const firstThree = (texts: string[]) => texts.map((t) => t.trim().slice(0, 3));
+
 const lessonOn = (page: Page, name: string) => main(page).getByRole('button', { name: new RegExp(`^${name},`) });
 
 for (const scheme of ['light', 'dark'] as const) {
@@ -144,6 +145,20 @@ for (const scheme of ['light', 'dark'] as const) {
           await settle(page);
           expect.soft(await problems(page), `${size} ${view}`).toEqual([]);
           await page.screenshot({ path: `${OUT}/${role}-${size}-${view.toLowerCase()}-${scheme}.png` });
+          if (view === 'Days') {
+            const days = page.getByRole('group', { name: 'Day' }).getByRole('button');
+            expect(firstThree(await days.allInnerTexts())).toEqual(DAYS);
+            for (const day of await days.all()) expect((await day.boundingBox())!.width, `${size} day button`).toBeGreaterThanOrEqual(44);
+          }
+          if (view === 'Week') {
+            expect(firstThree(await page.getByRole('columnheader').allInnerTexts()).slice(1)).toEqual(DAYS);
+          }
+          if (view === 'Week' && size >= 1366) {
+            const cut = await page.locator('td li span').evaluateAll((spans) => spans.filter((e) => e.getClientRects().length && e.scrollWidth > e.clientWidth).map((e) => e.parentElement!.innerText));
+            expect(cut, 'times, names and states in full').toEqual([]);
+            await expect(page.locator('td').getByText('Mark', { exact: true }).first()).toBeVisible();
+            await expect(page.locator('td').getByText('Now', { exact: true }).first()).toBeVisible();
+          }
           if (view === 'Week' && size === 1366) {
             const inside = await page.locator('table').evaluate((t) => t.parentElement!.scrollHeight <= t.parentElement!.clientHeight && document.querySelector('.frame-main')!.scrollHeight <= document.querySelector('.frame-main')!.clientHeight);
             expect(inside, 'a normal week fits without scrolling').toBe(true);
@@ -211,6 +226,19 @@ test('the pictures: week, day and phone', async ({ browser }) => {
   await settle(phone.page);
   await phone.page.screenshot({ path: `${OUT}/render-phone.png` });
   await phone.page.context().close();
+});
+
+test("next week's Sunday: open times only for the two who work then", async ({ browser }) => {
+  const { page, bad } = await open(browser, 'owner', 1366, 'light');
+  await page.getByRole('button', { name: 'Next week' }).click();
+  await expect(page.getByRole('button', { name: /^Sun \d+, 0 lessons/ })).toBeVisible();
+  await page.getByRole('button', { name: /open times? for Luis Ortega on Sunday/ }).waitFor();
+  await settle(page);
+  const sundays = await page.locator('tbody tr').evaluateAll((rows) => rows.map((row) => `${row.children[0].textContent}: ${row.children[1].textContent}`));
+  expect(sundays).toEqual(['Dana Kim: ', 'Devon Ashby: ', 'Luis Ortega: +2 open', 'Marcus Webb: +2 open', 'Renee Cole: ']);
+  await page.screenshot({ path: `${OUT}/next-week-sunday.png` });
+  expect(bad).toEqual([]);
+  await page.context().close();
 });
 
 test('book from an open time, mark, reschedule and cancel: the calendar follows', async ({ browser }) => {

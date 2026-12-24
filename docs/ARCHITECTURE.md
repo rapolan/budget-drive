@@ -4140,14 +4140,16 @@ Tests: TESTING.md §2.142.
 
 | View | Laptop (1024px and up) | Phone |
 |---|---|---|
-| Week (opens here) | `WeekGrid`: a row per instructor, a column per day | the day list |
-| Day | Home's `DayGrid` with its `calendar` options | `TodayList` with a button per day (opens here) |
+| Week (opens here) | `WeekGrid`: a row per instructor, seven columns, Sunday to Saturday | the day list |
+| Day | Home's `DayGrid` with its `calendar` options | `TodayList` with seven day buttons, Sunday to Saturday (opens here) |
 | Month | `MonthView` | the same, counts only |
 | List | `LessonsList`: the old table, search and filters | the same |
 
 The view and the instructor are kept for the session (`lessons-view-mode`, `lessons-calendar-instructor-filter`). Old values are converted by `savedView`: table and cards open List, calendar opens Month, weekly opens Week, anything else Week.
 
-**Dates shown.** Week and Day read `GET /lessons/date-range` for Monday to Sunday, Month for the whole month; never the newest 50. The answer is stored with its own first and last day, so while the next one loads, the old lessons stay under the old dates. Sunday has a column only when that week has a Sunday lesson or an active instructor has Sunday hours. Rows are active instructors plus anyone with a lesson in view. Names come from `lesson.studentName` (§47) and `GET /instructors`, which is not paged.
+**One week rule** (fix/week-starts-sunday): `weekOf` in `utils/lessonsCalendar.ts`, Sunday to Saturday, so a Sunday belongs to the week it starts. For today it gives the same days as `tenantNow.weekStart` and `weekEnd` (§7), which List's This Week filter uses. The columns, phone buttons, title, dates loaded, open times and List's "This Week" heading all come from it. Don't write a second one. All seven days always show, also an empty Sunday; an instructor without Sunday hours has a blank Sunday, never "0 open" or "closed". Home's week line is not a week but the seven days from today; its links carry a date, so they open in the right week.
+
+**Dates shown.** Week and Day read `GET /lessons/date-range` for that week, Month for the whole month; never the newest 50. The answer is stored with its own first and last day, so while the next one loads, the old lessons stay under the old dates. Rows are active instructors plus anyone with a lesson in view. Names come from `lesson.studentName` (§47) and `GET /instructors`, which is not paged.
 
 **date-range is exact.** `getLessonsByDateRange` compares with `$2::date`/`$3::date` and returns `l.date::text`. Before, the dates went through a JS `Date`, so a server not running in UTC answered for the wrong days. A parameter that is not a calendar date is a 400.
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { installSchool, lessonOn, quiet, removeSchool, renderLessons, school, schoolNow, sent, THURSDAY } from '@/test/lessonsPage';
+import { installSchool, lessonOn, quiet, removeSchool, renderLessons, school, schoolNow, sent, slot, THURSDAY } from '@/test/lessonsPage';
 import { LessonsPage } from './Lessons';
 
 // The Lessons page's top row and Week (docs/ARCHITECTURE.md §105).
@@ -22,8 +22,8 @@ const shownDates = () => screen.getByTestId('shown-dates').textContent;
 describe('the top row', () => {
   it('opens on this week, with one solid button and none of the old boxes', async () => {
     renderLessons(<LessonsPage />);
-    expect(await headings()).toEqual(['Mon 110', 'Tue 120', 'Wed 130', 'Thu 14 today0', 'Fri 150', 'Sat 160']);
-    expect(shownDates()).toBe('Jan 11 to 16');
+    expect(await headings()).toEqual(['Sun 100', 'Mon 110', 'Tue 120', 'Wed 130', 'Thu 14 today0', 'Fri 150', 'Sat 160']);
+    expect(shownDates()).toBe('Jan 10 to 16');
     expect(screen.getByRole('heading', { level: 1, name: 'Lessons' })).toBeInTheDocument();
     expect(within(screen.getByRole('group', { name: 'View' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['Day', 'Week', 'Month', 'List']);
     expect(screen.getByRole('button', { name: 'Week' })).toHaveAttribute('aria-pressed', 'true');
@@ -126,7 +126,7 @@ describe('the week', () => {
     school.lessons.push(lessonOn(THURSDAY, 'Twin Y', '20:00', '21:00'));
     renderLessons(<LessonsPage />);
     await screen.findByText('Twin Y.');
-    const cell = within(screen.getAllByRole('row')[1]).getAllByRole('cell')[3];
+    const cell = within(screen.getAllByRole('row')[1]).getAllByRole('cell')[4];
     const lines = within(cell).getAllByRole('listitem').map((li) => li.textContent);
     expect(lines).toHaveLength(13);
     expect(lines[0]).toContain('9:00');
@@ -134,24 +134,60 @@ describe('the week', () => {
   });
 
   describe('Sunday', () => {
-    it('is left out of a week without one', async () => {
-      school.hours = [{ instructorId: 'i-dana', dayOfWeek: 1, startTime: '08:00:00', endTime: '17:00:00', isActive: true }];
+    const DANA_SUNDAYS = { instructorId: 'i-dana', dayOfWeek: 0, startTime: '08:00:00', endTime: '17:00:00', isActive: true };
+    const NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const dayNames = async () => (await headings()).map((h) => h!.slice(0, 3));
+    /** The text of each instructor's Sunday. */
+    const sundays = () => screen.getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[0].textContent);
+
+    it('is first, and blank, in a week without one', async () => {
+      school.hours = [{ ...DANA_SUNDAYS, dayOfWeek: 1 }];
       renderLessons(<LessonsPage />);
-      expect(await headings()).toHaveLength(6);
+      expect(await dayNames()).toEqual(NAMES);
       await quiet();
-      expect(await headings()).toHaveLength(6);
+      expect(await dayNames()).toEqual(NAMES);
+      expect(sundays()).toEqual(['', '']);
     });
-    it('is there when it has a lesson', async () => {
-      school.lessons = [lessonOn('2027-01-17', 'Ava Mitchell', '08:00', '10:00')];
+    it('shows its lesson, in the week it starts', async () => {
+      school.lessons = [lessonOn('2027-01-10', 'Ava Mitchell', '08:00', '10:00', { status: 'completed' })];
       renderLessons(<LessonsPage />);
       await screen.findByText('Ava M.');
-      expect((await headings()).pop()).toBe('Sun 171');
-      expect(shownDates()).toBe('Jan 11 to 17');
+      expect(await dayNames()).toEqual(NAMES);
+      expect((await headings())[0]).toBe('Sun 101');
+      expect(shownDates()).toBe('Jan 10 to 16');
     });
-    it('is there when someone works Sundays', async () => {
-      school.hours = [{ instructorId: 'i-dana', dayOfWeek: 0, startTime: '08:00:00', endTime: '17:00:00', isActive: true }];
+    it('is never in the week before', async () => {
+      school.lessons = [lessonOn('2027-01-17', 'Ava Mitchell', '08:00', '10:00')];
       renderLessons(<LessonsPage />);
-      await waitFor(async () => expect(await headings()).toHaveLength(7));
+      expect(await screen.findByText('No lessons this week')).toBeInTheDocument();
+      expect(screen.queryByText('Ava M.')).not.toBeInTheDocument();
+      later();
+      expect(await screen.findByText('Ava M.')).toBeInTheDocument();
+      expect((await headings())[0]).toBe('Sun 171');
+      expect(shownDates()).toBe('Jan 17 to 23');
+    });
+    it('is first when someone works Sundays, and only they have open times', async () => {
+      school.hours = [DANA_SUNDAYS];
+      school.slots = [slot('i-dana', '2027-01-17', '09:00', '11:00')];
+      renderLessons(<LessonsPage />);
+      expect(await dayNames()).toEqual(NAMES);
+      later();
+      expect(await screen.findByRole('button', { name: '1 open time for Dana Kim on Sunday, January 17: 9:00 AM. Book it' })).toBeInTheDocument();
+      expect(await dayNames()).toEqual(NAMES);
+      // Luis has no Sunday hours: nothing, not "0 open" or "closed".
+      expect(sundays()).toEqual(['+1 open', '']);
+    });
+    it('is where the page opens when today is Sunday', async () => {
+      school.tenantNow = schoolNow('2027-01-17', '09:00');
+      renderLessons(<LessonsPage />);
+      expect(await headings()).toEqual(['Sun 17 today0', 'Mon 180', 'Tue 190', 'Wed 200', 'Thu 210', 'Fri 220', 'Sat 230']);
+      expect(shownDates()).toBe('Jan 17 to 23');
+    });
+    it('is six days back when today is Saturday, the last column', async () => {
+      school.tenantNow = schoolNow('2027-01-16', '09:00');
+      renderLessons(<LessonsPage />);
+      expect(await headings()).toEqual(['Sun 100', 'Mon 110', 'Tue 120', 'Wed 130', 'Thu 140', 'Fri 150', 'Sat 16 today0']);
+      expect(shownDates()).toBe('Jan 10 to 16');
     });
   });
 
@@ -194,7 +230,7 @@ describe('the lessons are those of the dates shown', () => {
   it('asks for the week, not for the newest 50', async () => {
     renderLessons(<LessonsPage />);
     await week();
-    expect(sent('GET /lessons/date-range').map((c) => c.query)).toEqual([{ startDate: '2027-01-11', endDate: '2027-01-17' }]);
+    expect(sent('GET /lessons/date-range').map((c) => c.query)).toEqual([{ startDate: '2027-01-10', endDate: '2027-01-16' }]);
     expect(sent('GET /lessons')).toEqual([]);
     // Names come with the lessons, so no capped list of students is read.
     expect(sent('GET /students')).toEqual([]);
@@ -235,29 +271,37 @@ describe('the lessons are those of the dates shown', () => {
     later();
     await act(async () => {});
     expect(screen.getByText('Ava M.')).toBeInTheDocument();
-    expect(shownDates()).toBe('Jan 11 to 16');
-    expect((await headings())[0]).toBe('Mon 110');
+    expect(shownDates()).toBe('Jan 10 to 16');
+    expect((await headings())[0]).toBe('Sun 100');
     await act(async () => release());
     expect(await screen.findByText('Zoe A.')).toBeInTheDocument();
     expect(screen.queryByText('Ava M.')).not.toBeInTheDocument();
-    expect(shownDates()).toBe('Jan 18 to 23');
+    expect(shownDates()).toBe('Jan 17 to 23');
   });
 });
 
 describe('weeks in any browser zone', () => {
   const realTz = process.env.TZ;
+  // The browser's own date is years off as well, near midnight.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2031-07-05T23:59:00Z') });
+  });
   afterEach(() => {
+    vi.useRealTimers();
     process.env.TZ = realTz;
   });
 
   describe.each(['UTC', 'America/New_York', 'Asia/Tokyo', 'Pacific/Kiritimati', 'Pacific/Pago_Pago', 'Europe/London'])('browser in %s', (zone) => {
     it.each([
       // today, what is asked for, the dates shown, first and last heading
-      ['spring forward', '2027-03-14', '2027-03-08', '2027-03-14', 'Mar 8 to 14', 'Mon 8', 'Sun 14'],
-      ['fall back', '2027-11-07', '2027-11-01', '2027-11-07', 'Nov 1 to 7', 'Mon 1', 'Sun 7'],
-      ['a Monday', '2027-03-15', '2027-03-15', '2027-03-21', 'Mar 15 to 21', 'Mon 15', 'Sun 21'],
-      ['New Year', '2027-12-31', '2027-12-27', '2028-01-02', 'Dec 27 to Jan 2, 2028', 'Mon 27', 'Sun 2'],
-      ['a leap day', '2028-02-29', '2028-02-28', '2028-03-05', 'Feb 28 to Mar 5', 'Mon 28', 'Sun 5'],
+      ['spring forward', '2027-03-14', '2027-03-14', '2027-03-20', 'Mar 14 to 20', 'Sun 14', 'Sat 20'],
+      ['the day before spring forward', '2027-03-13', '2027-03-07', '2027-03-13', 'Mar 7 to 13', 'Sun 7', 'Sat 13'],
+      ['fall back', '2027-11-07', '2027-11-07', '2027-11-13', 'Nov 7 to 13', 'Sun 7', 'Sat 13'],
+      ['the day before fall back', '2027-11-06', '2027-10-31', '2027-11-06', 'Oct 31 to Nov 6', 'Sun 31', 'Sat 6'],
+      ['a Monday', '2027-03-15', '2027-03-14', '2027-03-20', 'Mar 14 to 20', 'Sun 14', 'Sat 20'],
+      ['a month end', '2027-08-31', '2027-08-29', '2027-09-04', 'Aug 29 to Sep 4', 'Sun 29', 'Sat 4'],
+      ['New Year', '2027-12-31', '2027-12-26', '2028-01-01', 'Dec 26 to Jan 1, 2028', 'Sun 26', 'Sat 1'],
+      ['a leap day', '2028-02-29', '2028-02-27', '2028-03-04', 'Feb 27 to Mar 4', 'Sun 27', 'Sat 4'],
     ])('%s', async (_name, today, from, to, shown, first, last) => {
       process.env.TZ = zone;
       school.tenantNow = schoolNow(today, '09:00');
@@ -286,11 +330,17 @@ describe('weeks in any browser zone', () => {
     const after = lessonOn('2026-03-02', 'After Today', '08:00', '10:00');
     school.lessons = [before, after, lessonOn(today, 'On Today', '10:00', '11:00', { status: 'completed' })];
     renderLessons(<LessonsPage />);
-    expect(await screen.findByRole('button', { name: /^Before Today,.*mark this$/ })).toBeInTheDocument();
+    // A Sunday starts its week, so "before" is a week back; a Saturday ends it.
+    const sunday = today === '2026-03-01';
+    const seesBefore = async () => expect(await screen.findByRole('button', { name: /^Before Today,.*mark this$/ })).toBeInTheDocument();
+    const seesAfter = async () => expect(await screen.findByRole('button', { name: /^After Today,.*upcoming$/ })).toBeInTheDocument();
+    await (sunday ? seesAfter() : seesBefore());
     const current = screen.getAllByRole('columnheader').filter((h) => h.getAttribute('aria-current') === 'date');
     expect(current.map((h) => h.textContent)).toEqual([`${today === '2026-03-01' ? 'Sun 1' : 'Sat 28'} today1`]);
-    later();
-    expect(await screen.findByRole('button', { name: /^After Today,.*upcoming$/ })).toBeInTheDocument();
+    expect(current[0]).toBe(screen.getAllByRole('columnheader')[sunday ? 1 : 7]);
+    if (sunday) earlier();
+    else later();
+    await (sunday ? seesBefore() : seesAfter());
     fireEvent.click(screen.getByRole('button', { name: 'Today' }));
     fireEvent.click(screen.getByRole('button', { name: 'Month' }));
     const [name, first, last, day] = today === '2026-03-01' ? ['March 2026', '2026-03-01', '2026-03-31', 'Sunday, March 1'] : ['February 2026', '2026-02-01', '2026-02-28', 'Saturday, February 28'];
@@ -304,12 +354,46 @@ describe('weeks in any browser zone', () => {
     renderLessons(<LessonsPage />);
     await week();
     earlier();
-    await waitFor(() => expect(shownDates()).toBe('Jan 4 to 9'));
+    await waitFor(() => expect(shownDates()).toBe('Jan 3 to 9'));
     earlier();
-    await waitFor(() => expect(shownDates()).toBe('Dec 28 to Jan 2'));
+    await waitFor(() => expect(shownDates()).toBe('Dec 27 to Jan 2'));
     earlier();
-    await waitFor(() => expect(shownDates()).toBe('Dec 21 to 26, 2026'));
+    await waitFor(() => expect(shownDates()).toBe('Dec 20 to 26, 2026'));
     fireEvent.click(screen.getByRole('button', { name: 'Today' }));
-    await waitFor(() => expect(shownDates()).toBe('Jan 11 to 16'));
+    await waitFor(() => expect(shownDates()).toBe('Jan 10 to 16'));
   });
+
+  // From before one clock change, over New Year, to after the next one.
+  it.each(['America/Los_Angeles', 'Pacific/Kiritimati'])('earlier and later never skip or repeat a day (browser in %s)', async (zone) => {
+    process.env.TZ = zone;
+    renderLessons(<LessonsPage />);
+    // Each week once: a week seen again is also read again.
+    const asked = () => [...new Set(sent('GET /lessons/date-range').map((c) => c.query.startDate))];
+    const seen: string[][] = [];
+    const see = async (weeks: number) => {
+      await waitFor(() => expect(asked()).toHaveLength(weeks));
+      await waitFor(() => expect(screen.getByRole('table').closest('[aria-busy]')).toBeNull());
+      seen.push((await headings()).map((h) => h!.replace(/( today)?0$/, '')));
+    };
+    await week();
+    await see(1);
+    for (let i = 2; i <= 12; i += 1) {
+      earlier();
+      await see(i);
+    }
+    // Back in one go, then on.
+    fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+    await waitFor(() => expect(shownDates()).toBe('Jan 10 to 16'));
+    for (let i = 13; i <= 22; i += 1) {
+      later();
+      await see(i);
+    }
+    const weeks = asked().map((start, i) => ({ start, days: seen[i] })).sort((a, b) => a.start.localeCompare(b.start));
+    expect([weeks[0].start, weeks[21].start]).toEqual(['2026-10-25', '2027-03-21']);
+    const expected = Array.from({ length: 22 * 7 }, (_, i) => {
+      const d = new Date(Date.UTC(2026, 9, 25 + i));
+      return `${d.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' })} ${d.getUTCDate()}`;
+    });
+    expect(weeks.flatMap((w) => w.days)).toEqual(expected);
+  }, 20_000);
 });

@@ -300,7 +300,7 @@ describe('open times', () => {
     await quiet();
     // From today: a day that is over has nothing open.
     expect(sent('POST /availability/find-slots').map((c) => c.body)).toEqual([
-      { startDate: '2027-01-14T00:00:00Z', endDate: '2027-01-17T23:59:59Z', duration: 90 },
+      { startDate: '2027-01-14T00:00:00Z', endDate: '2027-01-16T23:59:59Z', duration: 90 },
     ]);
   });
 
