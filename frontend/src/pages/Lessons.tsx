@@ -9,7 +9,7 @@ import type { LessonsCalendarViewRef } from '@/components/lessons';
 import { SmartBookingForm } from '@/components/scheduling/SmartBookingForm';
 import { InstructorWeeklySchedule } from '@/components/scheduling/InstructorWeeklySchedule';
 import type { InstructorWeeklyScheduleRef } from '@/components/scheduling/InstructorWeeklySchedule';
-import { EmptyState, LoadingSpinner, FilterButton, BackButton, ToastContainer, DateRangeFilter, KeyboardShortcutsHelp, ModalShell } from '@/components/common';
+import { EmptyState, LoadingSpinner, FilterButton, BackButton, ToastContainer, DateRangeFilter, KeyboardShortcutsHelp, ModalShell, PageHeader } from '@/components/common';
 import type { DateRangeValue } from '@/components/common';
 import { AuditColumn } from '@/components/common/AuditColumn';
 import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
@@ -877,38 +877,36 @@ export const LessonsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <BackButton />
-          <h1 className="text-xl sm:text-2xl font-bold text-tx-primary mt-2">Lessons</h1>
-          <p className="mt-1 text-sm text-tx-muted">
-            Manage driving lessons and appointments
-          </p>
-        </div>
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-          {/* Keyboard Shortcuts Button */}
-          <button
-            onClick={() => setShowShortcutsHelp(true)}
-            className="flex items-center justify-center rounded-lg border border-edge p-2 text-tx-muted hover:bg-surface2 hover:text-tx-secondary transition-all"
-            title="Keyboard shortcuts (?)"
-          >
-            <Keyboard className="h-5 w-5" />
-          </button>
+      <PageHeader
+        back={<BackButton />}
+        title="Lessons"
+        subtitle="Manage driving lessons and appointments"
+        actions={
+          <>
+            {/* Keyboard Shortcuts Button */}
+            <button
+              onClick={() => setShowShortcutsHelp(true)}
+              className="flex items-center justify-center rounded-lg border border-edge p-2 text-tx-muted hover:bg-surface2 hover:text-tx-secondary transition-all"
+              title="Keyboard shortcuts (?)"
+            >
+              <Keyboard className="h-5 w-5" />
+            </button>
 
-          <Button
-            onClick={handleAddNew}
-          >
-            <Plus className="h-5 w-5 flex-shrink-0" />
-            Book New Lesson
-          </Button>
-        </div>
-      </div>
+            <Button
+              onClick={handleAddNew}
+            >
+              <Plus className="h-5 w-5 flex-shrink-0" />
+              Book New Lesson
+            </Button>
+          </>
+        }
+      />
 
       {/* Stats Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Today's Lessons */}
         <div 
-          className="bg-surface rounded-xl shadow-sm border border-edge p-4 hover:shadow-md transition-shadow cursor-pointer group"
+          className="page-card p-4 hover:shadow-md transition-shadow cursor-pointer group"
           onClick={() => handleStatCardClick('today')}
         >
           <div className="flex items-center justify-between">
@@ -930,7 +928,7 @@ export const LessonsPage: React.FC = () => {
 
         {/* This Week */}
         <div 
-          className="bg-surface rounded-xl shadow-sm border border-edge p-4 hover:shadow-md transition-shadow cursor-pointer group"
+          className="page-card p-4 hover:shadow-md transition-shadow cursor-pointer group"
           onClick={() => {
             setStatusFilter('scheduled');
             setViewMode('weekly');
@@ -950,7 +948,7 @@ export const LessonsPage: React.FC = () => {
 
         {/* Completed This Month */}
         <div 
-          className="bg-surface rounded-xl shadow-sm border border-edge p-4 hover:shadow-md transition-shadow cursor-pointer group"
+          className="page-card p-4 hover:shadow-md transition-shadow cursor-pointer group"
           onClick={() => handleStatCardClick('completed')}
         >
           <div className="flex items-center justify-between">
@@ -969,7 +967,7 @@ export const LessonsPage: React.FC = () => {
 
         {/* Active Bookings */}
         <div 
-          className="bg-surface rounded-xl shadow-sm border border-edge p-4 hover:shadow-md transition-shadow cursor-pointer group"
+          className="page-card p-4 hover:shadow-md transition-shadow cursor-pointer group"
           onClick={() => handleStatCardClick('scheduled')}
         >
           <div className="flex items-center justify-between">
@@ -1022,7 +1020,7 @@ export const LessonsPage: React.FC = () => {
       />
 
       {/* Status Filter - Show in all views */}
-      <div className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl bg-surface p-4 shadow-sm border border-edge">
+      <div className="page-card flex flex-col sm:flex-row sm:items-center gap-3 p-4">
         <div className="flex items-center gap-3">
           <span className="text-sm font-medium text-tx-secondary">Status:</span>
         </div>
@@ -1404,7 +1402,7 @@ export const LessonsPage: React.FC = () => {
 
       {/* Table View */}
       {viewMode === 'table' && (
-      <div className="rounded-xl bg-surface shadow-sm border border-edge overflow-hidden">
+      <div className="page-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-edge border-separate border-spacing-0">
             <thead className="bg-surface2/80">
@@ -1565,7 +1563,7 @@ export const LessonsPage: React.FC = () => {
 
       {/* Pagination - Only show in table view */}
       {viewMode === 'table' && data?.pagination && data.pagination.totalPages > 1 && (
-        <div className="flex items-center justify-between rounded-xl bg-surface px-4 py-3 shadow-sm border border-edge">
+        <div className="page-card flex items-center justify-between px-4 py-3">
           <div className="text-sm text-tx-secondary">
             {filteredLessons?.length} of {data.pagination.total} lessons
             {statusFilter !== 'all' && <span className="text-tx-muted ml-1">(filtered)</span>}

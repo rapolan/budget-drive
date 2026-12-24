@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { PageHeader } from '@/components/common';
 import { useQuery } from '@tanstack/react-query';
 import { instructorsApi } from '@/api';
 import {
@@ -35,17 +36,10 @@ export const SchedulingPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-3xl font-bold text-tx-primary">Scheduling Configuration</h1>
-          <p className="text-tx-secondary mt-1">
-            Manage instructor availability, time off, and calendar sync
-          </p>
-        </div>
-      </div>
+      <PageHeader title="Scheduling Configuration" subtitle="Manage instructor availability, time off, and calendar sync" />
 
       {/* Instructor Selector */}
-      <div className="bg-surface rounded-lg shadow p-4">
+      <div className="page-card p-4">
         <label className="block text-sm font-medium text-tx-secondary mb-2">
           Select Instructor
         </label>
@@ -67,7 +61,7 @@ export const SchedulingPage: React.FC = () => {
       </div>
 
       {/* Tabs */}
-      <div className="bg-surface rounded-lg shadow">
+      <div className="page-card">
         <div className="border-b border-edge">
           <nav className="flex -mb-px overflow-x-auto">
             {tabs.map((tab) => (

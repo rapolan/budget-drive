@@ -1,4 +1,5 @@
 import React from 'react';
+import { PageHeader } from '@/components/common';
 import { useQuery } from '@tanstack/react-query';
 import { Phone, Mail, MapPin, FileText, AlertCircle } from 'lucide-react';
 import { instructorsApi } from '@/api';
@@ -50,10 +51,9 @@ export const InstructorMyProfilePage: React.FC = () => {
 
   return (
     <div className="max-w-2xl">
-      <h1 className="text-xl font-semibold text-tx-primary mb-1">My Profile</h1>
-      <p className="text-sm text-tx-muted mb-4">{instructor.fullName}</p>
+      <PageHeader className="mb-4" title="My Profile" subtitle={instructor.fullName} />
 
-      <div className="bg-surface border border-edge rounded-lg p-4 mb-4 space-y-3">
+      <div className="page-card p-4 mb-4 space-y-3">
         <h2 className="text-sm font-semibold text-tx-primary mb-2">Contact Info</h2>
         <div className="flex items-center gap-2 text-sm text-tx-secondary">
           <Phone className="h-4 w-4 text-tx-muted" />
@@ -73,7 +73,7 @@ export const InstructorMyProfilePage: React.FC = () => {
         )}
       </div>
 
-      <div className="bg-surface border border-edge rounded-lg p-4 mb-4">
+      <div className="page-card p-4 mb-4">
         <div className="flex items-center gap-2 mb-2">
           <FileText className="h-4 w-4 text-purple-600" />
           <h2 className="text-sm font-semibold text-tx-primary">Driving School Instructor License</h2>

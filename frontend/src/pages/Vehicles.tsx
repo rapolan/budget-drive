@@ -4,7 +4,7 @@ import { Plus, Search, Edit, Trash2, Car, LayoutGrid, LayoutList, Gauge, Hash } 
 import { vehiclesApi } from '@/api';
 import type { Vehicle } from '@/types';
 import { VehicleModal } from '@/components/vehicles/VehicleModal';
-import { EmptyState, LoadingSpinner, BackButton } from '@/components/common';
+import { EmptyState, LoadingSpinner, BackButton, PageHeader } from '@/components/common';
 import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 import { useSessionState } from '@/hooks/useSessionState';
 import { Button } from '@/components/common/Button';
@@ -87,43 +87,41 @@ export const VehiclesPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <BackButton />
-          <h1 className="text-xl sm:text-2xl font-bold text-tx-primary mt-2">Vehicles</h1>
-          <p className="mt-1 text-sm text-tx-muted">
-            Manage your driving school vehicles
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          {/* View Toggle */}
-          <div className="flex items-center gap-1 rounded-lg border border-edge bg-surface p-1">
-            <button
+      <PageHeader
+        back={<BackButton />}
+        title="Vehicles"
+        subtitle="Manage your driving school vehicles"
+        actions={
+          <>
+            {/* View Toggle */}
+            <div className="flex items-center gap-1 rounded-lg border border-edge bg-surface p-1">
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`p-2 rounded-md transition-colors ${viewMode === 'table' ? 'bg-primary/10 text-primary' : 'text-tx-muted hover:text-tx-secondary'}`}
+                title="Table view"
+              >
+                <LayoutList className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('cards')}
+                className={`p-2 rounded-md transition-colors ${viewMode === 'cards' ? 'bg-primary/10 text-primary' : 'text-tx-muted hover:text-tx-secondary'}`}
+                title="Card view"
+              >
+                <LayoutGrid className="h-4 w-4" />
+              </button>
+            </div>
+            <Button
               type="button"
-              onClick={() => setViewMode('table')}
-              className={`p-2 rounded-md transition-colors ${viewMode === 'table' ? 'bg-primary/10 text-primary' : 'text-tx-muted hover:text-tx-secondary'}`}
-              title="Table view"
+              onClick={handleAddNew}
             >
-              <LayoutList className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('cards')}
-              className={`p-2 rounded-md transition-colors ${viewMode === 'cards' ? 'bg-primary/10 text-primary' : 'text-tx-muted hover:text-tx-secondary'}`}
-              title="Card view"
-            >
-              <LayoutGrid className="h-4 w-4" />
-            </button>
-          </div>
-          <Button
-            type="button"
-            onClick={handleAddNew}
-          >
-            <Plus className="h-5 w-5 flex-shrink-0" />
-            Add Vehicle
-          </Button>
-        </div>
-      </div>
+              <Plus className="h-5 w-5 flex-shrink-0" />
+              Add Vehicle
+            </Button>
+          </>
+        }
+      />
 
       {/* Search */}
       <div className="flex items-center rounded-lg border border-edge-strong bg-surface px-4 py-2 focus-within:ring-2 focus-within:ring-primary focus-within:border-primary transition-all">
@@ -259,7 +257,7 @@ export const VehiclesPage: React.FC = () => {
 
       {/* Table */}
       {viewMode === 'table' && (
-      <div className="rounded-lg bg-surface shadow">
+      <div className="page-card">
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-edge">
           <thead className="bg-surface2">

@@ -83,7 +83,7 @@ export const PaymentPeriodSummaryPanel: React.FC<PaymentPeriodSummaryPanelProps>
       )}
 
       {period?.kind === 'none' ? (
-        <div role="status" className="bg-surface rounded-xl shadow-sm border border-edge p-4 text-sm text-tx-secondary">
+        <div role="status" className="page-card p-4 text-sm text-tx-secondary">
           {period.message}
         </div>
       ) : isError ? (
@@ -99,7 +99,7 @@ export const PaymentPeriodSummaryPanel: React.FC<PaymentPeriodSummaryPanelProps>
       ) : (
         <>
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-            <div className="bg-surface rounded-xl shadow-sm border border-edge p-4">
+            <div className="page-card p-4">
               <div className="p-2 bg-status-success-bg rounded-lg w-fit">
                 <DollarSign className="h-5 w-5 text-status-success-text" />
               </div>
@@ -113,7 +113,7 @@ export const PaymentPeriodSummaryPanel: React.FC<PaymentPeriodSummaryPanelProps>
               </div>
             </div>
 
-            <div className="bg-surface rounded-xl shadow-sm border border-edge p-4">
+            <div className="page-card p-4">
               <div className="p-2 bg-status-warning-bg rounded-lg w-fit">
                 <Undo2 className="h-5 w-5 text-status-warning-text" />
               </div>
@@ -127,7 +127,7 @@ export const PaymentPeriodSummaryPanel: React.FC<PaymentPeriodSummaryPanelProps>
               </div>
             </div>
 
-            <div className="bg-surface rounded-xl shadow-sm border border-edge p-4">
+            <div className="page-card p-4">
               <div className="p-2 bg-status-info-bg rounded-lg w-fit">
                 <TrendingUp className="h-5 w-5 text-primary" />
               </div>
@@ -139,7 +139,7 @@ export const PaymentPeriodSummaryPanel: React.FC<PaymentPeriodSummaryPanelProps>
               </div>
             </div>
 
-            <div className="bg-surface rounded-xl shadow-sm border border-edge p-4">
+            <div className="page-card p-4">
               <div className="p-2 bg-status-danger-bg rounded-lg w-fit">
                 <CreditCard className="h-5 w-5 text-status-danger-text" />
               </div>
@@ -151,7 +151,7 @@ export const PaymentPeriodSummaryPanel: React.FC<PaymentPeriodSummaryPanelProps>
               </div>
             </div>
 
-            <div className="bg-surface rounded-xl shadow-sm border border-edge p-4">
+            <div className="page-card p-4">
               <div className="p-2 bg-status-info-bg rounded-lg w-fit">
                 <Wallet className="h-5 w-5 text-primary" />
               </div>
@@ -166,7 +166,7 @@ export const PaymentPeriodSummaryPanel: React.FC<PaymentPeriodSummaryPanelProps>
 
           {/* Collected by method - simple proportional bars, period-scoped. */}
           {summary && summary.collectedByMethod.length > 0 && (
-            <div className="bg-surface rounded-xl shadow-sm border border-edge p-4">
+            <div className="page-card p-4">
               <h3 className="text-sm font-semibold text-tx-primary mb-3">Collected by Method</h3>
               <div className="space-y-2">
                 {summary.collectedByMethod.map((row) => {

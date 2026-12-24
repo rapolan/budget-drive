@@ -385,7 +385,7 @@ export const LessonsCalendarView = forwardRef<LessonsCalendarViewRef, LessonsCal
       {/* Instructor Filter - matches the weekly view's existing filter, so
           an admin can see one instructor's schedule at a time here too. */}
       {instructors.length > 0 && (
-        <div className="flex items-center gap-2 bg-surface rounded-xl p-4 border border-edge shadow-sm flex-wrap">
+        <div className="page-card flex items-center gap-2 p-4 flex-wrap">
           <Users className="h-4 w-4 text-tx-muted flex-shrink-0" />
           <div className="flex gap-1.5 flex-wrap">
             <button
@@ -430,7 +430,7 @@ export const LessonsCalendarView = forwardRef<LessonsCalendarViewRef, LessonsCal
         </div>
       )}
 
-      <div className="rounded-xl bg-surface p-6 shadow-sm border border-edge">
+      <div className="page-card p-6">
         {/* Calendar Header */}
         <div className="mb-6 flex items-center justify-between">
           <h2 className="text-2xl font-bold text-tx-primary">

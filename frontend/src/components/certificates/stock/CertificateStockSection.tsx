@@ -129,7 +129,7 @@ export const CertificateStockSection: React.FC<{ permissions: StockPermissions }
         {summary.withInstructors.length === 0 ? (
           <p className="text-sm text-tx-muted">No forms are out with instructors.</p>
         ) : (
-          <div className="rounded-xl border border-edge bg-surface divide-y divide-edge">
+          <div className="page-card divide-y divide-edge">
             {summary.withInstructors.map((h) => (
               <div key={h.instructorId} className="px-4 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -226,7 +226,7 @@ export const CertificateStockSection: React.FC<{ permissions: StockPermissions }
 };
 
 const Stat: React.FC<{ label: string; value: number }> = ({ label, value }) => (
-  <div className="rounded-xl border border-edge bg-surface p-3">
+  <div className="page-card p-3">
     <p className="text-xs font-medium text-tx-muted">{label}</p>
     <p className="mt-0.5 text-xl font-bold text-tx-primary">{value}</p>
   </div>
@@ -249,7 +249,7 @@ const BatchCard: React.FC<{
     ['Lost or stolen', c.lostStolen],
   ];
   return (
-    <div className="rounded-xl border border-edge bg-surface">
+    <div className="page-card">
       <div className="px-4 py-3 flex flex-col lg:flex-row lg:items-center gap-3">
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-tx-primary">

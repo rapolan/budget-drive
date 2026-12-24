@@ -59,7 +59,7 @@ export const CreditsToRefundList: React.FC<CreditsToRefundListProps> = ({ onOpen
   if (isLoading || rows.length === 0) return null;
 
   return (
-    <div className="bg-surface rounded-xl shadow-sm border border-edge p-4">
+    <div className="page-card p-4">
       <h3 className="text-sm font-semibold text-tx-primary mb-3 flex items-center gap-2">
         <Wallet className="h-4 w-4 text-status-warning-text" />
         Credits to refund

@@ -32,7 +32,7 @@ interface PaymentReceiptDocumentProps {
  */
 export const PaymentReceiptDocument: React.FC<PaymentReceiptDocumentProps> = ({ receipt, businessName }) => {
   return (
-    <div className="rounded-xl border border-edge-glass/60 bg-surface p-8">
+    <div className="font-document rounded-xl border border-edge-glass/60 bg-surface p-8">
       <div className="text-center border-b border-edge pb-6 mb-6">
         <p className="text-lg font-semibold text-tx-primary">{businessName}</p>
         <h1 className="text-xl font-semibold text-tx-primary mt-2">Payment Receipt</h1>

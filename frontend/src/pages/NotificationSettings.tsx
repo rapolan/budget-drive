@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { PageHeader } from '@/components/common';
 import { Bell, Mail, MessageSquare, Save, TestTube } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 
@@ -63,15 +64,13 @@ export const NotificationSettingsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-tx-primary">Notification Settings</h1>
-        <p className="mt-1 text-sm text-tx-muted">
-          Configure how and when notifications are sent to students, instructors, and admins
-        </p>
-      </div>
+      <PageHeader
+        title="Notification Settings"
+        subtitle="Configure how and when notifications are sent to students, instructors, and admins"
+      />
 
       {/* Email Notification Settings */}
-      <div className="rounded-lg bg-surface p-6 shadow">
+      <div className="page-card p-6">
         <div className="mb-6 flex items-center">
           <Mail className="mr-3 h-6 w-6 text-primary" />
           <div>
@@ -196,7 +195,7 @@ export const NotificationSettingsPage: React.FC = () => {
       </div>
 
       {/* SMS Notifications (Future Feature) */}
-      <div className="rounded-lg bg-surface p-6 shadow opacity-50">
+      <div className="page-card p-6 opacity-50">
         <div className="mb-6 flex items-center">
           <MessageSquare className="mr-3 h-6 w-6 text-tx-muted" />
           <div>
@@ -246,7 +245,7 @@ export const NotificationSettingsPage: React.FC = () => {
       </div>
 
       {/* Recipient Settings */}
-      <div className="rounded-lg bg-surface p-6 shadow">
+      <div className="page-card p-6">
         <div className="mb-6 flex items-center">
           <Bell className="mr-3 h-6 w-6 text-primary" />
           <div>
@@ -324,7 +323,7 @@ export const NotificationSettingsPage: React.FC = () => {
       </div>
 
       {/* Action Buttons */}
-      <div className="flex items-center justify-between rounded-lg bg-surface p-6 shadow">
+      <div className="page-card flex items-center justify-between p-6">
         <button
           onClick={handleTestEmail}
           className="flex items-center rounded-md border border-edge-strong px-4 py-2 text-sm font-medium text-tx-secondary hover:bg-surface2"

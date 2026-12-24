@@ -357,7 +357,7 @@ See `docs/ARCHITECTURE.md` §24 for the full list and the evidence behind each d
 
 ### A Dedicated Experience for Instructors
 
-An instructor logging in used to land on the exact same owner/admin Dashboard as everyone else, with only a few pieces hidden - the full sidebar (Payments, Certificates, Team Settings, other instructors' data, the whole-school Students list) was all still there and, worse, several of those pages were reachable and even writable by direct API call regardless of what the nav showed. Instructors now get their own focused home: three items only - **My Schedule**, **My Students**, **My Profile**.
+An instructor logging in used to land on the exact same owner/admin Dashboard as everyone else, with only a few pieces hidden - the full sidebar (Payments, Certificates, Team Settings, other instructors' data, the whole-school Students list) was all still there and, worse, several of those pages were reachable and even writable by direct API call regardless of what the nav showed. Instructors now get their own focused home, with their own short menu: **Today** (My Schedule), **Students**, **Certificates** (when the school has certificates on) and **Profile**.
 
 **My Schedule** is the landing page, opening straight into today - the exact same Now / Needs-marking / Upcoming / Completed-today view and Complete/No-show/Cancel actions every other schedule surface in the app already uses, just scoped to this instructor's own lessons, with a compact week-ahead strip above it to jump to another day.
 

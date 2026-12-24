@@ -20,7 +20,7 @@ import { getStudentContactDisplay } from '@/utils/studentContact';
 import { isReadyToMarkComplete, isReadyToMarkDeComplete, MARK_COMPLETE_BUTTON_CLASSES } from '@/utils/studentActionEligibility';
 import { bucketTimePreference } from '@/utils/timePreferenceBucket';
 import { needsTurning18Alert } from '@/utils/turning18';
-import { EmptyState, LoadingSpinner, FilterButton, BackButton, ModalShell, Tabs, ActionMenu } from '@/components/common';
+import { EmptyState, LoadingSpinner, FilterButton, BackButton, ModalShell, Tabs, ActionMenu, PageHeader } from '@/components/common';
 import type { ActionMenuItem } from '@/components/common';
 import { AuditColumn } from '@/components/common/AuditColumn';
 import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
@@ -792,44 +792,42 @@ export const StudentsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <BackButton />
-          <h1 className="text-xl sm:text-2xl font-bold text-tx-primary mt-2">Students</h1>
-          <p className="mt-1 text-sm text-tx-muted">
-            Manage your driving school students and their guardians
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <div className="inline-flex rounded-lg border border-edge bg-surface2 p-1">
-            <button
+      <PageHeader
+        back={<BackButton />}
+        title="Students"
+        subtitle="Manage your driving school students and their guardians"
+        actions={
+          <>
+            <div className="inline-flex rounded-lg border border-edge bg-surface2 p-1">
+              <button
+                type="button"
+                onClick={() => setActiveView('students')}
+                className={`px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${
+                  activeView === 'students' ? 'bg-surface text-tx-primary shadow-sm' : 'text-tx-secondary hover:text-tx-primary'
+                }`}
+              >
+                Students
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('guardians')}
+                className={`px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${
+                  activeView === 'guardians' ? 'bg-surface text-tx-primary shadow-sm' : 'text-tx-secondary hover:text-tx-primary'
+                }`}
+              >
+                Guardians
+              </button>
+            </div>
+            <Button
               type="button"
-              onClick={() => setActiveView('students')}
-              className={`px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${
-                activeView === 'students' ? 'bg-surface text-tx-primary shadow-sm' : 'text-tx-secondary hover:text-tx-primary'
-              }`}
+              onClick={activeView === 'students' ? handleAddNew : handleAddGuardian}
             >
-              Students
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('guardians')}
-              className={`px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${
-                activeView === 'guardians' ? 'bg-surface text-tx-primary shadow-sm' : 'text-tx-secondary hover:text-tx-primary'
-              }`}
-            >
-              Guardians
-            </button>
-          </div>
-          <Button
-            type="button"
-            onClick={activeView === 'students' ? handleAddNew : handleAddGuardian}
-          >
-            <Plus className="h-5 w-5 flex-shrink-0" />
-            {activeView === 'students' ? 'Add Student' : 'Add Guardian'}
-          </Button>
-        </div>
-      </div>
+              <Plus className="h-5 w-5 flex-shrink-0" />
+              {activeView === 'students' ? 'Add Student' : 'Add Guardian'}
+            </Button>
+          </>
+        }
+      />
 
       {/* Search - shared between tabs. Typing 2+ characters overlays
           unified cross-type results (students AND guardians) regardless of
@@ -921,7 +919,7 @@ export const StudentsPage: React.FC = () => {
             Its actual tasks already live in Ready to Book (no lessons
             yet) and Needs Attention (needs guardian), so there's nothing
             distinct here to filter down to. */}
-        <div className="bg-surface rounded-xl shadow-sm border border-edge p-4">
+        <div className="page-card p-4">
           <div className="flex items-center justify-between">
             <div className="p-2 bg-status-info-bg rounded-lg transition-colors">
               <Users className="h-5 w-5 text-primary" />
@@ -959,7 +957,7 @@ export const StudentsPage: React.FC = () => {
         {/* Scheduled - Students with upcoming lessons. Green/success:
             "on track, all set", matching the status column's "scheduled"
             treatment (StudentStatusBadge / computeStudentStatus). */}
-        <div className="bg-surface rounded-xl shadow-sm border border-edge p-4 hover:shadow-md transition-shadow cursor-pointer group"
+        <div className="page-card p-4 hover:shadow-md transition-shadow cursor-pointer group"
              onClick={() => handleStatCardClick('scheduled')}>
           <div className="flex items-center justify-between">
             <div className="p-2 bg-status-success-bg rounded-lg group-hover:brightness-95 transition-colors">
@@ -980,7 +978,7 @@ export const StudentsPage: React.FC = () => {
         {/* Ready to Book - Students needing their next lesson. Blue/info:
             "neutral, between lessons", matching the status column's
             "ready_to_book" treatment (the calm between-lessons state). */}
-        <div className="bg-surface rounded-xl shadow-sm border border-edge p-4 hover:shadow-md transition-shadow cursor-pointer group"
+        <div className="page-card p-4 hover:shadow-md transition-shadow cursor-pointer group"
              onClick={() => handleStatCardClick('ready_to_book')}>
           <div className="flex items-center justify-between">
             <div className="p-2 bg-status-info-bg rounded-lg group-hover:brightness-95 transition-colors">
@@ -999,7 +997,7 @@ export const StudentsPage: React.FC = () => {
         </div>
 
         {/* Needs Attention */}
-        <div className="bg-surface rounded-xl shadow-sm border border-status-warning-border p-4 hover:shadow-md transition-shadow cursor-pointer group"
+        <div className="page-card border-status-warning-border p-4 hover:shadow-md transition-shadow cursor-pointer group"
              onClick={() => handleStatCardClick('needs_attention')}>
           <div className="flex items-center justify-between">
             <div className="p-2 bg-status-warning-bg rounded-lg group-hover:brightness-95 transition-colors">
@@ -1020,7 +1018,7 @@ export const StudentsPage: React.FC = () => {
         {/* Completed - gray/neutral, matching the status column's
             "completed" treatment (finished, not urgent - surface3/
             tx-secondary, not a color-coded status). */}
-        <div className="bg-surface rounded-xl shadow-sm border border-edge p-4 hover:shadow-md transition-shadow cursor-pointer group"
+        <div className="page-card p-4 hover:shadow-md transition-shadow cursor-pointer group"
              onClick={() => handleStatCardClick('completed')}>
           <div className="flex items-center justify-between">
             <div className="p-2 bg-surface3 rounded-lg group-hover:brightness-95 transition-colors">
@@ -1047,7 +1045,7 @@ export const StudentsPage: React.FC = () => {
           nor "unassigned" describes an online student. */}
       {programTab === 'de' && (
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-surface rounded-xl shadow-sm border border-edge p-4 hover:shadow-md transition-shadow cursor-pointer group"
+        <div className="page-card p-4 hover:shadow-md transition-shadow cursor-pointer group"
              onClick={() => handleStatCardClick('in_class')}>
           <div className="flex items-center justify-between">
             <div className="p-2 bg-status-info-bg rounded-lg group-hover:brightness-95 transition-colors">
@@ -1060,7 +1058,7 @@ export const StudentsPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="bg-surface rounded-xl shadow-sm border border-status-warning-border p-4 hover:shadow-md transition-shadow cursor-pointer group"
+        <div className="page-card border-status-warning-border p-4 hover:shadow-md transition-shadow cursor-pointer group"
              onClick={() => handleStatCardClick('unassigned')}>
           <div className="flex items-center justify-between">
             <div className="p-2 bg-status-warning-bg rounded-lg group-hover:brightness-95 transition-colors">
@@ -1073,7 +1071,7 @@ export const StudentsPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="bg-surface rounded-xl shadow-sm border border-edge p-4 hover:shadow-md transition-shadow cursor-pointer group"
+        <div className="page-card p-4 hover:shadow-md transition-shadow cursor-pointer group"
              onClick={() => handleStatCardClick('completed')}>
           <div className="flex items-center justify-between">
             <div className="p-2 bg-surface3 rounded-lg group-hover:brightness-95 transition-colors">
@@ -1086,7 +1084,7 @@ export const StudentsPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="bg-surface rounded-xl shadow-sm border border-status-warning-border p-4 hover:shadow-md transition-shadow cursor-pointer group"
+        <div className="page-card border-status-warning-border p-4 hover:shadow-md transition-shadow cursor-pointer group"
              onClick={() => handleStatCardClick('awaiting_cert')}>
           <div className="flex items-center justify-between">
             <div className="p-2 bg-status-warning-bg rounded-lg group-hover:brightness-95 transition-colors">
@@ -1103,7 +1101,7 @@ export const StudentsPage: React.FC = () => {
 
       {/* Status Filter & Sort - chip set swaps per tab; sort/view-toggle
           shell is shared. */}
-      <div className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl bg-surface p-4 shadow-sm border border-edge">
+      <div className="page-card flex flex-col sm:flex-row sm:items-center gap-3 p-4">
         <div className="flex items-center justify-between sm:justify-start gap-3">
           <span className="text-sm font-medium text-tx-secondary">Filter:</span>
           {/* View Toggle - Mobile only shows on the right */}
@@ -1521,7 +1519,7 @@ export const StudentsPage: React.FC = () => {
 
       {/* Table View */}
       {viewMode === 'table' && (
-      <div className="rounded-xl bg-surface shadow-sm border border-edge overflow-hidden">
+      <div className="page-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-white/20">
             <thead className="bg-surface/8">
@@ -1820,7 +1818,7 @@ export const StudentsPage: React.FC = () => {
 
       {/* Pagination */}
       {data?.pagination && data.pagination.totalPages > 1 && (
-        <div className="flex items-center justify-between rounded-xl bg-surface px-4 py-3 shadow-sm border border-edge">
+        <div className="page-card flex items-center justify-between px-4 py-3">
           <div className="text-sm text-tx-secondary">
             <span className="font-medium">{filteredStudents?.length || 0}</span> of{' '}
             <span className="font-medium">{data.pagination.total}</span> students

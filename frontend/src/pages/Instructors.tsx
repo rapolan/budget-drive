@@ -4,7 +4,7 @@ import { Plus, Search, Edit, Trash2, UserCheck, Calendar, TrendingUp, X, Mail, P
 import { instructorsApi, lessonsApi } from '@/api';
 import type { Instructor } from '@/types';
 import { InstructorModal } from '@/components/instructors/InstructorModal';
-import { EmptyState, LoadingSpinner, FilterButton, BackButton } from '@/components/common';
+import { EmptyState, LoadingSpinner, FilterButton, BackButton, PageHeader } from '@/components/common';
 import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 import { useSessionState } from '@/hooks/useSessionState';
 import { useTenant } from '@/contexts/TenantContext';
@@ -299,51 +299,49 @@ export const InstructorsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <BackButton />
-          <h1 className="text-xl sm:text-2xl font-bold text-tx-primary mt-2">Instructors</h1>
-          <p className="mt-1 text-sm text-tx-muted">
-            Manage your driving school instructors
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          {/* View Toggle */}
-          <div className="flex items-center gap-1 rounded-lg border border-edge bg-surface p-1">
-            <button
-              type="button"
-              onClick={() => setViewMode('table')}
-              className={`p-2 rounded-md transition-colors ${viewMode === 'table' ? 'bg-primary/10 text-primary' : 'text-tx-muted hover:text-tx-secondary'}`}
-              title="Table view"
-            >
-              <LayoutList className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('cards')}
-              className={`p-2 rounded-md transition-colors ${viewMode === 'cards' ? 'bg-primary/10 text-primary' : 'text-tx-muted hover:text-tx-secondary'}`}
-              title="Card view"
-            >
-              <LayoutGrid className="h-4 w-4" />
-            </button>
-          </div>
-          {canManageInstructors && (
-            <Button
-              type="button"
-              onClick={handleAddNew}
-            >
-              <Plus className="h-5 w-5 flex-shrink-0" />
-              Add Instructor
-            </Button>
-          )}
-        </div>
-      </div>
+      <PageHeader
+        back={<BackButton />}
+        title="Instructors"
+        subtitle="Manage your driving school instructors"
+        actions={
+          <>
+            {/* View Toggle */}
+            <div className="flex items-center gap-1 rounded-lg border border-edge bg-surface p-1">
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`p-2 rounded-md transition-colors ${viewMode === 'table' ? 'bg-primary/10 text-primary' : 'text-tx-muted hover:text-tx-secondary'}`}
+                title="Table view"
+              >
+                <LayoutList className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('cards')}
+                className={`p-2 rounded-md transition-colors ${viewMode === 'cards' ? 'bg-primary/10 text-primary' : 'text-tx-muted hover:text-tx-secondary'}`}
+                title="Card view"
+              >
+                <LayoutGrid className="h-4 w-4" />
+              </button>
+            </div>
+            {canManageInstructors && (
+              <Button
+                type="button"
+                onClick={handleAddNew}
+              >
+                <Plus className="h-5 w-5 flex-shrink-0" />
+                Add Instructor
+              </Button>
+            )}
+          </>
+        }
+      />
 
       {/* Stats Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Active Instructors */}
         <div 
-          className="bg-surface rounded-xl shadow-sm border border-edge p-4 hover:shadow-md transition-shadow cursor-pointer group"
+          className="page-card p-4 hover:shadow-md transition-shadow cursor-pointer group"
           onClick={() => handleStatCardClick('active')}
         >
           <div className="flex items-center justify-between">
@@ -359,7 +357,7 @@ export const InstructorsPage: React.FC = () => {
 
         {/* Lessons This Month */}
         <div 
-          className="bg-surface rounded-xl shadow-sm border border-edge p-4 hover:shadow-md transition-shadow cursor-pointer group"
+          className="page-card p-4 hover:shadow-md transition-shadow cursor-pointer group"
           onClick={() => handleStatCardClick('active')}
         >
           <div className="flex items-center justify-between">
@@ -378,7 +376,7 @@ export const InstructorsPage: React.FC = () => {
 
         {/* Top Performer */}
         <div 
-          className="bg-surface rounded-xl shadow-sm border border-edge p-4 hover:shadow-md transition-shadow cursor-pointer group"
+          className="page-card p-4 hover:shadow-md transition-shadow cursor-pointer group"
           onClick={() => handleStatCardClick('active')}
         >
           <div className="flex items-center justify-between">
@@ -403,7 +401,7 @@ export const InstructorsPage: React.FC = () => {
             attention is still just approaching expiry. Clicking filters
             the list to those instructors (see handleLicenseCardClick). */}
         <div
-          className="bg-surface rounded-xl shadow-sm border border-edge p-4 hover:shadow-md transition-shadow cursor-pointer group"
+          className="page-card p-4 hover:shadow-md transition-shadow cursor-pointer group"
           onClick={handleLicenseCardClick}
         >
           <div className="flex items-center justify-between">
@@ -448,7 +446,7 @@ export const InstructorsPage: React.FC = () => {
       </div>
 
       {/* Status Filter */}
-      <div className="flex items-center gap-3 rounded-xl bg-surface p-4 shadow-sm border border-edge">
+      <div className="page-card flex items-center gap-3 p-4">
         <span className="text-sm font-medium text-tx-secondary">Status:</span>
         <div className="flex flex-wrap gap-2">
           <FilterButton
@@ -619,7 +617,7 @@ export const InstructorsPage: React.FC = () => {
 
       {/* Table */}
       {viewMode === 'table' && (
-      <div ref={tableRef} className="rounded-xl bg-surface shadow-sm border border-edge overflow-hidden">
+      <div ref={tableRef} className="page-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-edge">
             <thead className="bg-surface2">

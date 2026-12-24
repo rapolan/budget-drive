@@ -3,7 +3,7 @@ import { test, expect, type Browser, type Page, type APIRequestContext } from '@
 /**
  * feat/approvals (docs/ARCHITECTURE.md §73), at phone (375) and desktop (1280):
  *   - staff: request a refund from the payment history menu (the request
- *     dialog, nothing changes); "My requests" shows it waiting; the sidebar
+ *     dialog, nothing changes); "My requests" shows it waiting; the menu
  *     count; Certificates offers "Prepare for review", never Record void.
  *   - owner: "Waiting for approval"; decline needs a reason; approve a void;
  *     a request whose payment changed since it was asked shows both versions

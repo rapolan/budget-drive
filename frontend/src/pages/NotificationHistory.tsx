@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Bell, RefreshCw, AlertCircle, CheckCircle, XCircle, Mail, Clock } from 'lucide-react';
 import { getNotificationHistory, processNotificationQueue } from '../api/notifications';
-import { BackButton } from '@/components/common';
+import { BackButton, PageHeader } from '@/components/common';
 import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 import { Button } from '@/components/common/Button';
 
@@ -79,16 +79,15 @@ export default function NotificationHistory() {
   };
 
   return (
-    <div className="min-h-screen bg-surface2 p-8">
-      <div className="max-w-7xl mx-auto">
+    <div>
+      <div>
         {/* Header */}
-        <div className="mb-8">
-          <BackButton />
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mt-2">
-            <div className="flex items-center space-x-3">
-              <Bell className="w-6 h-6 sm:w-8 sm:h-8 text-primary" />
-              <h1 className="text-xl sm:text-3xl font-bold text-tx-primary">Notification History</h1>
-            </div>
+        <PageHeader
+          className="mb-6"
+          back={<BackButton />}
+          title="Notification History"
+          subtitle="View sent and failed email notifications. BDP fee: 1 satoshi per notification."
+          actions={
             <Button
               onClick={handleProcessQueue}
               disabled={isProcessing}
@@ -96,16 +95,13 @@ export default function NotificationHistory() {
               <RefreshCw className={`w-4 h-4 flex-shrink-0 ${isProcessing ? 'animate-spin' : ''}`} />
               <span>{isProcessing ? 'Processing...' : 'Process Queue'}</span>
             </Button>
-          </div>
-          <p className="mt-2 text-sm sm:text-base text-tx-secondary">
-            View sent and failed email notifications. BDP fee: 1 satoshi per notification.
-          </p>
-        </div>
+          }
+        />
 
         {/* Stats Cards */}
         {data?.stats && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 mb-8">
-            <div className="bg-surface rounded-lg shadow p-6">
+            <div className="page-card p-6">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm font-medium text-tx-secondary">Total Sent</p>
@@ -115,7 +111,7 @@ export default function NotificationHistory() {
               </div>
             </div>
 
-            <div className="bg-surface rounded-lg shadow p-6">
+            <div className="page-card p-6">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm font-medium text-tx-secondary">Failed</p>
@@ -125,7 +121,7 @@ export default function NotificationHistory() {
               </div>
             </div>
 
-            <div className="bg-surface rounded-lg shadow p-6">
+            <div className="page-card p-6">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm font-medium text-tx-secondary">Pending</p>
@@ -135,7 +131,7 @@ export default function NotificationHistory() {
               </div>
             </div>
 
-            <div className="bg-surface rounded-lg shadow p-6 border-2 border-status-info-border">
+            <div className="page-card p-6 border-2 border-status-info-border">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm font-medium text-tx-secondary">BDP Fees</p>
@@ -151,7 +147,7 @@ export default function NotificationHistory() {
         )}
 
         {/* Filter Tabs */}
-        <div className="bg-surface rounded-lg shadow mb-6">
+        <div className="page-card mb-6">
           <div className="border-b border-edge">
             <nav className="flex space-x-8 px-6" aria-label="Tabs">
               {['all', 'sent', 'failed'].map((tab) => (
@@ -172,7 +168,7 @@ export default function NotificationHistory() {
         </div>
 
         {/* Notifications Table */}
-        <div className="bg-surface rounded-lg shadow overflow-hidden">
+        <div className="page-card overflow-hidden">
           {isLoading ? (
             <div className="flex items-center justify-center py-12">
               <RefreshCw className="w-8 h-8 text-primary animate-spin" />

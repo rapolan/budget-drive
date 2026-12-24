@@ -31,7 +31,7 @@ export const OwedToYou: React.FC<{ flags: FeeFlagForInstructor[] | undefined; to
   const rows = [...all.filter((f) => f.status === 'outstanding'), ...all.filter((f) => f.status !== 'outstanding')];
 
   return (
-    <section aria-labelledby="owed-to-you-heading" className="mb-4 rounded-lg border border-edge bg-surface p-3">
+    <section aria-labelledby="owed-to-you-heading" className="page-card mb-4 p-3">
       <h2 id="owed-to-you-heading" className="text-sm font-semibold text-tx-primary mb-2">
         Owed to you
       </h2>

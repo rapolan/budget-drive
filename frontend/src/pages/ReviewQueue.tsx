@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, UserX, XCircle, ClipboardCheck } from 'lucide-react';
 import { dashboardApi, lessonsApi } from '@/api';
 import type { ReviewQueueDay, ReviewQueueLesson } from '@/api/dashboard';
-import { BackButton, Button, EmptyState, LoadingSpinner } from '@/components/common';
+import { BackButton, Button, EmptyState, LoadingSpinner, PageHeader } from '@/components/common';
 import { formatShortDate, format12Hour } from '@/utils/timeFormat';
 
 /**
@@ -51,14 +51,11 @@ export const ReviewQueuePage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <BackButton to="/" />
-
-      <div>
-        <h1 className="text-xl font-semibold text-tx-primary">Review Queue</h1>
-        <p className="mt-1 text-sm text-tx-muted">
-          Past lessons that still need a status - mark each Completed, No-show, or Cancelled.
-        </p>
-      </div>
+      <PageHeader
+        back={<BackButton to="/" />}
+        title="Review Queue"
+        subtitle="Past lessons that still need a status - mark each Completed, No-show, or Cancelled."
+      />
 
       {isLoading && (
         <div className="flex justify-center py-12">
@@ -112,8 +109,8 @@ const ReviewQueueDayGroup: React.FC<ReviewQueueDayGroupProps> = ({
 }) => {
   return (
     <div
-      className={`rounded-xl border overflow-hidden ${
-        day.overdue ? 'border-status-warning-border bg-status-warning-bg' : 'border-edge bg-surface'
+      className={`page-card overflow-hidden ${
+        day.overdue ? 'border-status-warning-border bg-status-warning-bg' : ''
       }`}
     >
       <div className="px-5 py-3 flex items-center justify-between gap-3 border-b border-edge">
@@ -171,7 +168,7 @@ const ReviewQueueRow: React.FC<ReviewQueueRowProps> = ({ lesson, disabled, onCom
           {lesson.instructorName} - {format12Hour(lesson.startTime)}&ndash;{format12Hour(lesson.endTime)}
         </p>
       </div>
-      <div className="flex items-center gap-2 flex-shrink-0">
+      <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
         <Button variant="secondary" size="sm" disabled={disabled} onClick={onComplete}>
           <CheckCircle2 className="h-3.5 w-3.5" />
           Completed

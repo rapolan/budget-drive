@@ -4,7 +4,7 @@ import { Archive as ArchiveIcon, PauseCircle, RotateCcw, ExternalLink } from 'lu
 import { Link } from 'react-router-dom';
 import { studentsApi } from '@/api';
 import type { ArchiveReadyEntry, HeldStudentEntry, ArchivedStudentEntry } from '@/api/students';
-import { Button, EmptyState, LoadingSpinner, Tabs } from '@/components/common';
+import { Button, EmptyState, LoadingSpinner, Tabs, PageHeader } from '@/components/common';
 import type { TabItem } from '@/components/common';
 import { formatShortDate } from '@/utils/timeFormat';
 import { useSessionState } from '@/hooks/useSessionState';
@@ -153,14 +153,10 @@ export const ArchivePage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold text-tx-primary">Archive</h1>
-          <p className="mt-1 text-sm text-tx-muted">
-            Completed records recede from the working views here, fully retained and searchable - filing away, never deletion.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Archive"
+        subtitle="Completed records recede from the working views here, fully retained and searchable - filing away, never deletion."
+      />
 
       <Tabs items={TAB_ITEMS} activeValue={activeTab} onChange={setActiveTab} aria-label="Archive view" />
 
@@ -219,7 +215,7 @@ export const ArchivePage: React.FC = () => {
           )}
 
           {!worklistLoading && worklist.length > 0 && (
-            <div className="rounded-xl border border-edge bg-surface divide-y divide-edge overflow-hidden">
+            <div className="page-card divide-y divide-edge overflow-hidden">
               {worklist.map((entry) => (
                 <ArchiveWorklistRow
                   key={entry.studentId}
@@ -256,7 +252,7 @@ export const ArchivePage: React.FC = () => {
           )}
 
           {!heldLoading && held.length > 0 && (
-            <div className="rounded-xl border border-edge bg-surface divide-y divide-edge overflow-hidden">
+            <div className="page-card divide-y divide-edge overflow-hidden">
               {held.map((entry) => (
                 <div key={entry.studentId} className="px-5 py-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
                   <div className="flex-1 min-w-0">
@@ -310,7 +306,7 @@ export const ArchivePage: React.FC = () => {
                 const isExpanded = yearOverrides.get(year) ?? defaultExpanded;
 
                 return (
-                  <div key={year} className="rounded-xl border border-edge bg-surface overflow-hidden">
+                  <div key={year} className="page-card overflow-hidden">
                     <button
                       type="button"
                       onClick={() => toggleYear(year, isExpanded)}

@@ -6,7 +6,7 @@ import { paymentsApi } from '@/api';
 import { authApi } from '@/api/auth';
 import { reloadPage } from '@/utils/reloadPage';
 import {
-  ANA, BEN, ELI, PEOPLE, haveSession, installFakes, openApp, removeFakes, server, signIn, signOut, signedIn, tokenFor,
+  ANA, BEN, ELI, PEOPLE, device, haveSession, installFakes, openApp, removeFakes, server, signIn, signOut, signedIn, tokenFor,
   type Answer, type Call, type Person,
 } from '@/test/lookApp';
 
@@ -91,9 +91,9 @@ function gate() {
 
 /** Everything a person could read on the page, at every change of it. */
 function watchScreen() {
-  const seen: string[] = [document.body.textContent + document.title];
-  const observer = new MutationObserver(() => seen.push(document.body.textContent + document.title));
-  observer.observe(document, { childList: true, subtree: true, characterData: true });
+  const seen: string[] = [document.body.innerHTML + document.title];
+  const observer = new MutationObserver(() => seen.push(document.body.innerHTML + document.title));
+  observer.observe(document, { childList: true, subtree: true, characterData: true, attributes: true });
   return { everShowed: (text: string) => seen.some((s) => s.includes(text)), stop: () => observer.disconnect() };
 }
 
@@ -199,6 +199,23 @@ describe('someone else signs in from another tab', () => {
     });
   });
 
+  it.each([
+    ['More', true, 'More'],
+    ['the account menu', true, 'Account menu'],
+    ['the phone sheet', false, 'Account menu'],
+    ['the booking form from the bar', false, 'Book'],
+  ])('with %s open, the message still replaces the whole page', async (_what, wide, button) => {
+    device.wide = wide;
+    haveSession(ANA);
+    openApp('/profile');
+    await signedIn(ANA);
+    await click(screen.getByRole('button', { name: button }));
+    await signsInElsewhere(BEN);
+    await expectOnlyTheMessage();
+    expect(screen.queryAllByRole('menu')).toEqual([]);
+    expect(screen.queryAllByRole('dialog')).toEqual([]);
+  });
+
   it('Continue reloads the page as the person now signed in, on their own first page', async () => {
     haveSession(ANA);
     openApp('/students');
@@ -213,7 +230,7 @@ describe('someone else signs in from another tab', () => {
     openApp(window.location.pathname);
     await signedIn(BEN);
     expect(stored()).toBe(tokenFor(BEN));
-    expect(screen.queryByText(ANA.fullName)).not.toBeInTheDocument();
+    expect(screen.queryByTitle(ANA.fullName)).not.toBeInTheDocument();
     expect(screen.queryByText(MESSAGE)).not.toBeInTheDocument();
   });
 
@@ -658,7 +675,7 @@ describe('ways in and out still work', () => {
     await act(async () => void window.dispatchEvent(new Event('focus')));
     await settle();
     expect(server.calls.slice(-1)[0].token).toBe(fresh);
-    expect(screen.getAllByText(ANA.fullName).length).toBeGreaterThan(0);
+    await signedIn(ANA);
   });
 
   it('a browser that blocks storage still opens the public pages', async () => {

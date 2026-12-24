@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { accountItem, avatar, openAllPages } from './frame';
 import { execSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -183,21 +184,26 @@ test('full signup -> onboarding wizard -> dashboard checklist flow, with real DB
   await page.screenshot({ path: 'e2e-screenshots/__screenshots__/dashboard-with-checklist-light.png' });
 
   // Dark mode screenshot - this app's dark mode is an explicit toggle
-  // (useTheme()/toggleTheme, Header.tsx's Sun/Moon button). Nothing
+  // (useTheme()/toggleTheme, the switch in the account menu). Nothing
   // earlier in this test has touched the theme, so it starts light here.
-  await expect(page.getByRole('button', { name: /switch to dark mode/i })).toBeVisible();
-  await page.getByRole('button', { name: /switch to dark mode/i }).click();
+  await avatar(page).click();
+  await accountItem(page, 'Switch to dark mode').click();
+  await page.keyboard.press('Escape');
   await expect(page.locator('html')).toHaveClass(/dark/);
   await expect(page.getByTestId('getting-started-checklist')).toBeVisible();
   await page.waitForTimeout(300);
   await page.screenshot({ path: 'e2e-screenshots/__screenshots__/dashboard-with-checklist-dark.png' });
-  await page.getByRole('button', { name: /switch to light mode/i }).click();
+  await avatar(page).click();
+  await accountItem(page, 'Switch to light mode').click();
+  await page.keyboard.press('Escape');
 
   // --- Classroom appears in the nav WITHOUT a reload ---
   // Already true at this point, since enabling Driver Education in step 2
-  // called refreshSettings() and Sidebar reads useTenant().settings
+  // called refreshSettings() and the menus read useTenant().settings
   // directly - but confirm explicitly rather than assume.
+  await openAllPages(page);
   await expect(page.getByRole('link', { name: 'Classroom' })).toBeVisible();
+  await page.keyboard.press('Escape');
 
   // --- Confirm real DB rows ---
   const tenantRows = queryDb('SELECT id, name, plan_tier FROM tenants WHERE name = $1', [SCHOOL_NAME]);

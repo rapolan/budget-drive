@@ -34,7 +34,7 @@ export const Dl803PrintPage: React.FC = () => {
   });
 
   return (
-    <div className="min-h-screen bg-white text-black p-6 print:p-0">
+    <div className="font-document min-h-screen bg-white text-black p-6 print:p-0">
       {isLoading && (
         <div className="flex justify-center py-12">
           <LoadingSpinner />

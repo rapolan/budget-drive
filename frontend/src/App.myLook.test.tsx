@@ -58,7 +58,7 @@ describe('two people on one browser', () => {
     await waitFor(() => expect(shown()).toEqual({ theme: 'dark', color: VIOLET }));
   });
 
-  it("the header button's choice belongs to the person who pressed it", async () => {
+  it("the account menu's light/dark choice belongs to the person who pressed it", async () => {
     openApp();
     await signIn(ANA);
     await pressThemeButton();
@@ -329,7 +329,7 @@ describe('the My look card', () => {
     expect(within(card).getByRole('heading', { name: 'My look' })).toHaveFocus();
   });
 
-  it('the header button and the card stay in step', async () => {
+  it('the account menu and the card stay in step', async () => {
     haveSession(ANA);
     openApp();
     await signedIn(ANA);
@@ -339,7 +339,8 @@ describe('the My look card', () => {
     await pressThemeButton();
     expect(radio('Light')).toBeChecked();
     await pick('Dark');
-    expect(screen.getByRole('button', { name: 'Switch to light mode' })).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Account menu' }));
+    expect(screen.getByRole('menuitem', { name: 'Switch to light mode' })).toBeInTheDocument();
     expect(savedLook(ANA)).toEqual({ mode: 'dark', color: null });
   });
 

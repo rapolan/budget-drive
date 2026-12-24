@@ -590,7 +590,9 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
           </div>
           {onCancel && (
             <button
+              type="button"
               onClick={onCancel}
+              aria-label="Close"
               className="p-2 text-tx-muted hover:text-tx-secondary hover:bg-surface2 rounded-lg transition-all"
             >
               <X className="h-5 w-5" />

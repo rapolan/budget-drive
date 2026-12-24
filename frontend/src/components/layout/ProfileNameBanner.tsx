@@ -28,7 +28,7 @@ export const ProfileNameBanner: React.FC = () => {
   return (
     <div
       role="status"
-      className="mb-4 flex items-start gap-3 rounded-lg border border-status-info-border bg-status-info-bg px-4 py-3 text-sm text-status-info-text"
+      className="mb-4 flex items-start gap-3 rounded-lg border max-lg:mr-16 border-status-info-border bg-status-info-bg px-4 py-3 text-sm text-status-info-text"
     >
       <Info className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden="true" />
       <p className="flex-1">

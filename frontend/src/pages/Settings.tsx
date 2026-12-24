@@ -4,6 +4,7 @@
  */
 
 import React, { useState } from 'react';
+import { PageHeader } from '@/components/common';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTenant } from '@/contexts/TenantContext';
 import { useAuth } from '@/contexts/AuthContext';
@@ -172,12 +173,7 @@ export const SettingsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div>
-        <h1 className="text-xl sm:text-3xl font-bold text-tx-primary">Settings</h1>
-        <p className="mt-1 text-sm text-tx-muted">
-          Manage your school's configuration and preferences
-        </p>
-      </div>
+      <PageHeader title="Settings" subtitle="Manage your school's configuration and preferences" />
 
       {/* Tabs */}
       <div className="border-b border-edge">
@@ -206,7 +202,7 @@ export const SettingsPage: React.FC = () => {
       </div>
 
       {/* Tab Content */}
-      <div className="bg-surface rounded-lg shadow p-6">
+      <div className="page-card p-6">
         {activeTab === 'general' && <OwnerOnly isOwner={isOwner}><GeneralSettings /></OwnerOnly>}
         {activeTab === 'team' && <TeamSettings />}
         {activeTab === 'scheduling' && <SchedulingSettings />}

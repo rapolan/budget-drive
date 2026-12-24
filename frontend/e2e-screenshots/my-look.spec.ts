@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { accountItem, avatar } from './frame';
 
 /**
  * "My look" (docs/ARCHITECTURE.md §100, TESTING.md §2.138) against
@@ -37,19 +38,19 @@ async function signIn(page: Page, role: string) {
 }
 
 async function signOut(page: Page) {
-  await page.getByRole('button', { name: 'Account menu' }).click();
-  await page.getByRole('menuitem', { name: 'Log out' }).click();
+  await avatar(page).click();
+  await accountItem(page, 'Log out').click();
   await page.waitForURL('**/login');
 }
 
 async function openCard(page: Page) {
-  await page.getByRole('button', { name: 'Account menu' }).click();
-  await page.getByRole('menuitem', { name: 'My look' }).click();
+  await avatar(page).click();
+  await accountItem(page, 'My look').click();
   await expect(page.locator('#my-look')).toBeInViewport({ ratio: 0.5 });
   await expect(page.locator('#my-look h2')).toBeFocused();
 }
 
-// The fake school never finished the setup wizard, which has no header; the
+// The fake school never finished the setup wizard, which has no menus; the
 // answer is changed on its way to the page, not in the database.
 test.beforeEach(async ({ context }) => {
   await context.route('**/tenant/settings', async (route) => {

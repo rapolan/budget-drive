@@ -73,7 +73,7 @@ export const MyLookCard: React.FC = () => {
     choose({ color: picked }, 'Another color');
   };
 
-  // Gone once the look changes some other way (the header button, another tab).
+  // Gone once the look changes some other way (the switch in the menus, another tab).
   let message = chosen?.look === look ? `Saved: ${chosen.name}.` : '';
   if (!saved) message = 'Your look could not be saved in this browser. It lasts until you close this page.';
 
@@ -84,7 +84,7 @@ export const MyLookCard: React.FC = () => {
     <section
       id="my-look"
       aria-labelledby={`${id}-heading`}
-      className="scroll-mt-4 space-y-5 rounded-lg border border-edge bg-surface p-4 sm:p-6"
+      className="page-card scroll-mt-4 space-y-5 p-4 sm:p-6"
     >
       <div>
         <h2 id={`${id}-heading`} tabIndex={-1} className="text-sm font-semibold text-tx-primary">

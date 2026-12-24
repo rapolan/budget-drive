@@ -12,7 +12,7 @@ import { CompleteLessonDialog } from '@/components/lessons/CompleteLessonDialog'
 import { OwesYouLines } from '@/components/instructors/InstructorStudentFees';
 import { useMyFeeFlagsByStudent } from '@/hooks/useMyFeeFlagsByStudent';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
-import { Button } from '@/components/common';
+import { Button, PageHeader } from '@/components/common';
 import { format12Hour, formatShortDate } from '@/utils/timeFormat';
 import type { Lesson } from '@/types';
 
@@ -131,12 +131,17 @@ export const InstructorMyTodayPage: React.FC = () => {
 
   return (
     <div>
-      <h1 className="text-xl font-semibold text-tx-primary mb-1">My Schedule</h1>
-      <p className="text-sm text-tx-muted mb-4">
-        {lessonsForSelectedDay.filter((l) => l.status === 'scheduled').length} lesson
-        {lessonsForSelectedDay.filter((l) => l.status === 'scheduled').length === 1 ? '' : 's'} scheduled
-        {activeDate === tenantNow.today ? ' today' : ` on ${activeDate}`}
-      </p>
+      <PageHeader
+        className="mb-4"
+        title="My Schedule"
+        subtitle={
+          <>
+            {lessonsForSelectedDay.filter((l) => l.status === 'scheduled').length} lesson
+            {lessonsForSelectedDay.filter((l) => l.status === 'scheduled').length === 1 ? '' : 's'} scheduled
+            {activeDate === tenantNow.today ? ' today' : ` on ${activeDate}`}
+          </>
+        }
+      />
 
       <WeekStrip
         lessons={lessons}
@@ -158,7 +163,7 @@ export const InstructorMyTodayPage: React.FC = () => {
       />
 
       {recentlyCompleted.length > 0 && (
-        <div className="mt-4 rounded-lg border border-edge bg-surface p-4">
+        <div className="page-card mt-4 p-4">
           <h2 className="text-sm font-semibold text-tx-primary">Recently completed</h2>
           <p className="text-xs text-tx-muted mb-2">You can add or edit an after-lesson note for 7 days.</p>
           <ul className="divide-y divide-edge">

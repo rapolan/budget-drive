@@ -81,7 +81,7 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
   };
 
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl bg-surface p-4 shadow-sm border border-edge">
+    <div className="page-card flex flex-col sm:flex-row sm:items-center gap-3 p-4">
       <div className="flex items-center gap-2">
         <Calendar className="h-4 w-4 text-tx-muted" />
         <span className="text-sm font-medium text-tx-secondary">Date:</span>

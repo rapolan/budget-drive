@@ -233,7 +233,7 @@ export const TodaysScheduleWidget: React.FC<TodaysScheduleWidgetProps> = ({
   const remainingLessons = scheduledLessons.length;
 
   return (
-    <div className="bg-surface border border-edge rounded-lg shadow-sm mb-4 overflow-hidden">
+    <div className="page-card mb-4 overflow-hidden">
       {/* Header - Always visible */}
       <button
         type="button"

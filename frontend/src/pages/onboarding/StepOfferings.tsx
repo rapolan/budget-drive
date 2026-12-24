@@ -12,7 +12,7 @@ interface StepOfferingsProps {
  * always on - no toggle needed, it's the base product. Driver Education
  * and certificate tracking are both off by default and can be turned on
  * here. Saving this step's enableDriverEducation=true is what makes
- * Classroom appear in the nav - Sidebar.tsx already reads this exact
+ * Classroom appear in the menus - layout/nav.ts already reads this exact
  * flag from TenantContext, so no extra wiring is needed beyond calling
  * refreshSettings() after the save.
  */
@@ -32,7 +32,7 @@ export const StepOfferings: React.FC<StepOfferingsProps> = ({ onContinue }) => {
     try {
       await tenantsApi.updateSettings({ enableDriverEducation, enableCertificates });
       // refreshSettings() - not just a cache invalidation - is what
-      // actually updates the value Sidebar.tsx's enableDriverEducation
+      // actually updates the value layout/nav.ts's enableDriverEducation
       // check reads from useTenant(), making Classroom appear in the
       // nav without a full page reload.
       await refreshSettings();

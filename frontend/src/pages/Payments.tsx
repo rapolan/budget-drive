@@ -5,7 +5,7 @@ import { DollarSign, Search, Plus, Check, X, LayoutGrid, LayoutList, Mail, Phone
 import { studentsApi, paymentsApi } from '@/api';
 import { PaymentModal, PaymentHistoryModal, PaymentPeriodSummaryPanel, WhoOwesYouList, CreditsToRefundList, PaymentRowActionsSheet } from '@/components/payments';
 import type { Student, WhoOwesYouRow } from '@/types';
-import { EmptyState, LoadingSpinner, BackButton, ToastContainer } from '@/components/common';
+import { EmptyState, LoadingSpinner, BackButton, ToastContainer, PageHeader } from '@/components/common';
 import type { DateRangeValue } from '@/components/common';
 import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 import { useSessionState } from '@/hooks/useSessionState';
@@ -144,12 +144,10 @@ export const PaymentsPage: React.FC = () => {
       return (
         <div className="space-y-6">
           {/* Header */}
-          <div>
-            <h1 className="text-2xl font-bold text-tx-primary">Payments & Balances</h1>
-            <p className="mt-1 text-sm text-tx-muted">
-              Track student payments and account balances
-            </p>
-          </div>
+          <PageHeader
+            title="Payments & Balances"
+            subtitle="Track student payments and account balances"
+          />
 
           {/* Auth Notice */}
           <div className="rounded-lg border-l-4 border-status-warning-border bg-status-warning-bg p-6">
@@ -497,60 +495,58 @@ export const PaymentsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <BackButton />
-          <h1 className="text-xl sm:text-2xl font-bold text-tx-primary mt-2">Payments & Balances</h1>
-          <p className="mt-1 text-sm text-tx-muted">
-            Track student payments and account balances
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          {/* View Toggle */}
-          <div className="flex items-center gap-1 rounded-lg border border-edge bg-surface p-1">
+      <PageHeader
+        back={<BackButton />}
+        title="Payments & Balances"
+        subtitle="Track student payments and account balances"
+        actions={
+          <>
+            {/* View Toggle */}
+            <div className="flex items-center gap-1 rounded-lg border border-edge bg-surface p-1">
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`p-2 rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-primary ${viewMode === 'table' ? 'bg-primary/10 text-primary' : 'text-tx-muted hover:text-tx-secondary'}`}
+                title="Table view"
+                aria-label="Table view"
+                aria-pressed={viewMode === 'table'}
+              >
+                <LayoutList className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('cards')}
+                className={`p-2 rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-primary ${viewMode === 'cards' ? 'bg-primary/10 text-primary' : 'text-tx-muted hover:text-tx-secondary'}`}
+                title="Card view"
+                aria-label="Card view"
+                aria-pressed={viewMode === 'cards'}
+              >
+                <LayoutGrid className="h-4 w-4" />
+              </button>
+            </div>
             <button
               type="button"
-              onClick={() => setViewMode('table')}
-              className={`p-2 rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-primary ${viewMode === 'table' ? 'bg-primary/10 text-primary' : 'text-tx-muted hover:text-tx-secondary'}`}
-              title="Table view"
-              aria-label="Table view"
-              aria-pressed={viewMode === 'table'}
+              onClick={handleExportCsv}
+              disabled={!canExport}
+              className="flex items-center justify-center rounded-lg border border-edge-strong bg-surface px-4 py-2 text-tx-secondary enabled:hover:bg-surface2 enabled:hover:scale-105 enabled:active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-all"
+              title="Export payments for the selected period as CSV"
             >
-              <LayoutList className="h-4 w-4" />
+              <Download className="mr-2 h-5 w-5 flex-shrink-0" />
+              Export CSV
             </button>
-            <button
+            <Button
               type="button"
-              onClick={() => setViewMode('cards')}
-              className={`p-2 rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-primary ${viewMode === 'cards' ? 'bg-primary/10 text-primary' : 'text-tx-muted hover:text-tx-secondary'}`}
-              title="Card view"
-              aria-label="Card view"
-              aria-pressed={viewMode === 'cards'}
+              onClick={() => {
+                setSelectedStudent(null);
+                setIsPaymentModalOpen(true);
+              }}
             >
-              <LayoutGrid className="h-4 w-4" />
-            </button>
-          </div>
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            disabled={!canExport}
-            className="flex items-center justify-center rounded-lg border border-edge-strong bg-surface px-4 py-2 text-tx-secondary enabled:hover:bg-surface2 enabled:hover:scale-105 enabled:active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-all"
-            title="Export payments for the selected period as CSV"
-          >
-            <Download className="mr-2 h-5 w-5 flex-shrink-0" />
-            Export CSV
-          </button>
-          <Button
-            type="button"
-            onClick={() => {
-              setSelectedStudent(null);
-              setIsPaymentModalOpen(true);
-            }}
-          >
-            <Plus className="h-5 w-5 flex-shrink-0" />
-            Record Payment
-          </Button>
-        </div>
-      </div>
+              <Plus className="h-5 w-5 flex-shrink-0" />
+              Record Payment
+            </Button>
+          </>
+        }
+      />
 
       {/* Period summary - chips (All Time/Today/This Week/This Month/Custom) plus
           Collected/Refunded/Net/Outstanding/Paid-not-yet-scheduled cards
@@ -586,7 +582,7 @@ export const PaymentsPage: React.FC = () => {
           period chip is selected above, whereas the panel's "Collected"
           card tracks whichever period is currently selected. */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="bg-surface rounded-xl shadow-sm border border-edge p-4">
+        <div className="page-card p-4">
           <div className="flex items-center justify-between">
             <div className="p-2 bg-status-success-bg rounded-lg">
               <DollarSign className="h-5 w-5 text-status-success-text" />
@@ -623,7 +619,7 @@ export const PaymentsPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="bg-surface rounded-xl shadow-sm border border-edge p-4">
+        <div className="page-card p-4">
           <div className="flex items-center justify-between">
             <div className="p-2 bg-status-info-bg rounded-lg">
               <Users className="h-5 w-5 text-primary" />
@@ -637,7 +633,7 @@ export const PaymentsPage: React.FC = () => {
       </div>
 
       {/* Filters */}
-      <div className="rounded-lg bg-surface p-4 shadow">
+      <div className="page-card p-4">
         <div className="grid gap-4 sm:grid-cols-2">
           {/* Search - also matches phone number, digits-only (item 6) */}
           <div className="flex items-center rounded-md border border-edge-strong bg-surface px-4 py-2">
@@ -848,7 +844,7 @@ export const PaymentsPage: React.FC = () => {
           card list renders instead (item 8), matching PaymentHistoryModal's
           own table/card breakpoint convention exactly. */}
       {viewMode === 'table' && (
-      <div className="rounded-lg bg-surface shadow">
+      <div className="page-card">
         {filteredStudents.length === 0 ? (
           <div className="py-2">
             <EmptyState

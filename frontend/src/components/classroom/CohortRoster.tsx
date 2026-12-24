@@ -98,7 +98,7 @@ export const CohortRoster: React.FC<CohortRosterProps> = ({ cohort, onCohortUpda
   });
 
   return (
-    <div className="rounded-xl border border-edge bg-surface">
+    <div className="page-card">
       <div className="p-4 border-b border-edge flex items-center justify-between gap-4">
         <div>
           <h2 className="text-sm font-semibold text-tx-primary">{cohort.name}</h2>

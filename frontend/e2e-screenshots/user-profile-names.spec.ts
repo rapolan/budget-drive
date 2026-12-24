@@ -1,7 +1,8 @@
 import { test, expect, request as playwrightRequest, type BrowserContext, type Page } from '@playwright/test';
+import { accountItem, accountPanel, avatar } from './frame';
 
 /**
- * Live walkthrough + screenshots for user-profile-names: the real header
+ * Live walkthrough + screenshots for user-profile-names: the real
  * identity and avatar menu, the My profile page, the "add your name" banner,
  * the accept-invite name field, and the Team page labels - in light and dark
  * mode, at desktop and phone width.
@@ -106,26 +107,23 @@ for (const viewport of VIEWPORTS) {
     test.describe(`${viewport.name} / ${theme}`, () => {
       test.use({ viewport: { width: viewport.width, height: viewport.height } });
 
-      test('header shows the real name, an initials avatar, and a menu with My profile and Log out', async ({ context }) => {
+      test('the avatar shows initials; its menu the real name, My profile and Log out', async ({ context }) => {
         const page = await openAs(context, staff, theme);
         await page.goto('/profile');
 
-        const avatar = page.getByRole('button', { name: 'Account menu' });
-        await expect(avatar).toHaveText('SO');
+        await expect(avatar(page)).toHaveText('SO');
         await expect(page.getByText('Admin User')).toHaveCount(0);
-        if (viewport.name === 'desktop') {
-          await expect(page.getByText(NAMED_STAFF.email).first()).toBeVisible();
-        }
 
-        await avatar.click();
-        const menu = page.getByRole('menu');
-        await expect(menu.getByRole('menuitem', { name: 'My profile' })).toBeVisible();
-        await expect(menu.getByRole('menuitem', { name: 'Log out' })).toBeVisible();
+        await avatar(page).click();
+        const menu = accountPanel(page);
+        await expect(menu.getByText(NAMED_STAFF.email)).toBeVisible();
+        await expect(accountItem(page, 'My profile')).toBeVisible();
+        await expect(accountItem(page, 'Log out')).toBeVisible();
         await expect(menu.getByText(NAMED_STAFF.name)).toBeVisible();
         await shot(page, 'menu', viewport.name, theme);
       });
 
-      test('My profile: edit name and phone, save, and the header updates at once', async ({ context }) => {
+      test('My profile: edit name and phone, save, and the avatar updates at once', async ({ context }) => {
         const page = await openAs(context, staff, theme);
         await page.goto('/profile');
 
@@ -136,15 +134,15 @@ for (const viewport of VIEWPORTS) {
         await expect(page.getByText('Profile saved.')).toBeVisible();
         await shot(page, 'profile', viewport.name, theme);
 
-        // Header follows the saved name without a reload.
+        // The avatar follows the saved name without a reload.
         await page.getByLabel('Full name').fill('Ana María Núñez');
         await page.getByRole('button', { name: 'Save changes' }).click();
-        await expect(page.getByRole('button', { name: 'Account menu' })).toHaveText('AN');
+        await expect(avatar(page)).toHaveText('AN');
 
         // restore so every run starts from the same state
         await page.getByLabel('Full name').fill(NAMED_STAFF.name);
         await page.getByRole('button', { name: 'Save changes' }).click();
-        await expect(page.getByRole('button', { name: 'Account menu' })).toHaveText('SO');
+        await expect(avatar(page)).toHaveText('SO');
       });
 
       test('a signed-in user with no name sees the banner and an email-letter avatar (instructor layout)', async ({ context }) => {
@@ -152,7 +150,7 @@ for (const viewport of VIEWPORTS) {
         await page.goto('/my/today');
 
         await expect(page.getByText('Add your name so your team can recognize you.')).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Account menu' })).toHaveText('I');
+        await expect(avatar(page)).toHaveText('I');
         await expect(page.getByText('Admin User')).toHaveCount(0);
         await shot(page, 'banner-instructor', viewport.name, theme);
 

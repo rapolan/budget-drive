@@ -35,6 +35,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useTenant } from '@/contexts/TenantContext';
 import { useLessonStatusActions } from '@/hooks/useLessonStatusActions';
 import { Button } from '@/components/common/Button';
+import { PageHeader } from '@/components/common/PageHeader';
 
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
@@ -290,48 +291,48 @@ export const DashboardPage: React.FC = () => {
   return (
     <div className="min-h-full">
 
-      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 space-y-6">
+      <div className="space-y-6">
 
         {/* ── Page title + quick actions ─────────────────────────────── */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-tx-primary">{tenantNow ? formatTenantDateLabel(tenantNow.today) : ''}</h1>
-            <p className="mt-1 text-sm text-tx-muted">
-              {todaysScheduledLessons.length === 0
-                ? 'No lessons scheduled today'
-                : `${todaysScheduledLessons.length} lesson${todaysScheduledLessons.length > 1 ? 's' : ''} scheduled today`}
-            </p>
-          </div>
-          {!isViewer && (
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => setIsStudentModalOpen(true)}
-              className="flex items-center gap-2 px-4 py-2 bg-surface border border-edge rounded-lg text-tx-secondary hover:bg-surface2 transition-colors text-sm font-medium"
-            >
-              <Plus className="h-4 w-4" />
-              Student
-            </button>
-            <Button
-              type="button"
-              onClick={() => setIsSmartBookingOpen(true)}
-            >
-              <CalendarIcon className="h-4 w-4" />
-              Schedule Lesson
-            </Button>
-            {!isInstructor && (
-              <button
-                type="button"
-                onClick={() => setIsPaymentModalOpen(true)}
-                className="flex items-center gap-2 px-4 py-2 bg-surface border border-edge rounded-lg text-tx-secondary hover:bg-surface2 transition-colors text-sm font-medium"
-              >
-                <DollarSign className="h-4 w-4" />
-                Payment
-              </button>
-            )}
-          </div>
-          )}
-        </div>
+        <PageHeader
+          title={tenantNow ? formatTenantDateLabel(tenantNow.today) : ''}
+          subtitle={
+            todaysScheduledLessons.length === 0
+              ? 'No lessons scheduled today'
+              : `${todaysScheduledLessons.length} lesson${todaysScheduledLessons.length > 1 ? 's' : ''} scheduled today`
+          }
+          actions={
+            !isViewer && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setIsStudentModalOpen(true)}
+                  className="flex items-center gap-2 px-4 py-2 bg-surface border border-edge rounded-lg text-tx-secondary hover:bg-surface2 transition-colors text-sm font-medium"
+                >
+                  <Plus className="h-4 w-4" />
+                  Student
+                </button>
+                <Button
+                  type="button"
+                  onClick={() => setIsSmartBookingOpen(true)}
+                >
+                  <CalendarIcon className="h-4 w-4" />
+                  Schedule Lesson
+                </Button>
+                {!isInstructor && (
+                  <button
+                    type="button"
+                    onClick={() => setIsPaymentModalOpen(true)}
+                    className="flex items-center gap-2 px-4 py-2 bg-surface border border-edge rounded-lg text-tx-secondary hover:bg-surface2 transition-colors text-sm font-medium"
+                  >
+                    <DollarSign className="h-4 w-4" />
+                    Payment
+                  </button>
+                )}
+              </>
+            )
+          }
+        />
 
         <HeldTooLongAlert />
 
@@ -351,7 +352,7 @@ export const DashboardPage: React.FC = () => {
               the real shared widget guarantees identical behavior by
               construction instead of by keeping two copies in sync. */}
           <div className="lg:col-span-7 order-2 lg:order-1">
-            <div className="bg-surface rounded-xl border border-edge overflow-hidden flex flex-col h-full">
+            <div className="page-card overflow-hidden flex flex-col h-full">
               <div className="px-5 py-4 border-b border-edge bg-surface2 flex items-center justify-between">
                 <h2 className="font-semibold text-tx-primary">Today's Schedule</h2>
                 <button
@@ -403,7 +404,7 @@ export const DashboardPage: React.FC = () => {
             {!isViewer && <GettingStartedChecklist />}
 
             {/* Stats — compact rows */}
-            <div className="bg-surface rounded-xl border border-edge overflow-hidden">
+            <div className="page-card overflow-hidden">
               <button
                 type="button"
                 onClick={() => navigate('/students')}
@@ -480,7 +481,7 @@ export const DashboardPage: React.FC = () => {
             </div>
 
             {/* Next 7 days */}
-            <div className="bg-surface rounded-xl border border-edge overflow-hidden">
+            <div className="page-card overflow-hidden">
               <div className="px-5 py-4 border-b border-edge bg-surface2 flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-tx-primary">Next 7 Days</h2>
                 <button
@@ -529,7 +530,7 @@ export const DashboardPage: React.FC = () => {
 
             {/* Alerts — only rendered when there's something to show */}
             {(studentsNeedingAttention.length > 0 || expiringPermits.length > 0 || pendingPayments.length > 0 || studentsTurning18.length > 0 || noShowAlerts.length > 0 || reviewQueueCount > 0 || licenseExpiryAlerts.length > 0) && (
-              <div className="bg-surface rounded-xl border border-edge overflow-hidden">
+              <div className="page-card overflow-hidden">
                 <div className="px-5 py-4 border-b border-edge bg-surface2">
                   <h2 className="text-sm font-semibold text-tx-primary">Alerts</h2>
                 </div>
