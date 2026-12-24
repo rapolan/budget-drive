@@ -31,6 +31,30 @@ describe('extractZipCode', () => {
   });
 });
 
+// fix/pickup-zip: a 5-digit street number is never the ZIP. The same table
+// also runs through the backend copy in
+// backend/src/__tests__/zipCodeParity.test.ts.
+describe('extractZipCode - street numbers, CA/California, trailing country', () => {
+  it.each([
+    ['12345 Poway Rd, Poway, CA 92064', '92064'],
+    ['12345 Poway Rd, Poway, CA 92064-1234, USA', '92064'],
+    ['10500 Main St, San Diego, CA', null],
+    ['123 Main St, Suite 10500, San Diego, CA', null],
+    ['342 Test Ave, National City, California 91950', '91950'],
+    ['12345 Poway Rd, Poway, CA, 92064', '92064'],
+    ['342 Test Ave 91950, front gate', '91950'],
+    ['91950', '91950'],
+    ['91950-1234', '91950'],
+    ['555 Maple Ave, Los Angeles, CA 90008', '90008'],
+  ])('%j -> %j', (input, expected) => {
+    expect(extractZipCode(input)).toBe(expected);
+  });
+
+  it('falls back to the saved ZIP when the address has only a 5-digit street number', () => {
+    expect(getEffectiveZipCode('10500 Main St, San Diego, CA', '92101')).toBe('92101');
+  });
+});
+
 describe('getEffectiveZipCode', () => {
   it('prefers a zip extracted from the pickup address', () => {
     expect(getEffectiveZipCode('123 Main St, LA, CA 90001', '90099')).toBe('90001');
@@ -91,6 +115,15 @@ describe('calculateProximityScore', () => {
 
   it('scores 50 (neutral) when either zip is in an unknown region', () => {
     expect(calculateProximityScore('10001', '90008')).toBe(50);
+  });
+
+  it('scores the San Diego regions 919, 920 and 921 as neighbors, both directions', () => {
+    expect(calculateProximityScore('91950', '92101')).toBe(50);
+    expect(calculateProximityScore('92101', '91950')).toBe(50);
+    expect(calculateProximityScore('92064', '91950')).toBe(50);
+    expect(calculateProximityScore('91950', '92064')).toBe(50);
+    expect(calculateProximityScore('92064', '92101')).toBe(50);
+    expect(calculateProximityScore('92101', '92064')).toBe(50);
   });
 });
 

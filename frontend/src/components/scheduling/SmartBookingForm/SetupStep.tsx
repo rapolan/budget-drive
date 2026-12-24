@@ -2,8 +2,7 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Calendar, User, Clock, MapPin, CheckCircle, Filter, Sun, Sunset, Moon, AlertTriangle } from 'lucide-react';
 import { Student, Instructor, DatePresetsResponse } from '@/types';
-import { extractZipCode } from '@/utils/zipCode';
-import { resolveStudentPickupAddress } from '@/utils/studentPickupAddress';
+import { resolveStudentPickupAddress, resolvePickupZip } from '@/utils/studentPickupAddress';
 import { Button } from '@/components/common';
 import { feeFlagsApi } from '@/api';
 
@@ -212,7 +211,7 @@ export const SetupStep: React.FC<SetupStepProps> = ({
                       setShowStudentDropdown(false);
                       const addr = resolveStudentPickupAddress(student);
                       setPickupAddress(addr);
-                      setPickupZip(extractZipCode(addr) || student.pickupZipCode || student.zipCode || null);
+                      setPickupZip(resolvePickupZip(addr, student));
                     }}
                     className="w-full px-4 py-3 text-left hover:bg-status-info-bg transition-colors border-b border-edge last:border-0 flex items-center space-x-3"
                   >

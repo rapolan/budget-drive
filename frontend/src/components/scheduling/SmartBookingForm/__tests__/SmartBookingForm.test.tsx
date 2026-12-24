@@ -1084,3 +1084,68 @@ describe('SmartBookingForm - scrolls the summary to top on the confirm step', ()
     }
   });
 });
+
+// fix/pickup-zip: when the typed pickup address changes to one with no ZIP,
+// the ZIP read from the PREVIOUS address must not stay in use - it falls
+// back to the student's saved ZIP, then to none. A 5-digit street number is
+// never read as the ZIP.
+describe('SmartBookingForm - pickup ZIP follows the typed address', () => {
+  const pickupBox = () => screen.getByPlaceholderText(/enter pickup address/i);
+
+  it('falls back to the student\'s saved ZIP when the new address has none, and searches with it', async () => {
+    const user = userEvent.setup();
+    findRankedAvailableSlots.mockResolvedValue({ slots: [SLOT], failedInstructors: [] });
+
+    renderForm({ preselectedStudent: STUDENT }); // saved zipCode 90008
+    expect(await screen.findByText('Zip code detected: 90008')).toBeInTheDocument();
+
+    await user.clear(pickupBox());
+    await user.type(pickupBox(), '12345 Poway Rd, Poway, CA 92064');
+    expect(await screen.findByText('Zip code detected: 92064')).toBeInTheDocument();
+
+    await user.clear(pickupBox());
+    await user.type(pickupBox(), '999 Elm St, Poway');
+    expect(await screen.findByText('Zip code detected: 90008')).toBeInTheDocument();
+    expect(screen.queryByText('Zip code detected: 92064')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /find available instructors/i }));
+    await waitFor(() =>
+      expect(findRankedAvailableSlots).toHaveBeenCalledWith(expect.objectContaining({ pickupZip: '90008' }))
+    );
+  });
+
+  it('shows no ZIP (and blocks the search) when neither the new address nor the student has one', async () => {
+    const user = userEvent.setup();
+    const studentNoZip = {
+      ...STUDENT,
+      zipCode: null,
+      address: '12345 Poway Rd, Poway, CA 92064',
+    } as unknown as Student;
+
+    renderForm({ preselectedStudent: studentNoZip });
+    expect(await screen.findByText('Zip code detected: 92064')).toBeInTheDocument();
+
+    await user.clear(pickupBox());
+    await user.type(pickupBox(), '10500 Main St, San Diego, CA');
+
+    expect(await screen.findByText(/no zip code detected/i)).toBeInTheDocument();
+    expect(screen.queryByText(/zip code detected: /i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /find available instructors/i })).toBeDisabled();
+  });
+});
+
+describe('SmartBookingForm - pickup ZIP does not stick from the previous address', () => {
+  it('drops the old address\'s ZIP when the new address has none (no street-number involved)', async () => {
+    const user = userEvent.setup();
+    renderForm({ preselectedStudent: STUDENT }); // saved zipCode 90008
+    const box = () => screen.getByPlaceholderText(/enter pickup address/i);
+
+    await user.clear(box());
+    await user.type(box(), '20 Oak St, Los Angeles, CA 90010');
+    expect(await screen.findByText('Zip code detected: 90010')).toBeInTheDocument();
+
+    await user.clear(box());
+    await user.type(box(), '20 Oak St, Los Angeles');
+    expect(await screen.findByText('Zip code detected: 90008')).toBeInTheDocument();
+  });
+});
