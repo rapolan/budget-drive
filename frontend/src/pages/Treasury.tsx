@@ -9,7 +9,7 @@ import { treasuryApi } from '../api';
 import type { TreasuryTransaction } from '../api/treasury';
 import { useTenant } from '@/contexts/TenantContext';
 import { Coins, TrendingUp, Activity, Check, Clock, AlertCircle, ExternalLink } from 'lucide-react';
-import { BackButton } from '@/components/common';
+import { BackButton, PageHeader } from '@/components/common';
 import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 
 const BSV_PRICE = 47; // Current BSV price in USD
@@ -75,28 +75,23 @@ const Treasury: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <BackButton />
-          <h1 className="text-xl sm:text-3xl font-bold text-tx-primary mt-2">Treasury Dashboard</h1>
-          {showBlockchainDetails && (
-            <p className="text-sm sm:text-base text-tx-secondary mt-1">
-              Satoshi-level transaction fees • Craig Wright aligned
-            </p>
-          )}
-          {!showBlockchainDetails && (
-            <p className="text-sm sm:text-base text-tx-secondary mt-1">
-              Platform fee collection and financial overview
-            </p>
-          )}
-        </div>
-        {showBlockchainDetails && (
-          <div className="flex items-center justify-center space-x-2 bg-status-success-bg px-4 py-2 rounded-lg border border-status-success-border">
-            <Check className="h-5 w-5 text-status-success-text" />
-            <span className="text-sm font-medium text-status-success-text">Wright-Aligned</span>
-          </div>
-        )}
-      </div>
+      <PageHeader
+        back={<BackButton />}
+        title="Treasury Dashboard"
+        subtitle={
+          showBlockchainDetails
+            ? 'Satoshi-level transaction fees • Craig Wright aligned'
+            : 'Platform fee collection and financial overview'
+        }
+        actions={
+          showBlockchainDetails && (
+            <div className="flex items-center justify-center space-x-2 bg-status-success-bg px-4 py-2 rounded-lg border border-status-success-border">
+              <Check className="h-5 w-5 text-status-success-text" />
+              <span className="text-sm font-medium text-status-success-text">Wright-Aligned</span>
+            </div>
+          )
+        }
+      />
 
       {/* Wright Philosophy Banner */}
       {showBlockchainDetails && (
@@ -120,7 +115,7 @@ const Treasury: React.FC = () => {
       {/* Stats Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
         {/* Current Balance */}
-        <div className="bg-surface rounded-lg shadow p-6">
+        <div className="page-card p-6">
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm font-medium text-tx-secondary">Treasury Balance</p>
@@ -151,7 +146,7 @@ const Treasury: React.FC = () => {
         </div>
 
         {/* Transaction Count */}
-        <div className="bg-surface rounded-lg shadow p-6">
+        <div className="page-card p-6">
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm font-medium text-tx-secondary">Total Transactions</p>
@@ -169,7 +164,7 @@ const Treasury: React.FC = () => {
         </div>
 
         {/* Total Gross Volume */}
-        <div className="bg-surface rounded-lg shadow p-6">
+        <div className="page-card p-6">
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm font-medium text-tx-secondary">Gross Volume</p>
@@ -188,7 +183,7 @@ const Treasury: React.FC = () => {
 
         {/* Provider Share - Only show in power mode */}
         {showBlockchainDetails && (
-          <div className="bg-surface rounded-lg shadow p-6">
+          <div className="page-card p-6">
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium text-tx-secondary">Provider Share</p>
@@ -206,7 +201,7 @@ const Treasury: React.FC = () => {
       </div>
 
       {/* Recent Transactions */}
-      <div className="overflow-hidden rounded-lg bg-surface shadow">
+      <div className="page-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-edge">
             <thead className="bg-surface2">
@@ -321,7 +316,7 @@ const Treasury: React.FC = () => {
 
       {/* Wright Alignment Checklist */}
       {showBlockchainDetails && (
-        <div className="bg-surface rounded-lg shadow p-6">
+        <div className="page-card p-6">
           <h3 className="text-lg font-semibold text-tx-primary mb-4">Craig Wright Philosophy Alignment</h3>
           <div className="space-y-3">
             <div className="flex items-start">

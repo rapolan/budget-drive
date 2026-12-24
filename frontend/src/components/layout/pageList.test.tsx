@@ -1,15 +1,18 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
+import { fireEvent, render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Sidebar } from './Sidebar';
+import { AppLayout } from './AppLayout';
 import type { TenantSettings } from '@/types';
 
 /**
+ * Which pages the menus list, and the school's name in them. Moved here from
+ * the old Sidebar.test.tsx: "the nav" is now the rail with More opened.
+ *
  * Regression coverage: GET /tenant/settings returns every field camelCase
  * (TenantSettings.enableCertificates, .enableBlockchainPayments, etc.) -
- * the same convention as the rest of the API. Sidebar.tsx's feature-flag
- * checks previously read settings.enable_certificates (snake_case),
+ * the same convention as the rest of the API. The sidebar's feature-flag
+ * checks once read settings.enable_certificates (snake_case),
  * which is always undefined on the real object, so the Certificates nav
  * link never rendered regardless of the flag's actual value - a real bug,
  * found via live diagnosis, not a hypothetical one. This suite pins the
@@ -39,18 +42,32 @@ vi.mock('@/api', () => ({
   approvalsApi: { summary: vi.fn(async () => approvalsSummary.value) },
 }));
 
-function renderSidebar() {
+const realMatchMedia = window.matchMedia;
+window.matchMedia = ((media: string) => ({
+  matches: media.includes('1024px'),
+  media,
+  addEventListener: () => {},
+  removeEventListener: () => {},
+})) as unknown as typeof window.matchMedia;
+afterAll(() => {
+  window.matchMedia = realMatchMedia;
+});
+
+function renderNav() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
-        <Sidebar />
+        <AppLayout>{null}</AppLayout>
       </MemoryRouter>
     </QueryClientProvider>
   );
+  // A viewer has no More: everything they can open is on the rail.
+  const more = screen.queryByRole('button', { name: 'More' });
+  if (more) fireEvent.click(more);
 }
 
-describe('Sidebar - Certificates nav link feature-flag gating', () => {
+describe('Certificates nav link feature-flag gating', () => {
   beforeEach(() => {
     cleanup();
     mockUseTenant.mockReset();
@@ -63,7 +80,7 @@ describe('Sidebar - Certificates nav link feature-flag gating', () => {
       tenantType: 'school',
     });
 
-    renderSidebar();
+    renderNav();
 
     expect(screen.getByText('Certificates')).toBeInTheDocument();
   });
@@ -75,7 +92,7 @@ describe('Sidebar - Certificates nav link feature-flag gating', () => {
       tenantType: 'school',
     });
 
-    renderSidebar();
+    renderNav();
 
     expect(screen.queryByText('Certificates')).not.toBeInTheDocument();
   });
@@ -87,7 +104,7 @@ describe('Sidebar - Certificates nav link feature-flag gating', () => {
       tenantType: 'school',
     });
 
-    renderSidebar();
+    renderNav();
 
     expect(screen.queryByText('Certificates')).not.toBeInTheDocument();
   });
@@ -99,13 +116,13 @@ describe('Sidebar - Certificates nav link feature-flag gating', () => {
       tenantType: 'independent',
     });
 
-    renderSidebar();
+    renderNav();
 
     expect(screen.queryByText('Certificates')).not.toBeInTheDocument();
   });
 });
 
-describe('Sidebar - school name in the nav', () => {
+describe('school name in the nav', () => {
   // Regression coverage: tenantName previously read ONLY
   // localStorage.getItem('tenant_name'), which nothing in the frontend
   // ever writes - every school, not just new signups, saw the generic
@@ -130,7 +147,7 @@ describe('Sidebar - school name in the nav', () => {
       tenantType: 'school',
     });
 
-    renderSidebar();
+    renderNav();
 
     expect(screen.getByText('Riverside Driving School')).toBeInTheDocument();
   });
@@ -142,7 +159,7 @@ describe('Sidebar - school name in the nav', () => {
       tenantType: 'school',
     });
 
-    renderSidebar();
+    renderNav();
 
     expect(screen.getByText('Fallback Name Co')).toBeInTheDocument();
   });
@@ -154,10 +171,9 @@ describe('Sidebar - school name in the nav', () => {
       tenantType: 'school',
     });
 
-    renderSidebar();
+    renderNav();
 
-    // The top-line name AND the unrelated bottom-line type label (and
-    // possibly an image alt text alongside it) all legitimately read
+    // The name AND the type label under it both legitimately read
     // "Driving School" in this particular fallback case - at least one
     // match is the real assertion; an exact count isn't the point here.
     expect(screen.getAllByText('Driving School').length).toBeGreaterThan(0);
@@ -170,7 +186,7 @@ describe('Sidebar - school name in the nav', () => {
       tenantType: 'independent',
     });
 
-    renderSidebar();
+    renderNav();
 
     expect(screen.getByText('My Business')).toBeInTheDocument();
   });
@@ -183,7 +199,7 @@ describe('Sidebar - school name in the nav', () => {
       tenantType: 'school',
     });
 
-    renderSidebar();
+    renderNav();
 
     expect(screen.getByText('Current Real Name')).toBeInTheDocument();
     expect(screen.queryByText('Stale Cached Name')).not.toBeInTheDocument();
@@ -196,10 +212,10 @@ describe('Sidebar - school name in the nav', () => {
       tenantType: 'school',
     });
 
-    renderSidebar();
+    renderNav();
 
     expect(screen.getByText('Riverside Driving School')).toBeInTheDocument();
-    expect(screen.getByText('School')).toBeInTheDocument();
+    expect(screen.getByText('Driving School')).toBeInTheDocument();
   });
 
   it('shows the correct type label alongside the name for an independent tenant', () => {
@@ -209,14 +225,14 @@ describe('Sidebar - school name in the nav', () => {
       tenantType: 'independent',
     });
 
-    renderSidebar();
+    renderNav();
 
     expect(screen.getByText('Jane the Instructor')).toBeInTheDocument();
-    expect(screen.getByText('Solo')).toBeInTheDocument();
+    expect(screen.getByText('Independent Instructor')).toBeInTheDocument();
   });
 });
 
-describe('Sidebar - Classroom nav link feature-flag gating', () => {
+describe('Classroom nav link feature-flag gating', () => {
   beforeEach(() => {
     cleanup();
     mockUseTenant.mockReset();
@@ -229,7 +245,7 @@ describe('Sidebar - Classroom nav link feature-flag gating', () => {
       tenantType: 'school',
     });
 
-    renderSidebar();
+    renderNav();
 
     expect(screen.getByText('Classroom')).toBeInTheDocument();
   });
@@ -241,7 +257,7 @@ describe('Sidebar - Classroom nav link feature-flag gating', () => {
       tenantType: 'school',
     });
 
-    renderSidebar();
+    renderNav();
 
     expect(screen.queryByText('Classroom')).not.toBeInTheDocument();
   });
@@ -253,17 +269,17 @@ describe('Sidebar - Classroom nav link feature-flag gating', () => {
       tenantType: 'independent',
     });
 
-    renderSidebar();
+    renderNav();
 
     expect(screen.queryByText('Classroom')).not.toBeInTheDocument();
   });
 });
 
 // fix/permissions-pr-b (c), docs/ARCHITECTURE.md §71: a viewer can open only
-// the Dashboard (and Profile, from the user menu), so the sidebar shows it no
+// the Dashboard (and Profile, from the user menu), so the menus show it no
 // link that App.tsx would bounce back - Students, Lessons and Notifications
 // were the ones it still showed.
-describe('Sidebar - links by role (viewer sees only what it can open)', () => {
+describe('links by role (viewer sees only what it can open)', () => {
   const allFlagsOn = {
     ...baseSettings,
     enableCertificates: true,
@@ -278,13 +294,13 @@ describe('Sidebar - links by role (viewer sees only what it can open)', () => {
     authState.role = 'admin';
   });
 
-  it.each(['school', 'independent'] as const)('a viewer (%s) sees Dashboard and no Students, Lessons, Notifications or other office page link', (tenantType) => {
+  it.each(['school', 'independent'] as const)('a viewer (%s) sees Home and no Students, Lessons, Notifications or other office page link', (tenantType) => {
     authState.role = 'viewer';
     mockUseTenant.mockReturnValue({ settings: allFlagsOn, tenant: { tenantType }, tenantType });
 
-    renderSidebar();
+    renderNav();
 
-    expect(screen.getByText('Dashboard')).toBeInTheDocument();
+    expect(screen.getByText('Home')).toBeInTheDocument();
     for (const name of [...OFFICE_LINKS, 'My Schedule', 'My Students', 'My Vehicles', 'Revenue from lessons', 'Treasury', 'Settings']) {
       expect(screen.queryByText(name), name).not.toBeInTheDocument();
     }
@@ -298,14 +314,14 @@ describe('Sidebar - links by role (viewer sees only what it can open)', () => {
       cleanup();
       authState.role = role;
       mockUseTenant.mockReturnValue({ settings: allFlagsOn, tenant: { tenantType: 'school' }, tenantType: 'school' });
-      renderSidebar();
+      renderNav();
       if (role === 'viewer') expect(screen.getByText('Certificate stock'), role).toBeInTheDocument();
       else expect(screen.queryByText('Certificate stock'), role).not.toBeInTheDocument();
     }
     cleanup();
     authState.role = 'viewer';
     mockUseTenant.mockReturnValue({ settings: { ...allFlagsOn, enableCertificates: false }, tenant: { tenantType: 'school' }, tenantType: 'school' });
-    renderSidebar();
+    renderNav();
     expect(screen.queryByText('Certificate stock')).not.toBeInTheDocument();
     authState.role = 'admin';
   });
@@ -314,7 +330,7 @@ describe('Sidebar - links by role (viewer sees only what it can open)', () => {
     authState.role = role;
     mockUseTenant.mockReturnValue({ settings: allFlagsOn, tenant: { tenantType: 'school' }, tenantType: 'school' });
 
-    renderSidebar();
+    renderNav();
 
     for (const name of OFFICE_LINKS) expect(screen.getByText(name), name).toBeInTheDocument();
     authState.role = 'admin';
@@ -325,7 +341,7 @@ describe('Sidebar - links by role (viewer sees only what it can open)', () => {
     for (const role of ['owner', 'admin', 'staff']) {
       cleanup();
       authState.role = role;
-      renderSidebar();
+      renderNav();
       for (const name of ['Revenue from lessons', 'Treasury', 'Settings']) {
         if (role === 'staff') expect(screen.queryByText(name), `${role} ${name}`).not.toBeInTheDocument();
         else expect(screen.getByText(name), `${role} ${name}`).toBeInTheDocument();
@@ -335,7 +351,7 @@ describe('Sidebar - links by role (viewer sees only what it can open)', () => {
   });
 });
 
-describe('Sidebar - Approvals link and badge (§73)', () => {
+describe('Approvals link and badge (§73)', () => {
   beforeEach(() => {
     cleanup();
     mockUseTenant.mockReset();
@@ -346,7 +362,7 @@ describe('Sidebar - Approvals link and badge (§73)', () => {
   it('owner/admin see how many requests wait for them', async () => {
     authState.role = 'owner';
     approvalsSummary.value = { waiting: 3, myPending: 0 };
-    renderSidebar();
+    renderNav();
     expect(await screen.findByText('waiting for approval')).toBeInTheDocument();
     expect(screen.getByTitle('3 waiting for approval')).toBeInTheDocument();
     authState.role = 'admin';
@@ -355,14 +371,14 @@ describe('Sidebar - Approvals link and badge (§73)', () => {
   it('staff see their own open requests', async () => {
     authState.role = 'staff';
     approvalsSummary.value = { waiting: 0, myPending: 2 };
-    renderSidebar();
+    renderNav();
     expect(await screen.findByTitle('2 of your requests waiting')).toBeInTheDocument();
     authState.role = 'admin';
   });
 
   it.each(['instructor', 'viewer'])('%s sees no Approvals link', (role) => {
     authState.role = role;
-    renderSidebar();
+    renderNav();
     expect(screen.queryByText('Approvals')).not.toBeInTheDocument();
     authState.role = 'admin';
   });

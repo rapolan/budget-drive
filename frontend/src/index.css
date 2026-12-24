@@ -2,8 +2,21 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Inter, served from our own site and never from another one (ARCHITECTURE
+   section 103). Latin only: any other letter uses the fonts after it. Vite
+   gives the file a hashed name under /assets, so it is cached for a year. */
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('./assets/fonts/inter/inter-latin-wght-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 /* ─── Accent: the school color, made readable (ARCHITECTURE section 99) ──────
-   utils/applyAccent.ts overwrites the five --accent-raw/-light-/-dark- values
+   utils/applyAccent.ts overwrites the --accent-raw/-light-/-dark- and --glow-light-/-dark- values
    on <html> with the person's own color or the school's (section 100). BOTH modes' shades are always
    there and the .dark block below only picks between them, so a theme switch
    needs no JavaScript, can't flash, and doesn't depend on which provider
@@ -20,6 +33,14 @@
   --accent-light-text-rgb: 10 89 218;
   --accent-dark-soft-rgb: 31 54 94;
   --accent-dark-text-rgb: 120 169 249;
+  /* The two glows behind the page (section 103): how strong each may be at its
+     middle for words on it to stay readable, worked out per color. */
+  --glow-light-near-alpha: 0.19;
+  --glow-light-far-rgb: 60 186 246;
+  --glow-light-far-alpha: 0.24;
+  --glow-dark-near-alpha: 0.355;
+  --glow-dark-far-rgb: 8 141 176;
+  --glow-dark-far-alpha: 0.23;
 }
 
 /* .accent-scope: a part of the page showing another color than the school's
@@ -72,10 +93,20 @@
   --on-action:      #ffffff;
   --on-action-rgb:      255 255 255;
 
-  /* Strength of the school-color glow behind the page (AppLayout,
-     InstructorLayout). Muted text sits on it, so tokens.test.ts holds it to
-     4.5:1 for every color a school could pick. */
-  --glow-alpha: 0.1;
+  /* The glows for this mode (.page-glow). tokens.test.ts holds words on them
+     to 4.5:1 for every color a person could pick. */
+  --glow-near-alpha: var(--glow-light-near-alpha);
+  --glow-far-rgb:    var(--glow-light-far-rgb);
+  --glow-far-alpha:  var(--glow-light-far-alpha);
+
+  /* Glass: the menus that float over the page (.glass). `solid` is for
+     browsers that can't blur and people who asked for less transparency. */
+  --glass-bg:       rgba(255, 255, 255, 0.76);
+  --glass-bg-solid: rgba(255, 255, 255, 0.97);
+  --glass-border:   rgba(255, 255, 255, 0.95);
+  --glass-shadow:   0 12px 32px rgba(11, 18, 32, 0.14);
+  /* Cards that sit straight on the page (.page-card). */
+  --card-shadow:    0 1px 2px rgba(11, 18, 32, 0.05);
 
   /* Status/intent tokens - bg, text, and border per intent. Used by callout
      boxes, badges, and any UI communicating "this is informational / good /
@@ -195,7 +226,14 @@
     --action-rgb:         248 250 252;
     --on-action:      #0b1220;
     --on-action-rgb:      11 18 32;
-    --glow-alpha: 0.16;
+    --glow-near-alpha: var(--glow-dark-near-alpha);
+    --glow-far-rgb:    var(--glow-dark-far-rgb);
+    --glow-far-alpha:  var(--glow-dark-far-alpha);
+
+    --glass-bg:       rgba(24, 32, 48, 0.8);
+    --glass-bg-solid: rgba(24, 32, 48, 0.97);
+    --glass-border:   rgba(255, 255, 255, 0.14);
+    --glass-shadow:   0 12px 32px rgba(0, 0, 0, 0.45);
 
     /* Status/intent tokens - dark-mode backgrounds are a deep muted tone, not
        a pastel -50/-100 tint, so callouts read as "a colored box on a dark
@@ -277,27 +315,136 @@
 body {
   background-color: var(--bg-base);
   color: var(--text-primary);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
-    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+  font-family: 'Inter Variable', var(--font-system);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   transition: background-color 0.2s ease, color 0.2s ease;
   /* Room for the staging TEST banner on pages outside the app shell (login,
      signup...). Unset in production, so 0 (docs/ARCHITECTURE.md section 88). */
   padding-top: var(--env-banner-h, 0px);
+  /* Clear of a phone's notch when turned sideways (index.html lets the page
+     reach the edges of the screen). */
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+/* The certificate, the receipt and the DL 803 sheet keep the font they had
+   before Inter, on screen and on paper (ARCHITECTURE section 103). */
+:root {
+  --font-system: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
+    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+}
+.font-document { font-family: var(--font-system); }
+
+/* ─── The frame (ARCHITECTURE section 103) ──────────────────────────────────
+   The one glass look. Never put a panel inside a .glass element: a blurred
+   element becomes the box its children are placed and blurred in. */
+.glass {
+  background-color: var(--glass-bg-solid);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+}
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .glass {
+    background-color: var(--glass-bg);
+    -webkit-backdrop-filter: blur(22px) saturate(1.6);
+    backdrop-filter: blur(22px) saturate(1.6);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass {
+    background-color: var(--glass-bg-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Two glows: the accent at the top left, its neighbor further right. Each
+   fades to nothing before the other's middle, and faster than a straight line,
+   so where they meet they add up to no more than one of them. */
+.page-glow {
+  --glow-r: min(62vw, 500px);
+  --glow-near-at: 33% 50px;
+  --glow-far-at: 100% 50px;
+  background-image:
+    radial-gradient(
+      circle var(--glow-r) at var(--glow-near-at),
+      rgb(var(--accent-raw-rgb) / var(--glow-near-alpha)),
+      rgb(var(--accent-raw-rgb) / calc(var(--glow-near-alpha) * 0.8)) 20%,
+      rgb(var(--accent-raw-rgb) / calc(var(--glow-near-alpha) * 0.58)) 40%,
+      rgb(var(--accent-raw-rgb) / calc(var(--glow-near-alpha) * 0.36)) 60%,
+      rgb(var(--accent-raw-rgb) / calc(var(--glow-near-alpha) * 0.15)) 80%,
+      transparent
+    ),
+    radial-gradient(
+      circle var(--glow-r) at var(--glow-far-at),
+      rgb(var(--glow-far-rgb) / var(--glow-far-alpha)),
+      rgb(var(--glow-far-rgb) / calc(var(--glow-far-alpha) * 0.8)) 20%,
+      rgb(var(--glow-far-rgb) / calc(var(--glow-far-alpha) * 0.58)) 40%,
+      rgb(var(--glow-far-rgb) / calc(var(--glow-far-alpha) * 0.36)) 60%,
+      rgb(var(--glow-far-rgb) / calc(var(--glow-far-alpha) * 0.15)) 80%,
+      transparent
+    );
+}
+@media (min-width: 1024px) {
+  .page-glow {
+    --glow-r: min(50vw, 500px);
+    --glow-near-at: 22% 0;
+    --glow-far-at: 74% 0;
+  }
+}
+
+/* The page's scroll area. Below 1024px its end is clear of the floating bar:
+   68px of bar, 16px under it, 24px above it. scroll-padding does the same for
+   what the Tab key brings into view. */
+.frame-main {
+  --bar-room: calc(108px + env(safe-area-inset-bottom, 0px));
+  padding: 24px max(18px, env(safe-area-inset-right, 0px)) var(--bar-room) max(18px, env(safe-area-inset-left, 0px));
+  scroll-padding-bottom: var(--bar-room);
+}
+@media (max-width: 1023.98px) {
+  /* Loading and error screens have no PageHeader to keep clear of the avatar,
+     so they start below it. */
+  .frame-main:not(:has(h1)) { padding-top: 86px; }
+}
+.frame-bar {
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  left: max(14px, env(safe-area-inset-left, 0px));
+  right: max(14px, env(safe-area-inset-right, 0px));
+}
+.frame-avatar { right: max(18px, env(safe-area-inset-right, 0px)); }
+.frame-sheet { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+@media (min-width: 1024px) {
+  .frame-main {
+    /* 16px + 104px of rail + 22px = 142px to the words. 16px of it is padding,
+       so focus rings are not cut off at the edge of the scroll area. */
+    margin-left: 126px;
+    padding: 24px 24px 24px 16px;
+    scroll-padding-bottom: 24px;
+  }
+}
+
+/* A card straight on the page background. The clear border only shows in high
+   contrast mode, where shadows and backgrounds go away. */
+@layer components {
+  .page-card {
+    /* Keeps hidden labels inside a card that scrolls sideways (a wide table)
+       from widening the whole page. */
+    position: relative;
+    border: 1px solid transparent;
+    border-radius: 22px;
+    background-color: rgb(var(--bg-surface-rgb));
+    box-shadow: var(--card-shadow);
+  }
+  /* A table that scrolls sideways fills its card up to the round corners. */
+  .page-card > .overflow-x-auto:first-child { border-top-left-radius: 21px; border-top-right-radius: 21px; }
+  .page-card > .overflow-x-auto:last-child { border-bottom-left-radius: 21px; border-bottom-right-radius: 21px; }
 }
 
 /* ─── Scrollbars ────────────────────────────────────────────────────────────── */
 .scrollbar-thin  { scrollbar-width: thin; }
 .scrollbar-none  { scrollbar-width: none; -ms-overflow-style: none; }
 .scrollbar-none::-webkit-scrollbar { display: none; }
-
-/* Sidebar nav — hidden by default, visible on hover */
-.sidebar-nav { scrollbar-width: none; -ms-overflow-style: none; }
-.sidebar-nav::-webkit-scrollbar       { width: 6px; }
-.sidebar-nav::-webkit-scrollbar-track { background: transparent; }
-.sidebar-nav::-webkit-scrollbar-thumb { background: transparent; border-radius: 3px; }
-.sidebar-nav:hover::-webkit-scrollbar-thumb { background: var(--border-strong); }
 
 /* ─── Printable documents ───────────────────────────────────────────────────
    Used by CertificatePrintPage's bare page (a dedicated route with no app
@@ -329,7 +476,6 @@ body {
     transition: none !important;
   }
 }
-.sidebar-nav:hover { scrollbar-width: thin; }
 
 /* ─── Program-tab cross-fade (Students page) ────────────────────────────────
    A subtle, fast content swap when switching program tabs (Behind-the-

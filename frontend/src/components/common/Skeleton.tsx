@@ -61,7 +61,7 @@ export const TableRowSkeleton: React.FC = () => (
 );
 
 export const CardSkeleton: React.FC = () => (
-  <div className="bg-surface rounded-lg shadow p-6 animate-pulse">
+  <div className="page-card p-6 animate-pulse">
     <div className="flex items-center mb-4">
       <Skeleton variant="circular" width={48} height={48} />
       <div className="ml-4 flex-1">
@@ -74,7 +74,7 @@ export const CardSkeleton: React.FC = () => (
 );
 
 export const StatCardSkeleton: React.FC = () => (
-  <div className="overflow-hidden rounded-lg bg-surface shadow animate-pulse">
+  <div className="page-card overflow-hidden animate-pulse">
     <div className="p-6">
       <div className="flex items-center">
         <Skeleton variant="rectangular" width={48} height={48} />
@@ -117,7 +117,7 @@ export const DashboardSkeleton: React.FC = () => (
     </div>
 
     {/* Quick Actions */}
-    <div className="rounded-lg bg-surface p-6 shadow animate-pulse">
+    <div className="page-card p-6 animate-pulse">
       <Skeleton width="150px" height={20} className="mb-4" />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {[...Array(4)].map((_, i) => (
@@ -135,7 +135,7 @@ export const DashboardSkeleton: React.FC = () => (
     </div>
 
     {/* Recent Activity */}
-    <div className="rounded-lg bg-surface p-6 shadow animate-pulse">
+    <div className="page-card p-6 animate-pulse">
       <Skeleton width="150px" height={20} className="mb-4" />
       <div className="space-y-3">
         {[...Array(5)].map((_, i) => (
@@ -157,7 +157,7 @@ export const TableSkeleton: React.FC<{ rows?: number; columns?: number }> = ({
   rows = 5,
   columns = 6
 }) => (
-  <div className="rounded-lg bg-surface shadow">
+  <div className="page-card">
     <div className="overflow-x-auto">
       <table className="min-w-full divide-y divide-edge">
         <thead className="bg-surface2">

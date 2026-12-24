@@ -1,5 +1,6 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { expect } from 'vitest';
 import { AxiosError, type AxiosAdapter } from 'axios';
 import App from '@/App';
 import { apiClient } from '@/api/client';
@@ -7,7 +8,7 @@ import { tokenHex } from './cssTokens';
 
 /**
  * The whole app over a fake server, for the "My look" and shared-browser
- * tests: real providers, routes, header and sign-in page; only the network is
+ * tests: real providers, routes, menus and sign-in page; only the network is
  * replaced.
  */
 export type Role = 'owner' | 'admin' | 'staff' | 'viewer' | 'instructor';
@@ -105,9 +106,10 @@ const adapter: AxiosAdapter = async (config) => {
   return reply([]);
 };
 
-/** A device whose light/dark setting the test controls. */
+/** A laptop (the rail) whose light/dark setting the test controls; `wide: false` is a phone. */
 export const device = {
   dark: false,
+  wide: true,
   listeners: new Set<() => void>(),
   async set(dark: boolean) {
     device.dark = dark;
@@ -120,6 +122,7 @@ const realAdapter = apiClient.defaults.adapter;
 
 export function installFakes() {
   device.dark = false;
+  device.wide = true;
   device.listeners.clear();
   Object.assign(server, {
     calls: [], answer: () => undefined, schoolOf: {},
@@ -128,7 +131,7 @@ export function installFakes() {
   apiClient.defaults.adapter = adapter;
   window.matchMedia = ((query: string) => ({
     get matches() {
-      return query.includes('prefers-color-scheme: dark') && device.dark;
+      return (query.includes('prefers-color-scheme: dark') && device.dark) || (query.includes('min-width: 1024px') && device.wide);
     },
     media: query,
     addEventListener: (_: string, l: () => void) => query.includes('color-scheme') && device.listeners.add(l),
@@ -166,7 +169,10 @@ export async function signIn(p: Person) {
   await signedIn(p);
 }
 
-export const signedIn = (p: Person) => screen.findAllByText(p.fullName).then(() => undefined);
+/** The avatar is there and is this person's. */
+export const signedIn = (p: Person) =>
+  waitFor(() => expect(avatarButton()).toHaveAttribute('title', p.fullName));
+const avatarButton = () => screen.getByRole('button', { name: /^Account menu/ });
 
 export async function signOut() {
   const user = userEvent.setup();
@@ -175,7 +181,13 @@ export async function signOut() {
   await screen.findByRole('button', { name: 'Sign In' });
 }
 
-export const pressThemeButton = () => userEvent.setup().click(screen.getByRole('button', { name: /switch to (light|dark) mode/i }));
+/** One tap on light/dark in the account menu, then the menu is closed again. */
+export async function pressThemeButton() {
+  const user = userEvent.setup();
+  await user.click(avatarButton());
+  await user.click(screen.getByRole('menuitem', { name: /switch to (light|dark) mode/i }));
+  await user.keyboard('{Escape}');
+}
 
 /** What is on the screen now: the theme and the color behind the accent. */
 export const shown = () => ({

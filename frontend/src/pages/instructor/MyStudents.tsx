@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { PageHeader } from '@/components/common';
 import { useQuery } from '@tanstack/react-query';
 import { Phone, ChevronDown, ChevronUp, MapPin, BadgeCheck, NotebookPen, Users } from 'lucide-react';
 import { studentsApi } from '@/api';
@@ -60,8 +61,7 @@ export const InstructorMyStudentsPage: React.FC = () => {
 
   return (
     <div>
-      <h1 className="text-xl font-semibold text-tx-primary mb-1">My Students</h1>
-      <p className="text-sm text-tx-muted mb-4">Students assigned to you</p>
+      <PageHeader className="mb-4" title="My Students" subtitle="Students assigned to you" />
 
       <OwedToYou flags={myFees} today={tenantNow?.today ?? ''} />
 
@@ -92,7 +92,7 @@ export const InstructorMyStudentsPage: React.FC = () => {
             const fees = feesByStudent.get(student.id);
             const pickup = pickupLine(student.pickupAddress);
             return (
-              <div key={student.id} className="bg-surface border border-edge rounded-lg overflow-hidden">
+              <div key={student.id} className="page-card overflow-hidden">
                 <button
                   type="button"
                   onClick={() => setExpandedId(isExpanded ? null : student.id)}

@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { GraduationCap, Plus, X, Users, CheckCircle } from 'lucide-react';
 import { classroomApi, instructorsApi, enrollmentsApi } from '@/api';
 import type { DeCohort, CreateCohortSessionInput, OnlineDeInProgressEntry, OnlineDeCompletedEntry } from '@/api/classroom';
-import { Button, EmptyState, LoadingSpinner, Tabs } from '@/components/common';
+import { Button, EmptyState, LoadingSpinner, Tabs, PageHeader } from '@/components/common';
 import type { TabItem } from '@/components/common';
 import { formatShortDate } from '@/utils/timeFormat';
 import { formatHours } from '@/utils/formatHours';
@@ -122,19 +122,19 @@ export const ClassroomPage: React.FC = () => {
   });
 
   return (
-    <div className="p-4 sm:p-6 space-y-6">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold text-tx-primary">Classroom</h1>
-          <p className="mt-1 text-sm text-tx-muted">Schedule driver education classes and track attendance.</p>
-        </div>
-        {activeTab === 'cohorts' && (
-          <Button onClick={() => setIsCreating(true)}>
-            <Plus className="h-4 w-4" />
-            New class
-          </Button>
-        )}
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Classroom"
+        subtitle="Schedule driver education classes and track attendance."
+        actions={
+          activeTab === 'cohorts' && (
+            <Button onClick={() => setIsCreating(true)}>
+              <Plus className="h-4 w-4" />
+              New class
+            </Button>
+          )
+        }
+      />
 
       <Tabs items={TAB_ITEMS} activeValue={activeTab} onChange={setActiveTab} aria-label="Classroom view" />
 
@@ -172,10 +172,10 @@ export const ClassroomPage: React.FC = () => {
                     key={cohort.id}
                     type="button"
                     onClick={() => setSelectedCohortId(cohort.id)}
-                    className={`w-full text-left rounded-xl border p-4 transition-colors ${
+                    className={`page-card w-full text-left p-4 transition-colors ${
                       selectedCohortId === cohort.id
                         ? 'border-primary bg-status-info-bg'
-                        : 'border-edge bg-surface hover:bg-surface2'
+                        : 'hover:bg-surface2'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -211,7 +211,7 @@ export const ClassroomPage: React.FC = () => {
                 {selectedCohort ? (
                   <CohortRoster cohort={selectedCohort} onCohortUpdated={invalidate} />
                 ) : (
-                  <div className="h-full flex items-center justify-center rounded-xl border border-edge bg-surface p-12">
+                  <div className="page-card h-full flex items-center justify-center p-12">
                     <p className="text-sm text-tx-muted">Select a class to view its roster.</p>
                   </div>
                 )}
@@ -234,10 +234,10 @@ export const ClassroomPage: React.FC = () => {
                       key={cohort.id}
                       type="button"
                       onClick={() => setSelectedCohortId(cohort.id)}
-                      className={`w-full text-left rounded-xl border p-4 transition-colors ${
+                      className={`page-card w-full text-left p-4 transition-colors ${
                         selectedCohortId === cohort.id
                           ? 'border-primary bg-status-info-bg'
-                          : 'border-edge bg-surface hover:bg-surface2'
+                          : 'hover:bg-surface2'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
@@ -264,7 +264,7 @@ export const ClassroomPage: React.FC = () => {
                   {selectedCohort && selectedCohort.status === 'completed' ? (
                     <CohortRoster cohort={selectedCohort} onCohortUpdated={invalidate} />
                   ) : (
-                    <div className="h-full flex items-center justify-center rounded-xl border border-edge bg-surface p-12">
+                    <div className="page-card h-full flex items-center justify-center p-12">
                       <p className="text-sm text-tx-muted">Select a completed class to view its final roster.</p>
                     </div>
                   )}
@@ -292,7 +292,7 @@ export const ClassroomPage: React.FC = () => {
           )}
 
           {!onlineLoading && onlineInProgress.length > 0 && (
-            <div className="rounded-xl border border-edge bg-surface divide-y divide-edge overflow-hidden">
+            <div className="page-card divide-y divide-edge overflow-hidden">
               {onlineInProgress.map((entry) => (
                 <OnlineDeRow
                   key={entry.enrollmentId}
@@ -314,7 +314,7 @@ export const ClassroomPage: React.FC = () => {
           {!onlineCompletedLoading && onlineCompleted.length > 0 && (
             <div className="mt-6">
               <h2 className="text-sm font-semibold text-tx-primary mb-3">Completed</h2>
-              <div className="rounded-xl border border-edge bg-surface divide-y divide-edge overflow-hidden">
+              <div className="page-card divide-y divide-edge overflow-hidden">
                 {onlineCompleted.map((entry) => (
                   <div key={entry.enrollmentId} className="px-5 py-3 flex items-center justify-between gap-3">
                     <div className="min-w-0">

@@ -70,7 +70,7 @@ export const TeamSettings: React.FC = () => {
           ))}
         </div>
       ) : (
-        <div className="bg-surface border border-edge rounded-lg overflow-hidden">
+        <div className="page-card overflow-hidden">
           <table className="min-w-full divide-y divide-edge">
             <thead className="bg-surface2">
               <tr>

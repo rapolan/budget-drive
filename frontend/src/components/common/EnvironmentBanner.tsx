@@ -8,7 +8,7 @@ import { isStagingBuild, withEnvTitle } from '@/config/appEnv';
  * Production renders nothing.
  *
  * It reserves its own height through --env-banner-h, which the fixed app
- * shells (AppLayout, InstructorLayout, Sidebar) and the page body
+ * shells (AppLayout, InstructorLayout) and the page body
  * (index.css) use as their top offset. Unset in production, so they sit at
  * 0 exactly as before.
  */

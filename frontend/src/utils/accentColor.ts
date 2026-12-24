@@ -8,6 +8,7 @@
  *  - soft: a tint of it, the background of selected items and avatars
  *  - text: a shade of the same hue that is always readable on soft (5:1), and
  *          so on the page and card surfaces too (4.5:1, accentColor.test.ts)
+ *  - the two glows behind the page, as strong as words on them allow (glow())
  *
  * Pure: reads and writes nothing.
  */
@@ -105,4 +106,59 @@ export function accentColor(color: string | null | undefined, mode: ColorMode): 
     text = fromHsl(h, s, lightness);
   }
   return { raw, soft, text };
+}
+
+/**
+ * The page background and every color of words that can sit directly on it
+ * (index.css; tokens.test.ts keeps the two equal).
+ */
+export const PAGE: Record<ColorMode, { background: string; words: string[] }> = {
+  light: { background: '#f4f6f9', words: ['#0b1220', '#4b5768', '#556276'] },
+  dark: { background: '#0a0e17', words: ['#f1f5f9', '#a9b6ca', '#94a3b8'] },
+};
+
+export interface Glow {
+  /** The second glow's color; the first is the accent as picked. */
+  far: string;
+  /** Strength (0-1) at the middle of each glow, where it is strongest. */
+  nearAlpha: number;
+  farAlpha: number;
+}
+
+// The strengths in the approved pictures, never more.
+const GLOW_CAP: Record<ColorMode, { near: number; far: number }> = {
+  light: { near: 0.38, far: 0.24 },
+  dark: { near: 0.42, far: 0.23 },
+};
+const GLOW_STEP = 0.005;
+// A little over 4.5, because the browser rounds what it paints.
+const MIN_CONTRAST_ON_GLOW = 4.55;
+
+/**
+ * The two glows behind the top of the page (section 103). Any words may sit on
+ * any part of them, so the strength is worked out for each color: it goes up
+ * from nothing until the next step would put some words under 4.5:1.
+ */
+export function glow(color: string | null | undefined, mode: ColorMode): Glow {
+  const { raw, text } = accentColor(color, mode);
+  const { background, words } = PAGE[mode];
+  const strongest = (glowColor: string, cap: number): number => {
+    let alpha = 0;
+    for (let next = GLOW_STEP; next <= cap + 1e-9; next += GLOW_STEP) {
+      const page = mixHex(glowColor, background, next);
+      if ([...words, text].some((word) => contrastRatio(word, page) < MIN_CONTRAST_ON_GLOW)) break;
+      alpha = next;
+    }
+    return Number(alpha.toFixed(3));
+  };
+
+  // The neighbor on the color wheel (blue -> sky), light enough to look like
+  // light in light mode, deep in dark mode. Greys stay grey.
+  const [h, s, l] = toHsl(raw);
+  const far = mode === 'light' ? fromHsl((h + 342) % 360, s, Math.max(l, 0.6)) : fromHsl((h + 335) % 360, s, 0.36);
+  return {
+    far,
+    nearAlpha: strongest(raw, GLOW_CAP[mode].near),
+    farAlpha: strongest(far, GLOW_CAP[mode].far),
+  };
 }

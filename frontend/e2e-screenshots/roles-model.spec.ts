@@ -1,4 +1,5 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
+import { openAllPages } from './frame';
 
 /**
  * feat/roles-model (docs/ARCHITECTURE.md §72): the five roles, each at phone
@@ -132,11 +133,11 @@ for (const { name: size, width } of WIDTHS) {
 
   test(`${size} / staff: no settings/earnings, no certificate issue/void, no instructor pay, no Waive`, async ({ browser }) => {
     const { page, failures } = await open(browser, 'staff', width, '/');
-    if (width >= 1024) {
-      await expect(page.getByRole('link', { name: 'Revenue from lessons' })).toHaveCount(0);
-      await expect(page.getByRole('link', { name: 'Treasury' })).toHaveCount(0);
-      await expect(page.getByRole('link', { name: 'Settings' })).toHaveCount(0);
-    }
+    await openAllPages(page);
+    await expect(page.getByRole('link', { name: 'Revenue from lessons' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Treasury' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Settings' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
     await shot(page, `staff-dashboard-${size}`);
 
     await go(page, '/certificates');
@@ -168,10 +169,10 @@ for (const { name: size, width } of WIDTHS) {
 
   test(`${size} / viewer: read-only, no Settings`, async ({ browser }) => {
     const { page, failures } = await open(browser, 'viewer', width, '/');
-    if (width >= 1024) {
-      await expect(page.getByRole('link', { name: 'Settings' })).toHaveCount(0);
-      await expect(page.getByRole('link', { name: 'Revenue from lessons' })).toHaveCount(0);
-    }
+    await openAllPages(page);
+    await expect(page.getByRole('link', { name: 'Settings' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Revenue from lessons' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
     await noSideScroll(page);
     await shot(page, `viewer-home-${size}`);
     expect(failures, 'failed API calls').toEqual([]);

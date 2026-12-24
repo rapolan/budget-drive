@@ -25,7 +25,7 @@ export const UnifiedSearchResults: React.FC<UnifiedSearchResultsProps> = ({
 }) => {
   if (isLoading) {
     return (
-      <div className="rounded-xl bg-surface shadow-sm border border-edge py-12">
+      <div className="page-card py-12">
         <LoadingSpinner />
       </div>
     );
@@ -33,7 +33,7 @@ export const UnifiedSearchResults: React.FC<UnifiedSearchResultsProps> = ({
 
   if (results.length === 0) {
     return (
-      <div className="rounded-xl bg-surface shadow-sm border border-edge">
+      <div className="page-card">
         <EmptyState
           icon={<Users className="h-12 w-12" />}
           title="No matches found"
@@ -44,7 +44,7 @@ export const UnifiedSearchResults: React.FC<UnifiedSearchResultsProps> = ({
   }
 
   return (
-    <div className="rounded-xl bg-surface shadow-sm border border-edge divide-y divide-white/20">
+    <div className="page-card divide-y divide-white/20">
       {results.map((result) => (
         <button
           type="button"

@@ -22,7 +22,7 @@ interface CertificateDocumentProps {
  */
 export const CertificateDocument: React.FC<CertificateDocumentProps> = ({ certificate }) => {
   return (
-    <div className="rounded-xl border border-edge-glass/60 bg-surface p-8">
+    <div className="font-document rounded-xl border border-edge-glass/60 bg-surface p-8">
       <div className="text-center border-b border-edge pb-6 mb-6">
         <p className="text-xs font-semibold uppercase tracking-wider text-tx-muted mb-1">
           {certificate.formType}

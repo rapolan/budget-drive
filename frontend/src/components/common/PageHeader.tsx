@@ -1,0 +1,30 @@
+import React from 'react';
+
+interface PageHeaderProps {
+  title: React.ReactNode;
+  /** One or two lines under the title. */
+  subtitle?: React.ReactNode;
+  /** A <BackButton>, above the title. */
+  back?: React.ReactNode;
+  /** The page's own buttons: under the title on a phone, at the right otherwise. */
+  actions?: React.ReactNode;
+  className?: string;
+}
+
+/**
+ * The one page title (docs/ARCHITECTURE.md section 103). Below 1024px it keeps
+ * 64px free on the right for the avatar that AppLayout puts there: beside the
+ * title on a phone, beside the buttons too from the sm breakpoint.
+ */
+export const PageHeader: React.FC<PageHeaderProps> = ({ title, subtitle, back, actions, className = '' }) => (
+  <div className={className}>
+    {back && <div className="-ml-3 mb-1">{back}</div>}
+    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between sm:max-lg:pr-16">
+      <div className="min-w-0 max-sm:pr-16">
+        <h1 className="text-4xl font-semibold !leading-[1.05] tracking-[-0.035em] text-tx-primary lg:text-[34px]">{title}</h1>
+        {subtitle && <p className="mt-1.5 text-base leading-snug text-tx-secondary lg:text-[15px]">{subtitle}</p>}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-3 sm:shrink-0 sm:justify-end">{actions}</div>}
+    </div>
+  </div>
+);

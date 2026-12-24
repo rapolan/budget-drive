@@ -1,4 +1,5 @@
 import React from 'react';
+import { PageHeader } from '@/components/common';
 import { CertificateStockSection } from '@/components/certificates/stock/CertificateStockSection';
 import { stockPermissionsFor } from '@/components/certificates/stock/stockPermissions';
 import { useAuth } from '@/contexts/AuthContext';
@@ -13,10 +14,10 @@ export const CertificateStockViewPage: React.FC = () => {
   const { user } = useAuth();
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold text-tx-primary">Certificate stock</h1>
-        <p className="mt-1 text-sm text-tx-muted">Every batch of DMV certificate forms received, and where each form is now. Read-only.</p>
-      </div>
+      <PageHeader
+        title="Certificate stock"
+        subtitle="Every batch of DMV certificate forms received, and where each form is now. Read-only."
+      />
       <CertificateStockSection permissions={stockPermissionsFor(user?.role)} />
     </div>
   );

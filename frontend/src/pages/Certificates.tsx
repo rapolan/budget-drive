@@ -5,7 +5,7 @@ import { certificatesApi, approvalsApi, certificateStockApi } from '@/api';
 import { newApprovalRequest } from '@/api/approvals';
 import type { AwaitingCertificateEntry, CertificateLogEntry, DeReadyForIssuanceEntry } from '@/api/certificates';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
-import { Button, EmptyState, LoadingSpinner, ModalShell, Tabs } from '@/components/common';
+import { Button, EmptyState, LoadingSpinner, ModalShell, PageHeader, Tabs } from '@/components/common';
 import { ApprovalNotice } from '@/components/approvals/ApprovalNotice';
 import type { TabItem } from '@/components/common';
 import { CertificateView } from '@/components/certificates/CertificateView';
@@ -297,28 +297,28 @@ export const CertificatesPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold text-tx-primary">Certificates</h1>
-          <p className="mt-1 text-sm text-tx-muted">
-            {programTab === 'btw'
-              ? 'Record certificate serials from returned paper sheets, and log any voided, lost, or stolen certificate.'
-              : 'Issue Driver Education certificates as cohorts and online students complete, and log any voided, lost, or stolen certificate.'}
-          </p>
-        </div>
-        {isOwnerAdmin ? (
-          <Button variant="secondary" size="sm" onClick={() => setIsVoiding(true)}>
-            <Ban className="h-4 w-4" />
-            Record void
-          </Button>
-        ) : (
-          <p className="text-xs text-tx-muted sm:max-w-xs">
-            {canPrepare
-              ? 'You prepare certificates; an owner or admin approves and issues them.'
-              : 'You can issue certificates. Voiding is done by an owner or admin.'}
-          </p>
-        )}
-      </div>
+      <PageHeader
+        title="Certificates"
+        subtitle={
+          programTab === 'btw'
+            ? 'Record certificate serials from returned paper sheets, and log any voided, lost, or stolen certificate.'
+            : 'Issue Driver Education certificates as cohorts and online students complete, and log any voided, lost, or stolen certificate.'
+        }
+        actions={
+          isOwnerAdmin ? (
+            <Button variant="secondary" size="sm" onClick={() => setIsVoiding(true)}>
+              <Ban className="h-4 w-4" />
+              Record void
+            </Button>
+          ) : (
+            <p className="text-xs text-tx-secondary sm:max-w-xs">
+              {canPrepare
+                ? 'You prepare certificates; an owner or admin approves and issues them.'
+                : 'You can issue certificates. Voiding is done by an owner or admin.'}
+            </p>
+          )
+        }
+      />
 
       <Tabs items={SECTION_ITEMS} activeValue={section} onChange={setSection} aria-label="Certificates section" />
 
@@ -330,14 +330,14 @@ export const CertificatesPage: React.FC = () => {
       <Tabs items={PROGRAM_TAB_ITEMS} activeValue={programTab} onChange={setProgramTab} aria-label="Program" />
 
       <div className="grid grid-cols-2 gap-4 max-w-md">
-        <div className="rounded-xl border border-edge bg-surface p-4">
+        <div className="page-card p-4">
           <div className="flex items-center gap-2 text-status-success-text">
             <CheckCircle2 className="h-4 w-4" />
             <span className="text-xs font-medium">Issued</span>
           </div>
           <p className="mt-1 text-2xl font-bold text-tx-primary">{counts.issued}</p>
         </div>
-        <div className="rounded-xl border border-edge bg-surface p-4">
+        <div className="page-card p-4">
           <div className="flex items-center gap-2 text-status-warning-text">
             <Ban className="h-4 w-4" />
             <span className="text-xs font-medium">Void</span>
@@ -410,7 +410,7 @@ export const CertificatesPage: React.FC = () => {
           )}
 
           {!worklistLoading && filteredWorklist.length > 0 && (
-            <div className="rounded-xl border border-edge bg-surface divide-y divide-edge overflow-hidden">
+            <div className="page-card divide-y divide-edge overflow-hidden">
               {filteredWorklist.map((entry) => (
                 <WorklistRow
                   key={entry.enrollmentId}
@@ -487,7 +487,7 @@ export const CertificatesPage: React.FC = () => {
           )}
 
           {!deWorklistLoading && filteredDeWorklist.length > 0 && (
-            <div className="rounded-xl border border-edge bg-surface divide-y divide-edge overflow-hidden">
+            <div className="page-card divide-y divide-edge overflow-hidden">
               {filteredDeWorklist.map((entry) => (
                 <DeWorklistRow
                   key={entry.enrollmentId}
@@ -612,7 +612,7 @@ export const CertificatesPage: React.FC = () => {
         )}
 
         {!logLoading && filteredLog.length > 0 && logViewMode === 'table' && (
-          <div className="rounded-xl border border-edge bg-surface overflow-hidden overflow-x-auto">
+          <div className="page-card overflow-hidden overflow-x-auto">
             <table className="w-full">
               <thead className="bg-surface/8">
                 <tr>
@@ -672,7 +672,7 @@ export const CertificatesPage: React.FC = () => {
         {!logLoading && filteredLog.length > 0 && logViewMode === 'cards' && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredLog.map((entry) => (
-              <div key={entry.id} className="rounded-xl border border-edge bg-surface p-4">
+              <div key={entry.id} className="page-card p-4">
                 <div className="flex items-start justify-between gap-2 mb-2">
                   <p className="text-sm font-medium text-tx-primary truncate">
                     {entry.studentName ?? <span className="text-tx-muted italic">Void</span>}

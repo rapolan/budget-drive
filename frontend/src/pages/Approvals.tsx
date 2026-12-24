@@ -9,7 +9,7 @@ import {
   type ApprovalView,
   type RecordChangedMeta,
 } from '@/api/approvals';
-import { BackButton, Button, EmptyState, LoadingSpinner } from '@/components/common';
+import { BackButton, Button, EmptyState, LoadingSpinner, PageHeader } from '@/components/common';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTenant } from '@/contexts/TenantContext';
 import { formatMoney } from '@/utils/moneyFormat';
@@ -63,16 +63,15 @@ export const ApprovalsPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <BackButton to="/" />
-
-      <div>
-        <h1 className="text-xl font-semibold text-tx-primary">Approvals</h1>
-        <p className="mt-1 text-sm text-tx-muted">
-          {isOwnerAdmin
+      <PageHeader
+        back={<BackButton to="/" />}
+        title="Approvals"
+        subtitle={
+          isOwnerAdmin
             ? 'Requests from staff. Nothing changes until you approve; declining needs a reason.'
-            : 'What you have asked for, and what was decided. Nothing changes until an owner or admin approves.'}
-        </p>
-      </div>
+            : 'What you have asked for, and what was decided. Nothing changes until an owner or admin approves.'
+        }
+      />
 
       {tabs.length > 1 && (
         <div role="tablist" aria-label="Approvals" className="flex flex-wrap gap-2 border-b border-edge pb-2">
@@ -179,7 +178,7 @@ export const ApprovalCard: React.FC<ApprovalCardProps> = ({ request: r, canDecid
   const showError = error && apiErrorCode(error) !== RECORD_CHANGED;
 
   return (
-    <article className="rounded-xl border border-edge bg-surface p-4 space-y-3" aria-label={APPROVAL_TYPE_LABELS[r.requestType]}>
+    <article className="page-card p-4 space-y-3" aria-label={APPROVAL_TYPE_LABELS[r.requestType]}>
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
         <div className="min-w-0">
           <p className="text-sm font-semibold text-tx-primary">

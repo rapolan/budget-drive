@@ -544,7 +544,7 @@ export const InstructorWeeklySchedule = forwardRef<InstructorWeeklyScheduleRef, 
       </div>
 
       {/* Header Controls */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-surface rounded-xl p-4 border border-edge shadow-sm">
+      <div className="page-card flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 p-4">
         {/* Mode Toggle + Instructor Selector */}
         <div className="flex items-center gap-3">
           {/* Single/Compare Toggle */}
@@ -711,7 +711,7 @@ export const InstructorWeeklySchedule = forwardRef<InstructorWeeklyScheduleRef, 
 
       {/* Compare Mode View */}
       {compareMode && selectedInstructors.length > 0 && !loadingLessons && (
-        <div className="bg-surface rounded-lg shadow-lg overflow-hidden border border-edge p-4">
+        <div className="page-card overflow-hidden p-4">
           <div className="mb-4 flex items-center justify-between">
             <h3 className="text-sm font-semibold text-tx-secondary">Comparing {selectedInstructors.length} Instructor{selectedInstructors.length > 1 ? 's' : ''}</h3>
             <span className="text-xs text-tx-muted">{formatWeekRange()}</span>
@@ -818,7 +818,7 @@ export const InstructorWeeklySchedule = forwardRef<InstructorWeeklyScheduleRef, 
 
       {/* Schedule Grid (Single Mode) */}
       {!compareMode && !loadingLessons && !loadingAvailability && instructor && weeklySchedule.length > 0 && (
-        <div className="bg-surface rounded-lg shadow-lg overflow-hidden border border-edge">
+        <div className="page-card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-edge table-fixed md:table-auto">
               <thead className="bg-surface2">
@@ -997,7 +997,7 @@ export const InstructorWeeklySchedule = forwardRef<InstructorWeeklyScheduleRef, 
 
       {/* Empty State (Single Mode only) */}
       {!compareMode && !loadingLessons && !loadingAvailability && instructor && weeklySchedule.length === 0 && (
-        <div className="text-center py-12 bg-surface rounded-lg shadow">
+        <div className="page-card text-center py-12">
           <p className="text-tx-muted">
             No availability configured for this instructor. Please set up availability in the instructor settings.
           </p>

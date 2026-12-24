@@ -6,7 +6,7 @@ import { useMyLook } from '@/hooks/useMyLook';
 interface ThemeContextType {
   /** What is on the screen. */
   theme: ColorMode;
-  /** The header button: Light or Dark, for the signed-in person. */
+  /** The one-tap switch in the menus: Light or Dark, for the signed-in person. */
   toggleTheme: () => void;
 }
 

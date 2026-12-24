@@ -9,7 +9,7 @@ import { applyAccent } from './applyAccent';
  * caller of applyAccent(). Others just report what they know:
  *  - AuthContext: who is signed in   (setLookPerson)
  *  - TenantContext: the school color (setSchoolColor)
- *  - the card and the header button: a choice (changeMyLook)
+ *  - the card and the switch in the menus: a choice (changeMyLook)
  *
  * A plain module rather than React state because ThemeProvider sits outside
  * the auth and tenant providers, and so a change reaches the page at once.

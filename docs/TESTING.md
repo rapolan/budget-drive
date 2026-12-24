@@ -1518,7 +1518,7 @@ cd frontend
 npx vitest run src/utils/userDisplay.test.ts src/components/layout src/pages/Profile.test.tsx src/pages/AcceptInvite.test.tsx src/pages/TeamSettings.test.tsx src/api/auth.test.ts
 ```
 
-**Pass looks like:** `userDisplay.test.ts` - initials for ordinary, accented, apostrophe, hyphenated, single-name, non-Latin, very long and punctuation-led names; email-letter fallback; `?` for null/empty input, never a throw. `Header.test.tsx` - real name and email shown; never "Admin User" and the old `localStorage` keys are ignored; empty name falls back to the email (not repeated); initials in a round button (the old dead icon is gone); the menu opens with My profile (`/profile`) and Log out, closes on Escape/outside click/choosing an item, reports `aria-expanded`; the instructor layout shows the same identity, avatar menu and banner. `ProfileNameBanner.test.tsx` - shows for null/empty/whitespace names, gone once a name exists, dismissible for the session, hidden on `/profile` and when signed out. `Profile.test.tsx` - editable name/phone vs read-only email/role/school; save sends trimmed values (or `null` for a blank phone) then refreshes the auth context; empty name refused client-side; server errors shown; max lengths mirror the server; change password uses the existing endpoint, checks length/confirmation first, shows the server's message for a wrong current password. `AcceptInvite.test.tsx` - required name field sent with the password, blank refused, pre-fill from the invite lookup (without overwriting what was already typed), form still usable if the lookup fails, server error shown, no lookup without a token. `TeamSettings.test.tsx` - "Invited, not signed up yet" / "Name not set" / name-over-email, with no "Pending User" left. `auth.test.ts` - a wrong current password does not log the user out, any other 401 still does.
+**Pass looks like:** `userDisplay.test.ts` - initials for ordinary, accented, apostrophe, hyphenated, single-name, non-Latin, very long and punctuation-led names; email-letter fallback; `?` for null/empty input, never a throw. `Header.test.tsx` (now `layout/accountMenu.test.tsx`, §2.141) - real name and email shown; never "Admin User" and the old `localStorage` keys are ignored; empty name falls back to the email (not repeated); initials in a round button (the old dead icon is gone); the menu opens with My profile (`/profile`) and Log out, closes on Escape/outside click/choosing an item, reports `aria-expanded`; the instructor layout shows the same identity, avatar menu and banner. `ProfileNameBanner.test.tsx` - shows for null/empty/whitespace names, gone once a name exists, dismissible for the session, hidden on `/profile` and when signed out. `Profile.test.tsx` - editable name/phone vs read-only email/role/school; save sends trimmed values (or `null` for a blank phone) then refreshes the auth context; empty name refused client-side; server errors shown; max lengths mirror the server; change password uses the existing endpoint, checks length/confirmation first, shows the server's message for a wrong current password. `AcceptInvite.test.tsx` - required name field sent with the password, blank refused, pre-fill from the invite lookup (without overwriting what was already typed), form still usable if the lookup fails, server error shown, no lookup without a token. `TeamSettings.test.tsx` - "Invited, not signed up yet" / "Name not set" / name-over-email, with no "Pending User" left. `auth.test.ts` - a wrong current password does not log the user out, any other 401 still does.
 
 **Playwright screenshots (light + dark, desktop 1280x800 + phone 390x844; FAKE users only, against a LOCAL scratch database - force-add with `git add -f`, confirm with `git ls-tree`):**
 ```powershell
@@ -2547,7 +2547,7 @@ See `docs/ARCHITECTURE.md` §71. Backend real-database tests use `TZ=UTC` and `T
 
 **Frontend (Vitest, in UTC and America/Los_Angeles):**
 
-- `Sidebar.test.tsx`, "links by role": a viewer sees only Dashboard (school and independent), and owner, admin and staff still see the office links.
+- `Sidebar.test.tsx` (now `layout/pageList.test.tsx`, §2.141), "links by role": a viewer sees only Dashboard (school and independent), and owner, admin and staff still see the office links.
 - `MyToday.test.tsx`, "Cancel asks why":
   - Cancel opens the dialog;
   - "Cancel lesson" is disabled until a reason is picked;
@@ -3878,7 +3878,7 @@ On main's code 12 of 16 failed. No existing test was changed.
 
 **New tests:**
 - `utils/accentColor.test.ts`: the six presets plus `#FACC15`, `#F9A8D4`, `#ffffff`, `#000000` and invalid input, in both modes. Text on the tint is at least 5:1; on `surface` and `appbg` at least 4.5:1.
-- `__tests__/tokens.test.ts`: reads `index.css` and measures the action pair, the three text tokens and every status pair at 4.5:1, the three `strong` pairs at 4.5:1 at rest and on hover, `edge-strong` at 3:1, muted text on the glow, the `-rgb` companions, that no dark token applies in print, and which form boxes the dark-mode base rule covers.
+- `__tests__/tokens.test.ts`: reads `index.css` and measures the action pair, the three text tokens and every status pair at 4.5:1, the three `strong` pairs at 4.5:1 at rest and on hover, `edge-strong` at 3:1, words on the glows (§2.141), the `-rgb` companions, that no dark token applies in print, and which form boxes the dark-mode base rule covers.
 - `contexts/accentTheme.test.tsx`: the accent follows a theme change and a school color change.
 - `__tests__/solidPrimaryWithWhite.test.ts`: fails if any source file pairs a solid `bg-primary`, or a `bg-status-*-text`, with `text-white`.
 - `common/Button.test.tsx`, and four Branding tests in `Settings.test.tsx` (a half-typed code can't be saved; a bad stored color can be replaced).
@@ -3957,6 +3957,31 @@ On main's code 12 of 16 failed. No existing test was changed.
 **Click-through** (local fake data, 375 px and desktop): `frontend/e2e-screenshots/pickup-zip.spec.ts` with `playwright.pickup-zip.config.ts`, against `npm run local-env`. Books Marcus Lee at "12345 Poway Rd, Poway, CA 92064" (shows 92064), then "Book another" and changes the address to "10500 Main St, Poway" (shows his saved 90001, not 92064).
 
 **By hand:** open Book for a student, type "12345 Poway Rd, Poway, CA 92064": "Zip code detected: 92064". Change it to "10500 Main St, Poway": the student's saved ZIP shows, not 92064 or 10500.
+
+### 2.141 The app frame: rail, bar, More, sheet, titles, font (redesign PR 3)
+
+**What changed:** ARCHITECTURE.md §103. Frontend only.
+
+**New tests:**
+- `layout/frame.test.tsx` (118): `linksBefore.json` was recorded from the **old** sidebar, header, instructor tabs and account menu for 5 roles × 2 tenant types × every mix of the 3 feature flags (80 rows). The rail with More and the account menu, and the bar with the sheet, must each reach exactly those pages; the one difference is the dead bell for instructors and viewers. Also: item order, names, More and sheet open/close/Escape/focus return, keyboard use, the Approvals count and dot, Book by role, the bar and the on-screen keyboard.
+- `common/PageHeader.test.tsx` (3): the title, what is optional, and that no page in the frame writes its own `<h1>`.
+- `__tests__/tokens.test.ts`: words on the glows at 4.5:1 for 135 colors in both modes, at the middle of each and between them; the glass tokens and their fallbacks; the font file, its license, no outside address, and the documents' font.
+- `App.sharedBrowser.test.tsx` (+4): with More, the account menu, the sheet or the booking form open, the guard still replaces the whole page.
+
+**Failing first, on the old code:** 65 of `frame.test.tsx`. The reach tables pass on both for owner, admin and staff, by design.
+
+**Tests moved from the old header and sidebar** (intent kept):
+- `Header.test.tsx` → `layout/accountMenu.test.tsx`: every case, now run twice (rail and phone).
+- `Sidebar.test.tsx` → `layout/pageList.test.tsx`: every case, with More opened; "Dashboard" reads "Home", and the type label reads as More shows it ("Driving School", "Independent Instructor").
+- `scrollModel.test.tsx`: the same checks for rail and bar, plus: nothing else in the shell scrolls, the shell starts below the TEST bar, the glow takes no clicks.
+- `test/lookApp.tsx`: who is signed in is read from the avatar; light/dark is pressed in the account menu.
+
+**Browser checks** against `npm run local-env` (fake data): the `my-look`, `shared-browser`, `roles-model`, `approvals` and `instructor-access` specs use the new menus through `e2e-screenshots/frame.ts`.
+
+**By hand:**
+1. At 1366x768: every rail item; More with the mouse, then with Tab, Enter and Escape; the avatar menu. Make the window 420px tall: the list scrolls, the avatar stays.
+2. At 375px: scroll each page to its end; the last button is above the bar. Tap the avatar, then Book. Type in a search box on a real phone: the bar goes away and comes back.
+3. Print a certificate, a receipt and a DL 803 sheet: same font and layout as before.
 
 ---
 

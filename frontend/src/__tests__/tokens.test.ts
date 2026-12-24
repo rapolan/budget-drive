@@ -1,6 +1,8 @@
+import fs from 'fs';
+import path from 'path';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { indexCss, installIndexCss, token, tokenHex } from '@/test/cssTokens';
-import { accentColor, contrastRatio, hexToRgbChannels, mixHex, DEFAULT_SCHOOL_COLOR } from '@/utils/accentColor';
+import { accentColor, contrastRatio, glow, hexToRgbChannels, mixHex, DEFAULT_SCHOOL_COLOR, PAGE } from '@/utils/accentColor';
 import { accentVars, applyAccent } from '@/utils/applyAccent';
 
 // The color tokens in the real index.css (docs/ARCHITECTURE.md section 99),
@@ -16,6 +18,12 @@ afterEach(() => {
 });
 
 const COLORS = ['#3B82F6', '#475569', '#059669', '#DC2626', '#1E40AF', '#7C3AED', '#FACC15', '#F9A8D4', '#ffffff', '#000000'];
+// Those, and a grid through every part of the color space: 5 x 5 x 5.
+const STEPS = ['00', '40', '80', 'bf', 'ff'];
+const MANY_COLORS = [...COLORS, ...STEPS.flatMap((r) => STEPS.flatMap((g) => STEPS.map((b) => `#${r}${g}${b}`)))];
+
+const plainCss = () => indexCss().replace(/\/\*[\s\S]*?\*\//g, '');
+const glowRule = () => plainCss().match(/\.page-glow \{([\s\S]*?)\n\}/)![1];
 
 describe.each(['light', 'dark'] as const)('tokens - %s', (mode) => {
   beforeEach(() => {
@@ -57,16 +65,67 @@ describe.each(['light', 'dark'] as const)('tokens - %s', (mode) => {
     );
   });
 
-  it('words directly on the page stay readable where the glow is strongest', () => {
-    const alpha = Number(token('--glow-alpha'));
-    expect(alpha).toBeGreaterThan(0);
-    for (const color of COLORS) {
-      const page = mixHex(color, tokenHex('--bg-base-rgb'), alpha);
-      for (const text of ['--text-muted-rgb', '--text-secondary-rgb']) {
-        expect(contrastRatio(tokenHex(text), page), `${text}, ${color}`).toBeGreaterThanOrEqual(4.5);
+  it('words directly on the page stay readable where the glows are strongest', () => {
+    for (const color of MANY_COLORS) {
+      applyAccent(color);
+      const base = tokenHex('--bg-base-rgb');
+      const near = mixHex(tokenHex('--accent-raw-rgb'), base, Number(token('--glow-near-alpha')));
+      const far = mixHex(tokenHex('--glow-far-rgb'), base, Number(token('--glow-far-alpha')));
+      for (const page of [near, far]) {
+        for (const text of ['--text-primary-rgb', '--text-secondary-rgb', '--text-muted-rgb', '--color-primary-rgb']) {
+          expect(contrastRatio(tokenHex(text), page), `${text}, ${color}`).toBeGreaterThanOrEqual(4.5);
+        }
       }
-      expect(contrastRatio(accentColor(color, mode).text, page), `accent, ${color}`).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it('the glows are never stronger than in the approved pictures, and never missing', () => {
+    for (const color of MANY_COLORS) {
+      const { nearAlpha, farAlpha } = glow(color, mode);
+      expect(nearAlpha, color).toBeLessThanOrEqual(mode === 'light' ? 0.38 : 0.42);
+      expect(farAlpha, color).toBeLessThanOrEqual(mode === 'light' ? 0.38 : 0.42);
+      expect(nearAlpha + farAlpha, color).toBeGreaterThan(0);
+    }
+    expect(glow(DEFAULT_SCHOOL_COLOR, mode).nearAlpha).toBeGreaterThan(mode === 'light' ? 0.15 : 0.3);
+  });
+
+  it('words stay readable between the glows too, where the two overlap', () => {
+    // The fade is read from .page-glow: how much of its full strength a glow
+    // still has at each share of its radius.
+    const fades = [...glowRule().matchAll(/radial-gradient\(([\s\S]*?transparent)/g)].map(([, g]) => [
+      1,
+      ...[...g.matchAll(/\* ([\d.]+)\)\) (\d+)%/g)].map((m, i) => {
+        expect(Number(m[2])).toBe((i + 1) * 20);
+        return Number(m[1]);
+      }),
+      0,
+    ]);
+    expect(fades).toHaveLength(2);
+    expect(fades[0]).toHaveLength(6);
+    const at = (fade: number[], share: number) => {
+      const x = Math.min(share, 1) * 5;
+      const i = Math.min(Math.floor(x), 4);
+      return fade[i] + (fade[i + 1] - fade[i]) * (x - i);
+    };
+    for (const color of MANY_COLORS) {
+      const { far, nearAlpha, farAlpha } = glow(color, mode);
+      for (let step = 0; step <= 20; step++) {
+        // The middles are at least one radius apart (next test).
+        const page = mixHex(
+          color,
+          mixHex(far, tokenHex('--bg-base-rgb'), farAlpha * at(fades[1], 1 - step / 20)),
+          nearAlpha * at(fades[0], step / 20)
+        );
+        for (const text of ['--text-secondary-rgb', '--text-muted-rgb'])
+          expect(contrastRatio(tokenHex(text), page), `${text}, ${color}, ${step}`).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(accentColor(color, mode).text, page), `accent, ${color}, ${step}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it('accentColor.ts works with the same page and word colors as index.css', () => {
+    expect(PAGE[mode].background).toBe(tokenHex('--bg-base-rgb'));
+    expect(PAGE[mode].words).toEqual(['--text-primary-rgb', '--text-secondary-rgb', '--text-muted-rgb'].map(tokenHex));
   });
 
   it('every hex token and its -rgb companion are the same color', () => {
@@ -159,5 +218,65 @@ describe('printing', () => {
     // No .dark token rule anywhere outside the screen-only block.
     expect(css.replace(screen, '')).not.toMatch(/\.dark/);
     expect(css.slice(css.indexOf('@media print'))).toMatch(/--bg-base-rgb: 255 255 255;/);
+  });
+});
+
+describe('the frame (section 103)', () => {
+  it('the middles of the two glows are at least one radius apart at every width', () => {
+    const wide = plainCss().match(/@media \(min-width: 1024px\) \{\s*\.page-glow \{([\s\S]*?)\}/)![1];
+    for (const rule of [glowRule(), wide]) {
+      const [, vw] = rule.match(/--glow-r: min\((\d+)vw, \d+px\)/)!;
+      const [, near, nearTop] = rule.match(/--glow-near-at: (\d+)% (\S+);/)!;
+      const [, far, farTop] = rule.match(/--glow-far-at: (\d+)% (\S+);/)!;
+      expect(nearTop).toBe(farTop);
+      expect(Number(far) - Number(near)).toBeGreaterThanOrEqual(Number(vw));
+    }
+  });
+
+  it('glass is the agreed look in both modes, and near-solid without blur or with less transparency', () => {
+    const root = document.documentElement;
+    const read = () => ['--glass-bg', '--glass-border', '--glass-shadow'].map((name) => token(name).replace(/, /g, ','));
+    expect(read()).toEqual(['rgba(255,255,255,0.76)', 'rgba(255,255,255,0.95)', '0 12px 32px rgba(11,18,32,0.14)']);
+    root.classList.add('dark');
+    expect(read()).toEqual(['rgba(24,32,48,0.8)', 'rgba(255,255,255,0.14)', '0 12px 32px rgba(0,0,0,0.45)']);
+    const css = plainCss();
+    expect(css).toMatch(/^\.glass \{\s*background-color: var\(--glass-bg-solid\)/m);
+    const blur = css.match(/@supports \(\(-webkit-backdrop-filter[\s\S]*?\n\}/)![0];
+    expect(blur).toContain('background-color: var(--glass-bg);');
+    expect(blur).toContain('-webkit-backdrop-filter: blur(22px) saturate(1.6);');
+    expect(blur).toMatch(/\s backdrop-filter: blur\(22px\) saturate\(1\.6\);/);
+    const reduced = css.match(/@media \(prefers-reduced-transparency: reduce\) \{[\s\S]*?\n\}/)![0];
+    expect(reduced).toContain('background-color: var(--glass-bg-solid);');
+    // The less-transparent rule must come last, or the blur would win.
+    expect(css.indexOf(reduced)).toBeGreaterThan(css.indexOf(blur));
+  });
+});
+
+describe('the font (section 103)', () => {
+  const file = (name: string) => path.resolve(process.cwd(), name);
+  const face = () => plainCss().match(/@font-face \{[\s\S]*?\}/g)!;
+
+  it('is one Inter file of our own, shown as soon as it is there, with the old fonts behind it', () => {
+    expect(face()).toHaveLength(1);
+    expect(face()[0]).toContain('font-display: swap;');
+    const [, url] = face()[0].match(/url\('([^']+)'\)/)!;
+    expect(url).toMatch(/^\.\/assets\/fonts\/inter\/.+\.woff2$/);
+    expect(fs.readFileSync(file(`src/${url}`)).subarray(0, 4).toString()).toBe('wOF2');
+    expect(fs.readFileSync(file('src/assets/fonts/inter/LICENSE.txt'), 'utf8')).toContain('SIL Open Font License, Version 1.1');
+    expect(plainCss()).toContain("font-family: 'Inter Variable', var(--font-system);");
+    expect(plainCss()).toMatch(/--font-system: -apple-system, BlinkMacSystemFont, 'Segoe UI'/);
+  });
+
+  it('never comes from another site, and is not a new package', () => {
+    for (const name of ['src/index.css', 'index.html', 'package.json'])
+      expect(fs.readFileSync(file(name), 'utf8'), name).not.toMatch(/fonts\.g|rsms\.me|fontsource|@import/);
+    // The browser's own rule in production allows exactly our own site.
+    expect(fs.readFileSync(file('Caddyfile'), 'utf8')).toContain("font-src 'self';");
+  });
+
+  it('the certificate, the receipt and the DL 803 sheet keep the font they had', () => {
+    expect(plainCss()).toMatch(/\.font-document \{ font-family: var\(--font-system\); \}/);
+    for (const name of ['components/certificates/CertificateDocument', 'components/payments/PaymentReceiptDocument', 'pages/Dl803Print'])
+      expect(fs.readFileSync(file(`src/${name}.tsx`), 'utf8'), name).toContain('font-document');
   });
 });

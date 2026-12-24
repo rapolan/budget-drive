@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { PageHeader } from '@/components/common';
 import { useQuery } from '@tanstack/react-query';
 import { DollarSign, TrendingUp, Calendar, Award, AlertTriangle } from 'lucide-react';
 import { instructorsApi, feeFlagsApi } from '@/api';
@@ -61,18 +62,13 @@ export const InstructorEarningsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div>
-        {/* "Revenue from lessons", not "Earnings" (§72): these are lesson
-            prices, not what the instructor is paid - a real pay
-            calculation is a later PR. */}
-        <h1 className="text-2xl font-bold text-tx-primary">Revenue from lessons</h1>
-        <p className="mt-1 text-sm text-tx-muted">
-          Lesson revenue per instructor and Budget Drive Protocol fees
-        </p>
-      </div>
+      {/* "Revenue from lessons", not "Earnings" (§72): these are lesson
+          prices, not what the instructor is paid - a real pay
+          calculation is a later PR. */}
+      <PageHeader title="Revenue from lessons" subtitle="Lesson revenue per instructor and Budget Drive Protocol fees" />
 
       {/* Filters */}
-      <div className="rounded-lg bg-surface p-6 shadow">
+      <div className="page-card p-6">
         <div className="grid gap-4 md:grid-cols-3">
           {/* Instructor Selection */}
           <div>
@@ -157,13 +153,13 @@ export const InstructorEarningsPage: React.FC = () => {
           )}
 
           {earningsLoading ? (
-            <div className="rounded-lg bg-surface p-8 text-center shadow">
+            <div className="page-card p-8 text-center">
               <p className="text-tx-muted">Loading earnings...</p>
             </div>
           ) : earnings ? (
             <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
               {/* Total Lessons */}
-              <div className="rounded-lg bg-surface p-6 shadow">
+              <div className="page-card p-6">
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-sm font-medium text-tx-secondary">Total Lessons</p>
@@ -176,7 +172,7 @@ export const InstructorEarningsPage: React.FC = () => {
               </div>
 
               {/* Gross Earnings */}
-              <div className="rounded-lg bg-surface p-6 shadow">
+              <div className="page-card p-6">
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-sm font-medium text-tx-secondary">Gross Earnings</p>
@@ -189,7 +185,7 @@ export const InstructorEarningsPage: React.FC = () => {
               </div>
 
               {/* BDP Fees */}
-              <div className="rounded-lg bg-surface p-6 shadow">
+              <div className="page-card p-6">
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-sm font-medium text-tx-secondary">BDP Fees</p>
@@ -256,7 +252,7 @@ export const InstructorEarningsPage: React.FC = () => {
 
       {/* No Instructor Selected */}
       {!selectedInstructorId && (
-        <div className="rounded-lg bg-surface p-12 text-center shadow">
+        <div className="page-card p-12 text-center">
           <Award className="mx-auto h-16 w-16 text-tx-muted" />
           <h3 className="mt-4 text-lg font-medium text-tx-primary">
             Select an Instructor

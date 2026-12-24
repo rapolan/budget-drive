@@ -2,6 +2,7 @@ import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { accountItem, accountPanel, avatar } from './frame';
 
 /**
  * One browser, two people (docs/ARCHITECTURE.md §101, TESTING.md §2.139)
@@ -36,8 +37,8 @@ async function signIn(page: Page, role: string) {
 
 /** Who the page says is signed in, from the account menu. */
 async function expectPerson(page: Page, role: string) {
-  await page.getByRole('button', { name: 'Account menu' }).click();
-  await expect(page.getByRole('menu', { name: 'Account' })).toContainText(login(role).email);
+  await avatar(page).click();
+  await expect(accountPanel(page)).toContainText(login(role).email);
   await page.keyboard.press('Escape');
 }
 
@@ -60,7 +61,7 @@ async function fillPayment(page: Page) {
 const shoot = (page: Page, name: string) => page.screenshot({ path: `${OUT}/${name}.png` });
 const isWrite = (method: string) => !['GET', 'OPTIONS', 'HEAD'].includes(method);
 
-// The fake school never finished the setup wizard, which has no header; the
+// The fake school never finished the setup wizard, which has no menus; the
 // answer is changed on its way to the page, not in the database.
 test.beforeEach(async ({ context }) => {
   await context.route('**/tenant/settings', async (route) => {
@@ -133,8 +134,8 @@ for (const size of Object.keys(SIZES) as unknown as (keyof typeof SIZES)[]) {
         const shown = await page.evaluate(() => document.body.innerText);
         expect(names.some((name) => shown.includes(name))).toBe(true);
         await shoot(page, `4-${first}-students-${size}`);
-        await page.getByRole('button', { name: 'Account menu' }).click();
-        await page.getByRole('menuitem', { name: 'Log out' }).click();
+        await avatar(page).click();
+        await accountItem(page, 'Log out').click();
         await page.waitForURL('**/login');
 
         // Everything the screen shows from here on, and an API that takes 2 s.

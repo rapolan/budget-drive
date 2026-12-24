@@ -98,7 +98,7 @@ export const WhoOwesYouList: React.FC<WhoOwesYouListProps> = ({
 
   if (isLoading) {
     return (
-      <div className="bg-surface rounded-xl shadow-sm border border-edge p-4">
+      <div className="page-card p-4">
         <p className="text-sm text-tx-muted">Loading...</p>
       </div>
     );
@@ -106,7 +106,7 @@ export const WhoOwesYouList: React.FC<WhoOwesYouListProps> = ({
 
   if (rows.length === 0) {
     return (
-      <div className="bg-surface rounded-xl shadow-sm border border-edge p-4">
+      <div className="page-card p-4">
         <h3 className="text-sm font-semibold text-tx-primary mb-2">Who Owes You</h3>
         <p className="text-sm text-tx-muted">No outstanding balances right now.</p>
       </div>
@@ -114,7 +114,7 @@ export const WhoOwesYouList: React.FC<WhoOwesYouListProps> = ({
   }
 
   return (
-    <div className="bg-surface rounded-xl shadow-sm border border-edge p-4">
+    <div className="page-card p-4">
       <h3 className="text-sm font-semibold text-tx-primary mb-3 flex items-center gap-2">
         <AlertTriangle className="h-4 w-4 text-status-warning-text" />
         Who Owes You

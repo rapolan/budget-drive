@@ -97,7 +97,7 @@ const AuthenticatedApp: React.FC<{ children: React.ReactNode }> = ({ children })
 };
 
 // Redirects to the dashboard when a feature flag is off - unlike the
-// sidebar, which only hides the nav link, this actually blocks the route
+// menus, which only hide the nav link, this actually blocks the route
 // itself so a disabled feature isn't reachable-but-broken by direct URL.
 // Must render inside TenantProvider (i.e. inside ProtectedRoute).
 const FeatureFlagRoute: React.FC<{ flag: 'enableDriverEducation'; children: React.ReactNode }> = ({
@@ -165,7 +165,7 @@ const ProfileRoute: React.FC = () => {
 };
 
 // Every route below except "/", "/profile" and the instructor's own "/my/*" tree is
-// admin/staff territory - mirrors Sidebar.tsx's own per-item `roles`
+// admin/staff territory - mirrors layout/nav.ts's own per-item `roles`
 // arrays, so the route gates and the nav visibility stay in sync by
 // construction.
 const ADMIN_STAFF_ROLES = ['owner', 'admin', 'staff'] as const;
@@ -400,7 +400,7 @@ export function AppRoutes() {
         }
       />
       {/* No AppLayout - a bare page for the Print button to open in a new
-          tab, with no sidebar/nav chrome to hide or fight during print. */}
+          tab, with no menus to hide or fight during print. */}
       <Route
         path="/certificates/:id/print"
         element={

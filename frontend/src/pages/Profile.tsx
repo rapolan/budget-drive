@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { PageHeader } from '@/components/common';
 import { useMutation } from '@tanstack/react-query';
 import { CheckCircle2, AlertCircle } from 'lucide-react';
 import { authApi } from '@/api/auth';
@@ -143,12 +144,9 @@ export const ProfilePage: React.FC = () => {
 
   return (
     <div className="max-w-2xl space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold text-tx-primary">My profile</h1>
-        <p className="mt-1 text-sm text-tx-muted">Your sign-in account.</p>
-      </div>
+      <PageHeader title="My profile" subtitle="Your sign-in account." />
 
-      <form onSubmit={onSubmitProfile} className="space-y-4 rounded-lg border border-edge bg-surface p-4 sm:p-6" noValidate>
+      <form onSubmit={onSubmitProfile} className="page-card space-y-4 p-4 sm:p-6" noValidate>
         <h2 className="text-sm font-semibold text-tx-primary">Your details</h2>
 
         <div>
@@ -198,7 +196,7 @@ export const ProfilePage: React.FC = () => {
 
       <MyLookCard />
 
-      <form onSubmit={onSubmitPassword} className="space-y-4 rounded-lg border border-edge bg-surface p-4 sm:p-6" noValidate>
+      <form onSubmit={onSubmitPassword} className="page-card space-y-4 p-4 sm:p-6" noValidate>
         <h2 className="text-sm font-semibold text-tx-primary">Change password</h2>
 
         <div>

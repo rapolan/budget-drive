@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Award, ScanLine } from 'lucide-react';
 import { certificateStockApi } from '@/api';
 import { STATE_LABELS } from '@/api/certificateStock';
-import { Button, EmptyState, LoadingSpinner } from '@/components/common';
+import { Button, EmptyState, LoadingSpinner, PageHeader } from '@/components/common';
 import { formatCalendarDate } from '@/utils/timeFormat';
 
 /**
@@ -20,16 +20,16 @@ export const InstructorMyCertificatesPage: React.FC = () => {
 
   return (
     <div className="space-y-6 max-w-3xl">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-tx-primary">My certificates</h1>
-          <p className="mt-1 text-sm text-tx-muted">The blank DL 400D forms you hold, and what the office recorded from your worksheets.</p>
-        </div>
-        <Button variant="secondary" size="sm" disabled title="Coming soon">
-          <ScanLine className="h-4 w-4" />
-          Scan · coming soon
-        </Button>
-      </div>
+      <PageHeader
+        title="My certificates"
+        subtitle="The blank DL 400D forms you hold, and what the office recorded from your worksheets."
+        actions={
+          <Button variant="secondary" size="sm" disabled title="Coming soon">
+            <ScanLine className="h-4 w-4" />
+            Scan · coming soon
+          </Button>
+        }
+      />
 
       {isLoading && (
         <div className="flex justify-center py-12">
@@ -45,7 +45,7 @@ export const InstructorMyCertificatesPage: React.FC = () => {
             {data.holding.length === 0 ? (
               <EmptyState icon={<Award className="h-10 w-10" />} title="You hold no blank forms" description="The office hands out DL 400D forms." />
             ) : (
-              <ul className="rounded-xl border border-edge bg-surface divide-y divide-edge">
+              <ul className="page-card divide-y divide-edge">
                 {data.holding.map((h) => (
                   <li key={h.serialNumber} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                     <span className="font-mono text-sm text-tx-primary">{h.serialNumber}</span>
@@ -65,7 +65,7 @@ export const InstructorMyCertificatesPage: React.FC = () => {
             {data.recorded.length === 0 ? (
               <p className="text-sm text-tx-muted">Nothing recorded yet.</p>
             ) : (
-              <ul className="rounded-xl border border-edge bg-surface divide-y divide-edge">
+              <ul className="page-card divide-y divide-edge">
                 {data.recorded.map((r) => (
                   <li key={r.serialNumber} className="px-4 py-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">

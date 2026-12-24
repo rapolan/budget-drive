@@ -64,7 +64,7 @@ export const GuardiansList: React.FC<GuardiansListProps> = ({ onSelect }) => {
       </div>
 
       {/* List */}
-      <div className="overflow-x-auto rounded-xl bg-surface shadow-sm border border-edge">
+      <div className="page-card overflow-x-auto">
         <table className="min-w-full divide-y divide-white/20">
           <thead className="bg-surface/8">
             <tr>
@@ -140,7 +140,7 @@ export const GuardiansList: React.FC<GuardiansListProps> = ({ onSelect }) => {
 
       {/* Pagination */}
       {data?.pagination && data.pagination.totalPages > 1 && (
-        <div className="flex items-center justify-between rounded-xl bg-surface px-4 py-3 shadow-sm border border-edge">
+        <div className="page-card flex items-center justify-between px-4 py-3">
           <div className="text-sm text-tx-secondary">
             Page {data.pagination.page} of {data.pagination.totalPages}
           </div>
