@@ -1,29 +1,62 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { AxiosAdapter } from 'axios';
+import { AxiosError, type AxiosAdapter } from 'axios';
 import App from '@/App';
 import { apiClient } from '@/api/client';
 import { tokenHex } from './cssTokens';
 
 /**
- * The whole app over a fake server, for the "My look" tests: real providers,
- * routes, header and sign-in page; only the network is replaced.
+ * The whole app over a fake server, for the "My look" and shared-browser
+ * tests: real providers, routes, header and sign-in page; only the network is
+ * replaced.
  */
 export type Role = 'owner' | 'admin' | 'staff' | 'viewer' | 'instructor';
 
-const person = (id: string, name: string, role: Role) => ({ id, email: `${name.toLowerCase()}@example.com`, fullName: `${name} Test`, role });
+const person = (id: string, name: string, role: Role) => ({ id, instructorId: role === 'instructor' ? `instructor-${id}` : null, email: `${name.toLowerCase()}@example.com`, fullName: `${name} Test`, role });
 export const ANA = person('id-ana', 'Ana', 'owner');
 export const BEN = person('id-ben', 'Ben', 'staff');
+export const ELI = person('id-eli', 'Eli', 'instructor');
 export const PEOPLE = [
   ANA,
   BEN,
   person('id-cat', 'Cat', 'admin'),
   person('id-dee', 'Dee', 'viewer'),
-  person('id-eli', 'Eli', 'instructor'),
+  ELI,
 ];
 export type Person = (typeof PEOPLE)[number];
 
+/**
+ * A token shaped like the server's: readable, and not signed. `version` tells
+ * two sign-ins of the same person apart.
+ */
+export function tokenFor(p: Person, school = 'school-1', version = 1): string {
+  const part = (value: object) => btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return [part({ alg: 'none' }), part({ userId: p.id, tenantId: school, tv: version }), 'unsigned'].join('.');
+}
+
+/** One request as the server saw it: whose token it carried, if any. */
+export interface Call {
+  method: string;
+  url: string;
+  body: string;
+  who: string | null;
+  school: string | null;
+  token: string | null;
+}
+export interface Answer {
+  status?: number;
+  data?: unknown;
+  error?: string;
+  /** The answer is held back until this settles. */
+  after?: Promise<unknown>;
+}
+
 export const server = {
+  calls: [] as Call[],
+  /** A test's own answer to a request; undefined leaves it to the defaults. */
+  answer: (() => undefined) as (call: Call) => Answer | undefined,
+  /** The school each person signs in to. */
+  schoolOf: {} as Record<string, string>,
   schoolColor: '#059669' as unknown,
   requests: [] as string[],
   bodies: [] as string[],
@@ -38,16 +71,29 @@ const adapter: AxiosAdapter = async (config) => {
   const body = typeof config.data === 'string' ? config.data : '';
   server.requests.push(`${method} ${url}`);
   server.bodies.push(`${url} ${JSON.stringify(config.params ?? {})} ${body}`);
-  const token = String(config.headers?.Authorization ?? '').replace('Bearer token-', '');
+  const token = String(config.headers?.Authorization ?? '').replace('Bearer ', '') || null;
+  const claims = token ? JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) : {};
+  const call: Call = { method, url, body, who: claims.userId ?? null, school: claims.tenantId ?? null, token };
+  server.calls.push(call);
   const reply = (data: unknown) => ({ data: { success: true, data }, status: 200, statusText: 'OK', headers: {}, config });
+
+  const own = server.answer(call);
+  if (own) {
+    if (own.after) await own.after;
+    const status = own.status ?? 200;
+    if (status < 400) return { ...reply(own.data), status };
+    const response = { data: { success: false, error: own.error ?? 'Refused' }, status, statusText: 'Error', headers: {}, config };
+    throw new AxiosError(`Request failed with status code ${status}`, 'ERR_BAD_REQUEST', config, null, response);
+  }
 
   if (url === '/auth/login') {
     const found = PEOPLE.find((p) => p.email === JSON.parse(body).email);
-    return reply({ token: `token-${found?.id}`, tenantId: 'school-1' });
+    const school = server.schoolOf[found!.id] ?? 'school-1';
+    return reply({ token: tokenFor(found!, school), tenantId: school });
   }
   if (url === '/auth/me') {
     if (server.holdMe) await server.holdMe;
-    return reply(PEOPLE.find((p) => p.id === token));
+    return reply(PEOPLE.find((p) => p.id === call.who));
   }
   if (url === '/tenant/settings') {
     // Read when asked, like a real server: a held answer is an old answer.
@@ -75,7 +121,10 @@ const realAdapter = apiClient.defaults.adapter;
 export function installFakes() {
   device.dark = false;
   device.listeners.clear();
-  Object.assign(server, { schoolColor: '#059669', requests: [], bodies: [], holdMe: null, holdSettings: null });
+  Object.assign(server, {
+    calls: [], answer: () => undefined, schoolOf: {},
+    schoolColor: '#059669', requests: [], bodies: [], holdMe: null, holdSettings: null,
+  });
   apiClient.defaults.adapter = adapter;
   window.matchMedia = ((query: string) => ({
     get matches() {
@@ -102,9 +151,9 @@ export function openApp(path = '/profile') {
 }
 
 /** Puts a session in place, as if this person had signed in earlier. */
-export function haveSession(p: Person) {
-  localStorage.setItem('auth_token', `token-${p.id}`);
-  localStorage.setItem('tenant_id', 'school-1');
+export function haveSession(p: Person, school = 'school-1', version = 1) {
+  localStorage.setItem('tenant_id', school);
+  localStorage.setItem('auth_token', tokenFor(p, school, version));
 }
 
 export async function signIn(p: Person) {

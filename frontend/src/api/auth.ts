@@ -1,5 +1,6 @@
 import { apiClient } from './client';
 import { API_CONFIG } from '@/config/api';
+import { renewTabSession } from './tabSession';
 import type { ApiResponse, UserRole } from '@/types';
 
 export interface LoginRequest {
@@ -65,15 +66,16 @@ export const authApi = {
       // server returns a fresh token so THIS device stays signed in
       // (fix/session-tokens). An older server sends none: keep the old one.
       const freshToken = response.data?.data?.token;
-      if (freshToken) {
-        localStorage.setItem(API_CONFIG.STORAGE_KEYS.AUTH_TOKEN, freshToken);
-      }
+      if (freshToken) renewTabSession(freshToken);
       return response.data;
     } catch (err) {
       const failure = err as { response?: { status?: number; data?: { error?: string } } };
       if (failure.response?.status === 401 && /current password is incorrect/i.test(failure.response.data?.error ?? '')) {
-        if (savedToken) localStorage.setItem(API_CONFIG.STORAGE_KEYS.AUTH_TOKEN, savedToken);
-        if (savedTenantId) localStorage.setItem(API_CONFIG.STORAGE_KEYS.TENANT_ID, savedTenantId);
+        // Only into an empty place: never over someone who signed in meanwhile.
+        if (savedToken && localStorage.getItem(API_CONFIG.STORAGE_KEYS.AUTH_TOKEN) === null) {
+          localStorage.setItem(API_CONFIG.STORAGE_KEYS.AUTH_TOKEN, savedToken);
+          if (savedTenantId) localStorage.setItem(API_CONFIG.STORAGE_KEYS.TENANT_ID, savedTenantId);
+        }
       }
       throw err;
     }

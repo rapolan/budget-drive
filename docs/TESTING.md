@@ -3919,6 +3919,30 @@ On main's code 12 of 16 failed. No existing test was changed.
 
 ---
 
+### 2.139 One browser, two people (fix/shared-browser-session)
+
+**What changed:** ARCHITECTURE.md §101. Frontend only.
+
+**New tests:** `App.sharedBrowser.test.tsx` (54), the whole app over a fake server (`test/lookApp.tsx`, which now gives out readable tokens and records whose token each request carried). "Another tab" is a change to localStorage, with or without its event:
+- payment, booking and certificate, filled in through the real forms, are never sent once someone else signed in, with and without a storage event. Three control tests prove the same clicks do send them otherwise;
+- the message: alone on the page, one focused button, no names; Continue loads the new person; noticed on focus, pageshow, visibilitychange or a late answer; another school counts;
+- the same person's newer token interrupts nothing, and a request refused with the old one is repeated once;
+- a session removed elsewhere; a late 401, a logout, a wrong password on the sign-in page and both change-password answers leave the new person's session alone;
+- same tab, no reload: owner to instructor, owner to another school's staff, instructor to instructor, each while loading, refused and answered, with every change of the screen recorded; late answers; a save made offline; return page, filters and title;
+- sign-in, sign-up (also while signed in), both kinds of invite, password reset and change, the Google Calendar return; a browser that blocks storage still opens the public pages.
+
+**Failing first, on main's code:** 40 of the 53 tests written before the fix. The 13 that pass there are the three controls, the same person's newer token (2), the ways in and out (7) and one owner-to-instructor case. The blocked-storage test was added during review.
+
+**Existing tests changed:** one line of setup in `App.myLook.test.tsx`, "going straight from one person to another". It swapped the stored session under a signed-in page and pressed Save, which is the bug fixed here. It now calls what sign-up calls. Its checks are the same.
+
+**Suites:** frontend 1856 passed, 129 files, under both `TZ=UTC` and `TZ=America/Los_Angeles`. tsc, lint (0 errors) and build are clean. No backend file changed.
+
+**Click-through** (local fake data, two real tabs, 375 px and desktop): `frontend/e2e-screenshots/shared-browser.spec.ts` with `playwright.shared-browser.config.ts`, against `npm run local-env`. Owner then staff and staff then owner, with tab 1 told and not told; sign-out then sign-in with every answer 2 seconds late; a real password change in tab 2 while tab 1 carries on.
+
+**By hand:** open the sign-in page in two tabs. Sign in as the owner in the first and start a payment. Sign in as staff in the second. The first shows the message; Continue opens the staff dashboard, and Payments has no new payment.
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.

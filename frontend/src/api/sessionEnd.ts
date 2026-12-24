@@ -12,7 +12,7 @@
  */
 
 export const SESSION_ENDED_EVENT = 'bdp:session-ended';
-const NOTICE_KEY = 'session_ended_notice';
+export const NOTICE_KEY = 'session_ended_notice';
 
 export const SESSION_ENDED_MESSAGE = 'Your session ended. Please sign in again.';
 

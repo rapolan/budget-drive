@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { startTabSession } from '@/api/tabSession';
 import { installIndexCss } from '@/test/cssTokens';
 import {
   ANA, BEN, PEOPLE, device, haveSession, installFakes, lookKey, openApp, pressThemeButton,
-  removeFakes, saveLook, savedLook, server, shown, signIn, signOut, signedIn,
+  removeFakes, saveLook, savedLook, server, shown, signIn, signOut, signedIn, tokenFor,
 } from '@/test/lookApp';
 
 // "My look" (docs/ARCHITECTURE.md section 100) in the running app: each person
@@ -75,7 +76,7 @@ describe('two people on one browser', () => {
     await waitFor(() => expect(shown()).toEqual({ theme: 'dark', color: VIOLET }));
     // Signing up while signed in does this: the next sign-in check is someone else's.
     server.schoolColor = YELLOW;
-    haveSession(BEN);
+    startTabSession(tokenFor(BEN), 'school-1');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Save changes' }));
     await signedIn(BEN);
     await waitFor(() => expect(shown()).toEqual({ theme: 'light', color: YELLOW }));

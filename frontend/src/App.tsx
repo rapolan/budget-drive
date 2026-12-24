@@ -3,12 +3,14 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-route
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TenantProvider, useTenant } from '@/contexts/TenantContext';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
+import { lastPersonHere, onHandOver } from '@/api/tabSession';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { InstructorLayout } from '@/components/layout/InstructorLayout';
 import { RequireRole } from '@/components/routing/RequireRole';
 import { ErrorBoundary } from '@/components/common';
 import { EnvironmentBanner } from '@/components/common/EnvironmentBanner';
+import { SharedBrowserGuard } from '@/components/common/SharedBrowserGuard';
 import { DashboardPage } from '@/pages/Dashboard';
 import { StudentsPage } from '@/pages/Students';
 import { InstructorsPage } from '@/pages/Instructors';
@@ -53,6 +55,14 @@ const queryClient = new QueryClient({
   },
 });
 
+// Query keys (['students'], ['payments']...) name no person or school, so nothing may outlive the person
+// it was loaded for (docs/ARCHITECTURE.md section 101): loaded data, loads in
+// progress, retries, and saves still waiting for a connection.
+onHandOver(() => {
+  void queryClient.cancelQueries();
+  queryClient.clear();
+});
+
 // Protected route wrapper
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, isLoading } = useAuth();
@@ -69,7 +79,8 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
 
   // Redirect to login if not authenticated
   if (!isAuthenticated) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
+    // Whose page it was: the next person doesn't return to it (Login.tsx).
+    return <Navigate to="/login" state={{ from: location, fromPerson: lastPersonHere() }} replace />;
   }
 
   return <>{children}</>;
@@ -514,17 +525,19 @@ function App() {
       {/* Staging build only: the TEST banner, on every page (outside the
           routes and the error boundary, so even an error screen shows it). */}
       <EnvironmentBanner />
-      <ErrorBoundary>
-        <QueryClientProvider client={queryClient}>
-          <BrowserRouter>
-            <AuthProvider>
-              <AuthenticatedApp>
-                <AppRoutes />
-              </AuthenticatedApp>
-            </AuthProvider>
-          </BrowserRouter>
-        </QueryClientProvider>
-      </ErrorBoundary>
+      <SharedBrowserGuard>
+        <ErrorBoundary>
+          <QueryClientProvider client={queryClient}>
+            <BrowserRouter>
+              <AuthProvider>
+                <AuthenticatedApp>
+                  <AppRoutes />
+                </AuthenticatedApp>
+              </AuthProvider>
+            </BrowserRouter>
+          </QueryClientProvider>
+        </ErrorBoundary>
+      </SharedBrowserGuard>
     </ThemeProvider>
   );
 }

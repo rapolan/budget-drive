@@ -2147,6 +2147,7 @@ Not bumped: re-sending the current role or `status: 'active'`, and changing only
   - the logout request.
 - **Logout:** `AuthContext.logout` awaits `POST /auth/logout` *before* clearing local storage, so the request carries the token. It clears storage even if the call fails or takes more than 5 seconds.
 - **Storage:** tokens stay in localStorage. Moving them is out of scope.
+- **Since §101** a 401 clears the stored session only if it is still the one the request used, and a session removed in one tab signs out the others.
 
 **Deploy order:**
 - **Backend first:** once the backend deploys, every existing token (no `tv`) is refused, so everyone signs in once.
@@ -3955,6 +3956,61 @@ The school color itself is not remembered, so someone on School color still sees
 **Branding** (§99) stays owner-only and sets the starting color. The presets are shared (`utils/colorPresets.ts`). If the owner has a color of their own, the success message says their own screen keeps it.
 
 Tests: TESTING.md §2.138.
+
+## 101. One browser, two people: no wrong identity, no leftover data (fix/shared-browser-session)
+
+Frontend only. The server stays the only authority on who may do what; this section is about a browser that several people use.
+
+**Before:**
+- The session token is in localStorage, which every tab shares. When B signed in from tab 2, tab 1 still showed A but sent B's token: A's clicks were saved as B's.
+- The React Query cache was never cleared and its keys (`['students']`, `['payments']`) name no person or school. After a sign-out and sign-in without a reload, the next person could see the last person's data, for as long as their own request was loading or refused.
+
+**Whose tab it is.** `api/tabSession.ts` remembers who the tab opened for: the user id and school id read from the token, in memory. The token itself is not kept there. The ids are read without checking the signature, only to notice a change. The same person's newer token has the same ids, so signing in again or changing a password interrupts nothing. The same person at another school is a change.
+
+**The check** (`checkTabSession()`) compares that with the stored session. It runs:
+- in `api/client.ts` **before every signed-in request**. This is the one that counts: it needs no event;
+- before any answer is used;
+- on `storage`, `focus`, `pageshow` and `visibilitychange` (`watchTabSession()`).
+
+| The stored session is | What happens |
+|---|---|
+| the same person and school | nothing; the request carries the stored (newest) token |
+| someone else's, or another school's | nothing is sent. `SharedBrowserGuard` takes the page out and shows "Someone else signed in on this browser" |
+| gone | nothing is sent. The tab signs out with the usual "Your session ended" (§64) |
+
+**The message** replaces the page instead of lying over it, so nothing behind can be clicked, tabbed to, read aloud or printed. It names no one and has one button, which gets the focus. It stays until that button is pressed, even if the first person signs in again elsewhere. The button goes to `/` and reloads: the old address and its history entry may point at the last person's student.
+
+**Requests without a session.** Sign-in, sign-up, the sign-up code check and invite lookup carry no token. Accepting an invite carries one only if someone is signed in on this tab. So a wrong password on a sign-in page can't sign out the person in another tab.
+
+**A 401** clears the stored session only if it is still the token that request used. If the same person has a newer one, the request is repeated **once** with it: the server refused the first, so nothing was done twice. It is never repeated for anyone else. Logout, the change-password answer and its put-back after a wrong password also leave another person's session alone.
+
+**When a tab changes hands** (sign-out, ended session, someone else, sign-in, sign-up), `handOver()` runs before anything is drawn:
+- React Query is emptied: data, loads, retries, and saves still waiting for a connection;
+- reads in progress are cancelled. A save already sent is left to finish as its own person: cutting it off would not undo it;
+- an answer to an older request **never arrives** at the code that asked. Not even as an error: that could show an alert, or send a follow-up request as the next person.
+
+**The rest of what a browser keeps:**
+
+| What | Where | Decision |
+|---|---|---|
+| React Query cache | memory | cleared, as above |
+| Page state: forms, search text, drafts, toasts | React state | goes with the page. No draft or search text is stored anywhere |
+| School settings, name and color | `TenantContext`, `myLook.ts` | already dropped (§100) |
+| Browser tab title (school name) | `document.title` | reset when the school closes |
+| Page to return to after sign-in | router state | only for the person who was on it (`fromPerson`); an invite or a link opened signed out still works for anyone |
+| `lessons-calendar-instructor-filter` (an instructor's id) and every other `useSessionState` key (view modes, tabs, status filters, `profile-name-banner-dismissed:<id>`) | sessionStorage | cleared when a **different** person or school signs in on the tab, also over a reload. The same person keeps them |
+| `tab_last_person` | sessionStorage | new: `<user id>\|<school id>`, no token. What the row above compares with |
+| `session_ended_notice` | sessionStorage | stays: one flag, shown once, names no one |
+| `auth_token`, `tenant_id` | localStorage | the session itself |
+| `my_look:<id>`, `my_look_last_person` | localStorage | stay, per person (§100) |
+| Unsaved looks (`myLook.ts`) | memory | stay, kept by person |
+| `todaysScheduleWidgetCollapsed`, `dashboard_getting_started_dismissed` | localStorage | stay: one yes/no each, no one's data |
+| `notification_settings` | localStorage | stays: on/off switches, written and never read back |
+| `stagedGuardianKeySeq` (`StudentModal`) | memory | stays: a counter |
+
+**Limits.** A tab still running the version from before this change is not protected until it is reloaded.
+
+Tests: TESTING.md §2.139.
 
 ---
 
