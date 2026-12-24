@@ -50,8 +50,15 @@ import { fileURLToPath } from 'node:url';
 const TARGET_FILES = [
   'src/pages/Dashboard.tsx',
   'src/pages/Lessons.tsx',
-  'src/components/lessons/LessonsCalendarView.tsx',
-  'src/components/scheduling/InstructorWeeklySchedule.tsx',
+  // feat/new-lessons-calendar (ARCHITECTURE section 105): what took the place of
+  // LessonsCalendarView, InstructorWeeklySchedule and the date math in Lessons.
+  'src/utils/lessonsCalendar.ts',
+  'src/hooks/useOpenTimes.ts',
+  'src/components/calendar/CalendarControls.tsx',
+  'src/components/calendar/WeekGrid.tsx',
+  'src/components/calendar/MonthView.tsx',
+  'src/components/calendar/LessonsList.tsx',
+  'src/components/lessons/LessonBesidePanel.tsx',
   'src/utils/studentStatus.ts',
   'src/components/lessons/TodaysScheduleWidget.tsx',
   'src/components/common/DateRangeFilter.tsx',
@@ -99,67 +106,7 @@ function readSource(relativePath: string): string {
 // Per-file allowlisted line snippets - a forbidden-pattern match is only
 // permitted on a line that contains one of these exact substrings.
 const ALLOWLIST: Record<string, string[]> = {
-  'src/pages/Lessons.tsx': [
-    // Category (a): `date` here is the Date already passed into
-    // handleWeeklyBookSlot by InstructorWeeklySchedule, itself built from
-    // tenantNow-anchored calendar arithmetic - adding 2 hours of wall-clock
-    // time to an already-resolved local Date and reading it back is pure
-    // clock-face math, not a browser-instant parse.
-    `const endTime = \`\${endDateTime.getHours().toString().padStart(2, '0')}:\${endDateTime.getMinutes().toString().padStart(2, '0')}\`;`,
-  ],
-  'src/components/lessons/LessonsCalendarView.tsx': [
-    // Category (a): currentDate/currentMonth/currentYear are seeded from
-    // tenantNow.today (via parseLocalDate) or user month-navigation on top
-    // of that seed - never a fresh new Date().
-    `const currentMonth = currentDate.getMonth();`,
-    `const currentYear = currentDate.getFullYear();`,
-    // Building the visible month grid's day count/weekday-offset from
-    // currentYear/currentMonth (both tenant-anchored, see above) - pure
-    // calendar math, not a browser clock read.
-    `const firstDayOfMonth = new Date(currentYear, currentMonth, 1).getDay();`,
-    `const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();`,
-    `const daysInPrevMonth = new Date(currentYear, currentMonth, 0).getDate();`,
-    // date here is a grid-cell Date built from the same tenant-anchored
-    // year/month above.
-    `const dayOfWeek = date.getDay();`,
-    `const dayOfWeek = date.getDay(); // 0 = Sunday, 6 = Saturday`,
-    // .getDay() here reads a Date built from tenantNow.today via
-    // parseLocalDate a few lines above - category (a), not a browser read.
-    `tenantToday.getDay() === idx &&`,
-    `tenantToday.getMonth() === currentMonth &&`,
-    `tenantToday.getFullYear() === currentYear;`,
-  ],
-  'src/components/scheduling/InstructorWeeklySchedule.tsx': [
-    // Category (a): weekEnd is a copy of currentWeekStart (itself seeded
-    // from tenantNow.weekStart) with 6 days added - calendar arithmetic on
-    // an already tenant-anchored Date, not a browser clock read.
-    `end.setDate(end.getDate() + 6);`,
-    // date here is a per-day copy of currentWeekStart (tenant-anchored)
-    // advanced by a loop offset - used only to read the resulting weekday
-    // for availability lookup.
-    `date.setDate(date.getDate() + dayOffset);`,
-    `const dayOfWeek = date.getDay();`,
-    // dateStr comes from addCalendarDays on the tenant-anchored week start;
-    // parsing it back with parseLocalDate and reading .getDay() is the same
-    // category-(a) calendar math documented in LessonsCalendarView.tsx.
-    `const dayOfWeek = parseLocalDate(dateStr).getDay();`,
-    `const dayOfWeek = date.getDay(); // 0 = Sunday, 6 = Saturday`,
-    `dayNumber: date.getDate(),`,
-    // Navigation: newDate/end/currentWeekStart are all tenant-anchored
-    // Dates being advanced by a fixed calendar-day offset, never a fresh
-    // browser read.
-    `newDate.setDate(newDate.getDate() - 7);`,
-    `end.setDate(end.getDate() + 6);`,
-    `const startDay = currentWeekStart.getDate();`,
-    `const endDay = end.getDate();`,
-    `const year = currentWeekStart.getFullYear();`,
-    // Compare-mode day header grid: date is a per-column copy of
-    // currentWeekStart (tenant-anchored) advanced by the column's offset.
-    `date.setDate(date.getDate() + i);`,
-    `<div>{DAYS_OF_WEEK[date.getDay()].slice(0, 3)}</div>`,
-    `{date.getDate()}`,
-    `date.setDate(date.getDate() + dayIndex);`,
-  ],
+  'src/pages/Lessons.tsx': [],
   'src/utils/studentStatus.ts': [],
   'src/components/lessons/TodaysScheduleWidget.tsx': [],
   'src/components/common/DateRangeFilter.tsx': [],

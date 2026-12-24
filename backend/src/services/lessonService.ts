@@ -482,23 +482,31 @@ export const getLessonsByStatus = async (
   return result.rows.map(keysToCamel) as Lesson[];
 };
 
+/** A calendar day as plain text; a Date is read as the UTC day it was made from. */
+const toCalendarDay = (day: string | Date): string =>
+  typeof day === 'string' ? day.slice(0, 10) : day.toISOString().slice(0, 10);
+
+/**
+ * Both days included. The days go in, and `date` comes out, as plain text: as a
+ * JS Date either would move a day in a server zone other than UTC (docs/ARCHITECTURE.md §105).
+ */
 export const getLessonsByDateRange = async (
   tenantId: string,
-  startDate: Date,
-  endDate: Date
+  startDate: string | Date,
+  endDate: string | Date
 ): Promise<Lesson[]> => {
   logger.debug('Fetching lessons by date range', { tenantId, startDate, endDate });
 
   const result = await query(
-    `SELECT l.*, e.student_id AS student_id, s.full_name AS student_name
+    `SELECT l.*, l.date::text AS date, e.student_id AS student_id, s.full_name AS student_name
      FROM lessons l
      JOIN enrollments e ON e.id = l.enrollment_id
      JOIN students s ON s.id = e.student_id AND s.tenant_id = l.tenant_id
      WHERE l.tenant_id = $1
-     AND l.date >= $2
-     AND l.date <= $3
+     AND l.date >= $2::date
+     AND l.date <= $3::date
      ORDER BY l.date ASC, l.start_time ASC`,
-    [tenantId, startDate, endDate]
+    [tenantId, toCalendarDay(startDate), toCalendarDay(endDate)]
   );
 
   logger.debug('Successfully fetched lessons by date range', {

@@ -68,7 +68,7 @@ BDP is designed for complete data isolation.
 A: Yes. The system checks vehicle availability independently of instructor availability.
 
 **Q: Can I override a conflict?**  
-A: Yes, via the "Manual Booking" button on the Lessons page, though the system will issue a warning.
+A: No. **Lessons → Book a lesson** (or a dashed "open" time in Day or Week) checks every booking, and the server refuses one it does not allow, saying why.
 
 **Q: How do instructors see their schedule?**  
 A: Admins can filter the calendar by instructor and print or share the view. Full instructor portals are coming in Phase 2.
@@ -351,7 +351,7 @@ The tables and your school are created now, while the live app is still on the o
     If anything shows wrongly, correct it the normal way (edit the student). If a screen fails and you can't see why, note exactly what you saw and roll back (below).
 
 27. **[BROWSER] Check the booking screens with the same student.**
-    - **Only if they really have a lesson scheduled:** **Lessons → Add Lesson** with the instructor from step 25. **Pass:** it shows on the Lessons page on the right day and time (Pacific), and on the instructor's schedule.
+    - **Only if they really have a lesson scheduled:** **Lessons → Book a lesson** with the instructor from step 25. **Pass:** it shows on the Lessons page on the right day and time (Pacific), and on the instructor's schedule.
     - Otherwise, on **Students**, use that student's **Book lesson** action to open the booking form, search for slots with the instructor from step 25, then **close it without booking**. **Pass:** open slots appear inside the hours you set in step 25, in Pacific time.
     - **Log out and log back in.** **Pass:** works.
 

@@ -13,9 +13,9 @@ import { test, type Page } from '@playwright/test';
  *    hover-reveal pattern shipped on the Students list, anchored under
  *    Date & Time (a lesson row has no single "name" column) - shown
  *    hidden, revealed on hover, and always-visible on a touch device.
- * 3. The Table/Cards/Month/Weekly view toggle moved from the page header
- *    down into the filter bar next to the Status filters, so switching
- *    views never requires scrolling back to the top.
+ * 3. The Day/Week/Month/List switch is in the page's top row, next to the
+ *    title (docs/ARCHITECTURE.md §105; it was in the filter bar before, and
+ *    the Cards view is gone).
  *
  * Not a general E2E suite: no visual-regression assertions. Requires both
  * dev servers already running (backend :4000, frontend :5173 - see
@@ -35,6 +35,8 @@ for (const theme of ['light', 'dark'] as const) {
   test(`Lessons list History column shows resolved creator/editor names, not "Unknown" (${theme})`, async ({ browser }) => {
     const context = await browser.newContext({ viewport: VIEWPORT });
     const page = await context.newPage();
+    // The table is the List view (docs/ARCHITECTURE.md §105).
+    await page.addInitScript(() => sessionStorage.setItem('lessons-view-mode', 'list'));
     await page.goto('/lessons');
     await setTheme(page, theme);
     await page.waitForTimeout(800);
@@ -62,6 +64,8 @@ for (const theme of ['light', 'dark'] as const) {
   test(`Lessons list row actions (under Date & Time) are hidden with no hover (${theme})`, async ({ browser }) => {
     const context = await browser.newContext({ viewport: VIEWPORT });
     const page = await context.newPage();
+    // The table is the List view (docs/ARCHITECTURE.md §105).
+    await page.addInitScript(() => sessionStorage.setItem('lessons-view-mode', 'list'));
     await page.goto('/lessons');
     await setTheme(page, theme);
     await page.waitForTimeout(800);
@@ -82,6 +86,8 @@ for (const theme of ['light', 'dark'] as const) {
   test(`Lessons list row actions reveal under Date & Time when hovering the row (${theme})`, async ({ browser }) => {
     const context = await browser.newContext({ viewport: VIEWPORT });
     const page = await context.newPage();
+    // The table is the List view (docs/ARCHITECTURE.md §105).
+    await page.addInitScript(() => sessionStorage.setItem('lessons-view-mode', 'list'));
     await page.goto('/lessons');
     await setTheme(page, theme);
     await page.waitForTimeout(800);
@@ -107,6 +113,8 @@ for (const theme of ['light', 'dark'] as const) {
   test(`Lessons list row actions stay always-visible on a touch/coarse-pointer device (${theme})`, async ({ browser }) => {
     const context = await browser.newContext({ viewport: VIEWPORT, hasTouch: true });
     const page = await context.newPage();
+    // The table is the List view (docs/ARCHITECTURE.md §105).
+    await page.addInitScript(() => sessionStorage.setItem('lessons-view-mode', 'list'));
     await page.goto('/lessons');
     await setTheme(page, theme);
     await page.waitForTimeout(800);
@@ -122,51 +130,20 @@ for (const theme of ['light', 'dark'] as const) {
     await context.close();
   });
 
-  test(`Lessons list falls back to always-visible actions in card view (${theme})`, async ({ browser }) => {
+  test(`View switch sits in the page's top row, level with the title (${theme})`, async ({ browser }) => {
     const context = await browser.newContext({ viewport: VIEWPORT });
     const page = await context.newPage();
     await page.goto('/lessons');
     await setTheme(page, theme);
-    await page.waitForTimeout(800);
-
-    // The view toggle now lives in the filter bar (item 3), not the header.
-    await page.getByTitle('Card view').click();
-    await page.waitForTimeout(400);
-
-    await page.screenshot({
-      path: `e2e-screenshots/__screenshots__/lessons-card-view-actions-${theme}.png`,
-      fullPage: false,
-    });
-
-    await context.close();
-  });
-
-  test(`View toggle sits in the filter bar, not the page header (${theme})`, async ({ browser }) => {
-    const context = await browser.newContext({ viewport: VIEWPORT });
-    const page = await context.newPage();
-    await page.goto('/lessons');
-    await setTheme(page, theme);
-    await page.waitForTimeout(800);
-
-    const statusLabel = page.getByText('Status:');
-    await statusLabel.waitFor({ state: 'visible' });
-    const tableToggle = page.getByTitle('Table view');
-    await tableToggle.waitFor({ state: 'visible' });
-
-    // The toggle must be inside the same filter-bar container as the
-    // Status label, not up in the header next to "Book New Lesson".
-    const statusBarBox = await statusLabel.locator('../..').boundingBox();
-    const toggleBox = await tableToggle.boundingBox();
-    if (!statusBarBox || !toggleBox) throw new Error('Filter bar or toggle not found');
-    if (toggleBox.y < statusBarBox.y || toggleBox.y > statusBarBox.y + statusBarBox.height + 20) {
-      throw new Error('View toggle is not vertically aligned with the Status filter bar');
-    }
-
+    const title = await page.getByRole('heading', { name: 'Lessons', level: 1 }).boundingBox();
+    const views = await page.getByRole('group', { name: 'View' }).boundingBox();
+    if (!title || !views) throw new Error('Title or view switch not found');
+    const apart = Math.abs(title.y + title.height / 2 - (views.y + views.height / 2));
+    if (apart > 6) throw new Error(`View switch is ${apart}px off the title's line`);
     await page.screenshot({
       path: `e2e-screenshots/__screenshots__/lessons-view-toggle-relocated-${theme}.png`,
       clip: { x: 0, y: 0, width: VIEWPORT.width, height: 650 },
     });
-
     await context.close();
   });
 }

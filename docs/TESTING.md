@@ -505,7 +505,7 @@ Requires both dev servers already running (backend on `:4000`, frontend on `:517
 
 ### 2.30 Marking a no-show and seeing the fee flag appear
 
-**Do:** On the Lessons page, click a `scheduled` lesson's status badge to open the inline menu, choose **No-show**.
+**Do:** On the Lessons page, open **List** and click a `scheduled` lesson's status badge to open the inline menu, choose **No-show**.
 
 **Pass looks like:** A toast confirms the lesson was marked no-show, and the Status filter counts update (`Scheduled` count decreases by one, `No Show` increases by one). Open that student's record → **Progress** tab: an **Outstanding fee** banner appears listing the amount (matching `tenant_settings.cancellation_fee_amount`), reason ("No-show"), and date — never blocking anything else on the page.
 
@@ -1337,7 +1337,7 @@ TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/driving_school \
 **Frontend (mocked, automated):**
 ```bash
 cd frontend
-npx vitest run src/pages/instructor/MyToday.test.tsx src/components/scheduling/InstructorWeeklySchedule.test.tsx
+npx vitest run src/pages/instructor/MyToday.test.tsx src/pages/Lessons.week.test.tsx
 ```
 
 **Pass looks like:** `MyToday.test.tsx` has a new case asserting a lesson whose `studentId` is deliberately absent from any roster fetch still renders its real `studentName`, not "Unknown Student" (and the test file's `studentsApi.getByInstructor` mock/assertions were removed, since `MyToday.tsx` no longer calls it). `InstructorWeeklySchedule.test.tsx` has a new case with an empty `studentsApi.getAll` roster page and a lesson carrying `studentName` directly - the name (and initials) render correctly, with neither "Unknown Student" nor "??" appearing.
@@ -4006,6 +4006,37 @@ cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c
 `new-home-busy-day.sql` makes 5 instructors and 18 lessons, one at 7 PM and one unmarked from the day before. Owner, staff and viewer are opened in light and dark at 375, 768, 1024, 1366x768 and 1920x1080. A very light, a strong and a very dark school color are checked too. **Pass looks like:** 10 passed: no refused call, no revenue request, no sideways page scroll, targets of 44px, text of 4.5:1, no state word cut off.
 
 **By hand:** open Home as the owner. Mark a lesson as a no-show: the dialog names the student, the time and the fee; the row goes, the block reads "No-show", and "No-show follow-up" appears. Open a completed lesson and use **Correct**. Sign in as the viewer: the same day, and nothing to press but Open.
+
+---
+
+### 2.143 Lessons: day, week, month and list (redesign PR 5a)
+
+**Automated** (`cd frontend && npx vitest run src/pages/Lessons src/utils/lessonsCalendar`):
+
+- `Lessons.week.test.tsx`: saved views, weeks over daylight-saving changes, New Year and a leap day in six browser time zones, the school's day against a wrong browser zone, past and future weeks with more than 50 lessons, inactive and unknown instructors, overlaps, 7 PM, Sunday, an empty week, loading and failure; open times (past, buffer, time off, no hours, failed call, viewer).
+- `Lessons.day.test.tsx`: the day grid, booking from an open time, and every action in the panel for owner, admin, staff and viewer: call, dialog, refresh, failure, double click.
+- `Lessons.more.test.tsx`: phone, links, keys, Month, List.
+- `Lessons.test.tsx`, `Lessons.hostileClock.test.tsx`: the table, now under List.
+- `lessonsCalendar.test.ts`: the pickup city and the rules for open times.
+
+They run on `src/test/lessonsPage.tsx`, a fake server that refuses a viewer what the real one refuses.
+
+Backend, needs `TEST_DATABASE_URL`: `lessonDateRangeHostileClockRealDb.integration.test.ts` asks for a range with the server in several time zones; the first and last day must be exact, and another school's lessons never appear.
+
+**Click-through** (local fake data only; it writes, and moves the fake school to a time zone where it is 1 PM; restart the backend between runs, or the API's request limit leaves pages empty):
+
+```bash
+cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c playwright.new-lessons.config.ts --trace off
+```
+
+`new-lessons-busy-week.sql` makes 5 instructors, 95 lessons Monday to Saturday, saved hours, one time off and one 7 PM lesson. **Pass looks like:** 10 passed: no refused call, no sideways page scroll, targets of 44px (24px for the week's one-line lessons), text of 4.5:1, a normal week inside 1366x768 without scrolling; then a lesson booked from an open time, marked, cancelled and rescheduled, with the calendar following.
+
+**Tests moved from the removed parts** (intent kept):
+- `LessonsCalendarView.test.tsx`, `LessonsCalendarView.hostileClock.test.tsx`, `InstructorWeeklySchedule.test.tsx`, `InstructorWeeklySchedule.hostileClock.test.tsx`: instructor filter, session, today, month and week by the school's clock, scroll to today, names beyond the first page → `Lessons.week.test.tsx` and `Lessons.more.test.tsx`.
+- `Lessons.hostileClock.test.tsx`, "Today's Lessons" box → the number on today's heading, same file.
+- Browser specs `calendar-instructor-filter`, `day-detail-modal-glass`, `weekly-view-scroll-to-today` → `new-lessons.spec.ts`. `today-widget-denominator`, `today-widget-now-vs-upcoming`, `widget-day-closing-actions` photographed the widget on Lessons; its rules stay in `TodaysScheduleWidget.test.tsx`.
+
+**By hand:** open Lessons on a laptop. Press the right arrow key a few times quickly: the dates in the top row always match the lessons shown. Open Day, click a lesson, close it with X: the focus is back on that lesson. Press ? for the keys.
 
 ## 3. Known issues to route around
 

@@ -41,6 +41,8 @@ for (const theme of ['light', 'dark'] as const) {
   test(`Lessons table rows are flush with the left edge, matching Students and Instructors (${theme})`, async ({ browser }) => {
     const context = await browser.newContext({ viewport: VIEWPORT });
     const page = await context.newPage();
+    // The table is the List view (docs/ARCHITECTURE.md §105).
+    await page.addInitScript(() => sessionStorage.setItem('lessons-view-mode', 'list'));
 
     const measureLeftInset = async (path: string): Promise<number> => {
       await page.goto(path);

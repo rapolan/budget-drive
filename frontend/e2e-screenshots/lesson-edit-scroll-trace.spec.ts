@@ -187,6 +187,8 @@ test('measure: scroll inside the lesson edit modal', async ({ browser }) => {
     storageState: 'e2e-screenshots/.auth/admin.json',
   });
   const page = await context.newPage();
+  // The table is the List view (docs/ARCHITECTURE.md §105).
+  await page.addInitScript(() => sessionStorage.setItem('lessons-view-mode', 'list'));
   await page.goto('/lessons');
   await setTheme(page, 'light');
   await page.waitForTimeout(1000);
@@ -217,6 +219,8 @@ test('measure: scroll the Lessons page behind the modal (modal closed)', async (
     storageState: 'e2e-screenshots/.auth/admin.json',
   });
   const page = await context.newPage();
+  // The table is the List view (docs/ARCHITECTURE.md §105).
+  await page.addInitScript(() => sessionStorage.setItem('lessons-view-mode', 'list'));
   await page.goto('/lessons');
   await setTheme(page, 'light');
   await page.waitForTimeout(1000);
@@ -238,6 +242,8 @@ test('measure: scroll the Lessons page behind the OPEN modal', async ({ browser 
     storageState: 'e2e-screenshots/.auth/admin.json',
   });
   const page = await context.newPage();
+  // The table is the List view (docs/ARCHITECTURE.md §105).
+  await page.addInitScript(() => sessionStorage.setItem('lessons-view-mode', 'list'));
   await page.goto('/lessons');
   await setTheme(page, 'light');
   await page.waitForTimeout(1000);
@@ -287,6 +293,8 @@ test('measure: React re-renders during modal scroll (React DevTools profiler hoo
     };
   });
 
+  // The table is the List view (docs/ARCHITECTURE.md §105).
+  await page.addInitScript(() => sessionStorage.setItem('lessons-view-mode', 'list'));
   await page.goto('/lessons');
   await setTheme(page, 'light');
   await page.waitForTimeout(1000);
@@ -356,11 +364,13 @@ test('measure: SmartBookingForm scroll (comparison)', async ({ browser }) => {
     storageState: 'e2e-screenshots/.auth/admin.json',
   });
   const page = await context.newPage();
+  // The table is the List view (docs/ARCHITECTURE.md §105).
+  await page.addInitScript(() => sessionStorage.setItem('lessons-view-mode', 'list'));
   await page.goto('/lessons');
   await setTheme(page, 'light');
   await page.waitForTimeout(1000);
 
-  await page.getByRole('button', { name: /book new lesson/i }).click();
+  await page.getByRole('button', { name: 'Book a lesson' }).click();
   await page.waitForTimeout(600);
 
   const card = page.locator('.overflow-y-auto.rounded-3xl').first();

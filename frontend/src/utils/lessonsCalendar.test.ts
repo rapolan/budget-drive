@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import { bookableTimes, pickupCity } from './lessonsCalendar';
+
+describe('pickupCity', () => {
+  it.each([
+    ['512 Third Ave, Chula Vista, CA 91910', 'Chula Vista'],
+    ['512 Third Ave, Chula Vista, CA, 91910', 'Chula Vista'],
+    ['8 Main St, Apt 2, Coeur d\'Alene, ID 83814-1234, USA', "Coeur d'Alene"],
+    ['1 A St, San Diego, California', 'San Diego'],
+    ['9 Rue X, Piñon Hills, CA 92372', 'Piñon Hills'],
+  ])('%s: %s', (address, city) => expect(pickupCity(address)).toBe(city));
+
+  it.each([null, undefined, '', 'Chula Vista', '512 Third Ave', '512 Third Ave, Chula Vista', '512 Third Ave, CA 91910', 'Ocean View Ave, CA', 'by the school gate, call first'])(
+    'no city rather than a wrong one: %s',
+    (address) => expect(pickupCity(address)).toBeNull()
+  );
+});
+
+describe('bookableTimes', () => {
+  const day = '2027-01-15';
+  const slot = (startTimeLocal: string, endTimeLocal: string, date = day) => ({ instructorId: 'i', date, startTimeLocal, endTimeLocal });
+  const facts = {
+    lessons: [{ instructorId: 'i', date: day, startTime: '10:00:00', endTime: '12:00:00', status: 'scheduled' }] as never[],
+    timeOff: [],
+    buffer: 15,
+    range: { start: day, end: day },
+    clock: { today: day, time: '08:00' },
+  };
+  const starts = (slots: ReturnType<typeof slot>[], more = {}) => bookableTimes(slots, { ...facts, ...more }).map((t) => t.start);
+
+  it('keeps exactly the buffer, and nothing closer, before and after a lesson', () => {
+    expect(starts([slot('08:45', '09:45'), slot('08:46', '09:46'), slot('12:14', '13:14'), slot('12:15', '13:15')])).toEqual(['08:45', '12:15']);
+  });
+
+  it('a time that starts this minute has started', () => {
+    expect(starts([slot('08:00', '09:00'), slot('08:01', '09:01')])).toEqual(['08:01']);
+  });
+
+  it('a cancelled lesson and a no-show free their time', () => {
+    for (const status of ['cancelled', 'no_show'])
+      expect(starts([slot('10:00', '12:00')], { lessons: [{ ...(facts.lessons[0] as object), status }] })).toEqual(['10:00']);
+  });
+
+  it('time off counts only when approved, and only its own hours', () => {
+    const off = { instructorId: 'i', startDate: day, endDate: day, startTime: '14:00:00', endTime: '16:00:00', isApproved: true };
+    const slots = [slot('13:00', '14:00'), slot('13:30', '14:30'), slot('16:00', '17:00')];
+    expect(starts(slots, { timeOff: [off] })).toEqual(['13:00', '16:00']);
+    expect(starts(slots, { timeOff: [{ ...off, isApproved: false }] })).toHaveLength(3);
+    expect(starts(slots, { timeOff: [{ ...off, startTime: null, endTime: null }] })).toEqual([]);
+  });
+
+  it('nothing outside the days asked for', () => {
+    expect(starts([slot('13:00', '14:00', '2027-01-14'), slot('13:00', '14:00', '2027-01-16')])).toEqual([]);
+  });
+});

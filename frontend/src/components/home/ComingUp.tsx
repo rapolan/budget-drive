@@ -34,7 +34,7 @@ export const NextLessons: React.FC<{ lessons: Lesson[]; today: string; nameOf: (
 };
 
 /** Laptop: seven days from today, with how many lessons each has. */
-export const WeekLine: React.FC<{ lessons: Lesson[]; today: string; onOpenDay: () => void }> = ({ lessons, today, onOpenDay }) => (
+export const WeekLine: React.FC<{ lessons: Lesson[]; today: string; onOpenDay: (date: string) => void }> = ({ lessons, today, onOpenDay }) => (
   <ul className="page-card grid grid-cols-7 p-1.5">
     {Array.from({ length: 7 }, (_, i) => addCalendarDays(today, i)).map((date) => {
       // The page title's own rule, so today says the same number twice.
@@ -44,7 +44,7 @@ export const WeekLine: React.FC<{ lessons: Lesson[]; today: string; onOpenDay: (
         <li key={date}>
           <button
             type="button"
-            onClick={onOpenDay}
+            onClick={() => onOpenDay(date)}
             aria-label={`${weekday(date)}, ${label}`}
             aria-current={date === today ? 'date' : undefined}
             className={`flex min-h-[44px] w-full items-center justify-center gap-x-2 min-[1600px]:flex-col rounded-2xl px-1 py-1 text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${

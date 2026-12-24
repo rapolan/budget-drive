@@ -30,6 +30,8 @@ for (const theme of ['light', 'dark'] as const) {
   test(`Lessons row-action icons (h-4 w-4, matched to Students) — ${theme}`, async ({ browser }) => {
     const context = await browser.newContext({ viewport: VIEWPORT, hasTouch: true });
     const page = await context.newPage();
+    // The table is the List view (docs/ARCHITECTURE.md §105).
+    await page.addInitScript(() => sessionStorage.setItem('lessons-view-mode', 'list'));
     await page.goto('/lessons');
     await setTheme(page, theme);
     await page.waitForTimeout(800);
@@ -84,6 +86,8 @@ for (const theme of ['light', 'dark'] as const) {
   test(`Lessons table right edge tightened (scrolled right) — ${theme}`, async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await context.newPage();
+    // The table is the List view (docs/ARCHITECTURE.md §105).
+    await page.addInitScript(() => sessionStorage.setItem('lessons-view-mode', 'list'));
     await page.goto('/lessons');
     await setTheme(page, theme);
     await page.waitForTimeout(800);

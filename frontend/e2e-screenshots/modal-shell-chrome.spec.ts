@@ -31,7 +31,7 @@ for (const theme of ['light', 'dark'] as const) {
     await setTheme(page, theme);
     await page.waitForTimeout(800);
 
-    await page.getByRole('button', { name: /book new lesson/i }).click();
+    await page.getByRole('button', { name: 'Book a lesson' }).click();
     await page.waitForTimeout(600);
 
     const card = page.locator('.overflow-y-auto.rounded-3xl').first();

@@ -23,6 +23,7 @@ import { ModalShell } from '@/components/common/ModalShell';
 import { Skeleton } from '@/components/common/Skeleton';
 import { Button } from '@/components/common/Button';
 import { NumberInput } from '@/components/common/NumberInput';
+import { LessonBesidePanel, WhatHappened } from './LessonBesidePanel';
 import { NOTE_FOR_INSTRUCTOR_HINT } from './noteCopy';
 
 interface LessonDetailsPanelProps {
@@ -37,6 +38,12 @@ interface LessonDetailsPanelProps {
   // Home only (§104): offers "Correct" on a completed lesson, the same
   // re-marking the Lessons table has on its own rows.
   onCorrect?: (lesson: Lesson) => void;
+  // Lessons only (§105). `ended`: scheduled, but over - asks what happened
+  // before anything else. `beside`: no sheet, for a page that shows the panel
+  // next to its calendar.
+  ended?: boolean;
+  beside?: boolean;
+  onOpenStudent?: () => void;
 }
 
 type DetailsFields = Pick<
@@ -91,6 +98,17 @@ const formatDuration = (duration: number | string) => {
  * client-side pre-check for that, it just surfaces the server's rejection
  * via submitError, same as every other field here.
  */
+const fieldsOf = (lesson: Lesson): DetailsFields => ({
+  lessonType: lesson.lessonType,
+  // Postgres numeric columns arrive as strings ("50.00", not 50) - coerce
+  // on seed so an edit that never touches cost doesn't round-trip a string.
+  cost: Number(lesson.cost),
+  pickupAddress: lesson.pickupAddress || '',
+  vehicleId: lesson.vehicleId,
+  notes: lesson.notes || '',
+  lessonNumber: lesson.lessonNumber ?? null,
+});
+
 export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
   lesson,
   onClose,
@@ -101,6 +119,9 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
   onCancel,
   onBookAgain,
   onCorrect,
+  ended = false,
+  beside = false,
+  onOpenStudent,
 }) => {
   const queryClient = useQueryClient();
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -108,16 +129,9 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
 
   const isTerminal = lesson.status !== 'scheduled';
 
-  const [fields, setFields] = useState<DetailsFields>({
-    lessonType: lesson.lessonType,
-    // Postgres numeric columns arrive as strings ("50.00", not 50) - coerce
-    // on seed so an edit that never touches cost doesn't round-trip a string.
-    cost: Number(lesson.cost),
-    pickupAddress: lesson.pickupAddress || '',
-    vehicleId: lesson.vehicleId,
-    notes: lesson.notes || '',
-    lessonNumber: lesson.lessonNumber ?? null,
-  });
+  const [fields, setFields] = useState<DetailsFields>(() => fieldsOf(lesson));
+  // Beside the calendar the fields come after a press on Edit.
+  const [editing, setEditing] = useState(false);
 
   // Student/instructor are read-only display here, resolved by id rather
   // than looked up in Lessons.tsx's page-level, capped
@@ -166,7 +180,8 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
       });
       // Editing cost affects treasury.
       queryClient.invalidateQueries({ queryKey: ['treasury'] });
-      onClose();
+      if (beside) setEditing(false);
+      else onClose();
     },
   });
 
@@ -218,6 +233,208 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
   const studentName = student?.fullName;
   const instructorName = instructor?.fullName;
 
+  const noteField = (
+    <>
+      {/* Notes - first editable field, same for scheduled and terminal
+          lessons (the one field terminal lessons may still edit). */}
+      <div>
+        <label htmlFor="lesson-note-for-instructor" className="flex items-center gap-2 text-sm font-medium text-tx-primary mb-2">
+          <FileText className="h-4 w-4 text-primary" />
+          Note for the instructor
+        </label>
+        <textarea
+          id="lesson-note-for-instructor"
+          aria-describedby="lesson-note-for-instructor-hint"
+          name="notes"
+          value={fields.notes}
+          onChange={handleChange}
+          rows={3}
+          placeholder="Additional notes about this lesson..."
+          className="w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all resize-none"
+        />
+        <p id="lesson-note-for-instructor-hint" className="mt-1 text-xs text-tx-muted">
+          {NOTE_FOR_INSTRUCTOR_HINT}
+        </p>
+      </div>
+    </>
+  );
+
+  const editFields = (
+    <>
+      {/* Pickup address + vehicle, side by side - not editable on a
+          terminal lesson. */}
+      {!isTerminal && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="flex items-center gap-2 text-sm font-medium text-tx-primary mb-2">
+              <MapPin className="h-4 w-4 text-primary" />
+              Pickup Address
+            </label>
+            <input
+              type="text"
+              name="pickupAddress"
+              value={fields.pickupAddress || ''}
+              onChange={handleChange}
+              placeholder="e.g. 123 Maple Ave, Los Angeles, CA 90006"
+              autoComplete="off"
+              className="w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+            />
+          </div>
+          <div>
+            <label className="flex items-center gap-2 text-sm font-medium text-tx-primary mb-2">
+              Vehicle
+            </label>
+            <select
+              name="vehicleId"
+              value={fields.vehicleId || ''}
+              onChange={handleChange}
+              title="Select Vehicle"
+              className="w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+            >
+              <option value="">Unassigned</option>
+              {vehiclesData?.data
+                ?.filter((v) => v.status === 'active')
+                .map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.make} {v.model} ({v.licensePlate})
+                  </option>
+                ))}
+            </select>
+          </div>
+        </div>
+      )}
+
+      {/* Admin details - collapsed by default, scheduled lessons only
+          editable (terminal lessons show these read-only, excluded
+          entirely below instead since they're not editable anyway). */}
+      {!isTerminal && (
+        <div className="border border-edge rounded-lg">
+          <button
+            type="button"
+            onClick={() => setAdminOpen((o) => !o)}
+            className="w-full flex items-center justify-between px-4 py-3 text-sm font-medium text-tx-secondary hover:bg-surface2 rounded-lg transition-all"
+            aria-expanded={adminOpen}
+          >
+            Admin details
+            <ChevronDown className={`h-4 w-4 transition-transform ${adminOpen ? 'rotate-180' : ''}`} />
+          </button>
+          {adminOpen && (
+            <div className="px-4 pb-4 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="flex items-center gap-2 text-sm font-medium text-tx-primary mb-2">
+                    <FileText className="h-4 w-4 text-primary" />
+                    Lesson Type
+                  </label>
+                  <select
+                    name="lessonType"
+                    value={fields.lessonType}
+                    onChange={handleChange}
+                    title="Select Lesson Type"
+                    className="w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                  >
+                    <option value="behind_wheel">Behind the Wheel</option>
+                    <option value="classroom">Classroom</option>
+                    <option value="road_test_prep">Road Test Prep</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="flex items-center gap-2 text-sm font-medium text-tx-primary mb-2">
+                    Lesson Number
+                  </label>
+                  <input
+                    type="number"
+                    name="lessonNumber"
+                    value={fields.lessonNumber ?? ''}
+                    onChange={handleChange}
+                    min="1"
+                    autoComplete="off"
+                    className="w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="flex items-center gap-2 text-sm font-medium text-tx-primary mb-2">
+                  <span className="text-primary">$</span>
+                  Cost
+                </label>
+                <NumberInput
+                  name="cost"
+                  value={fields.cost}
+                  onValueChange={(cost) => setFields((prev) => ({ ...prev, cost }))}
+                  parse={Number}
+                  min="0"
+                  step="0.01"
+                  autoComplete="off"
+                  className="w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                  placeholder="50.00"
+                />
+                {/* Set at booking time when the student had a completed
+                    INTERNAL driver_education enrollment - shown for
+                    auditability, not editable (reflects what was applied
+                    at booking, not a live recalculation). */}
+                {lesson.deDiscountApplied != null && Number(lesson.deDiscountApplied) > 0 && (
+                  <p className="text-xs text-tx-muted mt-1">
+                    ${Number(lesson.deDiscountApplied).toFixed(2)} driver education discount applied at booking
+                  </p>
+                )}
+                <p className="text-xs text-tx-muted mt-1">
+                  Editing cost does not update treasury or payment records (known follow-up).
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Server-side conflict / error banner - vehicle changes still
+          re-run the full scheduling-conflict check server-side
+          (touchesSchedule treats vehicleId as schedule-relevant), so a
+          vehicle swap that collides surfaces here, not via any
+          client-side pre-check. */}
+      {submitError && (
+        <div className="flex items-start gap-3 rounded-lg border border-status-danger-border bg-status-danger-bg p-4">
+          <AlertTriangle className="h-5 w-5 flex-shrink-0 text-status-danger-text mt-0.5" />
+          <p className="text-sm text-status-danger-text">{submitError}</p>
+        </div>
+      )}
+    </>
+  );
+
+  if (beside) {
+    return (
+      <LessonBesidePanel
+        {...{ lesson, student, instructorName, vehicle, progress, paymentSummary, lastNote, mapsHref, ended, canReschedule }}
+        {...{ onClose, onReschedule, onComplete, onNoShow, onCancel, onBookAgain, onCorrect, onOpenStudent }}
+        editing={editing}
+        onEdit={() => {
+          // Whatever has changed since the panel opened.
+          setFields(fieldsOf(lesson));
+          setEditing(true);
+        }}
+      >
+        <form onSubmit={handleSubmit} className="space-y-5">
+          {noteField}
+          {editFields}
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setSubmitError(null);
+                setEditing(false);
+              }}
+            >
+              Back
+            </Button>
+            <Button type="submit" loading={updateMutation.isPending}>
+              Save changes
+            </Button>
+          </div>
+        </form>
+      </LessonBesidePanel>
+    );
+  }
+
   return (
     <ModalShell maxWidth="max-w-2xl">
       {/* Header - student name + status badge, display-only; subtitle is
@@ -254,6 +471,8 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
       </div>
 
       <form onSubmit={handleSubmit} className="p-6 space-y-6">
+        {ended && <WhatHappened lessonId={lesson.id} {...{ onComplete, onNoShow, onCancel }} />}
+
         {/* Read-only summary grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
           <div>
@@ -363,7 +582,7 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
         {/* Action row - scheduled lessons only. The status badge above is
             display-only now; these are plain visible buttons, not a hidden
             StatusMenu dropdown. */}
-        {!isTerminal && (
+        {!isTerminal && !ended && (
           <div className="flex items-center justify-between gap-3 flex-wrap pt-2 border-t border-edge">
             <div>
               {canReschedule && (
@@ -416,27 +635,7 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
           </div>
         )}
 
-        {/* Notes - first editable field, same for scheduled and terminal
-            lessons (the one field terminal lessons may still edit). */}
-        <div>
-          <label htmlFor="lesson-note-for-instructor" className="flex items-center gap-2 text-sm font-medium text-tx-primary mb-2">
-            <FileText className="h-4 w-4 text-primary" />
-            Note for the instructor
-          </label>
-          <textarea
-            id="lesson-note-for-instructor"
-            aria-describedby="lesson-note-for-instructor-hint"
-            name="notes"
-            value={fields.notes}
-            onChange={handleChange}
-            rows={3}
-            placeholder="Additional notes about this lesson..."
-            className="w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all resize-none"
-          />
-          <p id="lesson-note-for-instructor-hint" className="mt-1 text-xs text-tx-muted">
-            {NOTE_FOR_INSTRUCTOR_HINT}
-          </p>
-        </div>
+        {noteField}
 
         {/* This lesson's after-lesson note - the instructor's own (§72),
             read-only for the office. */}
@@ -447,143 +646,7 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
           </div>
         )}
 
-        {/* Pickup address + vehicle, side by side - not editable on a
-            terminal lesson. */}
-        {!isTerminal && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="flex items-center gap-2 text-sm font-medium text-tx-primary mb-2">
-                <MapPin className="h-4 w-4 text-primary" />
-                Pickup Address
-              </label>
-              <input
-                type="text"
-                name="pickupAddress"
-                value={fields.pickupAddress || ''}
-                onChange={handleChange}
-                placeholder="e.g. 123 Maple Ave, Los Angeles, CA 90006"
-                autoComplete="off"
-                className="w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
-              />
-            </div>
-            <div>
-              <label className="flex items-center gap-2 text-sm font-medium text-tx-primary mb-2">
-                Vehicle
-              </label>
-              <select
-                name="vehicleId"
-                value={fields.vehicleId || ''}
-                onChange={handleChange}
-                title="Select Vehicle"
-                className="w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
-              >
-                <option value="">Unassigned</option>
-                {vehiclesData?.data
-                  ?.filter((v) => v.status === 'active')
-                  .map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.make} {v.model} ({v.licensePlate})
-                    </option>
-                  ))}
-              </select>
-            </div>
-          </div>
-        )}
-
-        {/* Admin details - collapsed by default, scheduled lessons only
-            editable (terminal lessons show these read-only, excluded
-            entirely below instead since they're not editable anyway). */}
-        {!isTerminal && (
-          <div className="border border-edge rounded-lg">
-            <button
-              type="button"
-              onClick={() => setAdminOpen((o) => !o)}
-              className="w-full flex items-center justify-between px-4 py-3 text-sm font-medium text-tx-secondary hover:bg-surface2 rounded-lg transition-all"
-              aria-expanded={adminOpen}
-            >
-              Admin details
-              <ChevronDown className={`h-4 w-4 transition-transform ${adminOpen ? 'rotate-180' : ''}`} />
-            </button>
-            {adminOpen && (
-              <div className="px-4 pb-4 space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="flex items-center gap-2 text-sm font-medium text-tx-primary mb-2">
-                      <FileText className="h-4 w-4 text-primary" />
-                      Lesson Type
-                    </label>
-                    <select
-                      name="lessonType"
-                      value={fields.lessonType}
-                      onChange={handleChange}
-                      title="Select Lesson Type"
-                      className="w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
-                    >
-                      <option value="behind_wheel">Behind the Wheel</option>
-                      <option value="classroom">Classroom</option>
-                      <option value="road_test_prep">Road Test Prep</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="flex items-center gap-2 text-sm font-medium text-tx-primary mb-2">
-                      Lesson Number
-                    </label>
-                    <input
-                      type="number"
-                      name="lessonNumber"
-                      value={fields.lessonNumber ?? ''}
-                      onChange={handleChange}
-                      min="1"
-                      autoComplete="off"
-                      className="w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="flex items-center gap-2 text-sm font-medium text-tx-primary mb-2">
-                    <span className="text-primary">$</span>
-                    Cost
-                  </label>
-                  <NumberInput
-                    name="cost"
-                    value={fields.cost}
-                    onValueChange={(cost) => setFields((prev) => ({ ...prev, cost }))}
-                    parse={Number}
-                    min="0"
-                    step="0.01"
-                    autoComplete="off"
-                    className="w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
-                    placeholder="50.00"
-                  />
-                  {/* Set at booking time when the student had a completed
-                      INTERNAL driver_education enrollment - shown for
-                      auditability, not editable (reflects what was applied
-                      at booking, not a live recalculation). */}
-                  {lesson.deDiscountApplied != null && Number(lesson.deDiscountApplied) > 0 && (
-                    <p className="text-xs text-tx-muted mt-1">
-                      ${Number(lesson.deDiscountApplied).toFixed(2)} driver education discount applied at booking
-                    </p>
-                  )}
-                  <p className="text-xs text-tx-muted mt-1">
-                    Editing cost does not update treasury or payment records (known follow-up).
-                  </p>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Server-side conflict / error banner - vehicle changes still
-            re-run the full scheduling-conflict check server-side
-            (touchesSchedule treats vehicleId as schedule-relevant), so a
-            vehicle swap that collides surfaces here, not via any
-            client-side pre-check. */}
-        {submitError && (
-          <div className="flex items-start gap-3 rounded-lg border border-status-danger-border bg-status-danger-bg p-4">
-            <AlertTriangle className="h-5 w-5 flex-shrink-0 text-status-danger-text mt-0.5" />
-            <p className="text-sm text-status-danger-text">{submitError}</p>
-          </div>
-        )}
+        {editFields}
 
         {/* Footer */}
         <div className="flex items-center justify-between pt-4 border-t border-edge">

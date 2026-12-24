@@ -40,7 +40,7 @@ vi.mock('@/api', async () => {
       getById: vi.fn().mockResolvedValue({ data: { id: 'instructor-1', fullName: 'Test Instructor' } }),
     },
     vehiclesApi: { ...actual.vehiclesApi, getAll: vi.fn().mockResolvedValue({ data: [] }) },
-    schedulingApi: { ...actual.schedulingApi, getAllInstructorsAvailability: vi.fn().mockResolvedValue({ data: [] }) },
+    schedulingApi: { ...actual.schedulingApi, getAllInstructorsAvailability: vi.fn().mockResolvedValue([]) },
   };
 });
 
@@ -57,6 +57,9 @@ const TENANT_NOW = {
 vi.mock('@/contexts/TenantContext', () => ({
   useTenant: () => ({ tenantNow: TENANT_NOW }),
 }));
+
+// Who may book and mark (nav.ts isOffice).
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u', role: 'owner' } }) }));
 
 afterEach(cleanup);
 
@@ -97,6 +100,8 @@ function renderLessons() {
 describe('Lessons - row/card actions for terminal statuses', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // The table is the List view since docs/ARCHITECTURE.md section 105.
+    sessionStorage.setItem('lessons-view-mode', 'list');
     (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
     (studentsApi.getById as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: { id: 'student-1', fullName: 'Test Student' },
@@ -106,7 +111,7 @@ describe('Lessons - row/card actions for terminal statuses', () => {
       data: { id: 'instructor-1', fullName: 'Test Instructor' },
     });
     (vehiclesApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
-    (schedulingApi.getAllInstructorsAvailability as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    (schedulingApi.getAllInstructorsAvailability as ReturnType<typeof vi.fn>).mockResolvedValue([]);
     (lessonsApi.getLastCompletedNoteByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: null });
   });
 

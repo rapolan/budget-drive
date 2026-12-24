@@ -82,9 +82,12 @@ export const ConfirmStep: React.FC<ConfirmStepProps> = ({
             <span className="text-sm text-tx-secondary">Instructor</span>
             <div className="flex items-center gap-2">
               <span className="font-semibold text-tx-primary">{selectedSlot.instructorName}</span>
-              <span className={`text-xs px-2 py-0.5 rounded-full ${getProximityBadge(selectedSlot.proximityScore).class}`}>
-                {getProximityBadge(selectedSlot.proximityScore).label}
-              </span>
+              {/* 0: a time picked on the calendar, whose distance nobody worked out. */}
+              {selectedSlot.proximityScore > 0 && (
+                <span className={`text-xs px-2 py-0.5 rounded-full ${getProximityBadge(selectedSlot.proximityScore).class}`}>
+                  {getProximityBadge(selectedSlot.proximityScore).label}
+                </span>
+              )}
             </div>
           </div>
 

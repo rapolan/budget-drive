@@ -96,7 +96,7 @@ function finish(id: string, problems: string[]) {
 
 async function booking(page: Page, id: string, problems: string[]) {
   await page.goto('/lessons');
-  await page.getByRole('button', { name: 'Book New Lesson' }).click();
+  await page.getByRole('button', { name: /^Book( a lesson)?$/ }).first().click();
   await shoot(page, `booking-${id}`, problems);
 }
 

@@ -28,6 +28,8 @@ for (const theme of ['light', 'dark'] as const) {
   test(`Lessons History column: single-line inline + full-trail hover tooltip (${theme})`, async ({ browser }) => {
     const context = await browser.newContext({ viewport: VIEWPORT });
     const page = await context.newPage();
+    // The table is the List view (docs/ARCHITECTURE.md §105).
+    await page.addInitScript(() => sessionStorage.setItem('lessons-view-mode', 'list'));
     await page.goto('/lessons');
     await setTheme(page, theme);
     await page.waitForTimeout(800);
@@ -82,6 +84,8 @@ for (const theme of ['light', 'dark'] as const) {
   test(`Lessons row is shorter with a centered Date & Time cell after tightening (${theme})`, async ({ browser }) => {
     const context = await browser.newContext({ viewport: VIEWPORT });
     const page = await context.newPage();
+    // The table is the List view (docs/ARCHITECTURE.md §105).
+    await page.addInitScript(() => sessionStorage.setItem('lessons-view-mode', 'list'));
     await page.goto('/lessons');
     await setTheme(page, theme);
     await page.waitForTimeout(800);
@@ -109,6 +113,8 @@ for (const theme of ['light', 'dark'] as const) {
   test(`Lessons row-action buttons meet the 24x24 WCAG 2.5.8 AA touch-target floor (${theme})`, async ({ browser }) => {
     const context = await browser.newContext({ viewport: VIEWPORT, hasTouch: true });
     const page = await context.newPage();
+    // The table is the List view (docs/ARCHITECTURE.md §105).
+    await page.addInitScript(() => sessionStorage.setItem('lessons-view-mode', 'list'));
     await page.goto('/lessons');
     await setTheme(page, theme);
     await page.waitForTimeout(800);

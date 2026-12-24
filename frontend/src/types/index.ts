@@ -1232,7 +1232,8 @@ export interface CreateTimeOffInput {
 }
 
 export interface FindSlotsRequest {
-  instructorId: string;
+  /** Absent: every active instructor. */
+  instructorId?: string;
   startDate: string;
   endDate: string;
   duration: number;
