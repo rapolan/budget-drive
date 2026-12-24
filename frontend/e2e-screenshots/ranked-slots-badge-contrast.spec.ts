@@ -23,7 +23,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.goto('/lessons');
     await setTheme(page, theme);
 
-    await page.getByRole('button', { name: /book new lesson/i }).click();
+    await page.getByRole('button', { name: 'Book a lesson' }).click();
 
     const studentSearch = page.getByPlaceholder(/search by name or email/i);
     await studentSearch.click();

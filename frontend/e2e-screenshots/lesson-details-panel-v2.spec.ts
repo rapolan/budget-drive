@@ -42,6 +42,8 @@ for (const theme of ['light', 'dark'] as const) {
     test(`Lesson details panel v2 - ${slug} lesson (${theme})`, async ({ browser }) => {
       const context = await browser.newContext({ viewport: VIEWPORT });
       const page = await context.newPage();
+      // The table is the List view (docs/ARCHITECTURE.md §105).
+      await page.addInitScript(() => sessionStorage.setItem('lessons-view-mode', 'list'));
       await page.goto('/lessons');
       await setTheme(page, theme);
       await page.waitForTimeout(500);

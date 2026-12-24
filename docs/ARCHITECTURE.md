@@ -190,8 +190,7 @@ interface TenantNow {
 
 Every previously browser-local surface now consumes `tenantNow` (or a value derived from it) instead of `new Date()`:
 - **`Dashboard.tsx`**: renders a loading state until `tenantNow` resolves — deliberately no browser-`Date` fallback, since a brief wrong-day flash is worse than a brief spinner. Everything on it keys off `tenantNow`, through `useSchoolClock` (§104).
-- **`Lessons.tsx`**: status counts, stats, and `groupLessonsByDate`'s Today/Tomorrow/This Week/Later/Past buckets compare `lesson.date` (a plain `YYYY-MM-DD` string) directly against `tenantNow` fields — never `new Date(lesson.date).toISOString().split('T')[0]`, which UTC-shifts a date-only value.
-- **`LessonsCalendarView.tsx`** / **`InstructorWeeklySchedule.tsx`**: month/week navigation and the "today" highlight seed from `tenantNow.today`/`tenantNow.weekStart` via `parseLocalDate`; subsequent calendar-grid math (`.getDay()`, `.getDate()`, `setDate`) operates on that already-tenant-anchored `Date`, which is safe — it's pure calendar arithmetic on a resolved value, not a fresh read of the browser's instant (the same distinction `parseLocalDate`/`formatLocalDate`/`addCalendarDays` in `timeFormat.ts` document for themselves).
+- **Lessons** (§105): every date is a `YYYY-MM-DD` string from `tenantNow`, worked on by `utils/lessonsCalendar.ts`, which has no `Date` getters. The List's Today/Tomorrow/This Week/Later/Past groups compare the same strings.
 - **`utils/studentStatus.ts`**: `computeStudentStatus`/`studentNeedsFollowup`/`getFollowupReason` all take a **required** `now: Date` parameter — no default — so a caller that forgets to pass tenant time is a compile error, not a silent browser-time fallback. Callers (`Dashboard.tsx`, `Students.tsx`) pass `parseLocalDate(tenantNow.today)`.
 - **`SmartBookingForm`**: `findAvailableSlots`'s response gained `startTimeLocal`/`endTimeLocal` (tenant wall-clock `HH:MM`, sibling fields to the existing ISO `startTime`/`endTime`) on `TimeSlot`/`RankedTimeSlot`. The wizard's booking payload and every displayed slot time now read these directly, eliminating the old `new Date(iso).getHours()` parse that was correct only when the browser's zone happened to match the instant's encoding.
 - **`DateRangeFilter.tsx`**: stays presentational — takes `tenantToday`/`tenantWeekStart`/`tenantWeekEnd`/`tenantMonthStart`/`tenantMonthEnd` as props rather than calling `useTenant()` or `date-fns`'s `new Date()`-based boundary helpers itself.
@@ -2059,7 +2058,7 @@ Each screen's own test file gained a `(fix/date-display)` block for **America/Lo
   - The fixed elements inside it still position against the screen, because the shell has no transform or filter. These are ToastContainer, the phone sheet (§103) and the modals. The rail and the bar (§103) are `absolute` in the shell, beside `<main>`, so they never scroll with it.
   - The portalled row menus are rendered into `<body>` and stack above the shell.
   - Pages outside the shell keep normal document scrolling, and no global `html`/`body` overflow lock was added. Those pages are Login, AcceptInvite, Privacy, Terms, NotificationHistory, the print pages, onboarding, ErrorBoundary and AuthPageShell. (NotificationHistory is inside the shell; since §103 it no longer sets its own `min-h-screen`.)
-- **Modal height (`dvh`):** modal scroll cards use `max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh]`. These are ModalShell, DayDetailModal, GuardianModal, InstructorModal and VehicleModal.
+- **Modal height (`dvh`):** modal scroll cards use `max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh]`. These are ModalShell, GuardianModal, InstructorModal and VehicleModal.
   - Tailwind emits the `dvh` rule inside `@supports (height:100dvh)` after the `90vh` rule.
   - Phones on iOS 16+ or Chrome 108+ get the visible-screen height.
   - Older ones keep the previous `90vh` behavior rather than losing the cap. A bare `max-h-[90dvh]` would be ignored there, leaving the card uncapped and unscrollable.
@@ -4079,7 +4078,7 @@ Tests: TESTING.md §2.141.
 
 ## 104. Home: today, what to mark, what needs someone (redesign PR 4)
 
-Frontend only, over calls that already existed. `pages/Dashboard.tsx` puts it together; the parts are in `components/home/`. It replaces the Dashboard's stat boxes, alert tiles, "Next 7 Days" and `TodaysScheduleWidget`. The widget itself is unchanged and stays on Lessons and the instructor's page.
+Frontend only, over calls that already existed. `pages/Dashboard.tsx` puts it together; the parts are in `components/home/`. It replaces the Dashboard's stat boxes, alert tiles, "Next 7 Days" and `TodaysScheduleWidget`. The widget itself is unchanged and stays on the instructor's page (it left Lessons in §105).
 
 | | 1024px and up | below 1024px |
 |---|---|---|
@@ -4106,7 +4105,7 @@ Getting Started stays above it all until done or dismissed (never for a viewer).
 
 **To mark** is `GET /dashboard/review-queue` as it is, so it always equals the Review Queue page. It is asked again when a lesson of today ends.
 
-**Marking** goes through `MarkLessonDialog`, with the calls of `useLessonStatusActions` (`markLesson`), which now also refreshes the no-show alerts, for every page using that hook. The dialog stays open until the server answers; a failure is shown in it and the row stays. The fee sentence (`feeNote`) repeats `lessonService`'s rules: a no-show adds the fee whenever the school has an amount; a cancel only before the start and inside the window. **Change them together.** "Correct" is in `LessonDetailsPanel` (`onCorrect`, passed by Home only).
+**Marking** goes through `MarkLessonDialog`, with the calls of `useLessonStatusActions` (`markLesson`), which now also refreshes the no-show alerts, for every page using that hook. The dialog stays open until the server answers; a failure is shown in it and the row stays. The fee sentence (`feeNote`) repeats `lessonService`'s rules: a no-show adds the fee whenever the school has an amount; a cancel only before the start and inside the window. **Change them together.** "Correct" is in `LessonDetailsPanel` (`onCorrect`, passed by Home and Lessons).
 
 **Needs you** (`hooks/useNeedsYou.ts`), in this order:
 
@@ -4132,6 +4131,50 @@ Getting Started stays above it all until done or dismissed (never for a viewer).
 **Viewer:** the same day, To mark without buttons, Needs you without Dismiss, and `LessonSummary` in place of the editable details panel. No call the server refuses (§70, §73).
 
 Tests: TESTING.md §2.142.
+
+---
+
+## 105. Lessons: a calendar by day, week and month, and a list (redesign PR 5a)
+
+`pages/Lessons.tsx` puts it together; the parts are in `components/calendar/`, the rules in `utils/lessonsCalendar.ts`. It replaces the four number boxes, the Today's Schedule list, the Cards view, `LessonsCalendarView`, `InstructorWeeklySchedule` and `DayDetailModal` (all removed). `TodaysScheduleWidget` is unchanged and stays on the instructor's page.
+
+| View | Laptop (1024px and up) | Phone |
+|---|---|---|
+| Week (opens here) | `WeekGrid`: a row per instructor, a column per day | the day list |
+| Day | Home's `DayGrid` with its `calendar` options | `TodayList` with a button per day (opens here) |
+| Month | `MonthView` | the same, counts only |
+| List | `LessonsList`: the old table, search and filters | the same |
+
+The view and the instructor are kept for the session (`lessons-view-mode`, `lessons-calendar-instructor-filter`). Old values are converted by `savedView`: table and cards open List, calendar opens Month, weekly opens Week, anything else Week.
+
+**Dates shown.** Week and Day read `GET /lessons/date-range` for Monday to Sunday, Month for the whole month; never the newest 50. The answer is stored with its own first and last day, so while the next one loads, the old lessons stay under the old dates. Sunday has a column only when that week has a Sunday lesson or an active instructor has Sunday hours. Rows are active instructors plus anyone with a lesson in view. Names come from `lesson.studentName` (§47) and `GET /instructors`, which is not paged.
+
+**date-range is exact.** `getLessonsByDateRange` compares with `$2::date`/`$3::date` and returns `l.date::text`. Before, the dates went through a JS `Date`, so a server not running in UTC answered for the wrong days. A parameter that is not a calendar date is a 400.
+
+**Cache.** Keys: `['lessons','range',start,end]`, `['lessons','list',page]`, `['availability','all']`, `['availability','open-times',...]`. They don't carry the person or the school: §101 empties the whole cache on any change of either (`App.sharedBrowser.test.tsx`).
+
+**States** are Home's (§104) on today. On another day a scheduled lesson is "Mark this" if the day is over, else upcoming (`stateOn`). The number on a heading leaves out cancelled lessons and says so.
+
+**Open times** (`hooks/useOpenTimes.ts`), only for roles that can book, on a laptop, from today on:
+- One `POST /availability/find-slots` for all days and instructors, with the school's default lesson length. `bookableTimes` then removes what find-slots wrongly returns: times already started, times inside the school's buffer of another lesson, times inside approved time off, and days outside the range.
+- Time off has no route for all instructors, so it is read once for each instructor find-slots named.
+- All or nothing: if any part fails there are no open times, and one line says "Open times couldn't be loaded".
+- Booking, rescheduling, marking and changing hours refresh them (everything under `['availability']`).
+- A click opens `SmartBookingForm` with `preselectedTime`; without a student it stops at Setup to pick one, then goes to Confirm with exactly that time. The server's booking checks still decide.
+
+**Day details.** From 1280px, `LessonDetailsPanel` with `beside` (drawn by `LessonBesidePanel`) stands next to the calendar; the fields come after Edit. Below that it is the usual sheet. `ended` puts "This lesson ended. What happened?" first. All marking goes through `MarkLessonDialog`, as on Home. Balance, progress and last note come from calls the panel already made.
+
+**DayGrid and TodayList** change only when `calendar` / `calendarLabel` is given; Home gives neither.
+
+**Month** has no open count: it subtracted lessons from a guess. **List** still loads 50 at a time and says so above the table; its search and filters look only at those.
+
+**Links.** Navigation state `openSmartBooking` (booking form), `scrollToTable` (List, scheduled), `openDay: 'YYYY-MM-DD'` (Day; Home's week line).
+
+**Keys** (`hooks/useCalendarKeys.ts`): left, right, T, N, ?, and 1 to 4 for Day, Week, Month, List. Off while typing and while any dialog or menu is open. A popup without a dialog or menu role needs `data-modal` or `data-menu`.
+
+**Viewer.** The components have a read-only form (`LessonSummary`, no buttons that write, no refused call), but the route stays office-only (§71), so a viewer is still sent home.
+
+Tests: TESTING.md §2.143.
 
 ---
 

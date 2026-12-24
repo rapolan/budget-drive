@@ -37,6 +37,8 @@ async function setTheme(page: Page, theme: 'light' | 'dark') {
 test('Reschedule a real scheduled lesson in place - same lesson id, new date/time', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
   const page = await context.newPage();
+  // The table is the List view (docs/ARCHITECTURE.md §105).
+  await page.addInitScript(() => sessionStorage.setItem('lessons-view-mode', 'list'));
   await page.goto('/lessons');
   await setTheme(page, 'light');
   await page.waitForTimeout(800);

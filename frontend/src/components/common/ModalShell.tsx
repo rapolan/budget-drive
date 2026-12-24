@@ -56,7 +56,7 @@ interface ModalShellProps {
  */
 export const ModalShell: React.FC<ModalShellProps> = ({ children, maxWidth, contentRef }) => {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+    <div data-modal className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div
         ref={contentRef}
         className={`w-full ${maxWidth} max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh] overflow-y-auto overscroll-contain rounded-3xl bg-surface/95 shadow-[0_4px_40px_-5px_rgba(0,0,0,0.2)] border border-edge-glass/60`}

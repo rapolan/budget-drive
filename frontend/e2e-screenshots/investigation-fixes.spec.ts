@@ -3,7 +3,8 @@ import { test, type Page } from '@playwright/test';
 /**
  * Screenshots the two investigation fixes, both light and dark theme:
  *
- * 1. TodaysScheduleWidget no longer buckets a past-due (still
+ * 1. (Shown on Lessons' Day since docs/ARCHITECTURE.md §105; the widget's own
+ *    rule is in TodaysScheduleWidget.test.tsx.) TodaysScheduleWidget no longer buckets a past-due (still
  *    'scheduled', end time already passed) lesson under "Upcoming" -
  *    it gets its own "Needs marking" treatment instead, agreeing with
  *    the Dashboard's "Lessons Need Review" alert for the same lesson.
@@ -26,18 +27,15 @@ async function setTheme(page: Page, theme: 'light' | 'dark') {
 }
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`Lessons shows a past-due lesson as "Needs marking", not "Upcoming" (${theme})`, async ({ page }) => {
+  test(`Lessons asks to mark a past-due lesson, and doesn't call it upcoming (${theme})`, async ({ page }) => {
+    await page.addInitScript(() => sessionStorage.setItem('lessons-view-mode', 'day'));
     await page.goto('/lessons');
     await setTheme(page, theme);
-    await page.waitForTimeout(800);
-
-    await page.getByText(/needs marking/i).first().waitFor({ state: 'visible' });
-
-    const upcomingHeader = page.getByText(/^upcoming$/i);
-    if (await upcomingHeader.isVisible().catch(() => false)) {
-      throw new Error('A past-due lesson is still showing under "Upcoming" - regression');
+    const pastDue = page.getByRole('main').getByRole('button', { name: /^(AutoCompleteRepro Test|Test Booker55169),/ }).first();
+    await pastDue.waitFor({ state: 'visible' });
+    if ((await pastDue.getAttribute('data-state')) !== 'mark') {
+      throw new Error('A past-due lesson is not shown as "Mark this" - regression');
     }
-
     await page.screenshot({
       path: `e2e-screenshots/__screenshots__/widget-past-due-needs-marking-${theme}.png`,
       fullPage: false,

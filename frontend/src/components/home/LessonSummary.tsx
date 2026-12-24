@@ -11,13 +11,16 @@ import { FocusTrap } from './FocusTrap';
  */
 export const LessonSummary: React.FC<{
   item: HomeLesson;
+  /** Absent on Home, where every lesson is today's. */
+  day?: string;
   fallbackRef: React.RefObject<HTMLElement | null>;
   onClose: () => void;
-}> = ({ item: { lesson, student, instructor, state }, fallbackRef, onClose }) => (
+}> = ({ item: { lesson, student, instructor, state }, day, fallbackRef, onClose }) => (
   <ModalShell maxWidth="max-w-sm">
     <FocusTrap label="Lesson" onEscape={onClose} fallbackRef={fallbackRef} className="p-6">
       <h2 className="break-words text-lg font-semibold text-tx-primary">{student}</h2>
       <p className="mt-1 text-sm text-tx-secondary">
+        {day && `${day}, `}
         {format12Hour(lesson.startTime)} to {format12Hour(lesson.endTime)}
       </p>
       <p className="text-sm text-tx-secondary">{instructor}</p>

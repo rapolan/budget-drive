@@ -22,7 +22,7 @@ export function toMinutes(time: string): number {
   return h * 60 + m;
 }
 
-function span(lesson: Pick<Lesson, 'startTime' | 'endTime'>) {
+export function span(lesson: Pick<Lesson, 'startTime' | 'endTime'>) {
   const start = toMinutes(lesson.startTime);
   const end = toMinutes(lesson.endTime);
   // 00:00 as an end is midnight at the end of the day.
@@ -65,7 +65,7 @@ export interface HomeLesson {
   state: LessonState;
 }
 
-export interface GridBlock extends HomeLesson {
+interface Placed {
   row: number;
   lane: number;
   start: number;
@@ -75,12 +75,24 @@ export interface GridBlock extends HomeLesson {
   drawEnd: number;
 }
 
+export type GridBlock = HomeLesson & Placed;
+
+/** A time that can still be booked, school wall-clock HH:MM. */
+export interface OpenBlock {
+  instructorId: string;
+  start: string;
+  end: string;
+}
+export type GridOpen = { open: OpenBlock; instructor: string } & Placed;
+
 export interface DayLayout {
   fromHour: number;
   toHour: number;
   rows: { instructorId: string; name: string; lanes: number }[];
   /** In time order, for the keyboard and screen readers. */
   blocks: GridBlock[];
+  /** Times to book, in time order. Only where the page asks for them (§105). */
+  openings: GridOpen[];
 }
 
 const isClosed = (state: LessonState) => state === 'cancelled' || state === 'no_show';
@@ -90,38 +102,55 @@ export const byTime = (a: HomeLesson, b: HomeLesson) =>
   a.instructor.localeCompare(b.instructor) ||
   a.student.localeCompare(b.student);
 
-/** One row per instructor; lessons that would touch go on separate lanes of it. */
-export function layoutDay(lessons: HomeLesson[]): DayLayout {
-  const names = new Map(lessons.map((l) => [l.lesson.instructorId, l.instructor]));
+/**
+ * One row per instructor; lessons that would touch go on separate lanes of it.
+ * `instructors` get a row even without a lesson; `open` times go where there is room.
+ */
+export function layoutDay(
+  lessons: HomeLesson[],
+  { instructors = [], open = [] }: { instructors?: { id: string; name: string }[]; open?: OpenBlock[] } = {}
+): DayLayout {
+  const names = new Map([
+    ...instructors.map(({ id, name }) => [id, name] as const),
+    ...lessons.map((l) => [l.lesson.instructorId, l.instructor] as const),
+  ]);
   const rows = [...names]
     .map(([instructorId, name]) => ({ instructorId, name, lanes: 0 }))
     .sort((a, b) => a.name.localeCompare(b.name) || a.instructorId.localeCompare(b.instructorId));
 
   const blocks: GridBlock[] = [];
+  const openings: GridOpen[] = [];
+  const place = (row: number, times: Pick<Lesson, 'startTime' | 'endTime'>): Placed => {
+    const { start, end } = span(times);
+    const drawStart = Math.min(start, DAY_MINUTES - MIN_DRAWN_MINUTES);
+    const drawEnd = Math.max(end, drawStart + MIN_DRAWN_MINUTES);
+    const taken = (lane: number) =>
+      [...blocks, ...openings].some((b) => b.row === row && b.lane === lane && b.drawStart < drawEnd && drawStart < b.drawEnd);
+    let lane = 0;
+    while (taken(lane)) lane += 1;
+    rows[row].lanes = Math.max(rows[row].lanes, lane + 1);
+    return { row, lane, start, end, drawStart, drawEnd };
+  };
   rows.forEach((row, rowIndex) => {
     lessons
       .filter((l) => l.lesson.instructorId === row.instructorId)
       // Cancelled and no-show lessons take the lanes that are left, so the
       // lesson booked in their place keeps the first one.
       .sort((a, b) => Number(isClosed(a.state)) - Number(isClosed(b.state)) || byTime(a, b))
-      .forEach((l) => {
-        const { start, end } = span(l.lesson);
-        const drawStart = Math.min(start, DAY_MINUTES - MIN_DRAWN_MINUTES);
-        const drawEnd = Math.max(end, drawStart + MIN_DRAWN_MINUTES);
-        const taken = (lane: number) =>
-          blocks.some((b) => b.row === rowIndex && b.lane === lane && b.drawStart < drawEnd && drawStart < b.drawEnd);
-        let lane = 0;
-        while (taken(lane)) lane += 1;
-        row.lanes = Math.max(row.lanes, lane + 1);
-        blocks.push({ ...l, row: rowIndex, lane, start, end, drawStart, drawEnd });
-      });
+      .forEach((l) => blocks.push({ ...l, ...place(rowIndex, l.lesson) }));
+    open
+      .filter((o) => o.instructorId === row.instructorId)
+      .forEach((o) => openings.push({ open: o, instructor: row.name, ...place(rowIndex, { startTime: o.start, endTime: o.end }) }));
+    row.lanes = Math.max(row.lanes, 1);
   });
+  const all = [...blocks, ...openings];
 
   return {
-    fromHour: Math.min(FIRST_HOUR, ...blocks.map((b) => Math.floor(b.drawStart / 60))),
-    toHour: Math.max(LAST_HOUR, ...blocks.map((b) => Math.ceil(b.drawEnd / 60))),
+    fromHour: Math.min(FIRST_HOUR, ...all.map((b) => Math.floor(b.drawStart / 60))),
+    toHour: Math.max(LAST_HOUR, ...all.map((b) => Math.ceil(b.drawEnd / 60))),
     rows,
     blocks: blocks.sort(byTime),
+    openings: openings.sort((a, b) => a.start - b.start || a.row - b.row),
   };
 }
 

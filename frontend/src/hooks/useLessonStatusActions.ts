@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { lessonsApi } from '@/api';
 import type { CancelReason } from '@/utils/cancelReasons';
+import { OPEN_TIMES_KEY } from './useOpenTimes';
 
 export type MarkAction = 'complete' | 'noShow' | 'cancel';
 
@@ -24,6 +25,8 @@ export function useLessonStatusActions() {
         query.queryKey[0] === 'instructor-lessons',
     });
     queryClient.invalidateQueries({ queryKey: ['dashboard', 'review-queue'] });
+    // A cancelled lesson's time can be booked again.
+    queryClient.invalidateQueries({ queryKey: OPEN_TIMES_KEY });
     // A no-show raises the follow-up alert (noShowLesson, server-side).
     queryClient.invalidateQueries({ queryKey: ['dashboard', 'no-show-alerts'] });
   };

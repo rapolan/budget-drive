@@ -50,7 +50,7 @@ export const StatusMenu: React.FC<StatusMenuProps> = ({ trigger, disabled, onCom
       </button>
 
       {isOpen && (
-        <div className="absolute left-0 top-full mt-1 w-44 bg-surface rounded-lg shadow-2xl border border-edge overflow-hidden z-50">
+        <div data-menu className="absolute left-0 top-full mt-1 w-44 bg-surface rounded-lg shadow-2xl border border-edge overflow-hidden z-50">
           <button
             type="button"
             onClick={(e) => {

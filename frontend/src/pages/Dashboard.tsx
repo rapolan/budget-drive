@@ -255,7 +255,7 @@ export const DashboardPage: React.FC = () => {
               </div>
               {lessons && (
                 <HomeSection title="Coming up">
-                  <WeekLine lessons={lessons} today={today} onOpenDay={() => navigate('/lessons')} />
+                  <WeekLine lessons={lessons} today={today} onOpenDay={(date) => navigate('/lessons', { state: { openDay: date } })} />
                 </HomeSection>
               )}
             </div>

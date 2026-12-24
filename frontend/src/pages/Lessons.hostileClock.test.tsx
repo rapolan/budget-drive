@@ -15,14 +15,18 @@ vi.mock('@/api', async () => {
   const actual = await vi.importActual<typeof import('@/api')>('@/api');
   return {
     ...actual,
-    lessonsApi: { ...actual.lessonsApi, getAll: vi.fn() },
+    lessonsApi: { ...actual.lessonsApi, getAll: vi.fn(), getByDateRange: vi.fn() },
     studentsApi: {
       ...actual.studentsApi,
       getAll: vi.fn().mockResolvedValue({ data: [] }),
       getById: vi.fn(),
     },
     instructorsApi: { ...actual.instructorsApi, getAll: vi.fn().mockResolvedValue({ data: [] }) },
-    schedulingApi: { ...actual.schedulingApi, getAllInstructorsAvailability: vi.fn().mockResolvedValue({ data: [] }) },
+    schedulingApi: {
+      ...actual.schedulingApi,
+      getAllInstructorsAvailability: vi.fn(),
+      getSchedulingSettings: vi.fn().mockRejectedValue(new Error('not under test')),
+    },
   };
 });
 
@@ -39,6 +43,9 @@ const TENANT_NOW = {
 vi.mock('@/contexts/TenantContext', () => ({
   useTenant: () => ({ tenantNow: TENANT_NOW }),
 }));
+
+// Who may book and mark (nav.ts isOffice).
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u', role: 'owner' } }) }));
 
 afterEach(cleanup);
 
@@ -80,30 +87,32 @@ describe('Lessons - hostile clock (tenant America/Los_Angeles, browser America/N
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // The table is the List view since docs/ARCHITECTURE.md section 105.
+    sessionStorage.setItem('lessons-view-mode', 'list');
     process.env.TZ = 'America/New_York';
     (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
     (instructorsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
-    (schedulingApi.getAllInstructorsAvailability as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    (schedulingApi.getAllInstructorsAvailability as ReturnType<typeof vi.fn>).mockResolvedValue([]);
   });
 
   afterEach(() => {
     process.env.TZ = ORIGINAL_TZ;
   });
 
-  it("counts a lesson dated the tenant's today in the Today's Lessons stat, regardless of the browser's own zone", async () => {
-    (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
+  // The "Today's Lessons" box is gone (section 105); the same count is now the
+  // number on today's heading in Week.
+  it("counts a lesson dated the tenant's today on today's heading, regardless of the browser's own zone", async () => {
+    sessionStorage.setItem('lessons-view-mode', 'week');
+    // A laptop: Week is not shown on a phone.
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    (lessonsApi.getByDateRange as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [lesson({ id: 'today-lesson', date: TENANT_NOW.today as unknown as Date })],
-      pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
     });
 
     renderLessons();
 
-    await waitFor(() => {
-      // The stat card's number sits directly above the "Today's Lessons" label.
-      const label = screen.getByText("Today's Lessons");
-      const statCard = label.closest('div')?.parentElement;
-      expect(statCard?.textContent).toContain('1');
-    });
+    expect(await screen.findByRole('button', { name: /^Sun 1, today, 1 lesson shown/ })).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 
   it('groups a lesson dated exactly the tenant\'s today under the "Today" table section, not "Tomorrow" or "Past"', async () => {

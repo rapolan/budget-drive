@@ -5,6 +5,7 @@ import { Student, Instructor, DatePresetsResponse } from '@/types';
 import { resolveStudentPickupAddress, resolvePickupZip } from '@/utils/studentPickupAddress';
 import { Button } from '@/components/common';
 import { feeFlagsApi } from '@/api';
+import { format12Hour, formatShortDate } from '@/utils/timeFormat';
 
 /**
  * Pure display, never blocking - no disabled wiring touches any booking
@@ -76,6 +77,10 @@ interface SetupStepProps {
   loading: boolean;
   onCancel?: () => void;
   onFindSlots: () => void;
+  /** A time already picked on the Lessons calendar (§105): there is nothing to search for. */
+  chosenTime?: { date: string; start: string; end: string } | null;
+  onUseChosenTime?: () => void;
+  onDropChosenTime?: () => void;
 }
 
 export const SetupStep: React.FC<SetupStepProps> = ({
@@ -113,6 +118,9 @@ export const SetupStep: React.FC<SetupStepProps> = ({
   loading,
   onCancel,
   onFindSlots,
+  chosenTime,
+  onUseChosenTime,
+  onDropChosenTime,
 }) => {
   // Get initials for avatar
   const getInitials = (name: string) => {
@@ -272,6 +280,23 @@ export const SetupStep: React.FC<SetupStepProps> = ({
         </div>
       )}
 
+      {chosenTime && (
+        <div className="space-y-3">
+          <div className="flex items-center space-x-2">
+            <Clock className="h-4 w-4 text-tx-muted" />
+            <h3 className="text-sm font-semibold text-tx-primary uppercase tracking-wide">Time</h3>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-status-info-border bg-status-info-bg py-2 pl-4 pr-2">
+            <p className="font-semibold text-tx-primary">
+              {formatShortDate(chosenTime.date)}, {format12Hour(chosenTime.start)} to {format12Hour(chosenTime.end)}
+            </p>
+            <Button type="button" variant="ghost" onClick={onDropChosenTime}>
+              Find another time
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* Pickup Address */}
       <div className="space-y-3">
         <div className="flex items-center space-x-2">
@@ -319,7 +344,7 @@ export const SetupStep: React.FC<SetupStepProps> = ({
           </select>
         </div>
 
-        <div>
+        {!chosenTime && <div>
           <label className="block text-sm font-medium text-tx-secondary mb-1.5">
             <Clock className="h-4 w-4 inline mr-1 text-tx-muted" />
             Duration
@@ -334,9 +359,10 @@ export const SetupStep: React.FC<SetupStepProps> = ({
             <option value={90}>1.5 hours</option>
             <option value={120}>2 hours</option>
           </select>
-        </div>
+        </div>}
       </div>
 
+      {!chosenTime && <>
       {/* Search Dates */}
       <div className="space-y-3">
         <div className="flex items-center space-x-2">
@@ -430,6 +456,8 @@ export const SetupStep: React.FC<SetupStepProps> = ({
         </div>
       </div>
 
+      </>}
+
       {/* Continue Button */}
       <div className="border-t border-edge pt-6 flex space-x-3">
         {onCancel && (
@@ -440,13 +468,15 @@ export const SetupStep: React.FC<SetupStepProps> = ({
         <Button
           type="button"
           variant="primary"
-          onClick={onFindSlots}
+          onClick={chosenTime ? onUseChosenTime : onFindSlots}
           disabled={!selectedStudentId || !pickupZip || loading}
           loading={loading}
           className="flex-1"
         >
           {loading
             ? 'Finding Best Slots...'
+            : chosenTime
+            ? 'Continue'
             : preselectedInstructor
             ? 'Find Available Times'
             : 'Find Available Instructors'}

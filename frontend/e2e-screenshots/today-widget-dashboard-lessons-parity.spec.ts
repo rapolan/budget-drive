@@ -23,7 +23,7 @@ import { test, type Page } from '@playwright/test';
  * 'completed', never a clock inference.
  *
  * Since feat/new-home (docs/ARCHITECTURE.md §104) the Dashboard is Home and has
- * its own day grid instead of the widget. The rule is the same: only status
+ * its own day grid instead of the widget, and since §105 so has Lessons. The rule is the same: only status
  * 'completed' is done, so the two pages must still agree.
  *
  * Not a general E2E suite. Requires both dev servers already running
@@ -40,61 +40,43 @@ async function setTheme(page: Page, theme: 'light' | 'dark') {
   await page.reload();
 }
 
-async function completeAllOfTodaysLessons(page: Page) {
-  await page.goto('/lessons');
-  await page.waitForTimeout(800);
-  await page.getByRole('button', { name: 'Today', exact: true }).first().click();
-  await page.waitForTimeout(400);
+const NOT_DONE = '[data-state="mark"], [data-state="now"], [data-state="upcoming"]';
 
-  for (let i = 0; i < 10; i++) {
-    const completeButtons = page.getByTitle('Mark as completed');
-    const count = await completeButtons.count();
-    if (count === 0) break;
-    page.once('dialog', (d) => d.accept());
-    await completeButtons.first().click();
+/** Marks today's lessons completed from the List, then opens Day; returns how many there are. */
+async function completeAllOfTodaysLessons(page: Page): Promise<number> {
+  await page.goto('/lessons');
+  const view = (name: string) => page.getByRole('group', { name: 'View' }).getByRole('button', { name, exact: true }).click();
+  await view('List');
+  await page.getByRole('button', { name: /^Today\s*\d+$/ }).click();
+  page.on('dialog', (d) => d.accept());
+  const complete = page.getByRole('button', { name: 'Mark lesson as completed' });
+  for (let i = 0; i < 10 && (await complete.count()) > 0; i++) {
+    await page.getByRole('row').filter({ has: complete }).first().hover();
+    await complete.first().click();
     await page.waitForTimeout(600);
+    await page.getByRole('button', { name: /^Today\s*\d+$/ }).click();
   }
+  await view('Day');
+  await page.getByRole('button', { name: 'Today', exact: true }).click();
+  await page.getByRole('list', { name: /^Lessons on/ }).waitFor();
+  return page.locator('[data-state="done"]').count();
 }
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`Today's Schedule shows the same "all done" celebration and progress bar on Lessons (${theme})`, async ({ page }) => {
-    await completeAllOfTodaysLessons(page);
+  test(`Lessons' day calls every completed lesson done (${theme})`, async ({ page }) => {
+    const done = await completeAllOfTodaysLessons(page);
     await setTheme(page, theme);
-    await page.waitForTimeout(800);
-
-    const widget = page.getByText("Today's Schedule").locator('..');
-    await widget.scrollIntoViewIfNeeded();
-
-    await page.getByText(/all lessons completed for today/i).waitFor({ state: 'visible' });
-    const completeLabel = page.locator('text=/\\d+\\/\\d+ complete/');
-    await completeLabel.waitFor({ state: 'visible' });
-    const text = await completeLabel.textContent();
-    const match = text?.match(/(\d+)\/(\d+) complete/);
-    if (!match || match[1] !== match[2]) {
-      throw new Error(`Expected a fully-complete ratio (N/N), got "${text}"`);
-    }
-
-    await page.screenshot({
-      path: `e2e-screenshots/__screenshots__/today-widget-parity-lessons-${theme}.png`,
-      fullPage: false,
-    });
+    await page.getByRole('list', { name: /^Lessons on/ }).waitFor();
+    if (done === 0 || (await page.locator(NOT_DONE).count())) throw new Error('Lessons shows a completed lesson as not done');
+    await page.screenshot({ path: `e2e-screenshots/__screenshots__/today-widget-parity-lessons-${theme}.png` });
   });
 
   test(`Home calls the same lessons done as the Lessons page (${theme})`, async ({ page }) => {
-    await completeAllOfTodaysLessons(page);
-    const ratio = await page.locator('text=/\\d+\\/\\d+ complete/').textContent();
-    const total = ratio?.match(/(\d+)\/(\d+) complete/)?.[2];
-
+    const total = await completeAllOfTodaysLessons(page);
     await page.goto('/');
     await setTheme(page, theme);
     await page.getByText(new RegExp(`^${total} lessons?, ${total} done`)).waitFor({ state: 'visible' });
-    if (await page.locator('[data-state="mark"], [data-state="now"], [data-state="upcoming"]').count()) {
-      throw new Error('Home shows a lesson of today as not done');
-    }
-
-    await page.screenshot({
-      path: `e2e-screenshots/__screenshots__/today-widget-parity-dashboard-${theme}.png`,
-      fullPage: false,
-    });
+    if (await page.locator(NOT_DONE).count()) throw new Error('Home shows a lesson of today as not done');
+    await page.screenshot({ path: `e2e-screenshots/__screenshots__/today-widget-parity-dashboard-${theme}.png` });
   });
 }

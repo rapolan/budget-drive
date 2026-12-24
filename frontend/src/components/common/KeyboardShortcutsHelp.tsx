@@ -1,5 +1,20 @@
-import React from 'react';
-import { X, Keyboard } from 'lucide-react';
+import React, { useRef } from 'react';
+import { X } from 'lucide-react';
+import { FocusTrap } from '@/components/home/FocusTrap';
+import { Button } from './Button';
+import { ModalShell } from './ModalShell';
+
+const SHORTCUTS = [
+  { keys: ['1'], does: 'Day' },
+  { keys: ['2'], does: 'Week' },
+  { keys: ['3'], does: 'Month' },
+  { keys: ['4'], does: 'List' },
+  { keys: ['←', '→'], does: 'Earlier or later' },
+  { keys: ['T'], does: 'Today' },
+  { keys: ['N'], does: 'Book a lesson' },
+  { keys: ['?'], does: 'Show this help' },
+  { keys: ['Esc'], does: 'Close this help' },
+];
 
 interface KeyboardShortcutsHelpProps {
   isOpen: boolean;
@@ -10,67 +25,31 @@ export const KeyboardShortcutsHelp: React.FC<KeyboardShortcutsHelpProps> = ({
   isOpen,
   onClose,
 }) => {
+  const nowhere = useRef<HTMLElement>(null);
   if (!isOpen) return null;
 
-  const shortcuts = [
-    { keys: ['←', '→'], description: 'Navigate previous/next month or week' },
-    { keys: ['T'], description: 'Jump to today' },
-    { keys: ['N'], description: 'Open new lesson booking' },
-    { keys: ['1'], description: 'Switch to Table view' },
-    { keys: ['2'], description: 'Switch to Cards view' },
-    { keys: ['3'], description: 'Switch to Month view' },
-    { keys: ['4'], description: 'Switch to Weekly view' },
-    { keys: ['?'], description: 'Show this help' },
-    { keys: ['Esc'], description: 'Close modal or help' },
-  ];
-
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black bg-opacity-50 flex items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-xl bg-surface shadow-xl">
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-edge">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-primary/10 rounded-lg">
-              <Keyboard className="h-5 w-5 text-primary" />
+    <ModalShell maxWidth="max-w-md">
+      <FocusTrap label="Keyboard shortcuts" onEscape={onClose} fallbackRef={nowhere} className="p-6">
+        <div className="flex items-start justify-between gap-3">
+          <h2 className="pt-2 text-lg font-semibold text-tx-primary">Keyboard shortcuts</h2>
+          <Button variant="ghost" aria-label="Close" onClick={onClose} className="!px-3">
+            <X className="h-5 w-5" aria-hidden="true" />
+          </Button>
+        </div>
+        <dl className="mt-3 space-y-3">
+          {SHORTCUTS.map(({ keys, does }) => (
+            <div key={does} className="flex items-center justify-between gap-4 text-sm">
+              <dt className="order-2 flex gap-1.5">
+                {keys.map((key) => (
+                  <kbd key={key} className="rounded-md border border-edge-strong bg-surface2 px-2 py-1 text-xs font-semibold text-tx-secondary">{key}</kbd>
+                ))}
+              </dt>
+              <dd className="text-tx-secondary">{does}</dd>
             </div>
-            <h2 className="text-lg font-bold text-tx-primary">Keyboard Shortcuts</h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-tx-muted hover:text-tx-secondary transition-colors"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        {/* Shortcuts list */}
-        <div className="p-6">
-          <div className="space-y-3">
-            {shortcuts.map((shortcut, idx) => (
-              <div key={idx} className="flex items-center justify-between">
-                <span className="text-sm text-tx-secondary">{shortcut.description}</span>
-                <div className="flex items-center gap-1">
-                  {shortcut.keys.map((key, keyIdx) => (
-                    <React.Fragment key={keyIdx}>
-                      {keyIdx > 0 && <span className="text-tx-muted text-xs mx-1">/</span>}
-                      <kbd className="px-2 py-1 text-xs font-semibold text-tx-secondary bg-surface2 border border-edge-strong rounded-md shadow-sm">
-                        {key}
-                      </kbd>
-                    </React.Fragment>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-6 pt-4 border-t border-edge">
-            <p className="text-xs text-tx-muted text-center">
-              Press <kbd className="px-1.5 py-0.5 text-[10px] font-semibold text-tx-secondary bg-surface2 border border-edge rounded">Esc</kbd> to close
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
+          ))}
+        </dl>
+      </FocusTrap>
+    </ModalShell>
   );
 };

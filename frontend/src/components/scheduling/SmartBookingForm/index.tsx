@@ -68,6 +68,24 @@ const RACE_CONDITION_CONFLICT_TYPES = new Set([
   'buffer_violation',
 ]);
 
+// A slot the caller named instead of one the search found, so it has no real
+// proximity score - neutral placeholders. start/end are already plain HH:MM
+// (never a ranked-slot ISO instant), so the *Local fields are the same value.
+const givenSlot = (instructor: Instructor, { date, start, end }: { date: string; start: string; end: string }): SlotWithProximity => ({
+  date,
+  startTime: start,
+  endTime: end,
+  startTimeLocal: start,
+  endTimeLocal: end,
+  instructorId: instructor.id,
+  available: true,
+  proximityScore: 0,
+  instructorName: instructor.fullName,
+  instructorZip: instructor.zipCode || null,
+  comingFrom: 'home',
+  outsideServiceArea: false,
+});
+
 export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   preselectedStudent,
   preselectedInstructor,
@@ -95,6 +113,16 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   // go through Number() or cost.toFixed() below throws at render time.
   const { settings: tenantSettings } = useTenant();
   const defaultLessonCost = Number(tenantSettings?.defaultLessonCost) || 50;
+
+  // An open time clicked on the Lessons calendar (§105) comes without a
+  // student. Setup asks for one, then goes to Confirm with exactly this time;
+  // the server's own checks still decide. Dropped by "Find another time" and
+  // when the time turns out to be taken.
+  const [chosenTime, setChosenTime] = useState(
+    !preselectedStudent && preselectedInstructor && preselectedDate && preselectedTime
+      ? { date: formatLocalDate(preselectedDate), ...preselectedTime }
+      : null
+  );
 
   // Steps: 'setup' (student, pickup, duration, type) -> 'slots' (ranked
   // slots) -> 'confirm' -> 'success' (offers "Book another", loops back to
@@ -279,25 +307,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   useEffect(() => {
     if (!canSkipToConfirm || !preselectedInstructor || !preselectedDate || !preselectedTime) return;
 
-    const slotDate = formatLocalDate(preselectedDate);
-
-    setSelectedSlot({
-      date: slotDate,
-      startTime: preselectedTime.start,
-      endTime: preselectedTime.end,
-      // preselectedTime.start/.end are already plain HH:MM (passed in from
-      // the parent calendar view, never a real ranked-slot ISO instant on
-      // this skip-to-confirm path) - the *Local fields are the same value.
-      startTimeLocal: preselectedTime.start,
-      endTimeLocal: preselectedTime.end,
-      instructorId: preselectedInstructor.id,
-      available: true,
-      proximityScore: 0,
-      instructorName: preselectedInstructor.fullName,
-      instructorZip: preselectedInstructor.zipCode || null,
-      comingFrom: 'home',
-      outsideServiceArea: false,
-    });
+    setSelectedSlot(givenSlot(preselectedInstructor, { date: formatLocalDate(preselectedDate), ...preselectedTime }));
     setStep('confirm');
   }, [canSkipToConfirm, preselectedInstructor, preselectedDate, preselectedTime]);
 
@@ -353,6 +363,13 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
       console.error('Error finding slots:', err);
       return false;
     }
+  };
+
+  const handleUseChosenTime = () => {
+    if (!chosenTime || !preselectedInstructor) return;
+    setError(null);
+    setSelectedSlot(givenSlot(preselectedInstructor, chosenTime));
+    setStep('confirm');
   };
 
   const handleSelectSlot = (slot: SlotWithProximity) => {
@@ -441,7 +458,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     try {
       const lesson = await confirmBookingMutation.mutateAsync(lessonData);
       const bookedLessonId = lesson.data?.id || '';
-      if (isReschedule || canSkipToConfirm) {
+      if (isReschedule || canSkipToConfirm || chosenTime) {
         // Reschedule, or the locked calendar/weekly-view slot-click flow
         // (canSkipToConfirm) - both are "exactly one lesson, done in one
         // shot," with no meaningful "book another" here, so fire
@@ -465,6 +482,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
         // show the recovery notice if the re-search actually succeeded -
         // if it also failed, handleFindSlots already set its own error and
         // the user stays wherever they were.
+        setChosenTime(null);
         const researchSucceeded = await handleFindSlots();
         if (researchSucceeded) {
           setStaleSlotNotice('That slot was just taken - here are updated options.');
@@ -645,6 +663,13 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
           loading={loading}
           onCancel={onCancel}
           onFindSlots={handleFindSlots}
+          chosenTime={chosenTime}
+          onUseChosenTime={handleUseChosenTime}
+          onDropChosenTime={() => {
+            setChosenTime(null);
+            // A school default outside the choices below would show as the wrong one.
+            if (![60, 90, 120].includes(duration)) setDuration(120);
+          }}
         />
       )}
 
@@ -680,7 +705,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
           formatShortDate={formatShortDate}
           formatTime={formatTime}
           getProximityBadge={getProximityBadge}
-          onBack={() => setStep('slots')}
+          onBack={() => setStep(chosenTime ? 'setup' : 'slots')}
           onConfirm={handleConfirmBooking}
           showPaymentNeededBanner={!isReschedule}
         />

@@ -5,6 +5,7 @@
 
 import { Request, Response } from 'express';
 import { asyncHandler, AppError } from '../middleware/errorHandler';
+import { isCalendarDate } from '../utils/studentDateRules';
 import * as lessonService from '../services/lessonService';
 import * as studentService from '../services/studentService';
 import { isAssignedInstructor } from '../utils/instructorStudentView';
@@ -362,11 +363,17 @@ export const getLessonsByDateRange = asyncHandler(async (req: Request, res: Resp
     return;
   }
 
-  const lessons = await lessonService.getLessonsByDateRange(
-    tenantId,
-    new Date(startDate as string),
-    new Date(endDate as string)
-  );
+  // Plain calendar days all the way to SQL, never a JS Date (§105).
+  const [start, end] = [String(startDate).slice(0, 10), String(endDate).slice(0, 10)];
+  if (!isCalendarDate(start) || !isCalendarDate(end)) {
+    res.status(400).json({
+      success: false,
+      error: 'startDate and endDate must be YYYY-MM-DD dates',
+    });
+    return;
+  }
+
+  const lessons = await lessonService.getLessonsByDateRange(tenantId, start, end);
 
   res.json({
     success: true,
