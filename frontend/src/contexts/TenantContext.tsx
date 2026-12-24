@@ -8,6 +8,9 @@ import { setSchoolColor } from '@/utils/myLook';
 // midnight (or any other boundary) passes in the tenant's own timezone.
 const TENANT_NOW_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 
+// index.html's own title, for when no school is open.
+const SIGNED_OUT_TITLE = 'Budget Driving School - Management System';
+
 interface TenantContextType {
   tenant: Tenant | null;
   tenantType: TenantType;
@@ -43,6 +46,7 @@ export const TenantProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     mounted.current = true;
     return () => {
       mounted.current = false;
+      document.title = withEnvTitle(SIGNED_OUT_TITLE);
     };
   }, []);
 

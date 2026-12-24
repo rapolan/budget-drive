@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { Car, Mail, Lock, Eye, EyeOff, AlertCircle, Info } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { SESSION_ENDED_MESSAGE, hasSessionEndedNotice, clearSessionEndedNotice } from '@/api/sessionEnd';
+import { lastPersonHere } from '@/api/tabSession';
 import { landingPathForRole } from '@/utils/roleRouting';
 import { safeReturnPath } from '@/utils/safeReturnPath';
 import { AuthPageShell, GlassInput } from '@/components/common';
@@ -13,9 +14,12 @@ import { Button } from '@/components/common/Button';
 // and dropping the token would strand the person after they sign in).
 // The path comes from the URL the visitor opened, so it's only used if it's
 // a plain path on this site (safeReturnPath); otherwise null, and the caller
-// falls back to the landing page.
+// falls back to the landing page. When the page was left open by a person
+// (fromPerson, the session that ended), only that person returns to it.
 function returnPath(state: unknown): string | null {
-  const from = (state as { from?: { pathname?: string; search?: string } } | null)?.from;
+  const { from, fromPerson } =
+    (state as { from?: { pathname?: string; search?: string }; fromPerson?: string | null } | null) ?? {};
+  if (fromPerson && fromPerson !== lastPersonHere()) return null;
   return from?.pathname ? safeReturnPath(`${from.pathname}${from.search ?? ''}`) : null;
 }
 
