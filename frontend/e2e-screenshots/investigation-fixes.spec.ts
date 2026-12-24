@@ -26,8 +26,8 @@ async function setTheme(page: Page, theme: 'light' | 'dark') {
 }
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`Today's Schedule shows a past-due lesson as "Needs marking", not "Upcoming" (${theme})`, async ({ page }) => {
-    await page.goto('/dashboard');
+  test(`Lessons shows a past-due lesson as "Needs marking", not "Upcoming" (${theme})`, async ({ page }) => {
+    await page.goto('/lessons');
     await setTheme(page, theme);
     await page.waitForTimeout(800);
 

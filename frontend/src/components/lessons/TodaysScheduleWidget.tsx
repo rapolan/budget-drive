@@ -1,22 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { ChevronDown, ChevronUp, Clock, CheckCircle, AlertCircle, X, Eye, Calendar, Pencil } from 'lucide-react';
 import type { Lesson } from '@/types';
-import { useTenant } from '@/contexts/TenantContext';
+import { useSchoolClock } from '@/hooks/useSchoolClock';
 import { StatusMenu } from './StatusMenu';
-
-// Advances a tenant-resolved "HH:MM" wall-clock reading by the real
-// milliseconds elapsed since it was captured - never re-reads the
-// browser's own clock (see docs/ARCHITECTURE.md §7). This is what lets the
-// widget keep a smooth per-minute ticker between TenantContext's own
-// 5-minute refreshes without ever falling back to new Date().
-function advanceTime(hhmm: string, elapsedMs: number): string {
-  const [h, m] = hhmm.split(':').map(Number);
-  const totalMinutes = (h * 60 + m + Math.floor(elapsedMs / 60000)) % (24 * 60);
-  const wrapped = totalMinutes < 0 ? totalMinutes + 24 * 60 : totalMinutes;
-  const hours = Math.floor(wrapped / 60);
-  const minutes = wrapped % 60;
-  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
-}
 
 interface LessonActionButtonsProps {
   onComplete: () => void;
@@ -126,26 +112,8 @@ export const TodaysScheduleWidget: React.FC<TodaysScheduleWidgetProps> = ({
     return saved ? JSON.parse(saved) : false;
   });
 
-  const { tenantNow } = useTenant();
-
-  // Re-anchors from tenantNow.currentTime (and the real elapsed ms since it
-  // was captured) rather than ever reading the browser's own clock - ticks
-  // every minute for display smoothness, but always re-anchors whenever
-  // TenantContext's own periodic refresh delivers a fresh tenantNow.
-  const [anchor, setAnchor] = useState(() => ({ time: tenantNow?.currentTime ?? '00:00', capturedAt: Date.now() }));
-  useEffect(() => {
-    if (tenantNow) setAnchor({ time: tenantNow.currentTime, capturedAt: Date.now() });
-  }, [tenantNow]);
-
-  const [currentTime, setCurrentTime] = useState(() => advanceTime(anchor.time, Date.now() - anchor.capturedAt));
-
-  useEffect(() => {
-    setCurrentTime(advanceTime(anchor.time, Date.now() - anchor.capturedAt));
-    const interval = setInterval(() => {
-      setCurrentTime(advanceTime(anchor.time, Date.now() - anchor.capturedAt));
-    }, 60000);
-    return () => clearInterval(interval);
-  }, [anchor]);
+  // The school's clock, never the browser's (docs/ARCHITECTURE.md §7).
+  const { time: currentTime } = useSchoolClock();
 
   // Save collapse state to localStorage
   useEffect(() => {
@@ -178,7 +146,7 @@ export const TodaysScheduleWidget: React.FC<TodaysScheduleWidgetProps> = ({
   // review queue's "past lesson needs a status" treatment (dashboardService
   // getLessonsNeedingReview uses the same status='scheduled' + ended-in-
   // the-past definition). All comparisons here use currentTime, which is
-  // itself derived from tenantNow (see advanceTime above) - never browser-
+  // itself derived from tenantNow (see useSchoolClock) - never browser-
   // local time.
   const pastDueLessons = scheduledLessons.filter(l => l.endTime <= currentTime);
   const pastDueLessonIds = new Set(pastDueLessons.map(l => l.id));

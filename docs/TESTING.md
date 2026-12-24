@@ -186,11 +186,11 @@ Work through these in order — later steps assume earlier ones passed. Use the 
 
 **Also check:** Submitting a wrong password shows an inline error and stays on `/login` (no redirect, no crash).
 
-### 2.2 Dashboard
+### 2.2 Home (the Dashboard)
 
 **Do:** Land on `/` after login.
 
-**Pass looks like:** Stats cards render (lessons, students, revenue, etc.) without "undefined" or "NaN". No infinite loading spinners. (The current seed has no lessons pinned to exactly "today" — the seeded lesson dates are relative offsets from `CURRENT_DATE` at the moment `run-seed.js` runs, so what's "on the calendar today" varies lesson-by-lesson; there's no single day guaranteed to show all three instructors booked.)
+**Pass looks like:** The weekday is the title, with today's lessons, "To mark", "Needs you" and "Coming up" under it, without "undefined" or "NaN". No money total. No infinite loading spinners. The full check is §2.142. (The current seed has no lessons pinned to exactly "today" — the seeded lesson dates are relative offsets from `CURRENT_DATE` at the moment `run-seed.js` runs, so what's "on the calendar today" varies lesson-by-lesson; there's no single day guaranteed to show all three instructors booked.)
 
 **Note:** the seed data's lesson dates are relative to `CURRENT_DATE` at the moment `run-seed.js` runs, not to whenever you happen to be testing. If time has passed since seeding, "today's" seeded lessons will no longer be dated today and the widget will correctly show nothing — re-seed (§1.5) immediately before this check if you need to see it populated.
 
@@ -210,7 +210,7 @@ Work through these in order — later steps assume earlier ones passed. Use the 
 
 **Also check — short-lesson mismatch:** Book a minor three lessons of 90 minutes each (shorter than the tenant's 120-minute standard length) and mark all three `completed`. Their required lesson count (`ceil(hoursRequired * 60 / 120)`) is now met, but their hours total (4.5 of a typical 6-hour requirement) is not. Opening that student's Progress tab should show a clear warning banner — *"Lesson count met, but only 4.5 of 6 required hours logged — do not mark this program complete yet."* — distinct from the "Required Hours" box above it. This is the intended behavior when lesson durations are shorter than standard, not a bug.
 
-**Also check — no-show follow-up:** Mark a scheduled lesson as `no_show` (via its lesson actions). The Dashboard's Alerts card should show a "No-Show Follow-Up" row for that student, with a dismiss button. Dismissing it removes the row. Separately, booking that student a new lesson should also clear the alert automatically (refresh the Dashboard to confirm) without needing to dismiss it manually.
+**Also check — no-show follow-up:** Mark a scheduled lesson as `no_show` (via its lesson actions). Home's "Needs you" should show a "No-show follow-up" row for that student, with a Dismiss button. Dismissing it removes the row. Separately, booking that student a new lesson should also clear the alert automatically (refresh the Dashboard to confirm) without needing to dismiss it manually.
 
 **Also check — completion:** Use the "Mark program complete" action (requires a non-empty reason) on any student. The student's status becomes `completed` and they still appear in bookable lists. This is a manual admin decision — there is no automatic hours-threshold completion.
 
@@ -561,25 +561,25 @@ Requires both dev servers already running (backend on `:4000`, frontend on `:517
 
 **Do:** Edit an instructor whose license is currently valid, and set their **License Expiration** to a date within the next 30 days (but not past). Save, then check the Dashboard and reopen that instructor's record.
 
-**Pass looks like:** The Dashboard shows an **Instructor Licenses** alert tile naming that instructor (or, with others also affected, a count) with a warning-styled badge. Reopening the instructor's record shows an "Expiring soon" pill next to the license section heading. The Instructors list shows the same status, in both card and table view.
+**Pass looks like:** Home's **Needs you** has an "instructor license expiring" row with that instructor's name and the days left (or, with others also affected, a count). Reopening the instructor's record shows an "Expiring soon" pill next to the license section heading. The Instructors list shows the same status, in both card and table view.
 
 ### 2.40 An expired license shows danger styling everywhere, and would escalate weekly
 
 **Do:** Set an instructor's **License Expiration** to a past date. Check the Dashboard, the instructor record, and the Instructors list.
 
-**Pass looks like:** All three surfaces show danger (not warning) styling — the Dashboard tile, the record's status pill ("Expired"), and the list badge. The actual escalating reminder is cron-driven (daily) and not something to wait a real day for during manual testing — to verify the notification side specifically, either wait for the next scheduled cron run with a test instructor whose expiration lands on a threshold boundary (180/90/30/14/7 days out, or a multiple of 7 days past expiry), or check the `instructor_license_notifications` table directly after one run to confirm a row was recorded and a matching row exists in `notifications` for each admin/owner user.
+**Pass looks like:** Home's row reads "instructor license expired" and moves to the top of **Needs you**. The record's status pill ("Expired") and the list badge show danger (not warning) styling. The actual escalating reminder is cron-driven (daily) and not something to wait a real day for during manual testing — to verify the notification side specifically, either wait for the next scheduled cron run with a test instructor whose expiration lands on a threshold boundary (180/90/30/14/7 days out, or a multiple of 7 days past expiry), or check the `instructor_license_notifications` table directly after one run to confirm a row was recorded and a matching row exists in `notifications` for each admin/owner user.
 
 ### 2.41 Renewing a license clears the alert and status immediately
 
 **Do:** Take an instructor currently showing as expired or expiring (from 2.39/2.40) and edit their **License Expiration** to a comfortable future date (more than 180 days out). Save, then check the Dashboard, the instructor record, and the Instructors list again.
 
-**Pass looks like:** The Dashboard's Instructor Licenses tile no longer lists that instructor (or disappears entirely if they were the only one). The instructor record's status pill is gone. The Instructors list shows "Valid" (or no badge) for that instructor. All three update immediately on save — no separate "clear" action, no cron wait.
+**Pass looks like:** Home's license row no longer lists that instructor (or disappears entirely if they were the only one). The instructor record's status pill is gone. The Instructors list shows "Valid" (or no badge) for that instructor. All three update immediately on save — no separate "clear" action, no cron wait.
 
 ### 2.42 An instructor with no expiration date recorded is flagged, not silently treated as compliant
 
 **Do:** Create a new instructor without filling in **License Expiration** (or edit an existing one and clear the field). Check the Dashboard, the instructor record, and the Instructors list.
 
-**Pass looks like:** That instructor does **not** appear on the Dashboard's Instructor Licenses tile (there's no date to compute a threshold from, so the cron never processes them) — but the instructor record shows a "Missing" pill and the Instructors list shows a "License Missing" badge, both styled with the same danger weight as "Expired." The instructor is never silently shown as if their license were valid.
+**Pass looks like:** That instructor does **not** appear in Home's license row (there's no date to compute a threshold from, so the cron never processes them) — but the instructor record shows a "Missing" pill and the Instructors list shows a "License Missing" badge, both styled with the same danger weight as "Expired." The instructor is never silently shown as if their license were valid.
 
 ### 2.43 Viewing a student with exactly one (driver_training) enrollment
 
@@ -2506,7 +2506,7 @@ Against the old `Dashboard.tsx` and `TodaysScheduleWidget.tsx`, 3 of the 4 new f
 **Click-through (Playwright, against `npm run local-env`):** the same spec as §2.102, `--config=playwright.instructor-access.config.ts`, at 375px and 1280px, adds:
 
 - **Viewer (`viewer@example.com`):** the Dashboard loads and the lessons, students, instructors and alerts calls return 200. It has no Student, Schedule, Payment, Complete, No-show, Cancel, Dismiss or Correct button, no revenue, and no sideways scroll. Profile loads. No call fails.
-- **Staff:** the Dashboard keeps Student, Schedule Lesson, Payment and Revenue This Month, the period summary returns 200, and no call fails.
+- **Staff:** the Dashboard keeps its booking, student and payment buttons (since §2.142 "Add a student", "Take a payment", "Book a lesson", and no revenue request), and no call fails.
 - **Owner:** the fake school's owner has not finished onboarding, so "/" shows the set-up wizard. It loads with no failed call. "Finish later" would write, and the spec is read-only.
 
 **Pass:** 12 passed. The spec signs in 4 users per run, and the login limiter allows 10 per 15 minutes. Restart `npm run local-env` between repeated runs.
@@ -2826,7 +2826,7 @@ tsc and both builds are clean. Lint has 0 errors, and its warnings equal main's 
 - **owner:**
   - Receive DL 400D CS7000001–CS7000012: "Check count" shows "Add 12 forms" before saving; two forms are issued on paper before BDP; the POST carries every key. A DL 400C batch is added through the API.
   - Hand 4 to Marcus Webb.
-  - One hand-out is backdated 50 days, directly in the local database with version + 1, which the guard allows. The Dashboard alert reads "Marcus Webb (1)" and its link opens the Stock tab, which shows "1 over 45 days".
+  - One hand-out is backdated 50 days, directly in the local database with version + 1, which the guard allows. Home's "Needs you" row reads "Marcus Webb (1)" and its Open button opens the Stock tab, which shows "1 over 45 days".
   - The worksheet:
     - an in-office serial asks to confirm; a pre-BDP one is blocked ("already issued before BDP");
     - Issued to Marcus Lee, with the DOB from the record, "0 of 6" hours, the under-hours warning and the tick;
@@ -2838,7 +2838,7 @@ tsc and both builds are clean. Lint has 0 errors, and its warnings equal main's 
   - Owner onboarding is not finished in the fake data, so the spec clicks "Finish later" before the Dashboard.
 - **admin:** Receive and Hand out, the Student column, no lost/stolen checkboxes.
 - **staff:** Hand out and no Receive. The worksheet says Issued goes for approval and voids are recorded straight away.
-- **viewer:** the Dashboard alert links to `/certificate-stock`. It is read-only, with no buttons, no Student column and no student names.
+- **viewer:** the row on Home opens `/certificate-stock`. It is read-only, with no buttons, no Student column and no student names.
 - **instructor:** My certificates shows forms held, with "50 days - over 45 days" and what the office recorded. The "Scan · coming soon" button is disabled, and no DOB or permit is shown.
 - Every API call succeeds, and nothing scrolls sideways at 375px.
 
@@ -3984,6 +3984,28 @@ On main's code 12 of 16 failed. No existing test was changed.
 3. Print a certificate, a receipt and a DL 803 sheet: same font and layout as before.
 
 ---
+
+### 2.142 Home: today, to mark, needs you (redesign PR 4)
+
+**Automated** (`cd frontend && npx vitest run src/pages/Dashboard src/components/home src/utils/homeDay src/hooks/useSchoolClock`):
+
+- `Dashboard.test.tsx`: title and counts, buttons by role, booking in place, empty day, next 7 days, phone order and tiles, no revenue shown or requested.
+- `Dashboard.marking.test.tsx`: To mark equals the Review Queue page; each action's call, dialog, fee sentence, refresh, failure and double click; Correct; the phone sheet.
+- `Dashboard.needsYou.test.tsx`: every warning for owner, admin, staff and viewer, with its count and destination; no refused call.
+- `Dashboard.hostileClock.test.tsx`: a wrong browser clock and zone, midnight with Home open, both daylight-saving days.
+- `homeDay.test.ts`, `useSchoolClock.test.tsx`, `DayGrid.test.tsx`, `StudentSearch.test.tsx`: states to the minute, lanes, hours, 15-minute lessons, 20 lessons; the clock; the grid; search by name, phone, email and keyboard.
+
+They run on `src/test/homePage.tsx`, a fake server that refuses a viewer what the real one refuses.
+
+**Click-through** (local fake data only; it writes, and moves the fake school to a time zone where it is 1 PM; run it once in 15 minutes, or the API's request limit leaves pages empty):
+
+```bash
+cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c playwright.new-home.config.ts --trace off
+```
+
+`new-home-busy-day.sql` makes 5 instructors and 18 lessons, one at 7 PM and one unmarked from the day before. Owner, staff and viewer are opened in light and dark at 375, 768, 1024, 1366x768 and 1920x1080. A very light, a strong and a very dark school color are checked too. **Pass looks like:** 10 passed: no refused call, no revenue request, no sideways page scroll, targets of 44px, text of 4.5:1, no state word cut off.
+
+**By hand:** open Home as the owner. Mark a lesson as a no-show: the dialog names the student, the time and the fee; the row goes, the block reads "No-show", and "No-show follow-up" appears. Open a completed lesson and use **Correct**. Sign in as the viewer: the same day, and nothing to press but Open.
 
 ## 3. Known issues to route around
 

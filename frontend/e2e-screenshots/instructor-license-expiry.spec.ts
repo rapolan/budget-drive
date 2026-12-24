@@ -23,19 +23,13 @@ async function setTheme(page: Page, theme: 'light' | 'dark') {
 }
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`Dashboard shows the Instructor Licenses alert tile (${theme})`, async ({ page }) => {
+  test(`Home shows the instructor licenses under "Needs you" (${theme})`, async ({ page }) => {
     await page.goto('/');
     await setTheme(page, theme);
 
-    const tile = page.getByText('Instructor Licenses', { exact: true });
-    await tile.waitFor();
-
-    const alertsCard = tile.locator('xpath=ancestor::div[contains(@class, "rounded-2xl") or contains(@class, "rounded-xl")][1]/..');
-    const screenshotTarget = (await alertsCard.count()) > 0 ? alertsCard : tile.locator('..').locator('..');
-
-    await screenshotTarget.first().screenshot({
-      path: `e2e-screenshots/__screenshots__/dashboard-license-alert-${theme}.png`,
-    });
+    const row = page.getByRole('region', { name: 'Needs you' }).getByRole('listitem').filter({ hasText: /instructor licenses? (expired|expiring)/ });
+    await row.waitFor();
+    await row.screenshot({ path: `e2e-screenshots/__screenshots__/dashboard-license-alert-${theme}.png` });
   });
 
   test(`Instructors list shows license expiry status in table view (${theme})`, async ({ page }) => {

@@ -8,8 +8,8 @@
 
 ## 1. Daily Operations Workflow
 
-### Administrative Dashboard
-The Dashboard provides a real-time overview of your driving school's performance, including total lessons, utilization rates, and pending payments.
+### Home
+Home is the front desk's page: today's lessons by instructor, the lessons still **To mark**, and what **Needs you** (requests to approve, permits and licenses running out, no-shows and students to follow up, pending payments). It shows no money totals; those are on **Payments**.
 
 **Quick Actions:**
 - **Add Student:** Register new students with their contact and license details.

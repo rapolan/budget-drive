@@ -1,0 +1,125 @@
+import React, { useId, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
+import { Search } from 'lucide-react';
+import { searchApi } from '@/api';
+import { useDebounce } from '@/hooks/useDebounce';
+import type { PersonSearchResult } from '@/types';
+
+/**
+ * "Find a student": the Students page's own search (name, phone or email), cut
+ * to students, opening the record the way Payments does (openStudentId).
+ */
+export const StudentSearch: React.FC = () => {
+  const navigate = useNavigate();
+  const id = useId();
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [text, setText] = useState('');
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+
+  const term = text.trim();
+  const settled = useDebounce(term, 400);
+  const { data, isError } = useQuery({
+    queryKey: ['search', 'people', settled],
+    queryFn: () => searchApi.people(settled),
+    enabled: settled.length >= 2,
+  });
+  // Results for what was typed before must not be on offer: Enter would open
+  // the wrong student.
+  const current = settled === term;
+  const results = current && data ? (data.data ?? []).filter((r) => r.type === 'student') : null;
+  const showing = open && term.length >= 2;
+
+  const choose = (student: PersonSearchResult) => {
+    setOpen(false);
+    navigate('/students', { state: { openStudentId: student.id } });
+  };
+
+  const move = (to: number) => {
+    setActive(to);
+    document.getElementById(`${id}-${to}`)?.scrollIntoView?.({ block: 'nearest' });
+  };
+
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    if (event.key === 'Escape') {
+      if (showing) setOpen(false);
+      else setText('');
+      return;
+    }
+    if (event.key === 'ArrowDown' && !showing) {
+      setOpen(true);
+      return;
+    }
+    if (!showing || !results?.length) return;
+    if (event.key === 'ArrowDown') move((active + 1) % results.length);
+    else if (event.key === 'ArrowUp') move((active - 1 + results.length) % results.length);
+    else if (event.key === 'Enter') choose(results[active]);
+    else return;
+    event.preventDefault();
+  };
+
+  const message = !showing ? '' : current && isError ? "The search didn't work. Try again." : !results ? 'Searching...' : results.length === 0 ? 'No student matches' : '';
+
+  return (
+    <div
+      ref={boxRef}
+      className="relative w-44 xl:w-80"
+      onBlur={(event) => {
+        if (!boxRef.current?.contains(event.relatedTarget)) setOpen(false);
+      }}
+    >
+      <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-tx-primary" aria-hidden="true" />
+      <input
+        type="text"
+        role="combobox"
+        aria-label="Find a student"
+        aria-expanded={showing && Boolean(results?.length)}
+        aria-controls={`${id}-list`}
+        aria-autocomplete="list"
+        aria-activedescendant={showing && results?.length ? `${id}-${active}` : undefined}
+        placeholder="Find a student"
+        autoComplete="off"
+        value={text}
+        onChange={(event) => {
+          setText(event.target.value);
+          setActive(0);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onKeyDown={onKeyDown}
+        className="h-11 w-full rounded-full border border-edge-strong bg-surface/70 pl-10 pr-4 text-sm text-tx-primary placeholder:text-tx-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      />
+      <span role="status" className="sr-only">
+        {message || (showing && results ? `${results.length} ${results.length === 1 ? 'student' : 'students'} found` : '')}
+      </span>
+      <div className={`absolute right-0 top-full z-20 mt-2 w-80 overflow-hidden rounded-[22px] border border-edge bg-surface shadow-xl ${showing ? '' : 'hidden'}`}>
+        {message && <p className="px-4 py-3 text-sm text-tx-secondary" aria-hidden="true">{message}</p>}
+        <ul id={`${id}-list`} role="listbox" aria-label="Students" className="max-h-80 overflow-y-auto overscroll-contain">
+          {showing &&
+            results?.map((student, i) => (
+              <li
+                key={student.id}
+                id={`${id}-${i}`}
+                role="option"
+                aria-selected={i === active}
+                // Keeps the focus, and so the list, in place until the click.
+                onMouseDown={(event) => event.preventDefault()}
+                onMouseMove={() => setActive(i)}
+                onClick={() => choose(student)}
+                className={`min-h-[52px] cursor-pointer px-4 py-2 ${i === active ? 'bg-accent-soft' : ''}`}
+              >
+                <p className={`truncate text-sm font-semibold ${i === active ? 'text-primary' : 'text-tx-primary'}`}>
+                  {student.name}
+                  {student.archivedAt && ' (archived)'}
+                </p>
+                <p className={`truncate text-xs ${i === active ? 'text-primary' : 'text-tx-secondary'}`}>
+                  {[student.phone, student.email].filter(Boolean).join(', ') || 'No phone or email'}
+                </p>
+              </li>
+            ))}
+        </ul>
+      </div>
+    </div>
+  );
+};

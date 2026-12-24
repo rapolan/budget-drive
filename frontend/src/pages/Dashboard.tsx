@@ -1,752 +1,368 @@
-import React, { useState, useMemo } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import {
-  Plus,
-  Calendar as CalendarIcon,
-  DollarSign,
-  User,
-  Users,
-  TrendingUp,
-  AlertTriangle,
-  CreditCard,
-  Phone,
-  ChevronRight,
-  Cake,
-  UserX,
-  ClipboardCheck,
-  FileWarning,
-  X
-} from 'lucide-react';
-import { studentsApi, instructorsApi, lessonsApi, paymentsApi, dashboardApi } from '@/api';
-import type { Student } from '@/types';
-import { StudentModal } from '@/components/students/StudentModal';
+import { dashboardApi, instructorsApi, lessonsApi, studentsApi } from '@/api';
+import type { Lesson, Student } from '@/types';
+import { Button } from '@/components/common/Button';
+import { ModalShell } from '@/components/common/ModalShell';
+import { PageHeader } from '@/components/common/PageHeader';
+import { HomeSkeleton } from '@/components/common/Skeleton';
+import { GettingStartedChecklist } from '@/components/dashboard/GettingStartedChecklist';
+import { NextLessons, WeekLine } from '@/components/home/ComingUp';
+import { DayGrid } from '@/components/home/DayGrid';
+import { FocusTrap } from '@/components/home/FocusTrap';
+import { LessonSummary } from '@/components/home/LessonSummary';
+import { CardMessage, HomeSection, LoadError } from '@/components/home/ListCard';
+import { MarkLessonDialog, type MarkRequest } from '@/components/home/MarkLessonDialog';
+import { NeedsYou } from '@/components/home/NeedsYou';
+import { StudentSearch } from '@/components/home/StudentSearch';
+import { TodayList } from '@/components/home/TodayList';
+import { ToMark } from '@/components/home/ToMark';
+import { isOffice } from '@/components/layout/nav';
+import { LessonDetailsPanel } from '@/components/lessons/LessonDetailsPanel';
 import { PaymentModal } from '@/components/payments/PaymentModal';
 import { SmartBookingForm } from '@/components/scheduling/SmartBookingForm';
-import { ModalShell } from '@/components/common/ModalShell';
-import { DashboardSkeleton } from '@/components/common/Skeleton';
-import { TodaysScheduleWidget } from '@/components/lessons/TodaysScheduleWidget';
-import { GettingStartedChecklist } from '@/components/dashboard/GettingStartedChecklist';
-import { HeldTooLongAlert } from '@/components/dashboard/HeldTooLongAlert';
-import { formatTenantDateLabel, parseLocalDate, addCalendarDays } from '@/utils/timeFormat';
-import { computeStudentStatus } from '@/utils/studentStatus';
-import { needsTurning18Alert } from '@/utils/turning18';
+import { StudentModal } from '@/components/students/StudentModal';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTenant } from '@/contexts/TenantContext';
-import { useLessonStatusActions } from '@/hooks/useLessonStatusActions';
-import { Button } from '@/components/common/Button';
-import { PageHeader } from '@/components/common/PageHeader';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useNeedsYou } from '@/hooks/useNeedsYou';
+import { useSchoolClock } from '@/hooks/useSchoolClock';
+import { lessonState, toMinutes, type HomeLesson } from '@/utils/homeDay';
+import { formatShortDate, parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
 
+type Booking = { kind: 'new'; student?: Student } | { kind: 'reschedule' | 'again'; lesson: Lesson };
+
+const plural = (n: number) => `${n} ${n === 1 ? 'lesson' : 'lessons'}`;
+
+const MARKED = { complete: 'marked completed', noShow: 'marked as a no-show', cancel: 'cancelled' } as const;
+
+/**
+ * Home (docs/ARCHITECTURE.md §104): today, what is left to mark, and what needs
+ * someone. No money totals. Below 1024px, where the frame has its bar, the day
+ * is a list; from there up it is a grid.
+ */
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const { tenantNow } = useTenant();
-  const isInstructor = user?.role === 'instructor';
-  // Viewer is read-only (docs/ARCHITECTURE.md §70): the server refuses
-  // every write and every payments read, so the page shows no write
-  // buttons and makes no call that would 403.
-  const isViewer = user?.role === 'viewer';
-  const canSeeMoney = !isInstructor && !isViewer;
-
-  const [isStudentModalOpen, setIsStudentModalOpen] = useState(false);
-  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
-  // Book Lesson opens SmartBookingForm in place on the dashboard (matching
-  // the create-student modal's own same-page behavior) instead of
-  // navigating to /lessons - studentForBooking is only ever set when
-  // opened from the create-student modal's own "Book Lesson" follow-up
-  // (a freshly created student has no prior lesson to prefill from,
-  // matching StudentModal's own onBookLesson(createdStudent, null) call
-  // shape); the two general "Schedule Lesson" entry points below leave it
-  // unset for a blank booking, same as Lessons.tsx's own blank-booking
-  // entry point with no preselected student.
-  const [isSmartBookingOpen, setIsSmartBookingOpen] = useState(false);
-  const [studentForBooking, setStudentForBooking] = useState<Student | null>(null);
-
-  // Fetch data
-  const { data: studentsData, isLoading: studentsLoading } = useQuery({
-    queryKey: ['students'],
-    queryFn: () => studentsApi.getAll(1, 1000),
-  });
-
-  const { data: instructorsData, isLoading: instructorsLoading } = useQuery({
-    queryKey: ['instructors'],
-    queryFn: () => instructorsApi.getAll(),
-  });
-
-  const { data: lessonsData, isLoading: lessonsLoading } = useQuery({
-    queryKey: ['lessons'],
-    queryFn: () => lessonsApi.getAll(1, 1000),
-  });
-
-  const { data: paymentsData } = useQuery({
-    queryKey: ['payments'],
-    queryFn: () => paymentsApi.getAll(1, 1000),
-    enabled: canSeeMoney,
-  });
-
-  // "Revenue This Month" (payments-dates-and-cards): the server's own
-  // period summary, never a client-side sum of raw payment rows - the
-  // prior sumConfirmedInRange-style approach here silently ignored every
-  // refund/void (gross collected only) and had no upper bound on the
-  // month (only checked >= monthBoundaries.start, never <= .end), so a
-  // payment dated in a future month would have been counted too. Same
-  // fix as Payments.tsx's "Collected This Calendar Month" card - net
-  // (collected minus refunded), from the one shared
-  // getPaymentPeriodSummary definition.
-  const { data: monthlyRevenueSummaryData } = useQuery({
-    queryKey: ['payments', 'period-summary', tenantNow?.monthBoundaries.start, tenantNow?.monthBoundaries.end],
-    queryFn: () => paymentsApi.getPeriodSummary(tenantNow!.monthBoundaries.start, tenantNow!.monthBoundaries.end),
-    enabled: canSeeMoney && Boolean(tenantNow),
-  });
-
-  const { data: noShowAlertsData } = useQuery({
-    queryKey: ['dashboard', 'no-show-alerts'],
-    queryFn: () => dashboardApi.getNoShowAlerts(),
-  });
-
-  const { data: reviewQueueData } = useQuery({
-    queryKey: ['dashboard', 'review-queue'],
-    queryFn: () => dashboardApi.getReviewQueue(),
-  });
-
-  const { data: licenseExpiryAlertsData } = useQuery({
-    queryKey: ['dashboard', 'license-expiry-alerts'],
-    queryFn: () => dashboardApi.getLicenseExpiryAlerts(),
-  });
-
   const queryClient = useQueryClient();
-  const dismissAlertMutation = useMutation({
-    mutationFn: (notificationId: string) => dashboardApi.dismissAlert(notificationId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['dashboard', 'no-show-alerts'] });
-    },
+  const { user } = useAuth();
+  const { settings } = useTenant();
+  const clock = useSchoolClock();
+  const { today, time } = clock;
+  const wide = useMediaQuery('(min-width: 1024px)');
+  // Everyone else here (the viewer) is read-only (§70): no write buttons, and
+  // no call the server would refuse.
+  const canWrite = isOffice(user?.role);
+  const canApprove = user?.role === 'owner' || user?.role === 'admin' || (user?.role === 'staff' && settings?.staffCanIssueCertificates === true);
+
+  const [addingStudent, setAddingStudent] = useState(false);
+  const [takingPayment, setTakingPayment] = useState(false);
+  const [booking, setBooking] = useState<Booking | null>(null);
+  const [openLessonId, setOpenLessonId] = useState<string | null>(null);
+  const [marking, setMarking] = useState<MarkRequest | null>(null);
+  // Saved, but maybe still in the list until it has been read again.
+  const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
+  const [announcement, setAnnouncement] = useState('');
+  const pageRef = useRef<HTMLDivElement>(null);
+  const needsYouRef = useRef<HTMLElement>(null);
+
+  const lessonsQuery = useQuery({ queryKey: ['lessons'], queryFn: () => lessonsApi.getAll(1, 1000) });
+  const instructorsQuery = useQuery({ queryKey: ['instructors'], queryFn: () => instructorsApi.getAll() });
+  // Only for a name a lesson came without; useNeedsYou reads the same list.
+  const studentsQuery = useQuery({ queryKey: ['students'], queryFn: () => studentsApi.getAll(1, 1000) });
+  const queueQuery = useQuery({ queryKey: ['dashboard', 'review-queue'], queryFn: () => dashboardApi.getReviewQueue() });
+
+  const lessons = lessonsQuery.data?.data;
+  const instructors = instructorsQuery.data?.data;
+  const students = studentsQuery.data?.data;
+  const needsYou = useNeedsYou(today, lessons);
+
+  const studentName = useMemo(() => {
+    const names = new Map(students?.map((s) => [s.id, s.fullName]));
+    return (lesson: Lesson) => lesson.studentName || names.get(lesson.studentId) || 'Unknown Student';
+  }, [students]);
+
+  const todays: HomeLesson[] = useMemo(() => {
+    const names = new Map(instructors?.map((i) => [i.id, i.fullName]));
+    return (lessons ?? [])
+      .filter((l) => toDateOnlyString(l.date) === today)
+      .map((lesson) => ({
+        lesson,
+        student: studentName(lesson),
+        instructor: names.get(lesson.instructorId) || 'Unknown Instructor',
+        state: lessonState(lesson, time),
+      }));
+  }, [lessons, instructors, studentName, today, time]);
+
+  const queue = queueQuery.data?.data;
+  const toMark = useMemo(
+    () => (queue?.days ?? []).flatMap((day) => day.lessons).filter((l) => !marked.has(l.id)),
+    [queue, marked]
+  );
+
+  // A lesson that ends while Home is open belongs in "To mark" at once: the
+  // server decides, so ask it again.
+  const ended = todays.filter((l) => l.state === 'mark').map((l) => l.lesson.id).sort().join();
+  const endedBefore = useRef<string | null>(null);
+  const loaded = Boolean(lessons);
+  useEffect(() => {
+    if (!loaded) return;
+    if (endedBefore.current !== null && endedBefore.current !== ended && ended) {
+      queryClient.invalidateQueries({ queryKey: ['dashboard', 'review-queue'] });
+    }
+    endedBefore.current = ended;
+  }, [loaded, ended, queryClient]);
+
+  // Rescheduling and booking again need the student's full record.
+  const bookedStudentId = booking && booking.kind !== 'new' ? booking.lesson.studentId : undefined;
+  const bookedStudent = useQuery({
+    queryKey: ['students', 'by-id', bookedStudentId],
+    queryFn: () => studentsApi.getById(bookedStudentId!),
+    enabled: Boolean(bookedStudentId),
   });
 
-  // Dashboard only ever books a blank lesson or one for a just-created
-  // student (never "book again" with prior-lesson prefill), so this is
-  // the simple form of the handler - Students.tsx's own handleBookLesson
-  // additionally handles prefill from a prior lesson, not needed here.
-  const handleBookLesson = (student: Student) => {
-    setStudentForBooking(student);
-    setIsSmartBookingOpen(true);
-  };
+  if (!today || lessonsQuery.isLoading || instructorsQuery.isLoading) return <HomeSkeleton />;
 
-  const handleBookingComplete = () => {
-    setIsSmartBookingOpen(false);
-    setStudentForBooking(null);
-    queryClient.invalidateQueries({ queryKey: ['lessons'] });
-  };
+  // Cancelled and no-show lessons did not take place and are not still to come.
+  const counted = todays.filter((l) => l.state !== 'cancelled' && l.state !== 'no_show').length;
+  const done = todays.filter((l) => l.state === 'done').length;
+  const nextDay = (lessons ?? [])
+    .filter((l) => l.status === 'scheduled')
+    .map((l) => toDateOnlyString(l.date))
+    .filter((date) => date > today)
+    .sort()[0];
+  const dayPart = !lessons ? '' : counted === 0 ? 'No lessons' : plural(counted);
+  const longDate = parseLocalDate(today).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+  const subtitle = wide
+    ? [dayPart, counted > 0 && `${done} done`, queue && toMark.length > 0 && `${toMark.length} to mark`].filter(Boolean).join(', ')
+    : longDate;
 
-  const students = studentsData?.data || [];
-  const instructors = instructorsData?.data || [];
-  const lessons = lessonsData?.data || [];
-  const payments = paymentsData?.data || [];
-  const noShowAlerts = noShowAlertsData?.data || [];
-  const reviewQueueCount = reviewQueueData?.data?.totalCount || 0;
-  const licenseExpiryAlerts = licenseExpiryAlertsData?.data || [];
+  const openItem = todays.find((l) => l.lesson.id === openLessonId);
+  const markFrom = (item: HomeLesson): MarkRequest['lesson'] => ({ ...item.lesson, student: item.student, instructor: item.instructor });
+  const reschedulable = (lesson: Lesson) => lesson.status === 'scheduled' && toMinutes(lesson.startTime) > toMinutes(time);
 
-  // tenantNow is null only during the brief pre-hydration window before
-  // TenantContext's first fetch resolves - the loading gate below renders
-  // the skeleton for that window rather than ever falling back to a
-  // browser-derived date (see docs/ARCHITECTURE.md §7).
-  const isLoading = studentsLoading || instructorsLoading || lessonsLoading || !tenantNow;
+  const book = () => setBooking({ kind: 'new' });
+  const endBooking = () => setBooking(null);
 
-  // ============================================
-  // DASHBOARD STATS
-  // ============================================
-  
-  // computeStudentStatus requires an explicit tenant-resolved "now" - falls
-  // back to a fixed placeholder only for the brief pre-hydration window
-  // these memos also run through (the page itself renders its loading
-  // skeleton during that window, so this value is never actually shown).
-  const statusNow = tenantNow ? parseLocalDate(tenantNow.today) : new Date(0);
+  const actions = canWrite && (
+    <>
+      <Button variant="secondary" onClick={() => setAddingStudent(true)} className="max-lg:order-2 max-lg:flex-1">
+        Add a student
+      </Button>
+      <Button variant="secondary" onClick={() => setTakingPayment(true)} className="max-lg:order-1 max-lg:flex-1">
+        Take a payment
+      </Button>
+    </>
+  );
 
-  // Active students count (scheduled + ready to book = students in the pipeline)
-  const activeStudents = useMemo(() => {
-    return students.filter(s => {
-      const statusInfo = computeStudentStatus(s, lessons, statusNow, s.activeEnrollment ?? null);
-      return statusInfo.status === 'scheduled' || statusInfo.status === 'ready_to_book';
-    });
-  }, [students, lessons, statusNow]);
+  const day = lessonsQuery.isError && !lessons ? (
+    <LoadError what="Today's lessons" onRetry={() => lessonsQuery.refetch()} />
+  ) : todays.length === 0 ? (
+    <div className="page-card flex flex-wrap items-center justify-between gap-4 px-[18px] py-6">
+      <div>
+        <p className="font-semibold text-tx-primary">No lessons today</p>
+        <p className="mt-0.5 text-sm text-tx-secondary">
+          {nextDay
+            ? `Next: ${formatShortDate(nextDay)}, ${plural(lessons!.filter((l) => l.status === 'scheduled' && toDateOnlyString(l.date) === nextDay).length)}`
+            : 'Nothing is booked after today either'}
+        </p>
+      </div>
+      {canWrite && (
+        <Button variant="secondary" onClick={book}>
+          Book a lesson
+        </Button>
+      )}
+    </div>
+  ) : wide ? (
+    <DayGrid lessons={todays} time={time} canMark={canWrite} onOpen={(l) => setOpenLessonId(l.lesson.id)} />
+  ) : (
+    <TodayList
+      lessons={todays}
+      canMark={canWrite}
+      onOpen={(l) => setOpenLessonId(l.lesson.id)}
+      onMark={(l) => setMarking({ lesson: markFrom(l) })}
+    />
+  );
 
-  // Students needing attention
-  const studentsNeedingAttention = useMemo(() => {
-    return students.filter(s => computeStudentStatus(s, lessons, statusNow, s.activeEnrollment ?? null).status === 'needs_attention');
-  }, [students, lessons, statusNow]);
+  const showToMark = wide || toMark.length > 0 || queueQuery.isError;
+  const toMarkSection = showToMark && (
+    <HomeSection title="To mark">
+      {queueQuery.isError && !queue ? (
+        <LoadError what="This list" onRetry={() => queueQuery.refetch()} />
+      ) : toMark.length > 0 ? (
+        <ToMark
+          lessons={toMark}
+          today={today}
+          canMark={canWrite}
+          onMark={(l, action) => setMarking({ lesson: { ...l, student: l.studentName, instructor: l.instructorName }, action })}
+          onSeeAll={() => navigate('/review-queue')}
+        />
+      ) : (
+        <CardMessage>{queue ? 'All lessons are marked' : 'Checking...'}</CardMessage>
+      )}
+    </HomeSection>
+  );
 
-  // Permits expiring within 30 days of the TENANT's today - lessonDate/
-  // learnerPermitExpiration arrive as DATE-only values (no wall-clock time),
-  // so this compares them as plain YYYY-MM-DD strings rather than round-
-  // tripping through a browser-local Date.
-  const expiringPermits = useMemo(() => {
-    if (!tenantNow) return [];
-    const thirtyDaysFromToday = addCalendarDays(tenantNow.today, 30);
+  const needsYouSection = (
+    <HomeSection title="Needs you" ref={needsYouRef}>
+      <NeedsYou data={needsYou} />
+    </HomeSection>
+  );
 
-    return students.filter(s => {
-      if (!s.learnerPermitExpiration) return false;
-      const expDateStr = String(s.learnerPermitExpiration).split('T')[0];
-      return expDateStr <= thirtyDaysFromToday && expDateStr >= tenantNow.today;
-    });
-  }, [students, tenantNow]);
-
-  // This month's revenue - net (collected minus refunded), from the
-  // server's own period summary (see the query above).
-  const monthlyRevenue = monthlyRevenueSummaryData?.data?.net ?? 0;
-
-  // Pending payments
-  const pendingPayments = useMemo(() => {
-    return payments.filter(p => p.status === 'pending');
-  }, [payments]);
-
-  // Students who turned 18 mid-program and are under-booked (Constraint B)
-  const studentsTurning18 = useMemo(() => {
-    return students.filter((student) => needsTurning18Alert(student, tenantNow?.today));
-  }, [students, tenantNow?.today]);
-
-  // This week's lessons count, in the tenant's own week boundaries.
-  const weekLessonsCount = useMemo(() => {
-    if (!tenantNow) return 0;
-    return lessons.filter(l => {
-      const lessonDateStr = String(l.date).split('T')[0];
-      return lessonDateStr >= tenantNow.weekStart && lessonDateStr <= tenantNow.weekEnd && l.status === 'scheduled';
-    }).length;
-  }, [lessons, tenantNow]);
-
-  // Today's SCHEDULED lessons, by the TENANT's calendar date - used only
-  // for the page-title's "N lessons scheduled today" line above the
-  // widget, which is deliberately about the scheduled count, not the
-  // widget's own total (which also includes already-completed lessons).
-  const todaysScheduledLessons = useMemo(() => {
-    if (!tenantNow) return [];
-    return lessons.filter((l) => String(l.date).split('T')[0] === tenantNow.today && l.status === 'scheduled');
-  }, [lessons, tenantNow]);
-
-  // All of today's lessons regardless of status, for TodaysScheduleWidget -
-  // the same shared component Lessons.tsx uses (see its own
-  // todaysLessonsForWidget), so "completed" here means the widget's own
-  // status === 'completed' check, never a clock-time inference. Previously
-  // this page had its own hand-rolled copy of the widget that defined
-  // "completed" as endTime <= now, which could mark a lesson complete
-  // purely because its time window had passed even though it was still
-  // status: 'scheduled' - directly contradicting the review-queue alert
-  // for that same lesson.
-  const todaysLessonsForWidget = useMemo(() => {
-    if (!tenantNow) return [];
-    return lessons.filter((l) => String(l.date).split('T')[0] === tenantNow.today);
-  }, [lessons, tenantNow]);
-
-  // Prefer lesson.studentName (server-joined, tenant-scoped, present
-  // regardless of roster size or instructor assignment) over the 1000-row
-  // students page, which can miss a student past that cap.
-  const getStudentName = (studentId: string) =>
-    lessons.find((l) => l.studentId === studentId)?.studentName ||
-    students.find((s) => s.id === studentId)?.fullName ||
-    'Unknown Student';
-  const getInstructorName = (instructorId: string) => instructors.find((i) => i.id === instructorId)?.fullName || 'Unknown Instructor';
-
-  // Same status-transition mutations Lessons.tsx uses (lessonsApi.complete/
-  // noShow/cancel) - one definition of what each action does, surfaced
-  // here too, via the shared useLessonStatusActions hook (also used by the
-  // instructor-role My Schedule page). Its own invalidation covers the
-  // same query keys Lessons.tsx's own invalidateAllLessonQueries AND
-  // ReviewQueue.tsx's own invalidate() use, so a status change made from
-  // this widget is immediately visible on the Lessons page's table, its
-  // own widget instance, AND the review-queue alert/page, not just
-  // Dashboard's own ['lessons'] query.
-  const { handleCompleteLesson, handleNoShowLesson, handleCancelLesson } = useLessonStatusActions();
-
-  // Get next 7 days of lessons, walking forward from the tenant's today.
-  const weeklyLessons = useMemo(() => {
-    if (!tenantNow) return [];
-    const days = [];
-    for (let i = 0; i < 7; i++) {
-      const dateStr = addCalendarDays(tenantNow.today, i);
-
-      const dayLessons = lessons.filter((l) => {
-        return String(l.date).split('T')[0] === dateStr && l.status === 'scheduled';
-      });
-
-      days.push({
-        date: parseLocalDate(dateStr),
-        lessons: dayLessons,
-        count: dayLessons.length,
-        isToday: i === 0,
-      });
-    }
-    return days;
-  }, [lessons, tenantNow]);
-
-  if (isLoading) {
-    return <DashboardSkeleton />;
-  }
-
-  const formatDayShort = (date: Date) => {
-    return date.toLocaleDateString('en-US', { weekday: 'short' });
-  };
-
-  const formatDayDate = (date: Date) => {
-    return date.getDate();
-  };
+  const tiles = [
+    canApprove && { label: 'To approve', count: needsYou.toApprove, onClick: () => navigate('/approvals') },
+    canWrite && { label: 'To mark', count: queue ? toMark.length : null, onClick: () => navigate('/review-queue') },
+    {
+      label: 'Alerts',
+      count: needsYou.loading || needsYou.failed ? null : needsYou.rows.length,
+      onClick: () => {
+        needsYouRef.current?.scrollIntoView?.({ block: 'start' });
+        needsYouRef.current?.focus({ preventScroll: true });
+      },
+    },
+  ].filter((tile) => tile !== false);
 
   return (
-    <div className="min-h-full">
-
-      <div className="space-y-6">
-
-        {/* ── Page title + quick actions ─────────────────────────────── */}
+    <>
+      <div ref={pageRef} tabIndex={-1} className="space-y-6 focus:outline-none">
         <PageHeader
-          title={tenantNow ? formatTenantDateLabel(tenantNow.today) : ''}
-          subtitle={
-            todaysScheduledLessons.length === 0
-              ? 'No lessons scheduled today'
-              : `${todaysScheduledLessons.length} lesson${todaysScheduledLessons.length > 1 ? 's' : ''} scheduled today`
-          }
+          title={parseLocalDate(today).toLocaleDateString('en-US', { weekday: 'long' })}
+          subtitle={subtitle}
           actions={
-            !isViewer && (
+            wide &&
+            canWrite && (
               <>
-                <button
-                  type="button"
-                  onClick={() => setIsStudentModalOpen(true)}
-                  className="flex items-center gap-2 px-4 py-2 bg-surface border border-edge rounded-lg text-tx-secondary hover:bg-surface2 transition-colors text-sm font-medium"
-                >
-                  <Plus className="h-4 w-4" />
-                  Student
-                </button>
-                <Button
-                  type="button"
-                  onClick={() => setIsSmartBookingOpen(true)}
-                >
-                  <CalendarIcon className="h-4 w-4" />
-                  Schedule Lesson
-                </Button>
-                {!isInstructor && (
-                  <button
-                    type="button"
-                    onClick={() => setIsPaymentModalOpen(true)}
-                    className="flex items-center gap-2 px-4 py-2 bg-surface border border-edge rounded-lg text-tx-secondary hover:bg-surface2 transition-colors text-sm font-medium"
-                  >
-                    <DollarSign className="h-4 w-4" />
-                    Payment
-                  </button>
-                )}
+                <StudentSearch />
+                {actions}
+                <Button onClick={book}>Book a lesson</Button>
               </>
             )
           }
         />
+        <p role="status" className="sr-only !mt-0">{announcement}</p>
 
-        <HeldTooLongAlert />
+        {canWrite && <GettingStartedChecklist />}
 
-        {/* ── Main grid ──────────────────────────────────────────────── */}
-        {/* Desktop: schedule left (7), sidebar right (5)
-            Mobile: sidebar content reordered by CSS order */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-
-          {/* ── Left — Today's Schedule ──────────────────────────────── */}
-          {/* The same TodaysScheduleWidget Lessons.tsx renders (item 3) -
-              this page used to hand-roll its own copy with a DIFFERENT,
-              incorrect definition of "completed" (lesson.endTime <= now,
-              a clock inference) instead of the widget's correct one
-              (status === 'completed', an explicit action). That let this
-              page claim "all done" for a lesson simultaneously sitting in
-              the review-queue alert as still needing a status. Rendering
-              the real shared widget guarantees identical behavior by
-              construction instead of by keeping two copies in sync. */}
-          <div className="lg:col-span-7 order-2 lg:order-1">
-            <div className="page-card overflow-hidden flex flex-col h-full">
-              <div className="px-5 py-4 border-b border-edge bg-surface2 flex items-center justify-between">
-                <h2 className="font-semibold text-tx-primary">Today's Schedule</h2>
-                <button
-                  type="button"
-                  onClick={() => navigate('/lessons')}
-                  className="text-xs text-primary hover:underline font-medium"
-                >
-                  View all →
-                </button>
+        {wide ? (
+          <div className="grid grid-cols-1 items-start gap-5 min-[1600px]:grid-cols-[minmax(0,69fr)_minmax(0,31fr)] min-[1600px]:gap-6">
+            <HomeSection title="Today" hideTitleOnLaptop>
+              {day}
+            </HomeSection>
+            <div className="min-w-0 space-y-5">
+              <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start gap-5 min-[1600px]:grid-cols-1">
+                {toMarkSection}
+                {needsYouSection}
               </div>
-
-              {todaysLessonsForWidget.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-16 px-6 text-center flex-1">
-                  <CalendarIcon className="h-12 w-12 text-tx-muted mb-3" />
-                  <p className="font-medium text-tx-primary mb-1">No lessons today</p>
-                  <p className="text-sm text-tx-muted mb-4">Enjoy your day off!</p>
-                  {!isViewer && (
-                    <Button
-                      type="button"
-                      onClick={() => setIsSmartBookingOpen(true)}
-                    >
-                      <Plus className="h-4 w-4" />
-                      Schedule a Lesson
-                    </Button>
-                  )}
-                </div>
-              ) : (
-                <div className="flex-1 overflow-y-auto p-4">
-                  <TodaysScheduleWidget
-                    lessons={todaysLessonsForWidget}
-                    onViewLesson={() => navigate('/lessons')}
-                    onCompleteLesson={handleCompleteLesson}
-                    onNoShowLesson={handleNoShowLesson}
-                    onCancelLesson={handleCancelLesson}
-                    getStudentName={getStudentName}
-                    getInstructorName={getInstructorName}
-                    readOnly={isViewer}
-                  />
-                </div>
+              {lessons && (
+                <HomeSection title="Coming up">
+                  <WeekLine lessons={lessons} today={today} onOpenDay={() => navigate('/lessons')} />
+                </HomeSection>
               )}
             </div>
           </div>
-
-          {/* ── Right — Stats + Week + Alerts ───────────────────────── */}
-          <div className="lg:col-span-5 order-1 lg:order-2 flex flex-col gap-4">
-
-            {/* Getting-started checklist - hides itself once every item is
-                done or the owner dismisses it. */}
-            {!isViewer && <GettingStartedChecklist />}
-
-            {/* Stats — compact rows */}
-            <div className="page-card overflow-hidden">
-              <button
-                type="button"
-                onClick={() => navigate('/students')}
-                className="w-full flex items-center justify-between px-5 py-3.5 hover:bg-surface2 transition-colors border-b border-edge group"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="p-1.5 bg-primary/10 rounded-md">
-                    <Users className="h-4 w-4 text-primary" />
-                  </div>
-                  <span className="text-sm text-tx-secondary">Active Students</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-bold text-tx-primary">{activeStudents.length}</span>
-                  <ChevronRight className="h-3.5 w-3.5 text-tx-muted group-hover:text-primary transition-colors" />
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => navigate('/lessons', { state: { scrollToTable: true } })}
-                className="w-full flex items-center justify-between px-5 py-3.5 hover:bg-surface2 transition-colors border-b border-edge group"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="p-1.5 bg-status-success-bg rounded-md">
-                    <CalendarIcon className="h-4 w-4 text-status-success-text" />
-                  </div>
-                  <span className="text-sm text-tx-secondary">Lessons This Week</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-bold text-tx-primary">{weekLessonsCount}</span>
-                  <ChevronRight className="h-3.5 w-3.5 text-tx-muted group-hover:text-primary transition-colors" />
-                </div>
-              </button>
-
-              {canSeeMoney && (
+        ) : (
+          <>
+            <div className="grid auto-cols-fr grid-flow-col gap-2.5">
+              {tiles.map((tile) => (
                 <button
+                  key={tile.label}
                   type="button"
-                  onClick={() => navigate('/payments')}
-                  className="w-full flex items-center justify-between px-5 py-3.5 hover:bg-surface2 transition-colors border-b border-edge group"
+                  onClick={tile.onClick}
+                  className="glass flex min-h-[92px] flex-col justify-between rounded-[22px] px-3.5 py-3 text-left !shadow-[var(--card-shadow)] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="p-1.5 bg-purple-500/10 rounded-md">
-                      <TrendingUp className="h-4 w-4 text-purple-600" />
-                    </div>
-                    <span className="text-sm text-tx-secondary">Revenue This Month</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-bold text-tx-primary">
-                      ${monthlyRevenue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </span>
-                    <ChevronRight className="h-3.5 w-3.5 text-tx-muted group-hover:text-primary transition-colors" />
-                  </div>
+                  <span className="text-[28px] font-semibold leading-none text-tx-primary">{tile.count ?? '-'}</span>{' '}
+                  <span className="text-sm font-medium text-tx-primary">{tile.label}</span>
                 </button>
-              )}
-
-              {!isInstructor && (
-                <button
-                  type="button"
-                  onClick={() => navigate('/instructors')}
-                  className="w-full flex items-center justify-between px-5 py-3.5 hover:bg-surface2 transition-colors group"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="p-1.5 bg-status-warning-bg rounded-md">
-                      <User className="h-4 w-4 text-status-warning-text" />
-                    </div>
-                    <span className="text-sm text-tx-secondary">Active Instructors</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-bold text-tx-primary">{instructors.filter(i => i.status === 'active').length}</span>
-                    <ChevronRight className="h-3.5 w-3.5 text-tx-muted group-hover:text-primary transition-colors" />
-                  </div>
-                </button>
-              )}
+              ))}
             </div>
-
-            {/* Next 7 days */}
-            <div className="page-card overflow-hidden">
-              <div className="px-5 py-4 border-b border-edge bg-surface2 flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-tx-primary">Next 7 Days</h2>
-                <button
-                  type="button"
-                  onClick={() => navigate('/lessons')}
-                  className="text-xs text-primary hover:underline font-medium"
-                >
-                  View all →
-                </button>
-              </div>
-              <div className="p-3">
-                <div className="grid grid-cols-7 gap-1">
-                  {weeklyLessons.map((day, index) => (
-                    <button
-                      key={index}
-                      type="button"
-                      onClick={() => navigate('/lessons')}
-                      className={`flex flex-col items-center py-2.5 px-1 rounded-lg border transition-all ${
-                        day.isToday
-                          ? 'border-primary/40 bg-primary/10'
-                          : day.count > 0
-                          ? 'border-edge hover:border-primary/30 hover:bg-primary/5'
-                          : 'border-transparent hover:bg-surface2'
-                      }`}
-                    >
-                      <span className={`text-[9px] font-bold uppercase tracking-wide ${day.isToday ? 'text-primary' : 'text-tx-muted'}`}>
-                        {formatDayShort(day.date)}
-                      </span>
-                      <span className={`text-base font-bold leading-tight my-0.5 ${day.isToday ? 'text-primary' : 'text-tx-primary'}`}>
-                        {formatDayDate(day.date)}
-                      </span>
-                      {day.count > 0 ? (
-                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
-                          day.isToday ? 'bg-accent-soft text-primary' : 'bg-primary/15 text-primary'
-                        }`}>
-                          {day.count}
-                        </span>
-                      ) : (
-                        <span className="w-1.5 h-1.5 rounded-full bg-surface3 mt-0.5" />
-                      )}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Alerts — only rendered when there's something to show */}
-            {(studentsNeedingAttention.length > 0 || expiringPermits.length > 0 || pendingPayments.length > 0 || studentsTurning18.length > 0 || noShowAlerts.length > 0 || reviewQueueCount > 0 || licenseExpiryAlerts.length > 0) && (
-              <div className="page-card overflow-hidden">
-                <div className="px-5 py-4 border-b border-edge bg-surface2">
-                  <h2 className="text-sm font-semibold text-tx-primary">Alerts</h2>
-                </div>
-                <div className="divide-y divide-edge">
-
-                  {studentsNeedingAttention.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => navigate('/students', { state: { filter: 'needs_attention' } })}
-                      className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-surface2 transition-colors text-left group"
-                    >
-                      <div className="p-1.5 bg-status-warning-bg border border-status-warning-border rounded-md flex-shrink-0">
-                        <Phone className="h-4 w-4 text-status-warning-text" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-tx-primary">Needs Attention</p>
-                        <p className="text-xs text-tx-muted truncate">
-                          {studentsNeedingAttention.length === 1
-                            ? `${studentsNeedingAttention[0].fullName}`
-                            : `${studentsNeedingAttention.length} students`}
-                        </p>
-                      </div>
-                      <span className="flex-shrink-0 text-xs font-bold px-2 py-0.5 rounded-full bg-status-warning-bg border border-status-warning-border text-status-warning-text">
-                        {studentsNeedingAttention.length}
-                      </span>
-                    </button>
-                  )}
-
-                  {expiringPermits.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => navigate('/students')}
-                      className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-surface2 transition-colors text-left group"
-                    >
-                      <div className="p-1.5 bg-status-danger-bg border border-status-danger-border rounded-md flex-shrink-0">
-                        <AlertTriangle className="h-4 w-4 text-status-danger-text" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-tx-primary">Permits Expiring</p>
-                        <p className="text-xs text-tx-muted truncate">
-                          {expiringPermits.length === 1
-                            ? `${expiringPermits[0].fullName}`
-                            : `${expiringPermits.length} within 30 days`}
-                        </p>
-                      </div>
-                      <span className="flex-shrink-0 text-xs font-bold px-2 py-0.5 rounded-full bg-status-danger-bg border border-status-danger-border text-status-danger-text">
-                        {expiringPermits.length}
-                      </span>
-                    </button>
-                  )}
-
-                  {licenseExpiryAlerts.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => navigate('/instructors')}
-                      className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-surface2 transition-colors text-left group"
-                    >
-                      {(() => {
-                        const hasDanger = licenseExpiryAlerts.some((a) => a.severity === 'danger');
-                        const bgClass = hasDanger ? 'bg-status-danger-bg border-status-danger-border' : 'bg-status-warning-bg border-status-warning-border';
-                        const textClass = hasDanger ? 'text-status-danger-text' : 'text-status-warning-text';
-                        return (
-                          <>
-                            <div className={`p-1.5 ${bgClass} border rounded-md flex-shrink-0`}>
-                              <FileWarning className={`h-4 w-4 ${textClass}`} />
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <p className="text-sm font-medium text-tx-primary">Instructor Licenses</p>
-                              <p className="text-xs text-tx-muted truncate">
-                                {licenseExpiryAlerts.length === 1
-                                  ? `${licenseExpiryAlerts[0].instructorName} - ${licenseExpiryAlerts[0].daysUntilExpiry < 0 ? 'expired' : `expires in ${licenseExpiryAlerts[0].daysUntilExpiry} days`}`
-                                  : `${licenseExpiryAlerts.length} instructors - licenses expiring`}
-                              </p>
-                            </div>
-                            <span className={`flex-shrink-0 text-xs font-bold px-2 py-0.5 rounded-full ${bgClass} border ${textClass}`}>
-                              {licenseExpiryAlerts.length}
-                            </span>
-                          </>
-                        );
-                      })()}
-                    </button>
-                  )}
-
-                  {studentsTurning18.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => navigate('/students', { state: { filter: 'turning_18' } })}
-                      className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-surface2 transition-colors text-left group"
-                    >
-                      <div className="p-1.5 bg-status-warning-bg border border-status-warning-border rounded-md flex-shrink-0">
-                        <Cake className="h-4 w-4 text-status-warning-text" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-tx-primary">Turning 18</p>
-                        <p className="text-xs text-tx-muted truncate">
-                          {studentsTurning18.length === 1
-                            ? `${studentsTurning18[0].fullName} - confirm remaining hours`
-                            : `${studentsTurning18.length} students - confirm remaining hours`}
-                        </p>
-                      </div>
-                      <span className="flex-shrink-0 text-xs font-bold px-2 py-0.5 rounded-full bg-status-warning-bg border border-status-warning-border text-status-warning-text">
-                        {studentsTurning18.length}
-                      </span>
-                    </button>
-                  )}
-
-                  {reviewQueueCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => navigate('/review-queue')}
-                      className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-surface2 transition-colors text-left group"
-                    >
-                      <div className="p-1.5 bg-status-warning-bg border border-status-warning-border rounded-md flex-shrink-0">
-                        <ClipboardCheck className="h-4 w-4 text-status-warning-text" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-tx-primary">Lessons Need Review</p>
-                        <p className="text-xs text-tx-muted truncate">
-                          {reviewQueueCount === 1
-                            ? '1 past lesson needs a status'
-                            : `${reviewQueueCount} past lessons need a status`}
-                        </p>
-                      </div>
-                      <span className="flex-shrink-0 text-xs font-bold px-2 py-0.5 rounded-full bg-status-warning-bg border border-status-warning-border text-status-warning-text">
-                        {reviewQueueCount}
-                      </span>
-                    </button>
-                  )}
-
-                  {noShowAlerts.length > 0 && (
-                    <div className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-surface2 transition-colors group">
-                      <button
-                        type="button"
-                        onClick={() => navigate('/students', { state: { filter: 'no_show_followup' } })}
-                        className="flex items-center gap-3 flex-1 min-w-0 text-left"
-                      >
-                        <div className="p-1.5 bg-status-danger-bg border border-status-danger-border rounded-md flex-shrink-0">
-                          <UserX className="h-4 w-4 text-status-danger-text" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium text-tx-primary">No-Show Follow-Up</p>
-                          <p className="text-xs text-tx-muted truncate">
-                            {noShowAlerts.length === 1
-                              ? `${noShowAlerts[0].studentName} - missed a lesson`
-                              : `${noShowAlerts.length} students missed a lesson`}
-                          </p>
-                        </div>
-                      </button>
-                      <span className="flex-shrink-0 text-xs font-bold px-2 py-0.5 rounded-full bg-status-danger-bg border border-status-danger-border text-status-danger-text">
-                        {noShowAlerts.length}
-                      </span>
-                      {noShowAlerts.length === 1 && !isViewer && (
-                        <button
-                          type="button"
-                          onClick={() => dismissAlertMutation.mutate(noShowAlerts[0].notificationId)}
-                          disabled={dismissAlertMutation.isPending}
-                          className="flex-shrink-0 p-1 text-tx-muted hover:text-tx-secondary rounded transition-colors disabled:opacity-50"
-                          aria-label="Dismiss no-show alert"
-                          title="Dismiss"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  {pendingPayments.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => navigate('/payments')}
-                      className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-surface2 transition-colors text-left group"
-                    >
-                      <div className="p-1.5 bg-primary/10 rounded-md flex-shrink-0">
-                        <CreditCard className="h-4 w-4 text-primary" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-tx-primary">Pending Payments</p>
-                        <p className="text-xs text-tx-muted truncate">
-                          ${pendingPayments.reduce((s, p) => s + (+p.amount || 0), 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} awaiting
-                        </p>
-                      </div>
-                      <span className="flex-shrink-0 text-xs font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary">
-                        {pendingPayments.length}
-                      </span>
-                    </button>
-                  )}
-
-                </div>
-              </div>
+            <HomeSection title="Today" aside={counted > 0 && <span className="text-sm text-tx-secondary">{dayPart}</span>}>
+              {day}
+            </HomeSection>
+            {canWrite && <div className="flex gap-2.5">{actions}</div>}
+            {toMarkSection}
+            {needsYouSection}
+            {lessons && (
+              <HomeSection title="Coming up">
+                <NextLessons lessons={lessons} today={today} nameOf={studentName} />
+              </HomeSection>
             )}
+          </>
+        )}
 
-          </div>
-        </div>
       </div>
 
-      {isStudentModalOpen && (
-        <StudentModal
-          student={null}
-          onClose={() => setIsStudentModalOpen(false)}
-          onBookLesson={handleBookLesson}
+      {/* Outside the spaced column: its margins would push a full-screen backdrop down. */}
+      {openItem &&
+        (canWrite ? (
+          <FocusTrap label="Lesson details" fallbackRef={pageRef}>
+            <LessonDetailsPanel
+              key={`${openItem.lesson.id}-${openItem.lesson.status}`}
+              lesson={openItem.lesson}
+              onClose={() => setOpenLessonId(null)}
+              canReschedule={reschedulable(openItem.lesson)}
+              onReschedule={(lesson) => {
+                setOpenLessonId(null);
+                setBooking({ kind: 'reschedule', lesson });
+              }}
+              onComplete={() => setMarking({ lesson: markFrom(openItem), action: 'complete' })}
+              onNoShow={() => setMarking({ lesson: markFrom(openItem), action: 'noShow' })}
+              onCancel={() => setMarking({ lesson: markFrom(openItem), action: 'cancel' })}
+              onBookAgain={(lesson) => {
+                setOpenLessonId(null);
+                setBooking({ kind: 'again', lesson });
+              }}
+              onCorrect={() => setMarking({ lesson: markFrom(openItem), correction: true })}
+            />
+          </FocusTrap>
+        ) : (
+          <LessonSummary item={openItem} fallbackRef={pageRef} onClose={() => setOpenLessonId(null)} />
+        ))}
+
+      {marking && (
+        <MarkLessonDialog
+          {...marking}
+          clock={clock}
+          fallbackRef={pageRef}
+          onClose={() => setMarking(null)}
+          onMarked={(lesson, action) => {
+            setMarked((before) => new Set(before).add(lesson.id));
+            setAnnouncement(`${lesson.student}: lesson ${MARKED[action]}`);
+            setMarking(null);
+            setOpenLessonId(null);
+          }}
         />
       )}
-      <PaymentModal isOpen={isPaymentModalOpen} onClose={() => setIsPaymentModalOpen(false)} student={null} />
 
-      {isSmartBookingOpen && (
+      {addingStudent && (
+        <StudentModal
+          student={null}
+          onClose={() => setAddingStudent(false)}
+          onBookLesson={(student) => setBooking({ kind: 'new', student })}
+        />
+      )}
+      <PaymentModal isOpen={takingPayment} onClose={() => setTakingPayment(false)} student={null} />
+
+      {booking && !(bookedStudentId && bookedStudent.isLoading) && (
         <ModalShell maxWidth="max-w-3xl">
           <SmartBookingForm
-            preselectedStudent={studentForBooking || undefined}
-            onBookingComplete={handleBookingComplete}
-            onCancel={() => {
-              setIsSmartBookingOpen(false);
-              setStudentForBooking(null);
+            preselectedStudent={booking.kind === 'new' ? booking.student : bookedStudent.data?.data}
+            {...(booking.kind === 'reschedule' && {
+              existingLesson: booking.lesson,
+              prefilledInstructorId: booking.lesson.instructorId,
+              prefilledDuration: Number(booking.lesson.duration),
+              prefilledLessonType: booking.lesson.lessonType as never,
+              prefilledPickupAddress: booking.lesson.pickupAddress || undefined,
+            })}
+            onBookingComplete={() => {
+              endBooking();
+              queryClient.invalidateQueries({ queryKey: ['lessons'] });
+              // A new booking clears the student's no-show alert.
+              queryClient.invalidateQueries({ queryKey: ['dashboard'] });
             }}
+            onCancel={endBooking}
           />
         </ModalShell>
       )}
-    </div>
+    </>
   );
 };

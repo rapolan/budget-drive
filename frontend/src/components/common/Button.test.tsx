@@ -13,7 +13,7 @@ describe('Button', () => {
     expect(classes()).not.toContain('bg-primary');
   });
 
-  it.each(['primary', 'secondary', 'ghost', 'destructive'] as const)('%s is a pill with a visible focus ring', (variant) => {
+  it.each(['primary', 'secondary', 'soft', 'ghost', 'destructive'] as const)('%s is a pill with a visible focus ring', (variant) => {
     render(<Button variant={variant}>Save</Button>);
     expect(classes()).toEqual(
       expect.arrayContaining(['rounded-full', 'focus-visible:ring-2', 'focus-visible:ring-offset-2', 'focus-visible:ring-offset-surface'])

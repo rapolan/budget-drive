@@ -12,6 +12,7 @@ import {
   ChevronDown,
   CheckCircle,
   AlertCircle,
+  Pencil,
 } from 'lucide-react';
 import { lessonsApi, instructorsApi, studentsApi, vehiclesApi } from '@/api';
 import type { Lesson, CreateLessonInput } from '@/types';
@@ -33,6 +34,9 @@ interface LessonDetailsPanelProps {
   onNoShow: (id: string) => void;
   onCancel: (id: string) => void;
   onBookAgain: (lesson: Lesson) => void;
+  // Home only (§104): offers "Correct" on a completed lesson, the same
+  // re-marking the Lessons table has on its own rows.
+  onCorrect?: (lesson: Lesson) => void;
 }
 
 type DetailsFields = Pick<
@@ -96,6 +100,7 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
   onNoShow,
   onCancel,
   onBookAgain,
+  onCorrect,
 }) => {
   const queryClient = useQueryClient();
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -382,6 +387,15 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
                 Cancel lesson
               </Button>
             </div>
+          </div>
+        )}
+
+        {lesson.status === 'completed' && onCorrect && (
+          <div className="pt-2 border-t border-edge">
+            <Button type="button" variant="secondary" onClick={() => onCorrect(lesson)}>
+              <Pencil className="h-3.5 w-3.5" />
+              Correct
+            </Button>
           </div>
         )}
 

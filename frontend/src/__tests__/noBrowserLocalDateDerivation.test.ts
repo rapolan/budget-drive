@@ -78,6 +78,16 @@ const TARGET_FILES = [
   'src/components/payments/PaymentModal.tsx',
   'src/pages/Certificates.tsx',
   'src/pages/Payments.tsx',
+  // feat/new-home (ARCHITECTURE section 104): Home's clock, its day and lists.
+  'src/hooks/useSchoolClock.ts',
+  'src/hooks/useNeedsYou.ts',
+  'src/utils/homeDay.ts',
+  'src/components/home/ComingUp.tsx',
+  'src/components/home/DayGrid.tsx',
+  'src/components/home/LessonSummary.tsx',
+  'src/components/home/MarkLessonDialog.tsx',
+  'src/components/home/ToMark.tsx',
+  'src/components/home/TodayList.tsx',
 ];
 
 const testDir = dirname(fileURLToPath(import.meta.url));
@@ -89,12 +99,6 @@ function readSource(relativePath: string): string {
 // Per-file allowlisted line snippets - a forbidden-pattern match is only
 // permitted on a line that contains one of these exact substrings.
 const ALLOWLIST: Record<string, string[]> = {
-  'src/pages/Dashboard.tsx': [
-    // Category (a): renders the day-of-month number for a calendar-grid
-    // cell whose Date was built via parseLocalDate(dateStr) from a
-    // tenant-resolved string a few lines above - not a fresh browser read.
-    `return date.getDate();`,
-  ],
   'src/pages/Lessons.tsx': [
     // Category (a): `date` here is the Date already passed into
     // handleWeeklyBookSlot by InstructorWeeklySchedule, itself built from

@@ -132,7 +132,7 @@ const forms = {
     path: '/',
     request: 'POST /payments',
     async fill() {
-      await click(await screen.findByRole('button', { name: 'Payment' }));
+      await click(await screen.findByRole('button', { name: 'Take a payment' }));
       await screen.findByRole('option', { name: new RegExp(PRIVATE) });
       const picker = screen.getByRole('option', { name: new RegExp(PRIVATE) }).closest('select')!;
       fireEvent.change(picker, { target: { value: 's-1' } });
@@ -147,7 +147,7 @@ const forms = {
     path: '/',
     request: 'POST /lessons',
     async fill() {
-      await click((await screen.findAllByRole('button', { name: /schedule lesson/i }))[0]);
+      await click((await screen.findAllByRole('button', { name: 'Book a lesson' }))[0]);
       const search = await screen.findByPlaceholderText(/search/i);
       await click(search);
       await userEvent.setup().type(search, 'Olive');

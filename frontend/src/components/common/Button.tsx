@@ -1,6 +1,6 @@
 import React from 'react';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'destructive';
+export type ButtonVariant = 'primary' | 'secondary' | 'soft' | 'ghost' | 'destructive';
 export type ButtonSize = 'sm' | 'md';
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -13,6 +13,8 @@ const variantClasses: Record<ButtonVariant, string> = {
   primary: 'bg-action text-on-action hover:opacity-90 focus-visible:ring-primary',
   secondary:
     'bg-surface text-tx-secondary border border-edge-strong hover:bg-surface2 focus-visible:ring-primary',
+  // The likely choice in a row of buttons that must not all shout.
+  soft: 'bg-accent-soft text-primary hover:brightness-95 focus-visible:ring-primary',
   ghost: 'text-tx-muted hover:text-tx-secondary hover:bg-surface2 focus-visible:ring-primary',
   destructive: 'bg-red-600 text-white hover:brightness-90 focus-visible:ring-red-500',
 };

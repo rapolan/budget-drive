@@ -101,55 +101,19 @@ export const AvatarSkeleton: React.FC<{ size?: number }> = ({ size = 40 }) => (
   <Skeleton variant="circular" width={size} height={size} />
 );
 
-export const DashboardSkeleton: React.FC = () => (
+export const HomeSkeleton: React.FC = () => (
   <div className="space-y-6">
-    {/* Header */}
     <div>
-      <Skeleton width="200px" height={32} className="mb-2" />
-      <Skeleton width="350px" height={16} />
+      <Skeleton width="180px" height={34} className="mb-2" />
+      <Skeleton width="240px" height={16} />
     </div>
-
-    {/* Stats Grid */}
-    <div className="grid grid-cols-1 gap-4 sm:gap-6 sm:grid-cols-2 lg:grid-cols-3">
-      {[...Array(6)].map((_, i) => (
-        <StatCardSkeleton key={i} />
-      ))}
-    </div>
-
-    {/* Quick Actions */}
-    <div className="page-card p-6 animate-pulse">
-      <Skeleton width="150px" height={20} className="mb-4" />
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {[...Array(4)].map((_, i) => (
-          <div key={i} className="rounded-lg border border-edge p-4">
-            <div className="flex items-start gap-3">
-              <Skeleton variant="rectangular" width={40} height={40} />
-              <div className="flex-1">
-                <Skeleton width="80%" height={16} className="mb-2" />
-                <Skeleton width="60%" height={12} />
-              </div>
-            </div>
-          </div>
+    {[4, 3].map((rows) => (
+      <div key={rows} className="page-card space-y-4 p-5">
+        {[...Array(rows)].map((_, i) => (
+          <Skeleton key={i} width="100%" height={40} />
         ))}
       </div>
-    </div>
-
-    {/* Recent Activity */}
-    <div className="page-card p-6 animate-pulse">
-      <Skeleton width="150px" height={20} className="mb-4" />
-      <div className="space-y-3">
-        {[...Array(5)].map((_, i) => (
-          <div key={i} className="flex items-start gap-3 p-3 rounded-lg bg-surface2">
-            <Skeleton variant="circular" width={20} height={20} />
-            <div className="flex-1">
-              <Skeleton width="40%" height={16} className="mb-2" />
-              <Skeleton width="80%" height={14} className="mb-1" />
-              <Skeleton width="30%" height={12} />
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
+    ))}
   </div>
 );
 
