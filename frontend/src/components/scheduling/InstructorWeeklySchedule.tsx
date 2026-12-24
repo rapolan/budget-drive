@@ -238,9 +238,9 @@ export const InstructorWeeklySchedule = forwardRef<InstructorWeeklyScheduleRef, 
   // Get instructor colors for compare mode
   const getInstructorColor = (index: number) => {
     const colors = [
-      { bg: 'bg-primary', border: 'border-primary/30', light: 'bg-primary/10', text: 'text-primary' },
-      { bg: 'bg-purple-500', border: 'border-purple-200', light: 'bg-purple-50', text: 'text-purple-700' },
-      { bg: 'bg-emerald-500', border: 'border-emerald-200', light: 'bg-emerald-50', text: 'text-emerald-700' },
+      { avatar: 'bg-accent-soft text-primary', border: 'border-primary/30', light: 'bg-primary/10', text: 'text-primary' },
+      { avatar: 'bg-purple-500 text-white', border: 'border-purple-200', light: 'bg-purple-50', text: 'text-purple-700' },
+      { avatar: 'bg-emerald-500 text-white', border: 'border-emerald-200', light: 'bg-emerald-50', text: 'text-emerald-700' },
     ];
     return colors[index % colors.length];
   };
@@ -496,20 +496,20 @@ export const InstructorWeeklySchedule = forwardRef<InstructorWeeklyScheduleRef, 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="bg-status-info-bg rounded-xl p-4 border border-status-info-border">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-primary rounded-lg">
-              <CalendarDays className="h-5 w-5 text-white" />
+            <div className="p-2 bg-accent-soft rounded-lg">
+              <CalendarDays className="h-5 w-5 text-primary" />
             </div>
             <div>
               <p className="text-2xl font-bold text-status-info-text">{weeklyStats.totalLessons}</p>
-              <p className="text-xs text-primary font-medium">Lessons This Week</p>
+              <p className="text-xs text-status-info-text font-medium">Lessons This Week</p>
             </div>
           </div>
         </div>
 
         <div className="bg-status-success-bg rounded-xl p-4 border border-status-success-border">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-status-success-text rounded-lg">
-              <Clock className="h-5 w-5 text-white" />
+            <div className="p-2 bg-status-success-strong rounded-lg">
+              <Clock className="h-5 w-5 text-on-status-success-strong" />
             </div>
             <div>
               <p className="text-2xl font-bold text-status-success-text">{weeklyStats.openSlots}</p>
@@ -532,8 +532,8 @@ export const InstructorWeeklySchedule = forwardRef<InstructorWeeklyScheduleRef, 
 
         <div className="bg-status-warning-bg rounded-xl p-4 border border-status-warning-border">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-status-warning-text rounded-lg">
-              <TrendingUp className="h-5 w-5 text-white" />
+            <div className="p-2 bg-status-warning-strong rounded-lg">
+              <TrendingUp className="h-5 w-5 text-on-status-warning-strong" />
             </div>
             <div>
               <p className="text-2xl font-bold text-status-warning-text">{weeklyStats.utilizationRate}%</p>
@@ -609,7 +609,7 @@ export const InstructorWeeklySchedule = forwardRef<InstructorWeeklyScheduleRef, 
                       isSelected
                         ? compareMode
                           ? `${color.light} ${color.text} border-2 ${color.border} shadow-sm`
-                          : 'bg-primary text-white shadow-md'
+                          : 'bg-accent-soft text-primary shadow-md'
                         : isDisabled
                         ? 'bg-surface2 text-tx-muted cursor-not-allowed'
                         : 'bg-surface2 text-tx-secondary hover:bg-surface3'
@@ -618,8 +618,8 @@ export const InstructorWeeklySchedule = forwardRef<InstructorWeeklyScheduleRef, 
                     <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${
                       isSelected
                         ? compareMode
-                          ? `${color.bg} text-white`
-                          : 'bg-primary text-white'
+                          ? color.avatar
+                          : 'bg-surface text-primary'
                         : 'bg-surface3 text-tx-secondary'
                     }`}>
                       {initials}
@@ -750,7 +750,7 @@ export const InstructorWeeklySchedule = forwardRef<InstructorWeeklyScheduleRef, 
                 <React.Fragment key={instId}>
                   {/* Instructor name */}
                   <div className="flex items-center gap-2 py-2">
-                    <div className={`w-8 h-8 rounded-full ${color.bg} text-white flex items-center justify-center text-xs font-bold`}>
+                    <div className={`w-8 h-8 rounded-full ${color.avatar} flex items-center justify-center text-xs font-bold`}>
                       {initials}
                     </div>
                     <span className="text-sm font-medium text-tx-secondary truncate">{inst.fullName.split(' ')[0]}</span>
@@ -856,7 +856,7 @@ export const InstructorWeeklySchedule = forwardRef<InstructorWeeklyScheduleRef, 
                         <div className="flex items-center justify-center gap-1">
                           <span className={todayColumn ? 'font-bold' : ''}>{day.dayName.slice(0, 3)}</span>
                           {todayColumn && (
-                            <span className="ml-1 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary text-white animate-pulse">
+                            <span className="ml-1 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-accent-soft text-primary animate-pulse">
                               TODAY
                             </span>
                           )}
@@ -957,7 +957,7 @@ export const InstructorWeeklySchedule = forwardRef<InstructorWeeklyScheduleRef, 
                               className="w-full rounded-lg bg-status-info-bg border-2 border-status-info-border px-3 py-3 text-center transition-all duration-200 hover:brightness-95 hover:shadow-lg hover:scale-[1.02] group"
                             >
                               <div className="flex items-center justify-center gap-2 mb-1">
-                                <div className="flex-shrink-0 w-9 h-9 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-white flex items-center justify-center text-xs font-bold shadow-md group-hover:shadow-lg transition-shadow">
+                                <div className="flex-shrink-0 w-9 h-9 rounded-full bg-accent-soft text-primary flex items-center justify-center text-xs font-bold shadow-md group-hover:shadow-lg transition-shadow">
                                   {getStudentInitials(slot.lesson)}
                                 </div>
                                 <span className="text-xl group-hover:scale-110 transition-transform">
@@ -970,7 +970,7 @@ export const InstructorWeeklySchedule = forwardRef<InstructorWeeklyScheduleRef, 
                               <div className={`text-xs mt-1 px-2 py-0.5 rounded-full inline-block ${
                                 slot.lesson.status === 'completed'
                                   ? 'bg-status-success-bg text-status-success-text'
-                                  : 'bg-status-info-bg text-primary'
+                                  : 'bg-status-info-bg text-status-info-text'
                               }`}>
                                 {slot.lesson.status === 'completed' ? '✓ ' : ''}{slot.lesson.status}
                               </div>

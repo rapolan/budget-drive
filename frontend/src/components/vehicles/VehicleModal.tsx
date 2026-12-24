@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { vehiclesApi, instructorsApi } from '@/api';
 import type { Vehicle, CreateVehicleInput } from '@/types';
+import { Button } from '@/components/common/Button';
 
 interface VehicleModalProps {
   vehicle: Vehicle | null;
@@ -386,13 +387,12 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose }) 
             >
               Cancel
             </button>
-            <button
+            <Button
               type="submit"
               disabled={activeMutation.isPending}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-white hover:brightness-90 hover:bg-primary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {activeMutation.isPending ? 'Saving...' : `${isEditing ? 'Update' : 'Create'} Vehicle`}
-            </button>
+            </Button>
           </div>
         </form>
       </div>

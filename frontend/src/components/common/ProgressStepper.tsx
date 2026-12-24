@@ -30,9 +30,9 @@ export const ProgressStepper: React.FC<ProgressStepperProps> = ({ steps, current
                     transition-all duration-300 ease-in-out
                     ${
                       isCompleted
-                        ? 'border-status-success-text bg-status-success-text text-white scale-110'
+                        ? 'border-status-success-strong bg-status-success-strong text-on-status-success-strong scale-110'
                         : isActive
-                        ? 'border-primary bg-primary text-white scale-110 shadow-lg'
+                        ? 'border-primary bg-accent-soft text-primary scale-110 shadow-lg'
                         : 'border-edge-strong bg-surface text-tx-muted'
                     }
                   `}
@@ -66,7 +66,7 @@ export const ProgressStepper: React.FC<ProgressStepperProps> = ({ steps, current
                         absolute left-0 top-0 h-full transition-all duration-500 ease-in-out
                         ${
                           isCompleted
-                            ? 'w-full bg-status-success-text'
+                            ? 'w-full bg-status-success-strong'
                             : isActive
                             ? 'w-1/2 bg-primary'
                             : 'w-0 bg-surface3'

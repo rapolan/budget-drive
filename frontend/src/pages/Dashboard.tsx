@@ -34,6 +34,7 @@ import { needsTurning18Alert } from '@/utils/turning18';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTenant } from '@/contexts/TenantContext';
 import { useLessonStatusActions } from '@/hooks/useLessonStatusActions';
+import { Button } from '@/components/common/Button';
 
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
@@ -311,14 +312,13 @@ export const DashboardPage: React.FC = () => {
               <Plus className="h-4 w-4" />
               Student
             </button>
-            <button
+            <Button
               type="button"
               onClick={() => setIsSmartBookingOpen(true)}
-              className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg hover:brightness-90 transition-all text-sm font-medium"
             >
               <CalendarIcon className="h-4 w-4" />
               Schedule Lesson
-            </button>
+            </Button>
             {!isInstructor && (
               <button
                 type="button"
@@ -369,14 +369,13 @@ export const DashboardPage: React.FC = () => {
                   <p className="font-medium text-tx-primary mb-1">No lessons today</p>
                   <p className="text-sm text-tx-muted mb-4">Enjoy your day off!</p>
                   {!isViewer && (
-                    <button
+                    <Button
                       type="button"
                       onClick={() => setIsSmartBookingOpen(true)}
-                      className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg hover:brightness-90 transition-all text-sm font-medium"
                     >
                       <Plus className="h-4 w-4" />
                       Schedule a Lesson
-                    </button>
+                    </Button>
                   )}
                 </div>
               ) : (
@@ -515,7 +514,7 @@ export const DashboardPage: React.FC = () => {
                       </span>
                       {day.count > 0 ? (
                         <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
-                          day.isToday ? 'bg-primary text-white' : 'bg-primary/15 text-primary'
+                          day.isToday ? 'bg-accent-soft text-primary' : 'bg-primary/15 text-primary'
                         }`}>
                           {day.count}
                         </span>

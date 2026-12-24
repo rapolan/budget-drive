@@ -8,7 +8,6 @@ interface AccountSwitcherProps {
     name: string;
     type: TenantType;
     logoUrl?: string;
-    primaryColor?: string;
   };
   memberships: UserTenantMembership[];
   onSwitchAccount: (tenantId: string) => void;
@@ -57,8 +56,7 @@ export const AccountSwitcher: React.FC<AccountSwitcherProps> = ({
       >
         {/* Avatar/Logo */}
         <div
-          className="w-10 h-10 rounded-lg flex items-center justify-center"
-          style={{ backgroundColor: currentTenant.primaryColor || '#3B82F6' }}
+          className="w-10 h-10 rounded-lg flex items-center justify-center bg-accent-soft"
         >
           {currentTenant.logoUrl ? (
             <img
@@ -67,7 +65,7 @@ export const AccountSwitcher: React.FC<AccountSwitcherProps> = ({
               className="w-8 h-8 rounded object-cover"
             />
           ) : (
-            <Icon className="w-5 h-5 text-white" />
+            <Icon className="w-5 h-5 text-primary" />
           )}
         </div>
 
@@ -89,10 +87,9 @@ export const AccountSwitcher: React.FC<AccountSwitcherProps> = ({
           {/* Current Account Indicator */}
           <div className="flex items-center gap-3 px-4 py-3 bg-surface2 border-b border-edge">
             <div
-              className="w-10 h-10 rounded-lg flex items-center justify-center shadow-sm"
-              style={{ backgroundColor: currentTenant.primaryColor || '#3B82F6' }}
+              className="w-10 h-10 rounded-lg flex items-center justify-center shadow-sm bg-accent-soft"
             >
-              <Icon className="w-5 h-5 text-white" />
+              <Icon className="w-5 h-5 text-primary" />
             </div>
             <div className="flex-1 text-left min-w-0">
               <p className="text-sm font-semibold text-tx-primary truncate">{currentTenant.name}</p>

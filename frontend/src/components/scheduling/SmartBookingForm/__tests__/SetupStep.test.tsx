@@ -123,8 +123,8 @@ describe('SetupStep - Search Dates control', () => {
 
     const nextMonthChip = screen.getByRole('button', { name: 'Next Month' });
     const thisMonthChip = screen.getByRole('button', { name: 'This Month' });
-    expect(nextMonthChip.className).toContain('bg-primary');
-    expect(thisMonthChip.className).not.toContain('bg-primary text-white');
+    expect(nextMonthChip.className).toContain('bg-accent-soft');
+    expect(thisMonthChip.className).not.toContain('bg-accent-soft');
   });
 
   it('disables the preset chips while datePresets has not loaded yet', () => {

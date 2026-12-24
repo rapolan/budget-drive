@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Award, Calendar, Users, User as UserIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { Header } from './Header';
+import { PageGlow } from './PageGlow';
 import { ProfileNameBanner } from './ProfileNameBanner';
 import { useTenant } from '@/contexts/TenantContext';
 
@@ -34,6 +35,7 @@ export const InstructorLayout: React.FC<InstructorLayoutProps> = ({ children }) 
     // screen, only <main> scrolls. See docs/ARCHITECTURE.md section 63. The
     // top offset is the staging TEST banner's height (0 in production, §88).
     <div className="fixed inset-0 top-[var(--env-banner-h,0px)] flex overflow-hidden bg-appbg">
+      <PageGlow />
       <div className="flex flex-1 flex-col overflow-hidden">
         <Header />
         <nav

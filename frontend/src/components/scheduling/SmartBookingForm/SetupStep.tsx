@@ -151,7 +151,7 @@ export const SetupStep: React.FC<SetupStepProps> = ({
         {preselectedStudent ? (
           <>
             <div className="flex items-center space-x-3 p-4 bg-status-info-bg border border-status-info-border rounded-lg">
-              <div className="h-12 w-12 rounded-full bg-primary text-white flex items-center justify-center font-semibold">
+              <div className="h-12 w-12 rounded-full bg-accent-soft text-primary flex items-center justify-center font-semibold">
                 {getInitials(preselectedStudent.fullName)}
               </div>
               <div className="flex-1">
@@ -164,7 +164,7 @@ export const SetupStep: React.FC<SetupStepProps> = ({
         ) : selectedStudent ? (
           <>
             <div className="flex items-center space-x-3 p-4 bg-status-info-bg border border-status-info-border rounded-lg">
-              <div className="h-12 w-12 rounded-full bg-primary text-white flex items-center justify-center font-semibold">
+              <div className="h-12 w-12 rounded-full bg-accent-soft text-primary flex items-center justify-center font-semibold">
                 {getInitials(selectedStudent.fullName)}
               </div>
               <div className="flex-1">
@@ -179,7 +179,7 @@ export const SetupStep: React.FC<SetupStepProps> = ({
                   setPickupAddress('');
                   setPickupZip(null);
                 }}
-                className="text-sm text-primary hover:brightness-75 font-medium"
+                className="text-sm text-status-info-text hover:brightness-75 font-medium"
               >
                 Change
               </button>
@@ -239,7 +239,7 @@ export const SetupStep: React.FC<SetupStepProps> = ({
             <h3 className="text-sm font-semibold text-tx-primary uppercase tracking-wide">Instructor</h3>
           </div>
           <div className="flex items-center space-x-3 p-4 bg-status-info-bg border border-status-info-border rounded-lg">
-            <div className="h-12 w-12 rounded-full bg-primary text-white flex items-center justify-center font-semibold">
+            <div className="h-12 w-12 rounded-full bg-accent-soft text-primary flex items-center justify-center font-semibold">
               {getInitials(preselectedInstructor.fullName)}
             </div>
             <div className="flex-1">
@@ -361,7 +361,7 @@ export const SetupStep: React.FC<SetupStepProps> = ({
               onClick={() => setDatePreset(value)}
               className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition-all hover:scale-105 active:scale-95 disabled:opacity-50 disabled:hover:scale-100 ${
                 datePreset === value
-                  ? 'bg-primary text-white border-primary'
+                  ? 'bg-accent-soft text-primary border-primary'
                   : 'bg-surface text-tx-secondary border-edge-strong hover:bg-surface2'
               }`}
             >
@@ -420,7 +420,7 @@ export const SetupStep: React.FC<SetupStepProps> = ({
               onClick={() => setTimePreference(value as TimePreference)}
               className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition-all flex items-center gap-2 ${
                 timePreference === value
-                  ? 'bg-primary text-white border-primary'
+                  ? 'bg-accent-soft text-primary border-primary'
                   : 'bg-surface text-tx-secondary border-edge-strong hover:bg-surface2'
               }`}
             >

@@ -39,17 +39,17 @@ export const WeekStrip: React.FC<WeekStripProps> = ({ lessons, tenantToday, sele
             className={clsx(
               'flex flex-col items-center justify-center min-w-[64px] px-3 py-2 rounded-lg border transition-colors flex-shrink-0',
               isSelected
-                ? 'bg-primary text-white border-primary'
+                ? 'bg-accent-soft text-primary border-primary'
                 : 'bg-surface border-edge text-tx-secondary hover:bg-surface2'
             )}
           >
-            <span className={clsx('text-xs font-medium uppercase', isSelected ? 'text-blue-100' : 'text-tx-muted')}>
+            <span className={clsx('text-xs font-medium uppercase', isSelected ? 'text-primary' : 'text-tx-muted')}>
               {day.isToday ? 'Today' : day.date.toLocaleDateString('en-US', { weekday: 'short' })}
             </span>
             <span className="text-sm font-semibold">
               {day.date.toLocaleDateString('en-US', { month: 'numeric', day: 'numeric' })}
             </span>
-            <span className={clsx('text-xs mt-0.5', isSelected ? 'text-blue-100' : 'text-tx-muted')}>
+            <span className={clsx('text-xs mt-0.5', isSelected ? 'text-primary' : 'text-tx-muted')}>
               {day.count} {day.count === 1 ? 'lesson' : 'lessons'}
             </span>
           </button>

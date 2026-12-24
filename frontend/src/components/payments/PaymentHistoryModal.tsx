@@ -15,6 +15,7 @@ import { CorrectionDialog } from './CorrectionDialog';
 import { PaymentArrangementDialog } from './PaymentArrangementDialog';
 import { ADJUSTMENT_REASON_LABELS } from '@/utils/adjustmentReasons';
 import { getWriteOffReasonLabel, getWriteOffReversalReasonLabel } from '@/utils/closeOutReasons';
+import { Button } from '@/components/common/Button';
 
 interface PaymentHistoryModalProps {
   isOpen: boolean;
@@ -263,14 +264,15 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                 </button>
               )}
               {student && onRecordPayment && (
-                <button
+                <Button
                   type="button"
                   onClick={onRecordPayment}
-                  className="flex items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-white hover:brightness-90 transition-all sm:justify-start"
+                  size="sm"
+                  className="sm:justify-start"
                 >
                   <DollarSign className="h-4 w-4" />
                   Record payment
-                </button>
+                </Button>
               )}
               <button
                 onClick={onClose}
@@ -421,7 +423,7 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                       <Wallet className="h-3.5 w-3.5" />
                       Credit on account
                     </p>
-                    <p className="mt-1 text-2xl font-bold text-primary">
+                    <p className="mt-1 text-2xl font-bold text-status-info-text">
                       {formatMoney(creditBalance)}
                     </p>
                   </div>

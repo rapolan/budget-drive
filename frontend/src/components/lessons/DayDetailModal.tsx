@@ -296,7 +296,7 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({
                             <span className="font-medium text-tx-secondary">
                               {formatTime(slot.startTime)} - {formatTime(slot.endTime)}
                             </span>
-                            <span className="text-xs px-2 py-0.5 rounded-full bg-status-info-bg text-primary">
+                            <span className="text-xs px-2 py-0.5 rounded-full bg-status-info-bg text-status-info-text">
                               Available
                             </span>
                           </div>

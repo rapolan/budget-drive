@@ -379,7 +379,7 @@ export const CertificatesPage: React.FC = () => {
                   ))}
                 </select>
                 {activeWorklistInstructorName && (
-                  <span className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold bg-status-info-bg text-primary whitespace-nowrap">
+                  <span className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold bg-status-info-bg text-status-info-text whitespace-nowrap">
                     Showing: {activeWorklistInstructorName}
                   </span>
                 )}
@@ -456,7 +456,7 @@ export const CertificatesPage: React.FC = () => {
                   ))}
                 </select>
                 {activeDeWorklistInstructorName && (
-                  <span className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold bg-status-info-bg text-primary whitespace-nowrap">
+                  <span className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold bg-status-info-bg text-status-info-text whitespace-nowrap">
                     Showing: {activeDeWorklistInstructorName}
                   </span>
                 )}
@@ -559,7 +559,7 @@ export const CertificatesPage: React.FC = () => {
                   ))}
                 </select>
                 {activeLogInstructorName && (
-                  <span className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold bg-status-info-bg text-primary whitespace-nowrap">
+                  <span className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold bg-status-info-bg text-status-info-text whitespace-nowrap">
                     Showing: {activeLogInstructorName}
                   </span>
                 )}

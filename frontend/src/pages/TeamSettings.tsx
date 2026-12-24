@@ -454,7 +454,7 @@ const ResetPasswordModal = ({
                 type="button"
                 onClick={copyPassword}
                 title="Copy temporary password to clipboard"
-                className={copied ? 'bg-status-success-text hover:brightness-100' : ''}
+                className={copied ? 'bg-status-success-strong text-on-status-success-strong hover:brightness-100' : ''}
               >
                 {copied ? (
                   <>
@@ -713,7 +713,7 @@ const ResendInviteModal = ({
                 type="button"
                 onClick={copyLink}
                 title="Copy invite link to clipboard"
-                className={copied ? 'bg-status-success-text hover:brightness-100' : ''}
+                className={copied ? 'bg-status-success-strong text-on-status-success-strong hover:brightness-100' : ''}
               >
                 {copied ? (
                   <>
@@ -818,7 +818,7 @@ const InviteModal = ({ onClose }: { onClose: () => void }) => {
               type="button"
               onClick={copyLink}
               title="Copy invite link to clipboard"
-              className={copied ? 'bg-status-success-text hover:brightness-100' : ''}
+              className={copied ? 'bg-status-success-strong text-on-status-success-strong hover:brightness-100' : ''}
             >
               {copied ? (
                 <>

@@ -8,7 +8,19 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Brand — driven by TenantContext at runtime. rgb(var(...) / <alpha-value>)
+        // Main buttons: near-black in light, near-white in dark, the same at
+        // every school (docs/ARCHITECTURE.md section 99).
+        action:      'rgb(var(--action-rgb) / <alpha-value>)',
+        'on-action': 'rgb(var(--on-action-rgb) / <alpha-value>)',
+        // The school color: `accent-soft` is the tint behind selected items
+        // and avatars (with text-primary on it), `accent-raw` the color as
+        // picked - decoration only, never behind words.
+        'accent-raw':  'rgb(var(--accent-raw-rgb) / <alpha-value>)',
+        'accent-soft': 'rgb(var(--accent-soft-rgb) / <alpha-value>)',
+        // The school color's readable shade: links, borders, focus rings.
+        // Dark in light mode but LIGHT in dark mode, so never pair bg-primary
+        // with text-white (solidPrimaryWithWhite.test.ts).
+        // Set by utils/applyAccent.ts at runtime. rgb(var(...) / <alpha-value>)
         // is required (not a bare var()) so Tailwind's opacity-modifier classes
         // (e.g. bg-primary/10) can actually interpolate an alpha channel - a bare
         // var() reference is opaque to Tailwind and silently drops the class.
@@ -69,18 +81,21 @@ export default {
             text:   'rgb(var(--status-success-text-rgb) / <alpha-value>)',
             border: 'rgb(var(--status-success-border-rgb) / <alpha-value>)',
             solid:  'rgb(var(--status-success-solid-rgb) / <alpha-value>)',
+            strong: 'rgb(var(--status-success-strong-rgb) / <alpha-value>)',
           },
           warning: {
             bg:     'rgb(var(--status-warning-bg-rgb) / <alpha-value>)',
             text:   'rgb(var(--status-warning-text-rgb) / <alpha-value>)',
             border: 'rgb(var(--status-warning-border-rgb) / <alpha-value>)',
             solid:  'rgb(var(--status-warning-solid-rgb) / <alpha-value>)',
+            strong: 'rgb(var(--status-warning-strong-rgb) / <alpha-value>)',
           },
           danger: {
             bg:     'rgb(var(--status-danger-bg-rgb) / <alpha-value>)',
             text:   'rgb(var(--status-danger-text-rgb) / <alpha-value>)',
             border: 'rgb(var(--status-danger-border-rgb) / <alpha-value>)',
             solid:  'rgb(var(--status-danger-solid-rgb) / <alpha-value>)',
+            strong: 'rgb(var(--status-danger-strong-rgb) / <alpha-value>)',
           },
           // Warm reddish-orange, reserved for a reversible administrative
           // hold (suspended) - distinct from danger red, which stays
@@ -91,6 +106,11 @@ export default {
             border: 'rgb(var(--status-terracotta-border-rgb) / <alpha-value>)',
           },
         },
+        // Words on a status `strong` button, badge or icon tile, e.g.
+        // bg-status-success-strong text-on-status-success-strong.
+        'on-status-success-strong': 'rgb(var(--on-status-success-strong-rgb) / <alpha-value>)',
+        'on-status-warning-strong': 'rgb(var(--on-status-warning-strong-rgb) / <alpha-value>)',
+        'on-status-danger-strong':  'rgb(var(--on-status-danger-strong-rgb) / <alpha-value>)',
         // Gold - the positive-milestone intent (certificates, "ready to
         // complete" stars, the guided Mark Complete action), reachable as
         // bg-gold, text-gold, border-gold, and the two gradient stops as

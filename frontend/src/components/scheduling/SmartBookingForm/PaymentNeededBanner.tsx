@@ -43,7 +43,7 @@ export const PaymentNeededBanner: React.FC<PaymentNeededBannerProps> = ({ studen
     return (
       <div className="flex items-start gap-2 p-3 bg-status-info-bg border border-status-info-border rounded-lg">
         <Handshake className="h-4 w-4 text-primary mt-0.5 flex-shrink-0" />
-        <div className="text-sm text-primary">
+        <div className="text-sm text-status-info-text">
           Payment arrangement on file. No payment is needed to book.
         </div>
       </div>

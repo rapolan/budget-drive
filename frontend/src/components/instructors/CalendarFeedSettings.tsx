@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Calendar, Copy, RefreshCw, Check, ExternalLink, ChevronDown, ChevronUp } from 'lucide-react';
 import { calendarFeedApi } from '@/api';
+import { Button } from '@/components/common/Button';
 
 interface CalendarFeedSettingsProps {
   instructorId: string;
@@ -108,10 +109,10 @@ export const CalendarFeedSettings: React.FC<CalendarFeedSettingsProps> = ({
                   type="button"
                   onClick={copyToClipboard}
                   title="Copy URL to clipboard"
-                  className={`px-3 py-2 rounded-lg transition-all flex items-center gap-1 ${
+                  className={`px-3 py-2 rounded-full transition-all flex items-center gap-1 ${
                     copied
-                      ? 'bg-status-success-text text-white'
-                      : 'bg-primary text-white hover:brightness-90 hover:bg-primary'
+                      ? 'bg-status-success-strong text-on-status-success-strong'
+                      : 'bg-action text-on-action hover:opacity-90'
                   }`}
                 >
                   {copied ? (
@@ -197,11 +198,11 @@ export const CalendarFeedSettings: React.FC<CalendarFeedSettingsProps> = ({
               <p className="text-sm text-tx-secondary mb-3">
                 Calendar sync is not set up yet for this instructor.
               </p>
-              <button
+              <Button
                 type="button"
                 onClick={() => setupMutation.mutate()}
                 disabled={setupMutation.isPending}
-                className="px-4 py-2 bg-primary text-white rounded-lg hover:brightness-90 hover:bg-primary transition-colors flex items-center gap-2 mx-auto"
+                className="mx-auto"
               >
                 {setupMutation.isPending ? (
                   <>
@@ -214,7 +215,7 @@ export const CalendarFeedSettings: React.FC<CalendarFeedSettingsProps> = ({
                     Enable Calendar Sync
                   </>
                 )}
-              </button>
+              </Button>
             </div>
           )}
         </div>

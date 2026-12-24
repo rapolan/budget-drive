@@ -2,10 +2,33 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ─── Brand colour tokens (set at runtime by TenantContext) ─────────────────── */
+/* ─── Accent: the school color, made readable (ARCHITECTURE section 99) ──────
+   utils/applyAccent.ts overwrites the five --accent-raw/-light-/-dark- values
+   on <html> when the school's color arrives. BOTH modes' shades are always
+   there and the .dark block below only picks between them, so a theme switch
+   needs no JavaScript, can't flash, and doesn't depend on which provider
+   renders first. The values here are the default color's (#3B82F6), used
+   signed out and until settings load; tokens.test.ts keeps them equal to what
+   accentColor() returns.
+     raw  - the school's own color. Decoration only (glows), never behind words.
+     soft - the tint behind selected items and avatars.
+     --color-primary-rgb (Tailwind `primary`) - the readable shade. Text,
+       borders, focus rings. Never a button background: that is `action`. */
 :root {
-  --color-primary: #3B82F6;
-  --color-primary-rgb: 59 130 246;
+  --accent-raw-rgb: 59 130 246;
+  --accent-light-soft-rgb: 224 235 254;
+  --accent-light-text-rgb: 10 89 218;
+  --accent-dark-soft-rgb: 31 54 94;
+  --accent-dark-text-rgb: 120 169 249;
+}
+
+/* .accent-scope: a part of the page showing another color than the school's
+   current one (the preview in Settings > Branding). */
+:root,
+.accent-scope {
+  --accent-soft-rgb: var(--accent-light-soft-rgb);
+  --color-primary-rgb: var(--accent-light-text-rgb);
+  --color-primary: rgb(var(--color-primary-rgb));
 }
 
 /* Translucent glass-panel border (modal headers/containers) - always white
@@ -23,24 +46,36 @@
    channel to a bare hex/var() string, only to channels it can interpolate). */
 :root {
   color-scheme: light;
-  --bg-base:        #f8fafc;
-  --bg-base-rgb:        248 250 252;
+  --bg-base:        #f4f6f9;
+  --bg-base-rgb:        244 246 249;
   --bg-surface:     #ffffff;
   --bg-surface-rgb:     255 255 255;
   --bg-surface-2:   #f1f5f9;
   --bg-surface-2-rgb:   241 245 249;
   --bg-surface-3:   #e2e8f0;
   --bg-surface-3-rgb:   226 232 240;
-  --border:         #e2e8f0;
-  --border-rgb:         226 232 240;
-  --border-strong:  #cbd5e1;
-  --border-strong-rgb:  203 213 225;
-  --text-primary:   #0f172a;
-  --text-primary-rgb:   15 23 42;
-  --text-secondary: #475569;
-  --text-secondary-rgb: 71 85 105;
-  --text-muted:     #64748b;
-  --text-muted-rgb:     100 116 139;
+  --border:         #e6eaf0;
+  --border-rgb:         230 234 240;
+  --border-strong:  #7f8b9d;
+  --border-strong-rgb:  127 139 157;
+  --text-primary:   #0b1220;
+  --text-primary-rgb:   11 18 32;
+  --text-secondary: #4b5768;
+  --text-secondary-rgb: 75 87 104;
+  --text-muted:     #556276;
+  --text-muted-rgb:     85 98 118;
+
+  /* Main buttons - near-black here, near-white in dark. Never the school
+     color, so they look the same and stay readable at every school. */
+  --action:         #0b1220;
+  --action-rgb:         11 18 32;
+  --on-action:      #ffffff;
+  --on-action-rgb:      255 255 255;
+
+  /* Strength of the school-color glow behind the page (AppLayout,
+     InstructorLayout). Muted text sits on it, so tokens.test.ts holds it to
+     4.5:1 for every color a school could pick. */
+  --glow-alpha: 0.1;
 
   /* Status/intent tokens - bg, text, and border per intent. Used by callout
      boxes, badges, and any UI communicating "this is informational / good /
@@ -112,73 +147,124 @@
   --status-danger-solid-rgb:  220 38 38;   /* red-600 */
 }
 
+/* Status "strong" pair - a button, badge or icon tile in a status color, with
+   the words that go on it (ARCHITECTURE section 99). Dark words on a bright
+   color in dark mode, like the main buttons. Never white on a -text color:
+   those turn light in dark mode. Hover is hover:brightness-90. */
+:root {
+  --status-success-strong-rgb:    22 101 52;
+  --on-status-success-strong-rgb: 255 255 255;
+  --status-warning-strong-rgb:    146 64 14;
+  --on-status-warning-strong-rgb: 255 255 255;
+  --status-danger-strong-rgb:     153 27 27;
+  --on-status-danger-strong-rgb:  255 255 255;
+}
+
 /* ─── Semantic surface/text tokens — dark mode ──────────────────────────────── */
-:root.dark {
-  color-scheme: dark;
-  --bg-base:        #0f172a;
-  --bg-base-rgb:        15 23 42;
-  --bg-surface:     #1e293b;
-  --bg-surface-rgb:     30 41 59;
-  --bg-surface-2:   #334155;
-  --bg-surface-2-rgb:   51 65 85;
-  --bg-surface-3:   #475569;
-  --bg-surface-3-rgb:   71 85 105;
-  --border:         #334155;
-  --border-rgb:         51 65 85;
-  --border-strong:  #475569;
-  --border-strong-rgb:  71 85 105;
-  --text-primary:   #f8fafc;
-  --text-primary-rgb:   248 250 252;
-  --text-secondary: #cbd5e1;
-  --text-secondary-rgb: 203 213 225;
-  --text-muted:     #94a3b8;
-  --text-muted-rgb:     148 163 184;
+/* Screen only: paper is white, so anything printed (certificate, receipt,
+   DL 803) keeps the light tokens above whatever the theme. */
+@media screen {
+  :root.dark,
+  :root.dark .accent-scope {
+    --accent-soft-rgb: var(--accent-dark-soft-rgb);
+    --color-primary-rgb: var(--accent-dark-text-rgb);
+  }
 
-  /* Status/intent tokens - dark-mode backgrounds are a deep muted tone, not
-     a pastel -50/-100 tint, so callouts read as "a colored box on a dark
-     page" instead of a light-mode box pasted on top. */
-  --status-info-bg:        #1e3a5f;
-  --status-info-bg-rgb:        30 58 95;
-  --status-info-text:      #93c5fd;
-  --status-info-text-rgb:      147 197 253;
-  --status-info-border:    #2c5282;
-  --status-info-border-rgb:    44 82 130;
-  --status-success-bg:     #1c3829;
-  --status-success-bg-rgb:     28 56 41;
-  --status-success-text:   #86efac;
-  --status-success-text-rgb:   134 239 172;
-  --status-success-border: #2f5540;
-  --status-success-border-rgb: 47 85 64;
-  --status-warning-bg:     #453214;
-  --status-warning-bg-rgb:     69 50 20;
-  --status-warning-text:   #fcd34d;
-  --status-warning-text-rgb:   252 211 77;
-  --status-warning-border: #6b4a1e;
-  --status-warning-border-rgb: 107 74 30;
-  --status-danger-bg:      #450a0a;
-  --status-danger-bg-rgb:      69 10 10;
-  --status-danger-text:    #fca5a5;
-  --status-danger-text-rgb:    252 165 165;
-  --status-danger-border:  #7f1d1d;
-  --status-danger-border-rgb:  127 29 29;
+  :root.dark {
+    color-scheme: dark;
+    --bg-base:        #0a0e17;
+    --bg-base-rgb:        10 14 23;
+    --bg-surface:     #151b28;
+    --bg-surface-rgb:     21 27 40;
+    --bg-surface-2:   #1b2333;
+    --bg-surface-2-rgb:   27 35 51;
+    --bg-surface-3:   #263043;
+    --bg-surface-3-rgb:   38 48 67;
+    --border:         #263043;
+    --border-rgb:         38 48 67;
+    --border-strong:  #64748b;
+    --border-strong-rgb:  100 116 139;
+    --text-primary:   #f1f5f9;
+    --text-primary-rgb:   241 245 249;
+    --text-secondary: #a9b6ca;
+    --text-secondary-rgb: 169 182 202;
+    --text-muted:     #94a3b8;
+    --text-muted-rgb:     148 163 184;
 
-  --status-terracotta-bg:        #3f1f13;
-  --status-terracotta-bg-rgb:        63 31 19;
-  --status-terracotta-text:      #fdba8c;
-  --status-terracotta-text-rgb:      253 186 140;
-  --status-terracotta-border:    #7c3a1d;
-  --status-terracotta-border-rgb:    124 58 29;
+    --action:         #f8fafc;
+    --action-rgb:         248 250 252;
+    --on-action:      #0b1220;
+    --on-action-rgb:      11 18 32;
+    --glow-alpha: 0.16;
 
-  --gold-bg:        #3d2e0f;
-  --gold-bg-rgb:        61 46 15;
-  --gold-text:      #fbbf24;
-  --gold-text-rgb:      251 191 36;
-  --gold-border:    #92660f;
-  --gold-border-rgb:    146 102 15;
-  --gold-gradient-from: #d4941f;
-  --gold-gradient-from-rgb: 212 148 31;
-  --gold-gradient-to:   #92660f;
-  --gold-gradient-to-rgb:   146 102 15;
+    /* Status/intent tokens - dark-mode backgrounds are a deep muted tone, not
+       a pastel -50/-100 tint, so callouts read as "a colored box on a dark
+       page" instead of a light-mode box pasted on top. */
+    --status-info-bg:        #1e3a5f;
+    --status-info-bg-rgb:        30 58 95;
+    --status-info-text:      #93c5fd;
+    --status-info-text-rgb:      147 197 253;
+    --status-info-border:    #2c5282;
+    --status-info-border-rgb:    44 82 130;
+    --status-success-bg:     #1c3829;
+    --status-success-bg-rgb:     28 56 41;
+    --status-success-text:   #86efac;
+    --status-success-text-rgb:   134 239 172;
+    --status-success-border: #2f5540;
+    --status-success-border-rgb: 47 85 64;
+    --status-warning-bg:     #453214;
+    --status-warning-bg-rgb:     69 50 20;
+    --status-warning-text:   #fcd34d;
+    --status-warning-text-rgb:   252 211 77;
+    --status-warning-border: #6b4a1e;
+    --status-warning-border-rgb: 107 74 30;
+    --status-danger-bg:      #450a0a;
+    --status-danger-bg-rgb:      69 10 10;
+    --status-danger-text:    #fca5a5;
+    --status-danger-text-rgb:    252 165 165;
+    --status-danger-border:  #7f1d1d;
+    --status-danger-border-rgb:  127 29 29;
+
+    --status-success-strong-rgb:    74 222 128;
+    --on-status-success-strong-rgb: 11 18 32;
+    --status-warning-strong-rgb:    251 191 36;
+    --on-status-warning-strong-rgb: 11 18 32;
+    --status-danger-strong-rgb:     248 113 113;
+    --on-status-danger-strong-rgb:  11 18 32;
+
+    --status-terracotta-bg:        #3f1f13;
+    --status-terracotta-bg-rgb:        63 31 19;
+    --status-terracotta-text:      #fdba8c;
+    --status-terracotta-text-rgb:      253 186 140;
+    --status-terracotta-border:    #7c3a1d;
+    --status-terracotta-border-rgb:    124 58 29;
+
+    --gold-bg:        #3d2e0f;
+    --gold-bg-rgb:        61 46 15;
+    --gold-text:      #fbbf24;
+    --gold-text-rgb:      251 191 36;
+    --gold-border:    #92660f;
+    --gold-border-rgb:    146 102 15;
+    --gold-gradient-from: #d4941f;
+    --gold-gradient-from-rgb: 212 148 31;
+    --gold-gradient-to:   #92660f;
+    --gold-gradient-to-rgb:   146 102 15;
+  }
+}
+
+/* Form boxes with no background class would show the browser's own dark grey.
+   :where() has no weight, so any bg-* class still wins. Disabled fields keep
+   the browser's disabled look; light mode is already white. */
+@layer base {
+  @media screen {
+    :where(.dark) :where(
+      input:not([type='checkbox'], [type='radio'], [type='color'], [type='range'], [type='file'], [type='button'], [type='submit'], [type='reset'], [type='image'], :disabled),
+      select:not(:disabled),
+      textarea:not(:disabled)
+    ) {
+      background-color: var(--bg-surface);
+    }
+  }
 }
 
 /* ─── Base styles ───────────────────────────────────────────────────────────── */
@@ -224,6 +310,20 @@ body {
    browser's default @page margin). */
 @media print {
   @page { margin: 0.5in; }
+
+  /* White paper behind the light tokens (see the @media screen block). */
+  :root {
+    --bg-base: #ffffff;
+    --bg-base-rgb: 255 255 255;
+  }
+
+  /* A color transition would start from the dark theme's value and be printed
+     part way through. */
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+  }
 }
 .sidebar-nav:hover { scrollbar-width: thin; }
 

@@ -6,6 +6,7 @@ import { SESSION_ENDED_MESSAGE, hasSessionEndedNotice, clearSessionEndedNotice }
 import { landingPathForRole } from '@/utils/roleRouting';
 import { safeReturnPath } from '@/utils/safeReturnPath';
 import { AuthPageShell, GlassInput } from '@/components/common';
+import { Button } from '@/components/common/Button';
 
 // Where to go after signing in: the page the visitor was bounced from,
 // INCLUDING its query string (an invite link is /accept-invite?token=...,
@@ -98,8 +99,8 @@ export const LoginPage: React.FC = () => {
       benefits={['Run your whole school from one dashboard', 'Scheduling, payments, and student records in sync']}
     >
       <div className="text-center mb-7">
-        <div className="inline-flex items-center justify-center w-14 h-14 bg-primary rounded-2xl shadow-lg mb-4">
-          <Car className="h-7 w-7 text-white" />
+        <div className="inline-flex items-center justify-center w-14 h-14 bg-accent-soft rounded-2xl shadow-lg mb-4">
+          <Car className="h-7 w-7 text-primary" />
         </div>
         <h1 className="text-2xl font-bold tracking-tight text-tx-primary">Sign in</h1>
         <p className="text-tx-secondary mt-1 text-sm">Sign in to your driving school account</p>
@@ -156,14 +157,14 @@ export const LoginPage: React.FC = () => {
           }
         />
 
-        <button
+        <Button
           type="submit"
           disabled={isSubmitting}
-          className="w-full h-12 bg-primary text-white rounded-[14px] font-medium hover:brightness-90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center"
+          className="w-full h-12"
         >
           {isSubmitting ? (
             <>
-              <svg className="animate-spin -ml-1 mr-2 h-5 w-5 text-white" fill="none" viewBox="0 0 24 24">
+              <svg className="animate-spin -ml-1 h-5 w-5" fill="none" viewBox="0 0 24 24">
                 <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
               </svg>
@@ -172,7 +173,7 @@ export const LoginPage: React.FC = () => {
           ) : (
             'Sign In'
           )}
-        </button>
+        </Button>
       </form>
 
       <div className="mt-6 text-center">

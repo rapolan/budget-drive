@@ -5,6 +5,7 @@ import { guardiansApi } from '@/api';
 import type { Guardian, CreateGuardianInput, LinkedStudent } from '@/types';
 import { formatPhoneNumber } from '@/utils/phoneFormat';
 import { EmptyState, LoadingSpinner } from '@/components/common';
+import { Button } from '@/components/common/Button';
 
 interface GuardianModalProps {
   guardian: Guardian | null;
@@ -113,7 +114,7 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
         <div className="sticky top-0 bg-surface/40 backdrop-blur-xl border-b border-edge-glass/40 px-6 py-4 z-10">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="h-12 w-12 rounded-full bg-primary text-white flex items-center justify-center font-semibold text-lg flex-shrink-0">
+              <div className="h-12 w-12 rounded-full bg-accent-soft text-primary flex items-center justify-center font-semibold text-lg flex-shrink-0">
                 {isEditing ? initials : <User className="h-5 w-5" />}
               </div>
               <div className="min-w-0">
@@ -206,17 +207,16 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
               >
                 Cancel
               </button>
-              <button
+              <Button
                 type="submit"
                 disabled={createMutation.isPending || updateMutation.isPending || !hasContact}
-                className="px-6 py-2.5 bg-primary text-white text-sm font-medium rounded-lg hover:brightness-90 hover:bg-primary disabled:bg-surface3 disabled:text-tx-muted disabled:cursor-not-allowed transition-colors"
               >
                 {createMutation.isPending || updateMutation.isPending
                   ? 'Saving...'
                   : isEditing
                   ? 'Save Changes'
                   : 'Create Guardian'}
-              </button>
+              </Button>
             </div>
           </form>
 
@@ -249,14 +249,13 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
                   title="No students linked to this guardian yet"
                   action={
                     onEnrollAnother && (
-                      <button
+                      <Button
                         type="button"
                         onClick={handleEnrollAnother}
-                        className="flex items-center rounded-md bg-primary px-4 py-2 text-white hover:brightness-90 hover:bg-primary transition-colors"
                       >
-                        <Plus className="mr-2 h-4 w-4" />
+                        <Plus className="h-4 w-4" />
                         Enroll a student
-                      </button>
+                      </Button>
                     )
                   }
                 />

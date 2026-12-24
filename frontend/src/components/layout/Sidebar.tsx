@@ -218,7 +218,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
             name: tenantName,
             type: tenantType,
             logoUrl: settings?.logoUrl,
-            primaryColor: settings?.primaryColor || '#3B82F6',
           }}
           memberships={mockMemberships}
           onSwitchAccount={handleSwitchAccount}
@@ -295,7 +294,7 @@ const ApprovalsBadge: React.FC = () => {
   const label = data && data.waiting ? 'waiting for approval' : 'of your requests waiting';
   return (
     <span
-      className="ml-auto rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-white"
+      className="ml-auto rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-primary"
       title={`${count} ${label}`}
     >
       {count}

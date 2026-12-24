@@ -418,7 +418,7 @@ describe('Settings - General tab numeric field coercion', () => {
     fireEvent.click(screen.getByRole('button', { name: /general/i }));
 
     const activeButton = await screen.findByRole('button', { name: '8h' });
-    expect(activeButton.className).toContain('bg-primary');
+    expect(activeButton.className).toContain('bg-accent-soft');
   });
 
   it('shows the matching quick-select as active when standardLessonLengthMinutes arrives as a numeric string', async () => {
@@ -427,7 +427,7 @@ describe('Settings - General tab numeric field coercion', () => {
     fireEvent.click(screen.getByRole('button', { name: /general/i }));
 
     const activeButton = await screen.findByRole('button', { name: '90m' });
-    expect(activeButton.className).toContain('bg-primary');
+    expect(activeButton.className).toContain('bg-accent-soft');
   });
 });
 
@@ -601,6 +601,75 @@ describe('Settings - Branding tab label association (accessibility)', () => {
     fireEvent.click(screen.getByRole('button', { name: /branding/i }));
 
     expect(await screen.findByLabelText(/logo url/i)).toBeInTheDocument();
+  });
+});
+
+// docs/ARCHITECTURE.md section 99: the hex box used to let a half-typed
+// "#3" be saved as the school color.
+describe('Settings - Branding tab school color', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockTenantSettings = { ...MOCK_SETTINGS, logoUrl: '', primaryColor: '#059669' };
+    mockRefreshSettings.mockResolvedValue(undefined);
+    mockSchedulingSettingsLoad();
+    vi.mocked(tenantsApi.updateSettings).mockResolvedValue({ success: true, data: {} as never });
+  });
+  afterEach(() => {
+    mockTenantSettings = MOCK_SETTINGS;
+  });
+
+  function openBranding() {
+    renderSettingsPage();
+    fireEvent.click(screen.getByRole('button', { name: /branding/i }));
+    return {
+      hex: screen.getByTitle('Brand color hex value') as HTMLInputElement,
+      save: screen.getByRole('button', { name: 'Save Branding' }),
+    };
+  }
+
+  it('Save is off while the hex is half typed, with a message linked to the box', async () => {
+    const { hex, save } = openBranding();
+    expect(save).toBeEnabled();
+    expect(hex).toHaveAttribute('aria-invalid', 'false');
+
+    fireEvent.change(hex, { target: { value: '#3' } });
+    expect(save).toBeDisabled();
+    expect(hex).toHaveAttribute('aria-invalid', 'true');
+    expect(hex).toHaveAccessibleDescription(/finish the color code/i);
+    fireEvent.click(save);
+    expect(tenantsApi.updateSettings).not.toHaveBeenCalled();
+
+    fireEvent.change(hex, { target: { value: '#FACC15' } });
+    expect(hex).not.toHaveAccessibleDescription(/finish the color code/i);
+    fireEvent.click(save);
+    await waitFor(() => expect(tenantsApi.updateSettings).toHaveBeenCalledWith({ logoUrl: '', primaryColor: '#FACC15' }));
+  });
+
+  it('a preset completes a half-typed color', async () => {
+    const { hex, save } = openBranding();
+    fireEvent.change(hex, { target: { value: '#3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Midnight' }));
+    expect(hex.value).toBe('#1E40AF');
+    expect(save).toBeEnabled();
+  });
+
+  it('a bad color already stored shows as the default and can be replaced', async () => {
+    mockTenantSettings = { ...MOCK_SETTINGS, logoUrl: '', primaryColor: '#3' };
+    const { hex, save } = openBranding();
+    expect(hex.value).toBe('#3B82F6');
+    fireEvent.click(screen.getByRole('button', { name: 'Emerald' }));
+    fireEvent.click(save);
+    await waitFor(() => expect(tenantsApi.updateSettings).toHaveBeenCalledWith({ logoUrl: '', primaryColor: '#059669' }));
+  });
+
+  it("the preview shows the picked color's shades, with the main button in the action pair", () => {
+    const { hex } = openBranding();
+    fireEvent.change(hex, { target: { value: '#FACC15' } });
+    const preview = screen.getByTestId('brand-color-preview');
+    expect(preview.style.getPropertyValue('--accent-raw-rgb')).toBe('250 204 21');
+    expect(within(preview).getByText('Main button')).toHaveClass('bg-action', 'text-on-action');
+    expect(within(preview).getByText('Selected')).toHaveClass('bg-accent-soft', 'text-primary');
+    expect(within(preview).getByText('Link')).toHaveClass('text-primary');
   });
 });
 
@@ -894,7 +963,7 @@ describe('Settings - number boxes show what is typed, save exactly that', () => 
     // Give the load effect every chance to swap it for a fallback.
     await new Promise((r) => setTimeout(r, 50));
     expect(box.value).toBe('0');
-    expect(screen.getByRole('button', { name: /^none$/i }).className).toMatch(/bg-primary/);
+    expect(screen.getByRole('button', { name: /^none$/i }).className).toMatch(/bg-accent-soft/);
   });
 
   it.each([

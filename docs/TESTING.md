@@ -3872,6 +3872,33 @@ On main's code 12 of 16 failed. No existing test was changed.
 
 ---
 
+### 2.137 New shared look, light and dark (redesign PR 1)
+
+**What changed:** ARCHITECTURE.md §99. Main buttons use the `action` pair, the school color became a contrast-adjusted accent, printing always uses the light tokens, and the server checks the school color.
+
+**New tests:**
+- `utils/accentColor.test.ts`: the six presets plus `#FACC15`, `#F9A8D4`, `#ffffff`, `#000000` and invalid input, in both modes. Text on the tint is at least 5:1; on `surface` and `appbg` at least 4.5:1.
+- `__tests__/tokens.test.ts`: reads `index.css` and measures the action pair, the three text tokens and every status pair at 4.5:1, the three `strong` pairs at 4.5:1 at rest and on hover, `edge-strong` at 3:1, muted text on the glow, the `-rgb` companions, that no dark token applies in print, and which form boxes the dark-mode base rule covers.
+- `contexts/accentTheme.test.tsx`: the accent follows a theme change and a school color change.
+- `__tests__/solidPrimaryWithWhite.test.ts`: fails if any source file pairs a solid `bg-primary`, or a `bg-status-*-text`, with `text-white`.
+- `common/Button.test.tsx`, and four Branding tests in `Settings.test.tsx` (a half-typed code can't be saved; a bad stored color can be replaced).
+- Backend, real database (skipped without `TEST_DATABASE_URL`): `schoolColorRealDb.integration.test.ts` (11 tests). `#3`, `red`, `#12345G` and a number give 400 and leave the row alone; a valid color saves; absent is unchanged; admin gets 403; a second school is unaffected.
+
+**Failing first, on main's code:** 8 of the 11 backend tests, and 30 frontend tests. The status-color and form-box tests came in a follow-up commit; 24 of them failed on the commit before it, where the guard listed 21 places.
+
+**Existing tests changed** (the look they pinned is what changed; each now checks the selected state's new class, `bg-accent-soft`): `LessonsCalendarView.hostileClock`, `SetupStep`, `Payments`, `Payments.allTime`, `Settings`. None was removed.
+
+**Suites:**
+- backend: 2289 passed, 0 failed, 223 files, against the local database.
+- frontend: 1759 passed, 126 files, under both `TZ=UTC` and `TZ=America/Los_Angeles`.
+- tsc, lint (0 errors) and build are clean in both packages.
+
+**Click-through** (local fake data, 375 px and desktop, light and dark; `frontend/e2e-screenshots/shared-look.spec.ts` with `playwright.shared-look.config.ts`, against `npm run local-env`): owner, staff and instructor pages, then Dashboard and booking with `#1E40AF` and `#FACC15`. The spec takes the screenshots and fails on sideways scrolling, clipped button text, or a window's button that can't be reached. One overflow is allowed by name because main has it too: the student record at 375 px (125 px).
+
+**By hand:** in dark mode, open a certificate, a payment receipt and a DL 803 and use the browser's print preview: dark words on white paper.
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.

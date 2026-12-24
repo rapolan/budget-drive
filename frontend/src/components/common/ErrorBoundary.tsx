@@ -1,5 +1,6 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
 import { AlertTriangle, RefreshCw, Home } from 'lucide-react';
+import { Button } from '@/components/common/Button';
 
 interface Props {
   children: ReactNode;
@@ -102,13 +103,12 @@ export class ErrorBoundary extends Component<Props, State> {
 
             {/* Action buttons */}
             <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
-              <button
+              <Button
                 onClick={this.handleReset}
-                className="flex items-center justify-center gap-2 px-6 py-3 bg-primary text-white rounded-lg hover:brightness-90 hover:bg-primary hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-all font-medium"
               >
                 <RefreshCw className="w-5 h-5" />
                 Try Again
-              </button>
+              </Button>
               <button
                 onClick={this.handleGoHome}
                 className="flex items-center justify-center gap-2 px-6 py-3 bg-surface border-2 border-edge-strong text-tx-secondary rounded-lg hover:bg-surface2 hover:border-edge-strong hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-edge-strong focus:ring-offset-2 transition-all font-medium"

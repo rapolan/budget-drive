@@ -663,10 +663,10 @@ describe('Payments page - payments-phase1: period summary panel', () => {
 
     await waitFor(() => {
       const thisMonthButton = screen.getByRole('button', { name: /^this month$/i });
-      expect(thisMonthButton.className).toContain('bg-primary');
+      expect(thisMonthButton.className).toContain('bg-accent-soft');
     });
     const allTimeButton = screen.getByRole('button', { name: /^all time$/i });
-    expect(allTimeButton.className).not.toContain('bg-primary');
+    expect(allTimeButton.className).not.toContain('bg-accent-soft');
   });
 
   it('"All Time" remains available and, once explicitly chosen, is not overridden back to "This Month"', async () => {
@@ -675,15 +675,15 @@ describe('Payments page - payments-phase1: period summary panel', () => {
     renderPage();
     await screen.findAllByText('Test Student');
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /^this month$/i }).className).toContain('bg-primary');
+      expect(screen.getByRole('button', { name: /^this month$/i }).className).toContain('bg-accent-soft');
     });
 
     fireEvent.click(screen.getByRole('button', { name: /^all time$/i }));
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /^all time$/i }).className).toContain('bg-primary');
+      expect(screen.getByRole('button', { name: /^all time$/i }).className).toContain('bg-accent-soft');
     });
-    expect(screen.getByRole('button', { name: /^this month$/i }).className).not.toContain('bg-primary');
+    expect(screen.getByRole('button', { name: /^this month$/i }).className).not.toContain('bg-accent-soft');
   });
 
   it('clicking "Today" re-queries the period summary with the tenant\'s own today (hostile-clock)', async () => {
