@@ -7,7 +7,9 @@ import {
 } from 'lucide-react';
 import { studentsApi, lessonsApi, instructorsApi, guardiansApi, feeFlagsApi, enrollmentsApi, certificatesApi, classroomApi, dashboardApi, approvalsApi } from '@/api';
 import { newApprovalRequest } from '@/api/approvals';
-import type { Student, CreateStudentInput, Guardian, GuardianCandidate, GuardianRelationship, Lesson, ProgramType } from '@/types';
+import type { Student, CreateStudentInput, Guardian, GuardianCandidate, GuardianRelationship, Lesson, ProgramType, StudentChanges } from '@/types';
+import { changesOf, pickupUnused, withOldAddress } from './edit/studentChanges';
+import { same, type Values } from './edit/useEditForm';
 import { StudentProgressCard } from './StudentProgressCard';
 import { LessonHistoryTimeline } from './LessonHistoryTimeline';
 import { GuardianSubPanel, type DisplayGuardian } from './GuardianSubPanel';
@@ -55,6 +57,10 @@ type GuardianSelectionMode = 'fields' | 'search' | 'selected-existing';
 type StagedGuardian =
   | { key: string; mode: 'existing'; guardianId: string; display: GuardianCandidate; relationship: GuardianRelationship | ''; isPrimary: boolean }
   | { key: string; mode: 'new'; firstName: string; lastName: string; email: string; phone: string; relationship: GuardianRelationship | ''; isPrimary: boolean };
+
+/** The form as the edit panels compare and send it (§112); the full name follows from its parts. */
+const asValues = ({ fullName: _fullName, initialEnrollment: _initialEnrollment, ...fields }: CreateStudentInput): Values =>
+  Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, typeof value === 'boolean' ? value : String(value ?? '')]));
 
 let stagedGuardianKeySeq = 0;
 function nextStagedGuardianKey(): string {
@@ -588,11 +594,10 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     }
   }, [formData.dateOfBirth, student, defaultHoursRequired, adultHoursDefault, tenantNow?.today]);
 
-  // The Training Hours the edit form opened with: an edit sends hoursRequired
-  // only when it changed (§87), so leaving the box alone never asks the
-  // server to change hours it can't (no active behind-the-wheel program, or
-  // a certificate on file).
-  const openedHoursRequired = React.useRef<number | undefined>(undefined);
+  // What the edit form opened with: an edit sends only what is different from
+  // it (§113), so it never puts back what a colleague changed meanwhile, and
+  // never asks the server for hours it can't change (§87).
+  const openedWith = React.useRef<Values>({});
 
   useEffect(() => {
     if (student) {
@@ -601,8 +606,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
       // Number(): the API sends Postgres numeric as "6.00" - the box shows 6
       // and "unchanged" compares numbers (section 91).
       const hours = hoursOnFile(student, defaultHoursRequired);
-      openedHoursRequired.current = hours;
-      setFormData({
+      const onFile: CreateStudentInput = {
         fullName: student.fullName,
         firstName: student.firstName || '',
         lastName: student.lastName || '',
@@ -639,8 +643,13 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
           ? new Date(student.learnerPermitExpiration).toISOString().split('T')[0]
           : '',
         notes: student.notes || '',
-      });
-      if (student.emergencyContactFirstName || student.emergencyContactLastName || student.emergencyContactPhone) {
+      };
+      openedWith.current = asValues(onFile);
+      setFormData(onFile);
+      if (
+        student.emergencyContactFirstName || student.emergencyContactLastName || student.emergencyContactPhone ||
+        student.emergencyContact2FirstName || student.emergencyContact2LastName || student.emergencyContact2Phone
+      ) {
         setEmergencyContactEnabled(true);
       }
     }
@@ -707,7 +716,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   });
 
   const updateMutation = useMutation({
-    mutationFn: (data: CreateStudentInput) => studentsApi.update(student!.id, data),
+    mutationFn: (changes: StudentChanges) => studentsApi.update(student!.id, changes),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['students'] });
       onClose();
@@ -1245,15 +1254,34 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
       return;
     }
 
+    if (isEditing) {
+      const values = asValues(formData);
+      const changed = Object.keys(values).filter((key) => !same(key, values[key], openedWith.current[key] ?? '') && !pickupUnused(key, values));
+      if (changed.length === 0) return onClose();
+      const changes = changesOf(...withOldAddress(values, changed, student?.address));
+      // Same rule as the server (section 91), only for hours that changed.
+      const hoursProblem = changes.hoursRequired == null ? null : trainingHoursProblem(changes.hoursRequired);
+      const nameProblem = 'fullName' in changes && !(changes.firstName && changes.lastName) ? 'Enter a first and last name.' : null;
+      if (nameProblem || hoursProblem) {
+        setValidationError(nameProblem ?? hoursProblem!);
+        return;
+      }
+      try {
+        await updateMutation.mutateAsync(changes);
+      } catch {
+        // Shown from updateMutation.error (the server's own reason); the form
+        // stays open with what was typed.
+      }
+      return;
+    }
+
     // Generate fullName from structured fields
     const generatedFullName = fullNameOf(formData.firstName, formData.middleName, formData.lastName);
 
     const submitData: CreateStudentInput = {
       ...formData,
       fullName: generatedFullName,
-      initialEnrollment: isEditing
-        ? undefined
-        : initialProgramType === 'driver_education'
+      initialEnrollment: initialProgramType === 'driver_education'
         ? {
             programType: 'driver_education',
             deDeliveryMode: initialDeliveryMode ?? 'classroom',
@@ -1261,9 +1289,6 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
           }
         : { programType: 'driver_training' },
     };
-    if (isEditing && submitData.hoursRequired === openedHoursRequired.current) {
-      delete submitData.hoursRequired;
-    }
     // Same rule as the server (section 91), only for hours actually being
     // sent from the box on screen (a Driver Education create hides it).
     if (!isDriverEducationCreate && submitData.hoursRequired !== undefined && submitData.hoursRequired !== null) {
@@ -1275,15 +1300,8 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     }
 
     let newStudentId: string | undefined;
-    if (!isEditing && stagedGuardians.length > 0) {
+    if (stagedGuardians.length > 0) {
       newStudentId = await submitWithStagedGuardians(submitData);
-    } else if (isEditing) {
-      try {
-        await updateMutation.mutateAsync(submitData);
-      } catch {
-        // Shown from updateMutation.error (the server's own reason); the form
-        // stays open with what was typed.
-      }
     } else {
       const response = await createMutation.mutateAsync(submitData);
       newStudentId = response.data?.id;
@@ -1299,7 +1317,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     // state already drives the recovery UI, and mutateAsync's rethrow
     // would otherwise be an unhandled rejection with nothing further for
     // handleSubmit itself to do about it.
-    if (!isEditing && newStudentId && initialProgramType === 'driver_education' && initialDeliveryMode === 'classroom' && initialCohortId) {
+    if (newStudentId && initialProgramType === 'driver_education' && initialDeliveryMode === 'classroom' && initialCohortId) {
       try {
         await joinCohortAfterCreateMutation.mutateAsync({ studentId: newStudentId, cohortId: initialCohortId });
       } catch {

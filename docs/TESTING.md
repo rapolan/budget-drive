@@ -4244,6 +4244,27 @@ It sets the pictures' day of 18 lessons with the school's clock in the morning, 
 
 ---
 
+### 2.154 The second emergency contact, and the full form saves only what changed (fix/second-emergency-contact)
+
+**Automated, backend** (needs `TEST_DATABASE_URL`): `cd backend && npx vitest run secondEmergencyContactRealDb caseConversion studentEmailOptional`
+
+- `secondEmergencyContactRealDb`: looks at the **answer**, not only at the database. A second contact is saved and read back under the right names from every route that returns a student; the whole form's data sent back keeps it; only the phone changes; notes and address by two people are both kept; emptied is really empty. A taken email is a 409 with the reason on create and update, also for two saves at the same moment, and another school may use it. An instructor gets no emergency contact on any instructor route, under old or new names. It is in no log.
+- `caseConversion`: digits, several digits, no digits, and every column of every migration there and back.
+
+**Automated, frontend:** `cd frontend && npx vitest run src/components/students src/pages/Student` (also with `TZ=America/Los_Angeles`)
+
+- `StudentModal.edit.test.tsx`: the full form sends only what changed, field by field; nothing changed sends nothing; emptied is `null`; a refusal keeps what was typed.
+- `Student.edit.test.tsx`: the second contact added and emptied in the panel; the taken email at its field.
+
+**By hand** (local fake data, `npm run local-env`), at 375px and 1366px:
+1. Open Owen Castillo, Contact and address, Edit, "Add a second emergency contact". Fill in a name and phone and save. **Pass looks like:** both emergency contacts on the page, also after a reload.
+2. "…", "Full form", "Save Changes" without changing anything. **Pass looks like:** the form closes, and the second contact is still on the page after a reload.
+3. Open the full form in one browser. In another, change the notes and save. Now change the street in the first and save. **Pass looks like:** both changes on the page.
+4. In Contact and address type another student's email and save. **Pass looks like:** "Another student already has this email" under the field, without a name.
+5. Empty the second contact's three fields and save. **Pass looks like:** it is gone from the page, and the first one is still there.
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.

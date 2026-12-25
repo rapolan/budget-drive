@@ -379,12 +379,16 @@ describe('a save that is refused or fails', () => {
     expect(sent(PUT)).toEqual([{ notes: 'Prefers evenings.' }, { notes: 'Prefers evenings.' }]);
   });
 
-  it('an email that fails may be another student\'s', async () => {
-    refuse(500);
+  it('an email that another student has: the reason is at the email, and what was typed stays', async () => {
+    refuse(409, 'Another student already has this email');
     await edit('Contact and address');
     type(box('Email', 'Student'), 'taken@example.com');
     await save();
-    expect(await screen.findByRole('alert')).toHaveTextContent('check whether another student already has this email');
+    await waitFor(() => expect(box('Email', 'Student')).toHaveAccessibleDescription('Another student already has this email'));
+    expect(box('Email', 'Student')).toBeInvalid();
+    expect(box('Email', 'Student')).toHaveFocus();
+    expect(box('Email', 'Student')).toHaveValue('taken@example.com');
+    expect(screen.queryByText(/didn't save/)).toBeNull();
   });
 
   it('a double click sends one request, and nothing closes while it is on its way', async () => {
@@ -719,5 +723,35 @@ describe('the small fixes on the page', () => {
     const rows = within(screen.getByRole('list', { name: 'More about Mia Minor' })).getAllByRole('button').map((b) => b.textContent);
     expect(rows[0]).toMatch(/^Lessons/);
     expect(rows[1]).toBe('NotesPrefers mornings. Nervous on the freeway.');
+  });
+});
+
+// The names as the real server sends them (backend secondEmergencyContactRealDb, §113).
+describe('the second emergency contact', () => {
+  const second = { emergencyContact2FirstName: 'Ed', emergencyContact2LastName: 'Two', emergencyContact2Phone: '(555) 010-0200' };
+
+  it('added in the panel, it is on the page', async () => {
+    await edit('Contact and address', mia({ emergencyContact2FirstName: null, emergencyContact2LastName: null, emergencyContact2Phone: null }));
+    school.after[PUT] = (body) => change('Mia Minor', body);
+    await press(button('Add a second emergency contact'));
+    type(box('First name', 'Second emergency contact'), 'Ed');
+    type(box('Last name', 'Second emergency contact'), 'Two');
+    type(box('Phone', 'Second emergency contact'), '5550100200');
+    await save();
+    await waitFor(gone);
+    expect(sent(PUT)).toEqual([second]);
+    expect(await screen.findByText('Ed Two')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Call Ed Two, (555) 010-0200' })).toBeInTheDocument();
+  });
+
+  it('emptied in the panel, it is really cleared: null for all three, and off the page', async () => {
+    await edit('Contact and address');
+    school.after[PUT] = (body) => change('Mia Minor', body);
+    for (const label of ['First name', 'Last name', 'Phone']) type(box(label, 'Second emergency contact'), '');
+    await save();
+    await waitFor(gone);
+    expect(sent(PUT)).toEqual([{ emergencyContact2FirstName: null, emergencyContact2LastName: null, emergencyContact2Phone: null }]);
+    await waitFor(() => expect(screen.queryByText('Ed Two')).toBeNull());
+    expect(screen.getByText('Em One')).toBeInTheDocument();
   });
 });

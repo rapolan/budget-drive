@@ -3665,14 +3665,16 @@ describe('StudentModal edit - Training Hours is saved when changed', () => {
 
   it('typing the same number back is "unchanged" too', async () => {
     const user = userEvent.setup();
-    renderModal(withHours(6));
+    const onClose = vi.fn();
+    renderModal(withHours(6), { onClose });
     const box = screen.getByTitle('Training hours required') as HTMLInputElement;
     await user.clear(box);
     await user.type(box, '6');
     save();
 
-    await waitFor(() => expect(studentsApi.update).toHaveBeenCalled());
-    expect(sentBody()).not.toHaveProperty('hoursRequired');
+    // Nothing changed at all: it closes without a request (§113).
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(studentsApi.update).not.toHaveBeenCalled();
   });
 
   it("the server's reason is shown when it refuses the change, and the form stays open", async () => {

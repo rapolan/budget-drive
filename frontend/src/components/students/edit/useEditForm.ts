@@ -11,7 +11,7 @@ export type Problems<T> = Partial<Record<Key<T> | 'general', string>>;
 export const TRY_AGAIN = "This didn't save. Try again.";
 
 /** Typing a phone number again the way the app writes it, or a space at the end, is no change. */
-const same = (key: string, a: string | boolean, b: string | boolean): boolean => {
+export const same = (key: string, a: string | boolean, b: string | boolean): boolean => {
   if (typeof a === 'boolean' || typeof b === 'boolean') return a === b;
   if (/phone/i.test(key) && a.trim() && b.trim()) return digits(a) === digits(b);
   return a.trim() === b.trim();
