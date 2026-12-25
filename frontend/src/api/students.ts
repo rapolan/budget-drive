@@ -6,6 +6,7 @@ import type {
   StudentGuardianLink,
   CreateStudentInput,
   CreateStudentWithGuardianInput,
+  StudentChanges,
   ApiResponse,
   PaginatedResponse,
   StudentLifecycleStatus,
@@ -255,7 +256,7 @@ export const studentsApi = {
     return response.data;
   },
 
-  update: async (id: string, data: Partial<CreateStudentInput>) => {
+  update: async (id: string, data: StudentChanges) => {
     const response = await apiClient.put<ApiResponse<Student>>(`/students/${id}`, data);
     return response.data;
   },

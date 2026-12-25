@@ -484,3 +484,13 @@ describe('LessonDetailsPanel - cost box shows what is typed, saves exactly that'
     expect(await savedCost()).toBe(0);
   });
 });
+
+// Below 420px "Cancel lesson" ran off the right edge (docs/ARCHITECTURE.md §112).
+describe('LessonDetailsPanel - on a narrow phone', () => {
+  it('the buttons go to the next line, each 44px high', async () => {
+    renderPanel();
+    const cancel = await screen.findByRole('button', { name: 'Cancel lesson' });
+    expect(cancel.parentElement).toHaveClass('flex-wrap');
+    for (const name of ['Complete', 'No-show', 'Cancel lesson']) expect(screen.getByRole('button', { name }).className).toMatch(/min-h-\[44px\](?!.*sm:min-h)/);
+  });
+});

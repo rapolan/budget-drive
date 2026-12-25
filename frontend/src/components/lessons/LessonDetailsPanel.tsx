@@ -581,7 +581,7 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
                 </Button>
               )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button type="button" variant="secondary" onClick={() => onComplete(lesson.id)}>
                 <CheckCircle className="h-3.5 w-3.5 text-status-success-text" />
                 Complete

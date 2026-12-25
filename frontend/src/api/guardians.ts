@@ -3,6 +3,7 @@ import type {
   Guardian,
   GuardianCandidate,
   CreateGuardianInput,
+  GuardianChanges,
   LinkedGuardian,
   LinkedStudent,
   StudentGuardianLink,
@@ -37,7 +38,7 @@ export const guardiansApi = {
     return response.data;
   },
 
-  update: async (id: string, data: Partial<CreateGuardianInput>) => {
+  update: async (id: string, data: GuardianChanges) => {
     const response = await apiClient.put<ApiResponse<Guardian>>(`/guardians/${id}`, data);
     return response.data;
   },

@@ -17,6 +17,7 @@ import { DropStudentDialog } from './DropStudentDialog';
 import { BalanceBox } from './BalanceBox';
 import { BalanceChip, LifecycleStatusChip } from './StudentHeaderChips';
 import { DuplicateGuardianConfirm } from '@/components/guardians/DuplicateGuardianConfirm';
+import { COULD_NOT_ADD, createGuardian, guardiansLike, useGuardianHints, useGuardianSearch } from '@/components/guardians/addGuardian';
 import { MarkFeesPaidDialog } from '@/components/fees/MarkFeesPaidDialog';
 import { StudentFeeHistory } from '@/components/fees/StudentFeeHistory';
 import { ModalShell } from '@/components/common/ModalShell';
@@ -29,11 +30,12 @@ import { formatShortDate, parseLocalDate, toDateOnlyString } from '@/utils/timeF
 import { calculateAge } from '@/utils/age';
 import { trainingHoursProblem } from '@/utils/trainingHours';
 import { needsTurning18Alert } from '@/utils/turning18';
+import { adultEmailProblem, defaultHoursOf, fullNameOf, hasRequiredContact as isReachable, hoursOnFile, isWholePhone } from '@/utils/studentRules';
+import { RELATIONSHIPS } from '@/utils/people';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import { isReadyToMarkComplete, MARK_COMPLETE_BUTTON_CLASSES } from '@/utils/studentActionEligibility';
 import { getNeedsAttentionReasons } from '@/utils/studentStatus';
 import { apiErrorCode, apiErrorMessage } from '@/utils/apiErrorMessage';
-import { useDebounce } from '@/hooks/useDebounce';
 
 type TabType = 'details' | 'progress' | 'enrollments' | 'history';
 
@@ -58,25 +60,6 @@ let stagedGuardianKeySeq = 0;
 function nextStagedGuardianKey(): string {
   stagedGuardianKeySeq += 1;
   return `staged-${stagedGuardianKeySeq}`;
-}
-
-const RELATIONSHIP_OPTIONS: { value: GuardianRelationship; label: string }[] = [
-  { value: 'mother', label: 'Mother' },
-  { value: 'father', label: 'Father' },
-  { value: 'grandparent', label: 'Grandparent' },
-  { value: 'legal_guardian', label: 'Legal Guardian' },
-  { value: 'other', label: 'Other' },
-];
-
-// Query-routing heuristic for the guardian search box - NOT matching logic
-// (Constraint B). findGuardianCandidates ANDs firstName/lastName/email/
-// phone together, so a single free-text box can only target one param at
-// a time; this just decides which one, the backend does all matching.
-function routeGuardianQuery(term: string): { firstName?: string; lastName?: string; email?: string; phone?: string } {
-  const trimmed = term.trim();
-  if (trimmed.includes('@')) return { email: trimmed };
-  if (/^[\d\s()+-]+$/.test(trimmed)) return { phone: trimmed };
-  return { lastName: trimmed };
 }
 
 export interface GuardianPrefill {
@@ -217,7 +200,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
 
   // Get default hours from tenant settings (California default is 6)
   // Number(): Postgres numeric arrives as "6.00" - the box must show 6 (section 91).
-  const defaultHoursRequired = Number(settings?.defaultHoursRequired ?? 6) || 6;
+  const defaultHoursRequired = defaultHoursOf(settings);
   const adultHoursDefault = 2; // Adults (18+) typically want fewer lessons
 
   // Fetch lessons - used by the progress/history tabs AND by the
@@ -466,7 +449,6 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     prefillFromGuardian ? 'selected-existing' : 'fields'
   );
   const [guardianQuery, setGuardianQuery] = useState('');
-  const debouncedGuardianQuery = useDebounce(guardianQuery, 400);
   const [selectedGuardianId, setSelectedGuardianId] = useState<string | null>(
     prefillFromGuardian?.guardianId ?? null
   );
@@ -548,12 +530,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   // itself renders, so the radio options always match what's on screen.
   const availableGuardiansForCopy: DisplayGuardian[] = isEditing ? editGuardianRows : stagedGuardianRows;
 
-  const { data: candidatesData } = useQuery({
-    queryKey: ['guardians', 'candidates', debouncedGuardianQuery],
-    queryFn: () => guardiansApi.findCandidates(routeGuardianQuery(debouncedGuardianQuery)),
-    enabled: isPickerOpen && guardianMode === 'search' && debouncedGuardianQuery.trim().length >= 2,
-  });
-  const candidates: GuardianCandidate[] = candidatesData?.data ?? [];
+  const candidates = useGuardianSearch(guardianQuery, isPickerOpen && guardianMode === 'search');
 
   // Inline match hint (item 2): while the user types into the blank
   // guardian fields, keep calling the same candidate endpoint the type-ahead
@@ -561,24 +538,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   // so a returning family's existing guardian can surface as an unobtrusive
   // suggestion instead of only being reachable through "Link existing
   // guardian". Debounced the same way as the search box.
-  const debouncedNewGuardianFields = useDebounce(newGuardianFields, 400);
-  const newGuardianHintQuery = useMemo(() => {
-    const firstName = debouncedNewGuardianFields.firstName.trim();
-    const lastName = debouncedNewGuardianFields.lastName.trim();
-    const email = debouncedNewGuardianFields.email.trim();
-    const phone = debouncedNewGuardianFields.phone.trim();
-    if (email) return { email };
-    if (phone) return { phone };
-    if (lastName) return { firstName: firstName || undefined, lastName };
-    return null;
-  }, [debouncedNewGuardianFields]);
-
-  const { data: newGuardianHintData } = useQuery({
-    queryKey: ['guardians', 'candidates', 'inline-hint', newGuardianHintQuery],
-    queryFn: () => guardiansApi.findCandidates(newGuardianHintQuery!),
-    enabled: isPickerOpen && guardianMode === 'fields' && newGuardianHintQuery !== null,
-  });
-  const newGuardianHintCandidates: GuardianCandidate[] = (newGuardianHintData?.data ?? []).slice(0, 3);
+  const newGuardianHintCandidates = useGuardianHints(newGuardianFields, isPickerOpen && guardianMode === 'fields');
 
   const handleSelectCandidate = (candidate: GuardianCandidate) => {
     setSelectedGuardianId(candidate.id);
@@ -640,10 +600,8 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
       // progress only carries them on the minors' hours track (§87).
       // Number(): the API sends Postgres numeric as "6.00" - the box shows 6
       // and "unchanged" compares numbers (section 91).
-      const hoursOnFile = Number(
-        student.activeEnrollment?.hoursRequired || student.progress?.hoursRequired || defaultHoursRequired
-      );
-      openedHoursRequired.current = hoursOnFile;
+      const hours = hoursOnFile(student, defaultHoursRequired);
+      openedHoursRequired.current = hours;
       setFormData({
         fullName: student.fullName,
         firstName: student.firstName || '',
@@ -672,7 +630,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
         emergencyContact2Phone: student.emergencyContact2Phone || '',
         // hoursRequired moved off the student onto their driver_training
         // enrollment - read via activeEnrollment / progress (above).
-        hoursRequired: hoursOnFile,
+        hoursRequired: hours,
         learnerPermitNumber: student.learnerPermitNumber || '',
         learnerPermitIssueDate: student.learnerPermitIssueDate
           ? new Date(student.learnerPermitIssueDate).toISOString().split('T')[0]
@@ -1168,10 +1126,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   // linkGuardianMutation.isPending, which is never reached if an earlier
   // await throws, so an unguarded throw here previously looked like the
   // button doing nothing at all.
-  function guardianActionErrorMessage(err: unknown): string {
-    const response = (err as { response?: { data?: { error?: string } } })?.response;
-    return response?.data?.error || "Couldn't add this guardian - try again.";
-  }
+  const guardianActionErrorMessage = (err: unknown): string => apiErrorMessage(err, COULD_NOT_ADD);
 
   // Edit-mode analogue of submitWithGuardian: the student already exists,
   // so a new guardian is created (or an existing one linked) via
@@ -1184,17 +1139,11 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
 
     try {
       if (guardianMode === 'fields' && !skipDuplicateCheck) {
-        const hasContact = newGuardianFields.email.trim() || newGuardianFields.phone.trim();
-        if (hasContact) {
-          const matchResult = await guardiansApi.findExactMatch({
-            email: newGuardianFields.email || undefined,
-            phone: newGuardianFields.phone || undefined,
-          });
-          if (matchResult.data && matchResult.data.length > 0) {
-            setDuplicateMatches(matchResult.data);
-            setShowDuplicateConfirm(true);
-            return; // halt - wait for an explicit choice in the confirm panel
-          }
+        const matches = await guardiansLike(newGuardianFields);
+        if (matches.length > 0) {
+          setDuplicateMatches(matches);
+          setShowDuplicateConfirm(true);
+          return; // halt - wait for an explicit choice in the confirm panel
         }
       }
 
@@ -1204,14 +1153,8 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
           relationship: guardianRelationship || undefined,
         });
       } else {
-        const createResult = await guardiansApi.create({
-          firstName: newGuardianFields.firstName || undefined,
-          lastName: newGuardianFields.lastName || undefined,
-          email: newGuardianFields.email || undefined,
-          phone: newGuardianFields.phone || undefined,
-        });
         await linkGuardianMutation.mutateAsync({
-          guardianId: createResult.data!.id,
+          guardianId: await createGuardian(newGuardianFields),
           relationship: newGuardianFields.relationship || undefined,
         });
       }
@@ -1257,12 +1200,9 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
         }
 
         if (!skipDuplicateCheck && (email || phone)) {
-          const matchResult = await guardiansApi.findExactMatch({
-            email: newGuardianFields.email || undefined,
-            phone: newGuardianFields.phone || undefined,
-          });
-          if (matchResult.data && matchResult.data.length > 0) {
-            setDuplicateMatches(matchResult.data);
+          const matches = await guardiansLike(newGuardianFields);
+          if (matches.length > 0) {
+            setDuplicateMatches(matches);
             setShowDuplicateConfirm(true);
             return; // halt - wait for an explicit choice in the confirm panel
           }
@@ -1299,16 +1239,14 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     // Email is required for adults (18+); optional for minors, whose
     // guardian's email is the contact. Mirrors the backend's age-gated
     // check in studentService.createStudent/updateStudent.
-    if (isAdult && !formData.email?.trim()) {
-      setValidationError('Email is required for adult students (18+)');
+    const emailProblem = adultEmailProblem(formData.email, isAdult);
+    if (emailProblem) {
+      setValidationError(emailProblem);
       return;
     }
 
     // Generate fullName from structured fields
-    const generatedFullName = [formData.firstName, formData.middleName, formData.lastName]
-      .filter(Boolean)
-      .join(' ')
-      .trim();
+    const generatedFullName = fullNameOf(formData.firstName, formData.middleName, formData.lastName);
 
     const submitData: CreateStudentInput = {
       ...formData,
@@ -1447,24 +1385,13 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     if (source) copyEmergencyContactFrom(source);
   };
 
-  // Validation helpers
-  const isValidPhone = (phone: string) => phone && phone.replace(/\D/g, '').length >= 10;
-  const isValidEmail = (email: string) => !!email && /\S+@\S+\.\S+/.test(email);
+  // The student's own phone or the emergency contact's.
+  const hasAtLeastOnePhone = isWholePhone(formData.phone) || isWholePhone(formData.emergencyContactPhone);
 
-  // Check if at least one contact phone is provided (student OR parent/guardian)
-  const hasAtLeastOnePhone = isValidPhone(formData.phone || '') || isValidPhone(formData.emergencyContactPhone || '');
-
-  // A minor's real point of contact is often their guardian, not the minor
-  // themselves - staged (create mode) or linked (edit mode) guardians, same
-  // list the sub-panel renders (see availableGuardiansForCopy above).
-  const hasGuardianContact = availableGuardiansForCopy.some(
-    g => isValidPhone(g.phone || '') || isValidEmail(g.email || '')
-  );
-
-  // Contact requirement: an adult always needs their own phone (email is
-  // covered separately by the isAdult clause below); a minor's own phone is
-  // only required when no guardian contact exists to fall back on.
-  const hasRequiredContact = isAdult ? hasAtLeastOnePhone : (hasAtLeastOnePhone || hasGuardianContact);
+  // A minor's real point of contact is often their guardian - staged (create
+  // mode) or linked (edit mode), the same list the sub-panel renders. An
+  // adult's email is covered separately by the isAdult clause below.
+  const hasRequiredContact = isReachable(formData, isAdult, availableGuardiansForCopy);
 
   // Create-mode only - editing an already-complete record should never
   // auto-scroll, since the user isn't filling it out top-to-bottom.
@@ -2331,7 +2258,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm bg-surface"
                         >
                           <option value="">Select relationship...</option>
-                          {RELATIONSHIP_OPTIONS.map((opt) => (
+                          {RELATIONSHIPS.map((opt) => (
                             <option key={opt.value} value={opt.value}>{opt.label}</option>
                           ))}
                         </select>

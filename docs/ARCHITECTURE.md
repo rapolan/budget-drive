@@ -4451,7 +4451,7 @@ Finish opens the same `FinishDialog`, always for the behind-the-wheel program.
 | | Lessons track | Hours track |
 |---|---|---|
 | Line, step `book`, a lesson done and nothing scheduled | "2 lessons done, none booked", for every role | as before |
-| Ring | the count alone, no arc, never green; read out as "2 lessons done", "No lessons yet" | as before |
+| Ring | the count alone, no arc; read out as "2 lessons done", "No lessons yet". Completed: a full green ring with a check mark (§112) | as before; completed the same |
 | Progress in the List (`view.progress`) | the same words | the bar |
 
 They follow the track, not the age, because it is the track that has no set total. A minor pinned to the lessons track gets the words too, but never the second button. `StudentProgressBar` itself is unchanged: the instructor's page uses it.
@@ -4466,7 +4466,7 @@ Tests: TESTING.md §2.151.
 
 **Before:** a click on a student opened `StudentModal`, an edit form with four tabs. To see when the next lesson is, you opened a form.
 
-**Now** `/students/:id` (`pages/Student.tsx`) is there to read. Everything on it that changes something opens a form or dialog that already existed. `StudentModal` still creates students and does all editing.
+**Now** `/students/:id` (`pages/Student.tsx`) is there to read. Everything on it that changes something opens a form or dialog that already existed. `StudentModal` still creates students. Editing is one part at a time (§112).
 
 ### Ways in and back
 
@@ -4474,7 +4474,7 @@ Tests: TESTING.md §2.151.
 |---|---|
 | A name, card or row on Students, its search, the Call panel's "Open student", the search on Home, the permit warning on Home, Lessons "Open student", Payments "View student record" | `/students/:id` |
 | Old links with `state: { openStudentId }` | `StudentsPage` sends them on with `replace`, so Back doesn't land on the link again |
-| "Edit" in the "…" menu, and "Add" on a card | the form, as before |
+| "Edit" in the "…" menu, and "Add" on a card | a panel for that part, or the form (§112) |
 
 - The address holds only the id. Nothing about the student goes into the address or the browser's storage.
 - **Back** is one step back in the history, or `/students` when the page was opened by its address. Students, Lessons and Payments keep what was on them with `useSamePlace` (§104), in memory only: open "Quiet", the search, the day, the filters, the scroll position. The pages already loaded are still in the query cache (kept for an hour).
@@ -4512,6 +4512,52 @@ On a phone "Take payment" and "Book a lesson" take the place of the usual bottom
 Who to call is the primary guardian for a minor and the student for an adult. Without a birth date nobody knows, so it is the student.
 
 Tests: TESTING.md §2.152.
+
+## 112. One part of a student at a time (feat/student-edit-parts)
+
+**Before:** "Edit" on `/students/:id` opened all of `StudentModal`, and saving sent every field again. A small change could put back what a colleague had just changed.
+
+**Now** each part opens its own panel (`components/students/edit/`), from the right on a laptop (440px) and over the whole screen on a phone. It has only that part's fields and sends only what was changed.
+
+| Opened by | Opens |
+|---|---|
+| "Edit" at Contact and address, "Edit" in the "…" menu (also on Students) | `ContactPanel`: name, phone, email, both addresses, both emergency contacts, guardians |
+| "Edit" at Permit and DMV, "Add" for a missing birth date | `PermitPanel`: birth date, permit number and dates, training hours |
+| "Edit" at Notes | `NotesPanel` |
+| "Add" for a missing guardian | `ContactPanel`, on "Add a parent or guardian" |
+| "Edit" at Programs, "Add" without a program | `StudentModal` on Enrollments, as before |
+| "Full form" in the "…" menu (owner, admin, staff) | `StudentModal` on Details |
+
+`StudentModal` still creates students and does programs, turning 18, fees, archive and hold.
+
+### Saving
+
+- `useEditForm` keeps what is typed apart from what is on file. A field counts as changed only while its trimmed value differs, so typing it back makes it unchanged. A student who is read again in the background changes the fields nobody touched, and no other.
+- `changesOf` (`studentChanges.ts`) makes the body of `PUT /students/:id`. The server already took part of a student. Nothing changed: no request.
+- An emptied field is sent as `null`, never `''`: `(tenant_id, email)` is unique, so two students with `''` would collide.
+- The name goes as first, middle, last and full name together, built by the same `fullNameOf` as in `StudentModal`. An emptied street also empties the old one-line `address`, which would otherwise show in its place.
+- **The rules are shared, not copied:** `utils/studentRules.ts` (adult email, who must be reachable, training hours) is used by `StudentModal` and the panels. The panels check only what was changed, so something that was already missing never stops another change. Permit order and hours locked by a certificate are the server's to say; its reason appears at the field.
+- One click, one request (`useSendOnce`, §109). A failed save keeps the panel and everything typed.
+- After a save the answer goes straight into the page, and students, lessons, payments and Home are read again.
+- X, Cancel, Escape, a click outside and the phone's Back all go through `useLeaving`: they ask "Leave without saving?" when something was typed. For Back, `useBackCloses` has `onHeld`, which puts the history step back and asks.
+- Nothing typed is kept anywhere: no draft, nothing in the address or the browser's storage.
+
+### Guardians
+
+Each change to a guardian is its own request and is saved at once, with "Saved" beside them; the panel says so. The calls, the duplicate check and "link or create separately" are the ones `StudentModal` uses (`components/guardians/addGuardian.ts`, `DuplicateGuardianConfirm`). Matching still happens on the server and linking is always a choice. If a guardian was created but linking failed, trying again only links.
+
+Editing someone who also belongs to another student names that student. The Save button waits for that answer; if it can't be read, the notice is a general one. A minor's only guardian can't be removed, as the server requires.
+
+### Also changed
+
+- **Ring:** a completed program is a full green ring with a check mark, read out as "Program completed", on the cards, in the list and on the page. "Completed" comes from the server's `progress` or `lifecycleStatus`, which send no lesson count. Dropped students keep theirs.
+- **Archived:** no "Book lesson" in the "…" menu, on both pages.
+- **Lesson window:** its buttons wrap, so "Cancel lesson" is on the screen at 320px.
+- **Order of the page:** laptop left Lessons, Notes, Payments, History; right Contact, Permit, Programs. Phone: Notes directly after Lessons, with the start of the note.
+
+`useVisibleArea` keeps Save above the phone's keyboard. No migration, no new dependency, and nothing about the server changed.
+
+Tests: TESTING.md §2.153.
 
 ---
 

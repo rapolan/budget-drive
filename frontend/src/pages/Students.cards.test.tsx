@@ -445,7 +445,10 @@ describe('the filters', () => {
     expect(card(name)).toHaveTextContent(words);
     expect(card(name).outerHTML).not.toMatch(/status-warning/);
     expect(within(card(name)).getAllByRole('button')).toHaveLength(2);
-    expect(await menu(name)).toEqual(expect.arrayContaining(['Edit', 'Book lesson', 'Delete']));
+    const items = await menu(name);
+    expect(items).toEqual(expect.arrayContaining(['Edit', 'Full form', 'Delete']));
+    // Archived: restored first (§112).
+    expect(items.includes('Book lesson')).toBe(word !== 'Archived');
     // The button says what is chosen, in words and with a mark.
     await user().keyboard('{Escape}');
     expect(button(`Filters: ${word}`)).toContainElement(screen.getByTestId('filter-mark'));
@@ -678,17 +681,25 @@ describe('Book, Add and Finish', () => {
     await waitFor(() => expect(nameButton('Layla Cook')).toHaveFocus());
   });
 
-  it.each([
-    ['no_birth_date', 'details'],
-    ['no_guardian', 'details'],
-    ['no_program', 'enrollments'],
-  ])('Add for %s opens the student on the %s tab', async (code, tab) => {
-    school.rows = [row('Bea Blank', add(code))];
+  it('Add without a program opens the form on its Enrollments tab', async () => {
+    school.rows = [row('Bea Blank', add('no_program'))];
     open();
     await findCard('Bea Blank');
     await press(step('Add', 'Bea Blank'));
     expect(screen.getByText('Record of Bea Blank')).toBeInTheDocument();
-    expect(screen.getByTestId('record')).toHaveAttribute('data-tab', tab);
+    expect(screen.getByTestId('record')).toHaveAttribute('data-tab', 'enrollments');
+  });
+
+  it.each([
+    ['no_birth_date', 'Edit permit and DMV', 'Birth date'],
+    ['no_guardian', 'Edit contact and address', 'Relationship'],
+  ])('Add for %s opens the panel "%s", where it is filled in', async (code, name, field) => {
+    school.rows = [row('Bea Blank', add(code, { dateOfBirth: code === 'no_guardian' ? minor.dateOfBirth : null }))];
+    open();
+    await findCard('Bea Blank');
+    await press(step('Add', 'Bea Blank'));
+    expect(within(await dialog(name)).getByLabelText(field)).toBeInTheDocument();
+    expect(screen.queryByTestId('record')).toBeNull();
   });
 
   it.each([
@@ -882,7 +893,7 @@ describe('every action the two old views had is still there', () => {
       localStorage.setItem('students_view', view.toLowerCase());
       school.rows = [everything()];
       open();
-      expect(await menu('Ada Adult')).toEqual(['Edit', 'Book lesson', 'Call, text or email', 'Mark complete', 'Mark fees paid', 'Waive fees', 'Drop student', 'Delete']);
+      expect(await menu('Ada Adult')).toEqual(['Edit', 'Book lesson', 'Call, text or email', 'Mark complete', 'Mark fees paid', 'Waive fees', 'Full form', 'Drop student', 'Delete']);
       cleanup();
     }
   });
@@ -892,7 +903,7 @@ describe('every action the two old views had is still there', () => {
     localStorage.setItem('students_view', view.toLowerCase());
     school.rows = [everything(), row('Owen Diaz', finish(minor))];
     open();
-    expect(await menu('Ada Adult')).toEqual(['Edit', 'Book lesson', 'Call, text or email', 'Mark fees paid']);
+    expect(await menu('Ada Adult')).toEqual(['Edit', 'Book lesson', 'Call, text or email', 'Mark fees paid', 'Full form']);
     // Completing is the owner's and the admins': said, but no button.
     expect(card('Owen Diaz')).toHaveTextContent('All lessons done');
     expect(within(card('Owen Diaz')).queryByRole('button', { name: /finish/i })).toBeNull();
@@ -925,7 +936,7 @@ describe('every action the two old views had is still there', () => {
   it('each one opens what it opened before', async () => {
     school.rows = [everything()];
     open();
-    await choose('Ada Adult', 'Edit');
+    await choose('Ada Adult', 'Full form');
     expect(screen.getByTestId('record')).toHaveAttribute('data-tab', 'details');
     await press(button('Close record'));
     await waitFor(() => expect(nameButton('Ada Adult')).toHaveFocus());
@@ -948,7 +959,7 @@ describe('every action the two old views had is still there', () => {
   it('no Drop student where the server says it does not apply', async () => {
     school.rows = [row('Ada Adult', { closeOutAvailable: false })];
     open();
-    expect(await menu('Ada Adult')).toEqual(['Edit', 'Book lesson', 'Call, text or email', 'Mark complete', 'Delete'].filter((i) => i !== 'Mark complete'));
+    expect(await menu('Ada Adult')).toEqual(['Edit', 'Book lesson', 'Call, text or email', 'Mark complete', 'Full form', 'Delete'].filter((i) => i !== 'Mark complete'));
   });
 
   it('the More button and the step are each at least 44px', async () => {
@@ -1088,7 +1099,7 @@ describe('who sees what', () => {
     school.rows = everyKind();
     open();
     expect(await findCard('Eli Foster')).toHaveTextContent('Owes $150');
-    await choose('Eli Foster', 'Edit');
+    await choose('Eli Foster', 'Full form');
     expect(screen.getByTestId('record')).toHaveAttribute('data-money', 'true');
     expect(screen.getByTestId('record')).toHaveAttribute('data-close-out', String(role !== 'staff'));
   });

@@ -361,11 +361,13 @@ See `docs/ARCHITECTURE.md` §24 for the full list and the evidence behind each d
 
 ### A Page for Every Student
 
-Clicking a student used to open a form with four tabs, although the office mostly wants three answers: when is the next lesson, what do they owe, and who do I call. Every student now has a page of their own that answers those first, with Text and Call right there, and everything else the school knows below it: lessons with the instructor's notes, payments and unpaid fees, contacts and family, permit and certificates, programs, notes and history. Nothing on it can be changed by accident. "Edit" opens the familiar form at the right place, and Book, Reschedule, Take a payment and Finish are one click away.
+Clicking a student used to open a form with four tabs, although the office mostly wants three answers: when is the next lesson, what do they owe, and who do I call. Every student now has a page of their own that answers those first, with Text and Call right there, and everything else the school knows below it: lessons with the instructor's notes, payments and unpaid fees, contacts and family, permit and certificates, programs, notes and history. Nothing on it can be changed by accident. Book, Reschedule, Take a payment and Finish are one click away.
 
 On a phone each part is a row with a short answer that opens over the whole screen, and the two buttons used most stay at the bottom. Back always returns to the same place in the list.
 
-See `docs/ARCHITECTURE.md` §111.
+"Edit" opens a small panel with only that part: contact and address with the guardians, permit and DMV, or the notes. Saving sends only what was changed, so two people can work on the same student without undoing each other's changes. If something can't be saved, the reason is shown next to it and nothing typed is lost, and closing with unsaved changes asks first. The complete form is still there as "Full form" in the "…" menu.
+
+See `docs/ARCHITECTURE.md` §111 and §112.
 
 ### A Dedicated Experience for Instructors
 

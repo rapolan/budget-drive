@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Calendar, CircleSlash, DollarSign, Edit, GraduationCap, LogOut, Phone, Trash2 } from 'lucide-react';
+import { Calendar, CircleSlash, ClipboardList, DollarSign, Edit, GraduationCap, LogOut, Phone, Trash2 } from 'lucide-react';
 import { guardiansApi } from '@/api';
 import type { OverviewStudent, StudentNextStep } from '@/api/students';
 import { ModalShell, type ActionMenuItem } from '@/components/common';
+import { ToastContainer } from '@/components/common/ToastContainer';
 import { MarkFeesPaidDialog } from '@/components/fees/MarkFeesPaidDialog';
 import { GuardianModal } from '@/components/guardians/GuardianModal';
 import { FocusTrap } from '@/components/home/FocusTrap';
@@ -15,9 +16,12 @@ import { RefundCreditDialog } from '@/components/payments/RefundCreditDialog';
 import { SmartBookingForm } from '@/components/scheduling/SmartBookingForm';
 import { DeleteStudentDialog } from '@/components/students/DeleteStudentDialog';
 import { DropStudentDialog } from '@/components/students/DropStudentDialog';
+import { StudentEditPanel, type EditPart } from '@/components/students/edit/StudentEditPanel';
 import { StudentModal, type GuardianPrefill } from '@/components/students/StudentModal';
 import { WriteOffDialog } from '@/components/students/WriteOffDialog';
+import { useBackCloses } from '@/hooks/useBackCloses';
 import { useSchoolClock } from '@/hooks/useSchoolClock';
+import { useToast } from '@/hooks/useToast';
 import type { Guardian, Lesson, LinkedStudent, Student } from '@/types';
 import { cardView, completable, studentName, type Viewer } from '@/utils/studentCards';
 import { bucketTimePreference } from '@/utils/timePreferenceBucket';
@@ -56,6 +60,7 @@ const from = (lesson: Lesson): Prefill => ({
   prefilledPickupAddress: lesson.pickupAddress || '',
 });
 const icon = 'h-4 w-4 shrink-0';
+const isArchived = (student: OverviewStudent) => Boolean(student.archivedAt) || student.lifecycleStatus === 'archived';
 
 interface Options {
   pageRef: React.RefObject<HTMLElement | null>;
@@ -86,12 +91,19 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
   const [record, setRecord] = useState<{ student: Student | null; tab: RecordTab; prefill?: GuardianPrefill } | null>(null);
   const [guardian, setGuardian] = useState<{ guardian: Guardian | null } | null>(null);
   const [announcement, setAnnouncement] = useState('');
+  const { toasts, removeToast, success } = useToast();
+  /** One part of the record in its own panel (§112). The phone's Back closes it, or asks. */
+  const [part, setPart] = useState<{ student: Student; addGuardian?: boolean } | null>(null);
+  const held = useRef(false);
+  const back = useRef(() => {});
+  const editing = useBackCloses<EditPart>(held, { as: 'edit', onHeld: () => back.current() });
+  const open = editing.open && part ? { ...part, part: editing.open } : null;
 
   // ---- Opening and closing -------------------------------------------------
 
   /** Who the panel is about, to give the focus back when it closes. */
   const about = useRef<{ opener: HTMLElement | null; studentId?: string }>({ opener: null });
-  const anyOpen = Boolean(panel || record || guardian);
+  const anyOpen = Boolean(panel || record || guardian || open);
   const remember = (studentId?: string) => {
     if (!anyOpen) about.current = { opener: document.activeElement as HTMLElement | null, studentId };
   };
@@ -118,6 +130,12 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
     remember(student?.id);
     setPanel(null);
     setRecord({ student, tab, prefill });
+  };
+  const openPart = (student: Student, which: EditPart, more: { addGuardian?: boolean } = {}) => {
+    remember(student.id);
+    setPanel(null);
+    setPart({ student, ...more });
+    editing.show(which);
   };
   const openGuardian = (picked: Guardian | null) => {
     remember();
@@ -166,7 +184,10 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
       case 'call': return show({ kind: 'call', student, followUp: true });
       case 'pay': return show({ kind: student.reason?.code === 'fee' ? 'fees' : 'pay', student });
       case 'book': return bookLesson(student, null);
-      case 'add': return openRecord(student, student.reason?.code === 'no_program' ? 'enrollments' : 'details');
+      case 'add':
+        if (student.reason?.code === 'no_birth_date') return openPart(student, 'permit');
+        if (student.reason?.code === 'no_guardian') return openPart(student, 'contact', { addGuardian: true });
+        return openRecord(student, 'enrollments');
       case 'finish': {
         const done = student.reason?.code === 'class_done' ? 'de' : 'btw';
         const item = finishItems(student).find((i) => i.key === `complete-${done}`);
@@ -179,8 +200,9 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
   const menuFor = (student: OverviewStudent): ActionMenuItem[] => [
     ...(canWrite
       ? [
-          { key: 'edit', label: 'Edit', icon: <Edit className={icon} />, onSelect: () => openRecord(student) },
-          { key: 'book', label: 'Book lesson', icon: <Calendar className={icon} />, onSelect: () => bookLesson(student, null) },
+          { key: 'edit', label: 'Edit', icon: <Edit className={icon} />, onSelect: () => openPart(student, 'contact') },
+          // Archived: the record is closed, and restored first (§67).
+          ...(isArchived(student) ? [] : [{ key: 'book', label: 'Book lesson', icon: <Calendar className={icon} />, onSelect: () => bookLesson(student, null) }]),
         ]
       : []),
     { key: 'contact', label: 'Call, text or email', icon: <Phone className={icon} />, onSelect: () => show({ kind: 'call', student, followUp: false }) },
@@ -196,6 +218,8 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
     ...(isManager && student.hasOutstandingFee
       ? [{ key: 'waive', label: 'Waive fees', icon: <CircleSlash className={icon} />, onSelect: () => openRecord(student, 'progress') }]
       : []),
+    // All of the record at once, with what no panel has.
+    ...(canWrite ? [{ key: 'full-form', label: 'Full form', icon: <ClipboardList className={icon} />, onSelect: () => openRecord(student) }] : []),
     ...(isManager && student.closeOutAvailable
       ? [{ key: 'close-out', label: 'Drop student', icon: <LogOut className={icon} />, onSelect: () => show({ kind: 'drop', student }) }]
       : []),
@@ -219,6 +243,23 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
           initialTab={record.tab}
           canCloseOut={isManager}
           canSeeMoney={viewer.canSeeMoney}
+        />
+      )}
+      {open && (
+        <StudentEditPanel
+          key={`${open.student.id}-${open.part}`}
+          student={findNow(open.student.id) ?? open.student}
+          part={open.part}
+          addGuardian={open.addGuardian}
+          today={today ?? ''}
+          held={held}
+          back={back}
+          fallbackRef={pageRef}
+          onClose={editing.close}
+          onSaved={(words) => {
+            success(words);
+            editing.close();
+          }}
         />
       )}
       {guardian && <GuardianModal guardian={guardian.guardian} onClose={() => setGuardian(null)} onEnrollAnother={enrollAnother} />}
@@ -317,11 +358,12 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
         onCloseOut={isManager ? (student) => show({ kind: 'drop', student }) : undefined}
       />
       <DropStudentDialog student={panel?.kind === 'drop' ? panel.student : null} onClose={close} />
+      <ToastContainer toasts={toasts} onClose={removeToast} />
     </>
   );
 
   return {
-    panel, anyOpen, announcement, dialogs, show, close, openRecord, openGuardian, bookLesson, moveLesson, step, menuFor,
+    panel, anyOpen, announcement, dialogs, show, close, openRecord, openPart, openGuardian, bookLesson, moveLesson, step, menuFor,
     openGuardianById: (id: string) => guardianById.mutate(id),
     announce: setAnnouncement,
     /** A guardian who was asked for and didn't come. */

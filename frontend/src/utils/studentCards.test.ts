@@ -102,4 +102,28 @@ describe('the ring', () => {
     expect(view).toMatchObject({ ring, line, progress: null });
     expect(view.steps).toHaveLength(1);
   });
+
+  // The server sends no count with a completed program (computeStudentProgress).
+  const completed = { progress: { track: 'completed', percentComplete: 100, displayLabel: 'Completed' }, activeEnrollment: null };
+  const CHECK = { text: '', spoken: 'Program completed', filled: 1, done: true, check: true };
+  it.each<[string, object]>([
+    ['a completed student', { ...completed, lifecycleStatus: 'completed' }],
+    ['completed in driver education only', { ...classroom(4), lifecycleStatus: 'completed' }],
+    ['archived after completing', { ...completed, lifecycleStatus: 'archived' }],
+  ])('%s: a full green ring with a check mark', (_who, over) => {
+    expect(see(over).ring).toEqual(CHECK);
+  });
+
+  it('behind the wheel completed, still in the class: the class', () => {
+    const both = { ...classroom(2), ...completed };
+    expect(see(both).ring).toMatchObject({ text: '2/4', spoken: '2 of 4 class days', done: false });
+    expect(see(both, manager, TODAY, 'btw').ring).toEqual(CHECK);
+  });
+
+  it('dropped: as before, and never "No lessons yet" when the lessons are done', () => {
+    expect(see({ ...btw(1, 3), lifecycleStatus: 'dropped' }).ring).toEqual({ text: '1/3', spoken: '1 of 3 lessons', filled: 1 / 3, done: false });
+    const ring = see({ ...completed, lifecycleStatus: 'dropped' }).ring;
+    expect(ring.spoken).not.toBe('No lessons yet');
+    expect(ring).toMatchObject({ text: '–', filled: 0, done: false });
+  });
 });
