@@ -5,6 +5,7 @@ import { dashboardApi, guardiansApi, studentsApi } from '@/api';
 import type { OverviewStudent } from '@/api/students';
 import { Button } from '@/components/common/Button';
 import { LoadError } from '@/components/home/ListCard';
+import { useSendOnce } from '@/hooks/useSendOnce';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { isMinor, mayHaveGuardians, type CardView } from '@/utils/studentCards';
 import { Sheet } from './Sheet';
@@ -95,6 +96,7 @@ export const CallPanel: React.FC<CallPanelProps> = ({ student, view, today, foll
     mutationFn: () => dashboardApi.dismissAlert(student.noShowAlert!.notificationId),
     onSuccess: () => saved(`No-show follow-up for ${name} dismissed`),
   });
+  const sendOnce = useSendOnce();
   const busy = contact.isPending || dismiss.isPending;
   const failed = contact.error ?? dismiss.error;
 
@@ -142,10 +144,10 @@ export const CallPanel: React.FC<CallPanelProps> = ({ student, view, today, foll
       )}
       <div className="flex flex-wrap gap-2.5 border-t border-edge pt-4">
         {followUp && canWrite && !contacted && (
-          <Button onClick={() => contact.mutate()} loading={contact.isPending} disabled={busy}>Mark as contacted</Button>
+          <Button onClick={() => sendOnce(() => contact.mutateAsync())} loading={contact.isPending} disabled={busy}>Mark as contacted</Button>
         )}
         {canWrite && student.noShowAlert && (
-          <Button variant="secondary" onClick={() => dismiss.mutate()} loading={dismiss.isPending} disabled={busy}>Dismiss no-show follow-up</Button>
+          <Button variant="secondary" onClick={() => sendOnce(() => dismiss.mutateAsync())} loading={dismiss.isPending} disabled={busy}>Dismiss no-show follow-up</Button>
         )}
         {onOpenStudent && <Button variant="secondary" onClick={onOpenStudent} disabled={busy}>Open student</Button>}
       </div>

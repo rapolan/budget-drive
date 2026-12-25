@@ -63,7 +63,8 @@ export const updateEnrollment = asyncHandler(async (req: Request, res: Response)
 
 /**
  * @route   POST /api/v1/enrollments/:id/complete
- * @desc    Mark an enrollment's program complete
+ * @desc    Mark an enrollment's program complete. Already complete: changes
+ *          nothing and returns the record as stored.
  * @access  Private
  */
 export const completeEnrollment = asyncHandler(async (req: Request, res: Response) => {
@@ -71,12 +72,12 @@ export const completeEnrollment = asyncHandler(async (req: Request, res: Respons
   const userId = req.user?.userId;
   const { id } = req.params;
 
-  const enrollment = await enrollmentService.markEnrollmentCompleted(id, tenantId, req.body, userId);
+  const { enrollment, alreadyComplete } = await enrollmentService.markEnrollmentCompleted(id, tenantId, req.body, userId);
 
   res.json({
     success: true,
     data: enrollment,
-    message: 'Enrollment marked complete',
+    message: alreadyComplete ? 'Already marked complete' : 'Enrollment marked complete',
   });
 });
 

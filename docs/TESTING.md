@@ -4167,6 +4167,23 @@ It sets the pictures' day of 18 lessons with the school's clock in the morning, 
 
 ---
 
+### 2.150 A program is completed once (fix/complete-once)
+
+**Automated, backend** (needs `TEST_DATABASE_URL`): `cd backend && npx vitest run completeOnceRealDb`
+
+- Completing again leaves date, person, reason and hash as they were; two requests held at the same row give one write and the same answer; a withdrawal at the same moment wins; complete, reopen, complete gives a new date; withdrawn, suspended and inactive are refused; birth date, guardian, roles and another school as before. With the old service, 7 of the 13 fail.
+
+**Automated, frontend:** `cd frontend && npx vitest run src/pages/Students.cards src/components/students/StudentModal`
+
+- A double click sends one request for "Confirm complete" (all three places), "Mark as contacted" and "Dismiss no-show follow-up", and after a failed request the button works again. Both clicks are sent inside one `act`, before React redraws: with two separate clicks the old code passes too.
+
+**By hand** (local fake data, as owner):
+1. Open Students in two tabs. In both, press **Finish** on the same student, so both ask to confirm. Confirm in the first, then in the second. **Pass looks like:** both close without an error, and the completion on the student's Enrollments tab is still the first one.
+2. Double-click **Confirm complete** with the browser's network panel open. **Pass looks like:** one `complete` request.
+3. Open a student's Enrollments tab in two tabs. Withdraw in the first; in the second choose Mark complete and confirm. **Pass looks like:** "This program was withdrawn, so it can't be marked complete."
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.

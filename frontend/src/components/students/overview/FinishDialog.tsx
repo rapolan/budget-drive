@@ -2,6 +2,7 @@ import React from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { enrollmentsApi } from '@/api';
 import { Button } from '@/components/common/Button';
+import { useSendOnce } from '@/hooks/useSendOnce';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { Sheet } from './Sheet';
 
@@ -23,6 +24,7 @@ export const FinishDialog: React.FC<{
       onDone();
     },
   });
+  const sendOnce = useSendOnce();
   const close = () => {
     if (!complete.isPending) onClose();
   };
@@ -37,7 +39,7 @@ export const FinishDialog: React.FC<{
       <div className="mt-5 flex justify-end gap-3">
         <Button variant="secondary" onClick={close} disabled={complete.isPending}>Cancel</Button>
         <Button
-          onClick={() => complete.mutate()}
+          onClick={() => sendOnce(() => complete.mutateAsync())}
           loading={complete.isPending}
           className="!bg-status-success-strong !text-on-status-success-strong hover:brightness-90"
         >
