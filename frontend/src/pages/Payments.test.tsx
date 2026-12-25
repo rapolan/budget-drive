@@ -976,7 +976,7 @@ describe('Payments page - payments-actions: record payment from history, and vie
     expect(screen.queryByText('Payment History')).not.toBeInTheDocument();
   });
 
-  it('"View student record" navigates to /students with the student id as deep-link state', async () => {
+  it('"View student record" opens their own page', async () => {
     (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [student({ id: 'student-xyz', paymentSummary: { totalPaid: 50, outstandingBalance: 50, paymentStatus: 'partial', creditBalance: 0 } })],
     });
@@ -989,7 +989,7 @@ describe('Payments page - payments-actions: record payment from history, and vie
 
     fireEvent.click(screen.getByRole('button', { name: /view student record/i }));
 
-    expect(mockNavigate).toHaveBeenCalledWith('/students', { state: { openStudentId: 'student-xyz' } });
+    expect(mockNavigate).toHaveBeenCalledWith('/students/student-xyz');
   });
 });
 

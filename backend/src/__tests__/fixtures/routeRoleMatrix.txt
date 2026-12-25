@@ -89,6 +89,7 @@ O A S V I  GET /api/v1/students/:id
 O A - - -  GET /api/v1/students/:id/close-out
 O A S V I  GET /api/v1/students/:id/enrollments
 O A S V I  GET /api/v1/students/:id/guardians
+O A S V I  GET /api/v1/students/:id/overview
 O A S - -  GET /api/v1/students/:id/write-offs
 O A S V -  GET /api/v1/students/:studentId/fee-flags
 O A S V -  GET /api/v1/students/:studentId/fee-flags/history

@@ -84,6 +84,15 @@ const TARGET_FILES = [
   'src/utils/studentCards.ts',
   'src/hooks/useStudentOverview.ts',
   'src/components/students/overview/CallPanel.tsx',
+  'src/hooks/useFollowUp.ts',
+  // feat/student-page (section 111)
+  'src/pages/Student.tsx',
+  'src/components/students/page/StudentTop.tsx',
+  'src/components/students/page/LessonsPart.tsx',
+  'src/components/students/page/MoreParts.tsx',
+  'src/components/students/page/words.ts',
+  'src/components/students/page/useStudentParts.ts',
+  'src/components/students/overview/useStudentForms.tsx',
   'src/components/students/StudentModal.tsx',
   // fix/date-display (ARCHITECTURE section 62); StudentModal and Instructors
   // are already listed above. The display fixes themselves are covered by the
@@ -137,7 +146,8 @@ const ALLOWLIST: Record<string, string[]> = {
   'src/pages/Students.tsx': [],
   'src/utils/studentCards.ts': [],
   'src/hooks/useStudentOverview.ts': [],
-  'src/components/students/overview/CallPanel.tsx': [
+  'src/components/students/overview/CallPanel.tsx': [],
+  'src/hooks/useFollowUp.ts': [
     // A real instant - the moment staff marked the student contacted - sent
     // to the server as a timestamp, not a calendar-day decision.
     `studentsApi.update(student.id, { lastContactedAt: new Date() }),`,

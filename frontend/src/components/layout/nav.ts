@@ -126,6 +126,9 @@ export function frameNav({ role, tenantType, settings }: Who, place: 'rail' | 'b
   return { main, rest };
 }
 
+/** On that page, or on one inside it: a student's own page is in Students (§111). */
+export const isAt = (pathname: string, href: string): boolean => pathname === href || (href !== '/' && pathname.startsWith(`${href}/`));
+
 /** Owner, admin and staff: who may book (POST /lessons, section 70) and read the Approvals count. */
 export const isOffice = (role: string | undefined): boolean => OFFICE_ROLES.includes(role ?? '');
 

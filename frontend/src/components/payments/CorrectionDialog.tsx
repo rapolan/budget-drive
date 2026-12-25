@@ -9,6 +9,7 @@ import type { Payment } from '@/types';
 import { formatMoney } from '@/utils/moneyFormat';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { refundMethodOptions } from '@/utils/paymentMethods';
+import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface CorrectionDialogProps {
   isOpen: boolean;
@@ -56,6 +57,7 @@ export const CorrectionDialog: React.FC<CorrectionDialogProps> = ({ isOpen, onCl
     referenceNumber: referenceNumber.trim() || null,
   };
 
+  const sendOnce = useSendOnce();
   const mutation = useMutation({
     mutationFn: async () => {
       if (isRequest) {
@@ -90,7 +92,7 @@ export const CorrectionDialog: React.FC<CorrectionDialogProps> = ({ isOpen, onCl
     e.preventDefault();
     if (!canSubmit || mutation.isPending) return;
     setError(null);
-    mutation.mutate();
+    sendOnce(() => mutation.mutateAsync());
   };
 
   const field = 'block w-full rounded-lg border border-edge-strong py-2 px-3 bg-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';

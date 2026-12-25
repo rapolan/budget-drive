@@ -2,7 +2,7 @@
 import { Wallet } from 'lucide-react';
 import type { Student } from '@/types';
 import { Button } from '@/components/common';
-import { balanceHeadline, type BalanceTone } from '@/utils/balanceText';
+import { balanceHeadline, creditCanBeRefunded, debtCanBeWrittenOff, type BalanceTone } from '@/utils/balanceText';
 import { PaymentModal } from '@/components/payments/PaymentModal';
 import { PaymentHistoryModal } from '@/components/payments/PaymentHistoryModal';
 import { RefundCreditDialog } from '@/components/payments/RefundCreditDialog';
@@ -61,8 +61,8 @@ export const BalanceBox = React.forwardRef<HTMLElement, BalanceBoxProps>(functio
   const headline = balanceHeadline(balance, student.lifecycleStatus);
   const canAct = canManageMoney || canRequestMoney;
   const mode = canManageMoney ? 'direct' : 'request';
-  const canRefund = canAct && !archived && balance.credit > 0;
-  const canWriteOff = canAct && !archived && student.writeOffAvailable === true && balance.owed > 0;
+  const canRefund = canAct && creditCanBeRefunded(student);
+  const canWriteOff = canAct && debtCanBeWrittenOff(student);
 
   return (
     <section

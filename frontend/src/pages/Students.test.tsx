@@ -125,7 +125,7 @@ describe('search', () => {
     await find('Ada');
     expect(await screen.findByText('Archived')).toBeInTheDocument();
     await press(screen.getByText('Ada Chen'));
-    expect(await screen.findByRole('heading', { name: 'Ada Chen' })).toBeInTheDocument();
+    expect(await screen.findByTestId('student-page')).toHaveTextContent('Page of Ada Chen');
   });
 });
 
@@ -136,7 +136,9 @@ describe('the record', () => {
       id: 'lesson-1', instructorId: 'instructor-1', duration: '60.00', lessonType: 'behind_wheel', startTime: '09:00:00', pickupAddress: '123 Main St',
     };
     open();
-    await press(within(await findCard('Jessica Park')).getByRole('button', { name: 'Jessica Park' }));
+    await findCard('Jessica Park');
+    await press(button('More actions for Jessica Park'));
+    await press(screen.getByRole('menuitem', { name: 'Edit' }));
     const record = (await screen.findByLabelText('Close modal')).closest('div')!.parentElement!;
     await waitFor(() => expect(sent('GET /lessons/student/s-jessica-park/most-recent')).toHaveLength(1));
     await press(await within(record).findByRole('button', { name: /book lesson/i }));
@@ -149,9 +151,13 @@ describe('the record', () => {
     ['dropped', 'Dropped', 'text-status-warning-text'],
     ['completed', 'Completed', 'text-status-success-text'],
     ['archived', 'Archived', 'text-primary'],
-  ])('a link to a student (%s) opens the record with that status in its header', async (status, label, tone) => {
+  ])('Edit on a student (%s) opens the record with that status in its header', async (status, label, tone) => {
     school.rows = [row('Chip Student', { lifecycleStatus: status })];
-    open({ openStudentId: 's-chip-student' });
+    sessionStorage.setItem('students-filters', JSON.stringify({ status }));
+    open();
+    await findCard('Chip Student');
+    await press(button('More actions for Chip Student'));
+    await press(screen.getByRole('menuitem', { name: 'Edit' }));
     const chip = await screen.findByTestId('lifecycle-status-chip');
     expect(chip).toHaveTextContent(label);
     expect(chip.className).toContain(tone);

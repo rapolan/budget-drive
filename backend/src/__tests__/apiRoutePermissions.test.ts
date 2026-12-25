@@ -145,6 +145,8 @@ describe('every API route has an explicit permission rule (deny by default)', ()
         // The Students page (§108): the same narrowing as the list above
         `GET ${API}/students/overview`,
         `GET ${API}/students/:id`,
+        // A student's own page (§111): the row of /students/overview, own students only
+        `GET ${API}/students/:id/overview`,
         `GET ${API}/students/:id/enrollments`,
         `GET ${API}/students/:id/guardians`,
         // My Profile: own record, own calendar feed, own Google connection

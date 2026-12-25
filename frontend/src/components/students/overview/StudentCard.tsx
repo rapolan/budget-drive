@@ -2,8 +2,9 @@ import React from 'react';
 import type { OverviewStudent, StudentNextStep } from '@/api/students';
 import { ActionMenu, type ActionMenuItem } from '@/components/common';
 import { Button } from '@/components/common/Button';
-import { STEP_WORD, type CardView, type Tone } from '@/utils/studentCards';
+import { STEP_WORD, type CardView } from '@/utils/studentCards';
 import { ProgressRing } from './ProgressRing';
+import { STEP_COLOR } from './stepColor';
 
 /** A student with everything their card, or row, shows and does. */
 export interface ShownStudent {
@@ -18,13 +19,6 @@ export interface ListActions {
   onStep: (student: OverviewStudent, step: StudentNextStep) => void;
 }
 
-// Amber (attention) and green (finish) are fixed; blue is the accent.
-const STEP_COLOR: Record<Tone, string> = {
-  attention: '!bg-status-warning-border/50 !text-status-warning-text dark:!bg-status-warning-bg',
-  done: '!bg-status-success-border/50 !text-status-success-text dark:!bg-status-success-bg',
-  accent: '',
-  plain: '',
-};
 const ATTENTION = 'bg-status-warning-bg dark:bg-[color-mix(in_srgb,var(--status-warning-bg)_50%,var(--bg-surface))]';
 const BOLD = 'font-semibold text-status-warning-text';
 

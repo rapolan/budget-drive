@@ -127,6 +127,15 @@ router.get(
   studentController.getStudent
 );
 
+// A student's own page (§111): their row of /students/overview, by the same
+// roles and the same narrowing.
+router.get(
+  '/students/:id/overview',
+  validateUUID('id'),
+  anyRole,
+  studentController.getOverviewOfStudent
+);
+
 // Update student
 router.put(
   '/students/:id',

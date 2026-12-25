@@ -5,6 +5,7 @@ import { studentsApi } from '@/api';
 import { ModalShell, Button } from '@/components/common';
 import type { Student } from '@/types';
 import { apiErrorCode, apiErrorMessage, apiErrorMeta } from '@/utils/apiErrorMessage';
+import { useSendOnce } from '@/hooks/useSendOnce';
 
 // Stable codes from studentService.deleteStudent's 409 (docs/ARCHITECTURE.md §66).
 const CAN_ARCHIVE = 'STUDENT_HAS_RECORDS_CAN_ARCHIVE';
@@ -18,6 +19,8 @@ export const CANNOT_ARCHIVE_GUIDANCE =
 interface DeleteStudentDialogProps {
   student: Student | null;
   onClose: () => void;
+  // After a delete that worked, before onClose.
+  onDeleted?: () => void;
   // Opens the student's record on the Enrollments tab, where the existing
   // Withdraw flow lives.
   onOpenStudentRecord: (student: Student) => void;
@@ -47,6 +50,7 @@ type Blocked = { message: string; canArchive: boolean; canCloseOut: boolean };
 export const DeleteStudentDialog: React.FC<DeleteStudentDialogProps> = ({
   student,
   onClose,
+  onDeleted,
   onOpenStudentRecord,
   onCloseOut,
 }) => {
@@ -59,9 +63,11 @@ export const DeleteStudentDialog: React.FC<DeleteStudentDialogProps> = ({
     setError(null);
   }, [student?.id]);
 
+  const sendOnce = useSendOnce();
   const deleteMutation = useMutation({
     mutationFn: (id: string) => studentsApi.delete(id),
     onSuccess: () => {
+      onDeleted?.();
       queryClient.invalidateQueries({ queryKey: ['students'] });
       onClose();
     },
@@ -150,7 +156,7 @@ export const DeleteStudentDialog: React.FC<DeleteStudentDialogProps> = ({
               disabled={busy}
               onClick={() => {
                 setError(null);
-                deleteMutation.mutate(student.id);
+                sendOnce(() => deleteMutation.mutateAsync(student.id));
               }}
             >
               Delete permanently
@@ -163,7 +169,7 @@ export const DeleteStudentDialog: React.FC<DeleteStudentDialogProps> = ({
               disabled={busy}
               onClick={() => {
                 setError(null);
-                archiveMutation.mutate(student.id);
+                sendOnce(() => archiveMutation.mutateAsync(student.id));
               }}
             >
               Archive instead

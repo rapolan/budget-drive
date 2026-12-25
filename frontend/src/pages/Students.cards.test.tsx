@@ -44,6 +44,8 @@ const choose = async (name: string, item: string) => {
   await menu(name);
   await press(screen.getByRole('menuitem', { name: item }));
 };
+/** The student's own page (§111) took the place of the list. */
+const theirPage = (name: string) => expect(screen.getByTestId('student-page')).toHaveTextContent(`Page of ${name}`);
 const dialog = (name: string | RegExp) => screen.findByRole('dialog', { name });
 const open = (state?: object) => openStudents(StudentsPage, state);
 const chip = (name: string) => within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name });
@@ -389,8 +391,7 @@ describe('what a card says, and its button', () => {
     expect(document.querySelectorAll('button button, a button, button a')).toHaveLength(0);
     for (const b of within(card('Zoe Adams')).getAllByRole('button')) expect(b.tagName).toBe('BUTTON');
     await press(nameButton('Zoe Adams'));
-    expect(screen.getByText('Record of Zoe Adams')).toBeInTheDocument();
-    expect(screen.getByTestId('record')).toHaveAttribute('data-tab', 'details');
+    theirPage('Zoe Adams');
   });
 });
 
@@ -554,8 +555,7 @@ describe('Call', () => {
     expect(await within(panel).findByText(/There is no phone number for Zoe Adams/)).toBeInTheDocument();
     expect(within(panel).queryAllByRole('link')).toHaveLength(0);
     await press(within(panel).getByRole('button', { name: 'Open student' }));
-    expect(screen.getByText('Record of Zoe Adams')).toBeInTheDocument();
-    expect(screen.queryByRole('dialog', { name: 'Call Zoe Adams' })).toBeNull();
+    theirPage('Zoe Adams');
   });
 
   it('guardians that did not load are not "no guardian"', async () => {
@@ -797,7 +797,7 @@ describe('Finish next to Book, for an adult (feat/students-adult-finish)', () =>
       await press(button('Cancel booking'));
       await waitFor(() => expect(step('Book', 'Nora Hayes')).toHaveFocus());
       await press(nameButton('Nora Hayes'));
-      expect(screen.getByText('Record of Nora Hayes')).toBeInTheDocument();
+      theirPage('Nora Hayes');
       expect(writes()).toEqual([]);
     });
   });
@@ -1020,12 +1020,9 @@ describe('links from Home and other pages', () => {
   it('openStudentId opens that student, on whatever page of the list they are', async () => {
     school.rows = [...Array.from({ length: 80 }, (_, i) => row(`Tess Track${i}`)), row('Late Larry')];
     open({ openStudentId: 's-late-larry' });
-    expect(await screen.findByText('Record of Late Larry')).toBeInTheDocument();
-  });
-
-  it('a student who is not there any more is said, not swallowed', async () => {
-    open({ openStudentId: 's-gone' });
-    expect(await screen.findByRole('alert')).toHaveTextContent("This student didn't load");
+    expect(await screen.findByTestId('student-page')).toHaveTextContent('Page of Late Larry');
+    // Nothing of the list was asked for on the way.
+    expect(asked()).toEqual([]);
   });
 });
 
@@ -1091,7 +1088,7 @@ describe('who sees what', () => {
     school.rows = everyKind();
     open();
     expect(await findCard('Eli Foster')).toHaveTextContent('Owes $150');
-    await press(nameButton('Eli Foster'));
+    await choose('Eli Foster', 'Edit');
     expect(screen.getByTestId('record')).toHaveAttribute('data-money', 'true');
     expect(screen.getByTestId('record')).toHaveAttribute('data-close-out', String(role !== 'staff'));
   });
@@ -1161,11 +1158,15 @@ describe('List', () => {
     school.rows = everyKind();
     open();
     await press((await findCard('Zoe Adams')).querySelector<HTMLElement>('td')!.nextElementSibling as HTMLElement);
-    expect(screen.getByText('Record of Zoe Adams')).toBeInTheDocument();
-    await press(button('Close record'));
+    theirPage('Zoe Adams');
+    cleanup();
+    open();
+    await findCard('Eli Foster');
     await press(nameButton('Eli Foster'));
-    expect(screen.getByText('Record of Eli Foster')).toBeInTheDocument();
-    await press(button('Close record'));
+    theirPage('Eli Foster');
+    cleanup();
+    open();
+    await findCard('Eli Foster');
     await press(chip('To book 2'));
     await waitFor(() => expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(3));
   });

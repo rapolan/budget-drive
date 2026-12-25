@@ -1068,7 +1068,7 @@ Before this task, clicking a "Who owes you" row or a student's history icon open
 - **Header "Record payment" button** (`onRecordPayment?: () => void`, optional - omitted entirely in a context with no payment-recording ability, rather than every caller passing a no-op). `Payments.tsx`'s own `handleRecordPaymentFromHistory` closes the history modal and opens the existing `PaymentModal` for the *same* `selectedStudent` - `PaymentModal`'s own pre-existing pre-fill effect (amount defaults to `outstandingBalance`, editable) needed no changes at all, since it already keys off whatever `student` prop it's given.
 - **Summary strip** (Total Due, Total Paid, Outstanding, and "Paid, Not Yet Scheduled" when `creditBalance > 0`) reads directly from `student.paymentSummary` - the exact same combined (BTW + DE) figure the rest of the Payments page already sums (`studentService.combinePaymentSummaries`). No second calculation was written for this modal.
 - **Contact info**: `student.email`/`student.phone` rendered as `mailto:`/`tel:` links - the same direct-field approach `Payments.tsx`'s own table/card views already use (not `Students.tsx`'s `getStudentContactDisplay` guardian-fallback helper, to stay consistent with how this specific page already shows contact info everywhere else on it).
-- **"View student record"** calls `onViewStudentRecord(studentId)`, wired in `Payments.tsx` to `navigate('/students', { state: { openStudentId: studentId } })`. `Students.tsx` has no route of its own per-student to link to (its "record" is `StudentModal`, opened via local component state) - this mirrors the existing Dashboard-to-Students `location.state.filter` deep-link convention exactly, just a different state key, rather than inventing a second cross-page navigation mechanism. `Students.tsx` gained one new effect reading `location.state.openStudentId` and calling its own pre-existing `handleSelectSearchedStudent(id)` - the same cached-list-or-fetch-by-id helper the unified search box already used, reused rather than reimplemented.
+- **"View student record"** (since §111 it opens `/students/:id`; the rest of this point is how it was) calls `onViewStudentRecord(studentId)`, wired in `Payments.tsx` to `navigate('/students', { state: { openStudentId: studentId } })`. `Students.tsx` has no route of its own per-student to link to (its "record" is `StudentModal`, opened via local component state) - this mirrors the existing Dashboard-to-Students `location.state.filter` deep-link convention exactly, just a different state key, rather than inventing a second cross-page navigation mechanism. `Students.tsx` gained one new effect reading `location.state.openStudentId` and calling its own pre-existing `handleSelectSearchedStudent(id)` - the same cached-list-or-fetch-by-id helper the unified search box already used, reused rather than reimplemented.
 - **Reserved layout slot for phase 2 refund/void actions**: an empty table column header + cell per payment row, explicitly commented as reserved and not built. No refund or void action, and no delete action, exist anywhere in this change.
 
 ### `WhoOwesYouList`: row-level "Record payment" button
@@ -4459,6 +4459,59 @@ They follow the track, not the age, because it is the track that has no set tota
 **Layout.** Two buttons stand in a second row on a phone, and under the money when both don't fit beside it. In the List they are stacked. The "…" is 44 by 44px everywhere; on a phone its empty sides lie in the gap and the card's edge, so names keep their room. On a laptop the line runs on below the "…", so it stays one line and the card as low as its neighbors.
 
 Tests: TESTING.md §2.151.
+
+---
+
+## 111. A student's own page (feat/student-page)
+
+**Before:** a click on a student opened `StudentModal`, an edit form with four tabs. To see when the next lesson is, you opened a form.
+
+**Now** `/students/:id` (`pages/Student.tsx`) is there to read. Everything on it that changes something opens a form or dialog that already existed. `StudentModal` still creates students and does all editing.
+
+### Ways in and back
+
+| From | |
+|---|---|
+| A name, card or row on Students, its search, the Call panel's "Open student", the search on Home, the permit warning on Home, Lessons "Open student", Payments "View student record" | `/students/:id` |
+| Old links with `state: { openStudentId }` | `StudentsPage` sends them on with `replace`, so Back doesn't land on the link again |
+| "Edit" in the "…" menu, and "Add" on a card | the form, as before |
+
+- The address holds only the id. Nothing about the student goes into the address or the browser's storage.
+- **Back** is one step back in the history, or `/students` when the page was opened by its address. Students, Lessons and Payments keep what was on them with `useSamePlace` (§104), in memory only: open "Quiet", the search, the day, the filters, the scroll position. The pages already loaded are still in the query cache (kept for an hour).
+- Same roles and frame as `/students`. `isAt()` in `layout/nav.ts` keeps Students selected in the menu.
+
+### `GET /api/v1/students/:id/overview`
+
+Read-only: one row of `GET /students/overview` (§108) for one student, whatever their status, with the same rule (`studentNextStep.ts`) and the same facts (`loadStepFacts`). Same roles. Money is left out for a role that doesn't see it. Unknown id, another school's, or a student who isn't this instructor's: 404. Not a UUID: 400.
+
+### What the page asks for
+
+The student as above, and with `useStudentParts` (`components/students/page/useStudentParts.ts`): lessons, payments, fees, guardians, enrollments, certificates and brothers and sisters, each the existing call for this one student. Never the school's whole list.
+
+- Each part arrives on its own. While it loads there is a gray line, and when it fails it says so with its own "Try again". Nothing is claimed about it before then: no "None booked", "Paid" or empty list.
+- A 400, 403 or 404 for the student is "This student wasn't found". Any other failure is "This student didn't load" with "Try again".
+- After a form or dialog closes, students, lessons, payments, fees, guardians and Home are read again (`onClosed` in `Student.tsx`), so the list is right too.
+
+### Shared with the Students page
+
+| | |
+|---|---|
+| `components/students/overview/useStudentForms.tsx` | every form, dialog and the "…" menu of a student, one at a time |
+| `hooks/useFollowUp.ts` | "Mark as contacted" and "Dismiss no-show follow-up", one request each |
+| `utils/studentCards.ts` | the ring, the balance, the reason, the days: the same words as on the cards. New: `whoWords`, `balanceWords`, `unpaidFeeWords`, `lessonToBook` |
+| `utils/balanceText.ts` | `creditCanBeRefunded`, `debtCanBeWrittenOff`, also used by the Balance box |
+
+**One click, one request.** `useSendOnce` (§109) now also guards the dialogs the page opens: payment, fees paid and its Undo, refund, correction, void, refund credit, write off, drop, delete. Before, a fast double click on "Mark paid" sent two requests.
+
+### Layout
+
+From 1024px: a glass card with the name and three answers (next lesson, balance, who to call), then two columns with every part open. Below it: the three answers, then a row per part with a short answer. A row opens its part over the whole screen (`useBackCloses`), and the phone's Back closes it.
+
+On a phone "Take payment" and "Book a lesson" take the place of the usual bottom bar. A page asks for that with `PageBar` and `PageCorner` (`layout/pageBar.tsx`, `layout/pageFrame.ts`); the usual bar and avatar come back when the page goes. An archived student has neither button, so the usual bar stays.
+
+Who to call is the primary guardian for a minor and the student for an adult. Without a birth date nobody knows, so it is the student.
+
+Tests: TESTING.md §2.152.
 
 ---
 

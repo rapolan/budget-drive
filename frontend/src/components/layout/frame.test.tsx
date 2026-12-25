@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppLayout } from './AppLayout';
 import { InstructorLayout } from './InstructorLayout';
 import linksBefore from './linksBefore.json';
+import { PageBar, PageCorner } from './pageBar';
 
 // The app frame (docs/ARCHITECTURE.md section 103): one glass rail from 1024px,
 // one glass bar below that, the same pages for everyone as the old sidebar.
@@ -437,5 +438,41 @@ describe('the account menu on the rail', () => {
     await user().click(more());
     expect(menu()).toBeNull();
     expect(screen.getByRole('navigation', { name: 'More pages' })).toBeInTheDocument();
+  });
+});
+
+// A student's own page (§111): "Take payment" and "Book a lesson" where the
+// usual bar floats, and "..." in the avatar's corner.
+describe('a page with a bar of its own', () => {
+  const show = () => {
+    const page = (own: boolean) => (
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/students/s-1']}>
+          <AppLayout>
+            {own && <><PageCorner /><PageBar label="Payment and booking"><button>Take payment</button></PageBar></>}
+          </AppLayout>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const view = render(page(true));
+    return { gone: () => view.rerender(page(false)) };
+  };
+
+  it('on a phone it takes the place of the usual bar, outside what scrolls, and gives it back', () => {
+    state.wide = false;
+    const { gone } = show();
+    const bar = screen.getByRole('group', { name: 'Payment and booking' });
+    expect(within(bar).getByRole('button', { name: 'Take payment' })).toBeInTheDocument();
+    // Same place, size and glass as the usual one, so the page keeps the same room under it.
+    expect(bar).toHaveClass('frame-bar', 'glass');
+    expect(screen.getByRole('main')).not.toContainElement(bar);
+    expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Account menu/ })).toBeNull();
+    gone();
+    expect(screen.queryByRole('group', { name: 'Payment and booking' })).toBeNull();
+    expect(nav()).toBeInTheDocument();
+    expect(avatar()).toBeInTheDocument();
+    // Still in Students.
+    expect(within(nav()).getByRole('link', { current: 'page' })).toHaveTextContent('Students');
   });
 });

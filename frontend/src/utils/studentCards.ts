@@ -5,8 +5,11 @@
  * again: not the step, not the balance, not the progress.
  */
 import type { OverviewStudent, StudentNextStep, StudentReason } from '@/api/students';
-import type { Lesson, Student } from '@/types';
+import type { FeeFlagHistoryEntry } from '@/api/feeFlags';
+import type { Lesson, Student, StudentProgress } from '@/types';
 import { calculateAge } from './age';
+import { getCloseOutReasonLabel } from './closeOutReasons';
+import { feeKindLabel } from './feeFlagLabels';
 import { formatMoney } from './moneyFormat';
 import { isReadyToMarkComplete, isReadyToMarkDeComplete } from './studentActionEligibility';
 import { getCloseOutLabel } from './studentStatus';
@@ -18,10 +21,10 @@ export const studentName = (student: Pick<Student, 'firstName' | 'lastName' | 'f
   [student.firstName, student.lastName].filter(Boolean).join(' ') || student.fullName;
 
 /** "$150", and the cents only when there are any. */
-const dollars = (amount: number) => formatMoney(amount).replace(/\.00$/, '');
+export const dollars = (amount: number) => formatMoney(amount).replace(/\.00$/, '');
 
 /** "Dec 24"; with its year when that isn't this year. */
-function dayWords(date: string, today: string): string {
+export function dayWords(date: string, today: string): string {
   const thisYear = date.slice(0, 4) === today.slice(0, 4);
   return parseLocalDate(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(!thisYear && { year: 'numeric' }) });
 }
@@ -39,7 +42,7 @@ export function lessonWords(lesson: { date: string; startTime: string }, today: 
   return `${day}, ${format12Hour(lesson.startTime)}`;
 }
 
-function reasonWords(reason: StudentReason, today: string): string {
+export function reasonWords(reason: StudentReason, today: string): string {
   const on = (date: string) => (date === today ? 'today' : dayWords(date, today));
   switch (reason.code) {
     case 'permit_expired': return `Permit expired ${on(reason.date)}`;
@@ -69,12 +72,32 @@ function programLine({ activeEnrollment, deEnrollment }: OverviewStudent): strin
   return 'No program yet';
 }
 
+const owes = (owed: number) => `Owes ${dollars(owed)}`;
+const feeDue = (amount: number) => `Fee due ${dollars(amount)}`;
+const inCredit = (credit: number) => `${dollars(credit)} credit`;
+
 function money({ balance, hasOutstandingFee, outstandingFeeAmount = 0 }: OverviewStudent): string | null {
   const owed = balance?.owed ?? 0;
-  if (owed > 0) return `Owes ${dollars(owed)}${hasOutstandingFee ? ` + ${dollars(outstandingFeeAmount)} fee` : ''}`;
-  if (hasOutstandingFee) return `Fee due ${dollars(outstandingFeeAmount)}`;
-  if (balance && balance.credit > 0) return `${dollars(balance.credit)} credit`;
+  if (owed > 0) return `${owes(owed)}${hasOutstandingFee ? ` + ${dollars(outstandingFeeAmount)} fee` : ''}`;
+  if (hasOutstandingFee) return feeDue(outstandingFeeAmount);
+  if (balance && balance.credit > 0) return inCredit(balance.credit);
   return balance?.hasMoneyHistory && !balance.unknown ? 'Paid' : null;
+}
+
+/** The balance on the student's own page (§111), where an unpaid fee has a line of its own: never "Paid" beside one. */
+export function balanceWords({ balance, hasOutstandingFee, outstandingFeeAmount = 0 }: OverviewStudent): string {
+  if (balance && balance.owed > 0) return owes(balance.owed);
+  if (balance && balance.credit > 0) return inCredit(balance.credit);
+  if (hasOutstandingFee) return feeDue(outstandingFeeAmount);
+  if (!balance || balance.unknown) return 'Balance unknown';
+  return balance.hasMoneyHistory ? 'Paid' : 'No payments yet';
+}
+
+/** "$50 no-show fee not paid"; null without one. The fees themselves may not have loaded. */
+export function unpaidFeeWords({ hasOutstandingFee, outstandingFeeAmount = 0 }: OverviewStudent, fees: Pick<FeeFlagHistoryEntry, 'reason' | 'amount'>[] | undefined): string | null {
+  if (!hasOutstandingFee) return null;
+  if (fees && fees.length > 1) return `${fees.length} fees not paid, ${dollars(outstandingFeeAmount)}`;
+  return `${dollars(outstandingFeeAmount)} ${fees?.length === 1 ? `${feeKindLabel(fees[0].reason)} ` : ''}fee not paid`;
 }
 
 export interface Ring {
@@ -89,6 +112,10 @@ export interface Ring {
 
 /** "2 lessons done": all there is to say without a set number to reach. */
 const lessonsDone = (done: number): string => (done === 0 ? 'No lessons yet' : `${done} ${done === 1 ? 'lesson' : 'lessons'} done`);
+
+/** Only the hours track has a finish line (isReadyToMarkComplete). */
+const lessonsFinished = (progress: StudentProgress): boolean =>
+  progress.track === 'completed' || (progress.track === 'hours' && progress.percentComplete >= 100);
 
 function ring(student: OverviewStudent, program: 'btw' | 'de' | undefined): Ring {
   const { progress, deEnrollment } = student;
@@ -109,8 +136,7 @@ function ring(student: OverviewStudent, program: 'btw' | 'de' | undefined): Ring
   // What happens to be booked is no goal: the count alone, in an empty ring.
   if (progress.track === 'lessons') return { text: String(did), spoken: lessonsDone(did), filled: 0, done: false };
   const planned = progress.lessonsRequired ?? 0;
-  // Only the hours track has a finish line (isReadyToMarkComplete).
-  const done = progress.track === 'completed' || (progress.track === 'hours' && progress.percentComplete >= 100);
+  const done = lessonsFinished(progress);
   if (planned === 0 && did === 0) return { text: '0', spoken: 'No lessons yet', filled: 0, done: false };
   if (did > planned || (done && did < planned)) return { text: String(did), spoken: lessonsDone(did), filled: 1, done };
   return { text: `${did}/${planned}`, spoken: `${did} of ${planned} lessons`, filled: done ? 1 : did / planned, done };
@@ -190,11 +216,70 @@ export function completable(student: OverviewStudent): { enrollmentId: string; p
   ];
 }
 
+/** After marking as contacted: what still keeps the reason there. */
+export const contactedWords = (student: OverviewStudent): string =>
+  student.noShowAlert
+    ? 'Marked as contacted. Dismiss the no-show follow-up too to take this student off the list.'
+    : student.reason?.code === 'permit_expired'
+      ? 'Marked as contacted. This student stays on the list until the permit date is updated.'
+      : 'Marked as contacted.';
+
 /** Whose guardians to show with their numbers. Without a birth date: also. */
 export const mayHaveGuardians = (student: Student, today: string): boolean => (calculateAge(student.dateOfBirth, today) ?? 0) < 18;
 /** Known to be 18 or older; without a birth date: no. */
 const isAdult = (student: Student, today: string): boolean => (calculateAge(student.dateOfBirth, today) ?? 0) >= 18;
 export const isMinor = (student: Student, today: string): boolean => (calculateAge(student.dateOfBirth, today) ?? 18) < 18;
+
+/** "Sat, Jan 16, 9:00 AM": the day in full, for a page that shows more than this week. */
+export function whenWords(lesson: { date: string | Date; startTime: string }, today: string): string {
+  const date = toDateOnlyString(lesson.date);
+  return `${date === today ? 'Today' : fullDayWords(date, today)}, ${format12Hour(lesson.startTime)}`;
+}
+/** "Sat, Jan 16"; with its year when that isn't this year. */
+export const fullDayWords = (date: string, today: string): string =>
+  `${parseLocalDate(date).toLocaleDateString('en-US', { weekday: 'short' })}, ${dayWords(date, today)}`;
+
+const small = (words: string) => words[0].toLowerCase() + words.slice(1);
+
+/** The programs a student is in now and how far they are: "Behind the wheel, 2 lessons left". */
+function programsNow(student: OverviewStudent, today: string): string[] {
+  const { activeEnrollment, deEnrollment, progress, reason } = student;
+  const programs: string[] = [];
+  if (activeEnrollment) {
+    const did = progress?.lessonsCompleted ?? 0;
+    const left = (progress?.lessonsRequired ?? 0) - did;
+    const how =
+      !progress ? null
+      : progress.track === 'lessons' ? small(lessonsDone(did))
+      : lessonsFinished(progress) ? 'all lessons done'
+      : left > 0 ? `${left} ${left === 1 ? 'lesson' : 'lessons'} left`
+      : small(lessonsDone(did));
+    programs.push(['Behind the wheel', how].filter(Boolean).join(', '));
+  }
+  if (deEnrollment && !deEnrollment.completed) programs.push(`Driver education, ${ring(student, 'de').spoken}`);
+  if (programs.length > 0) return programs;
+  return [reason?.code === 'suspended' || reason?.code === 'inactive' ? reasonWords(reason, today) : 'No program yet'];
+}
+
+/** The line under the name on the student's own page (§111): "Minor, 16. Behind the wheel, 2 lessons left". */
+export function whoWords(student: OverviewStudent, today: string): string {
+  const age = calculateAge(student.dateOfBirth, today);
+  const who = age === null ? 'Birth date missing' : `${age < 18 ? 'Minor' : 'Adult'}, ${age}`;
+  const { lifecycleStatus, closeOut } = student;
+  const state =
+    lifecycleStatus === 'dropped' ? [closeOut ? `Dropped ${dayWords(closeOut.closedOnDate, today)}, ${small(getCloseOutReasonLabel(closeOut.reasonCode))}` : 'Dropped']
+    : lifecycleStatus === 'completed' ? [student.deEnrollment?.awaitingCertificate ? 'Completed, awaiting certificate' : 'Completed']
+    : lifecycleStatus === 'archived' ? ['Archived']
+    : programsNow(student, today);
+  return [who, ...state].join('. ');
+}
+
+/** The number of the next lesson to book, when a set number is planned and not all of them are booked. */
+export function lessonToBook({ progress, activeEnrollment, lifecycleStatus, scheduledLessons }: OverviewStudent): number | null {
+  if (lifecycleStatus !== 'active' || !activeEnrollment || progress?.track !== 'hours' || lessonsFinished(progress)) return null;
+  const next = (progress.lessonsCompleted ?? 0) + scheduledLessons + 1;
+  return next <= (progress.lessonsRequired ?? 0) ? next : null;
+}
 
 /** What else is missing or open, that the line doesn't say already. For the list, which has room for it. */
 export function otherFlags(student: OverviewStudent, view: CardView): string[] {

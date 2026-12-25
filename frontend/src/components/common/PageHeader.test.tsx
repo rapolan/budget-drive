@@ -25,7 +25,8 @@ describe('PageHeader', () => {
   it('is the only place a page inside the frame writes its main title', () => {
     const pages = path.resolve(process.cwd(), 'src/pages');
     // Not inside the frame: sign-in and set-up, the legal pages, and paper.
-    const outside = ['Login', 'Signup', 'AcceptInvite', 'Onboarding', 'Privacy', 'Terms', 'Dl803Print'];
+    // Student: a person's name with their ring, no page title (§111).
+    const outside = ['Login', 'Signup', 'AcceptInvite', 'Onboarding', 'Privacy', 'Terms', 'Dl803Print', 'Student'];
     const own = (fs.readdirSync(pages, { recursive: true }) as string[])
       .filter((f) => f.endsWith('.tsx') && !f.includes('.test.') && !outside.includes(path.basename(f, '.tsx')))
       .filter((f) => fs.readFileSync(path.join(pages, f), 'utf8').includes('<h1'));

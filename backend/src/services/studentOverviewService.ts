@@ -6,7 +6,8 @@
  * The rule is utils/studentNextStep.ts, the row is studentService's own
  * (the fields of GET /students), the money is student.balance from
  * balanceService. This file only loads, filters, sorts and cuts a page.
- * Every query is one per school, never one per student.
+ * Every query is one per school, never one per student - or, for a student's
+ * own page (§111, getOverviewOfStudent), the same query for that one student.
  */
 
 import { query } from '../config/database';
@@ -72,7 +73,12 @@ interface Entry {
 
 const PROGRAM_TYPES = { btw: 'driver_training', de: 'driver_education' } as const;
 
-async function loadLessonFacts(tenantId: string, today: string): Promise<Map<string, LessonFacts>> {
+/** For a student's own page: the same query, for that student alone. */
+const onlyStudent = (column: string, studentId: string | undefined, params: unknown[]): string =>
+  studentId ? `AND ${column} = $${params.push(studentId)}` : '';
+
+async function loadLessonFacts(tenantId: string, today: string, studentId?: string): Promise<Map<string, LessonFacts>> {
+  const params: unknown[] = [tenantId, today];
   const { rows } = await query(
     `SELECT e.student_id,
             COUNT(*)::int AS total,
@@ -86,9 +92,9 @@ async function loadLessonFacts(tenantId: string, today: string): Promise<Map<str
                                     OR (l.status = 'scheduled' AND l.date <= $2::date)))::text AS first_taken
      FROM lessons l
      JOIN enrollments e ON e.id = l.enrollment_id AND e.tenant_id = l.tenant_id
-     WHERE l.tenant_id = $1
+     WHERE l.tenant_id = $1 ${onlyStudent('e.student_id', studentId, params)}
      GROUP BY e.student_id`,
-    [tenantId, today]
+    params
   );
   return new Map(
     rows.map((r) => {
@@ -112,7 +118,8 @@ async function loadLessonFacts(tenantId: string, today: string): Promise<Map<str
   );
 }
 
-async function loadNextLessons(tenantId: string, today: string) {
+async function loadNextLessons(tenantId: string, today: string, studentId?: string) {
+  const params: unknown[] = [tenantId, today];
   const { rows } = await query(
     `SELECT DISTINCT ON (e.student_id)
             e.student_id, l.id, l.date::text AS date, l.start_time, l.end_time, l.instructor_id,
@@ -120,9 +127,9 @@ async function loadNextLessons(tenantId: string, today: string) {
      FROM lessons l
      JOIN enrollments e ON e.id = l.enrollment_id AND e.tenant_id = l.tenant_id
      LEFT JOIN instructors i ON i.id = l.instructor_id AND i.tenant_id = l.tenant_id
-     WHERE l.tenant_id = $1 AND l.status = 'scheduled' AND l.date >= $2::date
+     WHERE l.tenant_id = $1 AND l.status = 'scheduled' AND l.date >= $2::date ${onlyStudent('e.student_id', studentId, params)}
      ORDER BY e.student_id, l.date, l.start_time, l.id`,
-    [tenantId, today]
+    params
   );
   return new Map(
     rows.map((r) => [
@@ -142,13 +149,14 @@ async function loadNextLessons(tenantId: string, today: string) {
 }
 
 /** The day each unpaid fee is from: the oldest per student. */
-async function loadFeeDays(tenantId: string, timezone: string): Promise<Map<string, string>> {
+async function loadFeeDays(tenantId: string, timezone: string, studentId?: string): Promise<Map<string, string>> {
+  const params: unknown[] = [tenantId, timezone];
   const { rows } = await query(
     `SELECT student_id, MIN(${tenantLocalDateSql('created_at', 2)}) AS since
      FROM fee_flags
-     WHERE tenant_id = $1 AND status = 'outstanding'
+     WHERE tenant_id = $1 AND status = 'outstanding' ${onlyStudent('student_id', studentId, params)}
      GROUP BY student_id`,
-    [tenantId, timezone]
+    params
   );
   return new Map(rows.map((r) => [r.student_id, r.since]));
 }
@@ -258,44 +266,33 @@ const SORTS: Record<OverviewFilters['sort'], (a: Entry, b: Entry) => number> = {
 };
 
 /**
- * `instructorId` set (even undefined inside the object): an instructor
+ * `instructor` set (even without an id inside the object): an instructor
  * asks. They get their own students only, and nothing in the answer comes
  * from money, birth dates or guardians - what §72 hides from them.
  */
-export async function getStudentOverview(
-  tenantId: string,
-  filters: OverviewFilters,
-  viewer: { instructor?: { instructorId: string | undefined } } = {}
-): Promise<StudentOverview> {
-  const startedAt = Date.now();
-  const { program, only, step: stepFilter, group, sort, page, limit } = filters;
-  const status = filters.status ?? (only ? undefined : 'active');
-  const { instructor } = viewer;
+interface OverviewViewer {
+  instructor?: { instructorId: string | undefined };
+}
 
+/** What the rule looks at: of the whole school, or of one student. */
+async function loadStepFacts(tenantId: string, { instructor }: OverviewViewer, studentId?: string) {
   const settings = await getTenantSettings(tenantId);
   const timezone = resolveTenantTimezone(settings?.timezone);
   const today = tenantToday(timezone);
   const todayStart = zonedWallClockToUtc(today, '00:00', timezone);
 
-  // The active students are always read whole: the counts need every one.
-  const wide = only === 'turning_18' || only === 'needs_guardian';
-  const [students, lessonFacts, nextLessons, feeDays, alerts, schoolLifecycle] = await Promise.all([
-    instructor
-      ? instructor.instructorId
-        ? getStudentsByInstructor(tenantId, instructor.instructorId)
-        : Promise.resolve([])
-      : getStudentsForOverview(tenantId, wide ? 'not_archived' : 'active'),
-    loadLessonFacts(tenantId, today),
-    loadNextLessons(tenantId, today),
-    loadFeeDays(tenantId, timezone),
-    instructor ? Promise.resolve([]) : getStudentsWithActiveNoShowAlert(tenantId),
-    instructor ? Promise.resolve(null) : countLifecycles(tenantId, program),
+  const [lessonFacts, nextLessons, feeDays, alerts] = await Promise.all([
+    loadLessonFacts(tenantId, today, studentId),
+    loadNextLessons(tenantId, today, studentId),
+    loadFeeDays(tenantId, timezone, studentId),
+    instructor ? Promise.resolve([]) : getStudentsWithActiveNoShowAlert(tenantId, studentId),
   ]);
   const alertOf = new Map(
     alerts.map((a) => [a.studentId, { notificationId: a.notificationId, date: dateOnly(a.noShowDate)! }])
   );
 
-  const stepOf = (student: Student): NextStepResult => {
+  const stepOf = (student: Student): NextStepResult | undefined => {
+    if (student.lifecycleStatus !== 'active') return undefined;
     const { activeEnrollment: btw, deEnrollment: de, progress } = student;
     const fee =
       !instructor && student.hasOutstandingFee
@@ -330,22 +327,79 @@ export async function getStudentOverview(
     });
   };
 
-  const entryOf = (student: Student): Entry => {
-    const next = nextLessons.get(student.id);
-    return {
-      id: student.id,
-      firstName: student.firstName,
-      lastName: student.lastName,
-      fullName: student.fullName ?? '',
-      createdAt: new Date(student.createdAt),
-      lastCompleted: lessonFacts.get(student.id)?.lastCompleted ?? null,
-      percentComplete: percentComplete(student),
-      student,
-      step: student.lifecycleStatus === 'active' ? stepOf(student) : undefined,
-      // An instructor sees their own lessons only.
-      nextLesson: next && (!instructor || next.instructorId === instructor.instructorId) ? next.lesson : null,
-    };
+  /** An instructor sees their own lessons only. */
+  const nextLessonOf = (id: string): StudentNextLesson | null => {
+    const next = nextLessons.get(id);
+    return next && (!instructor || next.instructorId === instructor.instructorId) ? next.lesson : null;
   };
+
+  /** The step fields of a row. Only an active student has a step. */
+  const fieldsOf = (id: string, step: NextStepResult | undefined): StudentStepFields => ({
+    nextStep: step?.nextStep ?? null,
+    attention: step?.attention ?? false,
+    reason: step?.reason ?? null,
+    nextLesson: nextLessonOf(id),
+    group: step?.group ?? null,
+    scheduledLessons: lessonFacts.get(id)?.scheduled ?? 0,
+    noShowAlert: alertOf.get(id) ?? null,
+  });
+
+  return { timezone, lessonFacts, alertOf, stepOf, nextLessonOf, fieldsOf };
+}
+
+/** Of an instructor, or of the school. */
+const loadStudents = (tenantId: string, { instructor }: OverviewViewer, scope: Parameters<typeof getStudentsForOverview>[1]): Promise<Student[]> => {
+  if (!instructor) return getStudentsForOverview(tenantId, scope);
+  return instructor.instructorId ? getStudentsByInstructor(tenantId, instructor.instructorId) : Promise.resolve([]);
+};
+
+/**
+ * One student as the Students page has them, for their own page (§111): the
+ * same row by the same rule. null: not in this school, or not this
+ * instructor's.
+ */
+export async function getOverviewOfStudent(
+  tenantId: string,
+  studentId: string,
+  viewer: OverviewViewer = {}
+): Promise<StudentOverview['rows'][number] | null> {
+  const student = (await loadStudents(tenantId, viewer, { ids: [studentId] })).find((s) => s.id === studentId);
+  if (!student) return null;
+  const { stepOf, fieldsOf } = await loadStepFacts(tenantId, viewer, studentId);
+  return { student, step: fieldsOf(studentId, stepOf(student)) };
+}
+
+export async function getStudentOverview(
+  tenantId: string,
+  filters: OverviewFilters,
+  viewer: OverviewViewer = {}
+): Promise<StudentOverview> {
+  const startedAt = Date.now();
+  const { program, only, step: stepFilter, group, sort, page, limit } = filters;
+  const status = filters.status ?? (only ? undefined : 'active');
+  const { instructor } = viewer;
+
+  // The active students are always read whole: the counts need every one.
+  const wide = only === 'turning_18' || only === 'needs_guardian';
+  const [students, facts, schoolLifecycle] = await Promise.all([
+    loadStudents(tenantId, viewer, wide ? 'not_archived' : 'active'),
+    loadStepFacts(tenantId, viewer),
+    instructor ? Promise.resolve(null) : countLifecycles(tenantId, program),
+  ]);
+  const { timezone, lessonFacts, alertOf, stepOf, nextLessonOf, fieldsOf } = facts;
+
+  const entryOf = (student: Student): Entry => ({
+    id: student.id,
+    firstName: student.firstName,
+    lastName: student.lastName,
+    fullName: student.fullName ?? '',
+    createdAt: new Date(student.createdAt),
+    lastCompleted: lessonFacts.get(student.id)?.lastCompleted ?? null,
+    percentComplete: percentComplete(student),
+    student,
+    step: stepOf(student),
+    nextLesson: nextLessonOf(student.id),
+  });
 
   const inProgram = ({ student }: Entry) =>
     !program || (program === 'btw' ? !!student?.activeEnrollment : !!student?.deEnrollment);
@@ -393,19 +447,7 @@ export async function getStudentOverview(
     rows: cut.flatMap((entry) => {
       const student = entry.student ?? read.get(entry.id);
       if (!student) return []; // deleted between the two reads
-      const { step } = entry;
-      return {
-        student,
-        step: {
-          nextStep: step?.nextStep ?? null,
-          attention: step?.attention ?? false,
-          reason: step?.reason ?? null,
-          nextLesson: entry.nextLesson ?? null,
-          group: step?.group ?? null,
-          scheduledLessons: lessonFacts.get(entry.id)?.scheduled ?? 0,
-          noShowAlert: alertOf.get(entry.id) ?? null,
-        },
-      };
+      return { student, step: { ...fieldsOf(entry.id, entry.step), nextLesson: entry.nextLesson ?? null } };
     }),
     total,
     counts: {

@@ -2,7 +2,7 @@
 // credit (docs/ARCHITECTURE.md §67). Every figure comes from the server's
 // ONE shared balance calculation - nothing is recomputed here.
 import type { CloseOutPreview } from '@/api/students';
-import type { CreditToRefundEnrollment, StudentBalance, StudentLifecycleStatus } from '@/types';
+import type { CreditToRefundEnrollment, Student, StudentBalance, StudentLifecycleStatus } from '@/types';
 import { formatMoney } from './moneyFormat';
 import { defaultRefundMethod } from './paymentMethods';
 
@@ -16,6 +16,11 @@ export type BalanceTone = 'owes' | 'credit' | 'paidAhead' | 'unknown' | 'settled
  * kept.
  */
 const isPaidAhead = (lifecycleStatus: StudentLifecycleStatus | undefined) => lifecycleStatus === 'active';
+
+/** Who may do it is the caller's to know; these two are the state of the student (§67). */
+export const creditCanBeRefunded = ({ archivedAt, balance }: Pick<Student, 'archivedAt' | 'balance'>): boolean => !archivedAt && (balance?.credit ?? 0) > 0;
+export const debtCanBeWrittenOff = ({ archivedAt, balance, writeOffAvailable }: Pick<Student, 'archivedAt' | 'balance' | 'writeOffAvailable'>): boolean =>
+  !archivedAt && writeOffAvailable === true && (balance?.owed ?? 0) > 0;
 
 /** The Balance box's one-line money position. */
 export function balanceHeadline(

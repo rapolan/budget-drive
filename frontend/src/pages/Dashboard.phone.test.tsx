@@ -474,7 +474,7 @@ describe('To do', () => {
       [/^2 certificate forms/, { path: '/certificates?section=stock', state: null }],
       [/^1 instructor license/, { path: '/instructors', state: null }],
       [/^2 requests/, { path: '/approvals', state: null }],
-      [/^Permit expiring/, { path: '/students', state: { openStudentId: 's-Pam Permit' } }],
+      [/^Permit expiring/, { path: '/students/s-Pam Permit', state: null }],
       [/^No-show follow-up/, { path: '/students', state: { filter: 'no_show_followup' } }],
       [/^1 pending payment/, { path: '/payments', state: null }],
     ] as const) {
@@ -543,7 +543,7 @@ describe('Find a student', () => {
     const found = await within(dialog).findAllByRole('option');
     expect(found.map((o) => o.textContent)).toEqual(['Ava Mitchell310-555-0101, ava@example.com']);
     await userEvent.click(found[0]);
-    expect(place).toEqual({ path: '/students', state: { openStudentId: 's1' } });
+    expect(place).toEqual({ path: '/students/s1', state: null });
     act(() => pressBack.now());
     expect(place).toEqual({ path: '/', state: null });
   });

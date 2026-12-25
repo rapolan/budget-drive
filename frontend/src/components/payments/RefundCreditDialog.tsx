@@ -12,6 +12,7 @@ import { formatShortDate } from '@/utils/timeFormat';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { ADJUSTMENT_REASON_LABELS, ADJUSTMENT_REASON_CODES } from '@/utils/adjustmentReasons';
 import { defaultRefundMethod, getPaymentMethodLabel, refundMethodOptions } from '@/utils/paymentMethods';
+import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface RefundCreditDialogProps {
   // The student whose credit to refund; null renders nothing.
@@ -74,6 +75,7 @@ export const RefundCreditDialog: React.FC<RefundCreditDialogProps> = ({ student,
     setError(null);
   }, [student?.id]);
 
+  const sendOnce = useSendOnce();
   const mutation = useMutation({
     mutationFn: async () => {
       const input = {
@@ -159,7 +161,7 @@ export const RefundCreditDialog: React.FC<RefundCreditDialogProps> = ({ student,
           e.preventDefault();
           if (!canSave) return;
           setError(null);
-          mutation.mutate();
+          sendOnce(() => mutation.mutateAsync());
         }}
       >
         {isRequest && <ApprovalNotice />}

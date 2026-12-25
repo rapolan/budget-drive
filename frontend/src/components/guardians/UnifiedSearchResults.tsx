@@ -49,6 +49,7 @@ export const UnifiedSearchResults: React.FC<UnifiedSearchResultsProps> = ({
         <button
           type="button"
           key={`${result.type}-${result.id}`}
+          data-student={result.type === 'student' ? result.id : undefined}
           onClick={() => (result.type === 'student' ? onSelectStudent(result.id) : onSelectGuardian(result.id))}
           className="w-full flex items-center justify-between gap-3 px-6 py-4 hover:bg-surface2 transition-colors text-left"
         >

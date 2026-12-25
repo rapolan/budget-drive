@@ -18,6 +18,8 @@ export function useStudentOverview(query: OverviewQuery, today: string | null, e
     // Keeps the counts to choose from while another list loads; never its rows.
     placeholderData: keepPreviousData,
     refetchOnMount: 'always',
+    // Coming back from a student finds every page that was loaded.
+    gcTime: 60 * 60 * 1000,
     enabled: enabled && today !== null,
   });
   const { data, isPlaceholderData, isFetching, refetch } = result;

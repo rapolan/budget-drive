@@ -9,6 +9,7 @@ import { CLOSE_OUT_REASONS, noteRequired } from '@/utils/closeOutReasons';
 import { formatShortDate, format12Hour } from '@/utils/timeFormat';
 import { formatMoney } from '@/utils/moneyFormat';
 import { dropMoneyLine } from '@/utils/balanceText';
+import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface DropStudentDialogProps {
   // The student to drop; null renders nothing.
@@ -70,6 +71,7 @@ export const DropStudentDialog: React.FC<DropStudentDialogProps> = ({ student, o
   const lateLessons = useMemo(() => preview?.futureLessons.filter((l) => l.withinLateWindow) ?? [], [preview]);
   const reasonValid = reasonCode !== '' && (!noteRequired(reasonCode) || note.trim().length > 0);
 
+  const sendOnce = useSendOnce();
   const dropMutation = useMutation({
     mutationFn: () =>
       studentsApi.closeOut(student!.id, {
@@ -256,7 +258,7 @@ export const DropStudentDialog: React.FC<DropStudentDialogProps> = ({ student, o
               disabled={!reasonValid || dropMutation.isPending || previewQuery.isFetching}
               onClick={() => {
                 setError(null);
-                dropMutation.mutate();
+                sendOnce(() => dropMutation.mutateAsync());
               }}
             >
               Drop student

@@ -47,7 +47,7 @@ const STUDENTS = '/students';
 const OFFICE: [string, RegExp, string, unknown][] = [
   ['2 certificate forms held over 45 days', /Maria Lopez \(2\)/, '/certificates?section=stock', null],
   ['2 requests to approve', /^$/, '/approvals', null],
-  ['Permit expiring', /Pam Permit/, STUDENTS, { openStudentId: 's-Pam Permit' }],
+  ['Permit expiring', /Pam Permit/, '/students/s-Pam Permit', null],
   ['2 instructor licenses expiring', /Devon Ashby, Luis Ortega/, '/instructors', null],
   ['No-show follow-up', /Jane Doe/, STUDENTS, { filter: 'no_show_followup' }],
   ['1 student turning 18', /Tia Eighteen/, STUDENTS, { filter: 'turning_18' }],

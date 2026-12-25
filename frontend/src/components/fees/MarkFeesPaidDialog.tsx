@@ -7,6 +7,7 @@ import type { InstructorPaidMethod } from '@/api/feeFlags';
 import { useTenant } from '@/contexts/TenantContext';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { PaidToInstructorFields } from './PaidToInstructorFields';
+import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface MarkFeesPaidDialogProps {
   studentId: string;
@@ -40,6 +41,7 @@ export const MarkFeesPaidDialog: React.FC<MarkFeesPaidDialogProps> = ({ studentI
   const toSchool = flags.filter((f) => f.payee === 'school');
   const needsInstructorDetails = toInstructor.length > 0;
 
+  const sendOnce = useSendOnce();
   const mutation = useMutation({
     mutationFn: () =>
       feeFlagsApi.markStudentFeesPaid(
@@ -73,7 +75,7 @@ export const MarkFeesPaidDialog: React.FC<MarkFeesPaidDialogProps> = ({ studentI
         className="space-y-4 px-6 py-5"
         onSubmit={(e) => {
           e.preventDefault();
-          if (canSubmit) mutation.mutate();
+          if (canSubmit) sendOnce(() => mutation.mutateAsync());
         }}
       >
         {isLoading ? (

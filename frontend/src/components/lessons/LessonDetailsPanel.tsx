@@ -24,6 +24,7 @@ import { Skeleton } from '@/components/common/Skeleton';
 import { Button } from '@/components/common/Button';
 import { NumberInput } from '@/components/common/NumberInput';
 import { LessonBesidePanel, WhatHappened } from './LessonBesidePanel';
+import { formatDuration } from './lessonDuration';
 import { LessonAudit } from './LessonAudit';
 import { NOTE_FOR_INSTRUCTOR_HINT } from './noteCopy';
 
@@ -70,19 +71,6 @@ const formatDate = (date: Date | string) => {
     day: 'numeric',
     year: 'numeric',
   });
-};
-
-// lesson.duration is a Postgres numeric column, serialized as a string
-// ("120.00", not 120) - coerce before formatting. Whole-hour durations
-// read as "N hour(s)"; anything else as whole minutes ("90 min"), never
-// the raw decimal ("120.00 min").
-const formatDuration = (duration: number | string) => {
-  const minutes = Math.round(Number(duration));
-  if (minutes > 0 && minutes % 60 === 0) {
-    const hours = minutes / 60;
-    return `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
-  }
-  return `${minutes} min`;
 };
 
 /**

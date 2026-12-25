@@ -9,6 +9,7 @@ import { AccountButton } from './AccountSheet';
 import { BottomBar } from './BottomBar';
 import { NavRail } from './NavRail';
 import { PageGlow } from './PageGlow';
+import { PageFrameProvider, usePageFrame } from './pageFrame';
 import { ProfileNameBanner } from './ProfileNameBanner';
 import { frameNav, isOffice } from './nav';
 
@@ -31,6 +32,8 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
   const waiting = useApprovalsCount(office);
   const nav = frameNav({ role: user?.role, tenantType, settings }, wide ? 'rail' : 'bar');
 
+  const { frame, setSlot, ownBar, ownCorner } = usePageFrame();
+
   const [booking, setBooking] = useState(false);
   const bookRef = useRef<HTMLButtonElement>(null);
   const endBooking = () => {
@@ -47,11 +50,12 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
       <PageGlow />
       {wide && <NavRail nav={nav} waiting={waiting} />}
       <main className="frame-main relative min-w-0 flex-1 overflow-y-auto overscroll-contain">
-        {!wide && <AccountButton nav={nav} waiting={waiting} />}
+        {!wide && !ownCorner && <AccountButton nav={nav} waiting={waiting} />}
         <ProfileNameBanner />
-        {children}
+        <PageFrameProvider value={frame}>{children}</PageFrameProvider>
       </main>
-      {!wide && (
+      <div ref={setSlot} className="contents" />
+      {!wide && !ownBar && (
         <BottomBar nav={nav} waiting={waiting} onBook={office ? () => setBooking(true) : undefined} bookRef={bookRef} />
       )}
       {booking && (

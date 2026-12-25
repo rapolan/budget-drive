@@ -42,6 +42,12 @@ vi.mock('@/components/layout/InstructorLayout', () => ({
 vi.mock('@/pages/instructor/MyToday', () => ({ InstructorMyTodayPage: () => <div data-testid="page">my today</div> }));
 vi.mock('@/pages/Dashboard', () => ({ DashboardPage: () => <div data-testid="page">dashboard</div> }));
 vi.mock('@/pages/Settings', () => ({ SettingsPage: () => <div data-testid="page">settings</div> }));
+vi.mock('@/pages/Student', () => ({
+  StudentPage: () => {
+    const { id } = useParams();
+    return <div data-testid="page">{`student ${id}`}</div>;
+  },
+}));
 vi.mock('@/pages/PaymentReceiptPrint', () => ({
   PaymentReceiptPrintPage: () => {
     const { id } = useParams();
@@ -127,6 +133,21 @@ describe('App routes: signed in', () => {
     renderAt('/settings');
     expect(await settledLocation('/')).toBe('/');
     expect(screen.getByTestId('page').textContent).toBe('dashboard');
+  });
+
+  // §111: the same roles and frame as /students.
+  it.each(['owner', 'admin', 'staff'])('%s opens a student at their own address, in the app shell', async (role) => {
+    auth.role = role;
+    renderAt('/students/s-1');
+    expect((await screen.findByTestId('page')).textContent).toBe('student s-1');
+    expect(screen.getByTestId('app-layout')).toBeInTheDocument();
+  });
+
+  it.each([['viewer', '/'], ['instructor', '/my/today']])('%s is sent away from a student, as from /students', async (role, to) => {
+    auth.role = role;
+    renderAt('/students/s-1');
+    expect(await settledLocation(to)).toBe(to);
+    expect(screen.getByTestId('page').textContent).not.toContain('student');
   });
 
   it('an instructor at "/" is sent to their own landing page', async () => {

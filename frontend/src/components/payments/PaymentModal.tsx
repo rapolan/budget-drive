@@ -7,6 +7,7 @@ import { ModalShell, Button, NumberInput, blankWhenZero } from '@/components/com
 import { useTenant } from '@/contexts/TenantContext';
 import { parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
 import { formatMoney } from '@/utils/moneyFormat';
+import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface PaymentModalProps {
   isOpen: boolean;
@@ -159,6 +160,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
     }
   }, [isOpen, step]);
 
+  const sendOnce = useSendOnce();
   const createMutation = useMutation({
     mutationFn: (data: CreatePaymentInput) => paymentsApi.create(data),
     onSuccess: (response) => {
@@ -259,7 +261,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
     e.preventDefault();
     if (createMutation.isPending) return; // guard against a rapid double-submit racing validate()
     if (validate() && student) {
-      createMutation.mutate({ ...formData, studentId: student.id });
+      sendOnce(() => createMutation.mutateAsync({ ...formData, studentId: student.id }));
     }
   };
 
