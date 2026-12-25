@@ -1,5 +1,30 @@
-import { describe, expect, it } from 'vitest';
-import { bookableTimes, pickupCity } from './lessonsCalendar';
+import { afterEach, describe, expect, it } from 'vitest';
+import { bookableTimes, datesOf, pickupCity, weekOf } from './lessonsCalendar';
+
+describe('weekOf', () => {
+  const realTz = process.env.TZ;
+  afterEach(() => {
+    process.env.TZ = realTz;
+  });
+  // Every day of three years, worked out in UTC and without the page's helpers.
+  const days = Array.from({ length: 3 * 365 }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)));
+  const text = (d: Date) => d.toISOString().slice(0, 10);
+  const plus = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000);
+
+  it.each(['UTC', 'America/Los_Angeles', 'Europe/London', 'Pacific/Kiritimati', 'Pacific/Pago_Pago'])(
+    'is Sunday to Saturday, as tenantNow.weekStart and weekEnd are, browser in %s',
+    (zone) => {
+      process.env.TZ = zone;
+      for (const day of days) {
+        const sunday = plus(day, -day.getUTCDay());
+        expect(weekOf(text(day)), text(day)).toEqual({ start: text(sunday), end: text(plus(sunday, 6)) });
+      }
+      // Seven days each, whatever the clocks do.
+      expect(datesOf(weekOf('2027-03-14'))).toEqual(['2027-03-14', '2027-03-15', '2027-03-16', '2027-03-17', '2027-03-18', '2027-03-19', '2027-03-20']);
+      expect(datesOf(weekOf('2027-11-07'))).toHaveLength(7);
+    }
+  );
+});
 
 describe('pickupCity', () => {
   it.each([

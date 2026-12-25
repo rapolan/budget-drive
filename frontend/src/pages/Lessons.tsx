@@ -171,17 +171,7 @@ export const LessonsPage: React.FC = () => {
   });
   const freeTimes = openTimes.times.filter((t) => instructor === ALL || t.instructorId === instructor);
 
-  /** Monday to Saturday, and Sunday when it has a lesson or someone works then. */
-  const weekDates = useMemo(() => {
-    if (!shown) return [];
-    const all = datesOf(weekOf(shown));
-    const sunday = all[6];
-    const needed =
-      (lessons ?? []).some((l) => toDateOnlyString(l.date) === sunday) ||
-      openTimes.times.some((t) => t.date === sunday) ||
-      hours.some((h) => h.dayOfWeek === 0 && h.isActive !== false && active.some((i) => i.id === h.instructorId));
-    return needed ? all : all.slice(0, 6);
-  }, [shown, lessons, openTimes.times, hours, active]);
+  const weekDates = useMemo(() => (shown ? datesOf(weekOf(shown)) : []), [shown]);
 
   /** Active instructors and whoever else has one of these lessons. */
   const rowsFor = (these: HomeLesson[]) => {
@@ -245,7 +235,7 @@ export const LessonsPage: React.FC = () => {
   const markFrom = (item: HomeLesson): MarkRequest['lesson'] => ({ ...item.lesson, student: item.student, instructor: item.instructor });
   const openLesson = (item: HomeLesson) => setOpenId(item.lesson.id);
 
-  const title = !shown ? '' : view === 'month' ? monthName(shown) : view === 'day' && wide ? dayTitle(shown, today!) : weekTitle(weekDates[0], weekDates[weekDates.length - 1], today!);
+  const title = !shown ? '' : view === 'month' ? monthName(shown) : view === 'day' && wide ? dayTitle(shown, today!) : weekTitle(weekDates[0], weekDates[6], today!);
   const dateNav = dated && (
     <DateNav step={view === 'month' ? 'month' : view === 'week' || !wide ? 'week' : 'day'} shown={title} onStep={step} onToday={toToday} />
   );

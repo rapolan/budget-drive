@@ -14,7 +14,7 @@ import type { SchoolClock } from '@/hooks/useSchoolClock';
 import type { Lesson } from '@/types';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { toMinutes } from '@/utils/homeDay';
-import { canReschedule } from '@/utils/lessonsCalendar';
+import { canReschedule, weekOf } from '@/utils/lessonsCalendar';
 import { addCalendarDays, format12Hour, formatCalendarDate, toDateOnlyString } from '@/utils/timeFormat';
 
 const PER_PAGE = 50;
@@ -104,13 +104,13 @@ export const LessonsList: React.FC<LessonsListProps> = ({
   const byDate = (a: Lesson, b: Lesson) =>
     toDateOnlyString(a.date).localeCompare(toDateOnlyString(b.date)) || a.startTime.localeCompare(b.startTime);
   const tomorrow = today && addCalendarDays(today, 1);
-  const nextWeek = today && addCalendarDays(today, 7);
+  const weekEnd = today && weekOf(today).end;
   const groupOf = (lesson: Lesson) => {
     const date = toDateOnlyString(lesson.date);
     if (date === today) return 'Today';
     if (date === tomorrow) return 'Tomorrow';
     if (date < (today ?? '')) return 'Past';
-    return date <= (nextWeek ?? '') ? 'This Week' : 'Later';
+    return date <= (weekEnd ?? '') ? 'This Week' : 'Later';
   };
   const groups = ['Today', 'Tomorrow', 'This Week', 'Later', 'Past']
     .map((name) => {
