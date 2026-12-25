@@ -4184,6 +4184,22 @@ It sets the pictures' day of 18 lessons with the school's clock in the morning, 
 
 ---
 
+### 2.151 Finish next to Book for adults (feat/students-adult-finish)
+
+**Automated:** `cd frontend && npx vitest run src/utils/studentCards src/pages/Students.cards` (also with `TZ=America/Los_Angeles`)
+
+- `studentCards.test.ts`: who gets both buttons and who doesn't, for each role; the 18th birthday; the line, the ring and the words for Progress; minors as before.
+- `Students.cards.test.tsx`: on a laptop card, a phone card and in the List: Cancel sends nothing, Confirm sends one request for behind the wheel (also for a student in both programs, also on a double click), Book opens booking, neither opens the student. No amber row in the List. The "…" is 44px on a phone.
+
+**By hand** (local fake data): an adult with completed lessons in the last two weeks, none scheduled, nothing owed.
+1. As owner, open Students. **Pass looks like:** "2 lessons done, none booked", a ring with only "2", and **Finish** and **Book**.
+2. Press **Finish**, then Cancel. **Pass looks like:** nothing changed. Press it again and confirm: the student is under Completed.
+3. Sign in as staff. **Pass looks like:** the same words, only **Book**.
+4. Choose List. **Pass looks like:** no amber rows; the reason or the amount, and Call or Pay, are amber. Adults have words under Progress, minors a bar.
+5. Open it at 320px. **Pass looks like:** no sideways scrolling, and nothing covers anything.
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.

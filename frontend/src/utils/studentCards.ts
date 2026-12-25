@@ -87,6 +87,9 @@ export interface Ring {
   done: boolean;
 }
 
+/** "2 lessons done": all there is to say without a set number to reach. */
+const lessonsDone = (done: number): string => (done === 0 ? 'No lessons yet' : `${done} ${done === 1 ? 'lesson' : 'lessons'} done`);
+
 function ring(student: OverviewStudent, program: 'btw' | 'de' | undefined): Ring {
   const { progress, deEnrollment } = student;
   const lessons = progress && program !== 'de' && student.reason?.code !== 'class_done';
@@ -103,24 +106,31 @@ function ring(student: OverviewStudent, program: 'btw' | 'de' | undefined): Ring
     return { text: '–', spoken: over ? 'Program completed' : 'No program', filled: over ? 1 : 0, done: over };
   }
   const did = progress.lessonsCompleted ?? 0;
+  // What happens to be booked is no goal: the count alone, in an empty ring.
+  if (progress.track === 'lessons') return { text: String(did), spoken: lessonsDone(did), filled: 0, done: false };
   const planned = progress.lessonsRequired ?? 0;
   // Only the hours track has a finish line (isReadyToMarkComplete).
   const done = progress.track === 'completed' || (progress.track === 'hours' && progress.percentComplete >= 100);
   if (planned === 0 && did === 0) return { text: '0', spoken: 'No lessons yet', filled: 0, done: false };
-  if (did > planned || (done && did < planned)) return { text: String(did), spoken: `${did} ${did === 1 ? 'lesson' : 'lessons'} done`, filled: 1, done };
+  if (did > planned || (done && did < planned)) return { text: String(did), spoken: lessonsDone(did), filled: 1, done };
   return { text: `${did}/${planned}`, spoken: `${did} of ${planned} lessons`, filled: done ? 1 : did / planned, done };
 }
+
+/** amber, blue, green, or plain. */
+export type Tone = 'attention' | 'accent' | 'done' | 'plain';
 
 export interface CardView {
   name: string;
   ring: Ring;
+  /** The list's Progress in words; null: a bar says it. */
+  progress: string | null;
   line: string;
   /** null: nothing to say, or not to this person. */
   money: string | null;
-  /** The button, for someone who may press it. */
-  step: StudentNextStep | null;
-  /** How the step looks: amber, blue, green, or plain. */
-  tone: 'attention' | 'accent' | 'done' | 'plain';
+  /** The buttons, for someone who may press them: the next step, and Finish before Book for an adult who may be done. */
+  steps: { step: StudentNextStep; tone: Tone }[];
+  /** How the next step looks. */
+  tone: Tone;
   /** What is written in bold amber. */
   bold: 'line' | 'money' | null;
 }
@@ -137,22 +147,29 @@ export function cardView(student: OverviewStudent, today: string, viewer: Viewer
   const next = nextLesson ? lessonWords(nextLesson, today) : null;
   // Without the money there is nothing to say about a step that is money.
   const said = nextStep === 'pay' && !viewer.canSeeMoney ? null : nextStep;
+  // Without a set number of lessons only the office knows whether this was the last one.
+  const maybeDone = said === 'book' && student.progress?.track === 'lessons' && completable(student).some((c) => c.program === 'btw');
 
   let line: string;
   if (lifecycleStatus === 'dropped') line = (viewer.canSeeMoney && getCloseOutLabel(student)) || 'Dropped';
   else if (lifecycleStatus === 'completed') line = student.deEnrollment?.awaitingCertificate ? 'Completed, awaiting certificate' : 'Completed';
   else if (lifecycleStatus === 'archived') line = 'Archived';
+  else if (maybeDone) line = `${lessonsDone(student.progress?.lessonsCompleted ?? 0)}, none booked`;
   else if (reason && reason.code !== 'owes' && reason.code !== 'fee') line = reasonWords(reason, today);
   else line = next ?? programLine(student);
 
+  const tone: Tone = !said ? 'plain' : attention ? 'attention' : said === 'finish' ? 'done' : 'accent';
   const may = said === 'call' || (viewer.canWrite && (said !== 'finish' || viewer.isManager));
+  const steps: CardView['steps'] = said && may ? [{ step: said, tone }] : [];
+  if (maybeDone && may && viewer.isManager && isAdult(student, today)) steps.unshift({ step: 'finish', tone: 'done' });
   return {
     name: studentName(student),
     ring: ring(student, program),
+    progress: !student.progress ? ring(student, program).spoken : student.progress.track === 'lessons' ? lessonsDone(student.progress.lessonsCompleted ?? 0) : null,
     line,
     money: viewer.canSeeMoney && !(lifecycleStatus === 'dropped' && student.closeOut) ? money(student) : null,
-    step: said && may ? said : null,
-    tone: !said ? 'plain' : attention ? 'attention' : said === 'finish' ? 'done' : 'accent',
+    steps,
+    tone,
     bold: !said || !attention ? null : said === 'call' ? 'line' : 'money',
   };
 }
@@ -175,6 +192,8 @@ export function completable(student: OverviewStudent): { enrollmentId: string; p
 
 /** Whose guardians to show with their numbers. Without a birth date: also. */
 export const mayHaveGuardians = (student: Student, today: string): boolean => (calculateAge(student.dateOfBirth, today) ?? 0) < 18;
+/** Known to be 18 or older; without a birth date: no. */
+const isAdult = (student: Student, today: string): boolean => (calculateAge(student.dateOfBirth, today) ?? 0) >= 18;
 export const isMinor = (student: Student, today: string): boolean => (calculateAge(student.dateOfBirth, today) ?? 18) < 18;
 
 /** What else is missing or open, that the line doesn't say already. For the list, which has room for it. */

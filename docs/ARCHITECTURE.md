@@ -4363,7 +4363,7 @@ Tests: TESTING.md §2.146.
 - **Quiet comes before all of them:** more than 60 days without a lesson, or a suspended or inactive program. No step. No step and not quiet is **On track**.
 - **Book steps aside for Finish.** A student with every hour done has no upcoming lesson, so rule 3 would hide rule 6 for ever. "To book" doesn't count them either.
 - **A lesson "taken"** is a completed one, or one booked for today or earlier that nobody marked yet. Cancelled and missed lessons don't count.
-- **No Finish** for adults on the lessons track or online driver education: the app only knows that finishing is possible. "Mark complete" is in their menu.
+- **The server never answers Finish** for adults on the lessons track or online driver education: it only knows that finishing is possible. For the adult its step stays "book", and the page offers Finish beside Book (§110). "Mark complete" is in the menu of both.
 - **Money** is `student.balance` from `balanceService` and the outstanding fee, never worked out here. `balance.unknown` gives no pay step of its own.
 
 `computeStudentStatus` (`frontend/src/utils/studentStatus.ts`) still serves Home and the student's record. `backend/src/__tests__/fixtures/nextStepCases.json` is **one table of cases that runs against both**. Change a follow-up or quiet rule in both, and in the table, or CI fails.
@@ -4394,7 +4394,7 @@ Order: call then pay with attention, each by the oldest reason; then book, pay, 
 
 `pages/Students.tsx`, `components/students/overview/*`, `hooks/useStudentOverview.ts`, `utils/studentCards.ts`.
 
-- **Words and colors in one place:** `cardView()` turns a row into its ring, line, money and tone. Amber (`status-warning`) only with attention, green (`status-success`) only for Finish and a full ring, the accent for the rest. Neither amber nor green follows the accent.
+- **Words and colors in one place:** `cardView()` turns a row into its ring, line, money and tone. Amber (`status-warning`) only with attention, green (`status-success`) only for Finish and a full ring, the accent for the rest. In the List amber is on the words and the button only, never the row (§110). Neither amber nor green follows the accent.
 - **Pages of 50, "Show more".** The key is `['students', 'overview', filters, today]`: everything that refreshes `['students']` refreshes it, and a new school day asks again. Another filter is another key, so an old answer can't replace a newer one. When a total changed between two pages, all are read again.
 - **Sections** (Next step, On track, Quiet) only for active students in the default order. A filter or another sort is one list with a heading. Quiet asks for its rows when it is opened.
 - **View:** `students_view` in localStorage. Below 1024px always cards, without a switch. Filters are in sessionStorage (`students-filters`).
@@ -4427,6 +4427,38 @@ Tests: TESTING.md §2.149.
 **One click, one request.** `frontend/src/hooks/useSendOnce.ts`: a ref, because both clicks of a fast double click can land before the page redraws, so `isPending` is too late. It is free again after a success or a failure. Used by every button that completes a program (`FinishDialog`, and the Progress and Enrollments tabs of `StudentModal`) and by both buttons of `CallPanel`. The two tabs of `StudentModal` now also show why a completion was refused; before, only a missing birth date was said.
 
 Tests: TESTING.md §2.150.
+
+---
+
+## 110. Students: Finish next to Book for adults (feat/students-adult-finish)
+
+**Before:** a minor has a set number of hours, an adult has none, so the app can't know when an adult is done. After their last lesson the card said only "Book", with "Mark complete" in the menu, and "2/2" of what happened to be booked looked like a goal.
+
+**Now** the office decides, with both buttons on the card. The server's rule, counts, order and filters are unchanged: these students are still "To book". Everything is in `cardView()`.
+
+**Finish and Book** (`view.steps`, in that order) when all of these are true. Otherwise there is one button, as before:
+
+- the server's step is `book` (so Call and Pay still win);
+- `progress.track` is `lessons`;
+- `completable()` has the behind-the-wheel program: at least one lesson done, nothing scheduled, also no past lesson nobody marked;
+- there is a birth date, and it makes them 18 or older on the school's day;
+- the viewer is owner or admin. Staff see Book, a viewer neither.
+
+Finish opens the same `FinishDialog`, always for the behind-the-wheel program.
+
+**The words**
+
+| | Lessons track | Hours track |
+|---|---|---|
+| Line, step `book`, a lesson done and nothing scheduled | "2 lessons done, none booked", for every role | as before |
+| Ring | the count alone, no arc, never green; read out as "2 lessons done", "No lessons yet" | as before |
+| Progress in the List (`view.progress`) | the same words | the bar |
+
+They follow the track, not the age, because it is the track that has no set total. A minor pinned to the lessons track gets the words too, but never the second button. `StudentProgressBar` itself is unchanged: the instructor's page uses it.
+
+**Layout.** Two buttons stand in a second row on a phone, and under the money when both don't fit beside it. In the List they are stacked. The "…" is 44 by 44px everywhere; on a phone its empty sides lie in the gap and the card's edge, so names keep their room. On a laptop the line runs on below the "…", so it stays one line and the card as low as its neighbors.
+
+Tests: TESTING.md §2.151.
 
 ---
 
