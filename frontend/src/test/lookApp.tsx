@@ -47,6 +47,8 @@ export interface Call {
 export interface Answer {
   status?: number;
   data?: unknown;
+  /** Beside `data`: a list's pages and counts. */
+  more?: object;
   error?: string;
   /** The answer is held back until this settles. */
   after?: Promise<unknown>;
@@ -82,7 +84,7 @@ const adapter: AxiosAdapter = async (config) => {
   if (own) {
     if (own.after) await own.after;
     const status = own.status ?? 200;
-    if (status < 400) return { ...reply(own.data), status };
+    if (status < 400) return { ...reply(own.data), data: { success: true, data: own.data, ...own.more }, status };
     const response = { data: { success: false, error: own.error ?? 'Refused' }, status, statusText: 'Error', headers: {}, config };
     throw new AxiosError(`Request failed with status code ${status}`, 'ERR_BAD_REQUEST', config, null, response);
   }

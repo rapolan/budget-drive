@@ -142,6 +142,8 @@ describe('every API route has an explicit permission rule (deny by default)', ()
         // My Students: assigned students only (403), no money (§69)
         `GET ${API}/students/instructor/:instructorId`,
         `GET ${API}/students`,
+        // The Students page (§108): the same narrowing as the list above
+        `GET ${API}/students/overview`,
         `GET ${API}/students/:id`,
         `GET ${API}/students/:id/enrollments`,
         `GET ${API}/students/:id/guardians`,

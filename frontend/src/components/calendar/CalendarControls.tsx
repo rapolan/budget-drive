@@ -2,10 +2,9 @@ import React from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { Skeleton } from '@/components/common/Skeleton';
-import type { CalendarView } from '@/utils/lessonsCalendar';
 
-/** Day / Week / Month / List; on a phone, Days / Month / List. */
-export const ViewSwitch: React.FC<{ view: CalendarView; views: [CalendarView, string][]; onChange: (view: CalendarView) => void }> = ({ view, views, onChange }) => (
+/** Day / Week / Month / List (Lessons); Cards / List (Students). */
+export const ViewSwitch = <View extends string>({ view, views, onChange }: { view: View; views: [View, string][]; onChange: (view: View) => void }) => (
   <div role="group" aria-label="View" className="flex w-fit rounded-full border border-edge-strong bg-surface/60 p-[2px]">
     {views.map(([value, name]) => (
       <button

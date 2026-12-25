@@ -1,0 +1,184 @@
+/**
+ * THE next step of an active student (docs/ARCHITECTURE.md §108): at most
+ * one, the first that fits. Pure, no I/O: studentOverviewService loads the
+ * facts, this decides. It returns a code and its numbers, never words.
+ *
+ * The follow-up rules (call) and the quiet rules are the ones
+ * frontend/src/utils/studentStatus.ts (computeStudentStatus,
+ * studentNeedsFollowup) applies on Home and on the student's record. One
+ * table of cases, __tests__/fixtures/nextStepCases.json, runs against both:
+ * a change to one of them alone fails CI.
+ */
+
+import type { StudentGroup, StudentNextStep, StudentNextStepReason } from '../types';
+import { daysBetweenTenantDates } from './tenantTime';
+
+const CONTACT_GRACE_DAYS = 7;
+const NEW_STUDENT_DAYS = 7;
+const RECENT_MISSED_DAYS = 14;
+const GAP_MIN_DAYS = 14;
+const QUIET_AFTER_DAYS = 60;
+
+/** A student's lessons in every program, summed up. Days are YYYY-MM-DD. */
+export interface LessonFacts {
+  total: number;
+  /** Still 'scheduled', also one in the past nobody marked. */
+  scheduled: number;
+  /** Still 'scheduled', today or later. */
+  upcoming: number;
+  /** Latest completed, cancelled or missed lesson. */
+  lastPast: string | null;
+  lastCompleted: string | null;
+  /** Latest cancelled or missed lesson of all. */
+  lastMissed: { date: string; status: 'cancelled' | 'no_show' } | null;
+  /** First lesson completed, or booked for today or earlier and not marked yet. */
+  firstTaken: string | null;
+}
+
+export const NO_LESSONS: LessonFacts = {
+  total: 0,
+  scheduled: 0,
+  upcoming: 0,
+  lastPast: null,
+  lastCompleted: null,
+  lastMissed: null,
+  firstTaken: null,
+};
+
+export interface NextStepFacts {
+  /** The school's today, and the instant that day began. */
+  today: string;
+  todayStart: Date;
+  hasBirthDate: boolean;
+  needsGuardian: boolean;
+  permitExpiration: string | null;
+  lastContactedAt: Date | string | null;
+  /** The behind-the-wheel program shown for the student, or null. */
+  btw: { status: string; completed: boolean; enrollmentDate: string; hoursDone: boolean } | null;
+  de: { status: string; completed: boolean; allDaysAttended: boolean } | null;
+  lessons: LessonFacts;
+  /** From the shared balance (student.balance), never worked out here. */
+  owed: number;
+  fee: { amount: number; since: string } | null;
+  /** A no-show follow-up nobody dismissed: the day of the lesson. */
+  noShowFollowUp: string | null;
+}
+
+export interface NextStepResult {
+  group: StudentGroup;
+  nextStep: StudentNextStep | null;
+  attention: boolean;
+  reason: StudentNextStepReason | null;
+  /** The day the attention started, to put the oldest first. Not sent. */
+  since: string | null;
+  /** Which filters the student is in; more than one can be true. */
+  fits: { call: boolean; pay: boolean; book: boolean };
+}
+
+type Dated = { reason: StudentNextStepReason; since: string };
+
+const isActive = (program: { status: string; completed: boolean } | null) =>
+  program !== null && program.status === 'active' && !program.completed;
+
+const isPaused = (program: { status: string; completed: boolean } | null) =>
+  program !== null && !program.completed && (program.status === 'suspended' || program.status === 'inactive');
+
+function quietReason({ btw, de, lessons, today }: NextStepFacts): StudentNextStepReason | null {
+  const paused = isPaused(btw) ? btw : !isActive(btw) && isPaused(de) ? de : null;
+  if (paused) return { code: paused.status === 'suspended' ? 'suspended' : 'inactive' };
+  if (isActive(btw) && lessons.upcoming === 0 && lessons.lastPast) {
+    const days = daysBetweenTenantDates(lessons.lastPast, today);
+    if (days > QUIET_AFTER_DAYS) return { code: 'quiet', date: lessons.lastPast, days };
+  }
+  return null;
+}
+
+/** What studentNeedsFollowup finds, in getFollowupReason's order. */
+function followUp(facts: NextStepFacts): Dated | null {
+  const { btw, lessons, today, permitExpiration } = facts;
+  if (!btw || !isActive(btw)) return null;
+  if (permitExpiration && permitExpiration < today) {
+    return { reason: { code: 'permit_expired', date: permitExpiration }, since: permitExpiration };
+  }
+  if (facts.lastContactedAt) {
+    const ms = facts.todayStart.getTime() - new Date(facts.lastContactedAt).getTime();
+    if (ms < CONTACT_GRACE_DAYS * 24 * 60 * 60 * 1000) return null;
+  }
+  if (lessons.total === 0) {
+    const days = daysBetweenTenantDates(btw.enrollmentDate, today);
+    return days > NEW_STUDENT_DAYS
+      ? { reason: { code: 'no_lessons', date: btw.enrollmentDate, days }, since: btw.enrollmentDate }
+      : null;
+  }
+  if (lessons.upcoming > 0) return null;
+  if (lessons.lastMissed && daysBetweenTenantDates(lessons.lastMissed.date, today) <= RECENT_MISSED_DAYS) {
+    const { status, date } = lessons.lastMissed;
+    return { reason: { code: status, date }, since: date };
+  }
+  if (lessons.lastCompleted) {
+    const days = daysBetweenTenantDates(lessons.lastCompleted, today);
+    if (days >= GAP_MIN_DAYS && days <= QUIET_AFTER_DAYS) {
+      return { reason: { code: 'lesson_gap', date: lessons.lastCompleted, days }, since: lessons.lastCompleted };
+    }
+  }
+  return null;
+}
+
+function missing(facts: NextStepFacts): StudentNextStepReason | null {
+  if (!facts.hasBirthDate) return { code: 'no_birth_date' };
+  if (facts.needsGuardian) return { code: 'no_guardian' };
+  if (!facts.btw && !facts.de) return { code: 'no_program' };
+  return null;
+}
+
+export function nextStepFor(facts: NextStepFacts): NextStepResult {
+  const { btw, de, lessons, owed, fee } = facts;
+  const owes = owed > 0 || fee !== null;
+  const quiet = quietReason(facts);
+  if (quiet) {
+    return {
+      group: 'quiet',
+      nextStep: null,
+      attention: false,
+      reason: quiet,
+      since: null,
+      fits: { call: false, pay: owes, book: false },
+    };
+  }
+
+  const call: Dated | null =
+    followUp(facts) ??
+    (facts.noShowFollowUp ? { reason: { code: 'no_show', date: facts.noShowFollowUp }, since: facts.noShowFollowUp } : null);
+  // Every lesson done and none left on the calendar: finish, not book (the
+  // conditions of isReadyToMarkComplete, hours track).
+  const lessonsDone = isActive(btw) && btw!.hoursDone && lessons.scheduled === 0;
+  const classDone = isActive(de) && de!.allDaysAttended;
+  const book = isActive(btw) && lessons.upcoming === 0 && !lessonsDone;
+
+  const fits = { call: call !== null, pay: owes, book };
+  const next = (nextStep: StudentNextStep, reason: StudentNextStepReason, attention = false, since: string | null = null) => ({
+    group: 'next' as const,
+    nextStep,
+    attention,
+    reason,
+    since,
+    fits,
+  });
+
+  if (call) return next('call', call.reason, true, call.since);
+  if (owes) {
+    const reason: StudentNextStepReason =
+      owed > 0
+        ? { code: 'owes', amount: owed, ...(fee ? { feeAmount: fee.amount } : {}) }
+        : { code: 'fee', feeAmount: fee!.amount };
+    const days = [fee?.since, owed > 0 ? lessons.firstTaken : null].filter((d): d is string => !!d).sort();
+    if (days.length > 0) return next('pay', reason, true, days[0]);
+    if (!book) return next('pay', reason);
+  }
+  if (book) return next('book', { code: 'no_lesson_booked' });
+  const lacks = missing(facts);
+  if (lacks) return next('add', lacks);
+  if (lessonsDone) return next('finish', { code: 'lessons_done' });
+  if (classDone) return next('finish', { code: 'class_done' });
+  return { group: 'track', nextStep: null, attention: false, reason: null, since: null, fits };
+}

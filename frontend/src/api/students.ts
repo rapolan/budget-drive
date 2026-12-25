@@ -121,8 +121,71 @@ export interface WriteOffEntry {
   balanceAfter?: number | null;
 }
 
+// The Students page (docs/ARCHITECTURE.md §108): GET /students/overview.
+// Mirrors backend/src/types StudentStepFields and StudentOverviewCounts.
+export type StudentNextStep = 'call' | 'pay' | 'book' | 'add' | 'finish';
+export type StudentGroup = 'next' | 'track' | 'quiet';
+
+/** Why: a code and its numbers. The words are in utils/studentCards.ts. */
+export type StudentReason =
+  | { code: 'permit_expired' | 'cancelled' | 'no_show'; date: string }
+  | { code: 'no_lessons' | 'lesson_gap' | 'quiet'; date: string; days: number }
+  | { code: 'owes'; amount: number; feeAmount?: number }
+  | { code: 'fee'; feeAmount: number }
+  | { code: 'no_lesson_booked' | 'no_birth_date' | 'no_guardian' | 'no_program' | 'lessons_done' | 'class_done' | 'suspended' | 'inactive' };
+
+export interface OverviewStudent extends Student {
+  nextStep: StudentNextStep | null;
+  attention: boolean;
+  reason: StudentReason | null;
+  /** School-local day and times. */
+  nextLesson: { id: string; date: string; startTime: string; endTime: string; instructorName: string | null } | null;
+  /** null for a student who isn't active. */
+  group: StudentGroup | null;
+  scheduledLessons: number;
+  noShowAlert: { notificationId: string; date: string } | null;
+}
+
+export interface OverviewCounts {
+  lifecycle: Record<StudentLifecycleStatus, number>;
+  toBook: number;
+  toPay: number | null;
+  followUp: number;
+  groups: Record<StudentGroup, number>;
+}
+
+export interface OverviewQuery {
+  status?: StudentLifecycleStatus;
+  step?: 'book' | 'pay' | 'call';
+  program?: 'btw' | 'de';
+  only?: 'no_show' | 'turning_18' | 'needs_guardian';
+  group?: StudentGroup;
+  sort?: 'next_step' | 'name' | 'newest' | 'oldest' | 'last_lesson' | 'progress';
+}
+
 // Postgres numeric can arrive as a string - coerce at the API boundary.
 const toNumber = (value: unknown): number => Number(value ?? 0);
+
+function withNumbers(row: OverviewStudent): OverviewStudent {
+  const { reason, balance, progress } = row;
+  return {
+    ...row,
+    outstandingFeeAmount: toNumber(row.outstandingFeeAmount),
+    balance: balance && { ...balance, owed: toNumber(balance.owed), credit: toNumber(balance.credit) },
+    progress: progress && {
+      ...progress,
+      lessonsCompleted: toNumber(progress.lessonsCompleted),
+      lessonsRequired: toNumber(progress.lessonsRequired),
+      percentComplete: toNumber(progress.percentComplete),
+    },
+    reason:
+      reason?.code === 'owes'
+        ? { ...reason, amount: toNumber(reason.amount), ...(reason.feeAmount !== undefined && { feeAmount: toNumber(reason.feeAmount) }) }
+        : reason?.code === 'fee'
+          ? { ...reason, feeAmount: toNumber(reason.feeAmount) }
+          : reason,
+  };
+}
 
 export interface HeldStudentEntry {
   studentId: string;
@@ -150,6 +213,14 @@ export const studentsApi = {
       PaginatedResponse<Student> & { statusCounts?: Record<StudentLifecycleStatus, number> }
     >(`/students?page=${page}&limit=${limit}${qs}`);
     return response.data;
+  },
+
+  // Every student of the school with their next step, a page at a time.
+  getOverview: async (query: OverviewQuery, page: number, limit = 50) => {
+    const params = new URLSearchParams();
+    for (const [name, value] of Object.entries({ ...query, page, limit })) if (value !== undefined) params.set(name, String(value));
+    const response = await apiClient.get<PaginatedResponse<OverviewStudent> & { counts: OverviewCounts }>(`/students/overview?${params}`);
+    return { ...response.data, data: response.data.data.map(withNumbers) };
   },
 
   getById: async (id: string) => {

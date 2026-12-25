@@ -410,6 +410,33 @@ export const getAllStudents = async (
 };
 
 /**
+ * Whole students, with exactly the fields GET /students returns, for the
+ * Students page's overview (studentOverviewService, docs/ARCHITECTURE.md
+ * §108): everyone active, everyone not archived, or the ones named.
+ */
+export const getStudentsForOverview = async (
+  tenantId: string,
+  scope: 'active' | 'not_archived' | { ids: string[] }
+): Promise<Student[]> => {
+  if (typeof scope === 'object' && scope.ids.length === 0) return [];
+  const scopeSql =
+    typeof scope === 'object'
+      ? 's.id = ANY($2::uuid[])'
+      : scope === 'active'
+        ? `(${studentLifecycleSql('s')}) = 'active'`
+        : 's.archived_at IS NULL';
+  const result = await query(
+    `SELECT s.*, cu.full_name AS created_by_name, uu.full_name AS updated_by_name${closeOutFactsColumnsSql('s')}
+     FROM students s
+     LEFT JOIN users cu ON cu.id = s.created_by
+     LEFT JOIN users uu ON uu.id = s.updated_by
+     WHERE s.tenant_id = $1 AND ${scopeSql}`,
+    typeof scope === 'object' ? [tenantId, scope.ids] : [tenantId]
+  );
+  return attachProgress(result.rows.map(keysToCamel) as Student[], tenantId);
+};
+
+/**
  * Get student by ID
  */
 export const getStudentById = async (

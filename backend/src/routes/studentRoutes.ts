@@ -8,7 +8,15 @@ import * as studentController from '../controllers/studentController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
 import { requireRole, allowAnyRole, NOT_INSTRUCTOR, OFFICE } from '../middleware/requireRole';
-import { validateUUID, validateRequired, validateRequiredOneOf, validateOneOf, validateNumeric, validateTrainingHours } from '../middleware/validate';
+import { validateUUID, validateRequired, validateRequiredOneOf, validateOneOf, validateNumeric, validateTrainingHours, validateOptionalOneOfQuery, validatePagingQuery } from '../middleware/validate';
+import {
+  OVERVIEW_GROUPS,
+  OVERVIEW_ONLY,
+  OVERVIEW_PROGRAMS,
+  OVERVIEW_SORTS,
+  OVERVIEW_STATUSES,
+  OVERVIEW_STEPS,
+} from '../services/studentOverviewService';
 import { CLOSE_OUT_REASONS, WRITE_OFF_REASONS, WRITE_OFF_REVERSAL_REASONS } from '../utils/closeOutReasons';
 
 const router = Router();
@@ -45,6 +53,21 @@ router.get(
   '/students',
   anyRole,
   studentController.getAllStudents
+);
+
+// The Students page (§108): the same roles and money rule as the list above.
+// A literal path, so before /students/:id.
+router.get(
+  '/students/overview',
+  anyRole,
+  validateOptionalOneOfQuery('status', OVERVIEW_STATUSES),
+  validateOptionalOneOfQuery('step', OVERVIEW_STEPS),
+  validateOptionalOneOfQuery('program', OVERVIEW_PROGRAMS),
+  validateOptionalOneOfQuery('only', OVERVIEW_ONLY),
+  validateOptionalOneOfQuery('group', OVERVIEW_GROUPS),
+  validateOptionalOneOfQuery('sort', OVERVIEW_SORTS),
+  validatePagingQuery(100),
+  studentController.getStudentOverview
 );
 
 // Archive (Phase 4) - literal paths registered before the dynamic

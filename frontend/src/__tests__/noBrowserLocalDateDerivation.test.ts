@@ -80,6 +80,10 @@ const TARGET_FILES = [
   'src/pages/Instructors.tsx',
   'src/pages/Archive.tsx',
   'src/pages/Students.tsx',
+  // feat/students-cards (section 108): the words on a card start from tenantNow.
+  'src/utils/studentCards.ts',
+  'src/hooks/useStudentOverview.ts',
+  'src/components/students/overview/CallPanel.tsx',
   'src/components/students/StudentModal.tsx',
   // fix/date-display (ARCHITECTURE section 62); StudentModal and Instructors
   // are already listed above. The display fixes themselves are covered by the
@@ -130,10 +134,13 @@ const ALLOWLIST: Record<string, string[]> = {
   'src/utils/turning18.ts': [],
   'src/pages/Instructors.tsx': [],
   'src/pages/Archive.tsx': [],
-  'src/pages/Students.tsx': [
+  'src/pages/Students.tsx': [],
+  'src/utils/studentCards.ts': [],
+  'src/hooks/useStudentOverview.ts': [],
+  'src/components/students/overview/CallPanel.tsx': [
     // A real instant - the moment staff marked the student contacted - sent
     // to the server as a timestamp, not a calendar-day decision.
-    `studentsApi.update(id, { lastContactedAt: new Date() }),`,
+    `studentsApi.update(student.id, { lastContactedAt: new Date() }),`,
   ],
   'src/components/students/StudentModal.tsx': [
     // Required-by-type filler on a staged guardian's display card; never

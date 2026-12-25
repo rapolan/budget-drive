@@ -347,6 +347,8 @@ An administrative tracking tool for driver education the school teaches itself �
 
 ## 15. Program-Aware Students Page (DE + BTW)
 
+> **The page itself changed in §108.** The program tabs, stat cards, status chips, `StudentStatusBadge`, `computeDeStatus`, `getDisplayStatus`, `classifyDeCard` and the `students-*` status and tab keys described below no longer exist: the server decides the next step for every student of the school, and program is a filter. Still true: the batched reads (`deEnrollment`, `awaitingCertificate`), "Enroll in BTW", `isReadyToMarkDeComplete`, and everything about the Classroom page.
+
 The Students list, its status computation, and its "add a BTW enrollment" flow were all built assuming every student is a BTW student — a `driver_education`-only student always fell into `computeStudentStatus`'s `!activeEnrollment` branch, showing "No Active Enrollment" and implying they were overdue to book a lesson, when they'd never touched BTW at all. Fixed by making status computation, the list's filter, and the enrollment-add flow all program-aware, reusing the Phase 3 (§14) attendance/completion data throughout rather than duplicating it.
 
 - **DE enrollment batch-attach for the list** (`enrollmentService.getDeEnrollmentsBatch`, wired into `studentService.attachProgress`): a new batched query, structurally parallel to the existing `getDisplayDriverTrainingEnrollmentsBatch` but simpler — a student has **at most one** `driver_education` enrollment ever (`EnrollmentSubPanel`'s `canAddDriverEducation` gate), so no `DISTINCT ON` tie-break is needed. One query joins `enrollments → de_cohort_enrollments → de_cohorts` (for `cohortName`), then attaches `classroomAttendance` for the classroom-mode subset by calling `classroomAttendanceService.getClassroomAttendanceSummaries` — the exact same batched function `attachProgressAndPayments` (§14) already calls for the Enrollments tab, so this is the identical attendance/completion source, never a second calculation. Result is attached to every list-response `Student` as `deEnrollment: DeEnrollmentSummary | null` — one more batched call alongside the existing BTW one, zero N+1.
@@ -3999,6 +4001,7 @@ Frontend only. The server stays the only authority on who may do what; this sect
 | Browser tab title (school name) | `document.title` | reset when the school closes |
 | Page to return to after sign-in | router state | only for the person who was on it (`fromPerson`); an invite or a link opened signed out still works for anyone |
 | `lessons-calendar-instructor-filter` (an instructor's id) and every other `useSessionState` key (view modes, tabs, status filters, `profile-name-banner-dismissed:<id>`) | sessionStorage | cleared when a **different** person or school signs in on the tab, also over a reload. The same person keeps them |
+| `students_view` (`cards` or `list`, §108) | localStorage | stays: how the page looks, no one's data |
 | `tab_last_person` | sessionStorage | new: `<user id>\|<school id>`, no token. What the row above compares with |
 | `session_ended_notice` | sessionStorage | stays: one flag, shown once, names no one |
 | `auth_token`, `tenant_id` | localStorage | the session itself |
@@ -4335,6 +4338,70 @@ My Schedule (instructors) also sends `allowCorrection: true`, but only from a co
 **Not changed:** fees that were already in the database. A wrong one is waived by hand on the student's Progress tab.
 
 Tests: TESTING.md §2.146.
+
+---
+
+## 108. Students: the next step first, for every student (redesign PR 7a)
+
+**Before:** the page loaded 50 students and worked out filters, counts and "needs attention" from those 50. A student on page 3 who missed a lesson was in no count.
+
+**Now** the server decides, for the whole school, and the page shows what it says.
+
+### The rule
+
+`backend/src/utils/studentNextStep.ts` (`nextStepFor`): facts in, one step out. No database, no words, only a code and its numbers. The first that fits wins:
+
+| | Step | When |
+|---|---|---|
+| 1 | call, attention | what `studentNeedsFollowup` finds (permit expired, no lesson 7 days after enrolling, a cancelled lesson or no-show in the last 14 days with nothing new, 14 to 60 days without a lesson; 7 days' grace after "contacted"), or a no-show follow-up nobody dismissed |
+| 2 | pay, attention | an unpaid fee, or money owed with a lesson today or already taken |
+| 3 | book | active behind-the-wheel program, no upcoming lesson |
+| 4 | pay | money owed, only upcoming lessons |
+| 5 | add | no birth date, a minor without a guardian, no program |
+| 6 | finish | hours track at 100% with nothing scheduled, or every classroom day attended |
+
+- **Quiet comes before all of them:** more than 60 days without a lesson, or a suspended or inactive program. No step. No step and not quiet is **On track**.
+- **Book steps aside for Finish.** A student with every hour done has no upcoming lesson, so rule 3 would hide rule 6 for ever. "To book" doesn't count them either.
+- **A lesson "taken"** is a completed one, or one booked for today or earlier that nobody marked yet. Cancelled and missed lessons don't count.
+- **No Finish** for adults on the lessons track or online driver education: the app only knows that finishing is possible. "Mark complete" is in their menu.
+- **Money** is `student.balance` from `balanceService` and the outstanding fee, never worked out here. `balance.unknown` gives no pay step of its own.
+
+`computeStudentStatus` (`frontend/src/utils/studentStatus.ts`) still serves Home and the student's record. `backend/src/__tests__/fixtures/nextStepCases.json` is **one table of cases that runs against both**. Change a follow-up or quiet rule in both, and in the table, or CI fails.
+
+### `GET /api/v1/students/overview`
+
+Read-only. Same roles as `GET /students`, which is unchanged. An instructor gets their own students, without money and without the reasons their role can't see. Service: `studentOverviewService.ts`.
+
+| Parameter | Values |
+|---|---|
+| `status` | `active` (default), `dropped`, `completed`, `archived` |
+| `step` | `book`, `pay`, `call`: everyone the condition fits, not only those whose step it is, so the list has as many as the count says |
+| `program` | `btw`, `de` |
+| `only` | `no_show`, `turning_18`, `needs_guardian`: the lists other pages link to. Without `status` they look at every student who isn't archived; `no_show` at the archived too |
+| `group` | `next`, `track`, `quiet` |
+| `sort` | `next_step` (default), `name`, `newest`, `oldest`, `last_lesson`, `progress` |
+| `page`, `limit` | 50 by default, 100 at most |
+
+Anything else is a 400, as is `step` or `group` with a status other than active. `step=pay` from a role that sees no money is a 403.
+
+A row is the row of `GET /students` plus `nextStep`, `attention`, `reason`, `nextLesson`, `group`, `noShowAlert` and `scheduledLessons`. `counts` has the lifecycle, `toBook`, `toPay` (`null` without money), `followUp` and the group sizes. They count the whole school, not the page; all but the group sizes follow only `program`, the group sizes follow every filter.
+
+Order: call then pay with attention, each by the oldest reason; then book, pay, add, finish; On track by next lesson; Quiet by name. Always the id last, so no student is skipped or repeated between pages. "Today" comes from `tenantTime.ts`.
+
+**Cost.** One query per kind of fact for the school, never one per student. All active students are worked out for each request, because the counts and the order need them all. 2,000 active students with 20,000 lessons: about 310 ms, 370 ms the first time, on a development machine. No index was needed.
+
+### The page
+
+`pages/Students.tsx`, `components/students/overview/*`, `hooks/useStudentOverview.ts`, `utils/studentCards.ts`.
+
+- **Words and colors in one place:** `cardView()` turns a row into its ring, line, money and tone. Amber (`status-warning`) only with attention, green (`status-success`) only for Finish and a full ring, the accent for the rest. Neither amber nor green follows the accent.
+- **Pages of 50, "Show more".** The key is `['students', 'overview', filters, today]`: everything that refreshes `['students']` refreshes it, and a new school day asks again. Another filter is another key, so an old answer can't replace a newer one. When a total changed between two pages, all are read again.
+- **Sections** (Next step, On track, Quiet) only for active students in the default order. A filter or another sort is one list with a heading. Quiet asks for its rows when it is opened.
+- **View:** `students_view` in localStorage. Below 1024px always cards, without a switch. Filters are in sessionStorage (`students-filters`).
+- **Focus** follows the student to the new place (`useKeepFocus`, now for lessons and students). It waits while a dialog is open.
+- **Roles.** Staff see "All lessons done" but no Finish and no "Mark complete": the server allows those to owner and admin only. The route stays office-only; the page itself is also safe for a viewer (no writes, no money).
+
+Tests: TESTING.md §2.149.
 
 ---
 

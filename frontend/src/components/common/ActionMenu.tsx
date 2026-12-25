@@ -19,6 +19,8 @@ interface ActionMenuProps {
   // Only the actions the current user may take - an item the role can't
   // use is left out, never shown disabled. An empty list renders nothing.
   items: ActionMenuItem[];
+  /** The trigger's size; without it 44px on a phone and 40px on a laptop. */
+  triggerClassName?: string;
 }
 
 const MENU_WIDTH = 192; // w-48
@@ -41,7 +43,7 @@ const VIEWPORT_MARGIN = 8;
  *   or resize it follows its trigger, and closes once the trigger is off
  *   screen.
  */
-export const ActionMenu: React.FC<ActionMenuProps> = ({ label, items }) => {
+export const ActionMenu: React.FC<ActionMenuProps> = ({ label, items, triggerClassName = 'h-11 w-11 sm:h-10 sm:w-10' }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [position, setPosition] = useState<{ top?: number; bottom?: number; left: number } | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -153,7 +155,7 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({ label, items }) => {
         ref={triggerRef}
         variant="ghost"
         size="sm"
-        className="h-11 w-11 sm:h-10 sm:w-10 !p-0"
+        className={`${triggerClassName} !p-0`}
         aria-label={label}
         title={label}
         aria-haspopup="menu"
