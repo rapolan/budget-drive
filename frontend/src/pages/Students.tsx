@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanst
 import { useLocation, useNavigate, type Location } from 'react-router-dom';
 import { ArrowLeft, Calendar, ChevronDown, CircleSlash, DollarSign, Edit, GraduationCap, ListFilter, LogOut, Phone, Plus, Search, Trash2, X } from 'lucide-react';
 import { guardiansApi, searchApi, studentsApi } from '@/api';
-import type { OverviewStudent } from '@/api/students';
+import type { OverviewStudent, StudentNextStep } from '@/api/students';
 import { ViewSwitch } from '@/components/calendar/CalendarControls';
 import { ModalShell, PageHeader, type ActionMenuItem } from '@/components/common';
 import { Button } from '@/components/common/Button';
@@ -248,8 +248,8 @@ export const StudentsPage: React.FC = () => {
     });
   };
 
-  const step = (student: OverviewStudent) => {
-    switch (student.nextStep) {
+  const step = (student: OverviewStudent, pressed: StudentNextStep) => {
+    switch (pressed) {
       case 'call': return show({ kind: 'call', student, followUp: true });
       case 'pay': return show({ kind: student.reason?.code === 'fee' ? 'fees' : 'pay', student });
       case 'book': return bookLesson(student, null);

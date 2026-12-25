@@ -130,7 +130,7 @@ See `docs/ARCHITECTURE.md` §67 for the schema, balance rules and seal contents.
 
 ### Students: What to Do Next
 
-The Students page puts first whoever needs something, out of the whole school. Each card says it in plain words and has one button: **Call**, **Pay**, **Book**, **Add** or **Finish**. Amber means it can't wait. Everyone else is under **On track**, and students without a lesson for over 60 days under **Quiet**. **To book**, **To pay** and **Follow up** show how many there are and list exactly those. Everything else you can do with a student is behind the "..." on the card. A list view is one click away on a computer.
+The Students page puts first whoever needs something, out of the whole school. Each card says it in plain words and has one button: **Call**, **Pay**, **Book**, **Add** or **Finish**. An adult has no set number of lessons, so after their last booked lesson the owner and admins see **Finish** and **Book** side by side and decide. Amber means it can't wait. Everyone else is under **On track**, and students without a lesson for over 60 days under **Quiet**. **To book**, **To pay** and **Follow up** show how many there are and list exactly those. Everything else you can do with a student is behind the "..." on the card. A list view is one click away on a computer.
 
 ### Ask, Then Approve: Refunds, Write-offs, Waivers, Corrections and Certificates
 

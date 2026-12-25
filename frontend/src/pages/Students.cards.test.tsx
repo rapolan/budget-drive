@@ -349,6 +349,7 @@ describe('what a card says, and its button', () => {
     ['4', btw(4, 3), '4 lessons done'],
     ['2/4', classroom(2), '2 of 4 class days'],
     ['0', btw(0, 0, 'lessons'), 'No lessons yet'],
+    ['2', btw(2, 3, 'lessons'), '2 lessons done'],
     ['12h', online(12), '12 hours of online class'],
     ['12.5h', online('12.50'), '12.5 hours of online class'],
     ['0h', online(null), '0 hours of online class'],
@@ -367,6 +368,9 @@ describe('what a card says, and its button', () => {
     open();
     await findCard('Ada Adult');
     expect(within(card('Ada Adult')).getByRole('img').outerHTML).not.toContain(GREEN);
+    // No set total, so no arc either: only the ring itself.
+    expect(within(card('Ada Adult')).getByRole('img').querySelectorAll('circle')).toHaveLength(1);
+    expect(within(card('Mia More')).getByRole('img').querySelectorAll('circle')).toHaveLength(2);
     expect(within(card('Mia More')).getByRole('img').outerHTML).toContain(GREEN);
   });
 
@@ -719,6 +723,105 @@ describe('Book, Add and Finish', () => {
   });
 });
 
+describe('Finish next to Book, for an adult (feat/students-adult-finish)', () => {
+  const nora = (over: object = {}) => row('Nora Hayes', book({ ...btw(2, 2, 'lessons'), ...over }));
+  const both = () => nora({ ...online(12), ...btw(2, 2, 'lessons') });
+  const steps = () => within(card('Nora Hayes')).getAllByRole('button').map((b) => b.textContent).filter((w) => /^(Finish|Book)$/.test(w ?? ''));
+  const VIEWS = [['a laptop card', true, 'cards'], ['a phone card', false, 'cards'], ['the List', true, 'list']] as const;
+
+  describe.each(VIEWS)('%s', (_what, wide, view) => {
+    beforeEach(() => {
+      setWidth(wide);
+      localStorage.setItem('students_view', view);
+    });
+
+    it.each([
+      ['owner', ['Finish', 'Book']],
+      ['admin', ['Finish', 'Book']],
+      ['staff', ['Book']],
+      ['viewer', []],
+    ] as const)('%s: %j', async (role, words) => {
+      school.role = role;
+      school.rows = [nora()];
+      open();
+      expect(await findCard('Nora Hayes')).toHaveTextContent('2 lessons done, none booked');
+      expect(steps()).toEqual(words);
+      expect(school.refused).toEqual([]);
+    });
+
+    it('Finish is green and Book the accent, each 44px', async () => {
+      school.rows = [nora()];
+      open();
+      await findCard('Nora Hayes');
+      expect(step('Finish', 'Nora Hayes').className).toContain('status-success');
+      expect(step('Book', 'Nora Hayes').className).toMatch(/bg-accent-soft/);
+      expect(step('Book', 'Nora Hayes').className).not.toContain('status-');
+      for (const word of ['Finish', 'Book']) expect(step(word, 'Nora Hayes').className).toMatch(/min-h-\[44px\]/);
+    });
+
+    it.each([
+      ['behind the wheel alone', nora, null],
+      ['also in driver education', both, 'Program: behind the wheel'],
+    ])('%s: Finish asks first; Cancel sends nothing; Confirm sends one request, for behind the wheel', async (_who, who, program) => {
+      school.rows = [who()];
+      school.after['POST /enrollments/btw-1/complete'] = () => change('Nora Hayes', { lifecycleStatus: 'completed', group: null, nextStep: null });
+      open();
+      await findCard('Nora Hayes');
+      await press(step('Finish', 'Nora Hayes'));
+      const box = await dialog('Mark Nora Hayes complete?');
+      if (program) expect(box).toHaveTextContent(program);
+      else expect(box).not.toHaveTextContent('Program:');
+      expect(screen.queryByTestId('record')).toBeNull();
+      await press(within(box).getByRole('button', { name: 'Cancel' }));
+      expect(writes()).toEqual([]);
+      await waitFor(() => expect(step('Finish', 'Nora Hayes')).toHaveFocus());
+
+      await press(step('Finish', 'Nora Hayes'));
+      const confirm = within(await dialog('Mark Nora Hayes complete?')).getByRole('button', { name: 'Confirm complete' });
+      act(() => {
+        fireEvent.click(confirm);
+        fireEvent.click(confirm);
+      });
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Nora Hayes' })).toBeNull());
+      expect(writes()).toEqual(['POST /enrollments/btw-1/complete']);
+      expect(document.body).not.toHaveFocus();
+    });
+
+    it('Book still opens the booking form, and only that; anywhere else opens the student', async () => {
+      school.rows = [nora()];
+      open();
+      await findCard('Nora Hayes');
+      await press(step('Book', 'Nora Hayes'));
+      expect(screen.getByText('Booking for Nora Hayes')).toBeInTheDocument();
+      expect(screen.queryByTestId('record')).toBeNull();
+      await press(button('Cancel booking'));
+      await waitFor(() => expect(step('Book', 'Nora Hayes')).toHaveFocus());
+      await press(nameButton('Nora Hayes'));
+      expect(screen.getByText('Record of Nora Hayes')).toBeInTheDocument();
+      expect(writes()).toEqual([]);
+    });
+  });
+
+  it('Mark complete stays in the menu, and they are still counted under To book', async () => {
+    school.rows = [nora()];
+    open();
+    await findCard('Nora Hayes');
+    expect(chip('To book 1')).toBeInTheDocument();
+    expect(await menu('Nora Hayes')).toContain('Mark complete');
+  });
+
+  it('Finish and Book are two buttons: once Finish is gone, the focus is not on Book', async () => {
+    school.rows = [nora()];
+    school.after['POST /enrollments/btw-1/complete'] = () => change('Nora Hayes', { ...classroom(4), activeEnrollment: { ...btw(2, 2).activeEnrollment, completed: true } });
+    open();
+    await findCard('Nora Hayes');
+    await press(step('Finish', 'Nora Hayes'));
+    await press(within(await dialog('Mark Nora Hayes complete?')).getByRole('button', { name: 'Confirm complete' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(nameButton('Nora Hayes')).toHaveFocus());
+  });
+});
+
 describe('a double click sends one request (fix/complete-once)', () => {
   // Both clicks before the page redraws, as a fast double click does.
   const twice = (name: string) =>
@@ -856,6 +959,17 @@ describe('every action the two old views had is still there', () => {
     expect(button('More actions for Zoe Adams').className).not.toMatch(/sm:h-10/);
     expect(step('Call', 'Zoe Adams').className).toMatch(/min-h-\[44px\]/);
     expect(step('Call', 'Zoe Adams').className).not.toMatch(/min-h-\[36px\]/);
+  });
+
+  it('on a phone too: the More button is 44px wide on the cards and on the On track rows', async () => {
+    setWidth(false);
+    school.rows = everyKind();
+    open();
+    await findCard('Zoe Adams');
+    for (const name of ['Zoe Adams', 'Chloe Park']) {
+      expect(button(`More actions for ${name}`).className).toMatch(/\bh-11 w-11\b/);
+      expect(button(`More actions for ${name}`).className).not.toMatch(/\bw-7\b/);
+    }
   });
 });
 
@@ -1016,10 +1130,31 @@ describe('List', () => {
     expect(card('Dina Class')).toHaveTextContent('Driver education');
     expect(card('Bo Both')).toHaveTextContent('Behind the wheel and driver education');
     expect(table.textContent).not.toMatch(/BTW|\d:\d\d:\d\d/);
-    expect(card('Zoe Adams').className).toContain('status-warning');
-    expect(card('Chloe Park').className).not.toContain('status-warning');
-    expect(step('Call', 'Zoe Adams').className).toContain('status-warning');
     expect(card('Quinn Quiet')).toHaveTextContent('No lesson for 75 days');
+  });
+
+  it('who needs attention: no amber row, only the words that say why and the button', async () => {
+    school.rows = everyKind();
+    open();
+    await findCard('Zoe Adams');
+    expect(card('Zoe Adams').className).toBe(card('Chloe Park').className);
+    for (const name of ['Zoe Adams', 'Eli Foster', 'Chloe Park']) expect(card(name).className).not.toContain('status-');
+    const said = (name: string, what: string) => within(card(name)).getByTestId(what).className;
+    expect(said('Zoe Adams', 'line')).toMatch(/font-semibold.*status-warning-text/);
+    expect(said('Zoe Adams', 'money')).not.toContain('status-warning');
+    expect(said('Eli Foster', 'money')).toMatch(/font-semibold.*status-warning-text/);
+    expect(said('Eli Foster', 'line')).not.toContain('status-warning');
+    expect(step('Call', 'Zoe Adams').className).toContain('status-warning');
+    expect(step('Pay', 'Eli Foster').className).toContain('status-warning');
+  });
+
+  it('Progress: a count in words on the lessons track, the bar and its percent for the rest', async () => {
+    school.rows = [row('Nora Hayes', book(btw(2, 3, 'lessons'))), row('Nell New', book(btw(0, 0, 'lessons'))), row('Mia Minor', { ...minor, ...btw(1, 3) })];
+    open();
+    const progress = async (name: string) => (await findCard(name)).querySelectorAll('td')[4].textContent;
+    expect(await progress('Nora Hayes')).toBe('2 lessons done');
+    expect(await progress('Nell New')).toBe('No lessons yet');
+    expect(await progress('Mia Minor')).toBe('1 / 3 lessons33%');
   });
 
   it('the name opens the student, and so does the row; the filters are the same', async () => {

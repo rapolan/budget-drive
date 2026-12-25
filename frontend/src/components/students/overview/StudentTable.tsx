@@ -4,7 +4,7 @@ import { AuditColumn } from '@/components/common/AuditColumn';
 import { StudentProgressBar } from '@/components/students/StudentProgressBar';
 import { programWords, otherFlags } from '@/utils/studentCards';
 import { getStudentContactDisplay } from '@/utils/studentContact';
-import { ATTENTION, StepButton, type ListActions, type ShownStudent } from './StudentCard';
+import { StepButtons, type ListActions, type ShownStudent } from './StudentCard';
 
 const COLUMNS: [string, string][] = [
   ['Student', 'w-[19%]'],
@@ -18,8 +18,7 @@ const COLUMNS: [string, string][] = [
 
 /** List: one row per student, from 1024px up. */
 export const StudentTable: React.FC<{ students: ShownStudent[] } & ListActions> = ({ students, onOpen, onStep }) => (
-  // Room under the last row: its tint keeps clear of the round corners, and the
-  // history's tooltip isn't cut off.
+  // Room under the last row, so the history's tooltip isn't cut off.
   <div className="page-card pb-4">
     <table className="w-full table-fixed border-separate border-spacing-0 text-sm">
       <thead>
@@ -36,12 +35,11 @@ export const StudentTable: React.FC<{ students: ShownStudent[] } & ListActions> 
           const { student, view, menu } = shown;
           const contact = getStudentContactDisplay(student);
           const guardian = contact.isGuardianFallback && <span className="text-tx-secondary"> (Guardian)</span>;
-          const urgent = view.tone === 'attention';
           return (
             <tr
               key={student.id}
               onClick={onOpen && (() => onOpen(student))}
-              className={`${onOpen ? 'cursor-pointer hover:brightness-[0.98]' : ''} ${urgent ? ATTENTION : 'bg-surface'}`}
+              className={`bg-surface ${onOpen ? 'cursor-pointer hover:brightness-[0.98]' : ''}`}
             >
               <td>
                 <div className="flex items-center gap-1">
@@ -76,8 +74,8 @@ export const StudentTable: React.FC<{ students: ShownStudent[] } & ListActions> 
                 {view.money && <p data-testid="money" className={view.bold === 'money' ? 'font-semibold text-status-warning-text' : 'text-tx-secondary'}>{view.money}</p>}
                 {otherFlags(student, view).map((flag) => <p key={flag} className="text-tx-secondary">{flag}</p>)}
               </td>
-              <td>{student.progress ? <StudentProgressBar progress={student.progress} /> : <span className="text-tx-primary">{view.ring.spoken}</span>}</td>
-              <td><StepButton {...shown} onStep={onStep} /></td>
+              <td>{view.progress === null ? <StudentProgressBar progress={student.progress} /> : <span className="text-tx-primary">{view.progress}</span>}</td>
+              <td><StepButtons {...shown} onStep={onStep} className="w-fit flex-col" /></td>
               <td className="max-xl:hidden [&>div>span]:whitespace-normal">
                 <AuditColumn createdByName={student.createdByName} updatedByName={student.updatedByName} createdAt={student.createdAt} updatedAt={student.updatedAt} />
               </td>
