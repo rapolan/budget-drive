@@ -190,7 +190,7 @@ interface TenantNow {
 
 Every previously browser-local surface now consumes `tenantNow` (or a value derived from it) instead of `new Date()`:
 - **`Dashboard.tsx`**: renders a loading state until `tenantNow` resolves — deliberately no browser-`Date` fallback, since a brief wrong-day flash is worse than a brief spinner. Everything on it keys off `tenantNow`, through `useSchoolClock` (§104).
-- **Lessons** (§105): every date is a `YYYY-MM-DD` string from `tenantNow`, worked on by `utils/lessonsCalendar.ts`, which has no `Date` getters. The List's Today/Tomorrow/This Week/Later/Past groups compare the same strings.
+- **Lessons** (§105): every date is a `YYYY-MM-DD` string from `tenantNow`, worked on by `utils/lessonsCalendar.ts`, which has no `Date` getters. The List's date filter makes its days there too; Coming up and Past are split by the server.
 - **`utils/studentStatus.ts`**: `computeStudentStatus`/`studentNeedsFollowup`/`getFollowupReason` all take a **required** `now: Date` parameter — no default — so a caller that forgets to pass tenant time is a compile error, not a silent browser-time fallback. Callers (`Dashboard.tsx`, `Students.tsx`) pass `parseLocalDate(tenantNow.today)`.
 - **`SmartBookingForm`**: `findAvailableSlots`'s response gained `startTimeLocal`/`endTimeLocal` (tenant wall-clock `HH:MM`, sibling fields to the existing ISO `startTime`/`endTime`) on `TimeSlot`/`RankedTimeSlot`. The wizard's booking payload and every displayed slot time now read these directly, eliminating the old `new Date(iso).getHours()` parse that was correct only when the browser's zone happened to match the instant's encoding.
 - **`DateRangeFilter.tsx`**: stays presentational — takes `tenantToday`/`tenantWeekStart`/`tenantWeekEnd`/`tenantMonthStart`/`tenantMonthEnd` as props rather than calling `useTenant()` or `date-fns`'s `new Date()`-based boundary helpers itself.
@@ -4143,17 +4143,17 @@ Tests: TESTING.md §2.142.
 | Week (opens here) | `WeekGrid`: a row per instructor, seven columns, Sunday to Saturday | the day list |
 | Day | Home's `DayGrid` with its `calendar` options | `TodayList` with seven day buttons, Sunday to Saturday (opens here) |
 | Month | `MonthView` | the same, counts only |
-| List | `LessonsList`: the old table, search and filters | the same |
+| List | `LessonsList`: every lesson, searched by the server, in a table | the same as rows, no table |
 
 The view and the instructor are kept for the session (`lessons-view-mode`, `lessons-calendar-instructor-filter`). Old values are converted by `savedView`: table and cards open List, calendar opens Month, weekly opens Week, anything else Week.
 
-**One week rule** (fix/week-starts-sunday): `weekOf` in `utils/lessonsCalendar.ts`, Sunday to Saturday, so a Sunday belongs to the week it starts. For today it gives the same days as `tenantNow.weekStart` and `weekEnd` (§7), which List's This Week filter uses. The columns, phone buttons, title, dates loaded, open times and List's "This Week" heading all come from it. Don't write a second one. All seven days always show, also an empty Sunday; an instructor without Sunday hours has a blank Sunday, never "0 open" or "closed". Home's week line is not a week but the seven days from today; its links carry a date, so they open in the right week.
+**One week rule** (fix/week-starts-sunday): `weekOf` in `utils/lessonsCalendar.ts`, Sunday to Saturday, so a Sunday belongs to the week it starts. For today it gives the same days as `tenantNow.weekStart` and `weekEnd` (§7). The columns, phone buttons, title, dates loaded, open times and List's This week filter all come from it. Don't write a second one. All seven days always show, also an empty Sunday; an instructor without Sunday hours has a blank Sunday, never "0 open" or "closed". Home's week line is not a week but the seven days from today; its links carry a date, so they open in the right week.
 
 **Dates shown.** Week and Day read `GET /lessons/date-range` for that week, Month for the whole month; never the newest 50. The answer is stored with its own first and last day, so while the next one loads, the old lessons stay under the old dates. Rows are active instructors plus anyone with a lesson in view. Names come from `lesson.studentName` (§47) and `GET /instructors`, which is not paged.
 
 **date-range is exact.** `getLessonsByDateRange` compares with `$2::date`/`$3::date` and returns `l.date::text`. Before, the dates went through a JS `Date`, so a server not running in UTC answered for the wrong days. A parameter that is not a calendar date is a 400.
 
-**Cache.** Keys: `['lessons','range',start,end]`, `['lessons','list',page]`, `['availability','all']`, `['availability','open-times',...]`. They don't carry the person or the school: §101 empties the whole cache on any change of either (`App.sharedBrowser.test.tsx`).
+**Cache.** Keys: `['lessons','range',start,end]`, `['lessons','search',search,today]`, `['availability','all']`, `['availability','open-times',...]`. They don't carry the person or the school: §101 empties the whole cache on any change of either (`App.sharedBrowser.test.tsx`).
 
 **States** are Home's (§104) on today. On another day a scheduled lesson is "Mark this" if the day is over, else upcoming (`stateOn`). The number on a heading leaves out cancelled lessons and says so.
 
@@ -4168,7 +4168,24 @@ The view and the instructor are kept for the session (`lessons-view-mode`, `less
 
 **DayGrid and TodayList** change only when `calendar` / `calendarLabel` is given; Home gives neither.
 
-**Month** has no open count: it subtracted lessons from a guess. **List** still loads 50 at a time and says so above the table; its search and filters look only at those.
+**Month** has no open count: it subtracted lessons from a guess.
+
+**List** (redesign PR 5b) reads `GET /lessons/search` (office roles; `lessonService.searchLessons`), 50 lessons a page. `GET /lessons` is unchanged and still feeds Home, Students, Instructors and the student form.
+
+| Parameter | Rule (anything else is a 400) |
+|---|---|
+| `q` | up to 100 characters. Every word must be in the student's or the instructor's name, any letter case. `%`, `_` and `\` are plain characters. Never logged, and never repeated in an error |
+| `from`, `to` | real `YYYY-MM-DD` dates, both included, either one alone |
+| `status`, `instructorId` | one of the four states; a UUID. An instructor of another school finds nothing |
+| `page`, `limit` | from 1; 50, at most 100 |
+
+- Lessons, enrollments, students and instructors are all joined on `tenant_id`. Archived students and inactive instructors are included.
+- Order: from the school's today on, soonest first; then older ones, newest first; then start time and id, so no lesson is skipped or repeated between pages.
+- The answer has `pagination` and `counts: { comingUp, past }`, both for the whole search. The page splits its two groups by `counts`, not by its own date.
+- The page (`listFilters.ts`) keeps what is typed apart from what is searched. 300 ms after the last key, search and page change together, so it is one request. The query key holds the whole search, so an older answer can't take the place of a newer one; `keepPreviousData` keeps the old rows meanwhile. Half-typed or reversed Custom dates are not sent.
+- Search, filters and page live in `pages/Lessons.tsx`, so they survive opening a lesson or another view. They are not put in `sessionStorage`, because a search holds names (§101).
+- The rows have no icons and no status menu. Everything is in the panel: edit, reschedule, complete, no-show, cancel, correct and book again. "Correct" is there for completed, no-show and cancelled lessons, as the old menu had it, so also from Home and Day. "Mark this" in a row opens `MarkLessonDialog`.
+- `LessonAudit` at the bottom of the panel took the place of the History column. It shows only when the names came with the lesson, which `date-range` doesn't send. Marking a lesson sets `reviewed_by`, not `updated_by`; then "Last changed" has a date and no name rather than the wrong name.
 
 **Links.** Navigation state `openSmartBooking` (booking form), `scrollToTable` (List, scheduled), `openDay: 'YYYY-MM-DD'` (Day; Home's week line).
 
@@ -4176,7 +4193,7 @@ The view and the instructor are kept for the session (`lessons-view-mode`, `less
 
 **Viewer.** The components have a read-only form (`LessonSummary`, no buttons that write, no refused call), but the route stays office-only (§71), so a viewer is still sent home.
 
-Tests: TESTING.md §2.143.
+Tests: TESTING.md §2.143, List §2.145.
 
 ---
 

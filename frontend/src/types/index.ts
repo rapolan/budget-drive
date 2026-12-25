@@ -631,6 +631,8 @@ export interface Lesson {
   studentName?: string;
   enrollmentId: string; // The student's driver_training enrollment this lesson belongs to
   instructorId: string;
+  // Only from GET /lessons/search: also there for an instructor who has left.
+  instructorName?: string;
   vehicleId: string | null;
   date: Date;
   startTime: string;

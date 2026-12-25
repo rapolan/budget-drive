@@ -48,33 +48,12 @@ for (const theme of ['light', 'dark'] as const) {
       await setTheme(page, theme);
       await page.waitForTimeout(500);
 
-      // The list defaults to the "scheduled" status filter - switch to the
-      // matching filter so a completed/cancelled lesson's row is visible at
-      // all, then search by student name to find the specific seeded row.
-      // FilterButton's accessible name is "<Label><count>" (no separator),
-      // so match on the label prefix rather than an exact/anchored string -
-      // "No Show" also starts with "No", so capitalize to avoid ambiguity.
-      const filterLabel = status.charAt(0).toUpperCase() + status.slice(1);
-      await page.getByRole('button', { name: new RegExp(`^${filterLabel}\\d`, 'i') }).first().click();
-      await page.waitForTimeout(300);
+      await page.getByRole('combobox', { name: 'Status' }).selectOption(status);
+      await page.getByRole('textbox', { name: 'Search lessons' }).fill(studentName);
+      await page.waitForTimeout(800);
 
-      const searchBox = page.getByPlaceholder(/search/i).first();
-      await searchBox.fill(studentName);
-      await page.waitForTimeout(400);
-
-      // Scheduled rows open via "Edit lesson"; completed/no_show rows via
-      // the "View lesson" discoverability-fix button added this session;
-      // cancelled rows have no dedicated open button at all (only "Book
-      // again"), but the row/card's own onClick already opens the panel
-      // for any status - click the row itself for that case.
-      let openTrigger = status === 'scheduled'
-        ? page.getByRole('button', { name: /edit lesson/i }).first()
-        : page.getByRole('button', { name: /view lesson/i }).first();
-
-      if (status === 'cancelled') {
-        openTrigger = page.locator('tr', { hasText: studentName }).first();
-      }
-
+      // The student's name opens the panel, whatever the lesson's state.
+      const openTrigger = page.getByRole('region', { name: 'Lessons', exact: true }).getByRole('button', { name: studentName, exact: true }).first();
       await openTrigger.waitFor({ state: 'visible' });
       await openTrigger.click();
       await page.waitForTimeout(800);

@@ -1,18 +1,15 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { LessonsPage } from './Lessons';
 import { lessonsApi, studentsApi, instructorsApi, schedulingApi, vehiclesApi } from '@/api';
 import type { Lesson } from '@/types';
 
-// Regression: completed and no_show lessons previously had NO visible row
-// action at all (table hover actions and the card view's action row both
-// only rendered Edit for status === 'scheduled'; the card view literally
-// showed "No actions available" for anything else). The row/card's own
-// onClick already opened LessonDetailsPanel for any status, so this was a
-// discoverability gap, not a missing code path - fixed by adding a "View"
-// button for completed/no_show, alongside "Book Again" for cancelled.
+// Regression: completed and no_show lessons once had NO visible way in at all
+// ("No actions available"). Every row's student name is a button that opens
+// LessonDetailsPanel, whatever the status (docs/ARCHITECTURE.md section 105),
+// and a cancelled one offers "Book Again" there.
 //
 // Mock shape mirrors Lessons.hostileClock.test.tsx's proven-working
 // pattern exactly (including studentsApi/instructorsApi/vehiclesApi/
@@ -26,7 +23,7 @@ vi.mock('@/api', async () => {
     ...actual,
     lessonsApi: {
       ...actual.lessonsApi,
-      getAll: vi.fn(),
+      search: vi.fn(),
       getLastCompletedNoteByStudent: vi.fn().mockResolvedValue({ data: null }),
     },
     studentsApi: {
@@ -115,65 +112,30 @@ describe('Lessons - row/card actions for terminal statuses', () => {
     (lessonsApi.getLastCompletedNoteByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: null });
   });
 
-  it('shows a View button for a completed lesson and opens LessonDetailsPanel on click, never "No actions available"', async () => {
-    (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [lesson({ id: 'completed-lesson', status: 'completed' })],
+  const openOnly = async (status: Lesson['status']) => {
+    (lessonsApi.search as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [lesson({ id: `${status}-lesson`, studentName: 'Test Student', status })],
       pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
+      counts: { comingUp: 1, past: 0 },
     });
-
     renderLessons();
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /^Completed\d/i })).toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByRole('button', { name: /^Completed\d/i }));
-
-    const viewButtons = await screen.findAllByRole('button', { name: /view lesson/i });
-    expect(viewButtons.length).toBeGreaterThan(0);
+    // No filter to change first: List opens on every status.
+    fireEvent.click(await screen.findByRole('button', { name: /^Test Student/ }));
+    const panel = await screen.findByRole('dialog', { name: 'Lesson details' });
+    expect(within(panel).getByRole('button', { name: 'Close panel' })).toBeInTheDocument();
     expect(screen.queryByText(/no actions available/i)).not.toBeInTheDocument();
+    return panel;
+  };
 
-    fireEvent.click(viewButtons[0]);
-
-    await waitFor(() => {
-      expect(screen.getAllByRole('button', { name: /close/i }).length).toBeGreaterThan(0);
-    }, { timeout: 5000 });
+  it('opens LessonDetailsPanel for a completed lesson, never "No actions available"', async () => {
+    expect(within(await openOnly('completed')).queryByRole('button', { name: /book again/i })).not.toBeInTheDocument();
   }, 15000);
 
-  it('shows a View button for a no_show lesson and opens LessonDetailsPanel on click', async () => {
-    (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [lesson({ id: 'no-show-lesson', status: 'no_show' })],
-      pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
-    });
-
-    renderLessons();
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /^No Show\d/i })).toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByRole('button', { name: /^No Show\d/i }));
-
-    const viewButtons = await screen.findAllByRole('button', { name: /view lesson/i });
-    fireEvent.click(viewButtons[0]);
-
-    await waitFor(() => {
-      expect(screen.getAllByRole('button', { name: /close/i }).length).toBeGreaterThan(0);
-    }, { timeout: 5000 });
+  it('opens LessonDetailsPanel for a no_show lesson', async () => {
+    expect(within(await openOnly('no_show')).queryByRole('button', { name: /book again/i })).not.toBeInTheDocument();
   }, 15000);
 
-  it('shows Book Again (not View) for a cancelled lesson', async () => {
-    (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [lesson({ id: 'cancelled-lesson', status: 'cancelled' })],
-      pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
-    });
-
-    renderLessons();
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /^Cancelled\d/i })).toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByRole('button', { name: /^Cancelled\d/i }));
-
-    await screen.findAllByRole('button', { name: /book again/i });
-    expect(screen.queryByRole('button', { name: /view lesson/i })).not.toBeInTheDocument();
+  it('offers Book Again for a cancelled lesson', async () => {
+    expect(within(await openOnly('cancelled')).getByRole('button', { name: /book again/i })).toBeInTheDocument();
   }, 15000);
 });

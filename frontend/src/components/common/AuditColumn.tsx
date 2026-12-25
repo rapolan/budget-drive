@@ -1,7 +1,7 @@
 import React, { useId } from 'react';
 import { formatDistanceToNow } from 'date-fns';
 import { useTenant } from '@/contexts/TenantContext';
-import { DEFAULT_TENANT_TIMEZONE } from '@/utils/timeFormat';
+import { DEFAULT_TENANT_TIMEZONE, formatInstantInTenantZone } from '@/utils/timeFormat';
 
 interface AuditColumnProps {
   createdByName?: string | null;
@@ -10,23 +10,8 @@ interface AuditColumnProps {
   updatedAt: Date;
 }
 
-// Intl.DateTimeFormat is a browser API converting an already-correct UTC
-// instant into a specific IANA zone's wall-clock display - this is NOT
-// browser-LOCAL derivation (the forbidden pattern) and NOT date-fns-tz.
-// AuditColumn reads the tenant's timezone from TenantContext itself
-// (never a prop) so every caller gets tenant-correct absolute times with
-// no risk of forgetting to pass one in or falling back to browser-local.
-function formatAbsoluteInTenantZone(date: Date, timezone: string): string {
-  return new Intl.DateTimeFormat('en-US', {
-    timeZone: timezone,
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  }).format(date);
-}
-
+// The absolute times are in the school's zone, read from TenantContext here
+// (never a prop), so no caller can forget it and fall back to the browser's.
 // Notion-style: one small, muted inline line showing only the most recent
 // action (created or edited, whichever is later) with a relative time -
 // timezone-agnostic ("2 hours ago" reads the same everywhere, so no
@@ -84,13 +69,13 @@ export const AuditColumn: React.FC<AuditColumnProps> = ({
         <div className="flex items-center gap-1">
           <span className="font-medium text-tx-primary">Created by {createdByName || 'Unknown'}</span>
           <span className="text-tx-muted">·</span>
-          <span>{formatAbsoluteInTenantZone(createdDate, timezone)}</span>
+          <span>{formatInstantInTenantZone(createdDate, timezone)}</span>
         </div>
         {hasBeenEdited && (
           <div className="flex items-center gap-1 mt-1">
             <span className="font-medium text-tx-primary">Last edited by {updatedByName || 'Unknown'}</span>
             <span className="text-tx-muted">·</span>
-            <span>{formatAbsoluteInTenantZone(updatedDate, timezone)}</span>
+            <span>{formatInstantInTenantZone(updatedDate, timezone)}</span>
           </div>
         )}
       </div>

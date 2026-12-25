@@ -24,6 +24,7 @@ import { Skeleton } from '@/components/common/Skeleton';
 import { Button } from '@/components/common/Button';
 import { NumberInput } from '@/components/common/NumberInput';
 import { LessonBesidePanel, WhatHappened } from './LessonBesidePanel';
+import { LessonAudit } from './LessonAudit';
 import { NOTE_FOR_INSTRUCTOR_HINT } from './noteCopy';
 
 interface LessonDetailsPanelProps {
@@ -35,8 +36,8 @@ interface LessonDetailsPanelProps {
   onNoShow: (id: string) => void;
   onCancel: (id: string) => void;
   onBookAgain: (lesson: Lesson) => void;
-  // Home only (§104): offers "Correct" on a completed lesson, the same
-  // re-marking the Lessons table has on its own rows.
+  // Offers "Correct" on a completed, no-show or cancelled lesson: marks it as
+  // something else (§104, §105).
   onCorrect?: (lesson: Lesson) => void;
   // Lessons only (§105). `ended`: scheduled, but over - asks what happened
   // before anything else. `beside`: no sheet, for a page that shows the panel
@@ -609,7 +610,7 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
           </div>
         )}
 
-        {lesson.status === 'completed' && onCorrect && (
+        {isTerminal && onCorrect && (
           <div className="pt-2 border-t border-edge">
             <Button type="button" variant="secondary" onClick={() => onCorrect(lesson)}>
               <Pencil className="h-3.5 w-3.5" />
@@ -657,6 +658,7 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
             Save changes
           </Button>
         </div>
+        <LessonAudit lesson={lesson} />
       </form>
     </ModalShell>
   );

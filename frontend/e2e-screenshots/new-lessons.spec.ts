@@ -11,8 +11,8 @@ import { test, expect, type Browser, type Page } from '@playwright/test';
  * writes: book from an open time, mark, reschedule, cancel.
  *
  * Runs against `npm run local-env` only; E2E_DB_URL must point at
- * bdp_local_test, where new-lessons-busy-week.sql is run first. WRITES. Once in
- * 15 minutes, or after restarting the backend: a second run passes the API's
+ * bdp_local_test, where new-lessons-busy-week.sql and lessons-list-fill.sql are
+ * run first. WRITES. Once in 15 minutes (--grep "^List" is a run of its own), or after restarting the backend: a second run passes the API's
  * 500 requests per user, and pages stay empty.
  *
  *   npx playwright test -c playwright.new-lessons.config.ts --trace off
@@ -44,8 +44,10 @@ test.beforeAll(async ({ request }) => {
   const client = new Client({ connectionString: DB_URL });
   await client.connect();
   try {
-    const sql = fs.readFileSync('e2e-screenshots/new-lessons-busy-week.sql', 'utf8');
-    await client.query(sql.replaceAll(":'tenant'", `'${sessions.owner.tenantId}'`));
+    for (const file of ['new-lessons-busy-week.sql', 'lessons-list-fill.sql']) {
+      const sql = fs.readFileSync(`e2e-screenshots/${file}`, 'utf8');
+      await client.query(sql.replaceAll(":'tenant'", `'${sessions.owner.tenantId}'`));
+    }
   } finally {
     await client.end();
   }
@@ -335,7 +337,116 @@ test('phone: mark a lesson, reach next week and the list', async ({ browser }) =
   await page.getByRole('button', { name: 'Next week' }).click();
   await expect(page.getByText('No lessons this day')).toBeVisible();
   await page.getByRole('button', { name: 'Search lessons' }).click();
-  await expect(page.getByText(/^Searching the \d+ lessons on this page$/)).toBeVisible();
+  await page.getByRole('textbox', { name: 'Search lessons' }).fill('priya');
+  await expect(page.getByText(/^\d+ lessons?$/)).toBeVisible();
   expect(bad).toEqual([]);
+  await page.context().close();
+});
+
+const region = (page: Page) => page.getByRole('region', { name: 'Lessons', exact: true });
+const toList = async (page: Page) => {
+  await page.getByRole('button', { name: /^(List|Search lessons)$/ }).first().click();
+  await region(page).getByText('Coming up').waitFor();
+  await settle(page);
+};
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`List, ${scheme}: every state at every size`, async ({ browser }) => {
+    for (const size of [375, 768, 1024, 1366, 1920] as const) {
+      const { page, bad } = await open(browser, 'owner', size, scheme);
+      const wide = size >= 1024;
+      const shot = async (name: string) => {
+        await settle(page);
+        expect.soft(await problems(page), `${size} ${name}`).toEqual([]);
+        await page.screenshot({ path: `${OUT}/list-${size}-${name}-${scheme}.png` });
+      };
+      await toList(page);
+      await expect(page.getByRole('table')).toHaveCount(wide ? 1 : 0);
+      const loose = await page.locator('main select').evaluateAll((all) => all.filter((e) => Math.abs(e.getBoundingClientRect().width - e.parentElement!.getBoundingClientRect().width) > 1).length);
+      expect.soft(loose, `${size} arrows inside their boxes`).toBe(0);
+      await shot('top');
+
+      // The last row and the pager are clear of the floating bar.
+      const last = wide ? page.locator('tbody tr').last() : page.getByRole('button', { name: 'Next page' });
+      await page.evaluate(() => document.querySelectorAll('html, main, .frame-main').forEach((el) => el.scrollTo(0, 1e6)));
+      await settle(page);
+      const reached = await last.evaluate((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(x + width / 2, y + height - 3));
+      });
+      expect.soft(reached, `${size} end of the list`).toBe(true);
+      await page.screenshot({ path: `${OUT}/list-${size}-end-${scheme}.png` });
+
+      // Turning a page: the view and the focus at the top of the list.
+      await page.getByRole('button', { name: 'Next page' }).click();
+      await expect(page.getByText(/^51 to 100 of 1,\d{3}$/)).toBeVisible();
+      await expect(region(page)).toBeFocused();
+      const top = (await region(page).boundingBox())!.y;
+      expect.soft(top, `${size} top of the list`).toBeGreaterThanOrEqual(0);
+      expect.soft(top, `${size} top of the list`).toBeLessThan(SIZES[size][1] / 2);
+      await shot('page-2');
+
+      await page.getByRole('combobox', { name: 'Date' }).selectOption('custom');
+      await shot('custom');
+      await page.getByRole('textbox', { name: 'Search lessons' }).fill('nobody at all');
+      await page.getByText('No lessons match').waitFor();
+      await shot('nothing');
+      await page.getByRole('button', { name: 'Clear search and filters' }).click();
+      await region(page).getByText('Coming up').waitFor();
+      expect(bad, `${size}`).toEqual([]);
+      await page.context().close();
+    }
+  });
+}
+
+test('List: find an old lesson, open it, come back, mark one', async ({ browser }) => {
+  const { page, bad } = await open(browser, 'staff', 1366, 'light');
+  const asked: string[] = [];
+  page.on('request', (r) => r.url().includes('/lessons/search') && asked.push(new URL(r.url()).searchParams.get('q') ?? ''));
+  await toList(page);
+  await page.mouse.move(700, 760);
+  await page.screenshot({ path: `${OUT}/render-list.png` });
+  await page.getByRole('combobox', { name: 'Status' }).selectOption('cancelled');
+  await settle(page);
+  asked.length = 0;
+  await page.getByRole('textbox', { name: 'Search lessons' }).pressSequentially('mia webb', { delay: 40 });
+  await expect(region(page).getByRole('button', { name: 'Mia Torres' }).first()).toBeVisible();
+  await settle(page);
+  expect(asked, 'one request after fast typing').toEqual(['mia webb']);
+  const rows = await region(page).locator('tbody tr:has(td)').allInnerTexts();
+  expect(rows.length).toBeGreaterThan(0);
+  for (const row of rows) expect(row).toMatch(/Mia Torres[^]*Marcus Webb[^]*Cancelled/);
+  await page.screenshot({ path: `${OUT}/list-found.png` });
+
+  await region(page).getByRole('button', { name: 'Mia Torres' }).first().press('Enter');
+  const panel = page.getByRole('dialog', { name: 'Lesson details' });
+  await expect(panel.getByText(/^Booked by /)).toBeVisible();
+  await settle(page);
+  await page.screenshot({ path: `${OUT}/list-panel.png` });
+  await panel.getByRole('button', { name: 'Close panel' }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Search lessons' })).toHaveValue('mia webb');
+
+  await page.getByRole('button', { name: 'Clear search' }).click();
+  await page.getByRole('combobox', { name: 'Status' }).selectOption('any');
+  await page.getByRole('combobox', { name: 'Date' }).selectOption('today');
+  const mark = region(page).getByRole('button', { name: /^Mark this, / });
+  await mark.first().waitFor();
+  await settle(page);
+  const before = await mark.count();
+  await mark.first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Completed', exact: true }).click();
+  await page.screenshot({ path: `${OUT}/list-mark.png` });
+  await page.getByRole('button', { name: 'Mark completed' }).click();
+  await expect(mark).toHaveCount(before - 1);
+  await page.screenshot({ path: `${OUT}/list-marked.png` });
+  expect(bad).toEqual([]);
+  await page.context().close();
+});
+
+test('List: the phone picture', async ({ browser }) => {
+  const { page } = await open(browser, 'owner', 390, 'light');
+  await toList(page);
+  await page.screenshot({ path: `${OUT}/render-list-phone.png` });
   await page.context().close();
 });

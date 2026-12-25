@@ -1,6 +1,7 @@
 import React from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/common/Button';
+import { Skeleton } from '@/components/common/Skeleton';
 import type { CalendarView } from '@/utils/lessonsCalendar';
 
 /** Day / Week / Month / List; on a phone, Days / Month / List. */
@@ -22,7 +23,13 @@ export const ViewSwitch: React.FC<{ view: CalendarView; views: [CalendarView, st
   </div>
 );
 
-const ROUND = '!text-tx-primary !w-11 !px-0 shrink-0';
+export const LessonsLoading = () => (
+  <div role="status" aria-label="Loading lessons" className="page-card space-y-4 p-5">
+    {Array.from({ length: 5 }, (_, i) => <Skeleton key={i} width="100%" height={56} />)}
+  </div>
+);
+
+export const ROUND = '!text-tx-primary !w-11 !px-0 shrink-0';
 
 export const DateNav: React.FC<{
   /** What one step is: "day", "week", "month". */
@@ -47,21 +54,31 @@ export const DateNav: React.FC<{
   </div>
 );
 
-export const InstructorFilter: React.FC<{ value: string; instructors: { id: string; name: string }[]; onChange: (id: string) => void }> = ({ value, instructors, onChange }) => (
-  <div className="relative min-w-0">
+interface FilterSelectProps<T extends string> {
+  label: string;
+  value: T;
+  options: readonly (readonly [T, string])[];
+  onChange: (value: T) => void;
+  className?: string;
+}
+export const FilterSelect = <T extends string>({ label, value, options, onChange, className = '' }: FilterSelectProps<T>) => (
+  <div className={`relative min-w-0 max-w-[200px] ${className}`}>
     <select
-      aria-label="Instructor"
+      aria-label={label}
       value={value}
-      onChange={(e) => onChange(e.target.value)}
-      className="min-h-[44px] w-full max-w-[200px] cursor-pointer appearance-none truncate !rounded-full border border-edge-strong !bg-surface py-2 pl-4 pr-9 text-sm font-medium text-tx-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      onChange={(e) => onChange(e.target.value as T)}
+      className="min-h-[44px] w-full cursor-pointer appearance-none truncate !rounded-full border border-edge-strong !bg-surface py-2 pl-4 pr-9 text-sm font-medium text-tx-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >
-      <option value="all">All instructors</option>
-      {instructors.map(({ id, name }) => (
+      {options.map(([id, name]) => (
         <option key={id} value={id}>{name}</option>
       ))}
     </select>
     <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-tx-primary" />
   </div>
+);
+
+export const InstructorFilter: React.FC<{ value: string; instructors: { id: string; name: string }[]; onChange: (id: string) => void }> = ({ value, instructors, onChange }) => (
+  <FilterSelect label="Instructor" value={value} onChange={onChange} options={[['all', 'All instructors'], ...instructors.map(({ id, name }) => [id, name] as const)]} />
 );
 
 /** A phone's buttons for the days of one week. */

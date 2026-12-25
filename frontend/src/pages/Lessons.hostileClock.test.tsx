@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -15,13 +15,14 @@ vi.mock('@/api', async () => {
   const actual = await vi.importActual<typeof import('@/api')>('@/api');
   return {
     ...actual,
-    lessonsApi: { ...actual.lessonsApi, getAll: vi.fn(), getByDateRange: vi.fn() },
+    lessonsApi: { ...actual.lessonsApi, search: vi.fn(), getByDateRange: vi.fn(), getLastCompletedNoteByStudent: async () => ({ data: null }) },
     studentsApi: {
       ...actual.studentsApi,
       getAll: vi.fn().mockResolvedValue({ data: [] }),
       getById: vi.fn(),
     },
-    instructorsApi: { ...actual.instructorsApi, getAll: vi.fn().mockResolvedValue({ data: [] }) },
+    instructorsApi: { ...actual.instructorsApi, getAll: vi.fn().mockResolvedValue({ data: [] }), getById: async () => ({ data: { id: 'instructor-1', fullName: 'Test Instructor' } }) },
+    vehiclesApi: { ...actual.vehiclesApi, getAll: async () => ({ data: [] }) },
     schedulingApi: {
       ...actual.schedulingApi,
       getAllInstructorsAvailability: vi.fn(),
@@ -54,6 +55,7 @@ function lesson(overrides: Partial<Lesson>): Lesson {
     id: 'lesson-1',
     tenantId: 'tenant-1',
     studentId: 'student-1',
+    studentName: 'Test Student',
     instructorId: 'instructor-1',
     vehicleId: null,
     date: TENANT_NOW.today as unknown as Date,
@@ -91,6 +93,7 @@ describe('Lessons - hostile clock (tenant America/Los_Angeles, browser America/N
     sessionStorage.setItem('lessons-view-mode', 'list');
     process.env.TZ = 'America/New_York';
     (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    (studentsApi.getById as ReturnType<typeof vi.fn>).mockResolvedValue({ data: { id: 'student-1', fullName: 'Test Student' } });
     (instructorsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
     (schedulingApi.getAllInstructorsAvailability as ReturnType<typeof vi.fn>).mockResolvedValue([]);
   });
@@ -115,35 +118,20 @@ describe('Lessons - hostile clock (tenant America/Los_Angeles, browser America/N
     vi.unstubAllGlobals();
   });
 
-  it('groups a lesson dated exactly the tenant\'s today under the "Today" table section, not "Tomorrow" or "Past"', async () => {
-    (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [lesson({ id: 'today-lesson', date: TENANT_NOW.today as unknown as Date, studentId: 'student-1' })],
+  // "Today" and "Tomorrow" are one group since List searches the server, which
+  // decides with its own school clock; what is left here is that the browser
+  // doesn't move a lesson out of it.
+  it.each([['today', TENANT_NOW.today], ['tomorrow', TENANT_NOW.tomorrow]])('keeps a lesson dated the tenant\'s %s under "Coming up", not "Past"', async (_day, date) => {
+    (lessonsApi.search as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [lesson({ date: date as unknown as Date })],
       pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
+      counts: { comingUp: 1, past: 0 },
     });
 
     renderLessons();
 
-    // The "Today" section header (an <h3>) only renders when
-    // groupedLessons.today is non-empty - scoped by role/tag to avoid
-    // colliding with the unrelated "Today" filter/preset buttons elsewhere
-    // on the page.
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Today', level: 3 })).toBeInTheDocument();
-    });
-  });
-
-  it('groups a lesson dated the tenant\'s tomorrow under "Tomorrow", not "Today"', async () => {
-    (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [lesson({ id: 'tomorrow-lesson', date: TENANT_NOW.tomorrow as unknown as Date })],
-      pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
-    });
-
-    renderLessons();
-
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Tomorrow', level: 3 })).toBeInTheDocument();
-    });
-    expect(screen.queryByRole('heading', { name: 'Today', level: 3 })).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /^Coming up/ })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /^Past/ })).not.toBeInTheDocument();
   });
 
   // Regression: formatDate() used to do `new Date(lesson.date).toLocaleDateString()`,
@@ -154,17 +142,18 @@ describe('Lessons - hostile clock (tenant America/Los_Angeles, browser America/N
   // render as "Mar 1" in the table row instead of "Mar 2". Reproduced live
   // against the real dev DB before fixing - see commit message.
   it('renders the table row date as the tenant calendar date, not a UTC-shifted browser-local one', async () => {
-    (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
+    (lessonsApi.search as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [lesson({ id: 'tomorrow-lesson', date: TENANT_NOW.tomorrow as unknown as Date })],
       pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
+        counts: { comingUp: 1, past: 0 },
     });
 
     renderLessons();
 
     await waitFor(() => {
-      expect(screen.getByText('Mar 2, 2026')).toBeInTheDocument();
+      expect(screen.getByRole('listitem')).toHaveTextContent('Mon, Mar 2, 10:00 AM');
     });
-    expect(screen.queryByText('Mar 1, 2026')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Mar 1/)).not.toBeInTheDocument();
   });
 
   // isRescheduleEligible: a lesson is reschedulable only while it's still
@@ -173,98 +162,47 @@ describe('Lessons - hostile clock (tenant America/Los_Angeles, browser America/N
   // run under this suite's browser=America/New_York vs
   // tenant=America/Los_Angeles mismatch, so a bug that read the browser's
   // own clock instead of tenantNow would show up as a wrong answer here.
+  // The button is in the lesson's panel, one click on the name away.
+  const openPanel = async (user: ReturnType<typeof userEvent.setup>, overrides: Partial<Lesson>) => {
+    (lessonsApi.search as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [lesson(overrides)],
+      pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
+      counts: { comingUp: 1, past: 0 },
+    });
+    renderLessons();
+    await user.click(await screen.findByRole('button', { name: /^Test Student/ }));
+    return within(await screen.findByRole('dialog', { name: 'Lesson details' }));
+  };
+  const RESCHEDULE = { name: 'Reschedule' };
+
   describe('Reschedule button eligibility (isRescheduleEligible)', () => {
     it('shows Reschedule for a scheduled lesson dated the tenant\'s tomorrow', async () => {
-      (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
-        data: [lesson({ id: 'future-lesson', status: 'scheduled', date: TENANT_NOW.tomorrow as unknown as Date })],
-        pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
-      });
-
-      renderLessons();
-
-      await waitFor(() => {
-        expect(screen.getByLabelText('Reschedule lesson')).toBeInTheDocument();
-      });
+      const panel = await openPanel(userEvent.setup(), { date: TENANT_NOW.tomorrow as unknown as Date });
+      expect(panel.getByRole('button', RESCHEDULE)).toBeInTheDocument();
     });
 
     it('shows Reschedule for a scheduled lesson later TODAY (after tenantNow.currentTime)', async () => {
-      (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
-        data: [lesson({
-          id: 'later-today-lesson',
-          status: 'scheduled',
-          date: TENANT_NOW.today as unknown as Date,
-          startTime: '14:00:00', // after tenantNow.currentTime (12:00)
-        })],
-        pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
-      });
-
-      renderLessons();
-
-      await waitFor(() => {
-        expect(screen.getByLabelText('Reschedule lesson')).toBeInTheDocument();
-      });
+      const panel = await openPanel(userEvent.setup(), { startTime: '14:00:00', endTime: '15:00:00' });
+      expect(panel.getByRole('button', RESCHEDULE)).toBeInTheDocument();
     });
 
     it('hides Reschedule for a scheduled lesson earlier TODAY (before tenantNow.currentTime) - scheduled but already past', async () => {
-      (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
-        data: [lesson({
-          id: 'earlier-today-lesson',
-          status: 'scheduled',
-          date: TENANT_NOW.today as unknown as Date,
-          startTime: '09:00:00', // before tenantNow.currentTime (12:00)
-        })],
-        pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
-      });
-
-      renderLessons();
-
-      await waitFor(() => {
-        expect(screen.getByLabelText('Edit lesson')).toBeInTheDocument();
-      });
+      const panel = await openPanel(userEvent.setup(), { startTime: '09:00:00' });
       // Edit must still be available - only Reschedule is gated by eligibility.
-      expect(screen.queryByLabelText('Reschedule lesson')).not.toBeInTheDocument();
+      expect(panel.getByRole('button', { name: 'Save changes' })).toBeInTheDocument();
+      expect(panel.queryByRole('button', RESCHEDULE)).not.toBeInTheDocument();
     });
 
     it('hides Reschedule for a cancelled lesson - "Book again" is the correct affordance there instead', async () => {
-      const user = userEvent.setup();
-      (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
-        data: [lesson({ id: 'cancelled-lesson', status: 'cancelled', date: TENANT_NOW.tomorrow as unknown as Date })],
-        pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
-      });
-
-      renderLessons();
-      // Default status filter is 'scheduled' - switch to the status
-      // filter's "All" (not the separate date-range filter's "All Time")
-      // so the cancelled row and its action buttons actually render.
-      // Text content concatenates with no space before the count badge
-      // ("All0"), so match on that literal prefix rather than a role/name
-      // query, which failed to resolve a stable accessible name here.
-      await screen.findByText('Status:');
-      const allStatusButton = screen.getAllByRole('button').find((b) => /^all\d/i.test(b.textContent ?? ''));
-      await user.click(allStatusButton as HTMLElement);
-
-      await waitFor(() => {
-        expect(screen.getByLabelText('Book again')).toBeInTheDocument();
-      });
-      expect(screen.queryByLabelText('Reschedule lesson')).not.toBeInTheDocument();
+      const panel = await openPanel(userEvent.setup(), { status: 'cancelled', date: TENANT_NOW.tomorrow as unknown as Date });
+      expect(panel.getByRole('button', { name: 'Book Again' })).toBeInTheDocument();
+      expect(panel.queryByRole('button', RESCHEDULE)).not.toBeInTheDocument();
     });
 
     it('hides Reschedule for a completed lesson', async () => {
-      const user = userEvent.setup();
-      (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
-        data: [lesson({ id: 'completed-lesson', status: 'completed', date: TENANT_NOW.tomorrow as unknown as Date })],
-        pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
-      });
-
-      renderLessons();
-      await screen.findByText('Status:');
-      const allStatusButton = screen.getAllByRole('button').find((b) => /^all\d/i.test(b.textContent ?? ''));
-      await user.click(allStatusButton as HTMLElement);
-
-      await waitFor(() => {
-        expect(screen.getAllByRole('row').length).toBeGreaterThan(1);
-      });
-      expect(screen.queryByLabelText('Reschedule lesson')).not.toBeInTheDocument();
+      const panel = await openPanel(userEvent.setup(), { status: 'completed', date: TENANT_NOW.tomorrow as unknown as Date });
+      expect(panel.getByRole('button', { name: 'Correct' })).toBeInTheDocument();
+      expect(panel.queryByRole('button', RESCHEDULE)).not.toBeInTheDocument();
     });
   });
 
@@ -282,23 +220,12 @@ describe('Lessons - hostile clock (tenant America/Los_Angeles, browser America/N
   describe('Reschedule resolves the locked student by id, not from the paginated students list', () => {
     it('opens with the student locked even though studentsApi.getAll never returned that student', async () => {
       const user = userEvent.setup();
-      (lessonsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
-        data: [lesson({
-          id: 'future-lesson',
-          studentId: 'student-not-on-page-1',
-          status: 'scheduled',
-          date: TENANT_NOW.tomorrow as unknown as Date,
-        })],
-        pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
-      });
       (studentsApi.getById as ReturnType<typeof vi.fn>).mockResolvedValue({
         data: { id: 'student-not-on-page-1', tenantId: 'tenant-1', fullName: 'Student Beyond Page One', email: 'beyond@example.com' },
       });
 
-      renderLessons();
-
-      const rescheduleButton = await screen.findByLabelText('Reschedule lesson');
-      await user.click(rescheduleButton);
+      const panel = await openPanel(user, { id: 'future-lesson', studentId: 'student-not-on-page-1', date: TENANT_NOW.tomorrow as unknown as Date });
+      await user.click(panel.getByRole('button', RESCHEDULE));
 
       // The locked student card (no search box, no "Change" button) shows
       // the real student's name - proving existingLesson mode actually

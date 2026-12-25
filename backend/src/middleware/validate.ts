@@ -5,6 +5,7 @@
 
 import { Request, Response, NextFunction } from 'express';
 import { AppError } from './errorHandler';
+import { isCalendarDate } from '../utils/studentDateRules';
 
 // UUID validation
 export const isValidUUID = (uuid: string): boolean => {
@@ -177,6 +178,84 @@ export const validateDateRangeOrAllQuery = (startField: string, endField: string
       throw new AppError(`Send either all=true or ${startField} and ${endField}, not both`, 400);
     }
 
+    next();
+  };
+};
+
+// Optional query parameters of a filtered list (GET /lessons/search). One left
+// out is fine; one that is sent, even empty, must be right. `?a=1&a=2` and
+// `?a[b]=1` arrive as an array or an object, and are refused too.
+const queryText = (req: Request, field: string): string | undefined => {
+  const value = req.query[field];
+  if (value === undefined || typeof value === 'string') return value;
+  throw new AppError(`${field} query parameter must be sent once, as text`, 400);
+};
+
+/** Free text. The message never repeats it: refusal reasons are logged. */
+export const validateSearchTextQuery = (field: string, maxLength: number) => {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const value = queryText(req, field) ?? '';
+    if (value.length > maxLength) {
+      throw new AppError(`${field} query parameter must be at most ${maxLength} characters`, 400);
+    }
+    // PostgreSQL text can't hold it.
+    if (value.includes('\u0000')) {
+      throw new AppError(`${field} query parameter contains a character that can't be searched`, 400);
+    }
+    next();
+  };
+};
+
+/** Two real YYYY-MM-DD days, both optional, also one without the other. */
+export const validateOptionalDateBoundsQuery = (startField: string, endField: string) => {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const [start, end] = [startField, endField].map((field) => {
+      const value = queryText(req, field);
+      if (value !== undefined && !isCalendarDate(value)) {
+        throw new AppError(`${field} query parameter must be a real date (YYYY-MM-DD)`, 400);
+      }
+      return value;
+    });
+    if (start !== undefined && end !== undefined && start > end) {
+      throw new AppError(`${startField} must not be after ${endField}`, 400);
+    }
+    next();
+  };
+};
+
+export const validateOptionalOneOfQuery = (field: string, allowed: readonly string[]) => {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const value = queryText(req, field);
+    if (value !== undefined && !allowed.includes(value)) {
+      throw new AppError(`${field} query parameter must be one of: ${allowed.join(', ')}`, 400);
+    }
+    next();
+  };
+};
+
+export const validateOptionalUUIDQuery = (field: string) => {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const value = queryText(req, field);
+    if (value !== undefined && !isValidUUID(value)) {
+      throw new AppError(`Invalid UUID format for ${field}`, 400);
+    }
+    next();
+  };
+};
+
+/** `page` from 1 and `limit` from 1 to `maxLimit`, whole numbers. */
+export const validatePagingQuery = (maxLimit: number) => {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    // Nine digits is more than any list has, and fits in an SQL OFFSET.
+    const isCount = (value: string) => /^[1-9]\d{0,8}$/.test(value);
+    const page = queryText(req, 'page');
+    if (page !== undefined && !isCount(page)) {
+      throw new AppError('page query parameter must be a whole number from 1', 400);
+    }
+    const limit = queryText(req, 'limit');
+    if (limit !== undefined && !(isCount(limit) && Number(limit) <= maxLimit)) {
+      throw new AppError(`limit query parameter must be a whole number from 1 to ${maxLimit}`, 400);
+    }
     next();
   };
 };

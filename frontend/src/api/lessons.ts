@@ -7,7 +7,30 @@ import type {
   PaginatedResponse,
 } from '@/types';
 
+export interface LessonSearchParams {
+  /** Words; each must be in the student's or the instructor's name. */
+  q?: string;
+  /** YYYY-MM-DD, both included. */
+  from?: string;
+  to?: string;
+  status?: Lesson['status'];
+  instructorId?: string;
+  page: number;
+  limit: number;
+}
+/** `counts` are for the whole search, not only this page. */
+export type LessonSearchResult = PaginatedResponse<Lesson> & { counts: { comingUp: number; past: number } };
+
 export const lessonsApi = {
+  // Every lesson of the school that fits: today and later first, then past
+  // ones, newest first (docs/ARCHITECTURE.md §105).
+  search: async (params: LessonSearchParams) => {
+    const sent = new URLSearchParams();
+    Object.entries(params).forEach(([name, value]) => value && sent.set(name, String(value)));
+    const response = await apiClient.get<LessonSearchResult>(`/lessons/search?${sent}`);
+    return response.data;
+  },
+
   getAll: async (page = 1, limit = 50) => {
     const response = await apiClient.get<PaginatedResponse<Lesson>>(
       `/lessons?page=${page}&limit=${limit}`

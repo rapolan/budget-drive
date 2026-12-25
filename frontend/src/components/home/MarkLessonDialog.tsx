@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { useTenant } from '@/contexts/TenantContext';
 import { useLessonStatusActions, type MarkAction } from '@/hooks/useLessonStatusActions';
+import type { Lesson } from '@/types';
 import type { SchoolClock } from '@/hooks/useSchoolClock';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { feeNote } from '@/utils/homeDay';
@@ -17,13 +18,15 @@ export interface MarkableLesson {
   date: Date | string;
   startTime: string;
   endTime: string;
+  /** What a correction starts from. */
+  status?: Lesson['status'];
 }
 
 export interface MarkRequest {
   lesson: MarkableLesson;
   /** Absent: ask which one first. */
   action?: MarkAction;
-  /** Re-marks a lesson that is already completed. */
+  /** Re-marks a lesson that is already completed, a no-show or cancelled. */
   correction?: boolean;
 }
 
@@ -39,6 +42,8 @@ const COPY: Record<MarkAction, { choice: string; title: string; body: string; co
   noShow: { choice: 'No-show', title: 'Mark as a no-show?', body: 'The student did not arrive.', confirm: 'Mark no-show' },
   cancel: { choice: 'Cancel lesson', title: 'Cancel this lesson?', body: 'It comes off the schedule.', confirm: 'Cancel lesson' },
 };
+
+const RESULT: Record<MarkAction, Lesson['status']> = { complete: 'completed', noShow: 'no_show', cancel: 'cancelled' };
 
 /**
  * Home's one place to say what happened to a lesson (docs/ARCHITECTURE.md §104):
@@ -84,7 +89,7 @@ export const MarkLessonDialog: React.FC<MarkLessonDialogProps> = ({
   };
   const title = action ? COPY[action].title : correction ? 'Correct this lesson' : 'What happened?';
   const fee = action ? feeNote(action, lesson, clock, settings) : null;
-  const choices = (Object.keys(COPY) as MarkAction[]).filter((a) => !(correction && a === 'complete'));
+  const choices = (Object.keys(COPY) as MarkAction[]).filter((a) => !(correction && RESULT[a] === (lesson.status ?? 'completed')));
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4">

@@ -4,6 +4,7 @@ import { Button } from '@/components/common/Button';
 import { Skeleton } from '@/components/common/Skeleton';
 import type { Lesson, Student, Vehicle } from '@/types';
 import { cancelReasonLabel } from '@/utils/cancelReasons';
+import { LessonAudit } from './LessonAudit';
 import { formatMoney } from '@/utils/moneyFormat';
 import { format12Hour, formatShortDate } from '@/utils/timeFormat';
 
@@ -156,7 +157,7 @@ export const LessonBesidePanel: React.FC<LessonBesidePanelProps> = ({
                   {canReschedule && <Button variant="secondary" className={second} onClick={() => onReschedule(lesson)}>Reschedule</Button>}
                 </>
               )}
-              {lesson.status === 'completed' && onCorrect && (
+              {lesson.status !== 'scheduled' && onCorrect && (
                 <Button variant="secondary" className={`${second} col-span-2`} onClick={() => onCorrect(lesson)}>Correct</Button>
               )}
               {lesson.status === 'cancelled' && (
@@ -165,6 +166,7 @@ export const LessonBesidePanel: React.FC<LessonBesidePanelProps> = ({
               <Button variant="secondary" className={second} onClick={onOpenStudent}>Open student</Button>
               <Button variant="secondary" className={second} onClick={onEdit}>Edit</Button>
             </div>
+            <LessonAudit lesson={lesson} />
           </>
         )}
       </div>

@@ -58,6 +58,8 @@ const TARGET_FILES = [
   'src/components/calendar/WeekGrid.tsx',
   'src/components/calendar/MonthView.tsx',
   'src/components/calendar/LessonsList.tsx',
+  'src/components/calendar/listFilters.ts',
+  'src/components/lessons/LessonAudit.tsx',
   'src/components/lessons/LessonBesidePanel.tsx',
   'src/utils/studentStatus.ts',
   'src/components/lessons/TodaysScheduleWidget.tsx',

@@ -24,6 +24,7 @@ import * as feeFlagService from './feeFlagService';
 import { getActiveDriverTrainingEnrollment, hasCompletedInternalDriverEducation } from './enrollmentService';
 import {
   resolveTenantTimezone,
+  tenantToday,
   formatInTenantZone,
   zonedWallClockToUtc,
   instantBeforeTenantWallClock,
@@ -173,6 +174,86 @@ export const getAllLessons = async (
     logger.error('Failed to fetch lessons', error as Error, { tenantId, page, limit });
     throw error;
   }
+};
+
+export interface LessonSearch {
+  /** Words; each must be in the student's or the instructor's name. */
+  q?: string;
+  /** YYYY-MM-DD, both included. */
+  from?: string;
+  to?: string;
+  status?: string;
+  instructorId?: string;
+  page: number;
+  limit: number;
+}
+
+/**
+ * Every lesson of the school that fits, one page at a time (docs/ARCHITECTURE.md
+ * §105): today and later first, soonest first, then before today, newest
+ * first. "Today" is the school's. Never log `q`: it is a person's name.
+ */
+export const searchLessons = async (
+  tenantId: string,
+  { q = '', from, to, status, instructorId, page, limit }: LessonSearch
+): Promise<{
+  lessons: (Lesson & { instructorName: string })[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
+  counts: { comingUp: number; past: number };
+}> => {
+  const today = tenantToday(await resolveTimezone(tenantId));
+
+  const params: unknown[] = [tenantId, today];
+  const param = (value: unknown) => `$${params.push(value)}`;
+  const where = ['l.tenant_id = $1'];
+  for (const word of new Set(q.split(/\s+/).filter(Boolean))) {
+    // %, _ and \ mean something in LIKE; here they are plain characters.
+    const pattern = param(`%${word.replace(/[\\%_]/g, '\\$&')}%`);
+    where.push(`(s.full_name ILIKE ${pattern} OR i.full_name ILIKE ${pattern})`);
+  }
+  if (from) where.push(`l.date >= ${param(from)}::date`);
+  if (to) where.push(`l.date <= ${param(to)}::date`);
+  if (status) where.push(`l.status = ${param(status)}`);
+  if (instructorId) where.push(`l.instructor_id = ${param(instructorId)}::uuid`);
+  const matching = `WHERE ${where.join(' AND ')}`;
+
+  // Archived students and inactive instructors are kept on purpose.
+  const found = `FROM lessons l
+       JOIN enrollments e ON e.id = l.enrollment_id AND e.tenant_id = l.tenant_id
+       JOIN students s ON s.id = e.student_id AND s.tenant_id = l.tenant_id
+       JOIN instructors i ON i.id = l.instructor_id AND i.tenant_id = l.tenant_id`;
+
+  const [counted, rows] = await Promise.all([
+    query(
+      `SELECT COUNT(*) FILTER (WHERE l.date >= $2::date)::int AS coming_up,
+              COUNT(*) FILTER (WHERE l.date < $2::date)::int AS past
+       ${found}
+       ${matching}`,
+      params
+    ),
+    query(
+      `SELECT l.*, l.date::text AS date, e.student_id AS student_id, s.full_name AS student_name,
+              i.full_name AS instructor_name, cu.full_name AS created_by_name, uu.full_name AS updated_by_name
+       ${found}
+       LEFT JOIN users cu ON cu.id = l.created_by
+       LEFT JOIN users uu ON uu.id = l.updated_by
+       ${matching}
+       ORDER BY (l.date < $2::date),
+                CASE WHEN l.date >= $2::date THEN l.date END,
+                CASE WHEN l.date >= $2::date THEN l.start_time END,
+                l.date DESC, l.start_time DESC, l.id
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      [...params, limit, (page - 1) * limit]
+    ),
+  ]);
+
+  const counts = { comingUp: counted.rows[0].coming_up as number, past: counted.rows[0].past as number };
+  const total = counts.comingUp + counts.past;
+  return {
+    lessons: rows.rows.map(keysToCamel),
+    pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    counts,
+  };
 };
 
 export const getLessonById = async (

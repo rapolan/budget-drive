@@ -4015,8 +4015,8 @@ cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c
 
 - `Lessons.week.test.tsx`: saved views, Sunday-to-Saturday weeks over daylight-saving changes, a month end, New Year and a leap day in six browser time zones with a wrong browser date, 22 weeks in a row without a skipped or repeated day, the school's day against a wrong browser zone, past and future weeks with more than 50 lessons, inactive and unknown instructors, overlaps, 7 PM, Sunday (always first: with a lesson, with only hours, with neither, and when today is Sunday or Saturday), an empty week, loading and failure; open times (past, buffer, time off, no hours, failed call, viewer).
 - `Lessons.day.test.tsx`: the day grid, booking from an open time, and every action in the panel for owner, admin, staff and viewer: call, dialog, refresh, failure, double click.
-- `Lessons.more.test.tsx`: phone (seven day buttons), links, keys, Month, List and its This Week.
-- `Lessons.test.tsx`, `Lessons.hostileClock.test.tsx`: the table, now under List.
+- `Lessons.more.test.tsx`: phone (seven day buttons), links, keys, Month, and List's week and groups.
+- `Lessons.test.tsx`, `Lessons.hostileClock.test.tsx`: List's rows, and what the panel offers from them.
 - `lessonsCalendar.test.ts`: the week rule for every day of three years in five browser time zones, the pickup city and the rules for open times.
 
 They run on `src/test/lessonsPage.tsx`, a fake server that refuses a viewer what the real one refuses.
@@ -4029,7 +4029,7 @@ Backend, needs `TEST_DATABASE_URL`: `lessonDateRangeHostileClockRealDb.integrati
 cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c playwright.new-lessons.config.ts --trace off
 ```
 
-`new-lessons-busy-week.sql` makes 5 instructors, 99 lessons Sunday to Saturday, saved hours (two instructors also work Sunday), one time off and one 7 PM lesson. **Pass looks like:** 11 passed: seven days from Sunday at every size, day buttons at least 44px wide, names and states in full from 1366px, next week's Sunday open only for the two who work it; no refused call, no sideways page scroll, targets of 44px (24px for the week's one-line lessons), text of 4.5:1, a normal week inside 1366x768 without scrolling; then a lesson booked from an open time, marked, cancelled and rescheduled, with the calendar following.
+`new-lessons-busy-week.sql` makes 5 instructors, 99 lessons Sunday to Saturday, saved hours (two instructors also work Sunday), one time off and one 7 PM lesson. `lessons-list-fill.sql` adds 1,240 lessons for List (§2.145). **Pass looks like:** 15 passed: seven days from Sunday at every size, day buttons at least 44px wide, names and states in full from 1366px, next week's Sunday open only for the two who work it; no refused call, no sideways page scroll, targets of 44px (24px for the week's one-line lessons), text of 4.5:1, a normal week inside 1366x768 without scrolling; then a lesson booked from an open time, marked, cancelled and rescheduled, with the calendar following.
 
 **Tests moved from the removed parts** (intent kept):
 - `LessonsCalendarView.test.tsx`, `LessonsCalendarView.hostileClock.test.tsx`, `InstructorWeeklySchedule.test.tsx`, `InstructorWeeklySchedule.hostileClock.test.tsx`: instructor filter, session, today, month and week by the school's clock, scroll to today, names beyond the first page → `Lessons.week.test.tsx` and `Lessons.more.test.tsx`.
@@ -4055,6 +4055,33 @@ cd backend && npx vitest run bookingRaceRealDb openTimesRealDb
 1. Lessons, "Book a lesson": pick a student and a time, then double click the final button. **Pass looks like:** one lesson in the calendar, and one `POST /lessons` in the browser's network tab.
 2. Open the same time for the same instructor in two windows, and book in both. **Pass looks like:** the second says the time is taken.
 3. Give an instructor approved time off tomorrow from noon. **Pass looks like:** the booking form offers no afternoon time with them tomorrow.
+
+### 2.145 Lessons List: search every lesson (redesign PR 5b)
+
+**Automated, backend** (needs `TEST_DATABASE_URL`, a migrated throwaway local database):
+
+```bash
+cd backend && npx vitest run lessonSearchRealDb apiRoutePermissions
+```
+
+`lessonSearchRealDb.integration.test.ts`: two schools with the same names never see each other's lessons, by search, instructor or counts; roles; every 400; `%`, `_`, `\` and a quote mark; two words across student and instructor; both date ends; the order around today; pages with many lessons at the same time; just before and after midnight in Los Angeles with the server in UTC; archived students, inactive instructors; the search is never logged; `GET /lessons` unchanged.
+
+**Automated, frontend:** `cd frontend && npx vitest run src/pages/Lessons` (also with `TZ=America/Los_Angeles`)
+
+- `Lessons.list.test.tsx`: a lesson beyond the first 50, one request after fast typing, a slow old answer, back to page 1, the date filter with the browser in other time zones, paging, every action the rows had, roles, empty and failed states, the phone rows.
+- `Lessons.listBooking.test.tsx`: the list refreshes after booking and rescheduling.
+
+**Click-through** (setup and warnings as in §2.143; restart the backend first):
+
+```bash
+cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c playwright.new-lessons.config.ts --trace off --workers 1 --grep "List"
+```
+
+**Pass looks like:** 5 passed, pictures in `e2e-screenshots/__screenshots__/new-lessons/list-*.png` and `render-list*.png`.
+
+**Browser specs changed:** the Lessons parts of `audit-column-and-lessons-row`, `lessons-walkthrough-fixes` and `table-layout-cohesion` photographed the History column and the row icons, which are gone → the "List" tests in `new-lessons.spec.ts`. The specs that opened a lesson with "Edit lesson" now click the student's name.
+
+**By hand:** open Lessons, List. Type a student's name and part of the instructor's. **Pass looks like:** only their lessons, also years old. Open one, close it: the search is still there.
 
 ## 3. Known issues to route around
 
