@@ -13,8 +13,10 @@ import { Lesson, SchedulingConflict } from '../types';
 import { AppError } from '../middleware/errorHandler';
 import { ledger } from './Ledger';
 import lessonInviteService from './lessonInviteService';
-import { validateLessonBooking } from './schedulingService';
-import { withBookingLocks } from './bookingLocks';
+import { validateLessonBooking, findOverlaps } from './schedulingService';
+import { withBookingLocks, withTransaction, type BookingLockTarget } from './bookingLocks';
+import { waiveLessonFees, type Actor } from './approvalService';
+import { holdsItsTime } from '../utils/bookingRules';
 import { getTenantSettings } from './tenantService';
 import { keysToCamel } from '../utils/caseConversion';
 import { type CancelReason, cancelReasonWaivesFee } from '../utils/cancelReasons';
@@ -1134,6 +1136,22 @@ const sameBooking = (a: StoredLesson, b: StoredLesson): boolean =>
   a.vehicleId === b.vehicleId &&
   a.enrollmentId === b.enrollmentId;
 
+const lessonTime = (l: StoredLesson) => ({
+  id: l.id,
+  instructorId: l.instructorId,
+  studentId: l.studentId,
+  vehicleId: l.vehicleId ?? null,
+  date: l.existingDateText,
+  startTime: l.startTime,
+  endTime: l.endTime,
+});
+
+const assertNoOverlap = (overlaps: SchedulingConflict[], tenantId: string, lessonId: string): void => {
+  if (overlaps.length === 0) return;
+  logger.warn('The time of a corrected lesson is taken', { tenantId, lessonId, conflicts: overlaps.map((c) => c.conflictingLessonId) });
+  throw new AppError(overlaps.map((c) => c.message).join(' '), 409, overlaps);
+};
+
 export const updateLesson = async (
   id: string,
   tenantId: string,
@@ -1312,6 +1330,16 @@ export const updateLesson = async (
       data.vehicleId !== undefined ||
       (data.studentId !== undefined && data.studentId !== existing.studentId);
 
+    // A cancelled or no-show lesson holds no time, so its time may be someone
+    // else's by now. Setting it back to scheduled needs the whole booking
+    // check; to completed only the overlap, because that is about the past
+    // (§107) - unless the same edit also moves the lesson.
+    const takesTime = data.status === 'scheduled' || data.status === 'completed';
+    const moves =
+      lessonWasMoved(existing, data) ||
+      (data.vehicleId !== undefined && (data.vehicleId || null) !== (existing.vehicleId || null)) ||
+      (data.studentId !== undefined && data.studentId !== existing.studentId);
+
     values.push(id, tenantId);
     const save = (db: Queryable) =>
       db.query(
@@ -1322,7 +1350,7 @@ export const updateLesson = async (
       );
 
     let result;
-    if (touchesSchedule) {
+    if (touchesSchedule || (takesTime && !holdsItsTime(existing.status))) {
       const mergedInstructorId = data.instructorId ?? existing.instructorId;
       const mergedStudentId = data.studentId ?? existing.studentId;
       const mergedVehicleId = data.vehicleId !== undefined ? data.vehicleId : existing.vehicleId;
@@ -1363,20 +1391,38 @@ export const updateLesson = async (
         if (!current) throw new AppError('Lesson not found', 404);
         if (!sameBooking(existing, current)) throw new LessonChangedSinceRead();
 
-        const { valid, conflicts } = await validateLessonBooking(
-          tenantId,
-          mergedInstructorId,
-          mergedStudentId,
-          mergedVehicleId || null,
-          startDate,
-          endDate,
-          id,
-          db
-        );
-        if (!valid) {
-          logger.warn('Scheduling conflict detected on lesson update', { tenantId, lessonId: id, conflicts });
-          throw new AppError('Scheduling conflict: ' + conflicts.map((c: any) => c.message).join('; '), 409, conflicts);
+        const takesTimeBack = takesTime && !holdsItsTime(current.status);
+        const overlaps = takesTimeBack && !moves ? await findOverlaps(tenantId, lessonTime(current), db) : [];
+        if (takesTimeBack && !moves && data.status === 'completed') {
+          assertNoOverlap(overlaps, tenantId, id);
+        } else if (touchesSchedule || takesTimeBack) {
+          const { valid, conflicts } = await validateLessonBooking(
+            tenantId,
+            mergedInstructorId,
+            mergedStudentId,
+            mergedVehicleId || null,
+            startDate,
+            endDate,
+            id,
+            db
+          );
+          // The overlaps check also covers an instructor's own car.
+          if (!valid || overlaps.length > 0) {
+            logger.warn('Scheduling conflict detected on lesson update', { tenantId, lessonId: id, conflicts });
+            // Named and with its times where we know it, else the check's own words.
+            const all = [...overlaps, ...conflicts.filter((c) => !overlaps.some((o) => o.type === c.type))];
+            throw new AppError('Scheduling conflict: ' + all.map((c) => c.message).join('; '), 409, all);
+          }
         }
+        return save(db);
+      });
+    } else if (takesTime) {
+      // It held its time when it was read. If it no longer does, start again
+      // from what is stored now, and check.
+      result = await withTransaction(async (db) => {
+        const current = await readStoredLesson(id, tenantId, db, true);
+        if (!current) throw new AppError('Lesson not found', 404);
+        if (!holdsItsTime(current.status)) throw new LessonChangedSinceRead();
         return save(db);
       });
     } else {
@@ -1445,63 +1491,129 @@ const TERMINAL_LESSON_STATUSES = new Set(['completed', 'cancelled', 'no_show']);
 
 // `allowCorrection` deliberately bypasses the terminal-status guard - it's
 // the one, explicit "I know this lesson already has a status and I'm
-// choosing a different one" path (e.g. TodaysScheduleWidget's/the Lessons
-// table's "Correct" action on an already-completed row), as opposed to
-// the normal Complete/No-show/Cancel buttons, which must still 409 on a
-// double-click or a stale UI. Every other behavior (the UPDATE itself,
-// audit fields, fee-flag/notification side effects) is byte-identical
-// between a normal transition and a correction - this is not a second
-// implementation of "what does Complete/No-show/Cancel do."
-async function assertLessonReviewable(id: string, tenantId: string, allowCorrection = false): Promise<Lesson> {
-  const existing = await getLessonById(id, tenantId);
-  if (!existing) {
-    throw new AppError('Lesson not found', 404);
+// choosing a different one" path (the "Correct" action), as opposed to the
+// normal Complete/No-show/Cancel buttons, which must still 409 on a
+// double-click or a stale UI.
+interface MarkOptions {
+  allowCorrection: boolean;
+  /** Also waive the no-show's unpaid fees, as this person (§107). */
+  waiveFeeAs?: Actor;
+}
+
+/**
+ * The one way a lesson is marked completed, no-show or cancelled (§107):
+ * status check, status change, fee and waiver in one transaction that holds
+ * the lesson row, so two requests are always decided one after the other.
+ * `change` writes the new status and decides the fee; `from` is the lesson as
+ * locked. `changed: false` means it already had this status: nothing was
+ * written, and the caller must send nothing.
+ *
+ * Locks, always in this order: booking locks, student, enrollment, lesson,
+ * fees. A fee's foreign keys lock the student and the enrollment; Drop student
+ * locks those before the lesson, so they must come first here too.
+ */
+async function markLesson(
+  id: string,
+  tenantId: string,
+  target: 'completed' | 'no_show' | 'cancelled',
+  { allowCorrection, waiveFeeAs }: MarkOptions,
+  change: (db: Queryable, from: StoredLesson) => Promise<Lesson | undefined>
+): Promise<{ lesson: Lesson; changed: boolean }> {
+  const existing = await readStoredLesson(id, tenantId, poolQueryable);
+  if (!existing) throw new AppError('Lesson not found', 404);
+
+  const work = async (db: Queryable) => {
+    await db.query('SELECT id FROM students WHERE id = $1 AND tenant_id = $2 FOR KEY SHARE', [existing.studentId, tenantId]);
+    await db.query('SELECT id FROM enrollments WHERE id = $1 AND tenant_id = $2 FOR KEY SHARE', [existing.enrollmentId, tenantId]);
+    const current = await readStoredLesson(id, tenantId, db, true);
+    if (!current) throw new AppError('Lesson not found', 404);
+    // Moved meanwhile: the locks above are for the wrong time or student.
+    if (!sameBooking(existing, current)) throw new LessonChangedSinceRead();
+
+    if (!allowCorrection && TERMINAL_LESSON_STATUSES.has(current.status)) {
+      throw new AppError(`Lesson is already ${current.status.replace(/_/g, ' ')} and cannot be transitioned again`, 409);
+    }
+    if (waiveFeeAs && current.status !== 'no_show') {
+      throw new AppError('This lesson is no longer a no-show, so its fee was not waived. Nothing was changed.', 409);
+    }
+    if (current.status === target) {
+      const { existingDateText: _text, ...lesson } = current;
+      return { lesson, changed: false };
+    }
+    if (target === 'completed' && !holdsItsTime(current.status)) {
+      assertNoOverlap(await findOverlaps(tenantId, lessonTime(current), db), tenantId, id);
+    }
+
+    const lesson = await change(db, current);
+    if (!lesson) throw new AppError('Lesson not found', 404);
+    if (waiveFeeAs) {
+      await waiveLessonFees(db, tenantId, waiveFeeAs, id, `Corrected from no-show to ${target}`);
+    }
+    return { lesson, changed: true };
+  };
+
+  // Only a correction to completed can take a time back.
+  const lockTarget: BookingLockTarget = {
+    date: existing.existingDateText,
+    instructorId: existing.instructorId,
+    studentId: existing.studentId,
+    vehicleIds: existing.vehicleId ? [existing.vehicleId] : [],
+  };
+  try {
+    return await (allowCorrection && target === 'completed' ? withBookingLocks(tenantId, lockTarget, work) : withTransaction(work));
+  } catch (error) {
+    // Ends: every new start means someone else's edit of this lesson was saved.
+    if (error instanceof LessonChangedSinceRead) return markLesson(id, tenantId, target, { allowCorrection, waiveFeeAs }, change);
+    throw error;
   }
-  if (!allowCorrection && TERMINAL_LESSON_STATUSES.has(existing.status)) {
-    throw new AppError(
-      `Lesson is already ${existing.status.replace(/_/g, ' ')} and cannot be transitioned again`,
-      409
-    );
+}
+
+/** The fee step never stops the lesson from being marked; a savepoint keeps the rest of the transaction usable. */
+async function decideFee(db: Queryable, tenantId: string, lessonId: string, decide: () => Promise<void>): Promise<void> {
+  await db.query('SAVEPOINT lesson_fee');
+  try {
+    await decide();
+    await db.query('RELEASE SAVEPOINT lesson_fee');
+  } catch (error) {
+    await db.query('ROLLBACK TO SAVEPOINT lesson_fee');
+    logger.warn('Fee flag creation failed (non-blocking)', {
+      tenantId,
+      lessonId,
+      error: error instanceof Error ? error.message : 'Unknown error',
+    });
   }
-  return existing;
 }
 
 export const completeLesson = async (
   id: string,
   tenantId: string,
   userId?: string,
-  allowCorrection = false
+  allowCorrection = false,
+  waiveFeeAs?: Actor
 ): Promise<Lesson> => {
   logger.info('Completing lesson', { tenantId, lessonId: id, allowCorrection });
 
   try {
-    await assertLessonReviewable(id, tenantId, allowCorrection);
-
-    const result = await query(
-      `UPDATE lessons
-       SET status = 'completed',
-           completion_verified = true,
-           reviewed_by = $3,
-           reviewed_at = NOW(),
-           cancel_reason = NULL
-       WHERE id = $1 AND tenant_id = $2
-       RETURNING *, (SELECT e.student_id FROM enrollments e WHERE e.id = lessons.enrollment_id) AS student_id`,
-      [id, tenantId, userId || null]
-    );
-
-    if (result.rows.length === 0) {
-      logger.warn('Lesson not found for completion', { tenantId, lessonId: id });
-      throw new AppError('Lesson not found', 404);
-    }
+    // Completing a lesson never clears the student's outstanding fee flags
+    // (§72): a fee stays outstanding until someone marks it paid or waives
+    // it - here only when asked (waiveFeeAs).
+    const { lesson, changed } = await markLesson(id, tenantId, 'completed', { allowCorrection, waiveFeeAs }, async (db) => {
+      const result = await db.query(
+        `UPDATE lessons
+         SET status = 'completed',
+             completion_verified = true,
+             reviewed_by = $3,
+             reviewed_at = NOW(),
+             cancel_reason = NULL
+         WHERE id = $1 AND tenant_id = $2
+         RETURNING *, (SELECT e.student_id FROM enrollments e WHERE e.id = lessons.enrollment_id) AS student_id`,
+        [id, tenantId, userId || null]
+      );
+      return result.rows.length > 0 ? (keysToCamel(result.rows[0]) as Lesson) : undefined;
+    });
+    if (!changed) return lesson;
 
     logger.info('Lesson completed successfully', { tenantId, lessonId: id });
-
-    const lesson = keysToCamel(result.rows[0]) as Lesson;
-
-    // Completing a lesson no longer clears the student's outstanding fee
-    // flags (§72): a fee stays outstanding until someone marks it paid or
-    // waives it.
-
     triggerGoogleCalendarSync(lesson.id, lesson.instructorId, tenantId);
     triggerStudentCalendarResync(tenantId, lesson.studentId);
 
@@ -1524,33 +1636,43 @@ export const noShowLesson = async (
   logger.info('Marking lesson as no-show', { tenantId, lessonId: id, allowCorrection });
 
   try {
-    await assertLessonReviewable(id, tenantId, allowCorrection);
+    const { lesson, changed } = await markLesson(id, tenantId, 'no_show', { allowCorrection }, async (db) => {
+      const result = await db.query(
+        `UPDATE lessons
+         SET status = 'no_show',
+             reviewed_by = $3,
+             reviewed_at = NOW(),
+             cancel_reason = NULL
+         WHERE id = $1 AND tenant_id = $2
+         RETURNING *, (SELECT e.student_id FROM enrollments e WHERE e.id = lessons.enrollment_id) AS student_id`,
+        [id, tenantId, userId || null]
+      );
+      if (result.rows.length === 0) return undefined;
+      const marked = keysToCamel(result.rows[0]) as Lesson;
 
-    const result = await query(
-      `UPDATE lessons
-       SET status = 'no_show',
-           reviewed_by = $3,
-           reviewed_at = NOW(),
-           cancel_reason = NULL
-       WHERE id = $1 AND tenant_id = $2
-       RETURNING *, (SELECT e.student_id FROM enrollments e WHERE e.id = lessons.enrollment_id) AS student_id`,
-      [id, tenantId, userId || null]
-    );
-
-    if (result.rows.length === 0) {
-      logger.warn('Lesson not found for no-show', { tenantId, lessonId: id });
-      throw new AppError('Lesson not found', 404);
-    }
+      // Set an outstanding fee flag for this student, unless the lesson
+      // already has a fee (createFeeFlag). A $0 Cancellation / No-Show Fee
+      // means the school has turned the fee off: no flag at all (section 91).
+      await decideFee(db, tenantId, id, async () => {
+        const settings = await getTenantSettings(tenantId, db);
+        const amount = settings?.cancellationFeeAmount != null ? Number(settings.cancellationFeeAmount) : 0;
+        if (amount > 0) {
+          await feeFlagService.createFeeFlag(tenantId, marked.studentId, marked.enrollmentId, marked.id, amount, 'No-show', db);
+        } else {
+          logger.info('No-show fee is off ($0) - no fee flag', { tenantId, lessonId: id });
+        }
+      });
+      return marked;
+    });
+    if (!changed) return lesson;
 
     logger.info('Lesson marked as no-show successfully', { tenantId, lessonId: id });
-
-    const lesson = keysToCamel(result.rows[0]) as Lesson;
 
     // Create a no-show follow-up notification (non-blocking - a lesson
     // status change must never fail because of this housekeeping side-effect)
     if (userId) {
       try {
-        const studentResult = await query('SELECT full_name FROM students WHERE id = $1', [lesson.studentId]);
+        const studentResult = await query('SELECT full_name FROM students WHERE id = $1 AND tenant_id = $2', [lesson.studentId, tenantId]);
         const studentName = studentResult.rows[0]?.full_name || 'Student';
         await notificationService.createNoShowNotification(tenantId, userId, lesson.studentId, studentName);
       } catch (notifError) {
@@ -1560,26 +1682,6 @@ export const noShowLesson = async (
           error: notifError instanceof Error ? notifError.message : 'Unknown error',
         });
       }
-    }
-
-    // Set an outstanding fee flag for this student - non-blocking, same
-    // rationale as the notification side-effect above. A $0 Cancellation /
-    // No-Show Fee means the school has turned the fee off: no flag at all
-    // (section 91). Flags already recorded are never touched.
-    try {
-      const settings = await getTenantSettings(tenantId);
-      const amount = settings?.cancellationFeeAmount != null ? Number(settings.cancellationFeeAmount) : 0;
-      if (amount > 0) {
-        await feeFlagService.createFeeFlag(tenantId, lesson.studentId, lesson.enrollmentId, lesson.id, amount, 'No-show');
-      } else {
-        logger.info('No-show fee is off ($0) - no fee flag', { tenantId, lessonId: lesson.id });
-      }
-    } catch (feeFlagError) {
-      logger.warn('Fee flag creation failed (non-blocking)', {
-        tenantId,
-        lessonId: id,
-        error: feeFlagError instanceof Error ? feeFlagError.message : 'Unknown error',
-      });
     }
 
     triggerGoogleCalendarSync(lesson.id, lesson.instructorId, tenantId);
@@ -1715,23 +1817,54 @@ export const cancelLesson = async (
   // Why it was cancelled (§71) - required from an instructor (the
   // controller enforces that), optional from the office. Stored on the
   // lesson; 'instructor_or_school' never creates a late-cancellation fee.
-  cancelReason: CancelReason | null = null
+  cancelReason: CancelReason | null = null,
+  waiveFeeAs?: Actor
 ): Promise<Lesson> => {
   logger.info('Cancelling lesson', { tenantId, lessonId: id, allowCorrection, cancelReason });
 
   try {
-    await assertLessonReviewable(id, tenantId, allowCorrection);
+    const { lesson, changed } = await markLesson(id, tenantId, 'cancelled', { allowCorrection, waiveFeeAs }, async (db, from) => {
+      const [cancelled] = await markLessonsCancelled(db, tenantId, [id], {
+        userId: userId || null,
+        closeOutId: null,
+        cancelReason,
+      });
+      if (!cancelled) return undefined;
 
-    const [lesson] = await markLessonsCancelled(poolQueryable, tenantId, [id], {
-      userId: userId || null,
-      closeOutId: null,
-      cancelReason,
+      if (cancelReasonWaivesFee(cancelReason)) {
+        logger.info('Lesson cancelled by instructor/school - no late-cancellation fee', { tenantId, lessonId: id });
+      } else if (from.status === 'no_show') {
+        // A correction of what was recorded, not a late cancellation (§107).
+        logger.info('No-show corrected to cancelled - no late-cancellation fee', { tenantId, lessonId: id });
+      } else {
+        // Fee-window check: only ever produces a flag when the lesson's
+        // start is still in the future and within
+        // tenant_settings.cancellation_fee_window_hours - a queue correction
+        // on an already-past lesson naturally produces no flag.
+        await decideFee(db, tenantId, id, async () => {
+          const settings = await getTenantSettings(tenantId, db);
+          const timezone = resolveTenantTimezone(settings?.timezone);
+          const windowHours =
+            settings?.cancellationFeeWindowHours != null ? Number(settings.cancellationFeeWindowHours) : 0;
+          const amount = settings?.cancellationFeeAmount != null ? Number(settings.cancellationFeeAmount) : 0;
+
+          // timezone-audit: the lesson's day as Postgres text, never the JS
+          // Date pg parses `date` into (midnight in the server's own time) -
+          // a shifted day would wrongly create or skip a fee.
+          const startInstant = zonedWallClockToUtc(from.existingDateText, from.startTime, timezone);
+          const hoursUntilStart = (startInstant.getTime() - Date.now()) / (60 * 60 * 1000);
+
+          // A $0 fee = the fee is off (section 91): no flag.
+          if (amount > 0 && hoursUntilStart > 0 && hoursUntilStart <= windowHours) {
+            await feeFlagService.createFeeFlag(
+              tenantId, cancelled.studentId, cancelled.enrollmentId, cancelled.id, amount, 'Late cancellation', db
+            );
+          }
+        });
+      }
+      return cancelled;
     });
-
-    if (!lesson) {
-      logger.warn('Lesson not found for cancellation', { tenantId, lessonId: id });
-      throw new AppError('Lesson not found', 404);
-    }
+    if (!changed) return lesson;
 
     // BDP Phase 2A: Queue cancellation notifications
     try {
@@ -1749,48 +1882,6 @@ export const cancelLesson = async (
         error: error instanceof Error ? error.message : 'Unknown error',
       });
       // Don't fail the lesson cancellation if notification queueing fails
-    }
-
-    // Fee-window check: only ever produces a flag when the lesson's start
-    // is still in the future and within
-    // tenant_settings.cancellation_fee_window_hours - a queue correction on
-    // an already-past lesson naturally produces no flag ("hours until
-    // start" is negative). Non-blocking, same rationale as the
-    // notification side-effect above. Never when the instructor or the
-    // school cancelled (§71) - the student is not charged for that.
-    if (cancelReasonWaivesFee(cancelReason)) {
-      logger.info('Lesson cancelled by instructor/school - no late-cancellation fee', { tenantId, lessonId: id });
-    } else try {
-      const settings = await getTenantSettings(tenantId);
-      const timezone = resolveTenantTimezone(settings?.timezone);
-      const windowHours =
-        settings?.cancellationFeeWindowHours != null ? Number(settings.cancellationFeeWindowHours) : 0;
-      const amount = settings?.cancellationFeeAmount != null ? Number(settings.cancellationFeeAmount) : 0;
-
-      // timezone-audit: lesson.date (the UPDATE...RETURNING * row above)
-      // would come back from pg as a native JS Date - confirmed by direct
-      // probe (payments-dates-and-cards) that pg parses a plain `date`
-      // column at midnight in the NODE PROCESS's own local time, not UTC,
-      // so a prior comment here claiming this was "UTC-midnight-safe" was
-      // wrong. This is the 24-HOUR CANCELLATION-FEE WINDOW decision, so a
-      // day-shifted date would wrongly create or skip a fee flag. Fixed by
-      // reading the date directly as text in its own tiny query, never
-      // letting pg parse it into a JS Date at all.
-      const lessonDateResult = await query('SELECT date::text AS date FROM lessons WHERE id = $1 AND tenant_id = $2', [id, tenantId]);
-      const lessonDateStr: string = lessonDateResult.rows[0].date;
-      const startInstant = zonedWallClockToUtc(lessonDateStr, lesson.startTime, timezone);
-      const hoursUntilStart = (startInstant.getTime() - Date.now()) / (60 * 60 * 1000);
-
-      // A $0 fee = the fee is off (section 91): no flag.
-      if (amount > 0 && hoursUntilStart > 0 && hoursUntilStart <= windowHours) {
-        await feeFlagService.createFeeFlag(tenantId, lesson.studentId, lesson.enrollmentId, lesson.id, amount, 'Late cancellation');
-      }
-    } catch (feeFlagError) {
-      logger.warn('Fee-window check failed (non-blocking)', {
-        tenantId,
-        lessonId: id,
-        error: feeFlagError instanceof Error ? feeFlagError.message : 'Unknown error',
-      });
     }
 
     logger.info('Lesson cancelled successfully', { tenantId, lessonId: id });

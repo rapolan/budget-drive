@@ -4,6 +4,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { AxiosError, type AxiosAdapter } from 'axios';
 import type React from 'react';
 import { apiClient } from '@/api/client';
+import type { FeeFlagHistoryEntry } from '@/api/feeFlags';
 import type { Lesson } from '@/types';
 import type { HomeRole } from './homePage';
 
@@ -49,8 +50,11 @@ const start = () => ({
   scheduling: { defaultLessonDuration: 120, bufferTimeBetweenLessons: 15, defaultMaxStudentsPerDay: 4 } as Record<string, unknown>,
   enrollment: { id: 'e1', progress: { lessonsCompleted: 1, lessonsRequired: 3 }, paymentSummary: { totalPaid: 300, outstandingBalance: 150, paymentStatus: 'partial' } } as object,
   lastNote: null as object | null,
+  fees: [] as FeeFlagHistoryEntry[],
   /** "METHOD /path" to an HTTP status to fail it with. */
   fail: {} as Record<string, number>,
+  /** What a failed one says. */
+  errors: {} as Record<string, string>,
   /** "METHOD /path" held until released. */
   hold: {} as Record<string, Promise<void>>,
   /** The same, chosen by what a request asks for. */
@@ -83,7 +87,7 @@ const adapter: AxiosAdapter = async (config) => {
   }
   await school.hold[call];
   await school.holdWhen(call, query);
-  if (school.fail[call]) throw fail(school.fail[call]);
+  if (school.fail[call]) throw fail(school.fail[call], school.errors[call]);
 
   if (call === 'GET /lessons') {
     const [page, limit] = [Number(query.page), Number(query.limit)];
@@ -123,6 +127,10 @@ const adapter: AxiosAdapter = async (config) => {
   if (mark) {
     const status = { complete: 'completed', 'no-show': 'no_show', cancel: 'cancelled' }[mark[2]] as Lesson['status'];
     school.lessons = school.lessons.map((l) => (l.id === mark[1] ? { ...l, status } : l));
+    if (body.waiveFee) {
+      if (!['owner', 'admin'].includes(school.role)) throw fail(403);
+      school.fees = school.fees.map((f) => (f.lessonId === mark[1] && f.status === 'outstanding' ? { ...f, status: 'waived' } : f));
+    }
     return done({ id: mark[1], status });
   }
   const change = call.match(/^PUT \/lessons\/(.+)$/);
@@ -134,6 +142,8 @@ const adapter: AxiosAdapter = async (config) => {
     school.lessons = [...school.lessons, { ...lessonOn(body.date, 'New Booking', body.startTime.slice(0, 5), body.endTime.slice(0, 5)), ...body, id: 'booked' }];
     return done({ id: 'booked' });
   }
+  const feesOf = path.match(/^\/students\/([^/]+)\/fee-flags\/history$/);
+  if (feesOf) return done(school.fees.filter((f) => f.studentId === decodeURIComponent(feesOf[1])));
   const person = path.match(/^\/students\/([^/]+)$/);
   if (person) {
     const name = decodeURIComponent(person[1]).slice(2);
@@ -216,6 +226,11 @@ export const lessonOn = (date: string, student: string, startTime: string, endTi
     updatedAt: '2027-01-02T00:00:00Z',
     ...more,
   }) as unknown as Lesson;
+
+let nextFee = 0;
+/** A fee of a lesson, its amount as text, as the server sends it. */
+export const feeOf = (lesson: Lesson, status: FeeFlagHistoryEntry['status'], amount = '50.00', reason = 'No-show'): FeeFlagHistoryEntry =>
+  ({ id: `f${(nextFee += 1)}`, tenantId: 't', studentId: lesson.studentId, lessonId: lesson.id, amount, reason, status, payee: 'school' }) as unknown as FeeFlagHistoryEntry;
 
 export const sent = (call: string) => school.calls.filter((c) => c.call === call);
 

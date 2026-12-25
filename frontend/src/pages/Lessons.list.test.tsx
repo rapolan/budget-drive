@@ -374,6 +374,8 @@ describe.each(['owner', 'admin', 'staff'] as HomeRole[])('every action the row h
     const ask = await screen.findByRole('dialog', { name: 'Correct this lesson' });
     expect(within(ask).getAllByRole('button').map((b) => b.textContent).filter(Boolean)).toEqual(choices);
     press(choice, ask);
+    // First the lesson's fees are looked up (§107).
+    await waitFor(() => expect(within(ask).getByRole('button', { name: confirm })).toBeEnabled());
     press(confirm, ask);
     await waitFor(() => expect(sent(`POST /lessons/${lesson.id}/${path}`).map((c) => c.body)).toEqual([{ allowCorrection: true }]));
   });

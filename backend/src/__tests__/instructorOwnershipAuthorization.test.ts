@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
-import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
+import { mockQuery, resetMockQuery, queryResult, mockBookingGetClient } from './mocks/database';
 
-vi.mock('../config/database', () => ({ query: mockQuery }));
+vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockBookingGetClient }));
 
 const JWT_SECRET = 'test-jwt-secret-at-least-32-characters-long';
 const TENANT_ID = 'tenant-abc-123';
@@ -82,7 +82,7 @@ describe('instructor ownership checks on /api/v1/lessons', () => {
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, instructor_id: INSTRUCTOR_A, status: 'scheduled' }])
     );
-    // 2. assertLessonReviewable's own lookup inside lessonService.completeLesson
+    // 2. the lesson as stored, read again inside lessonService.completeLesson
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, instructor_id: INSTRUCTOR_A, status: 'scheduled' }])
     );
@@ -90,8 +90,6 @@ describe('instructor ownership checks on /api/v1/lessons', () => {
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, instructor_id: INSTRUCTOR_A, status: 'completed', student_id: 'student-1' }])
     );
-    // 4. clearOutstandingFlagsForStudent's UPDATE (non-blocking, fire-and-forget)
-    mockQuery.mockResolvedValueOnce(queryResult([]));
 
     const res = await request(app)
       .post(`/api/v1/lessons/${LESSON_ID}/complete`)
@@ -146,8 +144,6 @@ describe('instructor ownership checks on /api/v1/lessons', () => {
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, instructor_id: INSTRUCTOR_B, status: 'completed', student_id: 'student-1' }])
     );
-    // 4. clearOutstandingFlagsForStudent's UPDATE (non-blocking, fire-and-forget)
-    mockQuery.mockResolvedValueOnce(queryResult([]));
 
     const res = await request(app)
       .post(`/api/v1/lessons/${LESSON_ID}/complete`)

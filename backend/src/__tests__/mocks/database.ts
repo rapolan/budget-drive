@@ -50,14 +50,14 @@ export const resetMockClient = () => {
 };
 
 /**
- * `getClient()` for the booking transaction (services/bookingLocks.ts), in
- * tests that queue answers on mockQuery in call order: BEGIN, the locks and
- * COMMIT/ROLLBACK answer themselves, the locked re-read of the lesson repeats
+ * `getClient()` for the booking and marking transactions (services/bookingLocks.ts,
+ * lessonService's markLesson), in tests that queue answers on mockQuery in call
+ * order: BEGIN, savepoints, the locks and COMMIT/ROLLBACK answer themselves, the locked re-read of the lesson repeats
  * the first read, and every other query takes the next queued answer.
  */
 export const mockBookingGetClient = async () => ({
   query: async (sql: string, params?: unknown[]) => {
-    if (/^(BEGIN|COMMIT|ROLLBACK)$|pg_advisory_xact_lock/.test(sql)) return queryResult([]);
+    if (/^(BEGIN|COMMIT|ROLLBACK)$|SAVEPOINT|pg_advisory_xact_lock|FOR KEY SHARE$/.test(sql)) return queryResult([]);
     if (/FOR UPDATE OF l$/.test(sql.trim())) {
       const firstRead = mockQuery.mock.calls.findLastIndex(([text]) => String(text).includes('existing_date_text'));
       return mockQuery.mock.results[firstRead].value;

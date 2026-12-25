@@ -1314,6 +1314,27 @@ export async function actDirectly(
   });
 }
 
+/**
+ * Waives every outstanding fee of one lesson, on the caller's transaction,
+ * each exactly as if waived by hand (§107): actor, reason and audit lines. A
+ * fee that is paid, cleared or already waived is not touched.
+ */
+export async function waiveLessonFees(
+  db: Queryable,
+  tenantId: string,
+  actor: Actor,
+  lessonId: string,
+  reason: string
+): Promise<void> {
+  const { rows } = await db.query(
+    `SELECT id FROM fee_flags WHERE lesson_id = $1 AND tenant_id = $2 AND status = 'outstanding' ORDER BY id FOR UPDATE`,
+    [lessonId, tenantId]
+  );
+  for (const { id } of rows) {
+    await actDirectly(tenantId, actor, { requestType: 'fee_waiver', subjectId: id, note: reason }, db);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Lists
 // ---------------------------------------------------------------------------

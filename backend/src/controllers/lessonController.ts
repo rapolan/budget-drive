@@ -12,6 +12,7 @@ import { isAssignedInstructor } from '../utils/instructorStudentView';
 import type { CancelReason } from '../utils/cancelReasons';
 import { getTenantId } from '../middleware/tenantContext';
 import { createLogger } from '../utils/logger';
+import { actorFrom } from './approvalController';
 
 const logger = createLogger('LessonController');
 
@@ -24,6 +25,22 @@ function lessonForCaller<T extends object>(req: Request, lesson: T): T | Omit<T,
   if (req.user?.role !== 'instructor') return lesson;
   const { cost: _cost, deDiscountApplied: _discount, ...rest } = lesson as T & { cost?: unknown; deDiscountApplied?: unknown };
   return rest as Omit<T, 'cost' | 'deDiscountApplied'>;
+}
+
+/**
+ * Who waives the lesson's unpaid fee along with this correction, or undefined
+ * (§107). The same people who can waive a fee by hand; anyone else is refused
+ * before anything is read or changed.
+ */
+function feeWaiverFrom(req: Request, allowCorrection: boolean): ReturnType<typeof actorFrom> | undefined {
+  if (req.body?.waiveFee !== true) return undefined;
+  if (req.user?.role !== 'owner' && req.user?.role !== 'admin') {
+    throw new AppError('Only an owner or admin can waive a fee', 403);
+  }
+  if (!allowCorrection) {
+    throw new AppError('A fee can only be waived this way when a no-show is corrected', 400);
+  }
+  return actorFrom(req);
 }
 
 /**
@@ -227,6 +244,7 @@ export const cancelLesson = asyncHandler(async (req: Request, res: Response) => 
   const allowCorrection = req.body?.allowCorrection === true;
   // Already checked against CANCEL_REASONS by the route (validateOneOf).
   const cancelReason = (req.body?.cancelReason ?? null) as CancelReason | null;
+  const waiveFeeAs = feeWaiverFrom(req, allowCorrection);
 
   if (!(await loadLessonForOwnerCheck(req, res, id, tenantId))) {
     return;
@@ -240,7 +258,7 @@ export const cancelLesson = asyncHandler(async (req: Request, res: Response) => 
     throw new AppError('Choose why this lesson is being cancelled', 400);
   }
 
-  const lesson = await lessonService.cancelLesson(id, tenantId, userId, allowCorrection, cancelReason);
+  const lesson = await lessonService.cancelLesson(id, tenantId, userId, allowCorrection, cancelReason, waiveFeeAs);
 
   res.json({
     success: true,
@@ -422,6 +440,7 @@ export const completeLesson = asyncHandler(async (req: Request, res: Response) =
   // Already trimmed by validateOptionalText: undefined = not sent, null = blank.
   const instructorNote = req.body?.instructorNote as string | null | undefined;
   const isInstructor = req.user?.role === 'instructor';
+  const waiveFeeAs = feeWaiverFrom(req, allowCorrection);
 
   // The after-lesson note is the instructor's own (§72). The office can
   // read it but never write it - refuse before anything changes.
@@ -433,7 +452,7 @@ export const completeLesson = asyncHandler(async (req: Request, res: Response) =
     return;
   }
 
-  let lesson = await lessonService.completeLesson(id, tenantId, userId, allowCorrection);
+  let lesson = await lessonService.completeLesson(id, tenantId, userId, allowCorrection, waiveFeeAs);
 
   if (isInstructor && instructorNote != null) {
     const saved = await lessonService.writeInstructorNote(

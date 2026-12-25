@@ -228,7 +228,7 @@ Guardians are tenant-scoped records, independent of students, linked via a many-
   - `cancellation_fee_payee` (`text`, default `'instructor'`) — `'instructor' | 'school'`. No CHECK constraint on either enum-shaped column, matching the existing precedent (e.g. `country`) that tenant-settings enums are TS-union-typed only; `tenantService.updateTenantSettings` validates both against their allowed value sets.
 - **`fee_flags`** (`backend/database/migrations/015_add_fee_flags.sql`; `enrollment_id` added by `018_add_enrollments.sql`): `id`, `tenant_id`, `student_id`, `enrollment_id`, `lesson_id`, `amount`, `reason`, `status` (`outstanding | cleared | waived | paid`, CHECK-constrained), plus nullable resolution-detail columns (`waived_by`/`waived_reason`/`waived_at`, `paid_payment_id`/`paid_at`). FKs to `tenants`/`students`/`enrollments`/`lessons` (`ON DELETE CASCADE`), `users` (`waived_by`, `ON DELETE SET NULL`), `payments` (`paid_payment_id`, `ON DELETE SET NULL`). Indexes on `student_id`, `tenant_id`, plus a partial index on `student_id WHERE status = 'outstanding'` (the hot-path "does this student owe anything" lookup). **`student_id` and `enrollment_id` are deliberately both present and mean different things**, unlike the plain duplication that `lessons.student_id`/`payments.student_id` represent (an enrollment already identifies its student on those two tables): `enrollment_id` is *provenance* — which program's lesson generated this fee, relevant to CVC §11108's cost-of-instruction record — while `student_id` is *who owes it*. A fee can clear against a **later** enrollment than the one that generated it (the student's next lesson, however it's booked, resolves the flag), so every student-facing query in `feeFlagService.ts` (`getOutstandingFlagsForStudent`, `clearOutstandingFlagsForStudent`, `recordPaymentForFeeFlag`) is intentionally person-scoped, not enrollment-scoped — this is not dead-column cleanup waiting to happen.
 - **Structural isolation from revenue (Constraint A).** `fee_flags` is never joined into, or referenced by, `instructorService.getInstructorEarnings` (sums `lessons.cost` scoped to `status='completed'`) or any query touching `students.total_paid`/`outstanding_balance`. This isn't an application-level exclusion rule — nothing in `feeFlagService.ts` writes to those columns or tables at all, verified by both a runtime test suite (`backend/src/__tests__/feeFlags.test.ts`) and a static source-grep test asserting `instructorService.ts`'s source never contains the string `fee_flags`.
-- **Write paths, all internal to `feeFlagService.ts`** (modeled on `studentGuardianService.ts`'s tenant-scoped-everywhere shape): `createFeeFlag` is called only from `lessonService`'s status-transition side effects (no-show; a cancellation inside the fee window), never a public endpoint of its own. `waiveFeeFlag(id, tenantId, userId, reason)` mirrors `markStudentCompleted`'s waive-with-attribution shape exactly. `recordPaymentForFeeFlag` re-checks `cancellation_fee_payee === 'school'` server-side (403 otherwise) before calling the existing `paymentService.createPayment` — the school-payee path is the only place a `fee_flags` row and a real `payments` row are ever connected, via `paid_payment_id`. `clearOutstandingFlagsForStudent` runs from `completeLesson` as a non-blocking side effect, clearing every outstanding flag for that student at once.
+- **Write paths, all internal to `feeFlagService.ts`** (modeled on `studentGuardianService.ts`'s tenant-scoped-everywhere shape): `createFeeFlag` is called only from `lessonService`'s status-transition side effects (no-show; a cancellation inside the fee window), never a public endpoint of its own, and adds nothing when the lesson already has a fee that isn't waived (§107). `waiveFeeFlag(id, tenantId, userId, reason)` mirrors `markStudentCompleted`'s waive-with-attribution shape exactly. `recordPaymentForFeeFlag` re-checks `cancellation_fee_payee === 'school'` server-side (403 otherwise) before calling the existing `paymentService.createPayment` — the school-payee path is the only place a `fee_flags` row and a real `payments` row are ever connected, via `paid_payment_id`. `clearOutstandingFlagsForStudent` runs from `completeLesson` as a non-blocking side effect, clearing every outstanding flag for that student at once.
 - **New endpoints**: `POST /lessons/:id/cancel` (replaces `DELETE /lessons/:id`), `GET /dashboard/review-queue`, `POST /dashboard/review-queue/:date/complete-all`, `GET /students/:studentId/fee-flags`, `GET /instructors/:instructorId/fee-flags`, `POST /fee-flags/:id/waive`, `POST /fee-flags/:id/record-payment`.
 
 ---
@@ -2732,7 +2732,7 @@ No instructor screen calls the guardian or enrollment routes. The instructor all
   - `instructor_or_school` ("Instructor / school cancelled") never creates a fee flag.
 - **Owner, admin and staff:** unchanged. The reason is optional and the fee rule is the same as before. The office screens don't send a reason, and nothing about their flow changes.
 - **Viewer:** 403, unchanged.
-- **No-show:** unchanged.
+- **No-show:** unchanged. (Since §107, a no-show corrected to cancelled never gets a late-cancellation fee.)
 - The reason is stored on the lesson. Completing a lesson or marking it a no-show (including a correction) sets it back to null.
 - **Frontend:** on My Schedule the widget's Cancel (and "Correct" → Cancelled) opens `CancelLessonDialog`, which offers the two reasons with a hint about the fee. "Cancel lesson" stays disabled until a reason is chosen, and "Keep lesson" backs out. Lesson History shows "Reason: …" on a cancelled lesson, and the lesson details panel shows "Cancelled: …".
 
@@ -4105,7 +4105,7 @@ Getting Started stays above it all until done or dismissed (never for a viewer).
 
 **To mark** is `GET /dashboard/review-queue` as it is, so it always equals the Review Queue page. It is asked again when a lesson of today ends.
 
-**Marking** goes through `MarkLessonDialog`, with the calls of `useLessonStatusActions` (`markLesson`), which now also refreshes the no-show alerts, for every page using that hook. The dialog stays open until the server answers; a failure is shown in it and the row stays. The fee sentence (`feeNote`) repeats `lessonService`'s rules: a no-show adds the fee whenever the school has an amount; a cancel only before the start and inside the window. **Change them together.** "Correct" is in `LessonDetailsPanel` (`onCorrect`, passed by Home and Lessons).
+**Marking** goes through `MarkLessonDialog`, with the calls of `useLessonStatusActions` (`markLesson`), which now also refreshes the no-show alerts, for every page using that hook. The dialog stays open until the server answers; a failure is shown in it and the row stays. The fee sentence (`feeNote`) repeats `lessonService`'s rules: a no-show adds the fee whenever the school has an amount; a cancel only before the start and inside the window; neither when the lesson already has a fee, or when a no-show is cancelled (§107). **Change them together.** "Correct" is in `LessonDetailsPanel` (`onCorrect`, passed by Home and Lessons).
 
 **Needs you** (`hooks/useNeedsYou.ts`), in this order:
 
@@ -4208,7 +4208,7 @@ Tests: TESTING.md §2.143, List §2.145.
 - **Inside the callback use only the `db` it gives you.** Asking the pool for a second connection while holding a lock can leave every connection waiting. The check and what it reads (`validateLessonBooking`, `getTenantSettings`, `getSchedulingSettings`, `hasCompletedInternalDriverEducation`) take `db` as the last argument.
 - **Email, calendar sync, invites and the ledger run after the commit**, never for a refused booking.
 - An edit works out the new time from the stored lesson, so after the locks it reads the row again (`FOR UPDATE`). If someone else moved the lesson meanwhile, it starts over from what is stored now.
-- Edits that touch none of these (notes, a status) take no lock and run no check, as before.
+- Edits that touch none of these (notes, a status) take no lock and run no check, as before. Since §107 a cancelled or no-show lesson that comes back does.
 
 New code that creates or moves lessons must go through `withBookingLocks`.
 
@@ -4232,6 +4232,53 @@ Found on the way and fixed, because the rules above depend on them:
 **The final button.** `SmartBookingForm` sets a ref before it sends, so a second click or Enter in the same instant is ignored. It is freed after a failure, and by "Book another".
 
 Tests: TESTING.md §2.144.
+
+## 107. Correcting a lesson: one fee, no double booking (fix/lesson-corrections)
+
+**What went wrong.** `noShowLesson` added a fee on every call, so a lesson corrected back and forth collected several, and correcting it away from no-show left them all. And a cancelled or no-show lesson doesn't hold its time (`HOLDS_ITS_TIME_SQL`), so when it came back nothing checked whether someone else had been booked there.
+
+**One way to mark a lesson.** `completeLesson`, `noShowLesson` and `cancelLesson` all go through `markLesson` (`lessonService.ts`). One transaction, one database client: lock, read the status, decide, save. Notifications, calendar sync and the rest run after the commit, and only if something changed.
+
+- **A lesson has at most one fee that is outstanding or paid** (`outstanding`, `paid`, `paid_to_instructor`, `cleared`), whatever its reason. `createFeeFlag` inserts only when there is none, and returns `null` otherwise. Waived fees don't count. It relies on the caller holding the lesson row, as every caller does. Drop student goes the same way, and counts only the fees it really added.
+- Two normal marks at the same moment: one saves, the other gets the usual 409.
+- Correcting to the status the lesson already has changes nothing: no fee, no notification, no new reviewer. (An instructor's after-lesson note sent with it is still saved.)
+- A no-show corrected to cancelled never gets a late-cancellation fee.
+- As before, a fee that can't be saved doesn't stop the lesson from being marked: that step has its own savepoint. A **waiver** that fails undoes everything.
+
+**`waiveFee`** (optional boolean on `POST /lessons/:id/complete` and `/cancel`; `null` counts as not sent, any other type is a 400) waives every outstanding fee of that lesson in the same transaction, through `approvalService.actDirectly`, so there is a person, a reason ("Corrected from no-show to completed" or "... to cancelled") and an `audit_log` line. Checked in this order, before anything changes:
+
+| | |
+|---|---|
+| Not owner or admin | 403 |
+| Without `allowCorrection: true` | 400 |
+| The lesson isn't a no-show, read under the lock | 409 |
+
+Without it the lesson changes and the fee stays outstanding. Paid, cleared and already waived fees are never touched.
+
+**The time has to be free.**
+
+| Change | Check |
+|---|---|
+| Cancelled or no-show to completed | `findOverlaps` (`schedulingService.ts`): another lesson of the instructor, the student or the car that overlaps and holds its time is a 409. No hours, time off, buffer or daily maximum: this is about the past |
+| Cancelled or no-show to scheduled (`PUT /lessons/:id`) | the full `validateLessonBooking`, without the lesson itself |
+| Cancelled or no-show to completed with `PUT` | overlap only; the full check if the same edit also moves the lesson |
+| Other edits (notes, a status that already held its time) | none, as before |
+
+The refusal says who and when: "Marcus Webb already has another lesson from 12:30 PM to 2:30 PM that day."
+
+**Lock order, always the same:** booking locks (§106), then the student and the enrollment (`FOR KEY SHARE`), then the lesson (`FOR UPDATE`), then its fees in `id` order. The student and enrollment come before the lesson because Drop student locks them in that order, and saving a fee needs both. What to lock is read first without a lock; if the lesson turns out to have changed once it is locked, it starts over.
+
+**The dialog.** `MarkLessonDialog` (Home, and Day, Week, Month and List in Lessons) looks up the lesson's fees with `useLessonFees`, always fresh. The confirm button waits for the answer; without one it says "Couldn't check for a fee" with a retry. Words: `utils/lessonFees.ts`.
+
+- Correcting a no-show, owner and admin: a ticked box, "Also waive the unpaid $50 no-show fee". `waiveFee` is only sent when that box is shown. Staff read that the fee stays unpaid. A paid (or cleared) fee "stays as it is".
+- Correcting to no-show: "This adds a ... fee" only when the lesson has none.
+- After saving, `useLessonStatusActions` refreshes everything that shows a fee or a balance (`FEE_KEYS`).
+
+My Schedule (instructors) also sends `allowCorrection: true`, but only from a completed lesson, so no fee question comes up there.
+
+**Not changed:** fees that were already in the database. A wrong one is waived by hand on the student's Progress tab.
+
+Tests: TESTING.md §2.146.
 
 ---
 

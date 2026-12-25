@@ -606,8 +606,9 @@ describe('real-Postgres: approvals (feat/approvals, §73)', () => {
       if (!TEST_DATABASE_URL) return;
       const p = await makeStudentWithPayment(s, 'Fay Fee');
       const lessonId = await makeLesson(s, p.enrollmentId);
-      const schoolFlag = (await feeFlagService.createFeeFlag(s.tid, p.studentId, p.enrollmentId, lessonId, 50, 'Late cancellation')).id;
-      const instructorFlag = (await feeFlagService.createFeeFlag(s.tid, p.studentId, p.enrollmentId, lessonId, 50, 'No-show')).id;
+      const schoolFlag = (await feeFlagService.createFeeFlag(s.tid, p.studentId, p.enrollmentId, lessonId, 50, 'Late cancellation'))!.id;
+      // Its own lesson: a lesson never gets a second fee (§107).
+      const instructorFlag = (await feeFlagService.createFeeFlag(s.tid, p.studentId, p.enrollmentId, await makeLesson(s, p.enrollmentId), 50, 'No-show'))!.id;
       await pool.query(`UPDATE fee_flags SET payee = 'school' WHERE id = $1`, [schoolFlag]);
       await pool.query(`UPDATE fee_flags SET payee = 'instructor' WHERE id = $1`, [instructorFlag]);
 

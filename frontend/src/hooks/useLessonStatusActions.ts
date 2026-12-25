@@ -3,6 +3,10 @@ import { lessonsApi } from '@/api';
 import type { CancelReason } from '@/utils/cancelReasons';
 import { OPEN_TIMES_KEY } from './useOpenTimes';
 
+// What shows a student's fees or balance: the student page, the fee history,
+// the instructor's own fees, Home, Payments and the requests to waive (§107).
+const FEE_KEYS = ['fee-flags', 'instructor-fee-flags', 'students', 'student', 'payments', 'who-owes-you', 'payment-status', 'close-out-preview', 'approvals'];
+
 export type MarkAction = 'complete' | 'noShow' | 'cancel';
 
 // Complete/No-show/Cancel - the same three status-transition mutations
@@ -22,7 +26,8 @@ export function useLessonStatusActions() {
     queryClient.invalidateQueries({
       predicate: (query) =>
         query.queryKey[0] === 'lessons' ||
-        query.queryKey[0] === 'instructor-lessons',
+        query.queryKey[0] === 'instructor-lessons' ||
+        FEE_KEYS.includes(String(query.queryKey[0])),
     });
     queryClient.invalidateQueries({ queryKey: ['dashboard', 'review-queue'] });
     // A cancelled lesson's time can be booked again.
@@ -34,10 +39,12 @@ export function useLessonStatusActions() {
   const completeLessonMutation = useMutation({
     // The office's complete sends no note at all; only the instructor's
     // (completeLessonWithNote) passes one, even an explicit null.
-    mutationFn: ({ id, allowCorrection, instructorNote }: { id: string; allowCorrection?: boolean; instructorNote?: string | null }) =>
-      instructorNote === undefined
-        ? lessonsApi.complete(id, allowCorrection)
-        : lessonsApi.complete(id, allowCorrection, instructorNote),
+    mutationFn: ({ id, allowCorrection, instructorNote, waiveFee }: { id: string; allowCorrection?: boolean; instructorNote?: string | null; waiveFee?: boolean }) =>
+      waiveFee !== undefined
+        ? lessonsApi.complete(id, allowCorrection, instructorNote, waiveFee)
+        : instructorNote === undefined
+          ? lessonsApi.complete(id, allowCorrection)
+          : lessonsApi.complete(id, allowCorrection, instructorNote),
     onSuccess: invalidateAllLessonQueries,
   });
 
@@ -48,8 +55,10 @@ export function useLessonStatusActions() {
   });
 
   const cancelLessonMutation = useMutation({
-    mutationFn: ({ id, allowCorrection, cancelReason }: { id: string; allowCorrection?: boolean; cancelReason?: CancelReason }) =>
-      lessonsApi.cancel(id, allowCorrection, cancelReason),
+    mutationFn: ({ id, allowCorrection, cancelReason, waiveFee }: { id: string; allowCorrection?: boolean; cancelReason?: CancelReason; waiveFee?: boolean }) =>
+      waiveFee === undefined
+        ? lessonsApi.cancel(id, allowCorrection, cancelReason)
+        : lessonsApi.cancel(id, allowCorrection, cancelReason, waiveFee),
     onSuccess: invalidateAllLessonQueries,
   });
 
@@ -72,12 +81,12 @@ export function useLessonStatusActions() {
   };
 
   // Home (§104): no confirm here - MarkLessonDialog is the confirmation.
-  const markLesson = (action: MarkAction, id: string, allowCorrection = false) =>
+  const markLesson = (action: MarkAction, id: string, allowCorrection = false, waiveFee?: boolean) =>
     ({
       complete: completeLessonMutation,
       noShow: noShowLessonMutation,
       cancel: cancelLessonMutation,
-    })[action].mutateAsync({ id, allowCorrection });
+    })[action].mutateAsync({ id, allowCorrection, waiveFee });
 
   // The instructor's cancel (§71): no confirm here - CancelLessonDialog is
   // the confirmation, and it has already required a reason.

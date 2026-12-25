@@ -211,7 +211,17 @@ describe('real-Postgres: roles model (feat/roles-model, §72)', () => {
   };
 
   async function newFlag(lessonId: string, studentId: string, enrollmentId: string, amount = 50): Promise<string> {
-    return (await feeFlagService.createFeeFlag(s.tid, studentId, enrollmentId, lessonId, amount, 'Late cancellation')).id;
+    const flagOn = (lesson: string) => feeFlagService.createFeeFlag(s.tid, studentId, enrollmentId, lesson, amount, 'Late cancellation');
+    const flag = await flagOn(lessonId);
+    if (flag) return flag.id;
+    // A lesson never gets a second fee (§107): use a cancelled one of the same day and instructor.
+    const { rows } = await pool.query(
+      `INSERT INTO lessons (tenant_id, enrollment_id, instructor_id, lesson_type, date, start_time, end_time, duration, cost, status)
+       SELECT tenant_id, enrollment_id, instructor_id, lesson_type, date, start_time, end_time, duration, cost, 'cancelled'
+         FROM lessons WHERE id = $1 AND tenant_id = $2 RETURNING id`,
+      [lessonId, s.tid]
+    );
+    return (await flagOn(rows[0].id))!.id;
   }
   const flagRow = async (id: string) => (await pool.query(`SELECT * FROM fee_flags WHERE id = $1`, [id])).rows[0];
   const auditFor = async (subjectId: string) =>

@@ -4083,6 +4083,28 @@ cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c
 
 **By hand:** open Lessons, List. Type a student's name and part of the instructor's. **Pass looks like:** only their lessons, also years old. Open one, close it: the search is still there.
 
+### 2.146 Correcting a lesson: one fee, no double booking (fix/lesson-corrections)
+
+**Automated, backend** (needs `TEST_DATABASE_URL`, a migrated throwaway local database):
+
+```bash
+cd backend && npx vitest run lessonFeeCorrections lessonCorrectionBooking
+```
+
+- `lessonFeeCorrectionsRealDb.integration.test.ts`: back and forth with and without waiving; 20 no-shows at once and two corrections at once, one fee; every fee status; a late-cancellation fee and then a no-show; $0; both payees; who may send `waiveFee` and when; a waiver that fails leaves everything as it was; the audit line; another school's lesson.
+- `lessonCorrectionBookingRealDb.integration.test.ts`: refused for the same instructor, student and car; lessons that only touch are fine; 20 rounds of a correction against a new booking, never both; back to scheduled runs the full check; notes still save; no locks left.
+
+**Automated, frontend:** `cd frontend && npx vitest run corrections useLessonStatusActions` (also with `TZ=America/Los_Angeles`)
+
+- `Lessons.corrections.test.tsx`: every sentence of the dialog for owner, admin and staff, from Day, Week and List; waiting, failing and trying again; a double click; a 409 that stays.
+- `Dashboard.corrections.test.tsx`: the same from Home. `useLessonStatusActions.test.tsx`: what is refreshed after a mark.
+
+**By hand** (local fake data):
+1. Lessons, open a past lesson, "Correct", "No-show". Then "Correct" again, "Completed". **Pass looks like:** a ticked box "Also waive the unpaid $50 no-show fee". Confirm it, open the student, Progress. **Pass looks like:** the fee is under "Fee history" as waived, with your name, and "Fee due" is gone.
+2. The same with the box unticked. **Pass looks like:** the lesson is completed and one fee is outstanding.
+3. The same as staff. **Pass looks like:** no box, only "The $50 no-show fee stays unpaid. An owner or admin can waive it."
+4. Cancel a lesson, book another student at that time with the same instructor, then correct the first to "Completed". **Pass looks like:** the dialog stays open and says who already has a lesson, and when.
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.
