@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate, type Location } from 'react-router-dom';
 import { Search } from 'lucide-react';
@@ -25,6 +25,7 @@ import { useCalendarKeys } from '@/hooks/useCalendarKeys';
 import { useLessonsRange } from '@/hooks/useLessonsRange';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useOpenTimes } from '@/hooks/useOpenTimes';
+import { useSamePlace } from '@/hooks/useSamePlace';
 import { useSchoolClock } from '@/hooks/useSchoolClock';
 import { useSessionState } from '@/hooks/useSessionState';
 import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
@@ -42,6 +43,14 @@ const ALL = 'all';
 const LAPTOP: [CalendarView, string][] = [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['list', 'List']];
 const PHONE: [CalendarView, string][] = [['day', 'Days'], ['month', 'Month'], ['list', 'List']];
 const MARKED = { complete: 'marked completed', noShow: 'marked as a no-show', cancel: 'cancelled' } as const;
+interface Kept {
+  /** null: today, also after midnight. */
+  picked: string | null;
+  /** The month a day was opened from: a day of February can be opened from January. */
+  monthLeft: string | null;
+  filters: ListFilters;
+}
+const NOTHING_KEPT: Kept = { picked: null, monthLeft: null, filters: NO_FILTERS };
 const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 
 /**
@@ -68,12 +77,18 @@ export const LessonsPage: React.FC = () => {
   const [savedInstructor, setInstructor] = useSessionState<string>('lessons-calendar-instructor-filter', ALL);
   const chosenView = savedView(saved);
   const view: CalendarView = !wide && chosenView === 'week' ? 'day' : chosenView;
-  /** null: today, also after midnight. */
-  const [picked, setPicked] = useState<string | null>(null);
+  // What was on screen is there again on the way back from a student (§111).
+  const pageRef = useRef<HTMLDivElement>(null);
+  const [kept, setKept] = useSamePlace<Kept>(pageRef, NOTHING_KEPT);
+  const { picked, monthLeft, filters } = kept;
+  const setPicked = (day: string | null) => setKept((now) => ({ ...now, picked: day }));
+  const setMonthLeft = (day: string | null) => setKept((now) => ({ ...now, monthLeft: day }));
+  const setFilters = useCallback(
+    (next: ListFilters | ((now: ListFilters) => ListFilters)) =>
+      setKept((now) => ({ ...now, filters: typeof next === 'function' ? next(now.filters) : next })),
+    [setKept]
+  );
   const date = picked ?? today;
-  /** The month a day was opened from: a day of February can be opened from January. */
-  const [monthLeft, setMonthLeft] = useState<string | null>(null);
-  const [filters, setFilters] = useState<ListFilters>(NO_FILTERS);
 
   const [openId, setOpenId] = useState<string | null>(null);
   const [openFromList, setOpenFromList] = useState<Lesson | null>(null);
@@ -81,7 +96,6 @@ export const LessonsPage: React.FC = () => {
   const [booking, setBooking] = useState<Booking | null>(null);
   const [helping, setHelping] = useState(false);
   const [announcement, setAnnouncement] = useState('');
-  const pageRef = useRef<HTMLDivElement>(null);
 
   const closeLesson = () => {
     setOpenId(null);
@@ -112,10 +126,10 @@ export const LessonsPage: React.FC = () => {
     }
     if (day && /^\d{4}-\d{2}-\d{2}$/.test(day)) openDay(day);
   }
-  // Done once: not again after a reload.
+  // Done once: not again after a reload, or on the way back to this page.
   useEffect(() => {
-    if (location.state) window.history.replaceState({}, document.title);
-  }, [location]);
+    if (location.state) navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null });
+  }, [location, navigate]);
 
   const instructorsQuery = useQuery({ queryKey: ['instructors'], queryFn: () => instructorsApi.getAll() });
   const instructors = instructorsQuery.data?.data;
@@ -341,7 +355,7 @@ export const LessonsPage: React.FC = () => {
         setBooking({ kind: 'again', lesson });
       }}
       onCorrect={() => setMarking({ lesson: markFrom(openItem), correction: true })}
-      onOpenStudent={() => navigate('/students', { state: { openStudentId: openItem.lesson.studentId } })}
+      onOpenStudent={() => navigate(`/students/${openItem.lesson.studentId}`)}
     />
   );
 

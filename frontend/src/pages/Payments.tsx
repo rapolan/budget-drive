@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { DollarSign, Search, Plus, Check, X, LayoutGrid, LayoutList, Mail, Phone, History, ArrowUpDown, ArrowUp, ArrowDown, Users, TrendingUp, Download, Wallet } from 'lucide-react';
@@ -8,6 +8,7 @@ import type { Student, WhoOwesYouRow } from '@/types';
 import { EmptyState, LoadingSpinner, BackButton, ToastContainer, PageHeader } from '@/components/common';
 import type { DateRangeValue } from '@/components/common';
 import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
+import { useSamePlace } from '@/hooks/useSamePlace';
 import { useSessionState } from '@/hooks/useSessionState';
 import { useTenant } from '@/contexts/TenantContext';
 import { useAuth } from '@/contexts/AuthContext';
@@ -46,7 +47,28 @@ const isBalanceFilter = (v: string): v is BalanceFilter => v === 'all' || v === 
 // stored format.
 const digitsOnly = (value: string) => value.replace(/\D/g, '');
 
+/** What is there again on the way back from a student (§111): in memory only. */
+interface Kept {
+  searchTerm: string;
+  filterStatus: 'all' | 'paid' | 'partial' | 'unpaid';
+  chosenPeriodRange: DateRangeValue | null;
+}
+const NOTHING_KEPT: Kept = { searchTerm: '', filterStatus: 'all', chosenPeriodRange: null };
+
 export const PaymentsPage: React.FC = () => {
+  const pageRef = useRef<HTMLDivElement>(null);
+  const [kept, setKept] = useSamePlace<Kept>(pageRef, NOTHING_KEPT);
+  return (
+    <div ref={pageRef}>
+      <Payments kept={kept} keep={(change) => setKept((now) => ({ ...now, ...change }))} />
+    </div>
+  );
+};
+
+const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> = ({ kept: { searchTerm, filterStatus, chosenPeriodRange }, keep }) => {
+  const setSearchTerm = (typed: string) => keep({ searchTerm: typed });
+  const setFilterStatus = (status: Kept['filterStatus']) => keep({ filterStatus: status });
+  const setChosenPeriodRange = (range: DateRangeValue | null) => keep({ chosenPeriodRange: range });
   // Enable swipe-to-go-back on mobile
   useSwipeNavigation();
   const navigate = useNavigate();
@@ -59,8 +81,6 @@ export const PaymentsPage: React.FC = () => {
   // createdAt) as the school's calendar day (fix/date-display, section 62).
   const schoolTimezone = tenantNow?.timezone ?? DEFAULT_TENANT_TIMEZONE;
   const { toasts, error: toastError, removeToast } = useToast();
-  const [searchTerm, setSearchTerm] = useState('');
-  const [filterStatus, setFilterStatus] = useState<'all' | 'paid' | 'partial' | 'unpaid'>('all');
   const [balanceFilter, setBalanceFilter] = useSessionState<BalanceFilter>('payments-balance-filter', 'all', isBalanceFilter);
   const [sortColumn, setSortColumn] = useSessionState<SortColumn>('payments-sort-column', 'balance', isSortColumn);
   const [sortDirection, setSortDirection] = useSessionState<SortDirection>('payments-sort-direction', 'desc', isSortDirection);
@@ -76,7 +96,6 @@ export const PaymentsPage: React.FC = () => {
   // boundaries; null while those aren't loaded yet, so nothing is requested
   // for the wrong period first ("All Time" is a real request now, not a
   // placeholder).
-  const [chosenPeriodRange, setChosenPeriodRange] = useState<DateRangeValue | null>(null);
   const periodRange: DateRangeValue | null =
     chosenPeriodRange ??
     (tenantNow
@@ -483,13 +502,9 @@ export const PaymentsPage: React.FC = () => {
     setIsPaymentModalOpen(true);
   };
 
-  // "Link to the student's record" (item 4) - Students.tsx has its own
-  // StudentModal and no route of its own to deep-link into, so this
-  // mirrors the existing Dashboard.tsx -> Students.tsx `location.state`
-  // filter deep-link convention (see Students.tsx's own effect) rather
-  // than inventing a new navigation mechanism.
+  // The student's own page (docs/ARCHITECTURE.md §111).
   const handleViewStudentRecord = (studentId: string) => {
-    navigate('/students', { state: { openStudentId: studentId } });
+    navigate(`/students/${studentId}`);
   };
 
   return (

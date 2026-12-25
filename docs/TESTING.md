@@ -899,7 +899,7 @@ npx vitest run src/pages/Students.test.tsx
 - `PaymentHistoryModal.test.tsx` — a "Record payment" button appears in the header only when `onRecordPayment` is provided, and calls it on click; the summary strip shows Total Due/Total Paid/Outstanding from the same `paymentSummary` the rest of the page reads, and "Paid, Not Yet Scheduled" only when `creditBalance > 0`; `mailto:`/`tel:` links render for email/phone (and "No contact on file" when both are absent); "View student record" calls `onViewStudentRecord` with the student's id, and is absent when that prop is omitted.
 - `WhoOwesYouList.test.tsx` — every row renders its own visible "Record payment" button; clicking it calls `onRecordPayment` with that row and does NOT also call `onSelectStudent` (stopPropagation proven, not just asserted); clicking elsewhere in the row still calls `onSelectStudent`; the row remains keyboard-accessible (Enter triggers the same selection).
 - `Payments.test.tsx` — "Record payment" in the history modal closes it and opens `PaymentModal` for the same student (scoped queries avoid colliding with the page's own always-visible "Record Payment" toolbar button and `PaymentModal`'s own button/heading, which share that exact text); "View student record" calls `navigate('/students', { state: { openStudentId } })` (mocked via the same `useNavigate` override pattern `Signup.test.tsx` already uses); a "who owes you" row whose student is NOT in the loaded list is resolved via `studentsApi.getById`, and a failed fetch shows the "Could not load this student" error toast with no modal opening as a result.
-- `Students.test.tsx` — a new `location.state.openStudentId` deep-link opens `StudentModal` for that student (exercised via both the cached-in-list and fetch-by-id paths of the pre-existing `handleSelectSearchedStudent`, which this deep-link reuses rather than reimplementing).
+- `Students.test.tsx` — (since §2.152 this link lands on `/students/:id`) a new `location.state.openStudentId` deep-link opens `StudentModal` for that student (exercised via both the cached-in-list and fetch-by-id paths of the pre-existing `handleSelectSearchedStudent`, which this deep-link reuses rather than reimplementing).
 
 **Playwright screenshots (light + dark, seeded data — Benjamin Hayes, a real seeded student with a $290 outstanding balance and no payments on file, used throughout rather than a new fixture):**
 ```bash
@@ -4197,6 +4197,29 @@ It sets the pictures' day of 18 lessons with the school's clock in the morning, 
 3. Sign in as staff. **Pass looks like:** the same words, only **Book**.
 4. Choose List. **Pass looks like:** no amber rows; the reason or the amount, and Call or Pay, are amber. Adults have words under Progress, minors a bar.
 5. Open it at 320px. **Pass looks like:** no sideways scrolling, and nothing covers anything.
+
+---
+
+### 2.152 A student's own page (feat/student-page)
+
+**Automated, backend** (needs `TEST_DATABASE_URL`): `cd backend && npx vitest run studentOverviewRealDb apiRoutePermissions permissionsRestOfApi`
+
+- `GET /students/:id/overview` gives the same row as the list, for every case of the shared table; completed, archived and dropped students; another school's id, an unknown id and an instructor's non-student are a 404; no money for a role that doesn't see it.
+
+**Automated, frontend:** `cd frontend && npx vitest run src/pages/Student src/pages/Payments.back src/pages/Lessons.day src/components/layout src/App.routes` (also with `TZ=America/Los_Angeles`)
+
+- `Student.test.tsx`: the line under the name for every kind of student, the three answers, what needs attention, every part, who sees which button and which money, loading and failure of each part, a double click on a saving button, what is read again afterwards, the way back, and the phone.
+- `Payments.back.test.tsx` and `Lessons.day.test.tsx`: Back from a student is the same search, and the same day.
+- `frame.test.tsx`: the page's own bar takes the place of the usual one and gives it back.
+
+**By hand** (local fake data, `npm run local-env`):
+1. On Students choose a filter, press "Show more", scroll down and click a name. **Pass looks like:** the student's page, from the top. Press Back: the same filter, as far down, the focus on that student.
+2. Open Priya Anand. **Pass looks like:** next lesson, "$270 credit" with "$50 no-show fee not paid" in amber, and Deepa Anand with Text and Call. "See fee" opens the fee dialog.
+3. Open Nora Quinn as owner. **Pass looks like:** an amber line "Lesson cancelled …". Press "Mark as contacted": the line goes and **Finish** appears in Next lesson. As staff there is no Finish.
+4. Take a payment. **Pass looks like:** the new balance and the payment, without reloading.
+5. On a phone open Contact and address, then press the phone's Back. **Pass looks like:** the student again, not the list. "Take payment" and "Book a lesson" cover nothing at the end of the page.
+6. Open `/students/` with an id that doesn't exist. **Pass looks like:** "This student wasn't found" and "Go to Students".
+7. Open Ella Wallace (archived). **Pass looks like:** "Archived" under the name, and no payment or booking button.
 
 ---
 

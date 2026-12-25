@@ -9,6 +9,7 @@ import type { Payment, AdjustmentReasonCode } from '@/types';
 import { formatMoney } from '@/utils/moneyFormat';
 import { ADJUSTMENT_REASON_LABELS } from '@/utils/adjustmentReasons';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
+import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface VoidDialogProps {
   isOpen: boolean;
@@ -59,6 +60,7 @@ export const VoidDialog: React.FC<VoidDialogProps> = ({
     }
   }, [isOpen]);
 
+  const sendOnce = useSendOnce();
   const mutation = useMutation({
     mutationFn: async () => {
       if (isRequest) {
@@ -95,7 +97,7 @@ export const VoidDialog: React.FC<VoidDialogProps> = ({
     e.preventDefault();
     if (!canSubmit || mutation.isPending) return;
     setError(null);
-    mutation.mutate();
+    sendOnce(() => mutation.mutateAsync());
   };
 
   return (

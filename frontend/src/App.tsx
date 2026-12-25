@@ -13,6 +13,7 @@ import { EnvironmentBanner } from '@/components/common/EnvironmentBanner';
 import { SharedBrowserGuard } from '@/components/common/SharedBrowserGuard';
 import { DashboardPage } from '@/pages/Dashboard';
 import { StudentsPage } from '@/pages/Students';
+import { StudentPage } from '@/pages/Student';
 import { InstructorsPage } from '@/pages/Instructors';
 import { VehiclesPage } from '@/pages/Vehicles';
 import { LessonsPage } from '@/pages/Lessons';
@@ -274,6 +275,18 @@ export function AppRoutes() {
             <RequireRole allow={[...ADMIN_STAFF_ROLES]}>
               <AppLayout>
                 <StudentsPage />
+              </AppLayout>
+            </RequireRole>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/students/:id"
+        element={
+          <ProtectedRoute>
+            <RequireRole allow={[...ADMIN_STAFF_ROLES]}>
+              <AppLayout>
+                <StudentPage />
               </AppLayout>
             </RequireRole>
           </ProtectedRoute>

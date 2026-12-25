@@ -22,25 +22,24 @@ export function resolvePickupZip(
 // lesson's specific location is more relevant to a repeat booking than
 // either general default.
 export function resolveStudentPickupAddress(student: Student): string {
-  if (student.pickupAddressDifferentFromHome && student.pickupAddressLine1) {
-    return [
-      student.pickupAddressLine1,
-      student.pickupAddressLine2,
-      student.pickupCity && student.pickupState
-        ? `${student.pickupCity}, ${student.pickupState}`
-        : student.pickupCity || student.pickupState,
-      student.pickupZipCode,
-    ].filter(Boolean).join(', ');
-  }
+  return ownPickupAddress(student) || homeAddress(student);
+}
 
-  if (student.addressLine1) {
-    return [
-      student.addressLine1,
-      student.addressLine2,
-      student.city && student.state ? `${student.city}, ${student.state}` : student.city || student.state,
-      student.zipCode,
-    ].filter(Boolean).join(', ');
-  }
+const oneLine = (line1: string, line2?: string | null, city?: string | null, state?: string | null, zip?: string | null): string =>
+  [line1, line2, city && state ? `${city}, ${state}` : city || state, zip].filter(Boolean).join(', ');
 
-  return student.address || '';
+/** '' unless the student is picked up somewhere else than at home. */
+export const ownPickupAddress = (s: Student): string =>
+  s.pickupAddressDifferentFromHome && s.pickupAddressLine1 ? oneLine(s.pickupAddressLine1, s.pickupAddressLine2, s.pickupCity, s.pickupState, s.pickupZipCode) : '';
+
+export const homeAddress = (s: Student): string => (s.addressLine1 ? oneLine(s.addressLine1, s.addressLine2, s.city, s.state, s.zipCode) : s.address || '');
+
+/** "pickup at home": where a lesson starts, in the fewest words that are still right. */
+export function pickupWords(lesson: { pickupAddress?: string | null }, student: Student): string | null {
+  const at = lesson.pickupAddress?.trim();
+  if (!at) return null;
+  const same = (saved: string | null | undefined) => Boolean(saved) && at.toLowerCase() === saved!.trim().toLowerCase();
+  if (same(homeAddress(student)) || same(student.addressLine1)) return 'pickup at home';
+  if (same(ownPickupAddress(student))) return 'pickup at the usual address';
+  return `pickup at ${at}`;
 }

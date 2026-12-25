@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useNavigate } from 'react-router-dom';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { installSchool, lessonOn, place, quiet, removeSchool, renderLessons, school, sent, slot, THURSDAY } from '@/test/lessonsPage';
 import type { HomeRole } from '@/test/homePage';
@@ -138,7 +139,21 @@ describe('the panel beside the day', () => {
     await openDay();
     fireEvent.click(await block('Nora Hayes'));
     press('Open student', await panel());
-    expect(place).toEqual({ path: '/students', state: { openStudentId: 's-Nora Hayes' } });
+    expect(place).toEqual({ path: '/students/s-Nora Hayes', state: null });
+  });
+
+  it('Back from the student is the same day again, with the same filters', async () => {
+    const TheirPage = () => {
+      const navigate = useNavigate();
+      return place.path.startsWith('/students/') ? <button onClick={() => navigate(-1)}>Back</button> : <LessonsPage />;
+    };
+    school.lessons = [lessonOn('2027-01-13', 'Zoe Adams', '19:00', '21:00')];
+    renderLessons(<main><TheirPage /></main>, { openDay: '2027-01-13' });
+    fireEvent.click(await block('Zoe Adams'));
+    press('Open student', await panel());
+    press('Back');
+    expect(await block('Zoe Adams')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Lessons on Wednesday, January 13' })).toBeInTheDocument();
   });
 });
 

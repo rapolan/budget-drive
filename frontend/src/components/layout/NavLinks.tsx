@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import type { FrameNav, NavItem } from './nav';
+import { isAt, type FrameNav, type NavItem } from './nav';
 import { rowClasses, tileClasses } from './navStyles';
 
 export interface Waiting {
@@ -24,7 +24,7 @@ export const TileLinks: React.FC<{ items: NavItem[]; place: 'rail' | 'bar'; wait
     <>
       {items.map((item) => {
         const Icon = item.icon;
-        const selected = pathname === item.href;
+        const selected = isAt(pathname, item.href);
         return (
           <Link key={item.href} to={item.href} aria-current={selected ? 'page' : undefined} className={tileClasses(place, selected)}>
             <Icon className="h-[21px] w-[21px] shrink-0" strokeWidth={1.9} aria-hidden="true" />
@@ -50,7 +50,7 @@ export const GroupedLinks: React.FC<{
           <p className="px-3 pb-1 text-xs font-semibold text-tx-secondary">{label}</p>
           {items.map((item) => {
             const Icon = item.icon;
-            const selected = pathname === item.href;
+            const selected = isAt(pathname, item.href);
             return (
               <Link
                 key={item.href}

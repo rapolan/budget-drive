@@ -53,7 +53,7 @@ describe('Find a student', () => {
   it('a click opens that student the way every other page does', async () => {
     await userEvent.type(box(), 'mitch');
     await userEvent.click((await screen.findAllByRole('option'))[1]);
-    expect(place).toEqual({ path: '/students', state: { openStudentId: 's2' } });
+    expect(place).toEqual({ path: '/students/s2', state: null });
   });
 
   it('works from the keyboard: arrows go round, Enter opens, Escape closes then clears', async () => {
@@ -73,7 +73,7 @@ describe('Find a student', () => {
     expect(screen.queryAllByRole('option')).toHaveLength(0);
     expect(box()).toHaveValue('mitch');
     await userEvent.keyboard('{ArrowDown}{Enter}');
-    expect(place.state).toEqual({ openStudentId: 's2' });
+    expect(place.path).toBe('/students/s2');
     await userEvent.keyboard('{Escape}');
     expect(box()).toHaveValue('');
   });

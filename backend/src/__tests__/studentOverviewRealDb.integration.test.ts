@@ -296,10 +296,25 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
   const UPCOMING = [{ day: 2, status: 'scheduled' }];
 
   async function cleanTenant(tid: string) {
-    for (const table of ['fee_flags', 'payments', 'students', 'guardians', 'de_cohorts', 'instructors', 'notifications', 'user_tenant_memberships', 'tenant_settings']) {
-      await pool.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [tid]);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      // Append-only: its guard is off for this one teardown transaction only
+      // (as in closeOutRealDb.integration.test.ts).
+      await client.query('ALTER TABLE student_close_outs DISABLE TRIGGER USER');
+      await client.query('DELETE FROM student_close_outs WHERE tenant_id = $1', [tid]);
+      await client.query('ALTER TABLE student_close_outs ENABLE TRIGGER USER');
+      for (const table of ['fee_flags', 'payments', 'students', 'guardians', 'de_cohorts', 'instructors', 'notifications', 'user_tenant_memberships', 'tenant_settings']) {
+        await client.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [tid]);
+      }
+      await client.query('DELETE FROM tenants WHERE id = $1', [tid]);
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
     }
-    await pool.query('DELETE FROM tenants WHERE id = $1', [tid]);
   }
 
   // The shared table's school.
@@ -705,6 +720,86 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
       if (tableLoadError) throw tableLoadError;
       expect(tableRows.size).toBe(nextStepCases.length);
       expect(tableRows.has('Not Yours')).toBe(false);
+    });
+  });
+
+  describe('GET /students/:id/overview, one student for their own page (§111)', () => {
+    const one = (s: School, id: string, role: Role = 'owner') => get(s, `/${id}/overview`, role);
+
+    it('is exactly that student’s row of GET /students/overview, whatever their situation', async () => {
+      if (!TEST_DATABASE_URL) return;
+      expect(tableRows.size).toBeGreaterThan(20);
+      for (const row of tableRows.values()) {
+        const res = await one(table, row.id);
+        expect(res.status, row.fullName).toBe(200);
+        expect(Object.keys(res.body).sort()).toEqual(['data', 'success']);
+        expect(res.body.data, row.fullName).toEqual(row);
+      }
+    }, 60_000);
+
+    it('a dropped, a completed and an archived student too: no step, and what became of them', async () => {
+      if (!TEST_DATABASE_URL) return;
+      const s = await makeSchool('one-over');
+      const completed = await seed(s, { name: 'Cora Completed', btw: { status: 'completed', completed: true, enrolledDay: -90 } });
+      const archived = await seed(s, { name: 'Arno Archived', btw: { status: 'completed', completed: true, enrolledDay: -900 } });
+      await pool.query('UPDATE students SET archived_at = NOW() WHERE id = $1', [archived]);
+      const dropped = await seed(s, { name: 'Dora Dropped', btw: { status: 'withdrawn', completed: false, enrolledDay: -90 }, noShowAlert: true, lessons: [{ day: -4, status: 'no_show' }] });
+      await insert('student_close_outs', { tenant_id: s.tid, student_id: dropped, reason_code: 'moved_away', created_by: s.user.owner });
+      for (const [id, lifecycleStatus] of [[completed, 'completed'], [archived, 'archived'], [dropped, 'dropped']]) {
+        const { body } = await one(s, id);
+        expect(body.data).toMatchObject({ id, lifecycleStatus, nextStep: null, attention: false, reason: null, group: null });
+      }
+      expect((await one(s, dropped)).body.data).toMatchObject({ closeOut: { reasonCode: 'moved_away' }, noShowAlert: { date: localDay(-4) } });
+    });
+
+    it('nothing of another student gets in: not a lesson, a fee or a no-show', async () => {
+      if (!TEST_DATABASE_URL) return;
+      const s = await makeSchool('one-alone');
+      const calm = await seed(s, { name: 'Calm Cleo', btw: ACTIVE_BTW });
+      await seed(s, { name: 'Busy Bo', btw: ACTIVE_BTW, lessons: [{ day: -3, status: 'no_show' }, { day: 2, status: 'scheduled' }], fee: 40, noShowAlert: true });
+      expect((await one(s, calm)).body.data).toMatchObject({ nextLesson: null, noShowAlert: null, scheduledLessons: 0, hasOutstandingFee: false, reason: { code: 'no_lesson_booked' } });
+    });
+
+    it.each(['owner', 'admin', 'staff', 'viewer'] as const)('%s reads it, as in GET /students', async (role) => {
+      if (!TEST_DATABASE_URL) return;
+      const [row] = tableRows.values();
+      const res = await one(table, row.id, role);
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual(row);
+    });
+
+    it('another school’s student, an unknown id and a deleted one are the same 404, and change nothing', async () => {
+      if (!TEST_DATABASE_URL) return;
+      const other = await makeSchool('one-other');
+      const theirs = await seed(other, { name: 'Not Yours', btw: ACTIVE_BTW });
+      const gone = await seed(other, { name: 'Gone Gus' });
+      await pool.query('DELETE FROM students WHERE id = $1', [gone]);
+      const answers = [await one(table, theirs), await one(table, crypto.randomUUID()), await one(other, gone)];
+      for (const res of answers) {
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({ success: false, error: 'Student not found' });
+      }
+      for (const role of ['admin', 'staff', 'viewer', 'instructor'] as const) expect((await one(table, theirs, role)).status).toBe(404);
+      expect((await one(other, theirs)).status).toBe(200);
+    });
+
+    it('an instructor: their own student as the list shows them, nobody else, and not a word about money', async () => {
+      if (!TEST_DATABASE_URL) return;
+      const s = await makeSchool('one-instructor');
+      const mine = await seed(s, { name: 'Mine Owes', birth: 'minor', btw: ACTIVE_BTW, lessons: UPCOMING, owed: 150, fee: 40 });
+      const theirs = await seed(s, { name: 'Theirs Owes', btw: ACTIVE_BTW, owed: 150 });
+      await pool.query('UPDATE enrollments SET assigned_instructor_id = $1 WHERE student_id = $2', [s.otherInstructorId, theirs]);
+      const res = await one(s, mine, 'instructor');
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual((await overview(s, '', 'instructor')).data[0]);
+      for (const word of ['balance', 'owes', 'fee', '150', 'dateOfBirth', 'no_guardian']) expect(JSON.stringify(res.body)).not.toContain(word);
+      expect((await one(s, theirs, 'instructor')).status).toBe(404);
+    });
+
+    it('a word that is no id is a 400, and nobody without a sign-in', async () => {
+      if (!TEST_DATABASE_URL) return;
+      expect((await get(table, '/not-an-id/overview')).status).toBe(400);
+      expect((await request(app).get(`${API}/${crypto.randomUUID()}/overview`)).status).toBe(401);
     });
   });
 

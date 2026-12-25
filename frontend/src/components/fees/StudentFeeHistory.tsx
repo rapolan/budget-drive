@@ -11,6 +11,7 @@ import {
   officeFeeStatusLabel,
   paidMethodLabel,
 } from '@/utils/feeFlagLabels';
+import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface StudentFeeHistoryProps {
   studentId: string;
@@ -37,13 +38,25 @@ function settledDetail(flag: FeeFlagHistoryEntry): string {
  * can undo "Paid to instructor" (back to outstanding, logged).
  */
 export const StudentFeeHistory: React.FC<StudentFeeHistoryProps> = ({ studentId, canUndo }) => {
-  const queryClient = useQueryClient();
   const { data } = useQuery({
     queryKey: ['fee-flags', 'student', studentId, 'history'],
     queryFn: () => feeFlagsApi.getHistoryForStudent(studentId),
   });
   const history = (data?.data ?? []).filter((f) => f.status !== 'outstanding');
+  if (history.length === 0) return null;
 
+  return (
+    <div className="rounded-lg border border-edge p-4 space-y-2">
+      <p className="text-sm font-semibold text-tx-primary">Fee history</p>
+      <SettledFees history={history} canUndo={canUndo} />
+    </div>
+  );
+};
+
+/** The settled fees themselves; also in History on the student's own page (§111). */
+export const SettledFees: React.FC<{ history: FeeFlagHistoryEntry[]; canUndo: boolean }> = ({ history, canUndo }) => {
+  const queryClient = useQueryClient();
+  const sendOnce = useSendOnce();
   const undo = useMutation({
     mutationFn: (id: string) => feeFlagsApi.undoPaidToInstructor(id),
     onSuccess: () => {
@@ -52,11 +65,8 @@ export const StudentFeeHistory: React.FC<StudentFeeHistoryProps> = ({ studentId,
     },
   });
 
-  if (history.length === 0) return null;
-
   return (
-    <div className="rounded-lg border border-edge p-4 space-y-2">
-      <p className="text-sm font-semibold text-tx-primary">Fee history</p>
+    <>
       <ul className="space-y-2">
         {history.map((flag) => {
           const detail = settledDetail(flag);
@@ -70,13 +80,12 @@ export const StudentFeeHistory: React.FC<StudentFeeHistoryProps> = ({ studentId,
               {canUndo && flag.status === 'paid_to_instructor' && (
                 <Button
                   type="button"
-                  size="sm"
                   variant="secondary"
                   loading={undo.isPending && undo.variables === flag.id}
                   disabled={undo.isPending}
                   onClick={() => {
                     if (window.confirm('Undo "Paid to instructor"? The fee goes back to outstanding.')) {
-                      undo.mutate(flag.id);
+                      sendOnce(() => undo.mutateAsync(flag.id));
                     }
                   }}
                 >
@@ -92,6 +101,6 @@ export const StudentFeeHistory: React.FC<StudentFeeHistoryProps> = ({ studentId,
           {apiErrorMessage(undo.error, "Couldn't undo. Try again.")}
         </p>
       )}
-    </div>
+    </>
   );
 };

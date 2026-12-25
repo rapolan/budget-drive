@@ -154,6 +154,29 @@ export const getStudentOverview = asyncHandler(async (req: Request, res: Respons
 });
 
 /**
+ * @route   GET /api/v1/students/:id/overview
+ * @desc    One student as GET /students/overview has them, for their own
+ *          page (docs/ARCHITECTURE.md §111). Someone else's student is as
+ *          little there as an unknown one: the same 404.
+ * @access  Private (every role; an instructor their own students, no money)
+ */
+export const getOverviewOfStudent = asyncHandler(async (req: Request, res: Response) => {
+  const tenantId = getTenantId(req);
+  const isInstructor = req.user?.role === 'instructor';
+  const row = await studentOverviewService.getOverviewOfStudent(
+    tenantId,
+    req.params.id,
+    isInstructor ? { instructor: { instructorId: req.user?.instructorId } } : {}
+  );
+  if (!row) {
+    throw new AppError('Student not found', 404);
+  }
+  const [student] = isInstructor ? await studentsForInstructor(tenantId, [row.student]) : [row.student];
+
+  res.json({ success: true, data: { ...student, ...row.step } });
+});
+
+/**
  * @route   GET /api/v1/students/:id
  * @desc    Get student by ID
  * @access  Private

@@ -159,8 +159,7 @@ export function useNeedsYou(today: string | null, lessonsQuery: UseQueryResult<{
       title: permits.length === 1 ? 'Permit expiring' : `${permits.length} permits expiring`,
       detail: names(permits.map((s) => s.fullName)),
       button: 'Open',
-      to: '/students',
-      state: permits.length === 1 ? { openStudentId: permits[0].id } : undefined,
+      to: permits.length === 1 ? `/students/${permits[0].id}` : '/students',
     });
   }
 

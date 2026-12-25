@@ -9,6 +9,7 @@ import { apiErrorCode, apiErrorMessage } from '@/utils/apiErrorMessage';
 import { WRITE_OFF_REASONS } from '@/utils/closeOutReasons';
 import { formatMoney } from '@/utils/moneyFormat';
 import { ReasonForm } from './ReasonForm';
+import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface WriteOffDialogProps {
   // A dropped or completed student and their whole remaining balance
@@ -40,6 +41,7 @@ export const WriteOffDialog: React.FC<WriteOffDialogProps> = ({ student, onClose
     queryClient.invalidateQueries({ queryKey: ['approvals'] });
   };
 
+  const sendOnce = useSendOnce();
   const mutation = useMutation({
     mutationFn: async ({ reasonCode, note }: { reasonCode: string; note: string | null }) => {
       if (isRequest) {
@@ -89,7 +91,7 @@ export const WriteOffDialog: React.FC<WriteOffDialogProps> = ({ student, onClose
           confirmLabel={isRequest ? `Ask to write off ${formatMoney(student.owed)}` : `Write off ${formatMoney(student.owed)}`}
           pending={mutation.isPending}
           onCancel={onClose}
-          onConfirm={(reasonCode, note) => mutation.mutate({ reasonCode, note })}
+          onConfirm={(reasonCode, note) => sendOnce(() => mutation.mutateAsync({ reasonCode, note }))}
         />
         {error && (
           <div role="alert" className="rounded-md bg-status-danger-bg p-3">

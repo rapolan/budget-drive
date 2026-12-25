@@ -1,13 +1,14 @@
-import React, { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import React from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Mail, MessageSquare, Phone } from 'lucide-react';
-import { dashboardApi, guardiansApi, studentsApi } from '@/api';
+import { guardiansApi } from '@/api';
 import type { OverviewStudent } from '@/api/students';
 import { Button } from '@/components/common/Button';
 import { LoadError } from '@/components/home/ListCard';
-import { useSendOnce } from '@/hooks/useSendOnce';
+import { useFollowUp } from '@/hooks/useFollowUp';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
-import { isMinor, mayHaveGuardians, type CardView } from '@/utils/studentCards';
+import { contactedWords, isMinor, mayHaveGuardians, type CardView } from '@/utils/studentCards';
+import { digits, guardianName, primaryFirst, relation } from '@/utils/people';
 import { Sheet } from './Sheet';
 
 interface Person {
@@ -20,12 +21,6 @@ interface Person {
 
 const LINK =
   'inline-flex h-11 min-w-[44px] items-center justify-center gap-2 rounded-full bg-accent-soft px-4 text-sm font-semibold text-primary hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface';
-const digits = (phone: string) => phone.replace(/[^\d+]/g, '');
-
-const relation = (word: string | null) => {
-  const words = (word ?? 'guardian').replace(/_/g, ' ');
-  return words === 'other' ? 'Guardian' : words[0].toUpperCase() + words.slice(1);
-};
 
 const PersonRow: React.FC<{ person: Person }> = ({ person: { name, who, phone, email } }) => (
   <li className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3">
@@ -71,7 +66,6 @@ interface CallPanelProps {
 
 /** Whom to call and why, and what to note down after it. For a minor the guardians come first. */
 export const CallPanel: React.FC<CallPanelProps> = ({ student, view, today, followUp, canWrite, fallbackRef, onClose, onSaved, onOpenStudent }) => {
-  const queryClient = useQueryClient();
   const { name } = view;
   const askGuardians = mayHaveGuardians(student, today);
   const guardians = useQuery({
@@ -80,36 +74,16 @@ export const CallPanel: React.FC<CallPanelProps> = ({ student, view, today, foll
     enabled: askGuardians,
   });
 
-  const [contacted, setContacted] = useState(false);
-  const saved = async (words: string) => {
-    await Promise.all([queryClient.invalidateQueries({ queryKey: ['students'] }), queryClient.invalidateQueries({ queryKey: ['dashboard'] })]);
-    onSaved(words);
-  };
-  const contact = useMutation({
-    mutationFn: () => studentsApi.update(student.id, { lastContactedAt: new Date() }),
-    onSuccess: async () => {
-      setContacted(true);
-      await saved(`${name} marked as contacted`);
-    },
-  });
-  const dismiss = useMutation({
-    mutationFn: () => dashboardApi.dismissAlert(student.noShowAlert!.notificationId),
-    onSuccess: () => saved(`No-show follow-up for ${name} dismissed`),
-  });
-  const sendOnce = useSendOnce();
-  const busy = contact.isPending || dismiss.isPending;
-  const failed = contact.error ?? dismiss.error;
+  const { contacted, contact, dismiss, busy, failed } = useFollowUp(student, name, onSaved);
 
   const self: Person = { key: 'student', name, who: 'Student', phone: student.phone, email: student.email };
-  const theirs: Person[] = [...(guardians.data?.data ?? [])]
-    .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary))
-    .map((g) => ({
-      key: g.id,
-      name: [g.firstName, g.lastName].filter(Boolean).join(' ') || 'Guardian',
-      who: relation(g.relationship),
-      phone: g.phone,
-      email: g.email,
-    }));
+  const theirs: Person[] = primaryFirst(guardians.data?.data ?? []).map((g) => ({
+    key: g.id,
+    name: guardianName(g),
+    who: relation(g.relationship),
+    phone: g.phone,
+    email: g.email,
+  }));
   const people = isMinor(student, today) ? [...theirs, self] : [self, ...theirs];
   const known = !askGuardians || guardians.isSuccess;
   const nobody = known && people.every((p) => !p.phone);
@@ -129,12 +103,7 @@ export const CallPanel: React.FC<CallPanelProps> = ({ student, view, today, foll
 
       {contacted && followUp && !busy && (
         <p className="mb-3 rounded-xl bg-surface2 p-3 text-sm text-tx-primary">
-          Marked as contacted.{' '}
-          {student.noShowAlert
-            ? 'Dismiss the no-show follow-up too to take this student off the list.'
-            : student.reason?.code === 'permit_expired'
-              ? 'This student stays on the list until the permit date is updated.'
-              : null}
+          {contactedWords(student)}
         </p>
       )}
       {failed && (
@@ -144,10 +113,10 @@ export const CallPanel: React.FC<CallPanelProps> = ({ student, view, today, foll
       )}
       <div className="flex flex-wrap gap-2.5 border-t border-edge pt-4">
         {followUp && canWrite && !contacted && (
-          <Button onClick={() => sendOnce(() => contact.mutateAsync())} loading={contact.isPending} disabled={busy}>Mark as contacted</Button>
+          <Button onClick={contact.send} loading={contact.isPending} disabled={busy}>Mark as contacted</Button>
         )}
         {canWrite && student.noShowAlert && (
-          <Button variant="secondary" onClick={() => sendOnce(() => dismiss.mutateAsync())} loading={dismiss.isPending} disabled={busy}>Dismiss no-show follow-up</Button>
+          <Button variant="secondary" onClick={dismiss.send} loading={dismiss.isPending} disabled={busy}>Dismiss no-show follow-up</Button>
         )}
         {onOpenStudent && <Button variant="secondary" onClick={onOpenStudent} disabled={busy}>Open student</Button>}
       </div>

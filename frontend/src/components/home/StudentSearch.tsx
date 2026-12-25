@@ -9,7 +9,7 @@ import type { PersonSearchResult } from '@/types';
 
 /**
  * "Find a student": the Students page's own search (name, phone or email), cut
- * to students, opening the record the way Payments does (openStudentId).
+ * to students, opening their page (docs/ARCHITECTURE.md §111).
  */
 export const StudentSearch: React.FC<{
   /** Below 1024px it fills SearchScreen: the same box, rules and results, always open. */
@@ -38,7 +38,7 @@ export const StudentSearch: React.FC<{
   const choose = (student: PersonSearchResult) => {
     setOpen(false);
     // The screen's own place in the history goes with it: Back is Home again.
-    navigate('/students', { state: { openStudentId: student.id }, replace: screen !== undefined });
+    navigate(`/students/${student.id}`, { replace: screen !== undefined });
   };
 
   const move = (to: number) => {

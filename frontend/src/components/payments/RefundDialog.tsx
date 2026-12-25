@@ -10,6 +10,7 @@ import { formatMoney } from '@/utils/moneyFormat';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { ADJUSTMENT_REASON_LABELS, ADJUSTMENT_REASON_CODES } from '@/utils/adjustmentReasons';
 import { defaultRefundMethod, refundMethodOptions } from '@/utils/paymentMethods';
+import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface RefundDialogProps {
   isOpen: boolean;
@@ -63,6 +64,7 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({
     }
   }, [isOpen, remainingAmount, payment?.paymentMethod]);
 
+  const sendOnce = useSendOnce();
   const mutation = useMutation({
     mutationFn: async () => {
       if (isRequest) {
@@ -108,7 +110,7 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({
     e.preventDefault();
     if (!canSubmit || mutation.isPending) return;
     setError(null);
-    mutation.mutate();
+    sendOnce(() => mutation.mutateAsync());
   };
 
   return (

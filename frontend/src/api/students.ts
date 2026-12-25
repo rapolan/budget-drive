@@ -177,6 +177,8 @@ function withNumbers(row: OverviewStudent): OverviewStudent {
       lessonsCompleted: toNumber(progress.lessonsCompleted),
       lessonsRequired: toNumber(progress.lessonsRequired),
       percentComplete: toNumber(progress.percentComplete),
+      ...(progress.hoursCompleted !== undefined && { hoursCompleted: toNumber(progress.hoursCompleted) }),
+      ...(progress.hoursRequired !== undefined && { hoursRequired: toNumber(progress.hoursRequired) }),
     },
     reason:
       reason?.code === 'owes'
@@ -221,6 +223,13 @@ export const studentsApi = {
     for (const [name, value] of Object.entries({ ...query, page, limit })) if (value !== undefined) params.set(name, String(value));
     const response = await apiClient.get<PaginatedResponse<OverviewStudent> & { counts: OverviewCounts }>(`/students/overview?${params}`);
     return { ...response.data, data: response.data.data.map(withNumbers) };
+  },
+
+  // One student as the overview has them, for their own page. Whatever state
+  // they are in.
+  getOverviewOf: async (id: string) => {
+    const response = await apiClient.get<ApiResponse<OverviewStudent>>(`/students/${encodeURIComponent(id)}/overview`);
+    return withNumbers(response.data.data!);
   },
 
   getById: async (id: string) => {

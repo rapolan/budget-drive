@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { onHandOver } from '@/api/tabSession';
 
@@ -35,11 +35,13 @@ export function useSamePlace<T>(pageRef: React.RefObject<HTMLElement | null>, fr
   }, [key, overPage]);
 
   const [back] = useState(() => (left && (left.key === key || (left.next !== undefined && index() === left.next + 1)) ? (left as Left<T>) : null));
-  const [keep, setKeep] = useState<T>(back?.keep ?? fresh);
+  const [keep, setKept] = useState<T>(back?.keep ?? fresh);
+  // At once, not after the next render: a click can both change it and leave.
   const latest = useRef(keep);
-  useEffect(() => {
-    latest.current = keep;
-  }, [keep]);
+  const setKeep = useCallback((next: T | ((now: T) => T)) => {
+    latest.current = typeof next === 'function' ? (next as (now: T) => T)(latest.current) : next;
+    setKept(latest.current);
+  }, []);
 
   /** Still to reach: the page may not be long enough until its lists are in. */
   const target = useRef(back?.top ?? null);

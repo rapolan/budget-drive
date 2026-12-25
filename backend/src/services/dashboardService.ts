@@ -52,7 +52,11 @@ export interface ReviewQueueDay {
  * active" check - dismissal (manual or via a new booking) is the sole
  * clearing mechanism, there is no separate time-decay window.
  */
-export const getStudentsWithActiveNoShowAlert = async (tenantId: string): Promise<NoShowAlert[]> => {
+export const getStudentsWithActiveNoShowAlert = async (
+  tenantId: string,
+  /** Only this student's. */
+  studentId?: string
+): Promise<NoShowAlert[]> => {
   logger.debug('Fetching students with active no-show alerts', { tenantId });
 
   const result = await query(
@@ -69,9 +73,9 @@ export const getStudentsWithActiveNoShowAlert = async (tenantId: string): Promis
        AND n.related_entity_id = e.student_id
        AND n.type = 'follow_up_due'
        AND n.is_read = false
-     WHERE l.tenant_id = $1 AND l.status = 'no_show'
+     WHERE l.tenant_id = $1 AND l.status = 'no_show' ${studentId ? 'AND e.student_id = $2' : ''}
      ORDER BY e.student_id, l.date DESC`,
-    [tenantId]
+    studentId ? [tenantId, studentId] : [tenantId]
   );
 
   return result.rows;

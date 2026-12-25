@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { AxiosError, type AxiosAdapter } from 'axios';
 import { apiClient } from '@/api/client';
 import type { OverviewStudent } from '@/api/students';
@@ -95,7 +95,7 @@ export const fee = (amount: number, over: object = {}) => ({
   nextStep: 'pay', attention: true, reason: { code: 'fee', feeAmount: String(amount) }, group: 'next',
   hasOutstandingFee: true, outstandingFeeAmount: String(amount), fits: { pay: true }, ...over,
 });
-export const book = (over: object = {}) => ({ nextStep: 'book', reason: { code: 'no_lesson_booked' }, group: 'next', fits: { book: true }, ...over });
+export const book = (over: Record<string, unknown> = {}) => ({ nextStep: 'book', reason: { code: 'no_lesson_booked' }, group: 'next', fits: { book: true }, ...over });
 export const add = (code: string, over: object = {}) => ({ nextStep: 'add', reason: { code }, group: 'next', ...over });
 export const finish = (over: object = {}) => ({ nextStep: 'finish', reason: { code: 'lessons_done' }, group: 'next', ...btw(3, 3), ...over });
 export const quiet = (days = 75, over: object = {}) => ({ reason: { code: 'quiet', date: '2026-10-10', days }, group: 'quiet', ...over });
@@ -107,6 +107,15 @@ const start = () => ({
   rows: [] as Row[],
   /** Student id to the people at GET /students/:id/guardians. */
   guardians: {} as Record<string, object[]>,
+  /** Guardian id to the students at GET /guardians/:id/students. */
+  linked: {} as Record<string, object[]>,
+  /** Student id to what the student's own page asks for one by one (§111). */
+  lessons: {} as Record<string, object[]>,
+  payments: {} as Record<string, object[]>,
+  fees: {} as Record<string, object[]>,
+  enrollments: {} as Record<string, object[]>,
+  certificates: {} as Record<string, object>,
+  instructors: [{ id: 'i-dana', fullName: 'Dana Kim', status: 'active' }] as object[],
   people: [] as object[],
   /** "METHOD /path" to an HTTP status to fail it with. */
   fail: {} as Record<string, number>,
@@ -203,6 +212,23 @@ const adapter: AxiosAdapter = async (config) => {
     return done(found);
   }
   if (called === 'GET /search/people') return done(school.people);
+  const own = called.match(/^GET \/(?:students|lessons\/student|payments\/student|guardians)\/([^/]+)(\/.+)?$/);
+  if (own) {
+    const [, id, what] = own;
+    if (called.startsWith('GET /lessons')) return done(what ? (school.lessons[id]?.[0] ?? null) : (school.lessons[id] ?? []));
+    if (called.startsWith('GET /payments')) return done(school.payments[id] ?? []);
+    if (called.startsWith('GET /guardians')) return done(school.linked[id] ?? []);
+    if (what === '/fee-flags/history') return done(school.fees[id] ?? []);
+    if (what === '/enrollments') return done(school.enrollments[id] ?? []);
+    if (what === '/overview') {
+      const found = rows.find((r) => r.id === id);
+      if (!found) throw fail(404);
+      const { fits: _f, only: _o, ...sent } = found;
+      return done(sent);
+    }
+  }
+  if (called === 'GET /certificates/for-enrollments') return done(school.certificates);
+  if (called === 'GET /instructors') return done(school.instructors);
   return done(called.startsWith('GET') ? [] : {});
 };
 
@@ -234,6 +260,13 @@ export function removeSchool() {
   window.matchMedia = realMatchMedia;
 }
 
+/** Where the app is, and with what. */
+const At: React.FC = () => {
+  const { id } = useParams();
+  const { state } = useLocation();
+  return <p data-testid="student-page" data-state={JSON.stringify(state)}>Page of {school.rows.find((r) => r.id === id)?.fullName ?? id}</p>;
+};
+
 /** Inside a <main>, which is what scrolls in the app. */
 export function openStudents(Page: React.ComponentType, state?: object, client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })) {
   return render(
@@ -242,6 +275,7 @@ export function openStudents(Page: React.ComponentType, state?: object, client =
         <main>
           <Routes>
             <Route path="/students" element={<Page />} />
+            <Route path="/students/:id" element={<At />} />
             <Route path="*" element={<p>Elsewhere</p>} />
           </Routes>
         </main>
@@ -265,3 +299,38 @@ export const card = (name: string) => screen.getByText(name, NAME).closest<HTMLE
 export const section = (name: string) => screen.getByRole('region', { name });
 export const inSection = (name: string) =>
   within(section(name)).queryAllByRole('listitem').map((li) => within(li).getAllByRole('button')[0].textContent);
+
+// ---- A student's own page (§111) ----------------------------------------------
+
+const lessonBase = { tenantId: 't', enrollmentId: 'btw-1', instructorId: 'i-dana', vehicleId: null, duration: '120.00', lessonType: 'behind_wheel', cost: '150.00', pickupAddress: null };
+/** As GET /lessons/student/:id sends it: numbers are strings, no names. */
+export const lesson = (date: string, status: string, over: object = {}) => ({
+  ...lessonBase, id: `l-${date}`, date: `${date}T00:00:00.000Z`, startTime: '09:00:00', endTime: '11:00:00', status, ...over,
+});
+export const payment = (date: string, amount: number, over: object = {}) => ({
+  id: `p-${date}`, date: `${date}T00:00:00.000Z`, amount: amount.toFixed(2), paymentMethod: 'zelle', paymentType: 'lesson_payment',
+  status: 'confirmed', displayStatus: 'paid', createdAt: `${date}T18:00:00.000Z`, programType: 'driver_training', ...over,
+});
+export const feeFlag = (amount: number, over: object = {}) => ({
+  id: 'fee-1', amount: amount.toFixed(2), reason: 'no_show', status: 'outstanding', payee: 'school', lessonDate: '2026-12-14', waivedOn: null, paidOn: null, markedByName: null, ...over,
+});
+export const enrollment = (over: object = {}) => ({
+  id: 'btw-1', programType: 'driver_training', status: 'active', enrollmentDate: '2026-12-01T00:00:00.000Z', hoursRequired: '6.00', completed: false,
+  completionReason: null, withdrawnReason: null, externalDeCompleted: false, deDeliveryMode: null, completionDate: null, ...over,
+});
+
+/** The list and the page, as the app has them; opened at `at`, after `before`. */
+export function openAt(pages: Record<string, React.ComponentType>, at: string | { pathname: string; state?: object }, before: string[] = ['/elsewhere'], client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })) {
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[...before, at]} initialIndex={before.length}>
+        <main>
+          <Routes>
+            {Object.entries(pages).map(([path, Page]) => <Route key={path} path={path} element={<Page />} />)}
+            <Route path="*" element={<p>Elsewhere</p>} />
+          </Routes>
+        </main>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+}
