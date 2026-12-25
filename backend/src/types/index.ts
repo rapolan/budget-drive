@@ -511,6 +511,59 @@ export interface StudentBalance {
   hasMoneyHistory: boolean;
 }
 
+// The Students page (GET /students/overview, docs/ARCHITECTURE.md §108).
+export type StudentNextStep = 'call' | 'pay' | 'book' | 'add' | 'finish';
+export type StudentGroup = 'next' | 'track' | 'quiet';
+
+/** Why: a code and its numbers. The frontend writes the words. */
+export type StudentNextStepReason =
+  | { code: 'permit_expired' | 'cancelled' | 'no_show'; date: string }
+  | { code: 'no_lessons' | 'lesson_gap' | 'quiet'; date: string; days: number }
+  | { code: 'owes'; amount: number; feeAmount?: number }
+  | { code: 'fee'; feeAmount: number }
+  | {
+      code:
+        | 'no_lesson_booked'
+        | 'no_birth_date'
+        | 'no_guardian'
+        | 'no_program'
+        | 'lessons_done'
+        | 'class_done'
+        | 'suspended'
+        | 'inactive';
+    };
+
+export interface StudentNextLesson {
+  id: string;
+  date: string; // school-local YYYY-MM-DD
+  startTime: string; // school-local HH:MM:SS
+  endTime: string;
+  instructorName: string | null;
+}
+
+export interface StudentStepFields {
+  nextStep: StudentNextStep | null;
+  attention: boolean;
+  reason: StudentNextStepReason | null;
+  nextLesson: StudentNextLesson | null;
+  // null for a student who isn't active.
+  group: StudentGroup | null;
+  // Lessons still 'scheduled', also one in the past nobody marked: a program
+  // with one can't be marked complete yet (isReadyToMarkComplete).
+  scheduledLessons: number;
+  // The no-show follow-up nobody dismissed (POST /dashboard/alerts/:id/dismiss).
+  noShowAlert: { notificationId: string; date: string } | null;
+}
+
+export interface StudentOverviewCounts {
+  lifecycle: Record<StudentLifecycleStatus, number>;
+  toBook: number;
+  // null: this role sees no money.
+  toPay: number | null;
+  followUp: number;
+  groups: Record<StudentGroup, number>;
+}
+
 export interface StudentCloseOutSummary {
   id: string;
   reasonCode: CloseOutReasonCode;

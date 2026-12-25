@@ -2,7 +2,7 @@
 // (docs/ARCHITECTURE.md §67): Active / Dropped / Completed / Archived. The
 // status itself always comes from the server (student.lifecycleStatus,
 // closeOutRecords.studentLifecycleFor) - never worked out in the browser.
-// Used by the Students list filter chips, the record header's status chip
+// Used by the Students page's filters, the record header's status chip
 // and Credits to refund, so the same status always reads and looks the same.
 import type { StudentLifecycleStatus } from '@/types';
 
@@ -16,9 +16,6 @@ export const LIFECYCLE_STATUSES: { value: StudentLifecycleStatus; label: string;
   { value: 'completed', label: 'Completed', tone: 'success' },
   { value: 'archived', label: 'Archived', tone: 'info' },
 ];
-
-export const isLifecycleStatus = (v: string): v is StudentLifecycleStatus =>
-  LIFECYCLE_STATUSES.some((s) => s.value === v);
 
 export function lifecycleInfo(status: StudentLifecycleStatus): { label: string; tone: LifecycleTone } {
   return LIFECYCLE_STATUSES.find((s) => s.value === status) ?? { label: status, tone: 'default' };

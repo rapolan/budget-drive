@@ -35,8 +35,17 @@ const OTHER_SCHOOL_STUDENT = 'Nora Newschool';
 /** What each school holds, plus what the booking and certificate forms need. */
 function schoolData(call: Call): Answer | undefined {
   const { url, method, school } = call;
-  if (method === 'GET' && url === '/students')
-    return { data: school === 'school-1' ? [student('s-1', PRIVATE)] : [student('s-2', OTHER_SCHOOL_STUDENT)] };
+  const one = school === 'school-1' ? student('s-1', PRIVATE) : student('s-2', OTHER_SCHOOL_STUDENT);
+  if (method === 'GET' && url === '/students') return { data: [one] };
+  // The Students page (§108); the forms still ask /students.
+  if (url === '/students/overview')
+    return {
+      data: [{ ...one, lifecycleStatus: 'active', nextStep: null, attention: false, reason: null, nextLesson: null, group: 'track', scheduledLessons: 0, noShowAlert: null }],
+      more: {
+        pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
+        counts: { lifecycle: { active: 1, dropped: 0, completed: 0, archived: 0 }, toBook: 0, toPay: 0, followUp: 0, groups: { next: 0, track: 1, quiet: 0 } },
+      },
+    };
   if (url === '/tenant/settings' && method === 'GET')
     return {
       data: {
@@ -247,10 +256,10 @@ describe('someone else signs in from another tab', () => {
   it('is noticed when an answer comes back, so the answer is not used', async () => {
     const hold = gate();
     haveSession(ANA);
-    server.answer = (c) => (c.url === '/students' ? { ...schoolData(c), after: hold.after } : schoolData(c));
+    server.answer = (c) => (c.url === '/students/overview' ? { ...schoolData(c), after: hold.after } : schoolData(c));
     openApp('/students');
     await signedIn(ANA);
-    await waitFor(() => expect(sentAs(ANA)).toContain('GET /students'));
+    await waitFor(() => expect(sentAs(ANA)).toContain('GET /students/overview'));
     await signsInElsewhere(BEN, { event: false });
     const screenLog = watchScreen();
     await act(async () => hold.open());
@@ -319,11 +328,11 @@ describe('the same person in another tab interrupts nothing', () => {
     const hold = gate();
     haveSession(ANA);
     server.answer = (c) =>
-      c.url !== '/students' ? schoolData(c)
+      c.url !== '/students/overview' ? schoolData(c)
       : c.token === tokenFor(ANA) ? { status: 401, error: 'Session expired', after: hold.after }
       : schoolData(c);
     openApp('/students');
-    await waitFor(() => expect(sentAs(ANA)).toContain('GET /students'));
+    await waitFor(() => expect(sentAs(ANA)).toContain('GET /students/overview'));
     await signsInElsewhere(ANA, { version: 2 });
     await act(async () => hold.open());
     expect((await screen.findAllByText(PRIVATE)).length).toBeGreaterThan(0);
@@ -371,9 +380,9 @@ describe('a session removed or refused', () => {
   it("the last person's late 401 does not remove the new person's session", async () => {
     const hold = gate();
     haveSession(ANA);
-    server.answer = (c) => (c.url === '/students' ? { status: 401, error: 'Session expired', after: hold.after } : schoolData(c));
+    server.answer = (c) => (c.url === '/students/overview' ? { status: 401, error: 'Session expired', after: hold.after } : schoolData(c));
     openApp('/students');
-    await waitFor(() => expect(sentAs(ANA)).toContain('GET /students'));
+    await waitFor(() => expect(sentAs(ANA)).toContain('GET /students/overview'));
     await signsInElsewhere(BEN, { event: false });
     await act(async () => hold.open());
     await settle();
@@ -493,17 +502,17 @@ describe('sign-out, then someone else signs in on the same tab with no reload', 
     const hold = gate();
     server.schoolOf[BEN.id] = 'school-2';
     server.answer = (c) =>
-      c.url !== '/students' ? schoolData(c)
+      c.url !== '/students/overview' ? schoolData(c)
       : c.who === ANA.id ? { ...schoolData(c), after: hold.after }
       : { status: 403 };
     openApp('/students');
     await signIn(ANA);
-    await waitFor(() => expect(sentAs(ANA)).toContain('GET /students'));
+    await waitFor(() => expect(sentAs(ANA)).toContain('GET /students/overview'));
     await signOut();
     const log = watchScreen();
     await signIn(BEN);
     await click((await screen.findAllByRole('link', { name: 'Students' }))[0]);
-    await waitFor(() => expect(sentAs(BEN)).toContain('GET /students'));
+    await waitFor(() => expect(sentAs(BEN)).toContain('GET /students/overview'));
     await act(async () => hold.open());
     await settle();
     log.stop();

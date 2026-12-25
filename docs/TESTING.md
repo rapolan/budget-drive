@@ -4146,6 +4146,25 @@ It sets the pictures' day of 18 lessons with the school's clock in the morning, 
 2. Tap **Mark**, choose Completed and confirm, then press the phone's Back button. **Pass looks like:** the panel closes, you are still on Home, and one lesson fewer is to mark.
 3. Scroll down, tap a row of To do, then go back. **Pass looks like:** the page is where you left it.
 
+### 2.149 Students as cards: the next step first (redesign PR 7a)
+
+**Automated, backend** (needs `TEST_DATABASE_URL`): `cd backend && npx vitest run studentOverviewRealDb`
+
+- Every step and every pair where two fit; the shared cases (`fixtures/nextStepCases.json`); attention on and off; fee only, credit, unknown balance, no history; 14, 60 and 61 days; the 7-day grace; a school of 120 where the only no-show is the oldest student; counts equal to what the filters return; paging; midnight in Los Angeles; roles and money; another school; every 400; `GET /students` unchanged.
+
+**Automated, frontend:** `cd frontend && npx vitest run src/pages/Students nextStepCases` (also with `TZ=America/Los_Angeles`)
+
+- `Students.cards.test.tsx`: each button and color with its words, the Call panel, filters, sections, Show more, links from Home, List, the remembered view, roles, empty and failed, browsers in other time zones, focus. `Students.test.tsx`: every older action. `nextStepCases.test.ts`: the same cases against `computeStudentStatus`.
+
+**By hand** (local fake data, more than 50 active students):
+1. Open Students. **Pass looks like:** cards, amber ones first, and at 1366x768 three rows of four.
+2. Click "To pay". **Pass looks like:** the list has as many students as the number on the button.
+3. Press **Call** on a no-show. **Pass looks like:** for a minor the guardian's number is first. Mark as contacted, then dismiss the follow-up: the card moves without a reload.
+4. Press **Pay**, record the full amount, Done. **Pass looks like:** the card is under "On track" and says "Paid".
+5. Press **Finish**. **Pass looks like:** nothing happens until you confirm.
+6. Choose List, leave the page and come back. **Pass looks like:** still the list. On a phone there is no switch, only cards.
+7. Click anywhere else on a card, close the student. **Pass looks like:** the same place on the page.
+
 ---
 
 ## 3. Known issues to route around

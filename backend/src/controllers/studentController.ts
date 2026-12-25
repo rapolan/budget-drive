@@ -6,6 +6,7 @@
 import { Request, Response } from 'express';
 import { asyncHandler } from '../middleware/errorHandler';
 import * as studentService from '../services/studentService';
+import * as studentOverviewService from '../services/studentOverviewService';
 import * as studentGuardianService from '../services/studentGuardianService';
 import * as enrollmentService from '../services/enrollmentService';
 import * as paymentReportingService from '../services/paymentReportingService';
@@ -108,6 +109,47 @@ export const getAllStudents = asyncHandler(async (req: Request, res: Response) =
       totalPages: result.totalPages,
     },
     ...(result.statusCounts ? { statusCounts: result.statusCounts } : {}),
+  });
+});
+
+/**
+ * @route   GET /api/v1/students/overview
+ * @desc    The Students page (docs/ARCHITECTURE.md §108): one page of rows,
+ *          each with its next step, plus counts for the whole school. The
+ *          query is checked in the route. Same roles and same money rule as
+ *          getAllStudents: an instructor gets their own students in the
+ *          whitelisted view and may not ask who owes.
+ * @access  Private
+ */
+export const getStudentOverview = asyncHandler(async (req: Request, res: Response) => {
+  const tenantId = getTenantId(req);
+  const { status, step, program, only, group, sort = 'next_step' } = req.query as Partial<
+    studentOverviewService.OverviewFilters
+  >;
+  const page = Number(req.query.page ?? 1);
+  const limit = Number(req.query.limit ?? 50);
+  if ((step || group) && status && status !== 'active') {
+    throw new AppError('step and group are only for active students', 400);
+  }
+
+  const isInstructor = req.user?.role === 'instructor';
+  if (isInstructor && step === 'pay') {
+    throw new AppError('Access denied: money is not shown to instructors', 403);
+  }
+
+  const { rows, total, counts } = await studentOverviewService.getStudentOverview(
+    tenantId,
+    { status, step, program, only, group, sort, page, limit },
+    isInstructor ? { instructor: { instructorId: req.user?.instructorId } } : {}
+  );
+  const students = rows.map((r) => r.student);
+  const shown = isInstructor ? await studentsForInstructor(tenantId, students) : students;
+
+  res.json({
+    success: true,
+    data: shown.map((student, i) => ({ ...student, ...rows[i].step })),
+    pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    counts,
   });
 });
 

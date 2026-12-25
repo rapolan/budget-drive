@@ -96,6 +96,7 @@ O A S V -  GET /api/v1/students/archive
 O A S V -  GET /api/v1/students/archive-held
 O A S V -  GET /api/v1/students/archive-worklist
 O A S V I  GET /api/v1/students/instructor/:instructorId
+O A S V I  GET /api/v1/students/overview
 O A S V I  GET /api/v1/tenant/current
 O A S V I  GET /api/v1/tenant/settings
 O A - - -  GET /api/v1/treasury/balance

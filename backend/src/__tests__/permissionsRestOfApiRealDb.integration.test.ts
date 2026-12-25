@@ -71,7 +71,7 @@ const INSTRUCTOR_ALLOWED = new Set([
   'POST /auth/logout', 'GET /auth/me', 'PATCH /auth/me', 'POST /auth/change-password',
   'GET /tenant/current', 'GET /tenant/settings',
   'GET /lessons/instructor/:instructorId', 'POST /lessons/:id/complete', 'POST /lessons/:id/no-show', 'POST /lessons/:id/cancel',
-  'GET /students/instructor/:instructorId', 'GET /students', 'GET /students/:id', 'GET /students/:id/enrollments', 'GET /students/:id/guardians',
+  'GET /students/instructor/:instructorId', 'GET /students', 'GET /students/overview', 'GET /students/:id', 'GET /students/:id/enrollments', 'GET /students/:id/guardians',
   'GET /instructors/me',
   'GET /calendar-feed/feed/status/:instructorId', 'POST /calendar-feed/feed/setup/:instructorId',
   'GET /google-calendar/connect/:instructorId', 'GET /google-calendar/status/:instructorId',

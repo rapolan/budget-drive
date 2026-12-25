@@ -28,6 +28,10 @@ const TARGET_FILES = [
   'src/components/students/StudentProgressBar.tsx',
   'src/components/students/StudentProgressCard.tsx',
   'src/pages/Students.tsx',
+  'src/utils/studentCards.ts',
+  'src/components/students/overview/ProgressRing.tsx',
+  'src/components/students/overview/StudentCard.tsx',
+  'src/components/students/overview/StudentTable.tsx',
   'src/utils/turning18.ts',
 ];
 
@@ -53,16 +57,20 @@ describe('progress calculation ownership (Constraint A)', () => {
     }
   });
 
-  it('StudentProgressBar and Students.tsx read lessonsCompleted/lessonsRequired/displayLabel from the progress payload, not local arithmetic on hoursCompleted or duration', () => {
+  it('StudentProgressBar and the ring on a card read lessonsCompleted/lessonsRequired/displayLabel from the progress payload, not local arithmetic on hoursCompleted or duration', () => {
     const bar = readSource('src/components/students/StudentProgressBar.tsx');
     expect(bar).toMatch(/progress\.lessonsCompleted/);
     expect(bar).toMatch(/progress\.lessonsRequired/);
     expect(bar).not.toMatch(/\.duration\b/);
 
-    const studentsPage = readSource('src/pages/Students.tsx');
-    expect(studentsPage).toMatch(/progress\?\.percentComplete/);
-    // Students.tsx must not build its own lesson-count math from raw lesson arrays.
-    expect(studentsPage).not.toMatch(/lessons\.filter\([^)]*status[^)]*completed[^)]*\)\.length/);
+    const cards = readSource('src/utils/studentCards.ts');
+    expect(cards).toMatch(/progress\.lessonsCompleted/);
+    expect(cards).toMatch(/progress\.lessonsRequired/);
+    expect(cards).toMatch(/progress\.percentComplete/);
+    expect(cards).not.toMatch(/\.duration\b|hoursCompleted/);
+    // No lesson-count math from raw lesson arrays.
+    for (const file of ['src/pages/Students.tsx', 'src/utils/studentCards.ts'])
+      expect(readSource(file)).not.toMatch(/lessons\.filter\([^)]*status[^)]*completed[^)]*\)\.length/);
   });
 
   it('turning18.ts only reads hours fields already on the progress payload - it does not compute lessonsRequired or a percent', () => {
@@ -74,11 +82,9 @@ describe('progress calculation ownership (Constraint A)', () => {
     expect(source).not.toMatch(/percentComplete\s*[:=]/);
   });
 
-  it('both the table and card view in Students.tsx render progress through the same StudentProgressBar component', () => {
-    const source = readSource('src/pages/Students.tsx');
-    const occurrences = source.match(/<StudentProgressBar\s/g) ?? [];
-    // One usage in the card block, one in the table block - proves Constraint
-    // B (one shared component) is still wired both places, not just imported.
-    expect(occurrences.length).toBe(2);
+  it('the list renders progress through the shared StudentProgressBar, and every card through the one ring', () => {
+    expect(readSource('src/components/students/overview/StudentTable.tsx').match(/<StudentProgressBar\s/g)).toHaveLength(1);
+    expect(readSource('src/components/students/overview/StudentCard.tsx').match(/<ProgressRing\s/g)).toHaveLength(1);
+    expect(readSource('src/utils/studentCards.ts')).toMatch(/ring: ring\(student, program\)/);
   });
 });

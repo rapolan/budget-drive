@@ -122,11 +122,15 @@ Not every student finishes. Some move away, switch schools or simply stop coming
 
 Money is settled separately, any time, from the **Balance box** at the top of the Enrollments tab of every student record with payment history; a small Balance chip in the record header ("Owes $150", "Credit $200", "Paid ahead $75", "Settled") shows the same figure on every tab and jumps straight to it. It says plainly who owes whom (an active student's prepaid money reads "Paid ahead", not as a debt the school owes), and offers just the actions that make sense: **Record payment**; **Refund credit** when the school is holding the student's money; **Write off** for a dropped or completed student who still owes; and **History**. A refund is recorded against the payments it came from, with how the money went back (cash, check, Zelle...), and can never exceed what was paid or what is held. A write-off is always the whole remaining balance, with its own reason. Neither is ever an edit: each is a new entry, and undoing a write-off is another new entry, so the history of what happened is always there. Late-cancellation fees are never charged automatically, and the student is only emailed if someone ticks the box - one summary, never one email per lesson.
 
-The Payments page gathers the work in two lists: **Who owes you** and **Credits to refund**. The Students page shows **Active** students by default, with Dropped, Completed and Archived one tap away.
+The Payments page gathers the work in two lists: **Who owes you** and **Credits to refund**. The Students page shows **Active** students by default; Dropped, Completed and Archived are behind its filter button.
 
 A student is filed away only once their money is settled: not active, nothing owed, no credit held. The Archive page says how many students are waiting on an unpaid balance or a refund and links to Payments. Their sealed fingerprint records the withdrawal the same privacy-safe way completed training is recorded - IDs, dates and numbers, never personal details. A student with records still can never be deleted; the delete dialog explains exactly why and offers "Drop instead".
 
 See `docs/ARCHITECTURE.md` §67 for the schema, balance rules and seal contents.
+
+### Students: What to Do Next
+
+The Students page puts first whoever needs something, out of the whole school. Each card says it in plain words and has one button: **Call**, **Pay**, **Book**, **Add** or **Finish**. Amber means it can't wait. Everyone else is under **On track**, and students without a lesson for over 60 days under **Quiet**. **To book**, **To pay** and **Follow up** show how many there are and list exactly those. Everything else you can do with a student is behind the "..." on the card. A list view is one click away on a computer.
 
 ### Ask, Then Approve: Refunds, Write-offs, Waivers, Corrections and Certificates
 

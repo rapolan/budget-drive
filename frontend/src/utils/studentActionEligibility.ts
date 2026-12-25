@@ -1,12 +1,10 @@
 import type { Student, Lesson, DeEnrollmentSummary } from '@/types';
 
 // The gold-gradient treatment for the guided "Mark complete" action -
-// reads as the positive milestone action, consistent with the gold star
-// (StudentStatusBadge's "Ready to Complete" badge) and the gold
+// reads as the positive milestone action, consistent with the gold
 // certificate badge (EnrollmentSubPanel) elsewhere in the app. Token-
 // driven (gold-gradient-from/to, defined in index.css/tailwind.config.js),
-// never a hardcoded hex - shared by the Students list's row action and
-// StudentModal's persistent actions bar.
+// never a hardcoded hex - for StudentModal's persistent actions bar.
 export const MARK_COMPLETE_BUTTON_CLASSES =
   'bg-gradient-to-br from-gold-gradient-from to-gold-gradient-to text-white shadow-sm hover:brightness-110 hover:scale-110 transition-all';
 
