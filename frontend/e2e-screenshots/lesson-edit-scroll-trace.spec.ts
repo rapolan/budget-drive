@@ -193,9 +193,9 @@ test('measure: scroll inside the lesson edit modal', async ({ browser }) => {
   await setTheme(page, 'light');
   await page.waitForTimeout(1000);
 
-  const editButton = page.getByRole('button', { name: /edit lesson/i }).first();
-  await editButton.waitFor({ state: 'visible' });
-  await editButton.click();
+  const studentButton = page.getByRole('region', { name: 'Lessons', exact: true }).locator('tbody td button').first();
+  await studentButton.waitFor({ state: 'visible' });
+  await studentButton.click();
   await page.waitForTimeout(600);
 
   const card = page.locator('.overflow-y-auto.rounded-3xl').first();
@@ -248,9 +248,9 @@ test('measure: scroll the Lessons page behind the OPEN modal', async ({ browser 
   await setTheme(page, 'light');
   await page.waitForTimeout(1000);
 
-  const editButton = page.getByRole('button', { name: /edit lesson/i }).first();
-  await editButton.waitFor({ state: 'visible' });
-  await editButton.click();
+  const studentButton = page.getByRole('region', { name: 'Lessons', exact: true }).locator('tbody td button').first();
+  await studentButton.waitFor({ state: 'visible' });
+  await studentButton.click();
   await page.waitForTimeout(600);
 
   // Scroll the page body behind the fixed overlay (if any pointer-events
@@ -299,9 +299,9 @@ test('measure: React re-renders during modal scroll (React DevTools profiler hoo
   await setTheme(page, 'light');
   await page.waitForTimeout(1000);
 
-  const editButton = page.getByRole('button', { name: /edit lesson/i }).first();
-  await editButton.waitFor({ state: 'visible' });
-  await editButton.click();
+  const studentButton = page.getByRole('region', { name: 'Lessons', exact: true }).locator('tbody td button').first();
+  await studentButton.waitFor({ state: 'visible' });
+  await studentButton.click();
   await page.waitForTimeout(600);
 
   await page.evaluate(() => { (window as PerfWindow).__commitCount = 0; });

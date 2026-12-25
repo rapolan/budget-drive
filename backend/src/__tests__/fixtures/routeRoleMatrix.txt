@@ -62,6 +62,7 @@ O A S V -  GET /api/v1/lessons
 O A S V -  GET /api/v1/lessons/:id
 O A S V -  GET /api/v1/lessons/date-range
 O A S V I  GET /api/v1/lessons/instructor/:instructorId
+O A S V -  GET /api/v1/lessons/search
 O A S V -  GET /api/v1/lessons/status/:status
 O A S V -  GET /api/v1/lessons/student/:studentId
 O A S V I  GET /api/v1/lessons/student/:studentId/last-completed-note

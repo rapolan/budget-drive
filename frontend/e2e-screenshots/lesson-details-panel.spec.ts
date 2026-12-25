@@ -31,9 +31,9 @@ for (const theme of ['light', 'dark'] as const) {
     await setTheme(page, theme);
     await page.waitForTimeout(800);
 
-    const editButton = page.getByRole('button', { name: /edit lesson/i }).first();
-    await editButton.waitFor({ state: 'visible' });
-    await editButton.click();
+    const studentButton = page.getByRole('region', { name: 'Lessons', exact: true }).locator('tbody td button').first();
+    await studentButton.waitFor({ state: 'visible' });
+    await studentButton.click();
     await page.waitForTimeout(800);
 
     const card = page.locator('.overflow-y-auto.rounded-3xl').first();

@@ -53,6 +53,8 @@ const start = () => ({
   fail: {} as Record<string, number>,
   /** "METHOD /path" held until released. */
   hold: {} as Record<string, Promise<void>>,
+  /** The same, chosen by what a request asks for. */
+  holdWhen: (() => undefined) as (call: string, query: Record<string, string>) => Promise<void> | undefined,
   calls: [] as { call: string; query: Record<string, string>; body: any }[],
   refused: [] as string[],
 });
@@ -80,6 +82,7 @@ const adapter: AxiosAdapter = async (config) => {
     throw fail(403);
   }
   await school.hold[call];
+  await school.holdWhen(call, query);
   if (school.fail[call]) throw fail(school.fail[call]);
 
   if (call === 'GET /lessons') {
@@ -88,6 +91,30 @@ const adapter: AxiosAdapter = async (config) => {
     return done(newest.slice((page - 1) * limit, page * limit), {
       pagination: { page, limit, total: newest.length, totalPages: Math.max(1, Math.ceil(newest.length / limit)) },
     });
+  }
+  if (call === 'GET /lessons/search') {
+    const [page, limit, today] = [Number(query.page ?? 1), Number(query.limit ?? 50), school.tenantNow.today];
+    if (query.from && query.to && query.from > query.to) throw fail(400);
+    const teacherOf = (l: Lesson) => school.instructors.find((i) => i.id === l.instructorId)?.fullName ?? 'Gone Teacher';
+    const words = (query.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+    const found = school.lessons.filter(
+      (l) =>
+        words.every((w) => l.studentName!.toLowerCase().includes(w) || teacherOf(l).toLowerCase().includes(w)) &&
+        (!query.from || String(l.date) >= query.from) &&
+        (!query.to || String(l.date) <= query.to) &&
+        (!query.status || l.status === query.status) &&
+        (!query.instructorId || l.instructorId === query.instructorId)
+    );
+    const at = (l: Lesson) => `${l.date}${l.startTime}`;
+    const comingUp = found.filter((l) => String(l.date) >= today).sort((a, b) => at(a).localeCompare(at(b)));
+    const past = found.filter((l) => String(l.date) < today).sort((a, b) => at(b).localeCompare(at(a)));
+    return done(
+      [...comingUp, ...past].slice((page - 1) * limit, page * limit).map((l) => ({ ...l, instructorName: teacherOf(l) })),
+      {
+        pagination: { page, limit, total: found.length, totalPages: Math.ceil(found.length / limit) },
+        counts: { comingUp: comingUp.length, past: past.length },
+      }
+    );
   }
   if (call === 'GET /lessons/date-range') {
     return done(school.lessons.filter((l) => String(l.date) >= query.startDate && String(l.date) <= query.endDate));

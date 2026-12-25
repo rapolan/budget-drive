@@ -4,14 +4,13 @@ import { useLocation, useNavigate, type Location } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import { instructorsApi, lessonsApi, schedulingApi, studentsApi } from '@/api';
 import type { Lesson } from '@/types';
-import { DateNav, DayPicker, InstructorFilter, ViewSwitch } from '@/components/calendar/CalendarControls';
+import { DateNav, DayPicker, InstructorFilter, LessonsLoading, ViewSwitch } from '@/components/calendar/CalendarControls';
 import { LessonsList } from '@/components/calendar/LessonsList';
 import { NO_FILTERS, type ListFilters } from '@/components/calendar/listFilters';
 import { MonthView } from '@/components/calendar/MonthView';
 import { WeekGrid } from '@/components/calendar/WeekGrid';
 import { KeyboardShortcutsHelp, ModalShell, PageHeader, ToastContainer } from '@/components/common';
 import { Button } from '@/components/common/Button';
-import { Skeleton } from '@/components/common/Skeleton';
 import { DayGrid } from '@/components/home/DayGrid';
 import { FocusTrap } from '@/components/home/FocusTrap';
 import { LessonSummary } from '@/components/home/LessonSummary';
@@ -44,12 +43,6 @@ const PHONE: [CalendarView, string][] = [['day', 'Days'], ['month', 'Month'], ['
 const MARKED = { complete: 'marked completed', noShow: 'marked as a no-show', cancel: 'cancelled' } as const;
 const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 
-const Loading = () => (
-  <div role="status" aria-label="Loading lessons" className="page-card space-y-4 p-5">
-    {Array.from({ length: 5 }, (_, i) => <Skeleton key={i} width="100%" height={56} />)}
-  </div>
-);
-
 /**
  * Lessons (docs/ARCHITECTURE.md §105): a week, a day or a month of lessons read
  * by the dates shown, and the list. Below 1024px, where the frame has its bar,
@@ -67,7 +60,7 @@ export const LessonsPage: React.FC = () => {
   // A viewer is read-only (§70): nothing to press that writes, and no call the
   // server would refuse.
   const canWrite = isOffice(user?.role);
-  const { toasts, success, error, removeToast } = useToast();
+  const { toasts, success, removeToast } = useToast();
   useSwipeNavigation();
 
   const [saved, setView] = useSessionState<string>('lessons-view-mode', 'week');
@@ -145,7 +138,6 @@ export const LessonsPage: React.FC = () => {
   const lessons = here || waiting ? got!.lessons : undefined;
 
   const names = useMemo(() => new Map(instructors?.map((i) => [i.id, i.fullName])), [instructors]);
-  const nameOf = (lesson: Lesson) => names.get(lesson.instructorId) || 'Unknown Instructor';
   const instructor = savedInstructor !== ALL && instructors && !names.has(savedInstructor) ? ALL : savedInstructor;
 
   const items: HomeLesson[] = useMemo(
@@ -214,7 +206,7 @@ export const LessonsPage: React.FC = () => {
   const openItem: HomeLesson | undefined =
     view === 'list'
       ? openFromList
-        ? { lesson: openFromList, student: openFromList.studentName || 'Unknown Student', instructor: nameOf(openFromList), state: stateOn(openFromList, clock) }
+        ? { lesson: openFromList, student: openFromList.studentName || 'Unknown Student', instructor: openFromList.instructorName || 'Unknown Instructor', state: stateOn(openFromList, clock) }
         : undefined
       : items.find((l) => l.lesson.id === openId);
   const beside = view === 'day' && roomBeside && canWrite;
@@ -245,6 +237,7 @@ export const LessonsPage: React.FC = () => {
       instructors={(instructors ?? []).map((i) => ({ id: i.id, name: i.fullName })).sort((a, b) => a.name.localeCompare(b.name))}
       onChange={(id) => {
         setInstructor(id);
+        setFilters((f) => ({ ...f, page: 1 }));
         closeLesson();
       }}
     />
@@ -264,7 +257,7 @@ export const LessonsPage: React.FC = () => {
       }}
     />
   ) : !ready ? (
-    <Loading />
+    <LessonsLoading />
   ) : view === 'month' ? (
     <MonthView
       date={shown!}
@@ -391,15 +384,13 @@ export const LessonsPage: React.FC = () => {
             filters={filters}
             onFilters={setFilters}
             instructorId={instructor}
-            instructorName={nameOf}
+            onAllInstructors={() => setInstructor(ALL)}
             canWrite={canWrite}
+            wide={wide}
             clock={clock}
             onOpen={setOpenFromList}
-            onReschedule={(lesson) => setBooking({ kind: 'reschedule', lesson })}
-            onBookAgain={(lesson) => setBooking({ kind: 'again', lesson })}
+            onMark={(item) => setMarking({ lesson: markFrom(item) })}
             onBook={book}
-            onShortcuts={() => setHelping(true)}
-            notify={{ success, error }}
           />
         ) : (
           <div className={beside && openItem ? 'grid grid-cols-[minmax(0,1fr)_340px] items-start gap-[18px]' : ''}>

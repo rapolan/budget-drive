@@ -118,6 +118,33 @@ export const getAllLessons = asyncHandler(async (req: Request, res: Response) =>
 });
 
 /**
+ * @route   GET /api/v1/lessons/search
+ * @desc    Every lesson of the school by name, dates, status and instructor,
+ *          paginated: today and later first, then past ones, newest first
+ * @access  Office and viewer
+ */
+export const searchLessons = asyncHandler(async (req: Request, res: Response) => {
+  // The route has checked every one of these.
+  const { q, from, to, status, instructorId, page, limit } = req.query as Record<string, string | undefined>;
+  const { lessons, pagination, counts } = await lessonService.searchLessons(getTenantId(req), {
+    q,
+    from,
+    to,
+    status,
+    instructorId,
+    page: Number(page ?? 1),
+    limit: Number(limit ?? 50),
+  });
+
+  res.json({
+    success: true,
+    data: lessons,
+    pagination,
+    counts,
+  });
+});
+
+/**
  * @route   GET /api/v1/lessons/:id
  * @desc    Get lesson by ID
  * @access  Private

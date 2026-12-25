@@ -63,7 +63,7 @@ insert into lessons (tenant_id,instructor_id,enrollment_id,date,start_time,end_t
 -- Priya Shah as pictured: lesson 2 of 3, $150 to pay, a note from the first.
 update enrollments set hours_required=6, manual_completed_hours=null, total_cost=150+coalesce((select sum(amount) from payments where enrollment_id=enrollments.id and status in ('confirmed','completed')),0) where id=(select s.eid from s where s.n=6);
 update lessons set lesson_number=z.r from (select l.id, row_number() over (order by date,start_time) r from lessons l where enrollment_id=(select s.eid from s where s.n=6)) z where z.id=lessons.id;
-update lessons set notes=null, instructor_note='smooth stops. Practice left turns and lane changes.' where enrollment_id=(select s.eid from s where s.n=6) and lesson_number=1;
+update lessons set notes=null, instructor_note='smooth stops. Practice left turns and lane changes.' where enrollment_id=(select s.eid from s where s.n=6) and (lesson_number=1 or date<(select today from d));
 update lessons set notes=null where notes='busy-week';
 
 delete from instructor_time_off where tenant_id=:'tenant';

@@ -8,10 +8,23 @@ import * as lessonController from '../controllers/lessonController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
 import { allowRoles, allowAnyRole, NOT_INSTRUCTOR, OFFICE, OFFICE_AND_OWN_INSTRUCTOR } from '../middleware/requireRole';
-import { validateUUID, validateUUIDQuery, validateRequired, validateRequiredOneOf, validateOneOf, validateOptionalText } from '../middleware/validate';
+import {
+  validateUUID,
+  validateUUIDQuery,
+  validateRequired,
+  validateRequiredOneOf,
+  validateOneOf,
+  validateOptionalText,
+  validateSearchTextQuery,
+  validateOptionalDateBoundsQuery,
+  validateOptionalOneOfQuery,
+  validateOptionalUUIDQuery,
+  validatePagingQuery,
+} from '../middleware/validate';
 import { CANCEL_REASONS } from '../utils/cancelReasons';
 
 const INSTRUCTOR_NOTE_MAX = 2000;
+const LESSON_STATUSES = ['scheduled', 'completed', 'cancelled', 'no_show'];
 
 const router = Router();
 
@@ -27,6 +40,18 @@ router.use(requireTenantContext);
 const officeRead = allowRoles(...NOT_INSTRUCTOR);
 const officeWrite = allowRoles(...OFFICE);
 const ownLessonAction = allowRoles(...OFFICE_AND_OWN_INSTRUCTOR);
+
+// Search every lesson of the school (§105; must be before /:id)
+router.get(
+  '/lessons/search',
+  officeRead,
+  validateSearchTextQuery('q', 100),
+  validateOptionalDateBoundsQuery('from', 'to'),
+  validateOptionalOneOfQuery('status', LESSON_STATUSES),
+  validateOptionalUUIDQuery('instructorId'),
+  validatePagingQuery(100),
+  lessonController.searchLessons
+);
 
 // Get lessons by date range (must be before /:id)
 router.get(

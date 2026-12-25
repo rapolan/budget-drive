@@ -102,7 +102,7 @@ describe('on a phone', () => {
     renderLessons(<LessonsPage />);
     await screen.findByText('No lessons this day');
     press('Search lessons');
-    expect(await screen.findByRole('table', { name: 'Lessons' })).toBeInTheDocument();
+    expect(await screen.findByRole('textbox', { name: 'Search lessons' })).toBeInTheDocument();
     press('Month');
     expect(await screen.findByText('January 2027')).toBeInTheDocument();
     press('Days');
@@ -253,24 +253,18 @@ describe('Month', () => {
   });
 });
 
+// The rest of List is in Lessons.list.test.tsx.
 describe('List', () => {
   const list = async () => {
     sessionStorage.setItem('lessons-view-mode', 'table');
     renderLessons(<LessonsPage />);
-    await screen.findByRole('table', { name: 'Lessons' });
+    await screen.findByRole('region', { name: 'Lessons' });
     await quiet();
   };
+  const thisWeek = () => fireEvent.change(screen.getByRole('combobox', { name: 'Date' }), { target: { value: 'week' } });
+  const students = () => within(screen.getByRole('table', { name: 'Lessons' })).getAllByRole('row').slice(1).map((r) => (r.querySelector('h2') ?? r.querySelector('td:nth-child(2)'))?.textContent);
 
-  it('says plainly how many lessons it searches', async () => {
-    for (let i = 0; i < 70; i += 1) school.lessons.push(lessonOn('2027-01-20', `Pupil${i} A`, '08:00', '10:00'));
-    await list();
-    expect(screen.getByText('Searching the 50 lessons on this page')).toBeInTheDocument();
-    press('Next');
-    expect(await screen.findByText('Searching the 20 lessons on this page')).toBeInTheDocument();
-  });
-
-  it('"This Week" is the calendar\'s week, as a heading and as a filter', async () => {
-    school.tenantNow = { ...schoolNow(THURSDAY, '13:15'), weekStart: '2027-01-10', weekEnd: '2027-01-16' };
+  it('"This week" is the calendar\'s week', async () => {
     school.lessons = [
       lessonOn('2027-01-09', 'Sat Before', '08:00', '10:00'),
       lessonOn('2027-01-10', 'Sun First', '08:00', '10:00'),
@@ -279,80 +273,43 @@ describe('List', () => {
       lessonOn('2027-01-21', 'Thu Next', '08:00', '10:00'),
     ];
     await list();
-    const lines = () => within(screen.getByRole('table', { name: 'Lessons' })).getAllByRole('row').slice(1).map((r) => r.querySelector('h3, td:nth-child(2)')?.textContent);
-    expect(lines()).toEqual(['This Week', 'Sat Last', 'Later', 'Sun Next', 'Thu Next', 'Past', 'Sun First', 'Sat Before']);
-    press('This Week');
-    expect(lines()).toEqual(['This Week', 'Sat Last', 'Past', 'Sun First']);
+    expect(students()).toEqual(['Coming up3', 'Sat Last', 'Sun Next', 'Thu Next', 'Past2', 'Sun First', 'Sat Before']);
+    thisWeek();
+    await waitFor(() => expect(students()).toEqual(['Coming up1', 'Sat Last', 'Past1', 'Sun First']));
     press('Week');
     await screen.findByText('Sat L.');
     expect(sent('GET /lessons/date-range')[0].query).toEqual({ startDate: '2027-01-10', endDate: '2027-01-16' });
   });
 
-  it('on a Saturday, Sunday is tomorrow and the rest of its week is later', async () => {
+  it('on a Saturday, Sunday is in the next week', async () => {
     school.tenantNow = schoolNow('2027-01-16', '09:00');
-    school.lessons = [lessonOn('2027-01-17', 'Sun Next', '08:00', '10:00'), lessonOn('2027-01-18', 'Mon Next', '08:00', '10:00')];
+    school.lessons = [lessonOn('2027-01-16', 'Sat Today', '10:00', '12:00'), lessonOn('2027-01-17', 'Sun Next', '08:00', '10:00')];
     await list();
-    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Tomorrow', 'Later']);
+    expect(students()).toEqual(['Coming up2', 'Sat Today', 'Sun Next']);
+    thisWeek();
+    await waitFor(() => expect(students()).toEqual(['Coming up1', 'Sat Today']));
   });
 
-  it('searches, filters by instructor, and keeps the History', async () => {
-    school.lessons = [
-      lessonOn('2027-01-20', 'Ava Mitchell', '08:00', '10:00', { createdByName: 'Sam Owner' }),
-      lessonOn('2027-01-20', 'Zoe Adams', '08:00', '10:00', { instructorId: 'i-luis' }),
-    ];
+  it('keys do nothing while a lesson or the mark dialog is open', async () => {
+    school.lessons = [lessonOn(THURSDAY, 'Nora Hayes', '10:15', '12:15')];
     await list();
-    expect(screen.getByRole('columnheader', { name: 'History' })).toBeInTheDocument();
-    expect(screen.getAllByText(/Created by Sam Owner/).length).toBeGreaterThan(0);
-    fireEvent.change(screen.getByRole('textbox', { name: /search/i }), { target: { value: 'zoe' } });
-    expect(screen.queryByText('Ava Mitchell')).not.toBeInTheDocument();
-    fireEvent.change(screen.getByRole('textbox', { name: /search/i }), { target: { value: '' } });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Instructor' }), { target: { value: 'i-dana' } });
-    expect(screen.getByText('Ava Mitchell')).toBeInTheDocument();
-    expect(screen.queryByText('Zoe Adams')).not.toBeInTheDocument();
+    press(/^Mark this/);
+    await screen.findByRole('dialog', { name: 'What happened?' });
+    key('1');
+    expect(pressed('List')).toBe(true);
+    key('Escape', screen.getByRole('dialog'));
+    press('Nora Hayes');
+    await screen.findByRole('dialog', { name: 'Lesson details' });
+    key('1');
+    expect(pressed('List')).toBe(true);
   });
 
-  it('a row action asks first, and a failure is said', async () => {
-    const lesson = lessonOn('2027-01-20', 'Ava Mitchell', '08:00', '10:00');
-    school.lessons = [lesson];
-    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
-    await list();
-    press('Cancel lesson');
-    expect(ask).toHaveBeenCalledWith('Are you sure you want to cancel this lesson?');
-    expect(sent(`POST /lessons/${lesson.id}/cancel`)).toHaveLength(0);
-    ask.mockReturnValue(true);
-    school.fail[`POST /lessons/${lesson.id}/cancel`] = 409;
-    press('Cancel lesson');
-    expect(await screen.findByText('Refused 409')).toBeInTheDocument();
-    school.fail = {};
-    press('Cancel lesson');
-    expect(await screen.findByText('Lesson cancelled successfully')).toBeInTheDocument();
-  });
-
-  it('can still correct a no-show to completed from its status', async () => {
-    const lesson = lessonOn('2027-01-10', 'Ava Mitchell', '08:00', '10:00', { status: 'no_show' });
-    school.lessons = [lesson];
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    await list();
-    press(/^No Show\d/);
-    fireEvent.click(screen.getByText('no show'));
-    press('Completed');
-    await waitFor(() => expect(sent(`POST /lessons/${lesson.id}/complete`).map((c) => c.body)).toEqual([{ allowCorrection: true }]));
-  });
-
-  it('keys do nothing while the status menu is open', async () => {
-    school.lessons = [lessonOn(THURSDAY, 'Nora Hayes', '15:00', '16:00')];
-    sessionStorage.setItem('lessons-view-mode', 'list');
-    renderLessons(<LessonsPage />);
-    const row = (await screen.findByText('Nora Hayes')).closest('tr')!;
-    fireEvent.click(within(row).getAllByText('scheduled')[0]);
-    expect(within(row).getByRole('button', { name: 'Completed' })).toBeInTheDocument();
-    fireEvent.keyDown(document.body, { key: '1' });
-    expect(screen.getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true');
-  });
-
-  it('has no Cards view and no "Today\'s Schedule"', async () => {
+  it('has no Cards view, no "Today\'s Schedule", no History column and no buttons for each action in a row', async () => {
+    school.lessons = [lessonOn('2027-01-20', 'Ava Mitchell', '08:00', '10:00', { createdByName: 'Sam Owner' })];
     await list();
     expect(screen.queryByRole('button', { name: /cards/i })).not.toBeInTheDocument();
     expect(screen.queryByText("Today's Schedule")).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'History' })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('button', { name: 'Ava Mitchell' }).closest('tr')!).getAllByRole('button')).toHaveLength(1);
   });
 });

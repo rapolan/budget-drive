@@ -158,6 +158,20 @@ export const formatInstantDateInTenantZone = (instant: Date | string, timezone: 
   }).format(typeof instant === 'string' ? new Date(instant) : instant);
 
 /**
+ * A real INSTANT with its time, in the school's zone: "Jan 5, 2027, 12:00 PM".
+ * The same rules as formatInstantDateInTenantZone above.
+ */
+export const formatInstantInTenantZone = (instant: Date | string, timezone: string): string =>
+  new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone,
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(typeof instant === 'string' ? new Date(instant) : instant);
+
+/**
  * Number of calendar days between two YYYY-MM-DD date strings (end - start).
  * @param startDateStr - Date in YYYY-MM-DD format
  * @param endDateStr - Date in YYYY-MM-DD format

@@ -43,18 +43,12 @@ test('Reschedule a real scheduled lesson in place - same lesson id, new date/tim
   await setTheme(page, 'light');
   await page.waitForTimeout(800);
 
-  // Switch to "All" status filter isn't needed - a future scheduled lesson
-  // is visible under the default 'scheduled' filter already.
-  const rescheduleButton = page.getByRole('button', { name: /reschedule lesson/i }).first();
-  await rescheduleButton.waitFor({ state: 'visible', timeout: 10_000 });
-
-  // Capture the lesson id being rescheduled via the API response the page
-  // itself issues for the lessons list, by reading the row's text before
-  // opening the wizard (date/time shown in the row).
-  const row = rescheduleButton.locator('xpath=ancestor::tr[1]');
+  // The last one coming up: far enough ahead to be moved. Its row is read first,
+  // then the panel opens from the student's name.
+  const row = page.getByRole('rowgroup').filter({ hasText: 'Coming up' }).getByRole('row').filter({ hasText: 'Scheduled' }).last();
   const beforeRowText = await row.textContent();
-
-  await rescheduleButton.click();
+  await row.getByRole('button').first().click();
+  await page.getByRole('dialog', { name: 'Lesson details' }).getByRole('button', { name: /reschedule/i }).click();
   await page.waitForTimeout(600);
 
   // Student should be shown locked (read-only card, no search box, no
