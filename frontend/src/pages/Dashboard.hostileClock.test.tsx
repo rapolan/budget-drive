@@ -51,14 +51,15 @@ describe.each([
     expect(screen.getByRole('button', { name: /^Ava Mitchell, .*, mark this$/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Mia Torres, .*, now$/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^(Yesterday|Tomorrow)/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Sun, Today, Mar 1, 2 lessons' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Mon, Mar 2, 1 lesson' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sunday, March 1, today, 2 lessons' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Monday, March 2, 1 lesson' })).toBeInTheDocument();
   });
 
   it('a lesson of the day before is not today', async () => {
     book(lessonAt('Yesterday Yan', '10:00', '12:00', { date: '2026-02-28', status: 'completed' }));
     renderHome(<DashboardPage />);
-    expect(await screen.findByText('No lessons today')).toBeInTheDocument();
+    expect(await screen.findByText('No lessons on this day')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Yesterday/ })).not.toBeInTheDocument();
   });
 });
 

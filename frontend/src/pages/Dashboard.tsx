@@ -6,13 +6,14 @@ import type { Lesson, Student } from '@/types';
 import { Button } from '@/components/common/Button';
 import { ModalShell } from '@/components/common/ModalShell';
 import { PageHeader } from '@/components/common/PageHeader';
-import { HomeSkeleton } from '@/components/common/Skeleton';
+import { HomeSkeleton, Skeleton } from '@/components/common/Skeleton';
 import { GettingStartedChecklist } from '@/components/dashboard/GettingStartedChecklist';
-import { NextLessons, WeekLine } from '@/components/home/ComingUp';
+import { NextLessons } from '@/components/home/ComingUp';
+import { DayCard } from '@/components/home/DayCard';
 import { DayGrid } from '@/components/home/DayGrid';
 import { FocusTrap } from '@/components/home/FocusTrap';
 import { LessonSummary } from '@/components/home/LessonSummary';
-import { CardMessage, HomeSection, LoadError } from '@/components/home/ListCard';
+import { CardMessage, HeadingButton, HomeSection, LoadError } from '@/components/home/ListCard';
 import { MarkLessonDialog, type MarkRequest } from '@/components/home/MarkLessonDialog';
 import { NeedsYou } from '@/components/home/NeedsYou';
 import { StudentSearch } from '@/components/home/StudentSearch';
@@ -25,22 +26,32 @@ import { SmartBookingForm } from '@/components/scheduling/SmartBookingForm';
 import { StudentModal } from '@/components/students/StudentModal';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTenant } from '@/contexts/TenantContext';
+import { countOn, useHomeDays } from '@/hooks/useHomeDays';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useNeedsYou } from '@/hooks/useNeedsYou';
+import { useOpenTimes } from '@/hooks/useOpenTimes';
 import { useSchoolClock } from '@/hooks/useSchoolClock';
-import { lessonState, toMinutes, type HomeLesson } from '@/utils/homeDay';
-import { formatShortDate, parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
+import { layoutDay, toMinutes, type DayLayout, type HomeLesson } from '@/utils/homeDay';
+import { canReschedule, longDay, stateOn, weekOf, type OpenTime } from '@/utils/lessonsCalendar';
+import { addCalendarDays, formatShortDate, parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
 
-type Booking = { kind: 'new'; student?: Student } | { kind: 'reschedule' | 'again'; lesson: Lesson };
+type Booking = { kind: 'new'; student?: Student; time?: OpenTime } | { kind: 'reschedule' | 'again'; lesson: Lesson };
 
 const plural = (n: number) => `${n} ${n === 1 ? 'lesson' : 'lessons'}`;
 
 const MARKED = { complete: 'marked completed', noShow: 'marked as a no-show', cancel: 'cancelled' } as const;
 
+type DayHours = Pick<DayLayout, 'fromHour' | 'toHour'>;
+
+/** To mark on a phone, a laptop and a big monitor; the Review Queue has them all. */
+const MARK_ROWS = { phone: 5, laptop: 3, monitor: 6 };
+const NEEDS_YOU_ROWS = 3;
+
 /**
  * Home (docs/ARCHITECTURE.md §104): today, what is left to mark, and what needs
  * someone. No money totals. Below 1024px, where the frame has its bar, the day
- * is a list; from there up it is a grid.
+ * is a list. From there up it is a grid under a week to pick a day from, and
+ * from 1600px the next day with lessons stands under it.
  */
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
@@ -50,6 +61,7 @@ export const DashboardPage: React.FC = () => {
   const clock = useSchoolClock();
   const { today, time } = clock;
   const wide = useMediaQuery('(min-width: 1024px)');
+  const monitor = useMediaQuery('(min-width: 1600px)');
   // Everyone else here (the viewer) is read-only (§70): no write buttons, and
   // no call the server would refuse.
   const canWrite = isOffice(user?.role);
@@ -58,7 +70,7 @@ export const DashboardPage: React.FC = () => {
   const [addingStudent, setAddingStudent] = useState(false);
   const [takingPayment, setTakingPayment] = useState(false);
   const [booking, setBooking] = useState<Booking | null>(null);
-  const [openLessonId, setOpenLessonId] = useState<string | null>(null);
+  const [openLesson, setOpenLesson] = useState<Lesson | null>(null);
   const [marking, setMarking] = useState<MarkRequest | null>(null);
   // Saved, but maybe still in the list until it has been read again.
   const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
@@ -66,6 +78,16 @@ export const DashboardPage: React.FC = () => {
   const pageRef = useRef<HTMLDivElement>(null);
   const needsYouRef = useRef<HTMLElement>(null);
 
+  const days = useHomeDays(today, { calendar: wide, ahead: monitor });
+  const { todayQuery, shownQuery, nextQuery, shown, waiting, shownLessons, next, nextLessons } = days;
+  const [follow, setFollow] = useState(0);
+  const pickAndFollow = (date: string | null) => {
+    days.pick(date);
+    setFollow((n) => n + 1);
+  };
+
+  // Every lesson there is, up to 1,000: only for what needs someone, and what
+  // comes after today. The days are read by date.
   const lessonsQuery = useQuery({ queryKey: ['lessons'], queryFn: () => lessonsApi.getAll(1, 1000) });
   const instructorsQuery = useQuery({ queryKey: ['instructors'], queryFn: () => instructorsApi.getAll() });
   // Only for a name a lesson came without; useNeedsYou reads the same list.
@@ -75,24 +97,33 @@ export const DashboardPage: React.FC = () => {
   const lessons = lessonsQuery.data?.data;
   const instructors = instructorsQuery.data?.data;
   const students = studentsQuery.data?.data;
-  const needsYou = useNeedsYou(today, lessons);
+  const needsYou = useNeedsYou(today, lessonsQuery);
 
   const studentName = useMemo(() => {
     const names = new Map(students?.map((s) => [s.id, s.fullName]));
     return (lesson: Lesson) => lesson.studentName || names.get(lesson.studentId) || 'Unknown Student';
   }, [students]);
 
-  const todays: HomeLesson[] = useMemo(() => {
+  const itemsOn = useMemo(() => {
     const names = new Map(instructors?.map((i) => [i.id, i.fullName]));
-    return (lessons ?? [])
-      .filter((l) => toDateOnlyString(l.date) === today)
-      .map((lesson) => ({
-        lesson,
-        student: studentName(lesson),
-        instructor: names.get(lesson.instructorId) || 'Unknown Instructor',
-        state: lessonState(lesson, time),
-      }));
-  }, [lessons, instructors, studentName, today, time]);
+    return (from: Lesson[] | undefined, date: string | null): HomeLesson[] =>
+      (from ?? [])
+        .filter((l) => toDateOnlyString(l.date) === date)
+        .map((lesson) => ({
+          lesson,
+          student: studentName(lesson),
+          instructor: names.get(lesson.instructorId) || 'Unknown Instructor',
+          state: stateOn(lesson, clock),
+        }));
+  }, [instructors, studentName, clock]);
+  const todays = useMemo(() => itemsOn(todayQuery.data?.lessons, today), [itemsOn, todayQuery.data, today]);
+  /** They have a row in the grid also without a lesson. */
+  const active = useMemo(() => (instructors ?? []).filter((i) => i.status === 'active').map((i) => ({ id: i.id, name: i.fullName })), [instructors]);
+
+  const openTimes = useOpenTimes({ enabled: canWrite && wide, range: shown ? weekOf(shown) : null, lessons: shownLessons, clock });
+  // Never the same day twice.
+  const nextShown = next !== null && next !== shown && next !== days.date;
+  const nextOpenTimes = useOpenTimes({ enabled: canWrite && next !== null, range: next ? weekOf(next) : null, lessons: nextLessons, clock });
 
   const queue = queueQuery.data?.data;
   const toMark = useMemo(
@@ -104,7 +135,7 @@ export const DashboardPage: React.FC = () => {
   // server decides, so ask it again.
   const ended = todays.filter((l) => l.state === 'mark').map((l) => l.lesson.id).sort().join();
   const endedBefore = useRef<string | null>(null);
-  const loaded = Boolean(lessons);
+  const loaded = Boolean(todayQuery.data);
   useEffect(() => {
     if (!loaded) return;
     if (endedBefore.current !== null && endedBefore.current !== ended && ended) {
@@ -121,7 +152,11 @@ export const DashboardPage: React.FC = () => {
     enabled: Boolean(bookedStudentId),
   });
 
-  if (!today || lessonsQuery.isLoading || instructorsQuery.isLoading) return <HomeSkeleton />;
+  // Once the page is there it stays: a new week that loads must not take an
+  // open form with it.
+  const [drawn, setDrawn] = useState(false);
+  if (!drawn && today && !todayQuery.isLoading && !instructorsQuery.isLoading) setDrawn(true);
+  if (!today || !shown || !drawn) return <HomeSkeleton />;
 
   // Cancelled and no-show lessons did not take place and are not still to come.
   const counted = todays.filter((l) => l.state !== 'cancelled' && l.state !== 'no_show').length;
@@ -131,18 +166,23 @@ export const DashboardPage: React.FC = () => {
     .map((l) => toDateOnlyString(l.date))
     .filter((date) => date > today)
     .sort()[0];
-  const dayPart = !lessons ? '' : counted === 0 ? 'No lessons' : plural(counted);
+  const dayPart = !loaded ? '' : counted === 0 ? 'No lessons' : plural(counted);
   const longDate = parseLocalDate(today).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
   const subtitle = wide
     ? [dayPart, counted > 0 && `${done} done`, queue && toMark.length > 0 && `${toMark.length} to mark`].filter(Boolean).join(', ')
     : longDate;
 
-  const openItem = todays.find((l) => l.lesson.id === openLessonId);
+  // As it is now, or as it was when it was opened: a new day at midnight does
+  // not close what somebody is writing in.
+  const openNow = openLesson && ([shownLessons, todayQuery.data?.lessons, nextLessons].flatMap((l) => l ?? []).find((l) => l.id === openLesson.id) ?? openLesson);
+  const openItem = openNow ? itemsOn([openNow], toDateOnlyString(openNow.date))[0] : undefined;
+  const closeLesson = () => setOpenLesson(null);
+  const openDetails = (item: HomeLesson) => setOpenLesson(item.lesson);
   const markFrom = (item: HomeLesson): MarkRequest['lesson'] => ({ ...item.lesson, student: item.student, instructor: item.instructor });
-  const reschedulable = (lesson: Lesson) => lesson.status === 'scheduled' && toMinutes(lesson.startTime) > toMinutes(time);
 
   const book = () => setBooking({ kind: 'new' });
   const endBooking = () => setBooking(null);
+  const bookedTime = booking?.kind === 'new' ? booking.time : undefined;
 
   const actions = canWrite && (
     <>
@@ -155,17 +195,18 @@ export const DashboardPage: React.FC = () => {
     </>
   );
 
-  const day = lessonsQuery.isError && !lessons ? (
-    <LoadError what="Today's lessons" onRetry={() => lessonsQuery.refetch()} />
-  ) : todays.length === 0 ? (
-    <div className="page-card flex flex-wrap items-center justify-between gap-4 px-[18px] py-6">
+  /** Of a day that has nothing at all to draw. */
+  const emptyDay = (date: string, inCard = false) => (
+    <div className={`${inCard ? '' : 'page-card '}flex flex-wrap items-center justify-between gap-4 px-[18px] py-6`}>
       <div>
-        <p className="font-semibold text-tx-primary">No lessons today</p>
-        <p className="mt-0.5 text-sm text-tx-secondary">
-          {nextDay
-            ? `Next: ${formatShortDate(nextDay)}, ${plural(lessons!.filter((l) => l.status === 'scheduled' && toDateOnlyString(l.date) === nextDay).length)}`
-            : 'Nothing is booked after today either'}
-        </p>
+        <p className="font-semibold text-tx-primary">{date === today ? 'No lessons today' : 'No lessons on this day'}</p>
+        {date === today && lessons && (
+          <p className="mt-0.5 text-sm text-tx-secondary">
+            {nextDay
+              ? `Next: ${formatShortDate(nextDay)}, ${plural(lessons.filter((l) => l.status === 'scheduled' && toDateOnlyString(l.date) === nextDay).length)}`
+              : 'Nothing is booked after today either'}
+          </p>
+        )}
       </div>
       {canWrite && (
         <Button variant="secondary" onClick={book}>
@@ -173,29 +214,110 @@ export const DashboardPage: React.FC = () => {
         </Button>
       )}
     </div>
-  ) : wide ? (
-    <DayGrid lessons={todays} time={time} canMark={canWrite} onOpen={(l) => setOpenLessonId(l.lesson.id)} />
+  );
+
+  const loadingDay = (
+    <div role="status" aria-label="Loading lessons" className="space-y-4 p-5">
+      {Array.from({ length: 5 }, (_, i) => <Skeleton key={i} width="100%" height={43} />)}
+    </div>
+  );
+  const todayFailed = todayQuery.isError && !todayQuery.data;
+  const noOpenTimes = <p className="px-4 pb-3 text-sm text-tx-secondary">Open times couldn&apos;t be loaded</p>;
+
+  const list = todayFailed ? (
+    <LoadError what="Today's lessons" onRetry={() => todayQuery.refetch()} />
+  ) : !loaded ? (
+    <div className="page-card">{loadingDay}</div>
+  ) : todays.length === 0 ? (
+    emptyDay(today)
   ) : (
     <TodayList
       lessons={todays}
       canMark={canWrite}
-      onOpen={(l) => setOpenLessonId(l.lesson.id)}
+      onOpen={openDetails}
       onMark={(l) => setMarking({ lesson: markFrom(l) })}
     />
   );
 
+  /** One day as a grid, with the times that can be booked on it. */
+  const grid = (date: string, items: HomeLesson[], open: OpenTime[], size: 'laptop' | 'monitor' | 'tomorrow', hours?: DayHours) => (
+    <DayGrid
+      key={date}
+      home={size}
+      lessons={items}
+      time={time}
+      canMark={canWrite}
+      onOpen={openDetails}
+      calendar={{
+        label: date === today ? "Today's lessons" : `Lessons on ${longDay(date)}`,
+        instructors: active,
+        isToday: date === today,
+        open: open.filter((t) => t.date === date),
+        hours,
+        onBook: (at) => setBooking({ kind: 'new', time: { ...at, date } }),
+      }}
+    />
+  );
+
+  const shownItems = itemsOn(shownLessons, shown);
+  const shownHours = layoutDay(shownItems, { open: openTimes.times.filter((t) => t.date === shown) });
+  const calendarFailed = (shownQuery.isError && !shownLessons) || (instructorsQuery.isError && !instructors);
+  const hasGrid = shownLessons && !calendarFailed && (active.length > 0 || shownItems.length > 0);
+  const calendar = calendarFailed ? (
+    <LoadError
+      inCard
+      what="The lessons"
+      onRetry={() => {
+        if (shownQuery.isError) shownQuery.refetch();
+        if (instructorsQuery.isError) instructorsQuery.refetch();
+      }}
+    />
+  ) : !shownLessons ? (
+    loadingDay
+  ) : !hasGrid ? (
+    emptyDay(shown, true)
+  ) : (
+    <>
+      {grid(shown, shownItems, openTimes.times, monitor ? 'monitor' : 'laptop')}
+      {openTimes.failed && noOpenTimes}
+    </>
+  );
+
+  // By its name when it isn't tomorrow; a week from today the name is today's.
+  const [nextWeekday, nextDate] = next ? longDay(next).split(', ') : ['', ''];
+  const inAWeek = next === addCalendarDays(today, 7);
+  const nextName = next === addCalendarDays(today, 1) ? 'Tomorrow' : inAWeek ? `${nextWeekday}, ${nextDate}` : nextWeekday;
+  const nextSection = nextShown ? (
+    <HomeSection
+      title={`${nextName}, ${plural(countOn(nextLessons ?? [], next))}`}
+      aside={<HeadingButton onClick={() => pickAndFollow(next)}>Open {inAWeek ? nextDate : nextWeekday}</HeadingButton>}
+    >
+      <div className="page-card">
+        {grid(next, itemsOn(nextLessons, next), nextOpenTimes.times, 'tomorrow', shownHours)}
+        {nextOpenTimes.failed && !openTimes.failed && noOpenTimes}
+      </div>
+    </HomeSection>
+  ) : monitor && nextQuery.isError && !nextQuery.data ? (
+    <HomeSection title="Tomorrow">
+      <LoadError what="The next lessons" onRetry={() => nextQuery.refetch()} />
+    </HomeSection>
+  ) : null;
+
+  const markRows = MARK_ROWS[monitor ? 'monitor' : wide ? 'laptop' : 'phone'];
+  const seeAll = () => navigate('/review-queue');
   const showToMark = wide || toMark.length > 0 || queueQuery.isError;
   const toMarkSection = showToMark && (
-    <HomeSection title="To mark">
+    <HomeSection title="To mark" aside={wide && toMark.length > markRows && <HeadingButton onClick={seeAll}>See all {toMark.length}</HeadingButton>}>
       {queueQuery.isError && !queue ? (
         <LoadError what="This list" onRetry={() => queueQuery.refetch()} />
       ) : toMark.length > 0 ? (
         <ToMark
           lessons={toMark}
           today={today}
+          shown={markRows}
           canMark={canWrite}
           onMark={(l, action) => setMarking({ lesson: { ...l, student: l.studentName, instructor: l.instructorName }, action })}
-          onSeeAll={() => navigate('/review-queue')}
+          onSeeAll={wide ? undefined : seeAll}
         />
       ) : (
         <CardMessage>{queue ? 'All lessons are marked' : 'Checking...'}</CardMessage>
@@ -203,11 +325,7 @@ export const DashboardPage: React.FC = () => {
     </HomeSection>
   );
 
-  const needsYouSection = (
-    <HomeSection title="Needs you" ref={needsYouRef}>
-      <NeedsYou data={needsYou} />
-    </HomeSection>
-  );
+  const needsYouSection = <NeedsYou ref={needsYouRef} data={needsYou} limit={wide && !monitor ? NEEDS_YOU_ROWS : undefined} />;
 
   const tiles = [
     canApprove && { label: 'To approve', count: needsYou.toApprove, onClick: () => navigate('/approvals') },
@@ -224,7 +342,7 @@ export const DashboardPage: React.FC = () => {
 
   return (
     <>
-      <div ref={pageRef} tabIndex={-1} className="space-y-6 focus:outline-none">
+      <div ref={pageRef} tabIndex={-1} className="space-y-6 focus:outline-none lg:space-y-4">
         <PageHeader
           title={parseLocalDate(today).toLocaleDateString('en-US', { weekday: 'long' })}
           subtitle={subtitle}
@@ -245,19 +363,29 @@ export const DashboardPage: React.FC = () => {
 
         {wide ? (
           <div className="grid grid-cols-1 items-start gap-5 min-[1600px]:grid-cols-[minmax(0,695fr)_minmax(0,305fr)] min-[1600px]:gap-6">
-            <HomeSection title="Today" hideTitleOnLaptop>
-              {day}
-            </HomeSection>
             <div className="min-w-0 space-y-5">
-              <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start gap-5 min-[1600px]:grid-cols-1">
-                {toMarkSection}
-                {needsYouSection}
-              </div>
-              {lessons && (
-                <HomeSection title="Coming up">
-                  <WeekLine lessons={lessons} today={today} onOpenDay={(date) => navigate('/lessons', { state: { openDay: date } })} />
-                </HomeSection>
+              {/* The card says so itself for a day of today's week. */}
+              {todayFailed && weekOf(shown).start !== weekOf(today).start && (
+                <LoadError what="Today's lessons" onRetry={() => todayQuery.refetch()} />
               )}
+              <DayCard
+                shown={shown}
+                today={today}
+                waiting={waiting}
+                countOf={(date) => (shownLessons ? countOn(shownLessons, date) : null)}
+                onPick={days.pick}
+                onStep={days.step}
+                onToday={() => pickAndFollow(null)}
+                follow={follow}
+                note={hasGrid && countOn(shownLessons, shown) === 0 ? 'No lessons on this day' : undefined}
+              >
+                {calendar}
+              </DayCard>
+              {nextSection}
+            </div>
+            <div className="grid min-w-0 grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start gap-5 min-[1600px]:grid-cols-1">
+              {toMarkSection}
+              {needsYouSection}
             </div>
           </div>
         ) : (
@@ -276,14 +404,14 @@ export const DashboardPage: React.FC = () => {
               ))}
             </div>
             <HomeSection title="Today" aside={counted > 0 && <span className="text-sm text-tx-secondary">{dayPart}</span>}>
-              {day}
+              {list}
             </HomeSection>
             {canWrite && <div className="flex gap-2.5">{actions}</div>}
             {toMarkSection}
             {needsYouSection}
-            {lessons && (
+            {(lessons || lessonsQuery.isError) && (
               <HomeSection title="Coming up">
-                <NextLessons lessons={lessons} today={today} nameOf={studentName} />
+                {lessons ? <NextLessons lessons={lessons} today={today} nameOf={studentName} /> : <LoadError what="The next lessons" onRetry={() => lessonsQuery.refetch()} />}
               </HomeSection>
             )}
           </>
@@ -298,24 +426,29 @@ export const DashboardPage: React.FC = () => {
             <LessonDetailsPanel
               key={`${openItem.lesson.id}-${openItem.lesson.status}`}
               lesson={openItem.lesson}
-              onClose={() => setOpenLessonId(null)}
-              canReschedule={reschedulable(openItem.lesson)}
+              onClose={closeLesson}
+              canReschedule={canReschedule(openItem.lesson, clock)}
               onReschedule={(lesson) => {
-                setOpenLessonId(null);
+                closeLesson();
                 setBooking({ kind: 'reschedule', lesson });
               }}
               onComplete={() => setMarking({ lesson: markFrom(openItem), action: 'complete' })}
               onNoShow={() => setMarking({ lesson: markFrom(openItem), action: 'noShow' })}
               onCancel={() => setMarking({ lesson: markFrom(openItem), action: 'cancel' })}
               onBookAgain={(lesson) => {
-                setOpenLessonId(null);
+                closeLesson();
                 setBooking({ kind: 'again', lesson });
               }}
               onCorrect={() => setMarking({ lesson: markFrom(openItem), correction: true })}
             />
           </FocusTrap>
         ) : (
-          <LessonSummary item={openItem} fallbackRef={pageRef} onClose={() => setOpenLessonId(null)} />
+          <LessonSummary
+            item={openItem}
+            day={toDateOnlyString(openItem.lesson.date) === today ? undefined : longDay(toDateOnlyString(openItem.lesson.date))}
+            fallbackRef={pageRef}
+            onClose={closeLesson}
+          />
         ))}
 
       {marking && (
@@ -328,7 +461,7 @@ export const DashboardPage: React.FC = () => {
             setMarked((before) => new Set(before).add(lesson.id));
             setAnnouncement(`${lesson.student}: lesson ${MARKED[action]}`);
             setMarking(null);
-            setOpenLessonId(null);
+            closeLesson();
           }}
         />
       )}
@@ -344,23 +477,32 @@ export const DashboardPage: React.FC = () => {
 
       {booking && !(bookedStudentId && bookedStudent.isLoading) && (
         <ModalShell maxWidth="max-w-3xl">
-          <SmartBookingForm
-            preselectedStudent={booking.kind === 'new' ? booking.student : bookedStudent.data?.data}
-            {...(booking.kind === 'reschedule' && {
-              existingLesson: booking.lesson,
-              prefilledInstructorId: booking.lesson.instructorId,
-              prefilledDuration: Number(booking.lesson.duration),
-              prefilledLessonType: booking.lesson.lessonType as never,
-              prefilledPickupAddress: booking.lesson.pickupAddress || undefined,
-            })}
-            onBookingComplete={() => {
-              endBooking();
-              queryClient.invalidateQueries({ queryKey: ['lessons'] });
-              // A new booking clears the student's no-show alert.
-              queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-            }}
-            onCancel={endBooking}
-          />
+          <FocusTrap label={booking.kind === 'reschedule' ? 'Reschedule a lesson' : 'Book a lesson'} fallbackRef={pageRef}>
+            <SmartBookingForm
+              preselectedStudent={booking.kind === 'new' ? booking.student : bookedStudent.data?.data}
+              {...(bookedTime && {
+                preselectedInstructor: instructors?.find((i) => i.id === bookedTime.instructorId),
+                preselectedDate: parseLocalDate(bookedTime.date),
+                preselectedTime: { start: bookedTime.start, end: bookedTime.end },
+                prefilledDuration: toMinutes(bookedTime.end) - toMinutes(bookedTime.start),
+              })}
+              {...(booking.kind === 'reschedule' && {
+                existingLesson: booking.lesson,
+                prefilledInstructorId: booking.lesson.instructorId,
+                prefilledDuration: Number(booking.lesson.duration),
+                prefilledLessonType: booking.lesson.lessonType as never,
+                prefilledPickupAddress: booking.lesson.pickupAddress || undefined,
+              })}
+              onBookingComplete={() => {
+                endBooking();
+                queryClient.invalidateQueries({ queryKey: ['lessons'] });
+                queryClient.invalidateQueries({ queryKey: ['availability'] });
+                // A new booking clears the student's no-show alert.
+                queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+              }}
+              onCancel={endBooking}
+            />
+          </FocusTrap>
         </ModalShell>
       )}
     </>

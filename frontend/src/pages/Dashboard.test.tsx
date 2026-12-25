@@ -37,7 +37,7 @@ describe('Home on a laptop', () => {
     renderHome(<DashboardPage />);
     await ready();
     expect(await screen.findByText('4 lessons, 1 done, 1 to mark')).toBeInTheDocument();
-    expect(headings()).toEqual(['Today', 'To mark', 'Needs you', 'Coming up']);
+    expect(headings()).toEqual(['Today', 'To mark', 'Needs you']);
   });
 
   // The old Home once took "completed" from the clock; it is only ever the status.
@@ -81,6 +81,8 @@ describe('Home on a laptop', () => {
   });
 
   it('Book a lesson opens the booking form in place', async () => {
+    // A school that has just begun: no instructors yet either.
+    home.instructors = [];
     renderHome(<DashboardPage />);
     await ready();
     const [top, inTheEmptyDay] = await screen.findAllByRole('button', { name: 'Book a lesson' });
@@ -108,7 +110,8 @@ describe('Home on a laptop', () => {
     expect(await screen.findByRole('heading', { name: /student/i })).toBeInTheDocument();
   });
 
-  it('a day with none says so, with the next day that has some', async () => {
+  it('a day with none, and no instructors either, says so, with the next day that has some', async () => {
+    home.instructors = [];
     book(
       lessonAt('Cal Out', '09:00', '10:00', { date: '2026-08-18', status: 'cancelled' }),
       lessonAt('Mia Torres', '09:00', '10:00', { date: '2026-08-20' }),
@@ -121,16 +124,17 @@ describe('Home on a laptop', () => {
 
   it('a viewer\'s empty day has no Book a lesson', async () => {
     home.role = 'viewer';
+    home.instructors = [];
     renderHome(<DashboardPage />);
     expect(await screen.findByText('No lessons today')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Book a lesson' })).not.toBeInTheDocument();
   });
 
   it('lessons that did not load are never called an empty day', async () => {
-    home.fail['GET /lessons'] = 500;
+    home.fail['GET /lessons/date-range'] = 500;
     renderHome(<DashboardPage />);
-    expect(await screen.findByText("Today's lessons didn't load.")).toBeInTheDocument();
-    expect(screen.queryByText('No lessons today')).not.toBeInTheDocument();
+    expect(await screen.findByText("The lessons didn't load.")).toBeInTheDocument();
+    expect(screen.queryByText(/No lessons/)).not.toBeInTheDocument();
   });
 
   it('a viewer opening a lesson gets what Home already says, and nothing to change', async () => {
@@ -142,25 +146,6 @@ describe('Home on a laptop', () => {
     expect(dialog).toHaveTextContent('Priya Shah10:15 AM to 11:45 AMDevon AshbyTo mark');
     expect(within(dialog).getAllByRole('button').map((b) => b.textContent)).toEqual(['Close']);
     expect(home.refused).toEqual([]);
-  });
-
-  it('the next 7 days, with counts, each going to Lessons', async () => {
-    aDay();
-    book(lessonAt('A', '09:00', '10:00', { date: '2026-08-23' }), lessonAt('B', '09:00', '10:00', { date: '2026-08-23' }), lessonAt('C', '09:00', '10:00', { date: '2026-08-24' }));
-    renderHome(<DashboardPage />);
-    await ready();
-    const days = within(screen.getByRole('region', { name: 'Coming up' })).getAllByRole('button');
-    expect(days.map((d) => d.getAttribute('aria-label'))).toEqual([
-      'Mon, Today, Aug 17, 4 lessons',
-      'Tue, Aug 18, 0 lessons',
-      'Wed, Aug 19, 0 lessons',
-      'Thu, Aug 20, 0 lessons',
-      'Fri, Aug 21, 0 lessons',
-      'Sat, Aug 22, 0 lessons',
-      'Sun, Aug 23, 2 lessons',
-    ]);
-    await userEvent.click(days[6]);
-    expect(place.path).toBe('/lessons');
   });
 });
 
@@ -232,6 +217,22 @@ describe('Home on a phone', () => {
     await ready();
     expect(['To approve', 'To mark', 'Alerts'].filter((name) => screen.queryByRole('button', { name: new RegExp(`${name}$`) }))).toEqual(tiles);
     expect(Boolean(screen.queryByRole('button', { name: 'Take a payment' }))).toBe(role !== 'viewer');
+  });
+
+  it('lessons that did not load are never called an empty day', async () => {
+    home.fail['GET /lessons/date-range'] = 500;
+    renderHome(<DashboardPage />);
+    expect(await screen.findByText("Today's lessons didn't load.")).toBeInTheDocument();
+    expect(screen.queryByText('No lessons today')).not.toBeInTheDocument();
+  });
+
+  it('without the list of all lessons, Alerts and Coming up do not pretend to be whole', async () => {
+    home.fail['GET /lessons'] = 500;
+    aDay();
+    renderHome(<DashboardPage />);
+    expect(await screen.findByRole('list', { name: "Today's lessons" })).toHaveTextContent('Mia Torres');
+    expect(await screen.findByText("The next lessons didn't load.")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Alerts/ })).toHaveTextContent('- Alerts');
   });
 
   it('a tile whose number did not load does not say 0', async () => {

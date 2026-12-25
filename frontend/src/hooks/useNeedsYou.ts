@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { approvalsApi, certificateStockApi, dashboardApi, paymentsApi, studentsApi } from '@/api';
 import type { Lesson } from '@/types';
 import { isOffice } from '@/components/layout/nav';
@@ -16,6 +16,8 @@ export interface NeedsYouRow {
   button: 'Open' | 'Review';
   to: string;
   state?: unknown;
+  /** Never hidden behind "more". */
+  urgent?: boolean;
   /** Only a single no-show follow-up can be dismissed. */
   dismissId?: string;
 }
@@ -42,7 +44,8 @@ function names(all: string[]): string {
  * rule is the one its own page uses. A role the server would refuse a read
  * never asks for it (§70, §73, §74).
  */
-export function useNeedsYou(today: string | null, lessons: Lesson[] | undefined): NeedsYou {
+export function useNeedsYou(today: string | null, lessonsQuery: UseQueryResult<{ data?: Lesson[] }>): NeedsYou {
+  const lessons = lessonsQuery.data?.data;
   const { user } = useAuth();
   const { settings } = useTenant();
   const office = isOffice(user?.role);
@@ -97,6 +100,7 @@ export function useNeedsYou(today: string | null, lessons: Lesson[] | undefined)
       detail: held.data.instructors.map((i) => `${i.instructorName} (${i.count})`).join(', '),
       button: 'Open',
       to: viewer ? '/certificate-stock' : '/certificates?section=stock',
+      urgent: true,
     });
   }
 
@@ -116,6 +120,7 @@ export function useNeedsYou(today: string | null, lessons: Lesson[] | undefined)
           }`,
     button: 'Open',
     to: '/instructors',
+    urgent: expired.length > 0,
   };
   if (expired.length > 0) rows.push(licenseRow);
 
@@ -190,7 +195,8 @@ export function useNeedsYou(today: string | null, lessons: Lesson[] | undefined)
     rows.push({ key: 'payments', title: count(pending.length, 'pending payment', 'pending payments'), button: 'Open', to: '/payments' });
   }
 
-  const all = [students, payments, noShows, licenses, approvals, held];
+  // Follow-ups come from the lessons, so without them this list isn't whole.
+  const all = [lessonsQuery, students, payments, noShows, licenses, approvals, held];
   return {
     rows,
     toApprove: approvals.data ? waiting : null,
