@@ -101,7 +101,7 @@ export const LessonBesidePanel: React.FC<LessonBesidePanelProps> = ({
   const second = '!text-tx-primary';
 
   return (
-    <div className="page-card !bg-surface/90 p-5 shadow-[0_12px_32px_rgba(11,18,32,0.12)]">
+    <div className="page-card p-5 shadow-[0_12px_32px_rgba(11,18,32,0.12)]">
       <div className="flex items-start gap-3">
         {progress && required ? <Ring done={progress.lessonsCompleted ?? 0} of={required} /> : null}
         <div className="min-w-0 flex-1">

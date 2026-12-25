@@ -121,7 +121,7 @@ describe('Lessons - hostile clock (tenant America/Los_Angeles, browser America/N
   // "Today" and "Tomorrow" are one group since List searches the server, which
   // decides with its own school clock; what is left here is that the browser
   // doesn't move a lesson out of it.
-  it.each([['today', TENANT_NOW.today], ['tomorrow', TENANT_NOW.tomorrow]])('keeps a lesson dated the tenant\'s %s under "Coming up", not "Past"', async (_day, date) => {
+  it.each([['today', TENANT_NOW.today], ['tomorrow', TENANT_NOW.tomorrow]])('keeps a lesson dated the tenant\'s %s under "Today and later", not "Past"', async (_day, date) => {
     (lessonsApi.search as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [lesson({ date: date as unknown as Date })],
       pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
@@ -130,7 +130,7 @@ describe('Lessons - hostile clock (tenant America/Los_Angeles, browser America/N
 
     renderLessons();
 
-    expect(await screen.findByRole('heading', { name: /^Coming up/ })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /^Today and later/ })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /^Past/ })).not.toBeInTheDocument();
   });
 

@@ -10,6 +10,8 @@ export const OPEN_TIMES_KEY = ['availability', 'open-times'] as const;
 interface OpenTimes {
   times: OpenTime[];
   failed: boolean;
+  /** `times` is the whole answer for this range: a day without any really has none. */
+  loaded: boolean;
 }
 
 /**
@@ -54,9 +56,9 @@ export function useOpenTimes({ enabled, range, lessons, clock }: {
     })),
   });
 
-  if (!asking) return { times: [], failed: false };
-  if (settings.isError || slots.isError || timeOff.some((q) => q.isError)) return { times: [], failed: true };
-  if (!slots.data || !lessons || timeOff.some((q) => !q.data)) return { times: [], failed: false };
+  if (!asking) return { times: [], failed: false, loaded: false };
+  if (settings.isError || slots.isError || timeOff.some((q) => q.isError)) return { times: [], failed: true, loaded: false };
+  if (!slots.data || !lessons || timeOff.some((q) => !q.data)) return { times: [], failed: false, loaded: false };
   return {
     times: bookableTimes(slots.data, {
       lessons,
@@ -66,5 +68,7 @@ export function useOpenTimes({ enabled, range, lessons, clock }: {
       clock,
     }),
     failed: false,
+    // Until then these are the last range's times, less the days it didn't have.
+    loaded: !slots.isPlaceholderData,
   };
 }

@@ -4015,7 +4015,7 @@ cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c
 
 - `Lessons.week.test.tsx`: saved views, Sunday-to-Saturday weeks over daylight-saving changes, a month end, New Year and a leap day in six browser time zones with a wrong browser date, 22 weeks in a row without a skipped or repeated day, the school's day against a wrong browser zone, past and future weeks with more than 50 lessons, inactive and unknown instructors, overlaps, 7 PM, Sunday (always first: with a lesson, with only hours, with neither, and when today is Sunday or Saturday), an empty week, loading and failure; open times (past, buffer, time off, no hours, failed call, viewer).
 - `Lessons.day.test.tsx`: the day grid, booking from an open time, and every action in the panel for owner, admin, staff and viewer: call, dialog, refresh, failure, double click.
-- `Lessons.more.test.tsx`: phone (seven day buttons), links, keys, Month, and List's week and groups.
+- `Lessons.more.test.tsx`: phone (seven day buttons), links, keys, Month (more in §2.147), and List's week and groups.
 - `Lessons.test.tsx`, `Lessons.hostileClock.test.tsx`: List's rows, and what the panel offers from them.
 - `lessonsCalendar.test.ts`: the week rule for every day of three years in five browser time zones, the pickup city and the rules for open times.
 
@@ -4029,7 +4029,7 @@ Backend, needs `TEST_DATABASE_URL`: `lessonDateRangeHostileClockRealDb.integrati
 cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c playwright.new-lessons.config.ts --trace off
 ```
 
-`new-lessons-busy-week.sql` makes 5 instructors, 99 lessons Sunday to Saturday, saved hours (two instructors also work Sunday), one time off and one 7 PM lesson. `lessons-list-fill.sql` adds 1,240 lessons for List (§2.145). **Pass looks like:** 15 passed: seven days from Sunday at every size, day buttons at least 44px wide, names and states in full from 1366px, next week's Sunday open only for the two who work it; no refused call, no sideways page scroll, targets of 44px (24px for the week's one-line lessons), text of 4.5:1, a normal week inside 1366x768 without scrolling; then a lesson booked from an open time, marked, cancelled and rescheduled, with the calendar following.
+`new-lessons-busy-week.sql` makes 5 instructors, 99 lessons Sunday to Saturday, saved hours (two instructors also work Sunday), one time off and one 7 PM lesson. `lessons-list-fill.sql` adds 1,240 lessons for List (§2.145). **Pass looks like:** 20 passed, five of them Month's (§2.147): seven days from Sunday at every size, day buttons at least 44px wide, names and states in full from 1366px, next week's Sunday open only for the two who work it; no refused call, no sideways page scroll, targets of 44px (24px for the week's one-line lessons), text of 4.5:1, a normal week inside 1366x768 without scrolling; then a lesson booked from an open time, marked, cancelled and rescheduled, with the calendar following.
 
 **Tests moved from the removed parts** (intent kept):
 - `LessonsCalendarView.test.tsx`, `LessonsCalendarView.hostileClock.test.tsx`, `InstructorWeeklySchedule.test.tsx`, `InstructorWeeklySchedule.hostileClock.test.tsx`: instructor filter, session, today, month and week by the school's clock, scroll to today, names beyond the first page → `Lessons.week.test.tsx` and `Lessons.more.test.tsx`.
@@ -4104,6 +4104,24 @@ cd backend && npx vitest run lessonFeeCorrections lessonCorrectionBooking
 2. The same with the box unticked. **Pass looks like:** the lesson is completed and one fee is outstanding.
 3. The same as staff. **Pass looks like:** no box, only "The $50 no-show fee stays unpaid. An owner or admin can waive it."
 4. Cancel a lesson, book another student at that time with the same instructor, then correct the first to "Completed". **Pass looks like:** the dialog stays open and says who already has a lesson, and when.
+
+### 2.147 Lessons Month: busy, to mark, room to book (redesign PR 5c)
+
+**Automated** (`cd frontend && npx vitest run src/pages/Lessons.month solidPanels lessonsCalendar`, also with `TZ=America/Los_Angeles`):
+
+- `Lessons.month.test.tsx`: months of 4, 5 and 6 weeks and what is asked for; days of the month before and after; "Feb 1", and December into January; lessons, to mark, open; the same open number as Week for each day and filter; each condition of "Full" missing in turn; open times loading and failing; past days; a Sunday when one instructor works; owner, admin, staff and viewer; opening a day and coming back; fast clicks with slow answers; four browser time zones just before and after the school's midnight; the phone, without an open-times request; the screen reader label.
+- `solidPanels.test.tsx`: nothing in the lesson panels and dialogs has a see-through background.
+- `lessonsCalendar.test.ts`: `monthSheet` for ten years in three browser time zones.
+
+**Click-through** (setup and warnings as in §2.143; `lessons-month-fill.sql` fills three months):
+
+```bash
+cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c playwright.new-lessons.config.ts --trace off --workers 1 --grep "Month"
+```
+
+**Pass looks like:** 5 passed: three months at 320, 375, 768, 1024, 1366 and 1920px, light and dark, without sideways scroll, weak text or a refused call; every month inside 1366x768; no row moves when the open times arrive; Week counts the same. Pictures: `e2e-screenshots/__screenshots__/new-lessons/month-*.png` and `render-month-*.png`.
+
+**By hand:** open Lessons, Month. Click a day with "2 open". **Pass looks like:** Day shows two dashed open times. Press Month: the same month is back. Press the right arrow key a few times quickly: the month's name always belongs to the numbers under it.
 
 ## 3. Known issues to route around
 

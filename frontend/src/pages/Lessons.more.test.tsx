@@ -223,9 +223,9 @@ describe('Month', () => {
       lessonOn('2027-01-31', 'Gone', '08:00', '10:00', { status: 'cancelled' }),
     ];
     await month();
-    expect(sent('GET /lessons/date-range').map((c) => c.query)).toEqual([{ startDate: '2027-01-01', endDate: '2027-01-31' }]);
-    expect(day('January 1')).toHaveAccessibleName('Friday, January 1, 1 lesson: 1 completed. With Dana Kim. Open this day');
-    expect(day('January 31')).toHaveAccessibleName('Sunday, January 31, 1 lesson: 1 scheduled, 1 cancelled. With Dana Kim, Luis Ortega. Open this day');
+    expect(sent('GET /lessons/date-range').map((c) => c.query)).toEqual([{ startDate: '2026-12-27', endDate: '2027-02-06' }]);
+    expect(day('January 1')).toHaveAccessibleName('Friday, January 1, 2027, 1 lesson: 1 completed. Open this day');
+    expect(day('January 31')).toHaveAccessibleName('Sunday, January 31, 2027, 1 lesson. 1 cancelled, not counted. Open this day');
     expect(day('January 14')).toHaveAttribute('aria-current', 'date');
     fireEvent.click(day('January 31'));
     expect(screen.getByTestId('shown-dates')).toHaveTextContent('Sun, Jan 31');
@@ -240,16 +240,14 @@ describe('Month', () => {
     expect(day('January 14')).toHaveTextContent('1 lesson');
   });
 
-  it('has no guess at what is open, and none of the figures made from it', async () => {
+  it('shows only the real number of open times, and none of the old guessed figures', async () => {
     school.hours = [1, 2, 3, 4, 5].map((dayOfWeek) => ({ instructorId: 'i-dana', dayOfWeek, startTime: '08:00:00', endTime: '17:00:00', isActive: true }));
     school.slots = [slot('i-dana', '2027-01-15', '08:00', '10:00')];
     school.lessons = [lessonOn(THURSDAY, 'A B', '08:00', '10:00')];
     await month();
-    fireEvent.mouseEnter(day('January 14'));
-    await new Promise((r) => setTimeout(r, 250));
-    expect(document.body).not.toHaveTextContent(/open slot|\d open|FULL|Fully booked|Utilization|Available|Limited|Lessons This Month/);
-    // Who works that day is still there.
-    expect(day('January 15')).toHaveTextContent('Dana');
+    expect((document.body.textContent!.match(/\d+ open/g))).toEqual(['1 open']);
+    expect(day('January 15')).toHaveTextContent('1 open');
+    expect(document.body).not.toHaveTextContent(/open slot|FULL|Fully booked|Utilization|Available|Limited|Lessons This Month/);
   });
 });
 
@@ -273,9 +271,9 @@ describe('List', () => {
       lessonOn('2027-01-21', 'Thu Next', '08:00', '10:00'),
     ];
     await list();
-    expect(students()).toEqual(['Coming up3', 'Sat Last', 'Sun Next', 'Thu Next', 'Past2', 'Sun First', 'Sat Before']);
+    expect(students()).toEqual(['Today and later3', 'Sat Last', 'Sun Next', 'Thu Next', 'Past2', 'Sun First', 'Sat Before']);
     thisWeek();
-    await waitFor(() => expect(students()).toEqual(['Coming up1', 'Sat Last', 'Past1', 'Sun First']));
+    await waitFor(() => expect(students()).toEqual(['Today and later1', 'Sat Last', 'Past1', 'Sun First']));
     press('Week');
     await screen.findByText('Sat L.');
     expect(sent('GET /lessons/date-range')[0].query).toEqual({ startDate: '2027-01-10', endDate: '2027-01-16' });
@@ -285,9 +283,9 @@ describe('List', () => {
     school.tenantNow = schoolNow('2027-01-16', '09:00');
     school.lessons = [lessonOn('2027-01-16', 'Sat Today', '10:00', '12:00'), lessonOn('2027-01-17', 'Sun Next', '08:00', '10:00')];
     await list();
-    expect(students()).toEqual(['Coming up2', 'Sat Today', 'Sun Next']);
+    expect(students()).toEqual(['Today and later2', 'Sat Today', 'Sun Next']);
     thisWeek();
-    await waitFor(() => expect(students()).toEqual(['Coming up1', 'Sat Today']));
+    await waitFor(() => expect(students()).toEqual(['Today and later1', 'Sat Today']));
   });
 
   it('keys do nothing while a lesson or the mark dialog is open', async () => {

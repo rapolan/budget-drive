@@ -343,7 +343,7 @@ describe('weeks in any browser zone', () => {
     await (sunday ? seesBefore() : seesAfter());
     fireEvent.click(screen.getByRole('button', { name: 'Today' }));
     fireEvent.click(screen.getByRole('button', { name: 'Month' }));
-    const [name, first, last, day] = today === '2026-03-01' ? ['March 2026', '2026-03-01', '2026-03-31', 'Sunday, March 1'] : ['February 2026', '2026-02-01', '2026-02-28', 'Saturday, February 28'];
+    const [name, first, last, day] = today === '2026-03-01' ? ['March 2026', '2026-03-01', '2026-04-04', 'Sunday, March 1, 2026'] : ['February 2026', '2026-02-01', '2026-02-28', 'Saturday, February 28, 2026'];
     expect(await screen.findByRole('table', { name })).toBeInTheDocument();
     expect(sent('GET /lessons/date-range').slice(-1)[0].query).toEqual({ startDate: first, endDate: last });
     expect(screen.getByRole('button', { name: new RegExp(`^${day}, 1 lesson`) })).toHaveAttribute('aria-current', 'date');

@@ -143,7 +143,7 @@ export const LessonsList: React.FC<LessonsListProps> = ({
   }));
   const split = Math.max(0, (data?.counts.comingUp ?? 0) - before);
   const groups = [
-    { name: 'Coming up', of: data?.counts.comingUp ?? 0, items: items.slice(0, split) },
+    { name: 'Today and later', of: data?.counts.comingUp ?? 0, items: items.slice(0, split) },
     { name: 'Past', of: data?.counts.past ?? 0, items: items.slice(split) },
   ].filter((g) => g.items.length > 0);
 

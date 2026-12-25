@@ -36,7 +36,7 @@ export const CancelLessonDialog: React.FC<CancelLessonDialogProps> = ({
   const [reason, setReason] = useState<CancelReason | null>(null);
 
   return (
-    <ModalShell maxWidth="max-w-md">
+    <ModalShell maxWidth="max-w-md" solid>
       <div className="flex items-center justify-between border-b border-edge-glass/40 px-6 py-4">
         <h2 className="text-lg font-semibold text-tx-primary">Cancel lesson</h2>
         <button

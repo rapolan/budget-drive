@@ -31,20 +31,25 @@ export const LessonsLoading = () => (
 
 export const ROUND = '!text-tx-primary !w-11 !px-0 shrink-0';
 
+const ShownDates: React.FC<{ className: string; children: string }> = ({ className, children }) => (
+  <span data-testid="shown-dates" aria-live="polite" className={`font-semibold text-tx-primary ${className}`}>{children}</span>
+);
+
 export const DateNav: React.FC<{
   /** What one step is: "day", "week", "month". */
   step: string;
   shown: string;
   onStep: (by: -1 | 1) => void;
   onToday: () => void;
-}> = ({ step, shown, onStep, onToday }) => (
+  /** The name first and the buttons after it, over the whole width (Month on a phone). */
+  nameFirst?: boolean;
+}> = ({ step, shown, onStep, onToday, nameFirst }) => (
   <div className="flex items-center gap-2">
+    {nameFirst && <ShownDates className="mr-auto text-[17px]">{shown}</ShownDates>}
     <Button variant="secondary" className={ROUND} aria-label={`Previous ${step}`} onClick={() => onStep(-1)}>
       <ChevronLeft className="h-5 w-5" aria-hidden="true" />
     </Button>
-    <span data-testid="shown-dates" aria-live="polite" className="min-w-[108px] px-1 text-center text-base font-semibold text-tx-primary">
-      {shown}
-    </span>
+    {!nameFirst && <ShownDates className="min-w-[108px] px-1 text-center text-base">{shown}</ShownDates>}
     <Button variant="secondary" className={ROUND} aria-label={`Next ${step}`} onClick={() => onStep(1)}>
       <ChevronRight className="h-5 w-5" aria-hidden="true" />
     </Button>

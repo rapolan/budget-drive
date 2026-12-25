@@ -4142,14 +4142,14 @@ Tests: TESTING.md §2.142.
 |---|---|---|
 | Week (opens here) | `WeekGrid`: a row per instructor, seven columns, Sunday to Saturday | the day list |
 | Day | Home's `DayGrid` with its `calendar` options | `TodayList` with seven day buttons, Sunday to Saturday (opens here) |
-| Month | `MonthView` | the same, counts only |
+| Month | `MonthView`: whole weeks, with lessons, to mark and open times for each day | the same table: number, lessons, a dot when something is to mark |
 | List | `LessonsList`: every lesson, searched by the server, in a table | the same as rows, no table |
 
 The view and the instructor are kept for the session (`lessons-view-mode`, `lessons-calendar-instructor-filter`). Old values are converted by `savedView`: table and cards open List, calendar opens Month, weekly opens Week, anything else Week.
 
 **One week rule** (fix/week-starts-sunday): `weekOf` in `utils/lessonsCalendar.ts`, Sunday to Saturday, so a Sunday belongs to the week it starts. For today it gives the same days as `tenantNow.weekStart` and `weekEnd` (§7). The columns, phone buttons, title, dates loaded, open times and List's This week filter all come from it. Don't write a second one. All seven days always show, also an empty Sunday; an instructor without Sunday hours has a blank Sunday, never "0 open" or "closed". Home's week line is not a week but the seven days from today; its links carry a date, so they open in the right week.
 
-**Dates shown.** Week and Day read `GET /lessons/date-range` for that week, Month for the whole month; never the newest 50. The answer is stored with its own first and last day, so while the next one loads, the old lessons stay under the old dates. Rows are active instructors plus anyone with a lesson in view. Names come from `lesson.studentName` (§47) and `GET /instructors`, which is not paged.
+**Dates shown.** Week and Day read `GET /lessons/date-range` for that week, Month for the whole weeks the month is on (`monthSheet`, first Sunday to last Saturday, 4 to 6 weeks); never the newest 50. The answer is stored with its own first and last day, so while the next one loads, the old lessons stay under the old dates. Rows are active instructors plus anyone with a lesson in view. Names come from `lesson.studentName` (§47) and `GET /instructors`, which is not paged.
 
 **date-range is exact.** `getLessonsByDateRange` compares with `$2::date`/`$3::date` and returns `l.date::text`. Before, the dates went through a JS `Date`, so a server not running in UTC answered for the wrong days. A parameter that is not a calendar date is a 400.
 
@@ -4158,6 +4158,7 @@ The view and the instructor are kept for the session (`lessons-view-mode`, `less
 **States** are Home's (§104) on today. On another day a scheduled lesson is "Mark this" if the day is over, else upcoming (`stateOn`). The number on a heading leaves out cancelled lessons and says so.
 
 **Open times** (`hooks/useOpenTimes.ts`), only for roles that can book, on a laptop, from today on:
+- Day, Week and Month use this one hook, so a day has the same number in each for the same instructor filter. Don't count them another way.
 - One `POST /availability/find-slots` for all days and instructors, with the school's default lesson length. Since §106 find-slots itself offers only bookable times; `bookableTimes` stays as a second guard, for a page left open: times already started, times inside the school's buffer of another lesson, times inside approved time off, and days outside the range.
 - Time off has no route for all instructors, so it is read once for each instructor find-slots named.
 - All or nothing: if any part fails there are no open times, and one line says "Open times couldn't be loaded".
@@ -4166,9 +4167,25 @@ The view and the instructor are kept for the session (`lessons-view-mode`, `less
 
 **Day details.** From 1280px, `LessonDetailsPanel` with `beside` (drawn by `LessonBesidePanel`) stands next to the calendar; the fields come after Edit. Below that it is the usual sheet. `ended` puts "This lesson ended. What happened?" first. All marking goes through `MarkLessonDialog`, as on Home. Balance, progress and last note come from calls the panel already made.
 
+**Solid panels.** `ModalShell` lets a little of the page through (`bg-surface/95`). Everything in `components/lessons` passes `solid`, and `LessonBesidePanel` is a plain `.page-card`.
+
 **DayGrid and TodayList** change only when `calendar` / `calendarLabel` is given; Home gives neither.
 
-**Month** has no open count: it subtracted lessons from a guess.
+**Month** (redesign PR 5c) answers three questions for each day: how busy, anything to mark, room to book. It names no instructors.
+
+| A day shows | When |
+|---|---|
+| "18 lessons", "1 lesson", "No lessons" | always; cancelled ones don't count |
+| "3 to mark" (a dot on a phone) | lessons with state `mark` (`stateOn`); not for a viewer |
+| "2 open" | today or later, on a laptop, open times loaded; not for a viewer |
+| "Full" | all of it: today or later, open times `loaded`, at least one lesson, an active instructor the filter shows has weekly hours that weekday, nothing open. Otherwise nothing is written, never a guess |
+
+- `useOpenTimes` returns `loaded`: false while loading, after a failure, and while the times are still those of another range (`keepPreviousData`). An empty list means "none" only when `loaded`.
+- Open times are asked for the month **on screen**, which stays complete until the next month's lessons are here. So one month's numbers never stand under another's name, and a month only passed through costs no find-slots.
+- Rows have a height of their own (`rowHeight`), so nothing moves when open times arrive. Six weeks fit 1366x768; rows grow to 140px.
+- A day opened from January's sheet may be in February. `monthLeft` remembers January, and Month goes back to it as long as January's sheet shows the day Day is on; further away it is that day's own month.
+- Below 1024px nothing asks for open times.
+- The day's label says it all: full date, lessons, completed, no-show, cancelled, to mark, open.
 
 **List** (redesign PR 5b) reads `GET /lessons/search` (office roles; `lessonService.searchLessons`), 50 lessons a page. `GET /lessons` is unchanged and still feeds Home, Students, Instructors and the student form.
 
@@ -4181,7 +4198,7 @@ The view and the instructor are kept for the session (`lessons-view-mode`, `less
 
 - Lessons, enrollments, students and instructors are all joined on `tenant_id`. Archived students and inactive instructors are included.
 - Order: from the school's today on, soonest first; then older ones, newest first; then start time and id, so no lesson is skipped or repeated between pages.
-- The answer has `pagination` and `counts: { comingUp, past }`, both for the whole search. The page splits its two groups by `counts`, not by its own date.
+- The answer has `pagination` and `counts: { comingUp, past }`, both for the whole search. The page splits its two groups, "Today and later" and "Past", by `counts`, not by its own date.
 - The page (`listFilters.ts`) keeps what is typed apart from what is searched. 300 ms after the last key, search and page change together, so it is one request. The query key holds the whole search, so an older answer can't take the place of a newer one; `keepPreviousData` keeps the old rows meanwhile. Half-typed or reversed Custom dates are not sent.
 - Search, filters and page live in `pages/Lessons.tsx`, so they survive opening a lesson or another view. They are not put in `sessionStorage`, because a search holds names (§101).
 - The rows have no icons and no status menu. Everything is in the panel: edit, reschedule, complete, no-show, cancel, correct and book again. "Correct" is there for completed, no-show and cancelled lessons, as the old menu had it, so also from Home and Day. "Mark this" in a row opens `MarkLessonDialog`.
@@ -4193,7 +4210,7 @@ The view and the instructor are kept for the session (`lessons-view-mode`, `less
 
 **Viewer.** The components have a read-only form (`LessonSummary`, no buttons that write, no refused call), but the route stays office-only (§71), so a viewer is still sent home.
 
-Tests: TESTING.md §2.143, List §2.145.
+Tests: TESTING.md §2.143, List §2.145, Month §2.147.
 
 ---
 
