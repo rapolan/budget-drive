@@ -12,7 +12,7 @@ import { test, expect, type Browser, type Page } from '@playwright/test';
  *
  * Runs against `npm run local-env` only; E2E_DB_URL must point at
  * bdp_local_test, where new-lessons-busy-week.sql and lessons-list-fill.sql are
- * run first. WRITES. Once in 15 minutes (--grep "^List" is a run of its own), or after restarting the backend: a second run passes the API's
+ * run first; the Month tests at the end also run lessons-month-fill.sql. WRITES. Once in 15 minutes (--grep "^List" is a run of its own), or after restarting the backend: a second run passes the API's
  * 500 requests per user, and pages stay empty.
  *
  *   npx playwright test -c playwright.new-lessons.config.ts --trace off
@@ -20,7 +20,7 @@ import { test, expect, type Browser, type Page } from '@playwright/test';
 const OUT = 'e2e-screenshots/__screenshots__/new-lessons';
 const API = process.env.E2E_API_URL || 'http://127.0.0.1:4100/api/v1';
 const DB_URL = process.env.E2E_DB_URL || '';
-const SIZES = { 375: [375, 812], 390: [390, 844], 768: [768, 1024], 1024: [1024, 768], 1366: [1366, 768], 1920: [1920, 1080] } as const;
+const SIZES = { 320: [320, 640], 375: [375, 812], 390: [390, 844], 768: [768, 1024], 1024: [1024, 768], 1366: [1366, 768], 1920: [1920, 1080] } as const;
 type Size = keyof typeof SIZES;
 const ROLES = ['owner', 'staff', 'viewer'] as const;
 type Role = (typeof ROLES)[number];
@@ -39,19 +39,23 @@ test.beforeAll(async ({ request }) => {
     sessions[role] = { token: data.token, tenantId: data.tenantId };
   }
 
+  await fill('new-lessons-busy-week.sql', 'lessons-list-fill.sql');
+});
+
+async function fill(...files: string[]) {
   expect(DB_URL, 'E2E_DB_URL (bdp_local_test only)').toMatch(/\/bdp_local_test$/);
   const { Client } = createRequire(path.resolve(process.cwd(), '../backend/package.json'))('pg');
   const client = new Client({ connectionString: DB_URL });
   await client.connect();
   try {
-    for (const file of ['new-lessons-busy-week.sql', 'lessons-list-fill.sql']) {
+    for (const file of files) {
       const sql = fs.readFileSync(`e2e-screenshots/${file}`, 'utf8');
       await client.query(sql.replaceAll(":'tenant'", `'${sessions.owner.tenantId}'`));
     }
   } finally {
     await client.end();
   }
-});
+}
 
 async function open(browser: Browser, role: Role, size: Size, colorScheme: 'light' | 'dark', schoolColor?: string) {
   const [width, height] = SIZES[size];
@@ -96,7 +100,9 @@ const problems = (page: Page) =>
       const { width, height } = el.getBoundingClientRect();
       // Week's one-line lessons are the exception: 24px, and apart.
       const line = el.closest('td li, td') && el.closest('table[aria-label^="Lessons, "]');
-      if (width && (width < 43.5 || height < (line ? 24 : 43.5))) out.push(`small target: ${el.innerText} ${width}x${height}`);
+      // Month's days are as wide as a seventh of the table, whatever that is.
+      const day = el.closest('td') && !line;
+      if (width && ((width < 43.5 && !day) || height < (line ? 24 : 43.5))) out.push(`small target: ${el.innerText} ${width}x${height}`);
     }
     // A block's state must be readable in full, even on a one-hour lesson.
     for (const el of document.querySelectorAll<HTMLElement>('[data-testid=block-state]'))
@@ -346,7 +352,7 @@ test('phone: mark a lesson, reach next week and the list', async ({ browser }) =
 const region = (page: Page) => page.getByRole('region', { name: 'Lessons', exact: true });
 const toList = async (page: Page) => {
   await page.getByRole('button', { name: /^(List|Search lessons)$/ }).first().click();
-  await region(page).getByText('Coming up').waitFor();
+  await region(page).getByText('Today and later').waitFor();
   await settle(page);
 };
 
@@ -392,7 +398,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.getByText('No lessons match').waitFor();
       await shot('nothing');
       await page.getByRole('button', { name: 'Clear search and filters' }).click();
-      await region(page).getByText('Coming up').waitFor();
+      await region(page).getByText('Today and later').waitFor();
       expect(bad, `${size}`).toEqual([]);
       await page.context().close();
     }
@@ -449,4 +455,140 @@ test('List: the phone picture', async ({ browser }) => {
   await toList(page);
   await page.screenshot({ path: `${OUT}/render-list-phone.png` });
   await page.context().close();
+});
+
+// Month (docs/TESTING.md §2.147). Last, because the three full months would
+// change what the tests above count.
+test.describe('Month', () => {
+  test.beforeAll(() => fill('new-lessons-busy-week.sql', 'lessons-month-fill.sql'));
+
+  const toMonth = async (page: Page, size: Size) => {
+    if (size < 1024) await page.getByRole('button', { name: 'Search lessons' }).click();
+    await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Month', exact: true }).click();
+    await page.getByRole('table', { name: /^\w+ \d{4}$/ }).waitFor();
+    await settle(page);
+  };
+  /** Where every row is, to see that nothing moves. */
+  const places = (page: Page) => page.locator('tbody tr').evaluateAll((rows) => rows.map((row) => Math.round(row.getBoundingClientRect().top)));
+  const scrolls = (page: Page) => page.evaluate(() => [document.documentElement, document.querySelector('.frame-main')!].some((el) => el.scrollHeight > el.clientHeight));
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`Month, ${scheme}, three months at every size`, async ({ browser }) => {
+      for (const size of [320, 375, 768, 1024, 1366, 1920] as const) {
+        const { page, bad } = await open(browser, 'owner', size, scheme);
+        await toMonth(page, size);
+        for (const [i, name] of ['this', 'next', 'last'].entries()) {
+          if (i) {
+            for (let n = 0; n < i; n += 1) await page.getByRole('button', { name: i === 1 ? 'Next month' : 'Previous month' }).click();
+            await settle(page);
+          }
+          expect.soft(await problems(page), `${size} ${name} month`).toEqual([]);
+          const cut = await page.locator('td [data-line]').evaluateAll((all) => all.filter((e) => {
+            const [line, cell] = [e.getBoundingClientRect(), e.closest('td')!.getBoundingClientRect()];
+            return line.right > cell.right || line.bottom > cell.bottom || e.getClientRects().length > 1;
+          }).map((e) => e.closest('td')!.textContent));
+          expect.soft(cut, `${size} ${name}: every line inside its day`).toEqual([]);
+          if (size >= 1366) expect.soft(await scrolls(page), `${size} ${name}: fits without scrolling`).toBe(false);
+          await page.screenshot({ path: `${OUT}/month-${size}-${name}-${scheme}.png`, fullPage: true });
+        }
+        expect(bad, `${size}`).toEqual([]);
+        await page.context().close();
+      }
+    });
+  }
+
+  test('Month: nothing moves when the open times arrive, and Week counts the same', async ({ browser }) => {
+    for (const size of [1024, 1366] as const) {
+      const { page, bad } = await open(browser, 'staff', size, 'light');
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await page.route('**/find-slots', async (route) => {
+        await held;
+        await route.continue();
+      });
+      await page.getByRole('button', { name: 'Month', exact: true }).click();
+      await page.getByRole('table', { name: /^\w+ \d{4}$/ }).waitFor();
+      await page.waitForTimeout(500);
+      await expect(page.getByText(/^\d+ open$/)).toHaveCount(0);
+      const before = await places(page);
+      release();
+      await page.getByText(/^\d+ open$/).first().waitFor();
+      await settle(page);
+      expect(await places(page)).toEqual(before);
+
+      const openOn = async (cells: string[]) => cells.map((text) => [...text.matchAll(/(\d+) open/g)].reduce((sum, m) => sum + Number(m[1]), 0));
+      const row = page.locator('tbody tr').filter({ has: page.locator('[aria-current=date]') });
+      const inMonth = await openOn(await row.locator('td').allInnerTexts());
+      await page.getByRole('button', { name: 'Week', exact: true }).click();
+      await settle(page);
+      const inWeek = await page.locator('tbody tr').evaluateAll((rows) => Array.from({ length: 7 }, (_, d) => rows.map((r) => (r.children[d + 1] as HTMLElement).innerText).join(' ')));
+      expect(await openOn(inWeek)).toEqual(inMonth);
+      expect(inMonth.some((n) => n > 0)).toBe(true);
+      expect(bad).toEqual([]);
+      await page.context().close();
+    }
+  });
+
+  test('Month: a day and back, the filter, and a lesson panel that is solid', async ({ browser }) => {
+    for (const scheme of ['light', 'dark'] as const) {
+      const { page, bad } = await open(browser, 'owner', 1366, scheme);
+      await toMonth(page, 1366);
+      const name = await page.getByTestId('shown-dates').innerText();
+      await page.locator('td button').last().click();
+      await expect(page.getByRole('button', { name: 'Day', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await page.getByRole('button', { name: 'Month', exact: true }).click();
+      await expect(page.getByTestId('shown-dates')).toHaveText(name);
+      const texts = () => page.locator('td').allInnerTexts();
+      const everyone = await texts();
+      await page.getByRole('combobox', { name: 'Instructor' }).selectOption({ label: 'Luis Ortega' });
+      await settle(page);
+      expect(await texts()).not.toEqual(everyone);
+      await page.screenshot({ path: `${OUT}/month-filter-${scheme}.png` });
+      await page.getByRole('combobox', { name: 'Instructor' }).selectOption({ label: 'All instructors' });
+      await page.getByRole('button', { name: 'Week', exact: true }).click();
+      await lessonOn(page, 'Priya Shah').first().click();
+      const panel = page.getByRole('dialog', { name: 'Lesson details' });
+      await panel.getByRole('button', { name: 'Close panel' }).waitFor();
+      await settle(page);
+      const ground = await panel.locator('.overflow-y-auto').evaluate((el) => getComputedStyle(el).backgroundColor);
+      expect(ground).toMatch(/^rgb\(/);
+      await page.screenshot({ path: `${OUT}/panel-${scheme}.png` });
+      expect(bad).toEqual([]);
+      await page.context().close();
+    }
+  });
+
+  // The numbers of the two pictures, answered in place of the server's.
+  test('Month: the pictures', async ({ browser }) => {
+    const COUNTS = [2, 16, 16, 14, 16, 0, 9, 3, 15, 15, 13, 18, 16, 8, 4, 17, 17, 17, 18, 17, 9, 4, 14, 12, 12, 11, 11, 5, 1, 12, 9, 12, 10, 9, 2, 0, 10, 8, 10, 8, 7, 1];
+    const OPEN = [2, 3, 5, 0, 6, 8, 8, 9, 9, 9, 3, 8, 11, 8, 10, 11, 12, 0, 10, 12, 10, 12, 13, 13];
+    const dates = COUNTS.map((_, i) => new Date(Date.UTC(2026, 11, 27 + i)).toISOString().slice(0, 10));
+    const today = '2027-01-14';
+    const unmarked: Record<string, number> = { '2027-01-09': 1, [today]: 3 };
+    for (const [size, scheme] of [[1366, 'light'], [390, 'light'], [1366, 'dark'], [390, 'dark']] as const) {
+      const { page } = await open(browser, 'owner', size, scheme);
+      await toMonth(page, size);
+      const id = await page.locator('select[aria-label=Instructor] option').nth(1).getAttribute('value');
+      const lessons = dates.flatMap((date, d) => Array.from({ length: COUNTS[d] }, (_, n) => ({
+        id: `${date}-${n}`, studentId: 's', studentName: 'A B', instructorId: id, date, startTime: n % 2 && date === today ? '19:00:00' : '06:00:00', endTime: n % 2 && date === today ? '20:00:00' : '07:00:00',
+        status: date > today || (n % 2 && date === today) ? 'scheduled' : n / (date === today ? 2 : 1) < (unmarked[date] ?? 0) ? 'scheduled' : 'completed',
+      })));
+      const slots = OPEN.flatMap((n, d) => Array.from({ length: n }, () => ({ instructorId: id, date: dates[18 + d], startTimeLocal: '15:00', endTimeLocal: '17:00' })));
+      await page.route('**/lessons/date-range*', (route) => route.fulfill({ json: { success: true, data: lessons } }));
+      await page.route('**/find-slots', (route) => route.fulfill({ json: { success: true, data: slots } }));
+      await page.context().route('**/tenant/settings', async (route) => {
+        const response = await route.fetch();
+        const body = await response.json();
+        body.data.onboardingCompletedAt ??= '2026-01-01T00:00:00.000Z';
+        Object.assign(body.data.tenantNow ?? body.tenantNow, { today, currentTime: '13:15' });
+        await route.fulfill({ response, json: body });
+      });
+      await page.reload();
+      await page.getByRole('table', { name: 'January 2027' }).waitFor();
+      await settle(page);
+      expect.soft(await problems(page), `${size} ${scheme}`).toEqual([]);
+      await page.screenshot({ path: `${OUT}/render-month-${size}-${scheme}.png` });
+      await page.context().close();
+    }
+  });
 });

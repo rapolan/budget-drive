@@ -42,6 +42,11 @@ export function weekOf(date: string): DateRange {
   return { start, end: addCalendarDays(start, 6) };
 }
 export const monthOf = (date: string): DateRange => getMonthBoundaries(date, 0);
+/** The whole weeks a month is on: 4 to 6, from a Sunday to a Saturday. */
+export function monthSheet(date: string): DateRange {
+  const { start, end } = monthOf(date);
+  return { start: weekOf(start).start, end: weekOf(end).end };
+}
 export const datesOf = ({ start, end }: DateRange): string[] =>
   Array.from({ length: daysBetween(start, end) + 1 }, (_, i) => addCalendarDays(start, i));
 
@@ -50,6 +55,8 @@ export const dayNumber = (date: string) => Number(date.slice(8));
 export const shortWeekday = (date: string) => words(date, { weekday: 'short' });
 /** "Thursday, January 14" */
 export const longDay = (date: string) => words(date, { weekday: 'long', month: 'long', day: 'numeric' });
+/** "Feb 1" */
+export const monthDay = (date: string) => words(date, { month: 'short', day: 'numeric' });
 export const monthName = (date: string) => words(date, { month: 'long', year: 'numeric' });
 
 /** The year only when it isn't this one. */
@@ -57,9 +64,8 @@ const yearUnlessNow = (date: string, today: string) => (date.slice(0, 4) === tod
 export const dayTitle = (date: string, today: string) =>
   words(date, { weekday: 'short', month: 'short', day: 'numeric' }) + yearUnlessNow(date, today);
 export function weekTitle(first: string, last: string, today: string): string {
-  const short = (date: string) => words(date, { month: 'short', day: 'numeric' });
-  const end = first.slice(0, 7) === last.slice(0, 7) ? String(dayNumber(last)) : short(last);
-  return `${short(first)} to ${end}${yearUnlessNow(last, today)}`;
+  const end = first.slice(0, 7) === last.slice(0, 7) ? String(dayNumber(last)) : monthDay(last);
+  return `${monthDay(first)} to ${end}${yearUnlessNow(last, today)}`;
 }
 
 /** lessonState is about today; any other day is over, or still to come. */

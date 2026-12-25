@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { bookableTimes, datesOf, pickupCity, weekOf } from './lessonsCalendar';
+import { bookableTimes, datesOf, monthSheet, pickupCity, weekOf } from './lessonsCalendar';
 
 describe('weekOf', () => {
   const realTz = process.env.TZ;
@@ -24,6 +24,27 @@ describe('weekOf', () => {
       expect(datesOf(weekOf('2027-11-07'))).toHaveLength(7);
     }
   );
+});
+
+describe('monthSheet', () => {
+  const realTz = process.env.TZ;
+  afterEach(() => {
+    process.env.TZ = realTz;
+  });
+  it.each(['UTC', 'America/Los_Angeles', 'Pacific/Kiritimati'])('whole weeks, only those the month needs, for ten years (browser in %s)', (zone) => {
+    process.env.TZ = zone;
+    const text = (d: Date) => d.toISOString().slice(0, 10);
+    const seen = new Set<number>();
+    for (let m = 0; m < 120; m += 1) {
+      const first = new Date(Date.UTC(2026, m, 1));
+      const last = new Date(Date.UTC(2026, m + 1, 0));
+      const start = new Date(first.getTime() - first.getUTCDay() * 86_400_000);
+      const end = new Date(last.getTime() + (6 - last.getUTCDay()) * 86_400_000);
+      expect(monthSheet(text(last)), text(first)).toEqual({ start: text(start), end: text(end) });
+      seen.add(datesOf(monthSheet(text(first))).length / 7);
+    }
+    expect([...seen].sort()).toEqual([4, 5, 6]);
+  });
 });
 
 describe('pickupCity', () => {

@@ -48,7 +48,7 @@ insert into plan values
 (3,1,'8:00 Ava Mitchell,10:15 Marcus Lee,14:45 Mia Torres'),(3,2,'10:15 Jordan Vance,12:30 Samuel Ward,14:45 Noah Kim'),(3,3,'8:00 Isla Moreno,10:15 Leo Grant,12:30 Ivy Nash,14:45 Theo Price'),
 (3,4,'8:00 Samuel Ward=,10:15 Noah Kim=,12:30 Isla Moreno,14:45 Leo Grant'),(3,5,'8:00 Lena Cruz,12:30 Max Hall,14:45 Eva Ruiz'),(3,6,'8:00 Cole Tran,10:15 Kai Ross');
 
-delete from lessons using d where tenant_id=:'tenant' and (notes='busy-week' or date between sunday-7 and sunday+20);
+delete from lessons using d where tenant_id=:'tenant' and (notes in ('busy-week','month-fill') or date between sunday-7 and sunday+20);
 update lessons set status='completed' where tenant_id=:'tenant' and status='scheduled' and date<(select today from d);
 delete from lessons where enrollment_id=(select s.eid from s where s.n=6);
 insert into lessons (tenant_id,instructor_id,enrollment_id,date,start_time,end_time,duration,status,lesson_type,cost,notes,created_by,pickup_address)

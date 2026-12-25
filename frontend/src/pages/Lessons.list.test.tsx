@@ -90,12 +90,12 @@ describe('searching', () => {
     type('ava');
     await waitFor(() => expect(lastSearch()?.q).toBe('ava'));
     expect(await list()).toHaveAttribute('aria-busy', 'true');
-    expect(lines()).toEqual(['Coming up2', 'Ava Mitchell', 'Zoe Adams']);
+    expect(lines()).toEqual(['Today and later2', 'Ava Mitchell', 'Zoe Adams']);
     type('zoe');
-    await waitFor(() => expect(lines()).toEqual(['Coming up1', 'Zoe Adams']));
+    await waitFor(() => expect(lines()).toEqual(['Today and later1', 'Zoe Adams']));
     await act(async () => answerOld());
     await quiet();
-    expect(lines()).toEqual(['Coming up1', 'Zoe Adams']);
+    expect(lines()).toEqual(['Today and later1', 'Zoe Adams']);
     expect(await list()).not.toHaveAttribute('aria-busy');
   });
 
@@ -109,7 +109,7 @@ describe('searching', () => {
     press('Month');
     press('List');
     expect(box()).toHaveValue('pupil 1');
-    await waitFor(() => expect(lines()).toEqual(['Coming up1', 'Pupil 1']));
+    await waitFor(() => expect(lines()).toEqual(['Today and later1', 'Pupil 1']));
   });
 });
 
@@ -133,7 +133,7 @@ describe('the filters', () => {
       await waitFor(() => expect(lastSearch()).toEqual({ from, to, page: '1', limit: '50' }));
     }
     expect(rowOf('Pupil 0')).toHaveTextContent('Thu, Jan 14, 8:00 AM');
-    expect(lines()[0]).toBe('Coming up1');
+    expect(lines()[0]).toBe('Today and later1');
   });
 
   it('Custom shows two dates, starting from what was shown, and either can be empty', async () => {
@@ -172,7 +172,7 @@ describe('the filters', () => {
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '0002-01-01' } });
     pick('Date', 'any');
     type('pupil 1');
-    await waitFor(() => expect(lines()).toEqual(['Coming up1', 'Pupil 1']));
+    await waitFor(() => expect(lines()).toEqual(['Today and later1', 'Pupil 1']));
     expect(lastSearch()).toEqual({ q: 'pupil 1', page: '1', limit: '50' });
   });
 
@@ -180,7 +180,7 @@ describe('the filters', () => {
     school.lessons = [lessonOn('2027-01-20', 'Ava Mitchell', '08:00', '10:00'), lessonOn('2027-01-20', 'Zoe Adams', '08:00', '10:00', { instructorId: 'i-luis' })];
     await open();
     pick('Instructor', 'i-luis');
-    await waitFor(() => expect(lines()).toEqual(['Coming up1', 'Zoe Adams']));
+    await waitFor(() => expect(lines()).toEqual(['Today and later1', 'Zoe Adams']));
     expect(lastSearch()).toEqual({ instructorId: 'i-luis', page: '1', limit: '50' });
   });
 
@@ -225,9 +225,9 @@ describe('the rows', () => {
     await open();
     expect(screen.getAllByRole('columnheader').filter((h) => h.getAttribute('scope') === 'col').map((h) => h.textContent)).toEqual(['When', 'Student', 'Instructor', 'Pickup', 'Status']);
     // Only the first group is on this page.
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Coming up60']);
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Today and later60']);
     press('Next page');
-    await waitFor(() => expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Coming up60', 'Past30']));
+    await waitFor(() => expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Today and later60', 'Past30']));
     expect(lines().indexOf('Past30')).toBe(11);
   });
 
@@ -461,10 +461,10 @@ describe('with List left open', () => {
     school.lessons = [lessonOn(THURSDAY, 'Zoe Adams', '08:00', '10:00'), lessonOn('2027-01-15', 'Ava Mitchell', '08:00', '10:00')];
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await open();
-    expect(lines()).toEqual(['Coming up2', 'Zoe Adams', 'Ava Mitchell']);
+    expect(lines()).toEqual(['Today and later2', 'Zoe Adams', 'Ava Mitchell']);
     school.tenantNow.today = '2027-01-15';
     await act(() => vi.advanceTimersByTimeAsync(61_000));
-    await waitFor(() => expect(lines()).toEqual(['Coming up1', 'Ava Mitchell', 'Past1', 'Zoe Adams']));
+    await waitFor(() => expect(lines()).toEqual(['Today and later1', 'Ava Mitchell', 'Past1', 'Zoe Adams']));
   });
 });
 
@@ -513,7 +513,7 @@ describe('on a phone', () => {
       expect.stringMatching(/^Zoe Adams.*Thu, Jan 14, 8:00 AM.*Luis Ortega.*Mark$/),
       expect.stringMatching(/^Kai Reyes.*Wed, Jan 13, 2:45 PM.*Dana Kim.*Completed$/),
     ]);
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Coming up1', 'Past1']);
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Today and later1', 'Past1']);
     press('Mark Zoe Adams');
     expect(await screen.findByRole('dialog', { name: 'What happened?' })).toBeInTheDocument();
   });

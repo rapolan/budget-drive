@@ -45,7 +45,7 @@ test('Reschedule a real scheduled lesson in place - same lesson id, new date/tim
 
   // The last one coming up: far enough ahead to be moved. Its row is read first,
   // then the panel opens from the student's name.
-  const row = page.getByRole('rowgroup').filter({ hasText: 'Coming up' }).getByRole('row').filter({ hasText: 'Scheduled' }).last();
+  const row = page.getByRole('rowgroup').filter({ hasText: 'Today and later' }).getByRole('row').filter({ hasText: 'Scheduled' }).last();
   const beforeRowText = await row.textContent();
   await row.getByRole('button').first().click();
   await page.getByRole('dialog', { name: 'Lesson details' }).getByRole('button', { name: /reschedule/i }).click();

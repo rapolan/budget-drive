@@ -437,10 +437,10 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
   }
 
   return (
-    <ModalShell maxWidth="max-w-2xl">
+    <ModalShell maxWidth="max-w-2xl" solid>
       {/* Header - student name + status badge, display-only; subtitle is
           date/time/duration. No "Lesson Details" boilerplate copy. */}
-      <div className="sticky top-0 bg-surface/95 border-b border-edge-glass/40 px-6 py-4 z-10">
+      <div className="sticky top-0 bg-surface border-b border-edge-glass/40 px-6 py-4 z-10">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">

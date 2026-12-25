@@ -30,7 +30,7 @@ import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 import { useToast } from '@/hooks/useToast';
 import type { HomeLesson } from '@/utils/homeDay';
 import {
-  canReschedule, covers, datesOf, dayNumber, dayTitle, longDay, monthName, monthOf, savedView, shortWeekday, stateOn, weekOf, weekTitle,
+  canReschedule, covers, datesOf, dayNumber, dayTitle, longDay, monthName, monthSheet, savedView, shortWeekday, stateOn, weekday, weekOf, weekTitle,
   type CalendarView, type DateRange, type OpenTime,
 } from '@/utils/lessonsCalendar';
 import { addCalendarDays, getMonthBoundaries, parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
@@ -70,6 +70,8 @@ export const LessonsPage: React.FC = () => {
   /** null: today, also after midnight. */
   const [picked, setPicked] = useState<string | null>(null);
   const date = picked ?? today;
+  /** The month a day was opened from: a day of February can be opened from January. */
+  const [monthLeft, setMonthLeft] = useState<string | null>(null);
   const [filters, setFilters] = useState<ListFilters>(NO_FILTERS);
 
   const [openId, setOpenId] = useState<string | null>(null);
@@ -87,6 +89,11 @@ export const LessonsPage: React.FC = () => {
   const go = (next: { view?: CalendarView; date?: string | null }) => {
     if (next.view) setView(next.view);
     if (next.date !== undefined) setPicked(next.date);
+    if (next.view === 'month') {
+      // Back to the month that was left, as long as it shows this day.
+      if (monthLeft && date && date.slice(0, 7) !== monthLeft.slice(0, 7) && covers(monthSheet(monthLeft), { start: date, end: date })) setPicked(monthLeft);
+      setMonthLeft(null);
+    }
     closeLesson();
   };
   const openDay = (day: string) => go({ view: 'day', date: day });
@@ -117,8 +124,8 @@ export const LessonsPage: React.FC = () => {
     enabled: canWrite,
   });
 
-  // A week or a month at a time; a day comes with its week.
-  const range: DateRange | null = !date || view === 'list' ? null : view === 'month' ? monthOf(date) : weekOf(date);
+  // A week at a time, or the weeks a month is on; a day comes with its week.
+  const range: DateRange | null = !date || view === 'list' ? null : view === 'month' ? monthSheet(date) : weekOf(date);
   const lessonsQuery = useQuery({
     queryKey: ['lessons', 'range', range?.start, range?.end],
     queryFn: async () => ({ ...range!, lessons: (await lessonsApi.getByDateRange(range!.start, range!.end)).data ?? [] }),
@@ -156,12 +163,17 @@ export const LessonsPage: React.FC = () => {
   const active = useMemo(() => (instructors ?? []).filter((i) => i.status === 'active'), [instructors]);
   const hours = useMemo(() => hoursQuery.data ?? [], [hoursQuery.data]);
   const openTimes = useOpenTimes({
-    enabled: canWrite && wide && (view === 'day' || view === 'week'),
-    range,
+    enabled: canWrite && wide,
+    // Of the month on screen, so its open times stay while the next one loads.
+    range: view === 'month' && shown ? monthSheet(shown) : range,
     lessons,
     clock,
   });
   const freeTimes = openTimes.times.filter((t) => instructor === ALL || t.instructorId === instructor);
+
+  /** Of someone who still teaches: find-slots looks at no one else. */
+  const hasHours = (day: string) =>
+    active.some((i) => (instructor === ALL || i.id === instructor) && hours.some((h) => h.instructorId === i.id && h.dayOfWeek === weekday(day) && h.isActive !== false));
 
   const weekDates = useMemo(() => (shown ? datesOf(weekOf(shown)) : []), [shown]);
 
@@ -229,7 +241,7 @@ export const LessonsPage: React.FC = () => {
 
   const title = !shown ? '' : view === 'month' ? monthName(shown) : view === 'day' && wide ? dayTitle(shown, today!) : weekTitle(weekDates[0], weekDates[6], today!);
   const dateNav = dated && (
-    <DateNav step={view === 'month' ? 'month' : view === 'week' || !wide ? 'week' : 'day'} shown={title} onStep={step} onToday={toToday} />
+    <DateNav step={view === 'month' ? 'month' : view === 'week' || !wide ? 'week' : 'day'} shown={title} onStep={step} onToday={toToday} nameFirst={view === 'month' && !wide} />
   );
   const filter = (
     <InstructorFilter
@@ -263,9 +275,14 @@ export const LessonsPage: React.FC = () => {
       date={shown!}
       today={today!}
       lessons={items}
-      instructors={(instructors ?? []).map((i) => ({ id: i.id, name: i.fullName })).filter((i) => instructor === ALL || i.id === instructor)}
-      hours={hours}
-      onOpenDay={openDay}
+      open={openTimes.loaded ? freeTimes : null}
+      hasHours={hasHours}
+      canMark={canWrite}
+      wide={wide}
+      onOpenDay={(day) => {
+        setMonthLeft(shown!);
+        openDay(day);
+      }}
     />
   ) : view === 'week' ? (
     <WeekGrid
