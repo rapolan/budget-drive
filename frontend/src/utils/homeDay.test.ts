@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Lesson } from '@/types';
-import { feeNote, layoutDay, lessonState, shortTime, stateWord, type HomeLesson } from './homeDay';
+import { feeNote, groupDay, layoutDay, lessonState, shortTime, stateWord, type HomeLesson } from './homeDay';
 
 const lesson = (startTime: string, endTime: string, more: Partial<Lesson> = {}) =>
   ({ id: `${startTime}-${endTime}-${more.instructorId ?? 'i1'}`, instructorId: 'i1', status: 'scheduled', startTime, endTime, ...more }) as Lesson;
@@ -121,5 +121,32 @@ describe('feeNote', () => {
       expect(note(action, '15:00', null as never)).toBeNull();
     }
     expect(note('cancel', '15:00', { cancellationFeeAmount: 50, cancellationFeeWindowHours: 0 } as never)).toBeNull();
+  });
+});
+
+describe('groupDay: home on a phone', () => {
+  const one = (id: string, startTime: string, endTime: string, status: Lesson['status'], time: string): HomeLesson => {
+    const lesson = { id, startTime, endTime, status } as Lesson;
+    return { lesson, student: id, instructor: '', state: lessonState(lesson, time) };
+  };
+
+  it('puts every state and start time in exactly one group, at any time of the day', () => {
+    const hour = (h: number) => `${String(h).padStart(2, '0')}:00`;
+    for (let now = 0; now < 24; now += 1) {
+      const day = (['scheduled', 'completed', 'no_show', 'cancelled'] as const).flatMap((status) =>
+        Array.from({ length: 24 }, (_, h) => one(`${status}-${h}`, hour(h), hour((h + 1) % 24), status, hour(now)))
+      );
+      const { now: going, next, later, earlier } = groupDay(day);
+      const ids = [going, next, later, earlier].flat().map((l) => l.lesson.id);
+      expect(ids.length, hour(now)).toBe(day.length);
+      expect(new Set(ids).size).toBe(day.length);
+      expect(going.map((l) => l.lesson.id)).toEqual([`scheduled-${now}`]);
+      expect(next.map((l) => l.lesson.id)).toEqual(now === 23 ? [] : [`scheduled-${now + 1}`]);
+    }
+  });
+
+  it('takes 14:45 and 14:45:00 for the same start', () => {
+    const { next, later } = groupDay([one('a', '14:45', '15:45', 'scheduled', '12:00'), one('b', '14:45:00', '16:00', 'scheduled', '12:00')]);
+    expect([next.length, later.length]).toEqual([2, 0]);
   });
 });

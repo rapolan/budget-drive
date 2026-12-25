@@ -1,7 +1,7 @@
 import type React from 'react';
 import { render } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { AxiosError, type AxiosAdapter } from 'axios';
 import { apiClient } from '@/api/client';
 import type { FeeFlagHistoryEntry } from '@/api/feeFlags';
@@ -95,8 +95,8 @@ const adapter: AxiosAdapter = async (config) => {
   home.requests.push({ call, query, body });
   if (write) home.bodies.push(body ?? {});
   const done = (data: unknown) => ({ data: { success: true, data }, status: 200, statusText: 'OK', headers: {}, config });
-  const fail = (status: number) => {
-    const response = { data: { success: false, error: `Refused ${status}` }, status, statusText: 'Error', headers: {}, config };
+  const fail = (status: number, error = `Refused ${status}`) => {
+    const response = { data: { success: false, error }, status, statusText: 'Error', headers: {}, config };
     return new AxiosError('failed', 'ERR_BAD_REQUEST', config, null, response);
   };
 
@@ -111,6 +111,8 @@ const adapter: AxiosAdapter = async (config) => {
   const mark = path.match(/^\/lessons\/([^/]+)\/(complete|no-show|cancel)$/);
   if (mark) {
     const status = { complete: 'completed', 'no-show': 'no_show', cancel: 'cancelled' }[mark[2]] as Lesson['status'];
+    // lessonService.markLesson: only a correction changes a lesson that was already marked.
+    if (!body?.allowCorrection && home.lessons.some((l) => l.id === mark[1] && l.status !== 'scheduled')) throw fail(409, 'Lesson is already marked and cannot be transitioned again');
     home.lessons = home.lessons.map((l) => (l.id === mark[1] ? { ...l, status } : l));
     if (status === 'no_show') home.noShows = [{ studentId: 's1', studentName: 'Ava Mitchell', noShowDate: TODAY, notificationId: 'n1' }];
     return done({ id: mark[1], status });
@@ -172,8 +174,12 @@ export function removeHome() {
 
 /** Where the app is now: the path, and what was handed to it. */
 export const place = { path: '', state: null as unknown };
+/** The phone's Back button. */
+export const pressBack = { now: () => {} };
 const Place = () => {
   const { pathname, search, state } = useLocation();
+  const navigate = useNavigate();
+  pressBack.now = () => navigate(-1);
   Object.assign(place, { path: pathname + search, state });
   return null;
 };
@@ -182,7 +188,8 @@ export function renderHome(page: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      {/* The page before Home: where Back goes when nothing on Home takes it. */}
+      <MemoryRouter initialEntries={['/before', '/']} initialIndex={1}>
         <Place />
         {page}
       </MemoryRouter>

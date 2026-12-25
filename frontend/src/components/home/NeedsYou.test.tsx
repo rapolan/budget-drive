@@ -15,7 +15,7 @@ const show = (rows: NeedsYouRow[], limit?: number) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>
-        <NeedsYou data={{ rows, toApprove: 0, loading: false, failed: false, retry: vi.fn() }} limit={limit} />
+        <NeedsYou data={{ rows, loading: false, failed: false, retry: vi.fn() }} limit={limit} />
       </MemoryRouter>
     </QueryClientProvider>
   );

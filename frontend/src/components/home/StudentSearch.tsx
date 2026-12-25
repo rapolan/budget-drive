@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import { searchApi } from '@/api';
+import { Button } from '@/components/common/Button';
 import { useDebounce } from '@/hooks/useDebounce';
 import type { PersonSearchResult } from '@/types';
 
@@ -10,7 +11,10 @@ import type { PersonSearchResult } from '@/types';
  * "Find a student": the Students page's own search (name, phone or email), cut
  * to students, opening the record the way Payments does (openStudentId).
  */
-export const StudentSearch: React.FC = () => {
+export const StudentSearch: React.FC<{
+  /** Below 1024px it fills SearchScreen: the same box, rules and results, always open. */
+  screen?: { inputRef: React.Ref<HTMLInputElement>; close: React.ReactNode; onAddStudent: () => void };
+}> = ({ screen }) => {
   const navigate = useNavigate();
   const id = useId();
   const boxRef = useRef<HTMLDivElement>(null);
@@ -20,7 +24,7 @@ export const StudentSearch: React.FC = () => {
 
   const term = text.trim();
   const settled = useDebounce(term, 400);
-  const { data, isError } = useQuery({
+  const { data, isError, refetch } = useQuery({
     queryKey: ['search', 'people', settled],
     queryFn: () => searchApi.people(settled),
     enabled: settled.length >= 2,
@@ -29,11 +33,12 @@ export const StudentSearch: React.FC = () => {
   // the wrong student.
   const current = settled === term;
   const results = current && data ? (data.data ?? []).filter((r) => r.type === 'student') : null;
-  const showing = open && term.length >= 2;
+  const showing = (open || screen !== undefined) && term.length >= 2;
 
   const choose = (student: PersonSearchResult) => {
     setOpen(false);
-    navigate('/students', { state: { openStudentId: student.id } });
+    // The screen's own place in the history goes with it: Back is Home again.
+    navigate('/students', { state: { openStudentId: student.id }, replace: screen !== undefined });
   };
 
   const move = (to: number) => {
@@ -43,6 +48,7 @@ export const StudentSearch: React.FC = () => {
 
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === 'Escape') {
+      if (screen) return; // closes the screen
       if (showing) setOpen(false);
       else setText('');
       return;
@@ -61,16 +67,11 @@ export const StudentSearch: React.FC = () => {
 
   const message = !showing ? '' : current && isError ? "The search didn't work. Try again." : !results ? 'Searching...' : results.length === 0 ? 'No student matches' : '';
 
-  return (
-    <div
-      ref={boxRef}
-      className="relative w-44 xl:w-80"
-      onBlur={(event) => {
-        if (!boxRef.current?.contains(event.relatedTarget)) setOpen(false);
-      }}
-    >
+  const box = (
+    <>
       <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-tx-primary" aria-hidden="true" />
       <input
+        ref={screen?.inputRef}
         type="text"
         role="combobox"
         aria-label="Find a student"
@@ -88,37 +89,82 @@ export const StudentSearch: React.FC = () => {
         }}
         onFocus={() => setOpen(true)}
         onKeyDown={onKeyDown}
-        className="h-11 w-full rounded-full border border-edge-strong bg-surface/70 pl-10 pr-4 text-sm text-tx-primary placeholder:text-tx-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        // 16px on a phone: below that Safari zooms in on the box.
+        className={`${screen ? 'h-12 text-base' : 'h-11 text-sm'} w-full rounded-full border border-edge-strong bg-surface/70 pl-10 pr-4 text-tx-primary placeholder:text-tx-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary`}
       />
-      <span role="status" className="sr-only">
-        {message || (showing && results ? `${results.length} ${results.length === 1 ? 'student' : 'students'} found` : '')}
-      </span>
+    </>
+  );
+  const status = (
+    <span role="status" className="sr-only">
+      {message || (showing && results ? `${results.length} ${results.length === 1 ? 'student' : 'students'} found` : '')}
+    </span>
+  );
+  const list = (
+    <ul id={`${id}-list`} role="listbox" aria-label="Students" className={screen ? '' : 'max-h-80 overflow-y-auto overscroll-contain'}>
+      {showing &&
+        results?.map((student, i) => (
+          <li
+            key={student.id}
+            id={`${id}-${i}`}
+            role="option"
+            aria-selected={i === active}
+            // Keeps the focus, and so the list, in place until the click.
+            onMouseDown={(event) => event.preventDefault()}
+            onMouseMove={() => setActive(i)}
+            onClick={() => choose(student)}
+            className={`min-h-[52px] cursor-pointer px-4 py-2 ${i === active ? 'bg-accent-soft' : ''}`}
+          >
+            <p className={`${screen ? 'break-words text-base' : 'truncate text-sm'} font-semibold ${i === active ? 'text-primary' : 'text-tx-primary'}`}>
+              {student.name}
+              {student.archivedAt && ' (archived)'}
+            </p>
+            <p className={`${screen ? 'break-words text-sm' : 'truncate text-xs'} ${i === active ? 'text-primary' : 'text-tx-secondary'}`}>
+              {[student.phone, student.email].filter(Boolean).join(', ') || 'No phone or email'}
+            </p>
+          </li>
+        ))}
+    </ul>
+  );
+
+  if (screen) {
+    return (
+      <div className="flex h-full flex-col">
+        <div className="flex shrink-0 items-center gap-2 pb-3">
+          <div className="relative min-w-0 flex-1">{box}</div>
+          {screen.close}
+        </div>
+        {status}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4">
+          <div className="page-card overflow-hidden">
+            {message && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm text-tx-secondary">
+                <p aria-hidden="true">{message}</p>
+                {current && isError && <Button variant="secondary" onClick={() => void refetch()}>Try again</Button>}
+              </div>
+            )}
+            {list}
+            <Button variant="ghost" onClick={screen.onAddStudent} className="min-h-[52px] w-full !justify-start !rounded-none !text-base !font-semibold !text-primary focus-visible:!ring-inset focus-visible:!ring-offset-0">
+              Add a student
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      ref={boxRef}
+      className="relative w-44 xl:w-80"
+      onBlur={(event) => {
+        if (!boxRef.current?.contains(event.relatedTarget)) setOpen(false);
+      }}
+    >
+      {box}
+      {status}
       <div className={`absolute right-0 top-full z-20 mt-2 w-80 overflow-hidden rounded-[22px] border border-edge bg-surface shadow-xl ${showing ? '' : 'hidden'}`}>
         {message && <p className="px-4 py-3 text-sm text-tx-secondary" aria-hidden="true">{message}</p>}
-        <ul id={`${id}-list`} role="listbox" aria-label="Students" className="max-h-80 overflow-y-auto overscroll-contain">
-          {showing &&
-            results?.map((student, i) => (
-              <li
-                key={student.id}
-                id={`${id}-${i}`}
-                role="option"
-                aria-selected={i === active}
-                // Keeps the focus, and so the list, in place until the click.
-                onMouseDown={(event) => event.preventDefault()}
-                onMouseMove={() => setActive(i)}
-                onClick={() => choose(student)}
-                className={`min-h-[52px] cursor-pointer px-4 py-2 ${i === active ? 'bg-accent-soft' : ''}`}
-              >
-                <p className={`truncate text-sm font-semibold ${i === active ? 'text-primary' : 'text-tx-primary'}`}>
-                  {student.name}
-                  {student.archivedAt && ' (archived)'}
-                </p>
-                <p className={`truncate text-xs ${i === active ? 'text-primary' : 'text-tx-secondary'}`}>
-                  {[student.phone, student.email].filter(Boolean).join(', ') || 'No phone or email'}
-                </p>
-              </li>
-            ))}
-        </ul>
+        {list}
       </div>
     </div>
   );

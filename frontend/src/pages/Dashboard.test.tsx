@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { book, home, installHome, lessonAt, place, removeHome, renderHome, type HomeRole } from '@/test/homePage';
 import { DashboardPage } from './Dashboard';
 
 // Home (docs/ARCHITECTURE.md §104). Its warnings are in Dashboard.needsYou,
-// marking in Dashboard.marking, the clock in Dashboard.hostileClock.
+// marking in Dashboard.marking, the clock in Dashboard.hostileClock, and Home
+// below 1024px in Dashboard.phone and Dashboard.phoneMarking.
 vi.mock('@/contexts/AuthContext', async () => (await import('@/test/homePage')).authContext);
 vi.mock('@/contexts/TenantContext', async () => (await import('@/test/homePage')).tenantContext);
 
@@ -14,10 +15,6 @@ afterEach(() => {
   cleanup();
   removeHome();
 });
-const phone = () => {
-  removeHome();
-  installHome({ wide: false });
-};
 const ready = () => screen.findByRole('heading', { level: 1, name: 'Monday' });
 const headings = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
 
@@ -149,102 +146,18 @@ describe('Home on a laptop', () => {
   });
 });
 
-describe('Home on a phone', () => {
-  beforeEach(phone);
-
-  it('goes: tiles, today, two buttons, to mark, needs you, coming up', async () => {
-    aDay();
-    book(lessonAt('Next Nina', '09:00', '10:00', { date: '2026-08-19' }), lessonAt('Far Fred', '13:00', '14:00', { date: '2026-08-26' }));
-    home.approvals = { waiting: 3, myPending: 0 };
-    renderHome(<DashboardPage />);
-    await ready();
-    expect(screen.getByText('August 17')).toBeInTheDocument();
-    expect(screen.getByText('4 lessons')).toBeInTheDocument();
-    expect(headings()).toEqual(['Today', 'To mark', 'Needs you', 'Coming up']);
-
-    const order = ['Alerts', 'Ava Mitchell', 'Take a payment', 'Nothing needs you|to approve$', 'Next Nina'].map((text) => screen.getAllByText(new RegExp(text))[0]);
-    await waitFor(() => expect(screen.getByRole('button', { name: /To approve/ })).toHaveTextContent('3'));
-    for (let i = 1; i < order.length; i += 1) {
-      expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING, `${i}`).toBeTruthy();
-    }
-    expect(screen.queryByRole('button', { name: 'Book a lesson' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-
-    const next = within(screen.getByRole('region', { name: 'Coming up' })).getAllByRole('listitem');
-    expect(next.map((li) => li.textContent)).toEqual(['WedNext Nina9:00 AM', 'Aug 26Far Fred1:00 PM']);
-  });
-
-  it('lists today in time order, with the state in words or Mark', async () => {
-    aDay();
-    renderHome(<DashboardPage />);
-    const today = await screen.findByRole('list', { name: "Today's lessons" });
-    expect(within(today).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      '8:00 AMAva Mitchell Marcus WebbDone',
-      '9:00 AMNat Gone Devon AshbyNo-show',
-      '10:15 AMPriya Shah Devon AshbyMark',
-      '11:30 AMMia Torres Marcus Webb, NowMark',
-      '2:45 PMJordan Vance Marcus WebbUpcoming',
-      '3:00 PMCal Out Marcus WebbCancelled',
-    ]);
-  });
-
-  it('the tiles count and go: approvals, the review queue, and the list below', async () => {
-    book(lessonAt('Priya Shah', '10:15', '11:45'), lessonAt('Old Olga', '10:15', '11:45', { date: '2026-08-10' }));
-    home.approvals = { waiting: 2, myPending: 0 };
-    renderHome(<DashboardPage />);
-    await ready();
-    await waitFor(() => expect(screen.getByRole('button', { name: /Alerts/ })).toHaveTextContent('1'));
-    expect(screen.getByRole('button', { name: /To mark/ })).toHaveTextContent('2');
-    await userEvent.click(screen.getByRole('button', { name: /Alerts/ }));
-    expect(screen.getByRole('region', { name: 'Needs you' })).toHaveFocus();
-    await userEvent.click(screen.getByRole('button', { name: /To approve/ }));
-    expect(place.path).toBe('/approvals');
-    await userEvent.click(screen.getByRole('button', { name: /To mark/ }));
-    expect(place.path).toBe('/review-queue');
-  });
-
-  it.each([
-    ['owner', false, ['To approve', 'To mark', 'Alerts']],
-    ['admin', false, ['To approve', 'To mark', 'Alerts']],
-    ['staff', false, ['To mark', 'Alerts']],
-    // Such staff decide on certificates (§73).
-    ['staff', true, ['To approve', 'To mark', 'Alerts']],
-    ['viewer', false, ['Alerts']],
-  ] as const)('%s (may issue certificates: %s) has the tiles %s', async (role, staffCanIssueCertificates, tiles) => {
-    home.role = role;
-    home.settings.staffCanIssueCertificates = staffCanIssueCertificates;
-    renderHome(<DashboardPage />);
-    await ready();
-    expect(['To approve', 'To mark', 'Alerts'].filter((name) => screen.queryByRole('button', { name: new RegExp(`${name}$`) }))).toEqual(tiles);
-    expect(Boolean(screen.queryByRole('button', { name: 'Take a payment' }))).toBe(role !== 'viewer');
-  });
-
-  it('lessons that did not load are never called an empty day', async () => {
-    home.fail['GET /lessons/date-range'] = 500;
-    renderHome(<DashboardPage />);
-    expect(await screen.findByText("Today's lessons didn't load.")).toBeInTheDocument();
-    expect(screen.queryByText('No lessons today')).not.toBeInTheDocument();
-  });
-
-  it('without the list of all lessons, Alerts and Coming up do not pretend to be whole', async () => {
-    home.fail['GET /lessons'] = 500;
-    aDay();
-    renderHome(<DashboardPage />);
-    expect(await screen.findByRole('list', { name: "Today's lessons" })).toHaveTextContent('Mia Torres');
-    expect(await screen.findByText("The next lessons didn't load.")).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Alerts/ })).toHaveTextContent('- Alerts');
-  });
-
-  it('a tile whose number did not load does not say 0', async () => {
-    home.fail['GET /approvals/summary'] = 500;
-    renderHome(<DashboardPage />);
-    await screen.findByText("Part of this list didn't load.");
-    expect(screen.getByRole('button', { name: /To approve/ })).toHaveTextContent('- To approve');
-    expect(screen.getByRole('button', { name: /Alerts/ })).toHaveTextContent('- Alerts');
-  });
-});
-
 describe('Getting Started', () => {
+  it('stands above the phone page too', async () => {
+    removeHome();
+    installHome({ wide: false });
+    const counts = vi.spyOn((await import('@/api')).dashboardApi, 'getGettingStartedCounts');
+    counts.mockResolvedValue({ success: true, data: { instructorCount: 1, vehicleCount: 0, studentCount: 0, lessonCount: 0 } });
+    renderHome(<DashboardPage />);
+    const list = await screen.findByTestId(/getting-started/);
+    expect(list.compareDocumentPosition(screen.getByRole('button', { name: 'Find a student' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    counts.mockRestore();
+  });
+
   it('stays at the top until it is done, and a viewer never asks for it', async () => {
     const counts = vi.spyOn((await import('@/api')).dashboardApi, 'getGettingStartedCounts');
     counts.mockResolvedValue({ success: true, data: { instructorCount: 1, vehicleCount: 0, studentCount: 0, lessonCount: 0 } });

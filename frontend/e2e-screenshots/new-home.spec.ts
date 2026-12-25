@@ -3,13 +3,14 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect, type Browser, type Page } from '@playwright/test';
+import { problems } from './lookProblems';
 
 /**
  * Home (docs/ARCHITECTURE.md §104, TESTING.md §2.142) on a busy fake day, as
  * owner, staff and viewer, light and dark, at six sizes: no refused call, no
  * revenue request, no sideways scroll, 44px targets, 4.5:1 text, the whole day
  * and both lists inside 1366x768. Then other days, an empty one, an open time,
- * and the writes, on a phone and a laptop.
+ * and the writes on a laptop. The phone has home-phone.spec.ts.
  *
  * Runs against `npm run local-env` only; E2E_DB_URL must point at
  * bdp_local_test, where new-lessons-busy-week.sql and new-home-busy-day.sql are
@@ -78,55 +79,11 @@ async function open(browser: Browser, role: Role, size: Size, colorScheme: 'ligh
   page.on('request', (r) => /period-summary/.test(r.url()) && bad.push(`revenue asked for: ${r.url()}`));
   page.on('pageerror', (e) => bad.push(e.message));
   await page.goto('/');
-  await page.getByRole('heading', { name: 'Needs you' }).waitFor();
+  await page.getByRole('heading', { name: SIZES[size][0] < 1024 ? 'To do' : 'Needs you' }).waitFor();
   await page.waitForLoadState('networkidle');
   await page.waitForTimeout(350);
   return { page, bad };
 }
-
-/** What breaks the look: sideways scroll, small targets, weak text. */
-const problems = (page: Page) =>
-  page.evaluate(() => {
-    const out: string[] = [];
-    for (const el of document.querySelectorAll<HTMLElement>('html, main, .frame-main'))
-      if (el.scrollWidth > el.clientWidth) out.push(`sideways scroll in ${el.tagName}`);
-    for (const el of document.querySelectorAll<HTMLElement>('main button, main input, main a')) {
-      const { width, height } = el.getBoundingClientRect();
-      if (width && (width < 43.5 || height < 43.5)) out.push(`small target: ${el.innerText} ${width}x${height}`);
-    }
-    // A block's state must be readable in full, even on a one-hour lesson.
-    for (const el of document.querySelectorAll<HTMLElement>('[data-testid=block-state]'))
-      if (el.scrollWidth > el.clientWidth) out.push(`cut off: ${el.textContent}`);
-    for (const el of document.querySelectorAll<HTMLElement>('[data-lesson]'))
-      if (el.scrollHeight > el.clientHeight + 1) out.push(`too low: ${el.textContent} ${el.scrollHeight} > ${el.clientHeight}`);
-    // The whole day fits from 1366px, the 7 PM lesson too.
-    for (const el of document.querySelectorAll<HTMLElement>('[data-testid=day-grid]'))
-      if (window.innerWidth >= 1366 && el.scrollWidth > el.clientWidth) out.push(`the day scrolls: ${el.scrollWidth} > ${el.clientWidth}`);
-
-    type Rgba = [number, number, number, number];
-    const read = (color: string): Rgba => {
-      const [r, g, b, a = 1] = color.match(/[\d.]+/g)!.map(Number);
-      return [r, g, b, a];
-    };
-    const over = (top: Rgba, under: Rgba): Rgba => [0, 1, 2].map((i) => top[i] * top[3] + under[i] * (1 - top[3])).concat(1) as Rgba;
-    const behind = (el: Element | null): Rgba => {
-      if (!el) return read(getComputedStyle(document.body).backgroundColor);
-      const own = read(getComputedStyle(el).backgroundColor);
-      return own[3] === 1 ? own : over(own, behind(el.parentElement));
-    };
-    const light = (c: Rgba) => {
-      const [r, g, b] = c.slice(0, 3).map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
-      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    };
-    for (const el of document.querySelectorAll<HTMLElement>('main *')) {
-      if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()) || !el.getClientRects().length) continue;
-      const ground = behind(el);
-      const [a, b] = [light(over(read(getComputedStyle(el).color), ground)), light(ground)].sort((x, y) => y - x);
-      const ratio = (a + 0.05) / (b + 0.05);
-      if (ratio < 4.5) out.push(`contrast ${ratio.toFixed(2)}: ${el.textContent}`);
-    }
-    return [...new Set(out)];
-  });
 
 /** How far the page goes on below the window. */
 const below = (page: Page) =>
@@ -149,7 +106,7 @@ for (const scheme of ['light', 'dark'] as const) {
         expect(bad, `${size}`).toEqual([]);
         if (size === 1366 || size === 1920) expect(await below(page), `${size}`).toBeLessThanOrEqual(0);
         await page.screenshot({ path: `${OUT}/${role}-${size}-${scheme}.png` });
-        const writes = page.getByRole('main').getByRole('button', { name: /^(Add a student|Take a payment|Book a lesson|Mark |Completed|No-show:|Cancel:|Dismiss|Open time)/ });
+        const writes = page.getByRole('main').getByRole('button', { name: /^(Find a student|Take payment|Add a student|Take a payment|Book a lesson|Mark |Completed|No-show:|Cancel:|Dismiss|Open time)/ });
         if (role === 'viewer') await expect(writes).toHaveCount(0);
         else expect(await writes.count()).toBeGreaterThan(2);
         await page.context().close();
@@ -258,22 +215,6 @@ test('laptop: find a student, open a lesson, mark one', async ({ browser }) => {
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'No-show: Zoe Adams' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Zoe Adams, .*, no-show$/ })).toBeVisible();
-  expect(bad).toEqual([]);
-  await page.context().close();
-});
-
-test('phone: Mark opens the sheet, and one choice saves', async ({ browser }) => {
-  const { page, bad } = await open(browser, 'owner', 375, 'dark');
-  await page.getByRole('button', { name: 'Mark Nora Hayes' }).click();
-  await page.screenshot({ path: `${OUT}/owner-375-sheet.png` });
-  await page.getByRole('button', { name: 'Completed', exact: true }).click();
-  await page.getByRole('button', { name: 'Mark completed' }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByRole('listitem').filter({ hasText: 'Nora Hayes' })).toContainText('Done');
-  await page.getByRole('button', { name: /Alerts$/ }).click();
-  await expect(page.getByRole('heading', { name: 'Needs you' })).toBeInViewport();
-  await page.waitForTimeout(300);
-  await page.screenshot({ path: `${OUT}/owner-375-needs-you.png` });
   expect(bad).toEqual([]);
   await page.context().close();
 });

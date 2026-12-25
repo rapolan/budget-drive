@@ -1,16 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { dashboardApi } from '@/api';
 import { Button } from '@/components/common/Button';
-import type { NeedsYou as NeedsYouData, NeedsYouRow } from '@/hooks/useNeedsYou';
+import { firstRows, useDismissNoShow, type NeedsYou as NeedsYouData } from '@/hooks/useNeedsYou';
 import { CardMessage, HeadingButton, HomeSection, LoadError } from './ListCard';
-
-/** The first `limit` rows in their own order, but every urgent one, however many. */
-function firstRows(rows: NeedsYouRow[], limit: number): NeedsYouRow[] {
-  let room = limit - rows.filter((r) => r.urgent).length;
-  return rows.filter((r) => r.urgent || room-- > 0);
-}
 
 interface NeedsYouProps {
   data: NeedsYouData;
@@ -18,14 +10,10 @@ interface NeedsYouProps {
   limit?: number;
 }
 
-/** The one list of warnings, with one button each (docs/ARCHITECTURE.md §104). */
-export const NeedsYou = React.forwardRef<HTMLElement, NeedsYouProps>(({ data: { rows, loading, failed, retry }, limit }, ref) => {
+/** From 1024px: the one list of warnings, with one button each (docs/ARCHITECTURE.md §104). */
+export const NeedsYou: React.FC<NeedsYouProps> = ({ data: { rows, loading, failed, retry }, limit }) => {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const dismiss = useMutation({
-    mutationFn: (notificationId: string) => dashboardApi.dismissAlert(notificationId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['dashboard', 'no-show-alerts'] }),
-  });
+  const dismiss = useDismissNoShow();
 
   /** The first row that "more" brought; null until it is pressed. */
   const [opened, setOpened] = useState<string | null>(null);
@@ -39,7 +27,6 @@ export const NeedsYou = React.forwardRef<HTMLElement, NeedsYouProps>(({ data: { 
   return (
     <HomeSection
       title="Needs you"
-      ref={ref}
       aside={hidden.length > 0 && <HeadingButton onClick={() => setOpened(hidden[0].key)}>{hidden.length} more</HeadingButton>}
     >
       <div className="space-y-3">
@@ -78,5 +65,4 @@ export const NeedsYou = React.forwardRef<HTMLElement, NeedsYouProps>(({ data: { 
       </div>
     </HomeSection>
   );
-});
-NeedsYou.displayName = 'NeedsYou';
+};

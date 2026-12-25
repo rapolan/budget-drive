@@ -93,13 +93,16 @@ const TARGET_FILES = [
   'src/utils/homeDay.ts',
   'src/hooks/useHomeDays.ts',
   'src/hooks/useLessonsRange.ts',
-  'src/components/home/ComingUp.tsx',
   'src/components/home/DayCard.tsx',
   'src/components/home/WeekStrip.tsx',
   'src/components/home/DayGrid.tsx',
   'src/components/home/LessonSummary.tsx',
   'src/components/home/MarkLessonDialog.tsx',
   'src/components/home/ToMark.tsx',
+  'src/components/home/PhoneHome.tsx',
+  'src/components/home/PhoneDay.tsx',
+  'src/components/home/ToDo.tsx',
+  'src/components/home/MarkLessons.tsx',
   'src/components/home/TodayList.tsx',
 ];
 

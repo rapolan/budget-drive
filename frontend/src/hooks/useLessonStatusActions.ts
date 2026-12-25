@@ -9,6 +9,10 @@ const FEE_KEYS = ['fee-flags', 'instructor-fee-flags', 'students', 'student', 'p
 
 export type MarkAction = 'complete' | 'noShow' | 'cancel';
 
+/** What Home says once it is saved: "Ava Mitchell: lesson marked completed". */
+export const markedWords = (student: string, action: MarkAction) =>
+  `${student}: lesson ${{ complete: 'marked completed', noShow: 'marked as a no-show', cancel: 'cancelled' }[action]}`;
+
 // Complete/No-show/Cancel - the same three status-transition mutations
 // Dashboard.tsx, Lessons.tsx, and ReviewQueue.tsx each define inline.
 // `allowCorrection` distinguishes a normal transition (never set from a

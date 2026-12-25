@@ -4080,12 +4080,12 @@ Tests: TESTING.md §2.141.
 
 Frontend only, over calls that already existed. `pages/Dashboard.tsx` puts it together; the parts are in `components/home/`. It replaces the Dashboard's stat boxes, alert tiles, "Next 7 Days" and `TodaysScheduleWidget`. The widget itself is unchanged and stays on the instructor's page (it left Lessons in §105).
 
-| | 1024px and up | below 1024px |
+| | 1024px and up | below 1024px (more below) |
 |---|---|---|
-| Title | weekday; "18 lessons, 7 done, 3 to mark" | weekday; the date. The lesson count is beside "Today" |
-| Buttons | Find a student, Add a student, Take a payment, **Book a lesson** | Take a payment, Add a student, under today's list (Book is in the bar, §103) |
-| Today | `DayCard`: the week strip and `DayGrid`, for today or a picked day | tiles (To approve, To mark, Alerts), then `TodayList` |
-| Then | To mark (3 rows) and Needs you (3 rows). From 1600px both are on the right, with 6 rows and all rows, and the next day is under the grid | To mark (5 rows, when there is something), Needs you, the next 5 lessons |
+| Title | weekday; "18 lessons, 7 done, 3 to mark" | weekday; "18 lessons, 7 done", and the date for screen readers |
+| Buttons | Find a student, Add a student, Take a payment, **Book a lesson** | Find a student, Take payment (Book is in the bar, §103; Add a student is in the search) |
+| Today | `DayCard`: the week strip and `DayGrid`, for today or a picked day | `NowCard`: the lessons going on now, and the next ones |
+| Then | To mark (3 rows) and Needs you (3 rows). From 1600px both are on the right, with 6 rows and all rows, and the next day is under the grid | To do, then Rest of the day |
 
 Getting Started stays above it all until done or dismissed (never for a viewer).
 
@@ -4099,7 +4099,7 @@ Getting Started stays above it all until done or dismissed (never for a viewer).
 
 **The next day** (from 1600px): tomorrow, or else the first of the next 7 days with lessons, or nothing. It is left out when that day is in the card. Below 1600px nothing is asked for it.
 
-**Lessons on Home** come from `GET /lessons/date-range`, one week at a time, through `hooks/useLessonsRange.ts`, which Lessons uses too: the same key and the same cached shape, so one answer serves both and marking or booking refreshes both. An answer carries its own dates. While another week loads, the old day stays under its own name; it is never drawn under the new one. The phone reads today the same way. Only Needs you and the phone's "Coming up" still use the list of 1,000 lessons, and say so when it fails.
+**Lessons on Home** come from `GET /lessons/date-range`, one week at a time, through `hooks/useLessonsRange.ts`, which Lessons uses too: the same key and the same cached shape, so one answer serves both and marking or booking refreshes both. An answer carries its own dates. While another week loads, the old day stays under its own name; it is never drawn under the new one. The phone reads today the same way, and another week only when it has to look there for the next day with lessons. Only Needs you, and "Next: ..." on an empty day, still use the list of 1,000 lessons.
 
 **Clock.** `hooks/useSchoolClock.ts` is the ticking clock that was inside `TodaysScheduleWidget`; both use it now. It starts from every fresh `tenantNow` (5 minutes, §7), ticks each minute, and moves `today` on at midnight. It never works out a daylight-saving change: the server's next answer brings it, so the clock can be an hour out for up to 5 minutes.
 
@@ -4115,7 +4115,7 @@ Getting Started stays above it all until done or dismissed (never for a viewer).
 
 **The grid** works on wall-clock strings only, with no `Date`, so no time zone can move a lesson. 8 AM to 5 PM, longer in whole hours when a lesson or an open time needs it. On Home (`calendar.home`) an hour is at least 76px on a laptop and 56px from 1600px, so 8 AM to 9 PM fits at 1366px; in Lessons it is at least 112px. A longer day scrolls inside the card, names stay in view, and "1 later lesson" points past the edge. A finished lesson on Home is a check and the time, and still says "Done" to a screen reader. From 1600px a block also has the pickup city (`pickupCity`), or nothing when it isn't clear. A lesson shorter than an hour is drawn an hour wide with a bar for its real length. Lessons whose drawn boxes would touch go on separate lines. The blocks are one `<ol>` in time order laid over the drawing, so Tab and screen readers follow the day.
 
-**To mark** is `GET /dashboard/review-queue` as it is, so it always equals the Review Queue page. It is asked again when a lesson of today ends, also while another day is shown. It shows the oldest 3 (laptop), 6 (from 1600px) or 5 (phone), then "See all 7". From 1024px a lesson of today has no date.
+**To mark** is `GET /dashboard/review-queue` as it is, so it always equals the Review Queue page. It is asked again when a lesson of today ends, also while another day is shown. It shows the oldest 3 (laptop) or 6 (from 1600px), then "See all 7". A lesson of today has no date. On a phone it is the first row of To do.
 
 **Marking** goes through `MarkLessonDialog`, with the calls of `useLessonStatusActions` (`markLesson`), which now also refreshes the no-show alerts, for every page using that hook. The dialog stays open until the server answers; a failure is shown in it and the row stays. The fee sentence (`feeNote`) repeats `lessonService`'s rules: a no-show adds the fee whenever the school has an amount; a cancel only before the start and inside the window; neither when the lesson already has a fee, or when a no-show is cancelled (§107). **Change them together.** "Correct" is in `LessonDetailsPanel` (`onCorrect`, passed by Home and Lessons).
 
@@ -4138,13 +4138,38 @@ Between 1024 and 1600px it shows 3 rows and "2 more", which opens the rest in pl
 
 "Nothing needs you right now" shows only when every part loaded. A part that failed says so, with Try again; the same goes for today's lessons and To mark.
 
+**Below 1024px** (redesign PR 6b; `PhoneHome` with `PhoneDay`, `ToDo`, `SearchScreen`, `MarkLessons`): now, then what to do, on one screen.
+
+- *Every lesson of today is in one group*, by `groupDay` (`utils/homeDay.ts`):
+
+| Group | Holds | Shown as |
+|---|---|---|
+| now | state Now | tiles, two in a row. All ending at the same minute: "until 2:30 PM" once, with a bar. Otherwise each tile says until when, without a bar |
+| next | the first start time still to come | "Next at 2:45 PM", opens in place; tiles when nothing is going on |
+| later | every other lesson to come | the line Later |
+| earlier | done, to mark, no-show, cancelled, whatever the hour | the line Earlier, with the state in words |
+
+- Tiles are flex items without a `min-width`, so the longest word of a name decides whether two fit. Names wrap and are never cut off.
+- *To do* is one list: the lessons to mark, then the rows of `useNeedsYou` in its order. The first 5 show, by the same `firstRows` as on a laptop, so urgent rows are never behind "3 more".
+- *The next day* is `useHomeDays`' `next`, as on a big monitor. It and Open calendar go to Lessons with `openDay` (§105). A viewer has no Lessons page (§71), so for a viewer the day is only words and Open calendar is left out.
+- *What changes by itself* never closes what somebody opened: open lines are kept by name (next, later, earlier, to do), not by what is in them. `useKeepFocus`: when the element with the focus goes away, the focus goes to the same lesson (`data-lesson`) where it is now, else to the heading of its section.
+- *The same place:* `useSamePlace` keeps in memory how far down the page was and which lines were open. It is used with Back, and with a link to Home from the page that was opened from Home. Any other way in starts at the top. Cleared when the browser changes hands (§101).
+- *Find a student* is `StudentSearch` with `screen`: the same box, rules and results, over the whole screen, in the part the on-screen keyboard leaves free (`visualViewport`).
+
+**Marking one after another** (`MarkLessons`, from Mark in To do): the lessons of the review queue, in its order, fixed when the panel opens. `MarkLessons` only decides which lesson is next; every step is `MarkLessonDialog` with `series`, so the confirmation, fee sentences and errors are the ones used everywhere.
+
+- The panel stays; the confirmation takes the place of the buttons in it. The next lesson comes only after the server has answered.
+- The queue is read again when the panel opens and after every save. A lesson no longer in it is passed over with a line that says so. If the page didn't know yet, the server refuses the second mark (409, §107), the queue is read again, and it is passed over then.
+- For 400 ms after anything new is shown, taps in the panel are ignored, so the second half of a double tap never lands on what came. The panel stands on the bottom edge, so its buttons keep their place whatever the length of a name.
+- *Back* (`useBackCloses`): opening the panel or the search adds a place to the history at the same address. Back takes it away and closes; closing any other way takes it away too. During a save Back is undone.
+
 **No money totals.** Revenue This Month left Home on purpose; it is "Collected This Calendar Month" on Payments, from the same period summary. Home does not request it.
 
 **Find a student** is the Students page's `GET /search/people`, cut to students. Office only. Enter never opens a result of what was typed before.
 
-**Viewer:** the same strip and days without open times, To mark without buttons, Needs you without Dismiss, and `LessonSummary` in place of the editable details panel. No call the server refuses (§70, §73).
+**Viewer:** the same strip and days (on a phone: the same page) without open times, To mark without buttons, Needs you without Dismiss, and `LessonSummary` in place of the editable details panel. No call the server refuses (§70, §73).
 
-Tests: TESTING.md §2.142.
+Tests: TESTING.md §2.142, phone §2.148.
 
 ---
 
@@ -4183,7 +4208,7 @@ The view and the instructor are kept for the session (`lessons-view-mode`, `less
 
 **Solid panels.** `ModalShell` lets a little of the page through (`bg-surface/95`). Everything in `components/lessons` passes `solid`, and `LessonBesidePanel` is a plain `.page-card`.
 
-**DayGrid** is Home's too. `calendar.home` picks Home's sizes and words; without it the grid is as Lessons shows it. **TodayList** changes only when `calendarLabel` is given; Home doesn't give it.
+**DayGrid** is Home's too. `calendar.home` picks Home's sizes and words; without it the grid is as Lessons shows it. **TodayList** is Lessons' own since Home on a phone was rebuilt (§104).
 
 **Month** (redesign PR 5c) answers three questions for each day: how busy, anything to mark, room to book. It names no instructors.
 

@@ -74,16 +74,6 @@ describe('To mark', () => {
     expect(await screen.findByText('All lessons are marked')).toBeInTheDocument();
   });
 
-  it('on a phone there is no such section with nothing in it', async () => {
-    removeHome();
-    installHome({ wide: false });
-    book(lessonAt('Ava Mitchell', '14:00', '15:00'));
-    renderHome(<DashboardPage />);
-    await screen.findByText('Ava Mitchell');
-    await waitFor(() => expect(screen.getByRole('button', { name: /To mark/ })).toHaveTextContent('0'));
-    expect(screen.queryByRole('heading', { name: 'To mark' })).not.toBeInTheDocument();
-  });
-
   it('a lesson that ends while Home is open is asked for at once', async () => {
     book(lessonAt('Ava Mitchell', '11:00', '12:01'));
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -216,22 +206,6 @@ describe('Marking from the day', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^Ava Mitchell/ }));
     const details = await screen.findByRole('dialog', { name: 'Lesson details' });
     expect(Boolean(within(details).queryByRole('button', { name: /Reschedule/ }))).toBe(can);
-  });
-
-  it('on a phone, Mark opens a sheet with the three choices, one of them confirmed', async () => {
-    removeHome();
-    installHome({ wide: false });
-    book(lessonAt('Ava Mitchell', '08:00', '10:00', { id: 'x' }), lessonAt('Mia Torres', '11:30', '12:30'), lessonAt('Jo Later', '15:00', '16:00'));
-    renderHome(<DashboardPage />);
-    const today = await screen.findByRole('list', { name: "Today's lessons" });
-    expect(within(today).getAllByRole('button', { name: /^Mark / }).map((b) => b.getAttribute('aria-label'))).toEqual(['Mark Ava Mitchell', 'Mark Mia Torres']);
-    await userEvent.click(within(today).getByRole('button', { name: 'Mark Ava Mitchell' }));
-    const sheet = screen.getByRole('dialog', { name: 'What happened?' });
-    expect(['Completed', 'No-show', 'Cancel lesson'].map((name) => within(sheet).getByRole('button', { name }).textContent)).toHaveLength(3);
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Completed' }));
-    expect(home.bodies).toEqual([]);
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Mark completed' }));
-    await waitFor(() => expect(asked('POST /lessons/x/complete')).toBe(1));
   });
 
   it('gives the keyboard back to where it was, and keeps it inside meanwhile', async () => {

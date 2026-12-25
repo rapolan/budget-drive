@@ -2,19 +2,15 @@ import React from 'react';
 import { Button } from '@/components/common/Button';
 
 /** A heading and the card under it: Home's one shape for a list. */
-export const HomeSection = React.forwardRef<
-  HTMLElement,
-  { title: string; aside?: React.ReactNode; children: React.ReactNode }
->(({ title, aside, children }, ref) => (
-  <section ref={ref} tabIndex={-1} aria-label={title} className="min-w-0 focus:outline-none">
-    <div className="mb-2.5 flex items-baseline justify-between gap-3">
-      <h2 className="text-lg font-semibold tracking-[-0.01em] text-tx-primary">{title}</h2>
+export const HomeSection: React.FC<{ title: string; aside?: React.ReactNode; children?: React.ReactNode }> = ({ title, aside, children }) => (
+  <section aria-label={title} className="min-w-0">
+    <div className="mb-2.5 flex items-baseline justify-between gap-3 max-lg:flex-wrap">
+      <h2 tabIndex={-1} className="rounded text-lg font-semibold tracking-[-0.01em] text-tx-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">{title}</h2>
       {aside}
     </div>
     {children}
   </section>
-));
-HomeSection.displayName = 'HomeSection';
+);
 
 /** A button beside a section's heading, as high as a finger needs without making the heading higher. */
 export const HeadingButton: React.FC<{ onClick: () => void; children: React.ReactNode }> = ({ onClick, children }) => (

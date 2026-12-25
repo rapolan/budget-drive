@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { approvalsApi, certificateStockApi, dashboardApi, paymentsApi, studentsApi } from '@/api';
 import type { Lesson } from '@/types';
 import { isOffice } from '@/components/layout/nav';
@@ -24,11 +24,24 @@ export interface NeedsYouRow {
 
 export interface NeedsYou {
   rows: NeedsYouRow[];
-  /** Requests this person can decide on; null while unknown. */
-  toApprove: number | null;
   loading: boolean;
   failed: boolean;
   retry: () => void;
+}
+
+/** The first `limit` rows in their own order, but every urgent one, however many. */
+export function firstRows<T extends { urgent?: boolean }>(rows: T[], limit: number): T[] {
+  let room = limit - rows.filter((r) => r.urgent).length;
+  return rows.filter((r) => r.urgent || room-- > 0);
+}
+
+/** Dismiss a no-show follow-up (`dismissId`). */
+export function useDismissNoShow() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (notificationId: string) => dashboardApi.dismissAlert(notificationId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['dashboard', 'no-show-alerts'] }),
+  });
 }
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -199,7 +212,6 @@ export function useNeedsYou(today: string | null, lessonsQuery: UseQueryResult<{
   const all = [lessonsQuery, students, payments, noShows, licenses, approvals, held];
   return {
     rows,
-    toApprove: approvals.data ? waiting : null,
     // isLoading is false for a read this role never makes.
     loading: all.some((q) => q.isLoading),
     failed: all.some((q) => q.isError),
