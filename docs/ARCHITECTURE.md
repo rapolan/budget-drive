@@ -4084,10 +4084,22 @@ Frontend only, over calls that already existed. `pages/Dashboard.tsx` puts it to
 |---|---|---|
 | Title | weekday; "18 lessons, 7 done, 3 to mark" | weekday; the date. The lesson count is beside "Today" |
 | Buttons | Find a student, Add a student, Take a payment, **Book a lesson** | Take a payment, Add a student, under today's list (Book is in the bar, §103) |
-| Today | `DayGrid` | tiles (To approve, To mark, Alerts), then `TodayList` |
-| Then | To mark, Needs you, the next 7 days. From 1600px the grid is on the left and these on the right | To mark (when there is something), Needs you, the next 5 lessons |
+| Today | `DayCard`: the week strip and `DayGrid`, for today or a picked day | tiles (To approve, To mark, Alerts), then `TodayList` |
+| Then | To mark (3 rows) and Needs you (3 rows). From 1600px both are on the right, with 6 rows and all rows, and the next day is under the grid | To mark (5 rows, when there is something), Needs you, the next 5 lessons |
 
 Getting Started stays above it all until done or dismissed (never for a viewer).
+
+**The week strip and the day** (redesign PR 6; `WeekStrip`, `DayCard`, `hooks/useHomeDays.ts`), from 1024px:
+
+- Seven days by `weekOf` (§105), each with the count the title uses (`countOn`: no cancelled, no no-show). The arrows move the day shown by seven days.
+- A click shows that day on Home. The title and its line always mean today, so another day is named in the card, with a **Today** button. `aria-pressed` is the day shown; `aria-current="date"` is always today, which keeps an outline.
+- `pick` is null while Home follows today, so midnight moves it on; a picked day stays. Every date comes from `tenantNow`.
+- Every active instructor has a row, with "2 of 4 done". A day without lessons keeps its rows and open times and says "No lessons on this day". The old message with Book a lesson shows only when there are no instructors either.
+- Open times are `useOpenTimes`, as in Lessons Day (§105), with the same booking form and the same line when they can't be loaded.
+
+**The next day** (from 1600px): tomorrow, or else the first of the next 7 days with lessons, or nothing. It is left out when that day is in the card. Below 1600px nothing is asked for it.
+
+**Lessons on Home** come from `GET /lessons/date-range`, one week at a time, through `hooks/useLessonsRange.ts`, which Lessons uses too: the same key and the same cached shape, so one answer serves both and marking or booking refreshes both. An answer carries its own dates. While another week loads, the old day stays under its own name; it is never drawn under the new one. The phone reads today the same way. Only Needs you and the phone's "Coming up" still use the list of 1,000 lessons, and say so when it fails.
 
 **Clock.** `hooks/useSchoolClock.ts` is the ticking clock that was inside `TodaysScheduleWidget`; both use it now. It starts from every fresh `tenantNow` (5 minutes, §7), ticks each minute, and moves `today` on at midnight. It never works out a daylight-saving change: the server's next answer brings it, so the clock can be an hour out for up to 5 minutes.
 
@@ -4101,9 +4113,9 @@ Getting Started stays above it all until done or dismissed (never for a viewer).
 | Upcoming | `scheduled`, start later |
 | Cancelled, No-show | the status; small and dashed; not counted in the lesson total |
 
-**The grid** works on wall-clock strings only, with no `Date`, so no time zone can move a lesson. 8 AM to 5 PM, longer in whole hours when a lesson needs it. An hour is never narrower than 112px; a longer day scrolls inside the card, names stay in view, and "1 later lesson" points past the edge. A lesson shorter than an hour is drawn an hour wide with a bar for its real length. Lessons whose drawn boxes would touch go on separate lines. The blocks are one `<ol>` in time order laid over the drawing, so Tab and screen readers follow the day.
+**The grid** works on wall-clock strings only, with no `Date`, so no time zone can move a lesson. 8 AM to 5 PM, longer in whole hours when a lesson or an open time needs it. On Home (`calendar.home`) an hour is at least 76px on a laptop and 56px from 1600px, so 8 AM to 9 PM fits at 1366px; in Lessons it is at least 112px. A longer day scrolls inside the card, names stay in view, and "1 later lesson" points past the edge. A finished lesson on Home is a check and the time, and still says "Done" to a screen reader. From 1600px a block also has the pickup city (`pickupCity`), or nothing when it isn't clear. A lesson shorter than an hour is drawn an hour wide with a bar for its real length. Lessons whose drawn boxes would touch go on separate lines. The blocks are one `<ol>` in time order laid over the drawing, so Tab and screen readers follow the day.
 
-**To mark** is `GET /dashboard/review-queue` as it is, so it always equals the Review Queue page. It is asked again when a lesson of today ends.
+**To mark** is `GET /dashboard/review-queue` as it is, so it always equals the Review Queue page. It is asked again when a lesson of today ends, also while another day is shown. It shows the oldest 3 (laptop), 6 (from 1600px) or 5 (phone), then "See all 7". From 1024px a lesson of today has no date.
 
 **Marking** goes through `MarkLessonDialog`, with the calls of `useLessonStatusActions` (`markLesson`), which now also refreshes the no-show alerts, for every page using that hook. The dialog stays open until the server answers; a failure is shown in it and the row stays. The fee sentence (`feeNote`) repeats `lessonService`'s rules: a no-show adds the fee whenever the school has an amount; a cancel only before the start and inside the window; neither when the lesson already has a fee, or when a no-show is cancelled (§107). **Change them together.** "Correct" is in `LessonDetailsPanel` (`onCorrect`, passed by Home and Lessons).
 
@@ -4122,13 +4134,15 @@ Getting Started stays above it all until done or dismissed (never for a viewer).
 | Students to follow up | `computeStudentStatus` = `needs_attention` | all | Students, filtered |
 | Pending payments | `status = 'pending'`, count only | office | Payments |
 
+Between 1024 and 1600px it shows 3 rows and "2 more", which opens the rest in place. Rows marked `urgent` in `useNeedsYou` (an expired license, a form held too long) are never behind it.
+
 "Nothing needs you right now" shows only when every part loaded. A part that failed says so, with Try again; the same goes for today's lessons and To mark.
 
 **No money totals.** Revenue This Month left Home on purpose; it is "Collected This Calendar Month" on Payments, from the same period summary. Home does not request it.
 
 **Find a student** is the Students page's `GET /search/people`, cut to students. Office only. Enter never opens a result of what was typed before.
 
-**Viewer:** the same day, To mark without buttons, Needs you without Dismiss, and `LessonSummary` in place of the editable details panel. No call the server refuses (§70, §73).
+**Viewer:** the same strip and days without open times, To mark without buttons, Needs you without Dismiss, and `LessonSummary` in place of the editable details panel. No call the server refuses (§70, §73).
 
 Tests: TESTING.md §2.142.
 
@@ -4147,7 +4161,7 @@ Tests: TESTING.md §2.142.
 
 The view and the instructor are kept for the session (`lessons-view-mode`, `lessons-calendar-instructor-filter`). Old values are converted by `savedView`: table and cards open List, calendar opens Month, weekly opens Week, anything else Week.
 
-**One week rule** (fix/week-starts-sunday): `weekOf` in `utils/lessonsCalendar.ts`, Sunday to Saturday, so a Sunday belongs to the week it starts. For today it gives the same days as `tenantNow.weekStart` and `weekEnd` (§7). The columns, phone buttons, title, dates loaded, open times and List's This week filter all come from it. Don't write a second one. All seven days always show, also an empty Sunday; an instructor without Sunday hours has a blank Sunday, never "0 open" or "closed". Home's week line is not a week but the seven days from today; its links carry a date, so they open in the right week.
+**One week rule** (fix/week-starts-sunday): `weekOf` in `utils/lessonsCalendar.ts`, Sunday to Saturday, so a Sunday belongs to the week it starts. For today it gives the same days as `tenantNow.weekStart` and `weekEnd` (§7). The columns, phone buttons, title, dates loaded, open times and List's This week filter all come from it. Don't write a second one. Home's week strip (§104) uses it too. All seven days always show, also an empty Sunday; an instructor without Sunday hours has a blank Sunday, never "0 open" or "closed".
 
 **Dates shown.** Week and Day read `GET /lessons/date-range` for that week, Month for the whole weeks the month is on (`monthSheet`, first Sunday to last Saturday, 4 to 6 weeks); never the newest 50. The answer is stored with its own first and last day, so while the next one loads, the old lessons stay under the old dates. Rows are active instructors plus anyone with a lesson in view. Names come from `lesson.studentName` (§47) and `GET /instructors`, which is not paged.
 
@@ -4169,7 +4183,7 @@ The view and the instructor are kept for the session (`lessons-view-mode`, `less
 
 **Solid panels.** `ModalShell` lets a little of the page through (`bg-surface/95`). Everything in `components/lessons` passes `solid`, and `LessonBesidePanel` is a plain `.page-card`.
 
-**DayGrid and TodayList** change only when `calendar` / `calendarLabel` is given; Home gives neither.
+**DayGrid** is Home's too. `calendar.home` picks Home's sizes and words; without it the grid is as Lessons shows it. **TodayList** changes only when `calendarLabel` is given; Home doesn't give it.
 
 **Month** (redesign PR 5c) answers three questions for each day: how busy, anything to mark, room to book. It names no instructors.
 
@@ -4204,7 +4218,7 @@ The view and the instructor are kept for the session (`lessons-view-mode`, `less
 - The rows have no icons and no status menu. Everything is in the panel: edit, reschedule, complete, no-show, cancel, correct and book again. "Correct" is there for completed, no-show and cancelled lessons, as the old menu had it, so also from Home and Day. "Mark this" in a row opens `MarkLessonDialog`.
 - `LessonAudit` at the bottom of the panel took the place of the History column. It shows only when the names came with the lesson, which `date-range` doesn't send. Marking a lesson sets `reviewed_by`, not `updated_by`; then "Last changed" has a date and no name rather than the wrong name.
 
-**Links.** Navigation state `openSmartBooking` (booking form), `scrollToTable` (List, scheduled), `openDay: 'YYYY-MM-DD'` (Day; Home's week line).
+**Links.** Navigation state `openSmartBooking` (booking form), `scrollToTable` (List, scheduled), `openDay: 'YYYY-MM-DD'` (Day; nothing in the app sends it since Home has its own week strip).
 
 **Keys** (`hooks/useCalendarKeys.ts`): left, right, T, N, ?, and 1 to 4 for Day, Week, Month, List. Off while typing and while any dialog or menu is open. A popup without a dialog or menu role needs `data-modal` or `data-menu`.
 

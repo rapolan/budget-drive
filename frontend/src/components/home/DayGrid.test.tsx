@@ -12,7 +12,7 @@ const item = (student: string, startTime: string, endTime: string, instructor = 
   return { lesson, student, instructor, state: lessonState(lesson, time) };
 };
 const show = (lessons: HomeLesson[], { time = '13:00', canMark = true, onOpen = vi.fn() } = {}) => {
-  render(<DayGrid lessons={lessons} time={time} canMark={canMark} onOpen={onOpen} />);
+  render(<DayGrid home="laptop" lessons={lessons} time={time} canMark={canMark} onOpen={onOpen} calendar={{ label: "Today's lessons", instructors: [], isToday: true, open: [], onBook: vi.fn() }} />);
   return onOpen;
 };
 const names = () => screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'));
@@ -20,6 +20,7 @@ const place = (student: RegExp) => screen.getByRole('button', { name: student })
 /** Percent along an 8-to-5 day. */
 const percent = (hour: number) => ((hour - 8) / 9) * 100;
 
+// As Home draws it on a laptop; Lessons' Day is in Lessons.day.test.tsx.
 describe('DayGrid', () => {
   it('is one list in time order, each lesson said in full', () => {
     show([
@@ -43,9 +44,10 @@ describe('DayGrid', () => {
 
   it('shows the state in words on the block', () => {
     show([item('A', '08:00', '09:00', 'M', 'completed'), item('B', '09:00', '10:00'), item('C', '12:30', '14:00'), item('D', '15:00', '16:00'), item('E', '16:00', '17:00', 'M', 'cancelled'), item('F', '11:00', '12:00', 'M', 'no_show')]);
-    for (const words of ['8:00, Done', '9:00, Mark this', '12:30, Now', '3:00, Upcoming', '4:00, Cancelled', '11:00, No-show']) {
-      expect(screen.getByText(words)).toBeInTheDocument();
-    }
+    // One-hour blocks: the time stands above, so a closed one has only its word.
+    // Done is a check, and an upcoming one has its color and its time.
+    expect(screen.getAllByTestId('block-state').map((b) => b.textContent)).toEqual(['8:00', '9:00, Mark', 'No-show', '12:30, Now', '3:00', 'Cancelled']);
+    expect(screen.getAllByTestId('block-state')[0].querySelector('svg')).toBeInTheDocument();
   });
 
   it('places a block by its real start and end', () => {
@@ -56,8 +58,8 @@ describe('DayGrid', () => {
 
   it('a lesson after 5 PM lengthens the day, inside a box that scrolls by itself', () => {
     show([item('Late', '19:00', '20:30')]);
-    expect(screen.getByText('8 PM')).toBeInTheDocument();
-    expect(screen.queryByText('9 PM')).not.toBeInTheDocument();
+    // 8 AM to 9 PM; only the first hour and noon say AM or PM.
+    expect(screen.getAllByText(/^(\d+|\d+ [AP]M)$/).map((h) => h.textContent)).toEqual(['8 AM', '9', '10', '11', '12 PM', '1', '2', '3', '4', '5', '6', '7', '8']);
     const { left, width } = place(/^Late/);
     expect(parseFloat(left) + parseFloat(width)).toBeLessThanOrEqual(100);
     expect(screen.getByTestId('day-grid')).toHaveClass('overflow-x-auto');
@@ -107,7 +109,7 @@ describe('DayGrid', () => {
     show(Array.from({ length: 20 }, (_, i) => item(`S${i}`, `${String(8 + (i % 4)).padStart(2, '0')}:00`, '12:00', `Teacher ${i % 5}`)), { canMark: false });
     expect(screen.getAllByRole('button')).toHaveLength(20);
     expect(screen.getAllByTestId('grid-row')).toHaveLength(5);
-    expect(screen.getAllByText(/, To mark$/)).toHaveLength(20);
+    expect(screen.getAllByText(/To mark$/)).toHaveLength(20);
     expect(screen.queryByText(/Mark this/)).not.toBeInTheDocument();
   });
 });

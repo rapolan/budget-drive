@@ -6,6 +6,7 @@ import { AxiosError, type AxiosAdapter } from 'axios';
 import { apiClient } from '@/api/client';
 import type { FeeFlagHistoryEntry } from '@/api/feeFlags';
 import type { Lesson, Student } from '@/types';
+import type { Slot } from './lessonsPage';
 
 /**
  * Home over a fake server, with the real api modules: what is asked for, and
@@ -33,9 +34,12 @@ const start = () => ({
   lessons: [] as Lesson[],
   students: [] as Student[],
   instructors: [
-    { id: 'i1', fullName: 'Marcus Webb' },
-    { id: 'i2', fullName: 'Devon Ashby' },
-  ] as { id: string; fullName: string }[],
+    { id: 'i1', fullName: 'Marcus Webb', status: 'active' },
+    { id: 'i2', fullName: 'Devon Ashby', status: 'active' },
+  ] as { id: string; fullName: string; status: string }[],
+  /** What find-slots answers, whatever the dates asked for. */
+  slots: [] as Slot[],
+  scheduling: { defaultLessonDuration: 120, bufferTimeBetweenLessons: 15, defaultMaxStudentsPerDay: 4 } as Record<string, unknown>,
   payments: [] as object[],
   fees: [] as FeeFlagHistoryEntry[],
   noShows: [] as object[],
@@ -47,7 +51,11 @@ const start = () => ({
   fail: {} as Record<string, number>,
   /** Holds every write until settled. */
   hold: null as Promise<void> | null,
+  /** Holds one request until settled, chosen by what it asks for. */
+  holdWhen: (() => undefined) as (call: string, query: Record<string, string>) => Promise<void> | undefined,
   calls: [] as string[],
+  /** The same calls, with what they asked for. */
+  requests: [] as { call: string; query: Record<string, string>; body: any }[],
   bodies: [] as unknown[],
   refused: [] as string[],
 });
@@ -71,15 +79,21 @@ function reviewQueue() {
   return { totalCount: past.length, days: dates.map((date) => ({ date, overdue: false, lessons: past.filter((l) => String(l.date) === date) })) };
 }
 
-const VIEWER_REFUSED = /^(?!GET )|^GET \/(payments|approvals|dashboard\/getting-started)/;
+const VIEWER_REFUSED = /^(?!GET )|^GET \/(payments|approvals|dashboard\/getting-started|availability\/all|availability\/instructor)/;
+/** Reads that are sent as a POST. */
+const COMPUTES = 'POST /availability/find-slots';
 
 const adapter: AxiosAdapter = async (config) => {
   const url = config.url ?? '';
-  const path = url.split('?')[0];
+  const [path, search = ''] = url.split('?');
+  const query = Object.fromEntries(new URLSearchParams(search));
   const method = (config.method ?? 'get').toUpperCase();
   const call = `${method} ${path}`;
+  const write = method !== 'GET' && call !== COMPUTES;
+  const body = config.data ? JSON.parse(String(config.data)) : undefined;
   home.calls.push(call);
-  if (method !== 'GET') home.bodies.push(JSON.parse(String(config.data ?? '{}')));
+  home.requests.push({ call, query, body });
+  if (write) home.bodies.push(body ?? {});
   const done = (data: unknown) => ({ data: { success: true, data }, status: 200, statusText: 'OK', headers: {}, config });
   const fail = (status: number) => {
     const response = { data: { success: false, error: `Refused ${status}` }, status, statusText: 'Error', headers: {}, config };
@@ -90,7 +104,8 @@ const adapter: AxiosAdapter = async (config) => {
     home.refused.push(call);
     throw fail(403);
   }
-  if (method !== 'GET' && home.hold) await home.hold;
+  if (write && home.hold) await home.hold;
+  await home.holdWhen(call, query);
   if (home.fail[call]) throw fail(home.fail[call]);
 
   const mark = path.match(/^\/lessons\/([^/]+)\/(complete|no-show|cancel)$/);
@@ -103,6 +118,16 @@ const adapter: AxiosAdapter = async (config) => {
   if (/^\/dashboard\/alerts\/.*\/dismiss$/.test(path)) {
     home.noShows = [];
     return done(null);
+  }
+  if (call === 'GET /lessons/date-range') {
+    return done(home.lessons.filter((l) => String(l.date) >= query.startDate && String(l.date) <= query.endDate));
+  }
+  if (call === 'POST /lessons') {
+    home.lessons = [...home.lessons, { ...lessonAt('New Booking', '09:00', '10:00'), ...body, id: 'booked' }];
+    return done({ id: 'booked' });
+  }
+  if (call === COMPUTES) {
+    return done(home.slots.map((s) => ({ ...s, startTime: '', endTime: '', vehicleId: null, duration: body?.duration, available: true })));
   }
   const feesOf = path.match(/^\/students\/([^/]+)\/fee-flags\/history$/);
   if (feesOf) return done(home.fees.filter((f) => f.studentId === decodeURIComponent(feesOf[1])));
@@ -122,6 +147,7 @@ const adapter: AxiosAdapter = async (config) => {
     '/approvals/summary': home.approvals,
     '/certificate-stock/held-too-long': home.held,
     '/search/people': home.people,
+    '/availability/settings': home.scheduling,
   };
   return done(answers[path] ?? []);
 };
@@ -129,16 +155,14 @@ const adapter: AxiosAdapter = async (config) => {
 const realAdapter = apiClient.defaults.adapter;
 const realMatchMedia = window.matchMedia;
 
-/** `wide: false` is a phone. */
-export function installHome({ wide = true } = {}) {
+/** `width`: the window, in CSS pixels. `wide: false` is a phone. */
+export function installHome({ wide = true, width = wide ? 1366 : 375 }: { wide?: boolean; width?: number } = {}) {
   resetHome();
   apiClient.defaults.adapter = adapter;
-  window.matchMedia = ((query: string) => ({
-    matches: wide && query.includes('min-width: 1024px'),
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  })) as unknown as typeof window.matchMedia;
+  window.matchMedia = ((query: string) => {
+    const least = query.match(/min-width: (\d+)px/);
+    return { matches: least !== null && width >= Number(least[1]), media: query, addEventListener: () => {}, removeEventListener: () => {} };
+  }) as unknown as typeof window.matchMedia;
 }
 
 export function removeHome() {

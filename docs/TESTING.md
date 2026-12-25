@@ -190,7 +190,7 @@ Work through these in order — later steps assume earlier ones passed. Use the 
 
 **Do:** Land on `/` after login.
 
-**Pass looks like:** The weekday is the title, with today's lessons, "To mark", "Needs you" and "Coming up" under it, without "undefined" or "NaN". No money total. No infinite loading spinners. The full check is §2.142. (The current seed has no lessons pinned to exactly "today" — the seeded lesson dates are relative offsets from `CURRENT_DATE` at the moment `run-seed.js` runs, so what's "on the calendar today" varies lesson-by-lesson; there's no single day guaranteed to show all three instructors booked.)
+**Pass looks like:** The weekday is the title, with the week, today's lessons, "To mark" and "Needs you" under it (on a phone today's lessons and "Coming up", no week), without "undefined" or "NaN". No money total. No infinite loading spinners. The full check is §2.142. (The current seed has no lessons pinned to exactly "today" — the seeded lesson dates are relative offsets from `CURRENT_DATE` at the moment `run-seed.js` runs, so what's "on the calendar today" varies lesson-by-lesson; there's no single day guaranteed to show all three instructors booked.)
 
 **Note:** the seed data's lesson dates are relative to `CURRENT_DATE` at the moment `run-seed.js` runs, not to whenever you happen to be testing. If time has passed since seeding, "today's" seeded lessons will no longer be dated today and the widget will correctly show nothing — re-seed (§1.5) immediately before this check if you need to see it populated.
 
@@ -3985,11 +3985,13 @@ On main's code 12 of 16 failed. No existing test was changed.
 
 ---
 
-### 2.142 Home: today, to mark, needs you (redesign PR 4)
+### 2.142 Home: the week, a day, to mark, needs you (redesign PR 4 and 6)
 
 **Automated** (`cd frontend && npx vitest run src/pages/Dashboard src/components/home src/utils/homeDay src/hooks/useSchoolClock`):
 
-- `Dashboard.test.tsx`: title and counts, buttons by role, booking in place, empty day, next 7 days, phone order and tiles, no revenue shown or requested.
+- `Dashboard.test.tsx`: title and counts, buttons by role, booking in place, no instructors, failed loads, phone order and tiles, no revenue shown or requested.
+- `Dashboard.calendar.test.tsx`: the strip and its counts (also over New Year), picking days and weeks, midnight, open times (also against Lessons), the panel and rescheduling on another day, the next day from 1600px and no request for it below that, roles, other time zones, slow answers.
+- `NeedsYou.test.tsx`: 0 to 10 rows, "more" and its focus, urgent rows.
 - `Dashboard.marking.test.tsx`: To mark equals the Review Queue page; each action's call, dialog, fee sentence, refresh, failure and double click; Correct; the phone sheet.
 - `Dashboard.needsYou.test.tsx`: every warning for owner, admin, staff and viewer, with its count and destination; no refused call.
 - `Dashboard.hostileClock.test.tsx`: a wrong browser clock and zone, midnight with Home open, both daylight-saving days.
@@ -4003,9 +4005,9 @@ They run on `src/test/homePage.tsx`, a fake server that refuses a viewer what th
 cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c playwright.new-home.config.ts --trace off
 ```
 
-`new-home-busy-day.sql` makes 5 instructors and 18 lessons, one at 7 PM and one unmarked from the day before. Owner, staff and viewer are opened in light and dark at 375, 768, 1024, 1366x768 and 1920x1080. A very light, a strong and a very dark school color are checked too. **Pass looks like:** 10 passed: no refused call, no revenue request, no sideways page scroll, targets of 44px, text of 4.5:1, no state word cut off.
+The test itself runs `new-lessons-busy-week.sql` (5 instructors, 18 lessons today, one at 7 PM) and then `new-home-busy-day.sql` (an expired license, a permit, requests). Owner, staff and viewer are opened in light and dark at 375, 768, 1024, 1366x768, 1600x900 and 1920x1080; another day and an empty day too. A very light, a strong and a very dark school color are checked. **Pass looks like:** 14 passed: at 1366 the day needs no sideways scroll and both lists end inside the window, no refused call, no revenue request, no sideways page scroll, targets of 44px, text of 4.5:1, no state word cut off.
 
-**By hand:** open Home as the owner. Mark a lesson as a no-show: the dialog names the student, the time and the fee; the row goes, the block reads "No-show", and "No-show follow-up" appears. Open a completed lesson and use **Correct**. Sign in as the viewer: the same day, and nothing to press but Open.
+**By hand:** open Home as the owner on a laptop. Click another day: its name stands in the card, the title stays on today, and **Today** brings you back. Click an open time: the booking form has that instructor, day and time. Mark a lesson as a no-show: the dialog names the student, the time and the fee; the row goes, the block reads "No-show", and "No-show follow-up" appears. Open a completed lesson and use **Correct**. Sign in as the viewer: the same day, and nothing to press but Open.
 
 ---
 

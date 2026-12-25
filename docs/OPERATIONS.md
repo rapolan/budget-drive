@@ -9,7 +9,7 @@
 ## 1. Daily Operations Workflow
 
 ### Home
-Home is the front desk's page: today's lessons by instructor, the lessons still **To mark**, and what **Needs you** (requests to approve, permits and licenses running out, no-shows and students to follow up, pending payments). It shows no money totals; those are on **Payments**.
+Home is the front desk's page: today's lessons by instructor (on a computer also any other day of the week, with open times to book), the lessons still **To mark**, and what **Needs you** (requests to approve, permits and licenses running out, no-shows and students to follow up, pending payments). It shows no money totals; those are on **Payments**.
 
 **Quick Actions:**
 - **Add Student:** Register new students with their contact and license details.

@@ -64,6 +64,8 @@ const EXPECTED: Record<HomeRole, typeof OFFICE> = {
 
 describe.each(['owner', 'admin', 'staff', 'viewer'] as const)('%s', (role) => {
   beforeEach(() => {
+    // Below 1600px three show at first.
+    installHome({ width: 1600 });
     home.role = role;
     everything();
   });
@@ -105,6 +107,18 @@ describe.each(['owner', 'admin', 'staff', 'viewer'] as const)('%s', (role) => {
 });
 
 describe('Needs you', () => {
+  it('on a laptop: three, then the rest in place; forms held too long and an expired license are always there', async () => {
+    home.role = 'staff';
+    everything();
+    home.licenses = [license('Devon Ashby', -3)];
+    renderHome(<DashboardPage />);
+    const more = await screen.findByRole('button', { name: '6 more' });
+    expect((await rows()).map((r) => r[0])).toEqual(['2 certificate forms held over 45 days', '1 instructor license expired', '2 requests to approve']);
+    await userEvent.click(more);
+    expect(await rows()).toHaveLength(9);
+    expect(within(await section()).getAllByRole('listitem')[3]).toHaveFocus();
+  });
+
   it('an expired license goes up, behind forms held too long, and says how many more are close', async () => {
     everything();
     home.licenses = [license('Devon Ashby', -3), license('Luis Ortega', 30)];

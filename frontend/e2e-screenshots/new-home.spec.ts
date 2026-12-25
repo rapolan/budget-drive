@@ -6,12 +6,14 @@ import { test, expect, type Browser, type Page } from '@playwright/test';
 
 /**
  * Home (docs/ARCHITECTURE.md §104, TESTING.md §2.142) on a busy fake day, as
- * owner, staff and viewer, light and dark, at five sizes: no refused call, no
- * revenue request, no sideways page scroll, 44px targets, 4.5:1 text. Then the
- * writes, on a phone and a laptop.
+ * owner, staff and viewer, light and dark, at six sizes: no refused call, no
+ * revenue request, no sideways scroll, 44px targets, 4.5:1 text, the whole day
+ * and both lists inside 1366x768. Then other days, an empty one, an open time,
+ * and the writes, on a phone and a laptop.
  *
  * Runs against `npm run local-env` only; E2E_DB_URL must point at
- * bdp_local_test, where new-home-busy-day.sql is run first. WRITES. Once in 15
+ * bdp_local_test, where new-lessons-busy-week.sql and new-home-busy-day.sql are
+ * run first. WRITES. Once in 15
  * minutes: a second run passes the API's 500 requests per user, and pages stay
  * empty.
  *
@@ -20,7 +22,7 @@ import { test, expect, type Browser, type Page } from '@playwright/test';
 const OUT = 'e2e-screenshots/__screenshots__/new-home';
 const API = process.env.E2E_API_URL || 'http://127.0.0.1:4100/api/v1';
 const DB_URL = process.env.E2E_DB_URL || '';
-const SIZES = { 375: [375, 812], 768: [768, 1024], 1024: [1024, 768], 1366: [1366, 768], 1920: [1920, 1080] } as const;
+const SIZES = { 375: [375, 812], 768: [768, 1024], 1024: [1024, 768], 1366: [1366, 768], 1600: [1600, 900], 1920: [1920, 1080] } as const;
 type Size = keyof typeof SIZES;
 const ROLES = ['owner', 'staff', 'viewer'] as const;
 type Role = (typeof ROLES)[number];
@@ -44,8 +46,10 @@ test.beforeAll(async ({ request }) => {
   const client = new Client({ connectionString: DB_URL });
   await client.connect();
   try {
-    const sql = fs.readFileSync('e2e-screenshots/new-home-busy-day.sql', 'utf8');
-    await client.query(sql.replaceAll(":'tenant'", `'${sessions.owner.tenantId}'`));
+    for (const file of ['new-lessons-busy-week.sql', 'new-home-busy-day.sql']) {
+      const sql = fs.readFileSync(`e2e-screenshots/${file}`, 'utf8');
+      await client.query(sql.replaceAll(":'tenant'", `'${sessions.owner.tenantId}'`));
+    }
   } finally {
     await client.end();
   }
@@ -93,6 +97,11 @@ const problems = (page: Page) =>
     // A block's state must be readable in full, even on a one-hour lesson.
     for (const el of document.querySelectorAll<HTMLElement>('[data-testid=block-state]'))
       if (el.scrollWidth > el.clientWidth) out.push(`cut off: ${el.textContent}`);
+    for (const el of document.querySelectorAll<HTMLElement>('[data-lesson]'))
+      if (el.scrollHeight > el.clientHeight + 1) out.push(`too low: ${el.textContent} ${el.scrollHeight} > ${el.clientHeight}`);
+    // The whole day fits from 1366px, the 7 PM lesson too.
+    for (const el of document.querySelectorAll<HTMLElement>('[data-testid=day-grid]'))
+      if (window.innerWidth >= 1366 && el.scrollWidth > el.clientWidth) out.push(`the day scrolls: ${el.scrollWidth} > ${el.clientWidth}`);
 
     type Rgba = [number, number, number, number];
     const read = (color: string): Rgba => {
@@ -119,15 +128,28 @@ const problems = (page: Page) =>
     return [...new Set(out)];
   });
 
+/** How far the page goes on below the window. */
+const below = (page: Page) =>
+  page.evaluate(() => {
+    const main = document.querySelector('main')!;
+    return main.scrollHeight - main.clientHeight;
+  });
+const settle = async (page: Page) => {
+  await page.waitForLoadState('networkidle');
+  await page.waitForTimeout(350);
+};
+const strip = (page: Page) => page.getByRole('group', { name: 'Days of the week' });
+
 for (const scheme of ['light', 'dark'] as const) {
   for (const role of ROLES) {
     test(`${role}, ${scheme}, at every size`, async ({ browser }) => {
-      for (const size of [375, 768, 1024, 1366, 1920] as const) {
+      for (const size of [375, 768, 1024, 1366, 1600, 1920] as const) {
         const { page, bad } = await open(browser, role, size, scheme);
         expect(await problems(page), `${size}`).toEqual([]);
         expect(bad, `${size}`).toEqual([]);
+        if (size === 1366 || size === 1920) expect(await below(page), `${size}`).toBeLessThanOrEqual(0);
         await page.screenshot({ path: `${OUT}/${role}-${size}-${scheme}.png` });
-        const writes = page.getByRole('main').getByRole('button', { name: /^(Add a student|Take a payment|Book a lesson|Mark |Completed|No-show:|Cancel:|Dismiss)/ });
+        const writes = page.getByRole('main').getByRole('button', { name: /^(Add a student|Take a payment|Book a lesson|Mark |Completed|No-show:|Cancel:|Dismiss|Open time)/ });
         if (role === 'viewer') await expect(writes).toHaveCount(0);
         else expect(await writes.count()).toBeGreaterThan(2);
         await page.context().close();
@@ -147,14 +169,70 @@ test('readable with a very light, a strong and a very dark school color', async 
   }
 });
 
-test('laptop: the 7 PM lesson is reached inside the card, with the names still in view', async ({ browser }) => {
+test('laptop: the 7 PM lesson is in view without a scroll', async ({ browser }) => {
   const { page } = await open(browser, 'owner', 1366, 'light');
-  await page.getByText('1 later lesson').click();
   await expect(page.getByRole('button', { name: /^Ruby Chen, 7:00 PM/ })).toBeInViewport({ ratio: 1 });
-  await expect(page.getByTestId('day-grid').getByText('Luis Ortega')).toBeInViewport({ ratio: 1 });
-  expect(await problems(page)).toEqual([]);
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: `${OUT}/owner-1366-evening.png` });
+  await expect(page.getByText(/later lesson/)).toHaveCount(0);
+  await page.context().close();
+});
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`another day, an empty day and back, ${scheme}`, async ({ browser }) => {
+    for (const size of [1024, 1366, 1600, 1920] as const) {
+      const { page, bad } = await open(browser, 'owner', size, scheme);
+      const title = await page.getByRole('heading', { level: 1 }).innerText();
+      const days = strip(page).getByRole('button', { name: /day, / });
+      await expect(days).toHaveCount(7);
+      const other = (await days.first().getAttribute('aria-pressed')) === 'true' ? days.nth(1) : days.first();
+      await other.click();
+      await settle(page);
+      await expect(page.getByRole('button', { name: 'Today', exact: true })).toBeVisible();
+      expect(await problems(page), `${size} another day`).toEqual([]);
+      // The name of the day takes a row; both lists still end inside the window.
+      if (size === 1366) {
+        const bottoms = await page.locator('main .page-card').evaluateAll((cards) => cards.map((card) => card.getBoundingClientRect().bottom));
+        expect(Math.max(...bottoms)).toBeLessThanOrEqual(768);
+      }
+      await page.screenshot({ path: `${OUT}/other-day-${size}-${scheme}.png` });
+
+      // Three weeks on nothing is booked, and everyone has open times.
+      for (let i = 0; i < 4; i += 1) await page.getByRole('button', { name: 'Next week' }).click();
+      await strip(page).getByRole('button', { name: /^Wednesday/ }).click();
+      await expect(page.getByText('No lessons on this day')).toBeVisible();
+      await page.getByRole('button', { name: /^Open time/ }).first().waitFor();
+      await settle(page);
+      expect(await problems(page), `${size} empty day`).toEqual([]);
+      await page.screenshot({ path: `${OUT}/empty-day-${size}-${scheme}.png` });
+      expect(await page.getByRole('heading', { level: 1 }).innerText()).toBe(title);
+      await page.getByRole('button', { name: 'Today', exact: true }).click();
+      await expect(page.getByRole('button', { name: /^Ruby Chen, 7:00 PM/ })).toBeVisible();
+      await expect(strip(page).locator('[aria-current=date]')).toBeFocused();
+      expect(bad, `${size}`).toEqual([]);
+      await page.context().close();
+    }
+  });
+}
+
+test('an open time opens the booking form with that time', async ({ browser }) => {
+  const { page, bad } = await open(browser, 'staff', 1366, 'light');
+  await page.getByRole('button', { name: /^Open time, 2:45 PM to 4:45 PM, Dana Kim/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Book a lesson' })).toContainText('2:45 PM to 4:45 PM');
+  await settle(page);
+  await page.screenshot({ path: `${OUT}/staff-1366-open-time.png` });
+  expect(bad).toEqual([]);
+  await page.context().close();
+});
+
+test('big monitor: tomorrow stands under today, and opens in the card', async ({ browser }) => {
+  const { page, bad } = await open(browser, 'owner', 1920, 'light');
+  const next = page.getByRole('region', { name: /^(Tomorrow|\w+day), \d+ lessons?$/ });
+  await expect(next).toBeVisible();
+  await next.getByRole('button', { name: /^Open \w+day$/ }).click();
+  await expect(next).toHaveCount(0);
+  await expect(strip(page).locator('[aria-pressed=true]')).toBeFocused();
+  await settle(page);
+  await page.screenshot({ path: `${OUT}/owner-1920-tomorrow-opened.png` });
+  expect(bad).toEqual([]);
   await page.context().close();
 });
 

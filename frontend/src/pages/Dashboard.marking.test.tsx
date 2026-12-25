@@ -45,18 +45,18 @@ describe('To mark', () => {
     expect([...queue.container.querySelectorAll('.divide-y > div p:first-child')].map((p) => p.textContent)).toEqual(['Leo Grant', 'Nora Hayes', 'Zoe Adams']);
   });
 
-  it('shows five, then the way to all of them', async () => {
+  it('shows three, then the way to all of them', async () => {
     book(...Array.from({ length: 12 }, (_, i) => lessonAt(`Student ${i}`, '08:00', '09:00', { date: `2026-08-0${1 + (i % 9)}` })));
     renderHome(<DashboardPage />);
-    expect(await rows()).toHaveLength(5);
+    expect(await rows()).toHaveLength(3);
     await userEvent.click(screen.getByRole('button', { name: 'See all 12' }));
     expect(place.path).toBe('/review-queue');
   });
 
-  it('five are five, with nothing more to see', async () => {
-    book(...Array.from({ length: 5 }, (_, i) => lessonAt(`Student ${i}`, '08:00', '09:00')));
+  it('three are three, with nothing more to see', async () => {
+    book(...Array.from({ length: 3 }, (_, i) => lessonAt(`Student ${i}`, '08:00', '09:00')));
     renderHome(<DashboardPage />);
-    expect(await rows()).toHaveLength(5);
+    expect(await rows()).toHaveLength(3);
     expect(screen.queryByRole('button', { name: /See all/ })).not.toBeInTheDocument();
   });
 
@@ -122,7 +122,7 @@ describe.each([
     else expect(dialog).not.toHaveTextContent(/fee/);
     expect(asked(call)).toBe(0);
 
-    const reads = ['GET /lessons', 'GET /dashboard/review-queue', 'GET /dashboard/no-show-alerts'];
+    const reads = ['GET /lessons', 'GET /lessons/date-range', 'GET /dashboard/review-queue', 'GET /dashboard/no-show-alerts'];
     const before = reads.map(asked);
     await userEvent.click(within(dialog).getByRole('button', { name: confirm }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

@@ -75,6 +75,9 @@ export function stateOn(lesson: Pick<Lesson, 'status' | 'date' | 'startTime' | '
   return date < today ? 'mark' : 'upcoming';
 }
 
+/** Counts as a lesson of its day: cancelled and no-show ones don't. */
+export const takesPlace = ({ status }: Pick<Lesson, 'status'>) => status === 'scheduled' || status === 'completed';
+
 /** Scheduled, and not started yet at the school. */
 export function canReschedule(lesson: Pick<Lesson, 'status' | 'date' | 'startTime'>, { today, time }: SchoolClock): boolean {
   if (lesson.status !== 'scheduled' || !today) return false;

@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate, type Location } from 'react-router-dom';
 import { Search } from 'lucide-react';
-import { instructorsApi, lessonsApi, schedulingApi, studentsApi } from '@/api';
+import { instructorsApi, schedulingApi, studentsApi } from '@/api';
 import type { Lesson } from '@/types';
 import { DateNav, DayPicker, InstructorFilter, LessonsLoading, ViewSwitch } from '@/components/calendar/CalendarControls';
 import { LessonsList } from '@/components/calendar/LessonsList';
@@ -22,6 +22,7 @@ import { LessonDetailsPanel } from '@/components/lessons/LessonDetailsPanel';
 import { SmartBookingForm } from '@/components/scheduling/SmartBookingForm';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCalendarKeys } from '@/hooks/useCalendarKeys';
+import { useLessonsRange } from '@/hooks/useLessonsRange';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useOpenTimes } from '@/hooks/useOpenTimes';
 import { useSchoolClock } from '@/hooks/useSchoolClock';
@@ -126,12 +127,7 @@ export const LessonsPage: React.FC = () => {
 
   // A week at a time, or the weeks a month is on; a day comes with its week.
   const range: DateRange | null = !date || view === 'list' ? null : view === 'month' ? monthSheet(date) : weekOf(date);
-  const lessonsQuery = useQuery({
-    queryKey: ['lessons', 'range', range?.start, range?.end],
-    queryFn: async () => ({ ...range!, lessons: (await lessonsApi.getByDateRange(range!.start, range!.end)).data ?? [] }),
-    enabled: range !== null,
-    placeholderData: keepPreviousData,
-  });
+  const lessonsQuery = useLessonsRange(range, { keepLast: true });
   const got = lessonsQuery.data;
 
   // Until the dates asked for are here, the last ones stay, under their own
