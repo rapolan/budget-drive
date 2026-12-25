@@ -4221,6 +4221,27 @@ It sets the pictures' day of 18 lessons with the school's clock in the morning, 
 6. Open `/students/` with an id that doesn't exist. **Pass looks like:** "This student wasn't found" and "Go to Students".
 7. Open Ella Wallace (archived). **Pass looks like:** "Archived" under the name, and no payment or booking button.
 
+### 2.153 One part of a student at a time (feat/student-edit-parts)
+
+**Automated, backend** (needs `TEST_DATABASE_URL`): `cd backend && npx vitest run studentEditPartsRealDb`
+
+- With the bodies the panels really send: two people change the phone and the address of one student and both are kept; every field, dates included, emptied with `null` and nothing else moved; the reasons for an adult without an email, permit dates in the wrong order and hours locked by a certificate; owner, admin and staff can, viewer and instructor get 403; another school's student is a 404.
+
+**Automated, frontend:** `cd frontend && npx vitest run src/pages/Student src/utils/studentCards src/hooks src/components/lessons/LessonDetailsPanel` (also with `TZ=America/Los_Angeles`)
+
+- `Student.edit.test.tsx`: only what changed is sent, field by field; nothing changed sends nothing; a student read again overwrites nothing typed; every refusal with what was typed still there; double click, failure and trying again; every way out, the phone's Back too; guardians; who can edit; the four small fixes.
+- `studentCards.test.ts`: the ring of completed and dropped students. `useVisibleArea.test.tsx`: what a phone's keyboard leaves free.
+
+**By hand** (local fake data, `npm run local-env`):
+1. Open Priya Anand as owner in one browser and as staff in another. Open Contact and address in both. Change the phone in one and save, then the street in the other and save. **Pass looks like:** both new values on the page, and "Contact and address saved".
+2. Change something, then press X, Escape, outside the panel, and on a phone Back. **Pass looks like:** "Leave without saving?" each time. "Keep editing" has everything still there.
+3. Open Victoria Simmons, Contact and address, Edit Gary Simmons. **Pass looks like:** it says that Gary is also the guardian of Penelope Simmons.
+4. Add a guardian with the phone of someone on file. **Pass looks like:** the question whether to link to them or create a separate record. Nothing is linked before you choose.
+5. In Permit and DMV put the expiration before the issue date and save. **Pass looks like:** the reason under the date, and the date still there.
+6. On a real phone open Notes and tap in the text. **Pass looks like:** Save stays above the keyboard.
+7. Open Naomi Frasier. **Pass looks like:** a full green ring with a check mark. Ella Wallace (archived) has no "Book lesson" in "…".
+8. On a phone 320px wide open a booked lesson. **Pass looks like:** Complete, No-show and Cancel lesson all on the screen.
+
 ---
 
 ## 3. Known issues to route around
