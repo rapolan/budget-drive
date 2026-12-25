@@ -197,6 +197,8 @@ describe.each(['owner', 'admin', 'staff'] as HomeRole[])('what %s can do in the 
     expect(beside).not.toHaveTextContent('What happened?');
     press('Correct', beside);
     press('No-show', await dialog('Correct this lesson'));
+    // First the lesson's fees are looked up (§107).
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Mark no-show' })).toBeEnabled());
     press('Mark no-show');
     await waitFor(() => expect(sent(`POST /lessons/${lesson.id}/no-show`).map((c) => c.body)).toEqual([{ allowCorrection: true }]));
   });

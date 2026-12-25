@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
+import { mockQuery, resetMockQuery, queryResult, mockBookingGetClient } from './mocks/database';
 import { AppError } from '../middleware/errorHandler';
 
-vi.mock('../config/database', () => ({ query: mockQuery }));
+vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockBookingGetClient }));
 
 const TENANT_ID = 'tenant-abc';
 const LESSON_ID = 'lesson-1';
@@ -51,7 +51,7 @@ describe('lessonService - status transitions record reviewer and timestamp', () 
     const { completeLesson } = await import('../services/lessonService');
 
     mockQuery
-      .mockResolvedValueOnce(queryResult([lessonRow()])) // assertLessonReviewable's getLessonById
+      .mockResolvedValueOnce(queryResult([lessonRow()])) // the lesson as stored
       .mockResolvedValueOnce(
         queryResult([lessonRow({ status: 'completed', completion_verified: true, reviewed_by: USER_ID, reviewed_at: new Date('2026-08-11') })])
       ); // the UPDATE ... RETURNING *
@@ -72,10 +72,11 @@ describe('lessonService - status transitions record reviewer and timestamp', () 
     const { noShowLesson } = await import('../services/lessonService');
 
     mockQuery
-      .mockResolvedValueOnce(queryResult([lessonRow()])) // assertLessonReviewable
+      .mockResolvedValueOnce(queryResult([lessonRow()])) // the lesson as stored
       .mockResolvedValueOnce(
         queryResult([lessonRow({ status: 'no_show', reviewed_by: USER_ID, reviewed_at: new Date('2026-08-11') })])
       ) // UPDATE ... RETURNING *
+      .mockResolvedValueOnce(queryResult([])) // school settings: no row, so no fee
       .mockResolvedValueOnce(queryResult([{ full_name: 'Test Student' }])) // student name lookup for notification
       .mockResolvedValueOnce(queryResult([{ id: 'notif-1' }])); // createNoShowNotification's INSERT
 
@@ -94,10 +95,11 @@ describe('lessonService - status transitions record reviewer and timestamp', () 
     const { cancelLesson } = await import('../services/lessonService');
 
     mockQuery
-      .mockResolvedValueOnce(queryResult([lessonRow()])) // assertLessonReviewable
+      .mockResolvedValueOnce(queryResult([lessonRow()])) // the lesson as stored
       .mockResolvedValueOnce(
         queryResult([lessonRow({ status: 'cancelled', reviewed_by: USER_ID, reviewed_at: new Date('2026-08-11') })])
       ) // UPDATE ... RETURNING *
+      .mockResolvedValueOnce(queryResult([])) // school settings: no row, so no fee
       .mockResolvedValueOnce(queryResult([{ email: 'student@example.com' }])) // student email
       .mockResolvedValueOnce(queryResult([{ email: 'instructor@example.com' }])) // instructor email
       .mockResolvedValueOnce(queryResult([])) // notification_queue insert (student)
@@ -117,7 +119,7 @@ describe('lessonService - status transitions record reviewer and timestamp', () 
 
     // Cancellation-email recipient lookups are tenant-scoped
     // (fix/notifications-tenant-scoping-and-roles).
-    for (const [sql, params] of [mockQuery.mock.calls[2], mockQuery.mock.calls[3]]) {
+    for (const [sql, params] of [mockQuery.mock.calls[3], mockQuery.mock.calls[4]]) {
       expect(sql).toMatch(/^SELECT email FROM (students|instructors) WHERE id = \$1 AND tenant_id = \$2$/);
       expect((params as unknown[])[1]).toBe(TENANT_ID);
     }
@@ -186,7 +188,7 @@ describe('lessonService - status transition guard rejects an already-terminal le
 
   it('throws 404 when the lesson does not exist for this tenant', async () => {
     const { completeLesson } = await import('../services/lessonService');
-    mockQuery.mockResolvedValueOnce(queryResult([])); // getLessonById finds nothing
+    mockQuery.mockResolvedValueOnce(queryResult([])); // the first read finds nothing
 
     await expect(completeLesson(LESSON_ID, TENANT_ID, USER_ID)).rejects.toMatchObject({
       statusCode: 404,
@@ -209,7 +211,10 @@ describe('lessonService - allowCorrection bypasses the terminal-status guard', (
   it('completeLesson with allowCorrection=true succeeds on an already-cancelled lesson', async () => {
     const { completeLesson } = await import('../services/lessonService');
     mockQuery
-      .mockResolvedValueOnce(queryResult([lessonRow({ status: 'cancelled' })])) // assertLessonReviewable
+      .mockResolvedValueOnce(queryResult([lessonRow({ status: 'cancelled' })])) // the lesson as stored
+      .mockResolvedValueOnce(queryResult([])) // another lesson of the instructor at that time (§107)
+      .mockResolvedValueOnce(queryResult([])) // ... of the student
+      .mockResolvedValueOnce(queryResult([])) // ... of the car
       .mockResolvedValueOnce(queryResult([lessonRow({ status: 'completed', completion_verified: true })])); // UPDATE (no fee-flag side effect since §72)
 
     const lesson = await completeLesson(LESSON_ID, TENANT_ID, USER_ID, true);
@@ -228,12 +233,12 @@ describe('lessonService - allowCorrection bypasses the terminal-status guard', (
   it('noShowLesson with allowCorrection=true succeeds on an already-completed lesson AND still fires the fee-flag side effect', async () => {
     const { noShowLesson } = await import('../services/lessonService');
     mockQuery
-      .mockResolvedValueOnce(queryResult([lessonRow({ status: 'completed' })])) // assertLessonReviewable
+      .mockResolvedValueOnce(queryResult([lessonRow({ status: 'completed' })])) // the lesson as stored
       .mockResolvedValueOnce(queryResult([lessonRow({ status: 'no_show' })])) // UPDATE
-      .mockResolvedValueOnce(queryResult([{ full_name: 'Test Student' }])) // student name lookup for notification
-      .mockResolvedValueOnce(queryResult([{ id: 'notif-1' }])) // createNoShowNotification's INSERT
       .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, cancellation_fee_amount: '50.00' }])) // getTenantSettings for fee flag
-      .mockResolvedValueOnce(queryResult([{ id: 'flag-1', status: 'outstanding' }])); // fee_flags INSERT
+      .mockResolvedValueOnce(queryResult([{ id: 'flag-1', status: 'outstanding' }])) // fee_flags INSERT
+      .mockResolvedValueOnce(queryResult([{ full_name: 'Test Student' }])) // student name lookup for notification
+      .mockResolvedValueOnce(queryResult([{ id: 'notif-1' }])); // createNoShowNotification's INSERT
 
     const lesson = await noShowLesson(LESSON_ID, TENANT_ID, USER_ID, true);
     expect(lesson.status).toBe('no_show');
@@ -247,7 +252,7 @@ describe('lessonService - allowCorrection bypasses the terminal-status guard', (
   it('cancelLesson with allowCorrection=true succeeds on an already-no_show lesson', async () => {
     const { cancelLesson } = await import('../services/lessonService');
     mockQuery
-      .mockResolvedValueOnce(queryResult([lessonRow({ status: 'no_show' })])) // assertLessonReviewable
+      .mockResolvedValueOnce(queryResult([lessonRow({ status: 'no_show' })])) // the lesson as stored
       .mockResolvedValueOnce(queryResult([lessonRow({ status: 'cancelled' })])) // UPDATE
       .mockResolvedValueOnce(queryResult([{ email: 'student@example.com' }]))
       .mockResolvedValueOnce(queryResult([{ email: 'instructor@example.com' }]))

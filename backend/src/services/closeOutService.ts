@@ -544,9 +544,11 @@ export async function closeOutStudent(
       await queueLessonCancellationNotices(client, tenantId, lesson, { student: false, instructor: true });
     }
     await cancelPendingLessonReminders(client, tenantId, cancelled.map((l) => l.id));
+    let feeFlagsCreated = 0;
     for (const lessonId of feeLessonIds) {
       const lesson = lateLessons.get(lessonId) as FutureLesson;
-      await feeFlagService.createFeeFlag(
+      // null: the lesson already has a fee, and never gets a second (§107).
+      const flag = await feeFlagService.createFeeFlag(
         tenantId,
         studentId,
         lesson.enrollmentId,
@@ -555,6 +557,7 @@ export async function closeOutStudent(
         `Late cancellation (dropped: ${CLOSE_OUT_REASON_LABELS[reasonCode]})`,
         client
       );
+      if (flag) feeFlagsCreated += 1;
     }
     if (studentNotified) {
       // ONE summary email listing every cancelled lesson (rendered from
@@ -581,7 +584,7 @@ export async function closeOutStudent(
       pastLessonsKept: state.pastLessonsKept,
       amountOwed: state.totalOwed,
       amountCredit: state.totalCredit,
-      feeFlagsCreated: feeLessonIds.length,
+      feeFlagsCreated,
       studentNotified,
     };
   } catch (error) {

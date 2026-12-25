@@ -604,6 +604,19 @@ export const validateOptionalPhone = (field: string = 'phone') => {
   };
 };
 
+// An optional true/false. undefined and null both mean "not provided" (a null
+// is removed from the body); "true", 1 and everything else is a 400.
+export const validateOptionalBoolean = (field: string) => {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const value = req.body?.[field];
+    if (value === null) delete req.body[field];
+    else if (value !== undefined && typeof value !== 'boolean') {
+      throw new AppError(`${field} must be true or false`, 400);
+    }
+    next();
+  };
+};
+
 // Optional free text (e.g. the instructor's after-lesson note, §72). Absent
 // (undefined) passes through untouched; null or blank becomes null ("no
 // note"); otherwise trimmed and at most `maxLength` characters. Mutates

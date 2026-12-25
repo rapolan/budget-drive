@@ -145,8 +145,13 @@ const tenantTimezone = async (tenantId: string): Promise<string> => {
 
 /**
  * Creates an outstanding fee flag for a student, sourced from a specific
- * lesson. Internal - called only from lessonService's status-transition
- * side effects (no-show, or a cancellation inside the fee window).
+ * lesson. Internal - called only from a lesson's no-show or cancellation
+ * (lessonService, and Drop student).
+ *
+ * A lesson has at most one fee that is outstanding or paid, whatever its
+ * reason (§107): when it has one, nothing is added and this returns null. A
+ * waived fee doesn't count. The caller's transaction must hold the lesson row
+ * (FOR UPDATE), or two callers could both find none.
  */
 export const createFeeFlag = async (
   tenantId: string,
@@ -158,18 +163,24 @@ export const createFeeFlag = async (
   // A transaction client (Close out creates its ticked late-cancellation
   // flags inside its own transaction). Defaults to the pool.
   db: Queryable = poolQueryable
-): Promise<FeeFlag> => {
+): Promise<FeeFlag | null> => {
   logger.info('Creating fee flag', { tenantId, studentId, enrollmentId, lessonId, amount, reason });
 
   // The payee is fixed now, from the school's setting at this moment (§72);
   // 'instructor' is tenant_settings' own default when there is no row.
   const result = await db.query(
     `INSERT INTO fee_flags (tenant_id, student_id, enrollment_id, lesson_id, amount, reason, status, payee)
-     VALUES ($1, $2, $3, $4, $5, $6, 'outstanding',
-             COALESCE((SELECT ts.cancellation_fee_payee FROM tenant_settings ts WHERE ts.tenant_id = $1), 'instructor'))
+     SELECT $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::numeric, $6::text, 'outstanding',
+            COALESCE((SELECT ts.cancellation_fee_payee FROM tenant_settings ts WHERE ts.tenant_id = $1), 'instructor')
+      WHERE NOT EXISTS (SELECT 1 FROM fee_flags f WHERE f.lesson_id = $4 AND f.tenant_id = $1
+                          AND f.status IN ('outstanding', 'paid', 'paid_to_instructor', 'cleared'))
      RETURNING *`,
     [tenantId, studentId, enrollmentId, lessonId, amount, reason]
   );
+  if (result.rows.length === 0) {
+    logger.info('The lesson already has a fee - none added', { tenantId, lessonId });
+    return null;
+  }
 
   return keysToCamel(result.rows[0]) as FeeFlag;
 };
@@ -573,7 +584,7 @@ export const markStudentFeesPaid = async (
     const dbQuery = client.query.bind(client) as typeof query;
 
     const outstanding = await dbQuery(
-      `SELECT * FROM fee_flags WHERE tenant_id = $1 AND student_id = $2 AND status = 'outstanding' FOR UPDATE`,
+      `SELECT * FROM fee_flags WHERE tenant_id = $1 AND student_id = $2 AND status = 'outstanding' ORDER BY id FOR UPDATE`,
       [tenantId, studentId]
     );
     if (outstanding.rows.length === 0) {

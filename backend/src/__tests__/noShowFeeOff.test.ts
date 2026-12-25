@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
-import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
+import { mockQuery, resetMockQuery, queryResult, mockBookingGetClient } from './mocks/database';
 
 /**
  * A school can turn the no-show fee off (fix/phase1-polish,
@@ -14,7 +14,7 @@ import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
  * before. Fees already recorded are never changed by the setting.
  */
 
-vi.mock('../config/database', () => ({ query: mockQuery }));
+vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockBookingGetClient }));
 vi.mock('../services/treasuryService', () => ({ default: { createTransaction: vi.fn() } }));
 vi.mock('../services/Ledger', () => ({ ledger: { anchorAction: vi.fn(), recordPayment: vi.fn() } }));
 vi.mock('../services/lessonInviteService', () => ({
@@ -72,14 +72,17 @@ describe('Settings: a $0 Cancellation / No-Show Fee saves (= no fee)', () => {
   });
 });
 
+// In the order the service asks: the lesson, its new status, then the fee, all
+// in one transaction, and the notifications after it (§107).
+const feeStep = (feeAmount: string | null) => [
+  [{ tenant_id: TENANT_ID, timezone: 'UTC', cancellation_fee_window_hours: 24, cancellation_fee_amount: feeAmount }], // getTenantSettings
+  ...(Number(feeAmount) > 0 ? [[{ id: 'flag-1', amount: feeAmount, status: 'outstanding' }]] : []), // fee_flags INSERT
+];
+const answer = (answers: object[][]) => answers.forEach((rows) => mockQuery.mockResolvedValueOnce(queryResult(rows)));
+
 function noShowSequence(feeAmount: string | null) {
-  mockQuery
-    .mockResolvedValueOnce(queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, enrollment_id: ENROLLMENT_ID, status: 'scheduled' }])) // assertLessonReviewable
-    .mockResolvedValueOnce(queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, enrollment_id: ENROLLMENT_ID, status: 'no_show' }])) // UPDATE lessons
-    .mockResolvedValueOnce(queryResult([{ full_name: 'Jane Doe' }])) // student name (notification)
-    .mockResolvedValueOnce(queryResult([{ id: 'notif-1' }])) // notification INSERT
-    .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, cancellation_fee_amount: feeAmount }])) // getTenantSettings
-    .mockResolvedValueOnce(queryResult([{ id: 'flag-1', amount: feeAmount, status: 'outstanding' }])); // fee_flags INSERT (if made)
+  const lesson = { id: LESSON_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, enrollment_id: ENROLLMENT_ID };
+  answer([[{ ...lesson, status: 'scheduled', existing_date_text: '2026-01-05' }], [{ ...lesson, status: 'no_show' }], ...feeStep(feeAmount), [{ full_name: 'Jane Doe' }], [{ id: 'notif-1' }]]);
 }
 
 describe('no-show', () => {
@@ -113,18 +116,12 @@ describe('no-show', () => {
 });
 
 function cancelSequence(feeAmount: string) {
-  const startInstant = new Date(Date.now() + 5 * 60 * 60 * 1000); // inside a 24 h window
-  mockQuery
-    .mockResolvedValueOnce(queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, enrollment_id: ENROLLMENT_ID, status: 'scheduled' }]))
-    .mockResolvedValueOnce(queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, enrollment_id: ENROLLMENT_ID, status: 'cancelled', date: startInstant, start_time: startInstant.toISOString().slice(11, 19) }]))
-    .mockResolvedValueOnce(queryResult([{ email: 'student@example.com' }]))
-    .mockResolvedValueOnce(queryResult([{ email: 'instructor@example.com' }]))
-    .mockResolvedValueOnce(queryResult([]))
-    .mockResolvedValueOnce(queryResult([]))
-    .mockResolvedValueOnce(queryResult([]))
-    .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, timezone: 'UTC', cancellation_fee_window_hours: 24, cancellation_fee_amount: feeAmount }]))
-    .mockResolvedValueOnce(queryResult([{ date: startInstant.toISOString().slice(0, 10) }]))
-    .mockResolvedValueOnce(queryResult([{ id: 'flag-1', amount: feeAmount, status: 'outstanding' }]));
+  const start = new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString(); // inside a 24 h window
+  const lesson = {
+    id: LESSON_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, enrollment_id: ENROLLMENT_ID,
+    existing_date_text: start.slice(0, 10), start_time: start.slice(11, 19),
+  };
+  answer([[{ ...lesson, status: 'scheduled' }], [{ ...lesson, status: 'cancelled' }], ...feeStep(feeAmount), [{ email: 'student@example.com' }], [{ email: 'instructor@example.com' }], [], [], []]);
 }
 
 describe('late cancellation (same amount)', () => {

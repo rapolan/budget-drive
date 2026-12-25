@@ -14,6 +14,7 @@ import {
   validateRequired,
   validateRequiredOneOf,
   validateOneOf,
+  validateOptionalBoolean,
   validateOptionalText,
   validateSearchTextQuery,
   validateOptionalDateBoundsQuery,
@@ -135,6 +136,9 @@ router.post(
   // Optional after-lesson note (§72) - the instructor's own; the controller
   // refuses one from the office with 403 before anything changes.
   validateOptionalText('instructorNote', INSTRUCTOR_NOTE_MAX, 'After-lesson note'),
+  // Correcting a no-show may waive its unpaid fee too (§107) - owner/admin only,
+  // checked in the controller.
+  validateOptionalBoolean('waiveFee'),
   lessonController.completeLesson
 );
 
@@ -167,6 +171,7 @@ router.post(
   // sent it must be one of the two codes. An instructor must send one; the
   // controller enforces that after its own-lesson check.
   validateOneOf('cancelReason', CANCEL_REASONS, { required: false }),
+  validateOptionalBoolean('waiveFee'),
   lessonController.cancelLesson
 );
 

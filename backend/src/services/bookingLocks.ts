@@ -31,6 +31,24 @@ export function bookingLockKeys(tenantId: string, { date, instructorId, studentI
   return [...new Set(keys)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
+/** Runs `work` in one transaction, on one connection. */
+export async function withTransaction<T>(work: (db: Queryable) => Promise<T>): Promise<T> {
+  const client = await getClient();
+  let broken: Error | undefined;
+  try {
+    await client.query('BEGIN');
+    const result = await work(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    // If even the rollback fails, the connection is closed, which frees its locks.
+    await client.query('ROLLBACK').catch((rollbackError: Error) => { broken = rollbackError; });
+    throw error;
+  } finally {
+    client.release(broken);
+  }
+}
+
 /**
  * Runs `work` in one transaction that holds the locks. `work` must use only
  * the client it is given: asking the pool for a second connection while
@@ -42,22 +60,11 @@ export async function withBookingLocks<T>(
   target: BookingLockTarget,
   work: (db: Queryable) => Promise<T>
 ): Promise<T> {
-  const client = await getClient();
-  let broken: Error | undefined;
-  try {
-    await client.query('BEGIN');
+  return withTransaction(async (db) => {
     // One statement each: the order must not be the planner's to choose.
     for (const key of bookingLockKeys(tenantId, target)) {
-      await client.query('SELECT pg_advisory_xact_lock($1::bigint)', [key.toString()]);
+      await db.query('SELECT pg_advisory_xact_lock($1::bigint)', [key.toString()]);
     }
-    const result = await work(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    // If even the rollback fails, the connection is closed, which frees its locks.
-    await client.query('ROLLBACK').catch((rollbackError: Error) => { broken = rollbackError; });
-    throw error;
-  } finally {
-    client.release(broken);
-  }
+    return work(db);
+  });
 }

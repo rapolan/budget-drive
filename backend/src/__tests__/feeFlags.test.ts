@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { mockQuery, resetMockQuery, queryResult, mockGetClient, mockClientQuery, mockClientRelease, resetMockClient } from './mocks/database';
+import { mockQuery, resetMockQuery, queryResult, mockGetClient, mockClientQuery, mockClientRelease, resetMockClient, mockBookingGetClient } from './mocks/database';
 
 vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockGetClient }));
 
@@ -315,18 +315,19 @@ describe('feeFlagService', () => {
 describe('lessonService fee-flag side effects', () => {
   beforeEach(() => {
     resetMockQuery();
+    mockGetClient.mockImplementation(mockBookingGetClient as never);
   });
 
   it('noShowLesson sets an outstanding fee flag using the tenant cancellation fee amount', async () => {
     const { noShowLesson } = await import('../services/lessonService');
 
     mockQuery
-      .mockResolvedValueOnce(queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, enrollment_id: ENROLLMENT_ID, status: 'scheduled' }])) // assertLessonReviewable
+      .mockResolvedValueOnce(queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, enrollment_id: ENROLLMENT_ID, status: 'scheduled' }])) // the lesson as stored
       .mockResolvedValueOnce(queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, enrollment_id: ENROLLMENT_ID, status: 'no_show' }])) // UPDATE lessons
-      .mockResolvedValueOnce(queryResult([{ full_name: 'Jane Doe' }])) // student name lookup for notification
-      .mockResolvedValueOnce(queryResult([{ id: 'notif-1' }])) // notification INSERT
       .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, cancellation_fee_amount: '75.00' }])) // getTenantSettings for fee flag
-      .mockResolvedValueOnce(queryResult([feeFlagRow({ amount: '75.00' })])); // fee_flags INSERT
+      .mockResolvedValueOnce(queryResult([feeFlagRow({ amount: '75.00' })])) // fee_flags INSERT
+      .mockResolvedValueOnce(queryResult([{ full_name: 'Jane Doe' }])) // student name lookup for notification
+      .mockResolvedValueOnce(queryResult([{ id: 'notif-1' }])); // notification INSERT
 
     await noShowLesson(LESSON_ID, TENANT_ID, USER_ID);
 
@@ -342,7 +343,7 @@ describe('lessonService fee-flag side effects', () => {
     const { completeLesson } = await import('../services/lessonService');
 
     mockQuery
-      .mockResolvedValueOnce(queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, status: 'scheduled' }])) // assertLessonReviewable
+      .mockResolvedValueOnce(queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, status: 'scheduled' }])) // the lesson as stored
       .mockResolvedValueOnce(queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, status: 'completed' }])); // UPDATE lessons
 
     await completeLesson(LESSON_ID, TENANT_ID, USER_ID);
@@ -355,20 +356,14 @@ describe('lessonService fee-flag side effects', () => {
 
   describe('cancelLesson fee-window check', () => {
     function cancelMockSequence(lessonRow: Record<string, unknown> & { date: Date }, settingsRow: Record<string, unknown>) {
+      // The day is read as text (existing_date_text), never as a JS Date (timezone-audit).
+      const stored = { ...lessonRow, enrollment_id: ENROLLMENT_ID, existing_date_text: lessonRow.date.toISOString().slice(0, 10) };
       mockQuery
-        .mockResolvedValueOnce(queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, enrollment_id: ENROLLMENT_ID, status: 'scheduled' }])) // assertLessonReviewable
-        .mockResolvedValueOnce(queryResult([{ enrollment_id: ENROLLMENT_ID, ...lessonRow }])) // UPDATE lessons
-        .mockResolvedValueOnce(queryResult([{ email: 'student@example.com' }])) // student email
-        .mockResolvedValueOnce(queryResult([{ email: 'instructor@example.com' }])) // instructor email
-        .mockResolvedValueOnce(queryResult([])) // notification_queue insert (student)
-        .mockResolvedValueOnce(queryResult([])) // notification_queue insert (instructor)
-        .mockResolvedValueOnce(queryResult([])) // cancel pending reminders
-        .mockResolvedValueOnce(queryResult([settingsRow])) // getTenantSettings for fee-window check
-        // timezone-audit: cancelLesson's fee-window check now reads the
-        // lesson's date via its own dedicated `SELECT date::text` query,
-        // never a JS Date pg would otherwise parse - same date value the
-        // lessonRow above already carries, read as a plain string.
-        .mockResolvedValueOnce(queryResult([{ date: lessonRow.date.toISOString().slice(0, 10) }])); // SELECT date::text
+        .mockResolvedValueOnce(queryResult([{ ...stored, status: 'scheduled' }])) // the lesson as stored
+        .mockResolvedValueOnce(queryResult([stored])) // UPDATE lessons
+        .mockResolvedValueOnce(queryResult([settingsRow])); // getTenantSettings for fee-window check
+      // Then the fee INSERT, if any, and the notifications (an empty answer is enough for each).
+      mockQuery.mockResolvedValue(queryResult([]));
     }
 
     it('a cancellation inside the fee window sets a flag', async () => {

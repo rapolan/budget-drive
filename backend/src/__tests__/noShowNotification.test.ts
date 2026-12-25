@@ -46,10 +46,11 @@ describe('no-show notification creation', () => {
 
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, status: 'scheduled' }])
-    ); // assertLessonReviewable's getLessonById
+    ); // the lesson as stored
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, status: 'no_show' }])
     ); // UPDATE lessons
+    mockQuery.mockResolvedValueOnce(queryResult([])); // school settings: no row, so no fee
     mockQuery.mockResolvedValueOnce(queryResult([{ full_name: 'Jane Doe' }])); // student name lookup
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: NOTIFICATION_ID, tenant_id: TENANT_ID, user_id: 'staff-1', type: 'follow_up_due' }])

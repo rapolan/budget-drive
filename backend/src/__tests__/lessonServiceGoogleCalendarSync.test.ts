@@ -140,8 +140,8 @@ describe('lessonService.ts - Google Calendar sync hook points never block the re
 
     mockQuery
       .mockResolvedValueOnce(
-        queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, instructor_id: INSTRUCTOR_ID, status: 'scheduled' }])
-      ) // assertLessonReviewable -> getLessonById
+        queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, instructor_id: INSTRUCTOR_ID, status: 'scheduled', existing_date_text: '2026-09-23', start_time: '13:00:00' }])
+      ) // the lesson as stored
       .mockResolvedValueOnce(
         queryResult([{
           id: LESSON_ID,
@@ -154,10 +154,10 @@ describe('lessonService.ts - Google Calendar sync hook points never block the re
           end_time: '14:00:00',
         }])
       ) // the cancel UPDATE ... RETURNING
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles', cancellation_fee_window_hours: 0, cancellation_fee_amount: 0 }])) // getTenantSettings (fee window check)
       .mockResolvedValueOnce(queryResult([{ email: null }])) // student email lookup
       .mockResolvedValueOnce(queryResult([{ email: null }])) // instructor email lookup
-      .mockResolvedValueOnce(queryResult([])) // reminder cancellation UPDATE
-      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles', cancellation_fee_window_hours: 0, cancellation_fee_amount: 0 }])); // getTenantSettings (fee window check)
+      .mockResolvedValueOnce(queryResult([])); // reminder cancellation UPDATE
 
     await cancelLesson(LESSON_ID, TENANT_ID, 'user-1');
 

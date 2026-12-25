@@ -61,8 +61,9 @@ export const lessonsApi = {
   // as opposed to a normal cancel, which must still 409 on a double-click.
   // `cancelReason` (§71): sent only by the instructor's cancel dialog, where
   // it is required; the office's cancel sends just { allowCorrection }.
-  cancel: async (id: string, allowCorrection = false, cancelReason?: CancelReason) => {
-    const body = cancelReason ? { allowCorrection, cancelReason } : { allowCorrection };
+  // `waiveFee` is only sent where the person was asked (§107).
+  cancel: async (id: string, allowCorrection = false, cancelReason?: CancelReason, waiveFee?: boolean) => {
+    const body = { allowCorrection, ...(cancelReason && { cancelReason }), ...(waiveFee !== undefined && { waiveFee }) };
     const response = await apiClient.post<ApiResponse<Lesson>>(`/lessons/${id}/cancel`, body);
     return response.data;
   },
@@ -118,8 +119,12 @@ export const lessonsApi = {
   // instructorNote: the instructor's optional after-lesson note (§72), sent
   // only from the instructor's complete dialog - null when left blank.
   // The office never sends one.
-  complete: async (id: string, allowCorrection = false, instructorNote?: string | null) => {
-    const body = instructorNote === undefined ? { allowCorrection } : { allowCorrection, instructorNote };
+  complete: async (id: string, allowCorrection = false, instructorNote?: string | null, waiveFee?: boolean) => {
+    const body = {
+      allowCorrection,
+      ...(instructorNote !== undefined && { instructorNote }),
+      ...(waiveFee !== undefined && { waiveFee }),
+    };
     const response = await apiClient.post<ApiResponse<Lesson>>(`/lessons/${id}/complete`, body);
     return response.data;
   },

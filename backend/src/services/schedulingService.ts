@@ -26,6 +26,7 @@ import {
   addTenantDays,
   zonedWallClockToUtc,
   parseTenantDateOnly,
+  formatWallClockTime12h,
 } from '../utils/tenantTime';
 import {
   HOLDS_ITS_TIME_SQL,
@@ -580,6 +581,63 @@ export const checkSchedulingConflicts = async (
   }
 
   return conflicts;
+};
+
+export interface LessonTime {
+  id: string;
+  instructorId: string;
+  studentId: string;
+  vehicleId: string | null;
+  /** The school's calendar day, YYYY-MM-DD, and wall-clock times. */
+  date: string;
+  startTime: string;
+  endTime: string;
+}
+
+/**
+ * Who already has another lesson at this lesson's time, in words for the
+ * person correcting it (§107). Overlap only: end to start is fine, and hours,
+ * time off, buffer and daily maximum are not looked at. Run it on the client
+ * that holds the booking locks.
+ */
+export const findOverlaps = async (tenantId: string, lesson: LessonTime, db: Queryable): Promise<SchedulingConflict[]> => {
+  const inTheWay = async (column: 'instructor_id' | 'vehicle_id' | 'student', value: string) => {
+    const { rows } = await db.query(
+      `SELECT id, start_time::text AS start_time, end_time::text AS end_time FROM lessons
+       WHERE tenant_id = $1 AND date = $2 AND id != $3 AND ${HOLDS_ITS_TIME_SQL}
+       AND start_time < $5 AND end_time > $4
+       AND ${column === 'student' ? 'enrollment_id IN (SELECT id FROM enrollments WHERE student_id = $6 AND tenant_id = $1)' : `${column} = $6`}
+       ORDER BY start_time, id LIMIT 1`,
+      [tenantId, lesson.date, lesson.id, lesson.startTime, lesson.endTime, value]
+    );
+    return rows[0] as { id: string; start_time: string; end_time: string } | undefined;
+  };
+  const nameIn = async (table: 'instructors' | 'students', id: string): Promise<string | undefined> =>
+    (await db.query(`SELECT full_name FROM ${table} WHERE id = $1 AND tenant_id = $2`, [id, tenantId])).rows[0]?.full_name;
+
+  const found: SchedulingConflict[] = [];
+  const add = (type: SchedulingConflict['type'], who: string, other: { id: string; start_time: string; end_time: string }) =>
+    found.push({
+      type,
+      message: `${who} already has another lesson from ${formatWallClockTime12h(other.start_time)} to ${formatWallClockTime12h(other.end_time)} that day.`,
+      conflictingLessonId: other.id,
+    });
+
+  const instructorLesson = await inTheWay('instructor_id', lesson.instructorId);
+  if (instructorLesson) add('instructor_busy', (await nameIn('instructors', lesson.instructorId)) ?? 'The instructor', instructorLesson);
+
+  const studentLesson = await inTheWay('student', lesson.studentId);
+  if (studentLesson) add('student_busy', (await nameIn('students', lesson.studentId)) ?? 'The student', studentLesson);
+
+  const carLesson = lesson.vehicleId ? await inTheWay('vehicle_id', lesson.vehicleId) : undefined;
+  if (carLesson) {
+    const { rows } = await db.query(
+      `SELECT concat_ws(', ', NULLIF(concat_ws(' ', make, model), ''), license_plate) AS label FROM vehicles WHERE id = $1 AND tenant_id = $2`,
+      [lesson.vehicleId, tenantId]
+    );
+    add('vehicle_busy', rows[0]?.label ? `The car (${rows[0].label})` : 'The car', carLesson);
+  }
+  return found;
 };
 
 /**

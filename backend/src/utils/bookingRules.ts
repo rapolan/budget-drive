@@ -9,6 +9,9 @@ import { formatInTenantZone } from './tenantTime';
 /** SQL: a lesson that holds its time. */
 export const HOLDS_ITS_TIME_SQL = `status NOT IN ('cancelled', 'no_show')`;
 
+/** The same rule for a lesson already read. */
+export const holdsItsTime = (status: string): boolean => status !== 'cancelled' && status !== 'no_show';
+
 /** "09:30" or "09:30:00" to minutes since midnight. */
 export const timeToMinutes = (time: string): number => {
   const [hours, minutes] = time.split(':').map(Number);

@@ -450,9 +450,8 @@ export const TodaysScheduleWidget: React.FC<TodaysScheduleWidgetProps> = ({
               StatusMenu the Lessons table already uses on a 'scheduled'
               row, opened here with allowCorrection: true so the backend's
               terminal-status guard lets a wrongly-marked lesson be
-              re-picked. A completed lesson corrected to no-show still
-              fires the identical fee-flag side effect noShowLesson always
-              fires - same function, same call. */}
+              re-picked. Corrected to no-show, it gets a no-show fee
+              unless it already has a fee (§107). */}
           {completedLessons.length > 0 && (
             <div className="space-y-2">
               <p className="text-xs font-medium text-tx-muted uppercase tracking-wider">Completed Today</p>

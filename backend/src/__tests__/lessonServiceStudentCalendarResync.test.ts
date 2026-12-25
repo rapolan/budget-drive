@@ -51,9 +51,11 @@ beforeEach(() => {
 });
 
 describe('student re-sync after a lesson changes status', () => {
+  beforeEach(() => { mockGetClient.mockImplementation(mockBookingGetClient as never); });
+
   it('complete', async () => {
     mockQuery
-      .mockResolvedValueOnce(queryResult([lessonRow('scheduled')])) // getLessonById
+      .mockResolvedValueOnce(queryResult([lessonRow('scheduled')])) // the lesson as stored
       .mockResolvedValueOnce(queryResult([lessonRow('completed')])); // UPDATE ... RETURNING
     const { completeLesson } = await import('../services/lessonService');
 

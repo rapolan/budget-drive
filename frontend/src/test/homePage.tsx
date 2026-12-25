@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { AxiosError, type AxiosAdapter } from 'axios';
 import { apiClient } from '@/api/client';
+import type { FeeFlagHistoryEntry } from '@/api/feeFlags';
 import type { Lesson, Student } from '@/types';
 
 /**
@@ -36,6 +37,7 @@ const start = () => ({
     { id: 'i2', fullName: 'Devon Ashby' },
   ] as { id: string; fullName: string }[],
   payments: [] as object[],
+  fees: [] as FeeFlagHistoryEntry[],
   noShows: [] as object[],
   licenses: [] as object[],
   approvals: { waiting: 0, myPending: 0 },
@@ -102,6 +104,8 @@ const adapter: AxiosAdapter = async (config) => {
     home.noShows = [];
     return done(null);
   }
+  const feesOf = path.match(/^\/students\/([^/]+)\/fee-flags\/history$/);
+  if (feesOf) return done(home.fees.filter((f) => f.studentId === decodeURIComponent(feesOf[1])));
   const student = path.match(/^\/students\/([^/]+)$/);
   if (student) return done(home.students.find((s) => s.id === student[1]) ?? null);
 

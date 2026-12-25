@@ -323,6 +323,19 @@ describe('InstructorMyTodayPage', () => {
     expect(screen.getAllByRole('button', { name: 'Add note' }).length).toBeGreaterThan(1);
   });
 
+  it('a no-show has no "Correct" here: whether its fee stays is for the office (§107)', async () => {
+    (lessonsApi.getByInstructor as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [
+        lesson({ id: 'missed', status: 'no_show', studentName: 'Missed Lesson' }),
+        lesson({ id: 'done', studentId: 'student-2', status: 'completed', studentName: 'Done Lesson' }),
+      ],
+    });
+    renderPage();
+    expect(await screen.findByText('Done Lesson')).toBeInTheDocument();
+    expect(screen.queryByText('Missed Lesson')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Correct')).toHaveLength(1);
+  });
+
   it('renders the week-ahead strip with a Today chip', async () => {
     (lessonsApi.getByInstructor as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
 
