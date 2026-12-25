@@ -826,6 +826,15 @@ export const createEnrollment = async (
   return keysToCamel(result.rows[0]) as Enrollment;
 };
 
+/** Only an active program can be marked complete, as the student's record already shows it. */
+function refuseUnlessActive(enrollment: Enrollment): void {
+  if (enrollment.status === 'active') return;
+  throw new AppError(
+    `This program ${enrollment.status === 'withdrawn' ? 'was withdrawn' : 'is not active'}, so it can't be marked complete.`,
+    409
+  );
+}
+
 /**
  * Mark an enrollment's program complete. Guardian gate resolves the PERSON
  * via this enrollment's student_id FK (Constraint C: guardians stay
@@ -833,19 +842,27 @@ export const createEnrollment = async (
  * Also computes and stores completion_hash (Item 5) - internal IDs and
  * non-PII scalars only, via Node's built-in crypto. ledger_txid is never
  * written here or anywhere this session.
+ *
+ * A completion is written once, because certificates use its date: if the
+ * enrollment is already complete, nothing changes and the stored record comes
+ * back with alreadyComplete true. Only a reopen makes a new completion possible.
  */
 export const markEnrollmentCompleted = async (
   id: string,
   tenantId: string,
   data: { completionReason?: string },
   userId?: string
-): Promise<Enrollment> => {
+): Promise<{ enrollment: Enrollment; alreadyComplete: boolean }> => {
   logger.info('Marking enrollment complete', { tenantId, enrollmentId: id });
 
   const enrollment = await getEnrollmentById(id, tenantId);
   if (!enrollment) {
     throw new AppError('Enrollment not found', 404);
   }
+  if (enrollment.completed) {
+    return { enrollment, alreadyComplete: true };
+  }
+  refuseUnlessActive(enrollment);
 
   const guardianCheck = await query(
     `SELECT
@@ -889,6 +906,9 @@ export const markEnrollmentCompleted = async (
     }))
     .digest('hex');
 
+  // The conditions are what makes this safe, not the check above: of two
+  // requests at once, the second waits for the first one's row and then no
+  // longer matches it.
   const result = await query(
     `UPDATE enrollments
      SET completed = true,
@@ -898,12 +918,26 @@ export const markEnrollmentCompleted = async (
          status = 'completed',
          completion_hash = $4
      WHERE id = $5 AND tenant_id = $6
+       AND status = 'active' AND completed IS NOT TRUE
      RETURNING *`,
     [completedAtIso, userId || null, data.completionReason || null, completionHash, id, tenantId]
   );
 
+  if (result.rows.length === 0) {
+    const now = await getEnrollmentById(id, tenantId);
+    if (!now) {
+      throw new AppError('Enrollment not found', 404);
+    }
+    if (now.completed) {
+      return { enrollment: now, alreadyComplete: true };
+    }
+    refuseUnlessActive(now);
+    // Completed and reopened again in between.
+    throw new AppError('This program was just changed by someone else. Reload the page and try again.', 409);
+  }
+
   logger.info('Successfully marked enrollment complete', { tenantId, enrollmentId: id });
-  return keysToCamel(result.rows[0]) as Enrollment;
+  return { enrollment: keysToCamel(result.rows[0]) as Enrollment, alreadyComplete: false };
 };
 
 /**

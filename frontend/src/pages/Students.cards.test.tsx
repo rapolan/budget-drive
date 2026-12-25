@@ -719,6 +719,56 @@ describe('Book, Add and Finish', () => {
   });
 });
 
+describe('a double click sends one request (fix/complete-once)', () => {
+  // Both clicks before the page redraws, as a fast double click does.
+  const twice = (name: string) =>
+    act(async () => {
+      const it = button(name);
+      it.click();
+      it.click();
+    });
+
+  it.each([
+    ['Confirm complete', finish(minor), 'Finish', 'Mark Zoe Adams complete?', 'POST /enrollments/btw-1/complete'],
+    ['Mark as contacted', call(NO_SHOW, alert), 'Call', 'Call Zoe Adams', 'PUT /students/s-zoe-adams'],
+    ['Dismiss no-show follow-up', call(NO_SHOW, alert), 'Call', 'Call Zoe Adams', 'POST /dashboard/alerts/n-1/dismiss'],
+  ])('%s: also after a request that failed, when it works again', async (name, over, word, title, request) => {
+    school.rows = [row('Zoe Adams', over)];
+    const answer = hold();
+    school.holdWhen = (called) => (called === request ? answer.until : undefined);
+    school.fail[request] = 500;
+    open();
+    await findCard('Zoe Adams');
+    await press(step(word, 'Zoe Adams'));
+    await dialog(title);
+
+    await twice(name);
+    await waitFor(() => expect(button(name)).toBeDisabled());
+    expect(writes()).toEqual([request]);
+    await answer.release();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Refused 500');
+
+    school.fail = {};
+    await waitFor(() => expect(button(name)).toBeEnabled());
+    await twice(name);
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(writes()).toEqual([request, request]);
+  });
+
+  it('one after the other, both things the Call panel notes down are still sent', async () => {
+    school.rows = [row('Zoe Adams', call(NO_SHOW, alert))];
+    open();
+    await findCard('Zoe Adams');
+    await press(step('Call', 'Zoe Adams'));
+    await dialog('Call Zoe Adams');
+    await twice('Mark as contacted');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Mark as contacted' })).toBeNull());
+    await waitFor(() => expect(button('Dismiss no-show follow-up')).toBeEnabled());
+    await twice('Dismiss no-show follow-up');
+    await waitFor(() => expect(writes()).toEqual(['PUT /students/s-zoe-adams', 'POST /dashboard/alerts/n-1/dismiss']));
+  });
+});
+
 describe('every action the two old views had is still there', () => {
   const everything = () => row('Ada Adult', { ...fee(40), ...btw(2, 2, 'lessons') });
 

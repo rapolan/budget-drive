@@ -1,6 +1,6 @@
 import type { ComponentProps } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClientProvider, QueryClient } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -2262,6 +2262,36 @@ describe('StudentModal turning-18 admin actions - target the enrollment, not the
     await waitFor(() =>
       expect(enrollmentsApi.complete).toHaveBeenCalledWith('enrollment-1')
     );
+  });
+
+  // Both places in the record that complete a program (fix/complete-once).
+  it.each([
+    ['Progress', /^progress$/i, /mark program complete/i],
+    ['Enrollments', /^enrollments$/i, /^mark complete$/i],
+  ])('%s tab: a double click on the confirm button sends one request; a refusal is said and it works again', async (_tab, tab, start) => {
+    const complete = enrollmentsApi.complete as ReturnType<typeof vi.fn>;
+    (enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [{ id: 'enrollment-1', programType: 'driver_training', status: 'active', completed: false, hoursRequired: 6 }],
+    });
+    complete.mockReset();
+    const words = "This program was withdrawn, so it can't be marked complete.";
+    complete.mockRejectedValueOnce({ response: { data: { success: false, error: words } } }).mockResolvedValue({ data: {} });
+    renderModal(turningEighteenStudent());
+    fireEvent.click(screen.getByRole('button', { name: tab }));
+    fireEvent.click(await screen.findByRole('button', { name: start }));
+    const twice = () =>
+      act(async () => {
+        const confirm = screen.getByRole('button', { name: /confirm complete/i });
+        confirm.click();
+        confirm.click();
+      });
+
+    await twice();
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole('alert')).toHaveTextContent(words);
+    await waitFor(() => expect(screen.getByRole('button', { name: /confirm complete/i })).toBeEnabled());
+    await twice();
+    expect(complete).toHaveBeenCalledTimes(2);
   });
 
   it('item 1: the complete path shows only a confirm dialog, with no reason field at all', async () => {

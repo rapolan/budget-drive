@@ -138,7 +138,7 @@ describe('needsGuardian attachment', () => {
 
     await expect(
       enrollmentService.markEnrollmentCompleted(ENROLLMENT_ID, TENANT_ID, {}, 'staff-1')
-    ).resolves.toMatchObject({ completed: true });
+    ).resolves.toMatchObject({ enrollment: { completed: true }, alreadyComplete: false });
   });
 
   it('markEnrollmentCompleted succeeds for an adult with zero guardians', async () => {
@@ -153,6 +153,6 @@ describe('needsGuardian attachment', () => {
 
     await expect(
       enrollmentService.markEnrollmentCompleted(ENROLLMENT_ID, TENANT_ID, {}, 'staff-1')
-    ).resolves.toMatchObject({ completed: true });
+    ).resolves.toMatchObject({ enrollment: { completed: true }, alreadyComplete: false });
   });
 });

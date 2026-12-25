@@ -4405,4 +4405,29 @@ Tests: TESTING.md §2.149.
 
 ---
 
+## 109. A program is completed once (fix/complete-once)
+
+**Before:** `POST /enrollments/:id/complete` on a completed enrollment wrote the completion again: date, person, reason and hash. A completion of November 1 became today's. Certificates use that date. A stale page or a double click was enough.
+
+**Now** `markEnrollmentCompleted` writes a completion once.
+
+| The enrollment is | Answer |
+|---|---|
+| active | 200, "Enrollment marked complete", as before |
+| already complete | 200, "Already marked complete", with the record as stored. Nothing is written, and the birth date and guardian checks don't run |
+| withdrawn | 409, "This program was withdrawn, so it can't be marked complete." |
+| suspended or inactive | 409, "This program is not active, so it can't be marked complete." |
+| of another school, or not there | 404, as before |
+
+- **Two requests at once.** The `UPDATE` itself has the condition: `status = 'active' AND completed IS NOT TRUE`. The second request waits for the first one's row, then matches nothing, reads the row again and answers with what the first one saved. The check before it only saves work. A withdrawal at the same moment is safe the same way.
+- **Only an active program.** No screen offers "Mark complete" for another status, and the seeds complete active ones only. So only a stale page could, and it left a row both withdrawn and completed.
+- **Reopen is unchanged.** It sets the enrollment active again, so the next completion is a new one with a new date and hash.
+- **Not changed:** roles, the hash format, and `completeAndIssueDeCertificate`, which refuses a second completion with a 400 under its own lock.
+
+**One click, one request.** `frontend/src/hooks/useSendOnce.ts`: a ref, because both clicks of a fast double click can land before the page redraws, so `isPending` is too late. It is free again after a success or a failure. Used by every button that completes a program (`FinishDialog`, and the Progress and Enrollments tabs of `StudentModal`) and by both buttons of `CallPanel`. The two tabs of `StudentModal` now also show why a completion was refused; before, only a missing birth date was said.
+
+Tests: TESTING.md §2.150.
+
+---
+
 **Note:** For implementation guides and roadmaps, see [BLOCKCHAIN.md](BLOCKCHAIN.md). For operational user guides, see [OPERATIONS.md](OPERATIONS.md).

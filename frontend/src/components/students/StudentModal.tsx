@@ -29,6 +29,7 @@ import { formatShortDate, parseLocalDate, toDateOnlyString } from '@/utils/timeF
 import { calculateAge } from '@/utils/age';
 import { trainingHoursProblem } from '@/utils/trainingHours';
 import { needsTurning18Alert } from '@/utils/turning18';
+import { useSendOnce } from '@/hooks/useSendOnce';
 import { isReadyToMarkComplete, MARK_COMPLETE_BUTTON_CLASSES } from '@/utils/studentActionEligibility';
 import { getNeedsAttentionReasons } from '@/utils/studentStatus';
 import { apiErrorCode, apiErrorMessage } from '@/utils/apiErrorMessage';
@@ -826,6 +827,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
 
   // No reason on the complete path (item 1) - enrollmentsApi.complete's
   // reason parameter is optional; only reopen/withdraw require one.
+  const sendCompleteOnce = useSendOnce();
   const completeMutation = useMutation({
     mutationFn: () => enrollmentsApi.complete(student!.activeEnrollment!.id),
     onSuccess: () => {
@@ -2909,6 +2911,11 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       <p className="text-sm text-status-warning-text">
                         Mark {student.fullName} complete?
                       </p>
+                      {completeMutation.isError && (
+                        <p role="alert" className="text-sm text-status-danger-text">
+                          {apiErrorMessage(completeMutation.error, "This didn't save. Try again.")}
+                        </p>
+                      )}
                       <div className="flex gap-2">
                         <button
                           type="button"
@@ -2919,7 +2926,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         </button>
                         <button
                           type="button"
-                          onClick={() => completeMutation.mutate()}
+                          onClick={() => sendCompleteOnce(() => completeMutation.mutateAsync())}
                           disabled={completeMutation.isPending}
                           className="px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                         >
@@ -3416,6 +3423,13 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     Mark {student.fullName} complete?
                   </p>
                   {completeEnrollmentIsDobRequired && renderDobRequiredNotice()}
+                  {completeEnrollmentMutation.isError &&
+                    !completeEnrollmentIsDobRequired &&
+                    completeEnrollmentMutation.variables.id === completingEnrollmentId && (
+                      <p role="alert" className="text-sm text-status-danger-text">
+                        {apiErrorMessage(completeEnrollmentMutation.error, "This didn't save. Try again.")}
+                      </p>
+                    )}
                   <div className="flex gap-2">
                     <button
                       type="button"
@@ -3426,7 +3440,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     </button>
                     <button
                       type="button"
-                      onClick={() => completeEnrollmentMutation.mutate({ id: completingEnrollmentId })}
+                      onClick={() => sendCompleteOnce(() => completeEnrollmentMutation.mutateAsync({ id: completingEnrollmentId }))}
                       disabled={completeEnrollmentMutation.isPending}
                       className="px-3 py-2 text-sm font-medium bg-status-success-strong text-on-status-success-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                     >

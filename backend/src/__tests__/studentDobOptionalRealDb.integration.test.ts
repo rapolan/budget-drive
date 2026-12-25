@@ -200,7 +200,7 @@ describe('real-Postgres: student-dob-optional', () => {
 
     await expect(
       enrollmentService.markEnrollmentCompleted(enrollmentId, tenantId, {})
-    ).resolves.toMatchObject({ completed: true });
+    ).resolves.toMatchObject({ enrollment: { completed: true } });
   });
 
   it('generateWithdrawalTranscript rejects with DOB_REQUIRED while DOB is unknown, then succeeds once a DOB is added', async () => {
