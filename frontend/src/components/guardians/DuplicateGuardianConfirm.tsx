@@ -33,13 +33,9 @@ const MatchRow: React.FC<{
           <>, parent of {linkedStudents.map((s) => s.fullName).join(', ')}</>
         )}
       </p>
-      <button
-        type="button"
-        onClick={() => onLinkExisting(match.id)}
-        className="mt-2 px-3 py-1.5 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors"
-      >
+      <Button onClick={() => onLinkExisting(match.id)} className="mt-2 !bg-status-warning-strong !text-on-status-warning-strong">
         Link to this guardian
-      </button>
+      </Button>
     </div>
   );
 };
@@ -78,14 +74,10 @@ export const DuplicateGuardianConfirm: React.FC<DuplicateGuardianConfirmProps> =
         ))}
       </div>
 
-      <div className="flex items-center justify-end gap-3 pt-4 border-t border-edge">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="px-4 py-2.5 text-sm font-medium text-tx-secondary border border-edge rounded-lg hover:bg-surface2 transition-all"
-        >
+      <div className="flex flex-wrap items-center justify-end gap-3 pt-4 border-t border-edge">
+        <Button variant="secondary" onClick={onCancel}>
           Cancel
-        </button>
+        </Button>
         <Button
           type="button"
           onClick={onCreateSeparate}

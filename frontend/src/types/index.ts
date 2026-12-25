@@ -550,6 +550,10 @@ export interface CreateGuardianInput {
   phone?: string;
 }
 
+/** A change to a student: only what changed, and null to empty it. */
+export type StudentChanges = { [K in keyof CreateStudentInput]?: CreateStudentInput[K] | null };
+export type GuardianChanges = { [K in keyof CreateGuardianInput]?: string | null };
+
 export interface PersonSearchResult {
   type: 'student' | 'guardian';
   id: string;

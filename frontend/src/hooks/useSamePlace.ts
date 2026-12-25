@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { onHandOver } from '@/api/tabSession';
+import { isOverPage } from './useBackCloses';
 
 /** How a page was left: how far down, and what else it wants to keep. */
 interface Left<T> {
@@ -29,7 +30,7 @@ export function useSamePlace<T>(pageRef: React.RefObject<HTMLElement | null>, fr
   const { key, state } = useLocation();
   // A panel over the page has a place in the history of its own.
   const ownKey = useRef(key);
-  const overPage = Boolean((state as { panel?: string } | null)?.panel);
+  const overPage = isOverPage(state);
   useEffect(() => {
     if (!overPage) ownKey.current = key;
   }, [key, overPage]);

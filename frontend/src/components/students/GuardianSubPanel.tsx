@@ -1,14 +1,7 @@
 import React from 'react';
 import { Mail, Phone, Plus, Star } from 'lucide-react';
 import type { GuardianRelationship } from '@/types';
-
-const RELATIONSHIP_OPTIONS: { value: GuardianRelationship; label: string }[] = [
-  { value: 'mother', label: 'Mother' },
-  { value: 'father', label: 'Father' },
-  { value: 'grandparent', label: 'Grandparent' },
-  { value: 'legal_guardian', label: 'Legal guardian' },
-  { value: 'other', label: 'Other' },
-];
+import { RELATIONSHIPS } from '@/utils/people';
 
 // Unified shape both edit mode (real LinkedGuardian rows from the API) and
 // create mode (locally staged guardians with no id yet) can produce, so
@@ -117,7 +110,7 @@ export const GuardianSubPanel: React.FC<GuardianSubPanelProps> = ({
               className="text-xs px-2 py-1.5 border border-edge-strong rounded-lg bg-surface focus:ring-2 focus:ring-primary focus:border-primary flex-shrink-0"
             >
               <option value="">Relationship...</option>
-              {RELATIONSHIP_OPTIONS.map((opt) => (
+              {RELATIONSHIPS.map((opt) => (
                 <option key={opt.value} value={opt.value}>{opt.label}</option>
               ))}
             </select>

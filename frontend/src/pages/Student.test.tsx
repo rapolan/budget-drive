@@ -223,14 +223,14 @@ describe('who to call', () => {
     expect(within(who()).getByRole('link', { name: 'Call Nora Hayes' })).toBeInTheDocument();
   });
 
-  it('a minor without a guardian: said, with Add, which opens the form', async () => {
+  it('a minor without a guardian: said, with Add, which opens the panel where one is added', async () => {
     school.guardians = {};
     await open(mia({ needsGuardian: true, ...add('no_guardian') }));
     await settled();
     expect(who()).toHaveTextContent('Guardian missing');
     expect(within(who()).queryByRole('link')).toBeNull();
     await press(within(who()).getByRole('button', { name: 'Add' }));
-    expect(screen.getByTestId('record')).toHaveAttribute('data-tab', 'details');
+    expect(within(screen.getByRole('dialog', { name: 'Edit contact and address' })).getByRole('heading', { name: 'Add a parent or guardian' })).toBeInTheDocument();
   });
 
   it('no number: said, and nothing to press', async () => {
@@ -448,12 +448,9 @@ describe('the rest of it', () => {
     expect(part('History')).toHaveTextContent(/\$50 no-show, Dec 14 - Waived Dec 15 by Sam Owner/);
   });
 
-  it.each([
-    ['Contact and address', 'details'],
-    ['Permit and DMV', 'details'],
-    ['Programs', 'enrollments'],
-    ['Notes', 'details'],
-  ])('Edit at %s opens the form on %s, and closing it reads the page again', async (name, tab) => {
+  // The other parts have a panel of their own: Student.edit.test.tsx.
+  it('Edit at Programs opens the form on enrollments, and closing it reads the page again', async () => {
+    const [name, tab] = ['Programs', 'enrollments'];
     await open(mia());
     await settled();
     const before = sent('GET /students/s-mia-minor/overview').length;
@@ -474,9 +471,9 @@ describe('who sees what', () => {
     return screen.getAllByRole('menuitem').map((i) => i.textContent);
   };
   it.each([
-    ['owner', ['Edit', 'Book lesson', 'Call, text or email', 'Mark complete', 'Mark fees paid', 'Waive fees', 'Drop student', 'Delete']],
-    ['admin', ['Edit', 'Book lesson', 'Call, text or email', 'Mark complete', 'Mark fees paid', 'Waive fees', 'Drop student', 'Delete']],
-    ['staff', ['Edit', 'Book lesson', 'Call, text or email', 'Mark fees paid']],
+    ['owner', ['Edit', 'Book lesson', 'Call, text or email', 'Mark complete', 'Mark fees paid', 'Waive fees', 'Full form', 'Drop student', 'Delete']],
+    ['admin', ['Edit', 'Book lesson', 'Call, text or email', 'Mark complete', 'Mark fees paid', 'Waive fees', 'Full form', 'Drop student', 'Delete']],
+    ['staff', ['Edit', 'Book lesson', 'Call, text or email', 'Mark fees paid', 'Full form']],
     ['viewer', ['Call, text or email']],
   ] as const)('%s: the menu of the list', async (role, items) => {
     school.role = role;
@@ -721,11 +718,11 @@ describe('on a phone', () => {
     await settled();
     expect(within(screen.getByRole('list', { name: 'More about Mia Minor' })).getAllByRole('button').map((b) => b.textContent)).toEqual([
       'Lessons1 done, 1 booked',
+      'NotesNone',
       'PaymentsLast Dec 4, $450',
       'Contact and address2 parents',
       'Permit and DMVPermit missing',
       'ProgramsBehind the wheel',
-      'NotesNone',
       'HistoryEdited yesterday',
     ]);
   });

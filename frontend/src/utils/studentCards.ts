@@ -108,6 +108,8 @@ export interface Ring {
   filled: number;
   /** All there is to do is done, and the app knows it. */
   done: boolean;
+  /** A check mark in place of the text: the program is completed. */
+  check?: boolean;
 }
 
 /** "2 lessons done": all there is to say without a set number to reach. */
@@ -117,9 +119,25 @@ const lessonsDone = (done: number): string => (done === 0 ? 'No lessons yet' : `
 const lessonsFinished = (progress: StudentProgress): boolean =>
   progress.track === 'completed' || (progress.track === 'hours' && progress.percentComplete >= 100);
 
+const COMPLETED: Ring = { text: '', spoken: 'Program completed', filled: 1, done: true, check: true };
+
+/** The server sends no count with a completed program: a finished student has a check mark, never "0" (§112). */
+function finishedRing({ lifecycleStatus, progress, deEnrollment }: OverviewStudent, program: 'btw' | 'de' | undefined): Ring | null {
+  if (lifecycleStatus === 'completed') return COMPLETED;
+  if (lifecycleStatus === 'archived' && !progress && deEnrollment?.completed) return COMPLETED;
+  if (progress?.track !== 'completed') return null;
+  // Dropped later on: what was done is no longer known here, so no count.
+  if (lifecycleStatus === 'dropped') return { text: '–', spoken: 'Behind the wheel completed', filled: 0, done: false };
+  // Still in driver education: that is what the ring is about now.
+  const inClass = deEnrollment && !deEnrollment.completed;
+  return inClass && program !== 'btw' ? null : COMPLETED;
+}
+
 function ring(student: OverviewStudent, program: 'btw' | 'de' | undefined): Ring {
+  const finished = finishedRing(student, program);
+  if (finished) return finished;
   const { progress, deEnrollment } = student;
-  const lessons = progress && program !== 'de' && student.reason?.code !== 'class_done';
+  const lessons = progress?.track !== 'completed' && progress && program !== 'de' && student.reason?.code !== 'class_done';
   if (!lessons && deEnrollment) {
     if (deEnrollment.deDeliveryMode === 'online') {
       const hours = Number(deEnrollment.manualCompletedHours ?? 0);
@@ -128,10 +146,7 @@ function ring(student: OverviewStudent, program: 'btw' | 'de' | undefined): Ring
     const days = deEnrollment.classroomAttendance?.attendedCurriculumDays.length ?? 0;
     return { text: `${days}/4`, spoken: `${days} of 4 class days`, filled: days / 4, done: deEnrollment.completed || deEnrollment.classroomAttendance?.isComplete === true };
   }
-  if (!progress) {
-    const over = student.lifecycleStatus === 'completed';
-    return { text: '–', spoken: over ? 'Program completed' : 'No program', filled: over ? 1 : 0, done: over };
-  }
+  if (!progress) return { text: '–', spoken: 'No program', filled: 0, done: false };
   const did = progress.lessonsCompleted ?? 0;
   // What happens to be booked is no goal: the count alone, in an empty ring.
   if (progress.track === 'lessons') return { text: String(did), spoken: lessonsDone(did), filled: 0, done: false };

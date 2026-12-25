@@ -16,7 +16,8 @@ import { isOffice } from '@/components/layout/nav';
 import { PageBar, PageCorner } from '@/components/layout/pageBar';
 import { LessonDetailsPanel } from '@/components/lessons/LessonDetailsPanel';
 import { ProgressRing } from '@/components/students/overview/ProgressRing';
-import { useStudentForms, type RecordTab } from '@/components/students/overview/useStudentForms';
+import type { EditPart } from '@/components/students/edit/StudentEditPanel';
+import { useStudentForms } from '@/components/students/overview/useStudentForms';
 import { LessonsPart } from '@/components/students/page/LessonsPart';
 import { ContactPart, HistoryPart, NotesPart, PaymentsPart, PermitPart, ProgramsPart } from '@/components/students/page/MoreParts';
 import { Answers, AttentionLine } from '@/components/students/page/StudentTop';
@@ -36,10 +37,12 @@ import { homeAddress } from '@/utils/studentPickupAddress';
 import { DEFAULT_TENANT_TIMEZONE, toDateOnlyString } from '@/utils/timeFormat';
 import { needsTurning18Alert } from '@/utils/turning18';
 
-const NAMES = ['Lessons', 'Payments', 'Contact and address', 'Permit and DMV', 'Programs', 'Notes', 'History'] as const;
+const NAMES = ['Lessons', 'Notes', 'Payments', 'Contact and address', 'Permit and DMV', 'Programs', 'History'] as const;
 type PartName = (typeof NAMES)[number];
-/** The tab of the form that edits it. */
-const EDITS: Partial<Record<PartName, RecordTab>> = { 'Contact and address': 'details', 'Permit and DMV': 'details', Programs: 'enrollments', Notes: 'details' };
+/** On a laptop beside the rest, which is in the left column. */
+const RIGHT: PartName[] = ['Contact and address', 'Permit and DMV', 'Programs'];
+/** The panel that edits it. */
+const EDITS: Partial<Record<PartName, EditPart>> = { 'Contact and address': 'contact', 'Permit and DMV': 'permit', Notes: 'notes' };
 
 const ROUND = '!h-[46px] !w-[46px] shrink-0 !px-0 !text-tx-primary lg:!h-11 lg:!w-11';
 const IN_BAR = '!min-h-[54px] flex-1 whitespace-nowrap !text-base !font-semibold max-[359px]:!px-2 max-[359px]:!text-[15px]';
@@ -185,7 +188,7 @@ function shortAnswers(student: OverviewStudent, parts: StudentParts, today: stri
       said: turned18 ? 'Turned 18' : programWords(student) ?? ({ completed: 'Completed', dropped: 'Dropped' } as Record<string, string>)[student.lifecycleStatus ?? ''] ?? 'None now',
       now: turned18,
     },
-    Notes: { said: student.notes?.trim() ? 'Has notes' : 'None' },
+    Notes: { said: student.notes?.trim().replace(/\s+/g, ' ').slice(0, 80) || 'None' },
     History: { said: `Edited ${agoWords(student.updatedAt, today, timezone)}` },
   };
 }
@@ -216,7 +219,7 @@ const Loaded: React.FC<{ student: OverviewStudent; parts: StudentParts; viewer: 
     },
     onDeleted: () => navigate('/students', { replace: true }),
   });
-  const { panel, show, close, openRecord } = forms;
+  const { panel, show, close, openRecord, openPart } = forms;
 
   // On a phone one part at a time, over the whole screen; its Back closes it.
   const never = useRef(false);
@@ -239,12 +242,11 @@ const Loaded: React.FC<{ student: OverviewStudent; parts: StudentParts; viewer: 
   // Early archive and "Hold active" are in the form, where the record is.
   const menu: ActionMenuItem[] = forms.menuFor(student);
   if (canWrite && !archived && parts.enrollments.data?.some((e) => e.completed)) {
-    const last = menu.findIndex((item) => item.key === 'close-out' || item.key === 'delete');
+    const last = menu.findIndex((item) => item.key === 'full-form' || item.key === 'close-out' || item.key === 'delete');
     menu.splice(last === -1 ? menu.length : last, 0, { key: 'archive', label: 'Archive or hold', icon: <Archive className="h-4 w-4 shrink-0" />, onSelect: () => openRecord(student, 'progress') });
   }
 
   const common = { student, parts, today };
-  const add = canWrite ? () => openRecord(student) : undefined;
   const bodies: Record<PartName, React.ReactNode> = {
     Lessons: (
       <LessonsPart {...common} clock={clock} canWrite={canWrite} all={allLessons} onReschedule={(lesson) => forms.moveLesson(student, lesson)} onMark={(lesson) => mark(lesson, {})} onBook={book} />
@@ -258,7 +260,7 @@ const Loaded: React.FC<{ student: OverviewStudent; parts: StudentParts; viewer: 
       />
     ),
     'Contact and address': <ContactPart student={student} parts={parts} replace={opened !== null} />,
-    'Permit and DMV': <PermitPart {...common} onAdd={add} />,
+    'Permit and DMV': <PermitPart {...common} onAdd={canWrite ? () => openPart(student, 'permit') : undefined} />,
     Programs: (
       <ProgramsPart {...common} onChoose={canWrite ? () => openRecord(student, 'progress') : undefined} onAdd={canWrite ? () => openRecord(student, 'enrollments') : undefined} />
     ),
@@ -268,9 +270,10 @@ const Loaded: React.FC<{ student: OverviewStudent; parts: StudentParts; viewer: 
   const aside = (part: PartName): React.ReactNode => {
     if (part === 'Lessons') return Boolean(parts.lessons.data?.length) && <HeadingButton onClick={() => setAllLessons(!allLessons)}>{allLessons ? 'Fewer lessons' : 'All lessons'}</HeadingButton>;
     if (part === 'Payments') return <HeadingButton onClick={() => show({ kind: 'payments', student })}>All payments</HeadingButton>;
-    const tab = EDITS[part];
-    return canWrite && tab && (
-      <Button variant="ghost" aria-label={`Edit ${part.toLowerCase()}`} onClick={() => openRecord(student, tab)} className="-my-3 -mr-2 min-w-[44px] shrink-0 !px-2 !font-semibold !text-primary">Edit</Button>
+    // Programs are still edited in the form.
+    const edit = part === 'Programs' ? () => openRecord(student, 'enrollments') : EDITS[part] && (() => openPart(student, EDITS[part]!));
+    return canWrite && edit && (
+      <Button variant="ghost" aria-label={`Edit ${part[0].toLowerCase()}${part.slice(1)}`} onClick={edit} className="-my-3 -mr-2 min-w-[44px] shrink-0 !px-2 !font-semibold !text-primary">Edit</Button>
     );
   };
   const shown = NAMES.filter((part) => part !== 'Payments' || canSeeMoney);
@@ -294,7 +297,7 @@ const Loaded: React.FC<{ student: OverviewStudent; parts: StudentParts; viewer: 
       onOpenLesson={openLesson}
       onFinish={() => forms.step(student, 'finish')}
       onSeeFee={() => show({ kind: 'fees', student })}
-      onAddGuardian={() => openRecord(student)}
+      onAddGuardian={() => openPart(student, 'contact', { addGuardian: true })}
     />
   );
   const attention = student.nextStep === 'call' && student.reason && (
@@ -335,8 +338,8 @@ const Loaded: React.FC<{ student: OverviewStudent; parts: StudentParts; viewer: 
               <div className="pt-4">{answers}</div>
             </div>
             <div className="grid grid-cols-[minmax(0,5fr)_minmax(0,4fr)] items-start gap-4">
-              <div className="min-w-0 space-y-3.5">{shown.slice(0, canSeeMoney ? 2 : 1).map(card)}</div>
-              <div className="min-w-0 space-y-3.5">{shown.slice(canSeeMoney ? 2 : 1).map(card)}</div>
+              <div className="min-w-0 space-y-3.5">{shown.filter((part) => !RIGHT.includes(part)).map(card)}</div>
+              <div className="min-w-0 space-y-3.5">{RIGHT.map(card)}</div>
             </div>
           </div>
         ) : (
@@ -358,7 +361,7 @@ const Loaded: React.FC<{ student: OverviewStudent; parts: StudentParts; viewer: 
                     className="flex min-h-[54px] w-full items-center gap-3 rounded-[22px] px-4 py-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
                   >
                     <span className="shrink-0 text-base font-semibold text-tx-primary max-[359px]:shrink">{part}</span>
-                    <span className={`min-w-0 flex-1 break-words text-right text-sm ${said[part].now ? 'font-semibold text-status-warning-text' : 'text-tx-secondary'}`}>{said[part].said}</span>
+                    <span className={`min-w-0 flex-1 ${part === 'Notes' ? 'truncate' : 'break-words'} text-right text-sm ${said[part].now ? 'font-semibold text-status-warning-text' : 'text-tx-secondary'}`}>{said[part].said}</span>
                     <ChevronRight className="h-5 w-5 shrink-0 text-tx-secondary" aria-hidden="true" />
                   </button>
                 </li>

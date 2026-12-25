@@ -138,7 +138,7 @@ describe('the record', () => {
     open();
     await findCard('Jessica Park');
     await press(button('More actions for Jessica Park'));
-    await press(screen.getByRole('menuitem', { name: 'Edit' }));
+    await press(screen.getByRole('menuitem', { name: 'Full form' }));
     const record = (await screen.findByLabelText('Close modal')).closest('div')!.parentElement!;
     await waitFor(() => expect(sent('GET /lessons/student/s-jessica-park/most-recent')).toHaveLength(1));
     await press(await within(record).findByRole('button', { name: /book lesson/i }));
@@ -151,13 +151,13 @@ describe('the record', () => {
     ['dropped', 'Dropped', 'text-status-warning-text'],
     ['completed', 'Completed', 'text-status-success-text'],
     ['archived', 'Archived', 'text-primary'],
-  ])('Edit on a student (%s) opens the record with that status in its header', async (status, label, tone) => {
+  ])('Full form on a student (%s) opens the record with that status in its header', async (status, label, tone) => {
     school.rows = [row('Chip Student', { lifecycleStatus: status })];
     sessionStorage.setItem('students-filters', JSON.stringify({ status }));
     open();
     await findCard('Chip Student');
     await press(button('More actions for Chip Student'));
-    await press(screen.getByRole('menuitem', { name: 'Edit' }));
+    await press(screen.getByRole('menuitem', { name: 'Full form' }));
     const chip = await screen.findByTestId('lifecycle-status-chip');
     expect(chip).toHaveTextContent(label);
     expect(chip.className).toContain(tone);
