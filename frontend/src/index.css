@@ -414,6 +414,10 @@ body {
 }
 .frame-avatar { right: max(18px, env(safe-area-inset-right, 0px)); }
 .frame-sheet { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+/* Find a student over the whole screen: its edges are the screen's own. */
+.search-screen {
+  padding: calc(16px + env(safe-area-inset-top, 0px)) max(18px, env(safe-area-inset-right, 0px)) 0 max(18px, env(safe-area-inset-left, 0px));
+}
 @media (min-width: 1024px) {
   .frame-main {
     /* 16px + 104px of rail + 22px = 142px to the words. 16px of it is padding,
@@ -489,4 +493,14 @@ body {
 }
 .animate-tab-fade-in {
   animation: tab-fade-in 180ms ease-out;
+}
+
+/* Marking lessons one after another (ARCHITECTURE section 104): the panel
+   comes up from the bottom once, and not for people who asked for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes mark-panel-in {
+    from { transform: translateY(100%); }
+    to { transform: none; }
+  }
+  .mark-panel { animation: mark-panel-in 220ms ease-out; }
 }

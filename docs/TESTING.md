@@ -190,7 +190,7 @@ Work through these in order — later steps assume earlier ones passed. Use the 
 
 **Do:** Land on `/` after login.
 
-**Pass looks like:** The weekday is the title, with the week, today's lessons, "To mark" and "Needs you" under it (on a phone today's lessons and "Coming up", no week), without "undefined" or "NaN". No money total. No infinite loading spinners. The full check is §2.142. (The current seed has no lessons pinned to exactly "today" — the seeded lesson dates are relative offsets from `CURRENT_DATE` at the moment `run-seed.js` runs, so what's "on the calendar today" varies lesson-by-lesson; there's no single day guaranteed to show all three instructors booked.)
+**Pass looks like:** The weekday is the title, with the week, today's lessons, "To mark" and "Needs you" under it (on a phone "Now" or "Next", "To do" and "Rest of the day", no week), without "undefined" or "NaN". No money total. No infinite loading spinners. The full check is §2.142. (The current seed has no lessons pinned to exactly "today" — the seeded lesson dates are relative offsets from `CURRENT_DATE` at the moment `run-seed.js` runs, so what's "on the calendar today" varies lesson-by-lesson; there's no single day guaranteed to show all three instructors booked.)
 
 **Note:** the seed data's lesson dates are relative to `CURRENT_DATE` at the moment `run-seed.js` runs, not to whenever you happen to be testing. If time has passed since seeding, "today's" seeded lessons will no longer be dated today and the widget will correctly show nothing — re-seed (§1.5) immediately before this check if you need to see it populated.
 
@@ -3985,14 +3985,14 @@ On main's code 12 of 16 failed. No existing test was changed.
 
 ---
 
-### 2.142 Home: the week, a day, to mark, needs you (redesign PR 4 and 6)
+### 2.142 Home from 1024px: the week, a day, to mark, needs you (redesign PR 4 and 6)
 
 **Automated** (`cd frontend && npx vitest run src/pages/Dashboard src/components/home src/utils/homeDay src/hooks/useSchoolClock`):
 
-- `Dashboard.test.tsx`: title and counts, buttons by role, booking in place, no instructors, failed loads, phone order and tiles, no revenue shown or requested.
+- `Dashboard.test.tsx`: title and counts, buttons by role, booking in place, no instructors, failed loads, no revenue shown or requested.
 - `Dashboard.calendar.test.tsx`: the strip and its counts (also over New Year), picking days and weeks, midnight, open times (also against Lessons), the panel and rescheduling on another day, the next day from 1600px and no request for it below that, roles, other time zones, slow answers.
 - `NeedsYou.test.tsx`: 0 to 10 rows, "more" and its focus, urgent rows.
-- `Dashboard.marking.test.tsx`: To mark equals the Review Queue page; each action's call, dialog, fee sentence, refresh, failure and double click; Correct; the phone sheet.
+- `Dashboard.marking.test.tsx`: To mark equals the Review Queue page; each action's call, dialog, fee sentence, refresh, failure and double click; Correct.
 - `Dashboard.needsYou.test.tsx`: every warning for owner, admin, staff and viewer, with its count and destination; no refused call.
 - `Dashboard.hostileClock.test.tsx`: a wrong browser clock and zone, midnight with Home open, both daylight-saving days.
 - `homeDay.test.ts`, `useSchoolClock.test.tsx`, `DayGrid.test.tsx`, `StudentSearch.test.tsx`: states to the minute, lanes, hours, 15-minute lessons, 20 lessons; the clock; the grid; search by name, phone, email and keyboard.
@@ -4005,7 +4005,7 @@ They run on `src/test/homePage.tsx`, a fake server that refuses a viewer what th
 cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c playwright.new-home.config.ts --trace off
 ```
 
-The test itself runs `new-lessons-busy-week.sql` (5 instructors, 18 lessons today, one at 7 PM) and then `new-home-busy-day.sql` (an expired license, a permit, requests). Owner, staff and viewer are opened in light and dark at 375, 768, 1024, 1366x768, 1600x900 and 1920x1080; another day and an empty day too. A very light, a strong and a very dark school color are checked. **Pass looks like:** 14 passed: at 1366 the day needs no sideways scroll and both lists end inside the window, no refused call, no revenue request, no sideways page scroll, targets of 44px, text of 4.5:1, no state word cut off.
+The test itself runs `new-lessons-busy-week.sql` (5 instructors, 18 lessons today, one at 7 PM) and then `new-home-busy-day.sql` (an expired license, a permit, requests). Owner, staff and viewer are opened in light and dark at 375, 768, 1024, 1366x768, 1600x900 and 1920x1080; another day and an empty day too. A very light, a strong and a very dark school color are checked. The phone's own click-through is §2.148. **Pass looks like:** 13 passed: at 1366 the day needs no sideways scroll and both lists end inside the window, no refused call, no revenue request, no sideways page scroll, targets of 44px, text of 4.5:1, no state word cut off.
 
 **By hand:** open Home as the owner on a laptop. Click another day: its name stands in the card, the title stays on today, and **Today** brings you back. Click an open time: the booking form has that instructor, day and time. Mark a lesson as a no-show: the dialog names the student, the time and the fee; the row goes, the block reads "No-show", and "No-show follow-up" appears. Open a completed lesson and use **Correct**. Sign in as the viewer: the same day, and nothing to press but Open.
 
@@ -4124,6 +4124,29 @@ cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c
 **Pass looks like:** 5 passed: three months at 320, 375, 768, 1024, 1366 and 1920px, light and dark, without sideways scroll, weak text or a refused call; every month inside 1366x768; no row moves when the open times arrive; Week counts the same. Pictures: `e2e-screenshots/__screenshots__/new-lessons/month-*.png` and `render-month-*.png`.
 
 **By hand:** open Lessons, Month. Click a day with "2 open". **Pass looks like:** Day shows two dashed open times. Press Month: the same month is back. Press the right arrow key a few times quickly: the month's name always belongs to the numbers under it.
+
+### 2.148 Home on a phone: now, to do, the rest, and marking one after another (redesign PR 6b)
+
+**Automated** (`cd frontend && npx vitest run src/pages/Dashboard.phone src/hooks/useSamePlace src/utils/homeDay`):
+
+- `Dashboard.phone.test.tsx`: order of the page; every state and start time in one group; 1, 4 and 7 lessons at a time, different end times, midnight as an end; nothing now, nothing left, no lessons, failed loads; a lesson starting and ending and midnight with the page open, with the focus and the open lines; To do with 0, 5 and 10 rows, urgent rows, a failed part, Dismiss; the next day (tomorrow, by name, a week ahead, over New Year, none, failed); a Sunday with the browser in three other time zones; the search with results, none and failed, and Add a student; owner, admin, staff and viewer.
+- `Dashboard.phoneMarking.test.tsx`: six in a row, Skip, each choice with its confirmation and fee sentence, a failed save, a lesson marked by somebody else (known, and found out by the server), a double tap on every button, Close, Escape, Back and a tap outside, also during a save, the counts, and where the focus goes.
+- `useSamePlace.test.tsx`: Back and the Home link bring the same place, with the browser's own history.
+
+**Click-through** (local fake data only; it writes). Start the local copy with `RATE_LIMIT_MAX_REQUESTS=100000`, or the API's request limit leaves pages empty:
+
+```bash
+cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c playwright.home-phone.config.ts --trace off
+```
+
+It sets the pictures' day of 18 lessons with the school's clock in the morning, at midday and in the evening, and an empty day, each at 320, 375, 390, 430 and 768, light and dark, closed and with every line open. **Pass looks like:** 10 passed: no refused call, no request for open times or revenue, no sideways scroll, targets of 44px, text of 4.5:1, nothing cut off, also with text twice as large; at 390x844 Now and two rows of To do stand above the bar; six lessons marked one after another, with real double taps.
+
+**By hand**, on a real phone:
+1. Tap **Find a student**. **Pass looks like:** the keyboard comes up by itself, the results stand above it, and you can scroll and tap them.
+2. Tap **Mark**, choose Completed and confirm, then press the phone's Back button. **Pass looks like:** the panel closes, you are still on Home, and one lesson fewer is to mark.
+3. Scroll down, tap a row of To do, then go back. **Pass looks like:** the page is where you left it.
+
+---
 
 ## 3. Known issues to route around
 

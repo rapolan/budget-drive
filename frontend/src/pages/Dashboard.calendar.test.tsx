@@ -691,24 +691,24 @@ it('Coming up is not on a laptop any more', async () => {
 });
 
 describe('a phone', () => {
-  it('has its own Home still: no strip, no grid, no open times, no other week', async () => {
+  it('has its own Home still: no strip, no grid, no open times, and another week only for the next day', async () => {
     installHome({ wide: false });
     home.tenantNow = at(SAT, '12:00');
     book(on(SAT, 'Sam Saturday', '14:00', '15:00'), on('2026-08-23', 'Sue Sunday', '09:00', '10:00'));
     show();
-    expect(await screen.findByRole('list', { name: "Today's lessons" })).toHaveTextContent('Sam Saturday');
-    expect(await screen.findByRole('heading', { name: 'Coming up' })).toBeInTheDocument();
+    expect(await screen.findByRole('list', { name: 'Next' })).toHaveTextContent('Sam Saturday');
+    expect(await screen.findByRole('button', { name: /^Tomorrow 1 lesson/ })).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Days of the week' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('day-grid')).not.toBeInTheDocument();
     expect(home.calls.filter((c) => c.includes('availability'))).toEqual([]);
-    expect(ranges()).toEqual([`${SUN} ${SAT}`]);
+    expect(ranges()).toEqual([`${SUN} ${SAT}`, '2026-08-23 2026-08-29']);
   });
 
-  it('five lessons to mark, and every row of Needs you', async () => {
+  it('asks for no other week when this one has a lesson to come', async () => {
     installHome({ wide: false });
-    book(...Array.from({ length: 7 }, (_, i) => on(MON, `Student ${i}`, '08:00', '09:00')));
+    book(on(MON, 'Moe Monday', '14:00', '15:00'), on(TUE, 'Tom Tuesday', '09:00', '10:00'));
     show();
-    expect(within(await screen.findByRole('list', { name: 'Lessons to mark' })).getAllByRole('listitem')).toHaveLength(5);
-    expect(screen.getByRole('button', { name: 'See all 7' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^Tomorrow 1 lesson/ })).toBeInTheDocument();
+    expect(ranges()).toEqual([`${SUN} ${SAT}`]);
   });
 });

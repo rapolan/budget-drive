@@ -8,12 +8,10 @@ interface ToMarkProps {
   /** The review queue's own lessons, in its own order: oldest first. */
   lessons: ReviewQueueLesson[];
   today: string;
-  /** At most this many; the page has the way to the rest. */
+  /** At most this many; beside the heading is the way to the rest. */
   shown: number;
   canMark: boolean;
   onMark: (lesson: ReviewQueueLesson, action: MarkAction) => void;
-  /** Under the list; absent where it stands beside the heading. */
-  onSeeAll?: () => void;
 }
 
 const ACTIONS: { action: MarkAction; label: string }[] = [
@@ -22,8 +20,8 @@ const ACTIONS: { action: MarkAction; label: string }[] = [
   { action: 'cancel', label: 'Cancel' },
 ];
 
-/** Every lesson that ended and was never marked (docs/ARCHITECTURE.md §104). */
-export const ToMark: React.FC<ToMarkProps> = ({ lessons, today, shown, canMark, onMark, onSeeAll }) => (
+/** From 1024px: every lesson that ended and was never marked (docs/ARCHITECTURE.md §104). */
+export const ToMark: React.FC<ToMarkProps> = ({ lessons, today, shown, canMark, onMark }) => (
   <div className="page-card divide-y divide-edge">
     <ul aria-label="Lessons to mark" className="divide-y divide-edge">
       {lessons.slice(0, shown).map((lesson) => {
@@ -56,12 +54,5 @@ export const ToMark: React.FC<ToMarkProps> = ({ lessons, today, shown, canMark, 
         );
       })}
     </ul>
-    {onSeeAll && lessons.length > shown && (
-      <div className="px-2 py-1">
-        <Button variant="ghost" onClick={onSeeAll} className="!text-primary">
-          See all {lessons.length}
-        </Button>
-      </div>
-    )}
   </div>
 );

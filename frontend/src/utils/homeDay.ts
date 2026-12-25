@@ -102,6 +102,36 @@ export const byTime = (a: HomeLesson, b: HomeLesson) =>
   a.instructor.localeCompare(b.instructor) ||
   a.student.localeCompare(b.student);
 
+export interface DayGroups {
+  now: HomeLesson[];
+  /** Every lesson that starts first of those still to come. */
+  next: HomeLesson[];
+  later: HomeLesson[];
+  /** Done, not marked, no-show or cancelled, whatever the hour. */
+  earlier: HomeLesson[];
+}
+
+/** Home on a phone: each lesson of today in exactly one group, in time order. */
+export function groupDay(lessons: HomeLesson[]): DayGroups {
+  const groups: DayGroups = { now: [], next: [], later: [], earlier: [] };
+  for (const item of [...lessons].sort(byTime)) {
+    const first = groups.next[0];
+    if (item.state === 'now') groups.now.push(item);
+    else if (item.state !== 'upcoming') groups.earlier.push(item);
+    else if (!first || span(first.lesson).start === span(item.lesson).start) groups.next.push(item);
+    else groups.later.push(item);
+  }
+  return groups;
+}
+
+/** How much of the time has passed, 0 to 1, for lessons that all end at the same minute; else null. */
+export function sharedProgress(lessons: HomeLesson[], time: string): number | null {
+  const spans = lessons.map((l) => span(l.lesson));
+  if (spans.length === 0 || spans.some(({ end }) => end !== spans[0].end)) return null;
+  const start = Math.min(...spans.map((s) => s.start));
+  return Math.min(1, Math.max(0, (toMinutes(time) - start) / (spans[0].end - start)));
+}
+
 /**
  * One row per instructor; lessons that would touch go on separate lanes of it.
  * `instructors` get a row even without a lesson; `open` times go where there is room.

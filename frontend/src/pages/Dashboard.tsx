@@ -8,16 +8,18 @@ import { ModalShell } from '@/components/common/ModalShell';
 import { PageHeader } from '@/components/common/PageHeader';
 import { HomeSkeleton, Skeleton } from '@/components/common/Skeleton';
 import { GettingStartedChecklist } from '@/components/dashboard/GettingStartedChecklist';
-import { NextLessons } from '@/components/home/ComingUp';
 import { DayCard } from '@/components/home/DayCard';
 import { DayGrid } from '@/components/home/DayGrid';
 import { FocusTrap } from '@/components/home/FocusTrap';
 import { LessonSummary } from '@/components/home/LessonSummary';
 import { CardMessage, HeadingButton, HomeSection, LoadError } from '@/components/home/ListCard';
 import { MarkLessonDialog, type MarkRequest } from '@/components/home/MarkLessonDialog';
+import { MarkLessons } from '@/components/home/MarkLessons';
 import { NeedsYou } from '@/components/home/NeedsYou';
+import { howMany } from '@/components/home/PhoneDay';
+import { PhoneHome } from '@/components/home/PhoneHome';
+import { SearchScreen } from '@/components/home/SearchScreen';
 import { StudentSearch } from '@/components/home/StudentSearch';
-import { TodayList } from '@/components/home/TodayList';
 import { ToMark } from '@/components/home/ToMark';
 import { isOffice } from '@/components/layout/nav';
 import { LessonDetailsPanel } from '@/components/lessons/LessonDetailsPanel';
@@ -25,39 +27,37 @@ import { PaymentModal } from '@/components/payments/PaymentModal';
 import { SmartBookingForm } from '@/components/scheduling/SmartBookingForm';
 import { StudentModal } from '@/components/students/StudentModal';
 import { useAuth } from '@/contexts/AuthContext';
-import { useTenant } from '@/contexts/TenantContext';
+import { useBackCloses } from '@/hooks/useBackCloses';
 import { countOn, useHomeDays } from '@/hooks/useHomeDays';
+import { markedWords } from '@/hooks/useLessonStatusActions';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useNeedsYou } from '@/hooks/useNeedsYou';
 import { useOpenTimes } from '@/hooks/useOpenTimes';
 import { useSchoolClock } from '@/hooks/useSchoolClock';
 import { layoutDay, toMinutes, type DayLayout, type HomeLesson } from '@/utils/homeDay';
-import { canReschedule, longDay, stateOn, weekOf, type OpenTime } from '@/utils/lessonsCalendar';
+import { canReschedule, longDay, stateOn, takesPlace, weekOf, type OpenTime } from '@/utils/lessonsCalendar';
 import { addCalendarDays, formatShortDate, parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
 
 type Booking = { kind: 'new'; student?: Student; time?: OpenTime } | { kind: 'reschedule' | 'again'; lesson: Lesson };
 
 const plural = (n: number) => `${n} ${n === 1 ? 'lesson' : 'lessons'}`;
 
-const MARKED = { complete: 'marked completed', noShow: 'marked as a no-show', cancel: 'cancelled' } as const;
-
 type DayHours = Pick<DayLayout, 'fromHour' | 'toHour'>;
 
-/** To mark on a phone, a laptop and a big monitor; the Review Queue has them all. */
-const MARK_ROWS = { phone: 5, laptop: 3, monitor: 6 };
+/** To mark on a laptop and a big monitor; the Review Queue has them all. */
+const MARK_ROWS = { laptop: 3, monitor: 6 };
 const NEEDS_YOU_ROWS = 3;
 
 /**
  * Home (docs/ARCHITECTURE.md §104): today, what is left to mark, and what needs
- * someone. No money totals. Below 1024px, where the frame has its bar, the day
- * is a list. From there up it is a grid under a week to pick a day from, and
- * from 1600px the next day with lessons stands under it.
+ * someone. No money totals. Below 1024px, where the frame has its bar, it is
+ * PhoneHome. From there up the day is a grid under a week to pick a day from,
+ * and from 1600px the next day with lessons stands under it.
  */
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user } = useAuth();
-  const { settings } = useTenant();
   const clock = useSchoolClock();
   const { today, time } = clock;
   const wide = useMediaQuery('(min-width: 1024px)');
@@ -65,7 +65,6 @@ export const DashboardPage: React.FC = () => {
   // Everyone else here (the viewer) is read-only (§70): no write buttons, and
   // no call the server would refuse.
   const canWrite = isOffice(user?.role);
-  const canApprove = user?.role === 'owner' || user?.role === 'admin' || (user?.role === 'staff' && settings?.staffCanIssueCertificates === true);
 
   const [addingStudent, setAddingStudent] = useState(false);
   const [takingPayment, setTakingPayment] = useState(false);
@@ -76,9 +75,12 @@ export const DashboardPage: React.FC = () => {
   const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
   const [announcement, setAnnouncement] = useState('');
   const pageRef = useRef<HTMLDivElement>(null);
-  const needsYouRef = useRef<HTMLElement>(null);
+  // On a phone: the search, and marking one after another. Back closes them.
+  const savingRef = useRef(false);
+  const panel = useBackCloses<'search' | 'marking'>(savingRef);
+  const todoHeading = useRef<HTMLElement | null>(null);
 
-  const days = useHomeDays(today, { calendar: wide, ahead: monitor });
+  const days = useHomeDays(today, { calendar: wide, ahead: monitor || !wide });
   const { todayQuery, shownQuery, nextQuery, shown, waiting, shownLessons, next, nextLessons } = days;
   const [follow, setFollow] = useState(0);
   const pickAndFollow = (date: string | null) => {
@@ -123,7 +125,7 @@ export const DashboardPage: React.FC = () => {
   const openTimes = useOpenTimes({ enabled: canWrite && wide, range: shown ? weekOf(shown) : null, lessons: shownLessons, clock });
   // Never the same day twice.
   const nextShown = next !== null && next !== shown && next !== days.date;
-  const nextOpenTimes = useOpenTimes({ enabled: canWrite && next !== null, range: next ? weekOf(next) : null, lessons: nextLessons, clock });
+  const nextOpenTimes = useOpenTimes({ enabled: canWrite && monitor && next !== null, range: next ? weekOf(next) : null, lessons: nextLessons, clock });
 
   const queue = queueQuery.data?.data;
   const toMark = useMemo(
@@ -168,9 +170,15 @@ export const DashboardPage: React.FC = () => {
     .sort()[0];
   const dayPart = !loaded ? '' : counted === 0 ? 'No lessons' : plural(counted);
   const longDate = parseLocalDate(today).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
-  const subtitle = wide
-    ? [dayPart, counted > 0 && `${done} done`, queue && toMark.length > 0 && `${toMark.length} to mark`].filter(Boolean).join(', ')
-    : longDate;
+  const progress = [dayPart, counted > 0 && `${done} done`, wide && queue && toMark.length > 0 && `${toMark.length} to mark`].filter(Boolean).join(', ');
+  const subtitle = wide ? (
+    progress
+  ) : (
+    <>
+      <span className="sr-only">{longDate}. </span>
+      {progress}
+    </>
+  );
 
   // As it is now, or as it was when it was opened: a new day at midnight does
   // not close what somebody is writing in.
@@ -180,20 +188,11 @@ export const DashboardPage: React.FC = () => {
   const openDetails = (item: HomeLesson) => setOpenLesson(item.lesson);
   const markFrom = (item: HomeLesson): MarkRequest['lesson'] => ({ ...item.lesson, student: item.student, instructor: item.instructor });
 
+  const wasMarked = (lesson: { id: string }) => setMarked((before) => new Set(before).add(lesson.id));
+
   const book = () => setBooking({ kind: 'new' });
   const endBooking = () => setBooking(null);
   const bookedTime = booking?.kind === 'new' ? booking.time : undefined;
-
-  const actions = canWrite && (
-    <>
-      <Button variant="secondary" onClick={() => setAddingStudent(true)} className="max-lg:order-2 max-lg:flex-1">
-        Add a student
-      </Button>
-      <Button variant="secondary" onClick={() => setTakingPayment(true)} className="max-lg:order-1 max-lg:flex-1">
-        Take a payment
-      </Button>
-    </>
-  );
 
   /** Of a day that has nothing at all to draw. */
   const emptyDay = (date: string, inCard = false) => (
@@ -223,21 +222,6 @@ export const DashboardPage: React.FC = () => {
   );
   const todayFailed = todayQuery.isError && !todayQuery.data;
   const noOpenTimes = <p className="px-4 pb-3 text-sm text-tx-secondary">Open times couldn&apos;t be loaded</p>;
-
-  const list = todayFailed ? (
-    <LoadError what="Today's lessons" onRetry={() => todayQuery.refetch()} />
-  ) : !loaded ? (
-    <div className="page-card">{loadingDay}</div>
-  ) : todays.length === 0 ? (
-    emptyDay(today)
-  ) : (
-    <TodayList
-      lessons={todays}
-      canMark={canWrite}
-      onOpen={openDetails}
-      onMark={(l) => setMarking({ lesson: markFrom(l) })}
-    />
-  );
 
   /** One day as a grid, with the times that can be booked on it. */
   const grid = (date: string, items: HomeLesson[], open: OpenTime[], size: 'laptop' | 'monitor' | 'tomorrow', hours?: DayHours) => (
@@ -303,11 +287,9 @@ export const DashboardPage: React.FC = () => {
     </HomeSection>
   ) : null;
 
-  const markRows = MARK_ROWS[monitor ? 'monitor' : wide ? 'laptop' : 'phone'];
-  const seeAll = () => navigate('/review-queue');
-  const showToMark = wide || toMark.length > 0 || queueQuery.isError;
-  const toMarkSection = showToMark && (
-    <HomeSection title="To mark" aside={wide && toMark.length > markRows && <HeadingButton onClick={seeAll}>See all {toMark.length}</HeadingButton>}>
+  const markRows = MARK_ROWS[monitor ? 'monitor' : 'laptop'];
+  const toMarkSection = (
+    <HomeSection title="To mark" aside={toMark.length > markRows && <HeadingButton onClick={() => navigate('/review-queue')}>See all {toMark.length}</HeadingButton>}>
       {queueQuery.isError && !queue ? (
         <LoadError what="This list" onRetry={() => queueQuery.refetch()} />
       ) : toMark.length > 0 ? (
@@ -317,7 +299,6 @@ export const DashboardPage: React.FC = () => {
           shown={markRows}
           canMark={canWrite}
           onMark={(l, action) => setMarking({ lesson: { ...l, student: l.studentName, instructor: l.instructorName }, action })}
-          onSeeAll={wide ? undefined : seeAll}
         />
       ) : (
         <CardMessage>{queue ? 'All lessons are marked' : 'Checking...'}</CardMessage>
@@ -325,20 +306,19 @@ export const DashboardPage: React.FC = () => {
     </HomeSection>
   );
 
-  const needsYouSection = <NeedsYou ref={needsYouRef} data={needsYou} limit={wide && !monitor ? NEEDS_YOU_ROWS : undefined} />;
-
-  const tiles = [
-    canApprove && { label: 'To approve', count: needsYou.toApprove, onClick: () => navigate('/approvals') },
-    canWrite && { label: 'To mark', count: queue ? toMark.length : null, onClick: () => navigate('/review-queue') },
-    {
-      label: 'Alerts',
-      count: needsYou.loading || needsYou.failed ? null : needsYou.rows.length,
-      onClick: () => {
-        needsYouRef.current?.scrollIntoView?.({ block: 'start' });
-        needsYouRef.current?.focus({ preventScroll: true });
-      },
-    },
-  ].filter((tile) => tile !== false);
+  // The phone's lines for the same day.
+  const nextProblem = nextQuery.isError && !nextQuery.data && <LoadError inCard what="The next lessons" onRetry={() => nextQuery.refetch()} />;
+  const nextDayLine = next
+    ? {
+        date: next,
+        name: nextName,
+        detail: howMany(
+          countOn(nextLessons ?? [], next),
+          (nextLessons ?? []).filter((l) => takesPlace(l) && toDateOnlyString(l.date) === next).map((l) => l.startTime).sort()[0],
+          'first at'
+        ),
+      }
+    : null;
 
   return (
     <>
@@ -351,7 +331,12 @@ export const DashboardPage: React.FC = () => {
             canWrite && (
               <>
                 <StudentSearch />
-                {actions}
+                <Button variant="secondary" onClick={() => setAddingStudent(true)}>
+                  Add a student
+                </Button>
+                <Button variant="secondary" onClick={() => setTakingPayment(true)}>
+                  Take a payment
+                </Button>
                 <Button onClick={book}>Book a lesson</Button>
               </>
             )
@@ -385,38 +370,44 @@ export const DashboardPage: React.FC = () => {
             </div>
             <div className="grid min-w-0 grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start gap-5 min-[1600px]:grid-cols-1">
               {toMarkSection}
-              {needsYouSection}
+              <NeedsYou data={needsYou} limit={monitor ? undefined : NEEDS_YOU_ROWS} />
             </div>
           </div>
         ) : (
-          <>
-            <div className="grid auto-cols-fr grid-flow-col gap-2.5">
-              {tiles.map((tile) => (
-                <button
-                  key={tile.label}
-                  type="button"
-                  onClick={tile.onClick}
-                  className="glass flex min-h-[92px] flex-col justify-between rounded-[22px] px-3.5 py-3 text-left !shadow-[var(--card-shadow)] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                >
-                  <span className="text-[28px] font-semibold leading-none text-tx-primary">{tile.count ?? '-'}</span>{' '}
-                  <span className="text-sm font-medium text-tx-primary">{tile.label}</span>
-                </button>
-              ))}
-            </div>
-            <HomeSection title="Today" aside={counted > 0 && <span className="text-sm text-tx-secondary">{dayPart}</span>}>
-              {list}
-            </HomeSection>
-            {canWrite && <div className="flex gap-2.5">{actions}</div>}
-            {toMarkSection}
-            {needsYouSection}
-            {(lessons || lessonsQuery.isError) && (
-              <HomeSection title="Coming up">
-                {lessons ? <NextLessons lessons={lessons} today={today} nameOf={studentName} /> : <LoadError what="The next lessons" onRetry={() => lessonsQuery.refetch()} />}
-              </HomeSection>
-            )}
-          </>
+          <PhoneHome
+            today={today}
+            time={time}
+            lessons={
+              todayFailed ? (
+                <LoadError what="Today's lessons" onRetry={() => todayQuery.refetch()} />
+              ) : !loaded ? (
+                <div className="page-card">{loadingDay}</div>
+              ) : todays.length === 0 ? (
+                emptyDay(today)
+              ) : (
+                todays
+              )
+            }
+            canWrite={canWrite}
+            onOpen={openDetails}
+            onFindStudent={() => panel.show('search')}
+            onTakePayment={() => setTakingPayment(true)}
+            todo={{
+              toMark: queue && toMark,
+              queueFailed: queueQuery.isError,
+              onRetryQueue: () => queueQuery.refetch(),
+              needsYou,
+              onMark: () => {
+                todoHeading.current = pageRef.current?.querySelector<HTMLElement>('section[aria-label="To do"] h2') ?? null;
+                panel.show('marking');
+                // What somebody else has marked since it was read.
+                queueQuery.refetch();
+              },
+            }}
+            nextDay={nextDayLine}
+            nextDayProblem={nextProblem || undefined}
+          />
         )}
-
       </div>
 
       {/* Outside the spaced column: its margins would push a full-screen backdrop down. */}
@@ -458,10 +449,34 @@ export const DashboardPage: React.FC = () => {
           fallbackRef={pageRef}
           onClose={() => setMarking(null)}
           onMarked={(lesson, action) => {
-            setMarked((before) => new Set(before).add(lesson.id));
-            setAnnouncement(`${lesson.student}: lesson ${MARKED[action]}`);
+            wasMarked(lesson);
+            setAnnouncement(markedWords(lesson.student, action));
             setMarking(null);
             closeLesson();
+          }}
+        />
+      )}
+
+      {panel.open === 'marking' && (
+        <MarkLessons
+          lessons={toMark}
+          waiting={(id) => toMark.some((l) => l.id === id)}
+          readAt={queueQuery.dataUpdatedAt}
+          left={toMark.length}
+          clock={clock}
+          busyRef={savingRef}
+          fallbackRef={todoHeading}
+          onMarked={wasMarked}
+          onClose={panel.close}
+        />
+      )}
+      {panel.open === 'search' && (
+        <SearchScreen
+          fallbackRef={pageRef}
+          onClose={panel.close}
+          onAddStudent={() => {
+            panel.close();
+            setAddingStudent(true);
           }}
         />
       )}
