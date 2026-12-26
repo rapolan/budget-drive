@@ -53,14 +53,8 @@ function schoolData(call: Call): Answer | undefined {
         onboardingCompletedAt: '2026-01-01T00:00:00Z', enableCertificates: true, tenantNow: NOW, defaultLessonCost: '150.00',
       },
     };
-  if (url.endsWith('/date-presets'))
-    return {
-      data: {
-        next2Weeks: { start: '2026-08-18', end: '2026-08-31' },
-        thisMonth: { start: '2026-08-01', end: '2026-08-31' },
-        nextMonth: { start: '2026-09-01', end: '2026-09-30' },
-      },
-    };
+  if (url === '/search/people') return { data: [{ type: 'student', id: one.id, name: one.fullName, phone: null, email: null, status: 'active', archivedAt: null }] };
+  if (method === 'GET' && url === `/students/${one.id}`) return { data: one };
   if (url === '/availability/find-slots-ranked')
     return {
       data: [{
@@ -157,16 +151,14 @@ const forms = {
     request: 'POST /lessons',
     async fill() {
       await click((await screen.findAllByRole('button', { name: 'Book a lesson' }))[0]);
-      const search = await screen.findByPlaceholderText(/search/i);
-      await click(search);
+      const search = await screen.findByRole('textbox', { name: "Student's name, phone or email" });
       await userEvent.setup().type(search, 'Olive');
-      await click((await screen.findAllByText(PRIVATE)).slice(-1)[0]);
-      const find = await screen.findByRole('button', { name: /find available instructors/i });
-      await waitFor(() => expect(find).toBeEnabled());
-      await click(find);
-      await click(await screen.findByText('John Smith'));
-      await click(await screen.findByText(/10:00 AM - 12:00 PM/i));
-      return screen.findByRole('button', { name: /confirm booking/i });
+      await click(await within(await screen.findByRole('list', { name: 'Students' })).findByRole('button', { name: new RegExp(PRIVATE) }));
+      await click(await screen.findByRole('button', { name: /10:00 AM/ }));
+      // On a phone there is a step between.
+      const next = screen.queryByRole('button', { name: 'Continue' });
+      if (next) await click(next);
+      return screen.findByRole('button', { name: 'Book lesson' });
     },
   },
   certificate: {

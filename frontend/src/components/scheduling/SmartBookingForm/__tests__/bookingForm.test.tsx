@@ -1,0 +1,760 @@
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { at, cancelled, choose, details, done, INSTRUCTORS, mia, openForm, phoneBack, pick, press, searches, setOpen, settle, SLOTS, status, times, type } from '@/test/booking';
+import { btw, installSchool, lesson, money, removeSchool, row, school, sent, setWidth, TENANT_NOW, writes } from '@/test/studentsPage';
+import type { Instructor, Lesson, Student } from '@/types';
+
+vi.mock('@/contexts/AuthContext', async () => (await import('@/test/studentsPage')).authContext);
+vi.mock('@/contexts/TenantContext', async () => (await import('@/test/studentsPage')).tenantContext);
+
+// It is Thursday, December 24, 9:15 at the school. The week after goes over New Year.
+const PHONE = 375;
+const LAPTOP = 1366;
+const LEAVE = 'Leave without saving?';
+const heading = (name: string | RegExp) => screen.getByRole('heading', { name });
+const question = () => screen.queryByRole('dialog', { name: LEAVE });
+const booked = () => sent('POST /lessons');
+const form = () => screen.getByRole('dialog', { name: /a lesson/ });
+const book = () => screen.getByRole('button', { name: 'Book lesson' });
+const change = () => press('Change the lesson details');
+const showTimes = async () => { await press('Show times'); await settle(); };
+const toCheck = async (time: RegExp = /^10:00 AM/) => { await pick(time); await press('Continue'); await settle(); };
+const days = () => within(screen.getByRole('group', { name: 'Days' })).getAllByRole('button').map((b) => b.getAttribute('aria-label') + ((b as HTMLButtonElement).disabled ? ' (disabled)' : ''));
+const WEEK = [at('2026-12-29', '10:00'), at('2026-12-29', '10:00', 'ben'), at('2026-12-29', '13:30', 'ben'), at('2026-12-30', '17:00')];
+/** Held back until `release`. */
+const hold = (call: string, when: () => boolean = () => true) => {
+  let release!: () => void;
+  const until = new Promise<void>((ready) => (release = ready));
+  school.holdWhen = (called) => (called === call && when() ? until : undefined);
+  return () => act(async () => release());
+};
+
+beforeEach(() => {
+  installSchool();
+  school.instructors = INSTRUCTORS;
+  setOpen(WEEK);
+  setWidth(PHONE);
+});
+afterEach(() => {
+  cleanup();
+  removeSchool();
+  document.documentElement.style.overflow = '';
+});
+
+describe('it opens on the open times', () => {
+  it('with a student: one search at once, on the week of the first open time', async () => {
+    await openForm({ preselectedStudent: mia() });
+    expect(heading('Book Mia Minor')).toBeInTheDocument();
+    expect(searches()).toEqual([{ studentId: 's-mia-minor', pickupZip: '92101', duration: 120, startDate: '2026-12-24', endDate: '2027-01-09' }]);
+    expect(screen.getByText('Dec 27 to Jan 2, 2027')).toBeInTheDocument();
+    expect(days()).toEqual([
+      'Sunday, December 27, no open times (disabled)', 'Monday, December 28, no open times (disabled)', 'Tuesday, December 29, 2 open times', 'Wednesday, December 30, 1 open time',
+      'Thursday, December 31, no open times (disabled)', 'Friday, January 1, no open times (disabled)', 'Saturday, January 2, no open times (disabled)',
+    ]);
+    expect(screen.getByRole('button', { name: /December 29/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(times()).toEqual(['10:00 AM, 2 instructors', '1:30 PM, Ben Ortiz']);
+  });
+
+  it('no request for a week nobody asked for: the week after next is the first one that costs anything', async () => {
+    await openForm({ preselectedStudent: mia() });
+    await press('The week after');
+    await settle();
+    expect(searches()).toHaveLength(1);
+    await press('The week after');
+    await settle();
+    expect(searches().slice(1)).toEqual([expect.objectContaining({ startDate: '2027-01-10', endDate: '2027-01-16' })]);
+    await press('The week before');
+    await press('The week after');
+    await settle();
+    expect(searches()).toHaveLength(2);
+  });
+
+  it('no week that is over', async () => {
+    await openForm({ preselectedStudent: mia() });
+    await press('The week before');
+    expect(screen.getByText('Dec 20 to 26')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'The week before' })).toBeDisabled();
+    expect(screen.getByText('No open times, Dec 20 to 26.')).toBeInTheDocument();
+  });
+
+  it('nothing in two weeks: it says so, and looks eight weeks further on request', async () => {
+    setOpen([at('2027-02-10', '09:00')]);
+    await openForm({ preselectedStudent: mia() });
+    expect(screen.getByText('No open times, Dec 24 to Jan 9, 2027.')).toBeInTheDocument();
+    await press('Look further ahead');
+    await settle();
+    expect(searches()[1]).toMatchObject({ startDate: '2027-01-10', endDate: '2027-03-06' });
+    expect(screen.getByText('Feb 7 to 13, 2027')).toBeInTheDocument();
+    expect(times()).toEqual(['9:00 AM, Dana Kim']);
+  });
+
+  it('a missing ZIP is asked for first, in plain words, and nothing is searched until it is there', async () => {
+    await openForm({ preselectedStudent: mia({ zipCode: null, addressLine1: null, city: null, state: null }) });
+    expect(within(details()).getByText('There is no pickup address yet. Type one with a ZIP code, so we can find who is close.')).toBeInTheDocument();
+    expect(searches()).toEqual([]);
+    await showTimes();
+    expect(searches()).toEqual([]);
+    await press('Add the pickup address');
+    await choose(/^Another place/);
+    await type(screen.getByRole('textbox', { name: 'Address of the other place' }), '1 School Rd, San Diego');
+    expect(within(details()).getByText(/has no ZIP code/)).toBeInTheDocument();
+    await type(screen.getByRole('textbox', { name: 'Address of the other place' }), '1 School Rd, San Diego, CA 92102');
+    expect(document.querySelector('[data-missing]')).toBeNull();
+    await showTimes();
+    expect(searches()).toEqual([expect.objectContaining({ pickupZip: '92102' })]);
+    expect(document.body).not.toHaveTextContent(/zip code detected/i);
+  });
+
+  it('without the school date nothing is searched, and it can be asked for again', async () => {
+    school.tenantNow = null;
+    Object.assign(school, { error: 'failed', refreshSettings: vi.fn() });
+    await openForm({ preselectedStudent: mia() });
+    expect(screen.getByRole('alert')).toHaveTextContent('The school\'s own date didn\'t load.');
+    expect(searches()).toEqual([]);
+    Object.assign(school, { error: undefined, refreshSettings: undefined });
+  });
+});
+
+describe('who the lesson is for', () => {
+  const person = (over: object = {}) => ({ type: 'student', id: 's-mia-minor', name: 'Mia Minor', phone: '(619) 555-0100', email: 'mia@example.com', status: 'active', archivedAt: null, ...over });
+  const box = () => screen.getByRole('textbox', { name: "Student's name, phone or email" });
+  const search = async (text: string) => { await type(box(), text); await settle(450); await settle(); };
+
+  it('asks the server, so a student past the first 100 is found too; then the times', async () => {
+    school.rows = [mia() as never, ...Array.from({ length: 250 }, (_, i) => row(`Other ${i}`))];
+    school.people = [person()];
+    await openForm();
+    expect(heading('Book a lesson')).toBeInTheDocument();
+    await waitFor(() => expect(box()).toHaveFocus());
+    await search('mia');
+    await press(/^Mia Minor/);
+    await settle();
+    expect(heading('Book Mia Minor')).toBeInTheDocument();
+    expect(times()).toHaveLength(2);
+    // 250 students or 25: one for what was typed, and one for the student.
+    expect(school.calls.filter(({ call }) => /^GET \/(students|search)/.test(call) && !call.includes('fee-flags')).map((c) => c.call)).toEqual(['GET /search/people', 'GET /students/s-mia-minor']);
+  });
+
+  it('students only, and nobody who is archived; a phone number however it is typed', async () => {
+    school.people = [person(), person({ id: 's-2', name: 'Old Minor', archivedAt: '2026-01-01' }), person({ type: 'guardian', id: 'g-1', name: 'Pat Minor' }), person({ id: 's-3', name: 'Tom Tall', phone: '(858) 555-0100' })];
+    await openForm();
+    await search('minor');
+    expect(within(screen.getByRole('list', { name: 'Students' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['Mia Minor(619) 555-0100, mia@example.com', 'Tom Tall(858) 555-0100, mia@example.com']);
+    await search('619.555.0100');
+    expect(within(screen.getByRole('list', { name: 'Students' })).getAllByRole('button')).toHaveLength(1);
+    expect(status()).toBe('1 student found');
+  });
+
+  it('by keyboard: down to a name, and up to the box again', async () => {
+    school.people = [person(), person({ id: 's-3', name: 'Tom Tall' })];
+    await openForm();
+    await search('mi');
+    fireEvent.keyDown(box(), { key: 'ArrowDown' });
+    expect(screen.getByRole('button', { name: /^Mia Minor/ })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(screen.getByRole('button', { name: /^Tom Tall/ })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+    expect(box()).toHaveFocus();
+  });
+
+  it('nobody found, and a search that failed, are said', async () => {
+    await openForm();
+    await search('zzz');
+    expect(status()).toBe('No student matches');
+    school.fail['GET /search/people'] = 500;
+    await search('mia');
+    expect(screen.getByRole('alert')).toHaveTextContent("The search didn't work.");
+  });
+});
+
+describe('the times', () => {
+  it('in the morning, the afternoon and the evening, by the limits of the server; nothing is left out', async () => {
+    setOpen(['05:00', '11:59', '12:00', '16:59', '17:00', '21:30'].map((start) => at('2026-12-29', start)));
+    await openForm({ preselectedStudent: mia() });
+    const part = (name: string) => within(screen.getByRole('group', { name })).getAllByRole('button').map((b) => b.textContent);
+    expect(part('Morning')).toEqual(['5:00 AMDana Kim', '11:59 AMDana Kim']);
+    expect(part('Afternoon')).toEqual(['12:00 PMDana Kim', '4:59 PMDana Kim']);
+    expect(part('Evening')).toEqual(['5:00 PMDana Kim', '9:30 PMDana Kim']);
+  });
+
+  it('one more day: its own times', async () => {
+    await openForm({ preselectedStudent: mia() });
+    await press(/December 30/);
+    expect(times()).toEqual(['5:00 PM, Dana Kim']);
+    expect(screen.getByRole('heading', { name: 'Wednesday, Dec 30' })).toBeInTheDocument();
+  });
+
+  it('while a week loads the last times stay, clearly busy, and can not be picked', async () => {
+    setOpen([...WEEK, at('2027-01-12', '08:00')]);
+    await openForm({ preselectedStudent: mia() });
+    const release = hold(SLOTS);
+    await press('The week after');
+    await press('The week after');
+    expect(screen.getByText('Jan 10 to 16, 2027')).toBeInTheDocument();
+    expect(screen.getByTestId('times-busy')).toBeInTheDocument();
+    expect(status()).toBe('Looking for open times');
+    await release();
+    await settle();
+    expect(times()).toEqual(['8:00 AM, Dana Kim']);
+    expect(screen.queryByTestId('times-busy')).toBeNull();
+    expect(status()).toBe('1 open time, Jan 10 to 16, 2027');
+  });
+
+  it('an older answer that comes late never takes the place of a newer one', async () => {
+    setOpen([...WEEK, at('2027-01-12', '08:00'), at('2027-01-19', '14:00')]);
+    await openForm({ preselectedStudent: mia() });
+    await press('The week after');
+    // The first of the two is slow, the second is not.
+    const release = hold(SLOTS, () => searches().slice(-1)[0].startDate === '2027-01-10');
+    await press('The week after');
+    await press('The week after');
+    await settle();
+    expect(times()).toEqual(['2:00 PM, Dana Kim']);
+    await release();
+    await settle();
+    expect(screen.getByText('Jan 17 to 23, 2027')).toBeInTheDocument();
+    expect(times()).toEqual(['2:00 PM, Dana Kim']);
+  });
+
+  it('a search that failed is said, with Try again', async () => {
+    school.fail[SLOTS] = 500;
+    await openForm({ preselectedStudent: mia() });
+    expect(screen.getByRole('alert')).toHaveTextContent("The open times didn't load.");
+    delete school.fail[SLOTS];
+    await press('Try again');
+    await settle();
+    expect(times()).toHaveLength(2);
+  });
+
+  it('instructors who could not be checked are said', async () => {
+    school.beside[SLOTS] = { failedInstructors: ['i-cleo'] };
+    await openForm({ preselectedStudent: mia() });
+    expect(screen.getByText("Couldn't check 1 instructor. These are the times of everyone else.")).toBeInTheDocument();
+  });
+
+  it('one instructor: a menu of the active ones, and the search is for them', async () => {
+    school.instructors = [...INSTRUCTORS, { id: 'i-old', fullName: 'Olga Left', status: 'inactive' }];
+    await openForm({ preselectedStudent: mia() });
+    const menu = screen.getByRole('combobox', { name: 'Instructor' });
+    expect(within(menu).getAllByRole('option').map((o) => o.textContent)).toEqual(['Any instructor', 'Dana Kim', 'Ben Ortiz', 'Cleo Park']);
+    await type(menu, 'i-ben');
+    await settle();
+    expect(searches()[1]).toMatchObject({ instructorId: 'i-ben' });
+    expect(times()).toEqual(['10:00 AM, Ben Ortiz', '1:30 PM, Ben Ortiz']);
+    expect(searches()[0]).not.toHaveProperty('instructorId');
+  });
+
+  it('the arrow keys go through the times, and Tab stops once', async () => {
+    await openForm({ preselectedStudent: mia() });
+    const [ten, half] = [screen.getByRole('button', { name: /^10:00/ }), screen.getByRole('button', { name: /^1:30/ })];
+    expect([ten.tabIndex, half.tabIndex]).toEqual([0, -1]);
+    act(() => ten.focus());
+    fireEvent.keyDown(ten, { key: 'ArrowRight' });
+    expect(half).toHaveFocus();
+    expect([ten.tabIndex, half.tabIndex]).toEqual([-1, 0]);
+    fireEvent.keyDown(half, { key: 'Home' });
+    expect(ten).toHaveFocus();
+  });
+});
+
+describe('on a laptop', () => {
+  beforeEach(() => setWidth(LAPTOP));
+
+  it('a column for each day with times, the others are named; checking is beside it, with no step between', async () => {
+    await openForm({ preselectedStudent: mia() });
+    expect(screen.getByText('No open times on Sunday 27, Monday 28, Thursday 31, Friday 1 and Saturday 2')).toBeInTheDocument();
+    await pick('Tuesday, December 29, 10:00 AM, 2 instructors');
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Tue, Dec 29, 10:00 AM' })).toBeInTheDocument();
+    expect(times()).toContain('Tuesday, December 29, 10:00 AM, 2 instructors, picked');
+    await act(async () => book().click());
+    await settle();
+    expect(booked()).toHaveLength(1);
+  });
+
+  it('one day without: "Sunday, Dec 27"', async () => {
+    setOpen(['28', '29', '30', '31'].map((d) => at(`2026-12-${d}`, '10:00')).concat(at('2027-01-01', '10:00'), at('2027-01-02', '10:00')));
+    await openForm({ preselectedStudent: mia() });
+    expect(screen.getByText('No open times on Sunday, Dec 27')).toBeInTheDocument();
+  });
+
+  it('the arrow keys go to the day beside', async () => {
+    await openForm({ preselectedStudent: mia() });
+    const ten = screen.getByRole('button', { name: /December 29, 10:00/ });
+    act(() => ten.focus());
+    fireEvent.keyDown(ten, { key: 'ArrowRight' });
+    expect(screen.getByRole('button', { name: /December 30, 5:00 PM/ })).toHaveFocus();
+  });
+
+  it('a smaller window while it is open: what was picked and typed stays', async () => {
+    await openForm({ preselectedStudent: mia() });
+    await pick(/December 29, 10:00/);
+    await press('Add a note for the instructor');
+    await type(screen.getByRole('textbox', { name: 'Note for the instructor' }), 'Gate code 12');
+    act(() => setWidth(1024));
+    await press('Continue');
+    expect(screen.getByRole('textbox', { name: 'Note for the instructor' })).toHaveValue('Gate code 12');
+  });
+});
+
+describe('the instructor', () => {
+  it('everyone who is free then, in the server order, the first one chosen; the words are the server score', async () => {
+    setOpen([at('2026-12-29', '10:00', 'cleo', { score: 85 }), at('2026-12-29', '10:00', 'dana', { score: 85 }), at('2026-12-29', '10:00', 'ben', { score: 50, outside: true })]);
+    await openForm({ preselectedStudent: mia() });
+    await toCheck();
+    expect(screen.getAllByRole('radio').map((r) => [r.closest('label')!.textContent, (r as HTMLInputElement).checked])).toEqual([
+      ['Cleo ParkNearby', true], ['Dana KimNearby', false], ['Ben OrtizA bit further, outside usual area', false],
+    ]);
+    await choose(/^Ben Ortiz/);
+    await act(async () => book().click());
+    expect(booked()[0]).toMatchObject({ instructorId: 'i-ben' });
+  });
+
+  it('one: the name, and nothing to choose', async () => {
+    await openForm({ preselectedStudent: mia() });
+    await toCheck(/^1:30 PM/);
+    expect(screen.queryAllByRole('radio')).toEqual([]);
+    expect(screen.getByText('Ben Ortiz')).toBeInTheDocument();
+  });
+});
+
+describe('lesson details', () => {
+  it('a home, a place of their own and the last one; the price, the number and the kind do not search again', async () => {
+    const student = mia({ pickupAddressDifferentFromHome: true, pickupAddressLine1: 'Bayview High', pickupCity: 'San Diego', pickupState: 'CA', pickupZipCode: '92102' });
+    school.lessons[student.id] = [lesson('2026-12-01', 'completed', { pickupAddress: '9 School Rd, San Diego, CA 92103' })];
+    await openForm({ preselectedStudent: student });
+    await change();
+    expect(within(details()).getAllByRole('radio', { name: /Home|pickup place|last time|Another/ }).map((r) => r.closest('label')!.textContent)).toEqual([
+      'Home342 Test Ave, San Diego', 'Usual pickup placeBayview High, San Diego', 'Same as last time9 School Rd, San Diego', 'Another placeType an address',
+    ]);
+    await press(/^More/);
+    await type(screen.getByRole('spinbutton', { name: 'Price ($)' }), '99.5');
+    await type(screen.getByRole('combobox', { name: 'Lesson number' }), '7');
+    await choose('Road test');
+    expect(within(details()).getByText(/driver education discount, it is taken off when the lesson is saved/)).toBeInTheDocument();
+    await showTimes();
+    expect(searches()).toHaveLength(1);
+    await change();
+    await choose(/^Same as last time/);
+    await showTimes();
+    expect(searches()).toHaveLength(2);
+    expect(searches()[1]).toMatchObject({ pickupZip: '92103' });
+  });
+
+  it('another address without a ZIP: the one on file, never the one of the address before', async () => {
+    await openForm({ preselectedStudent: mia(), prefilledPickupAddress: '9 School Rd, San Diego, CA 92102' });
+    expect(searches()[0]).toMatchObject({ pickupZip: '92102' });
+    await change();
+    await choose(/^Another place/);
+    await type(screen.getByRole('textbox', { name: 'Address of the other place' }), '10500 Main St, Poway');
+    expect(details()).not.toHaveTextContent(/zip/i);
+    await showTimes();
+    expect(searches()[1]).toMatchObject({ pickupZip: '92101' });
+  });
+
+  it('the lesson number is the next one: a cancelled lesson does not count', async () => {
+    const student = mia();
+    school.lessons[student.id] = [lesson('2026-12-01', 'completed'), lesson('2026-12-02', 'cancelled'), lesson('2027-01-20', 'scheduled')];
+    await openForm({ preselectedStudent: student });
+    await toCheck();
+    await act(async () => book().click());
+    expect(booked()[0]).toMatchObject({ lessonNumber: 3 });
+  });
+
+  it('the picked time stays when it is still open', async () => {
+    await openForm({ preselectedStudent: mia() });
+    await pick(/^10:00/);
+    await change();
+    await choose('1 hour');
+    await showTimes();
+    expect(searches()[1]).toMatchObject({ duration: 60 });
+    expect(times()[0]).toBe('10:00 AM, 2 instructors, picked');
+    await press('Continue');
+    await act(async () => book().click());
+    expect(booked()[0]).toMatchObject({ duration: 60, startTime: '10:00:00', endTime: '11:00:00' });
+  });
+
+  it('when it is not open any more it is unpicked, and that is said', async () => {
+    await openForm({ preselectedStudent: mia() });
+    await toCheck();
+    setOpen([at('2026-12-29', '13:30', 'ben')]);
+    await change();
+    await choose('1.5 hours');
+    await showTimes();
+    expect(screen.getByTestId('booking-notice')).toHaveTextContent("Tue, Dec 29, 10:00 AM isn't open any more. Pick another time.");
+    expect(times()).toEqual(['1:30 PM, Ben Ortiz']);
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+  });
+
+  it('an instructor somebody chose, who is not free any more, is said', async () => {
+    await openForm({ preselectedStudent: mia() });
+    await toCheck();
+    await choose(/^Ben Ortiz/);
+    setOpen([at('2026-12-29', '10:00')]);
+    await change();
+    await choose('1 hour');
+    await showTimes();
+    expect(screen.getByTestId('booking-notice')).toHaveTextContent("Ben Ortiz isn't free then any more. Dana Kim is.");
+  });
+
+  it('a length of its own stays as a choice and is what is booked', async () => {
+    await openForm({ preselectedStudent: mia(), prefilledDuration: '75.00' as never });
+    expect(searches()[0].duration).toBe(75);
+    await change();
+    expect(within(details()).getByRole('radio', { name: '75 minutes' })).toBeChecked();
+  });
+});
+
+describe('classroom', () => {
+  it.each([undefined, 'classroom' as const])('a new lesson (%s) starts behind the wheel, and classroom is not offered', async (prefilledLessonType) => {
+    await openForm({ preselectedStudent: mia(), prefilledLessonType });
+    await change();
+    await press(/^More/);
+    expect(within(details()).getByRole('radio', { name: 'Behind the wheel' })).toBeChecked();
+    expect(within(details()).getAllByRole('radio', { name: /wheel|test|Observation|lassroom/ })).toHaveLength(3);
+    expect(details()).not.toHaveTextContent(/classroom/i);
+  });
+
+  it('moving one keeps it: it is said, and there is nothing to choose', async () => {
+    await openForm(moving({ lessonType: 'classroom' }));
+    expect(screen.getByText('2-hour classroom lesson, pickup at home')).toBeInTheDocument();
+    await change();
+    await press(/^More/);
+    expect(within(details()).getByText('Classroom. Moving the lesson keeps it that way.')).toBeInTheDocument();
+    expect(within(details()).queryByRole('radio', { name: /wheel/ })).toBeNull();
+    await showTimes();
+    await pick(/^10:00/);
+    await press('Move the lesson');
+    expect(sent('PUT /lessons/l-2026-12-28')[0]).toMatchObject({ lessonType: 'classroom' });
+  });
+
+  it('moving another kind never offers it', async () => {
+    await openForm(moving({ lessonType: 'observation' }));
+    await change();
+    await press(/^More/);
+    expect(within(details()).getByRole('radio', { name: 'Observation' })).toBeChecked();
+    expect(within(details()).queryByRole('radio', { name: /lassroom/ })).toBeNull();
+  });
+});
+
+const moving = (over: object = {}, student: Student = mia()) => {
+  const existingLesson = lesson('2026-12-28', 'scheduled', { studentId: student.id, instructorName: 'Dana Kim', pickupAddress: '342 Test Ave, San Diego, CA, 92101', ...over }) as unknown as Lesson;
+  return {
+    preselectedStudent: student, existingLesson, prefilledInstructorId: existingLesson.instructorId, prefilledDuration: Number(existingLesson.duration),
+    prefilledLessonType: existingLesson.lessonType, prefilledPickupAddress: existingLesson.pickupAddress ?? undefined,
+  };
+};
+
+describe('check and book', () => {
+  it('the permit is a warning only', async () => {
+    await openForm({ preselectedStudent: mia({ learnerPermitExpiration: '2026-12-28T00:00:00.000Z' }) });
+    await toCheck();
+    expect(form()).toHaveTextContent('Permit expires Dec 28, before this lesson');
+    await act(async () => book().click());
+    expect(booked()).toHaveLength(1);
+  });
+
+  it.each([['2026-12-29T00:00:00.000Z'], ['2026-12-30T00:00:00.000Z'], [null]])('a permit until %s: nothing is said for a lesson on December 29', async (learnerPermitExpiration) => {
+    await openForm({ preselectedStudent: mia({ learnerPermitExpiration }) });
+    await toCheck();
+    expect(form()).not.toHaveTextContent(/permit/i);
+  });
+
+  it('an unpaid fee and a lesson that is not paid are notes; the button has no price', async () => {
+    const student = mia({ hasOutstandingFee: true, outstandingFeeAmount: '50.00' });
+    school.rows = [student as never];
+    school.answers['GET /enrollments/btw-1/payment-status'] = { covered: false, hasPaymentArrangement: false };
+    await openForm({ preselectedStudent: student });
+    await toCheck();
+    expect(form()).toHaveTextContent('Unpaid fee, $50.00Collected separately. You can still book.');
+    expect(form()).toHaveTextContent('Not paid yetYou can still book it.');
+    expect(book()).toHaveTextContent(/^Book lesson$/);
+    await press('Take a payment');
+    expect(screen.getByRole('dialog', { name: /payment/i })).toBeInTheDocument();
+  });
+
+  it('the note says where it is shown', async () => {
+    await openForm({ preselectedStudent: mia() });
+    await toCheck();
+    expect(screen.getByRole('textbox', { name: 'Note for the instructor' })).toHaveAccessibleDescription(/calendar/);
+  });
+
+  it('a double tap books once; nothing closes it meanwhile', async () => {
+    const release = hold('POST /lessons');
+    await openForm({ preselectedStudent: mia() });
+    await toCheck();
+    await act(async () => { book().click(); book().click(); });
+    await phoneBack();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(heading('Check and book')).toBeInTheDocument();
+    await release();
+    expect(await screen.findByText('Lesson booked')).toBeInTheDocument();
+    expect(booked()).toHaveLength(1);
+  });
+
+  it('just taken: searches again, keeps what was typed, says so, and another one can be booked', async () => {
+    await openForm({ preselectedStudent: mia() });
+    await toCheck();
+    await type(screen.getByRole('textbox', { name: 'Note for the instructor' }), 'Gate code 12');
+    school.fail['POST /lessons'] = 409;
+    school.failWith = { conflictType: 'instructor_busy' };
+    setOpen([at('2026-12-29', '13:30', 'ben')]);
+    await act(async () => book().click());
+    await settle();
+    expect(screen.getByTestId('booking-notice')).toHaveTextContent('That time was just taken. Pick another one.');
+    expect(searches()).toHaveLength(2);
+    expect(times()).toEqual(['1:30 PM, Ben Ortiz']);
+    delete school.fail['POST /lessons'];
+    await toCheck(/^1:30/);
+    expect(screen.getByRole('textbox', { name: 'Note for the instructor' })).toHaveValue('Gate code 12');
+    await act(async () => book().click());
+    expect(booked()).toHaveLength(2);
+    expect(booked()[1]).toMatchObject({ startTime: '13:30:00', notes: 'Gate code 12' });
+  });
+
+  it('just taken, and the new search fails too: Try again, and it can still be booked', async () => {
+    await openForm({ preselectedStudent: mia() });
+    await toCheck();
+    school.fail['POST /lessons'] = 409;
+    school.failWith = { conflictType: 'instructor_busy' };
+    school.fail[SLOTS] = 500;
+    await act(async () => book().click());
+    await settle();
+    expect(screen.getByTestId('booking-notice')).toHaveTextContent('That time was just taken. Pick another one.');
+    expect(times()).toEqual([]);
+    delete school.fail['POST /lessons'];
+    delete school.fail[SLOTS];
+    await press('Try again');
+    await settle();
+    await toCheck();
+    await act(async () => { book().click(); book().click(); });
+    expect(await screen.findByText('Lesson booked')).toBeInTheDocument();
+    expect(booked()).toHaveLength(2);
+  });
+
+  it('any other failure is said beside the button, and it can be pressed again', async () => {
+    school.fail['POST /lessons'] = 500;
+    school.failWith = { error: 'Internal server error' };
+    await openForm({ preselectedStudent: mia() });
+    await toCheck();
+    await act(async () => book().click());
+    await settle();
+    expect(screen.getByRole('alert')).toHaveTextContent('The lesson was not booked. Try again.');
+    expect(screen.getByRole('alert')).toHaveFocus();
+    delete school.fail['POST /lessons'];
+    await act(async () => book().click());
+    expect(await screen.findByText('Lesson booked')).toBeInTheDocument();
+  });
+});
+
+describe('booked', () => {
+  it('when, who and where, and how many are left when the app knows', async () => {
+    const student = mia({ ...btw(1, 6) });
+    school.lessons[student.id] = [lesson('2026-12-01', 'completed'), lesson('2027-01-20', 'scheduled')];
+    await openForm({ preselectedStudent: student });
+    expect(form()).toHaveTextContent('4 lessons left');
+    await toCheck();
+    await act(async () => book().click());
+    await settle();
+    expect(form()).toHaveTextContent('Mia Minor, 3 lessons left to book');
+    expect(form()).toHaveTextContent('WhenTue, Dec 29, 10:00 AMInstructorDana KimPickupHome');
+    expect(screen.getByRole('heading', { name: 'Lesson booked' })).toHaveFocus();
+    school.after = {};
+    await press('Done');
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(question()).toBeNull();
+  });
+
+  it('an adult has no fixed number: nothing is said', async () => {
+    await openForm({ preselectedStudent: mia({ ...btw(1, 3, 'lessons'), dateOfBirth: '1990-01-01T00:00:00.000Z' }) });
+    await settle();
+    expect(form()).not.toHaveTextContent(/left/);
+  });
+
+  it('another one: the same student and details, on times after the one just booked', async () => {
+    setOpen([...WEEK, at('2027-01-05', '08:00')]);
+    await openForm({ preselectedStudent: mia(), prefilledDuration: 90, prefilledInstructorId: 'i-dana' });
+    await toCheck();
+    await type(screen.getByRole('textbox', { name: 'Note for the instructor' }), 'Only this time');
+    await act(async () => book().click());
+    await settle();
+    await press('Book another lesson');
+    await settle();
+    expect(searches()[1]).toMatchObject({ duration: 90, instructorId: 'i-dana', startDate: '2026-12-27' });
+    // December 30 is the first one after December 29.
+    expect(times()).toEqual(['5:00 PM, Dana Kim']);
+    await toCheck(/^5:00/);
+    expect(screen.getByRole('textbox', { name: 'Note for the instructor' })).toHaveValue('');
+    await act(async () => book().click());
+    expect(booked()).toHaveLength(2);
+  });
+});
+
+describe('moving', () => {
+  it('what is booked now, the same times, one button, nothing about money owed', async () => {
+    const student = mia({ hasOutstandingFee: true, outstandingFeeAmount: '50', balance: money({ owed: 50 }), learnerPermitExpiration: '2026-12-20' });
+    school.rows = [student as never];
+    school.answers['GET /enrollments/btw-1/payment-status'] = { covered: false, hasPaymentArrangement: false };
+    await openForm(moving({}, student));
+    expect(heading('Move a lesson')).toBeInTheDocument();
+    expect(form()).toHaveTextContent('Now bookedMon, Dec 28, 9:00 AMDana Kim, home');
+    expect(searches()[0]).toMatchObject({ excludeLessonId: 'l-2026-12-28', instructorId: 'i-dana' });
+    await type(screen.getByRole('combobox', { name: 'Instructor' }), '');
+    await settle();
+    await pick(/^10:00/);
+    expect(form()).toHaveTextContent('Permit expired Dec 20');
+    const [, who] = screen.getAllByRole('combobox', { name: 'Instructor' });
+    expect(within(who).getAllByRole('option').map((o) => o.textContent)).toEqual(['Dana Kim, closest', 'Ben Ortiz, nearby']);
+    expect(form()).not.toHaveTextContent(/unpaid|not paid|payment/i);
+    const move = screen.getByRole('button', { name: 'Move the lesson' });
+    await act(async () => { move.click(); move.click(); });
+    expect(sent('PUT /lessons/l-2026-12-28')).toHaveLength(1);
+    await waitFor(() => expect(done).toHaveBeenCalledTimes(1));
+    expect(writes().filter((w) => w === 'POST /lessons')).toEqual([]);
+  });
+
+  it('a price that will change is said before it is saved', async () => {
+    await openForm(moving({ cost: '75.00' }));
+    await pick(/^10:00/);
+    expect(form()).toHaveTextContent('The price will be $150.00. It is $75.00 now.');
+    await press('Change the price');
+    await type(screen.getByRole('spinbutton', { name: 'Price ($)' }), '75');
+    await showTimes();
+    expect(form()).not.toHaveTextContent(/The price will be/);
+  });
+
+  it('its instructor has left: everyone is shown, and that is said', async () => {
+    school.instructors = [{ ...INSTRUCTORS[0], status: 'inactive' }, INSTRUCTORS[1]];
+    await openForm(moving());
+    expect(searches()).toHaveLength(1);
+    expect(searches()[0].instructorId).toBeUndefined();
+    expect(form()).toHaveTextContent("Dana Kim isn't teaching at the moment. These are everyone's times.");
+  });
+});
+
+describe('a time that was clicked', () => {
+  const clicked = { preselectedInstructor: { id: 'i-ben', fullName: 'Ben Ortiz' } as Instructor, preselectedDate: new Date(2026, 11, 30), preselectedTime: { start: '13:15', end: '14:30' }, prefilledDuration: 75 };
+
+  it.each([PHONE, LAPTOP])('at %ipx: straight to checking, with no search', async (width) => {
+    setWidth(width);
+    await openForm({ ...clicked, preselectedStudent: mia() });
+    expect(heading('Check and book')).toBeInTheDocument();
+    expect(form()).toHaveTextContent('Wed, Dec 30, 1:15 PM');
+    expect(searches()).toEqual([]);
+    await act(async () => book().click());
+    expect(booked()[0]).toMatchObject({ instructorId: 'i-ben', date: '2026-12-30', startTime: '13:15:00', endTime: '14:30:00', duration: 75 });
+    expect(await screen.findByText('Lesson booked')).toBeInTheDocument();
+  });
+
+  it('"Find another time" goes to the week of that day', async () => {
+    setOpen([...WEEK, at('2027-01-12', '08:00', 'ben')]);
+    await openForm({ ...clicked, preselectedDate: new Date(2027, 0, 13), preselectedStudent: mia() });
+    await press('Find another time');
+    await settle();
+    expect(searches()).toEqual([expect.objectContaining({ startDate: '2027-01-10', endDate: '2027-01-16', instructorId: 'i-ben', duration: 75 })]);
+    expect(times()).toEqual(['8:00 AM, Ben Ortiz']);
+  });
+
+  it('without a student: who first, then checking', async () => {
+    school.rows = [mia() as never];
+    school.people = [{ type: 'student', id: 's-mia-minor', name: 'Mia Minor', phone: null, email: null, status: 'active', archivedAt: null }];
+    await openForm(clicked);
+    await type(screen.getByRole('textbox'), 'mia');
+    await settle(450);
+    await settle();
+    await press(/^Mia Minor/);
+    await settle();
+    expect(heading('Check and book')).toBeInTheDocument();
+    expect(searches()).toEqual([]);
+    await phoneBack();
+    expect(screen.getByText('Who is the lesson for?')).toBeInTheDocument();
+  });
+});
+
+describe('nothing is lost', () => {
+  it('Back: the details, then checking, then the times, then it asks', async () => {
+    await openForm({ preselectedStudent: mia() });
+    await toCheck();
+    await type(screen.getByRole('textbox', { name: 'Note for the instructor' }), 'Gate code 12');
+    await change();
+    await settle();
+    await phoneBack();
+    await settle();
+    expect(screen.queryByRole('dialog', { name: 'Lesson details' })).toBeNull();
+    expect(heading('Check and book')).toBeInTheDocument();
+    await phoneBack();
+    await settle();
+    expect(times()[0]).toMatch(/picked$/);
+    await phoneBack();
+    await settle();
+    expect(question()).toBeInTheDocument();
+    await press('Keep editing');
+    await press('Continue');
+    expect(screen.getByRole('textbox', { name: 'Note for the instructor' })).toHaveValue('Gate code 12');
+  });
+
+  it.each(['X', 'Escape', 'Back'])('untouched: %s closes at once', async (way) => {
+    await openForm({ preselectedStudent: mia() });
+    if (way === 'X') await press('Close');
+    else if (way === 'Back') await phoneBack();
+    else fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await settle();
+    expect(question()).toBeNull();
+    expect(cancelled).toHaveBeenCalledTimes(1);
+  });
+
+  it('a picked time is something to lose; Escape shuts the details first', async () => {
+    await openForm({ preselectedStudent: mia() });
+    await pick(/^10:00/);
+    await change();
+    await settle();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await settle();
+    expect(screen.queryByRole('dialog', { name: 'Lesson details' })).toBeNull();
+    expect(question()).toBeNull();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await settle();
+    expect(question()).toBeInTheDocument();
+  });
+
+  it('a reload with something picked is asked about by the browser; without, it is not', async () => {
+    const warned = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    await openForm({ preselectedStudent: mia() });
+    expect(warned()).toBe(false);
+    await pick(/^10:00/);
+    expect(warned()).toBe(true);
+  });
+});
+
+describe('the clocks', () => {
+  it.each([
+    ['go forward', '2027-03-13', 'Mar 14 to 20, 2027', '2027-03-14'],
+    ['go back', '2027-11-06', 'Nov 7 to 13, 2027', '2027-11-07'],
+  ])('the week they %s is one week like any other', async (_, today, title, sunday) => {
+    school.tenantNow = { ...TENANT_NOW, today };
+    setOpen([at(sunday, '10:00'), at(sunday, '13:00')]);
+    await openForm({ preselectedStudent: mia() });
+    expect(document.body).toHaveTextContent(title.replace(', 2027', ''));
+    expect(times()).toEqual(['10:00 AM, Dana Kim', '1:00 PM, Dana Kim']);
+    await toCheck();
+    await act(async () => book().click());
+    expect(booked()[0]).toMatchObject({ date: sunday, startTime: '10:00:00', endTime: '12:00:00' });
+  });
+
+  it.each(['Pacific/Kiritimati', 'Pacific/Pago_Pago', 'America/New_York'])('a browser in %s shows and books the same', async (zone) => {
+    const before = process.env.TZ;
+    process.env.TZ = zone;
+    try {
+      await openForm({ preselectedStudent: mia() });
+      expect(searches()[0]).toMatchObject({ startDate: '2026-12-24', endDate: '2027-01-09' });
+      expect(times()).toEqual(['10:00 AM, 2 instructors', '1:30 PM, Ben Ortiz']);
+      await toCheck();
+      await act(async () => book().click());
+      expect(booked()[0]).toMatchObject({ date: '2026-12-29', startTime: '10:00:00', endTime: '12:00:00' });
+    } finally {
+      process.env.TZ = before;
+    }
+  });
+});
+

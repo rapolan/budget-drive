@@ -392,7 +392,7 @@ describe('a day without lessons', () => {
     expect(screen.getByText('Next: Thu, Aug 20, 1 lesson')).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['To do']);
     await userEvent.click(screen.getByRole('button', { name: 'Book a lesson' }));
-    expect(await screen.findByText('Smart Booking')).toBeInTheDocument();
+    expect(await screen.findByText('Who is the lesson for?')).toBeInTheDocument();
   });
 
   it('lessons that did not load are never called that', async () => {

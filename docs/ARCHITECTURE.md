@@ -192,7 +192,8 @@ Every previously browser-local surface now consumes `tenantNow` (or a value deri
 - **`Dashboard.tsx`**: renders a loading state until `tenantNow` resolves — deliberately no browser-`Date` fallback, since a brief wrong-day flash is worse than a brief spinner. Everything on it keys off `tenantNow`, through `useSchoolClock` (§104).
 - **Lessons** (§105): every date is a `YYYY-MM-DD` string from `tenantNow`, worked on by `utils/lessonsCalendar.ts`, which has no `Date` getters. The List's date filter makes its days there too; Coming up and Past are split by the server.
 - **`utils/studentStatus.ts`**: `computeStudentStatus`/`studentNeedsFollowup`/`getFollowupReason` all take a **required** `now: Date` parameter — no default — so a caller that forgets to pass tenant time is a compile error, not a silent browser-time fallback. Callers (`Dashboard.tsx`, `Students.tsx`) pass `parseLocalDate(tenantNow.today)`.
-- **`SmartBookingForm`**: `findAvailableSlots`'s response gained `startTimeLocal`/`endTimeLocal` (tenant wall-clock `HH:MM`, sibling fields to the existing ISO `startTime`/`endTime`) on `TimeSlot`/`RankedTimeSlot`. The wizard's booking payload and every displayed slot time now read these directly, eliminating the old `new Date(iso).getHours()` parse that was correct only when the browser's zone happened to match the instant's encoding.
+- **`SmartBookingForm`**: `findAvailableSlots`'s response gained `startTimeLocal`/`endTimeLocal` (tenant wall-clock `HH:MM`, sibling fields to the existing ISO `startTime`/`endTime`) on `TimeSlot`/`RankedTimeSlot`. The form's request and every time it shows read these directly, eliminating the old `new Date(iso).getHours()` parse that was correct only when the browser's zone happened to match the instant's encoding.
+  Its weeks (§117) are `YYYY-MM-DD` strings from `useSchoolClock().today`, worked on by `utils/lessonsCalendar.ts` and `utils/bookingTimes.ts`, which have no `Date` getters.
 - **`DateRangeFilter.tsx`**: stays presentational — takes `tenantToday`/`tenantWeekStart`/`tenantWeekEnd`/`tenantMonthStart`/`tenantMonthEnd` as props rather than calling `useTenant()` or `date-fns`'s `new Date()`-based boundary helpers itself.
 
 **Enforcement**: `frontend/src/__tests__/noBrowserLocalDateDerivation.test.ts` mirrors `noServerLocalDateDerivation.test.ts`'s static-scan mechanism against these same files, with an explicit per-file allowlist for the legitimate calendar-grid-math cases described above. Hostile-clock test suites (`*.hostileClock.test.tsx`/`.ts`, one per surface above) reassign `process.env.TZ` at runtime to simulate a disagreeing browser timezone (verified to genuinely affect every `Date.prototype` getter and `Intl.DateTimeFormat`, including across DST transitions) while a separately mocked `tenantNow` simulates the backend-resolved value, asserting each surface renders the *tenant's* boundaries in both directions (tenant Pacific/browser Eastern and the reverse). **`date-fns-tz` must never be added to the frontend** — plain `date-fns` remains fine only for calendar-day arithmetic on an already-resolved string, never for converting an instant.
@@ -1252,7 +1253,7 @@ The original feature wrapped `lessonService.ts`'s `createLesson` INSERT in an ex
 
 ### Frontend
 
-- **`SmartBookingForm`'s `ConfirmStep`** - `PaymentNeededBanner` (`SmartBookingForm/PaymentNeededBanner.tsx`) is now gated only by `!isReschedule` - there is no setting to additionally gate on, so it shows for every non-reschedule booking where payments don't cover the lesson, including a student's very first lesson. Title "Payment needed." Body: "No payment recorded yet for this lesson. You can still book it." Button: "Record payment," opens the existing `PaymentModal`; on close, the banner re-checks `GET /enrollments/:id/payment-status` (keyed `['payment-status', enrollmentId, lessonCost]`) and clears itself if now covered. "Book lesson" was never disabled by this banner, before or after this change - the amber note has always been advisory only, and removing the server-side 409 just means there's no longer a stricter enforcement layer behind it.
+- **`SmartBookingForm`** (since §117 the words are "Not paid yet", "You can still book it." and "Take a payment"; the rules here are unchanged) - `PaymentNeededBanner` (`SmartBookingForm/PaymentNeededBanner.tsx`) is now gated only by `!isReschedule` - there is no setting to additionally gate on, so it shows for every non-reschedule booking where payments don't cover the lesson, including a student's very first lesson. Title "Payment needed." Body: "No payment recorded yet for this lesson. You can still book it." Button: "Record payment," opens the existing `PaymentModal`; on close, the banner re-checks `GET /enrollments/:id/payment-status` (keyed `['payment-status', enrollmentId, lessonCost]`) and clears itself if now covered. "Book lesson" was never disabled by this banner, before or after this change - the amber note has always been advisory only, and removing the server-side 409 just means there's no longer a stricter enforcement layer behind it.
 - The blue "Payment arrangement on file. No payment is needed to book." note is unchanged - still checked first, before credit, matching `evaluatePaymentStatus`'s own precedence.
 - **Settings page** - the "Payments and Booking" tab, its toggle, and its safety-report preview table are all removed entirely (`PaymentsBookingSettings` deleted from `Settings.tsx`).
 
@@ -2067,13 +2068,13 @@ Each screen's own test file gained a `(fix/date-display)` block for **America/Lo
 - **Inner scrollers keep their overscroll (`overscroll-contain`).** These are:
   - the modal cards above
   - PaymentHistoryModal's overlay. Its inner wrapper also changed from `min-h-screen` to `min-h-full`, so it fills the overlay exactly instead of always being slightly taller.
-  - SmartBookingForm's slot list and student dropdown
+  - SmartBookingForm's times, its details and its list of students (§117)
   - the classroom AddStudentPanel and MakeUpStudentPicker lists
   - the rail's list, the More panel, the account menu and the phone sheet (§103)
 
   `overscroll-behavior` is simply ignored by older browsers, which behave as before.
 - **What stayed the same:**
-  - The `.overflow-y-auto` class stays on every scroller. SmartBookingForm finds its scroll container with `closest('.overflow-y-auto')`.
+  - The `.overflow-y-auto` class stays on every scroller. (SmartBookingForm looked for it by that name until §117.)
   - `useSwipeNavigation` used passive listeners and was not the cause, so it was left alone then. It is gone since §114.
   - The `overflow-x-auto` table wrappers were unchanged then; since §114 they keep a sideways slide to themselves. The iPhone check showed no sideways sticking on table swipes (TESTING.md §2.92).
 
@@ -4038,7 +4039,7 @@ A number at the start followed by a street name is a street number, never a ZIP.
 
 **Neighbors.** SD_NORTH (919), SD_CENTRAL (920) and SD_SOUTH (921) are neighbors of each other, both ways (score 50). SD_EAST (922) is unchanged. No region renamed, no score value changed; every other pair scores exactly as before.
 
-**The wizard** (`SmartBookingForm`). `resolvePickupZip(address, student)` in `utils/studentPickupAddress.ts` is the one rule: the address's ZIP, else the student's saved pickup ZIP, else their home ZIP, else none. It is recomputed from scratch on **every** address change (`index.tsx`), and used when a student is picked (`SetupStep.tsx`) or preselected. With no ZIP, "Find available instructors" stays disabled as before.
+**The wizard** (`SmartBookingForm`). `resolvePickupZip(address, student)` in `utils/studentPickupAddress.ts` is the one rule: the address's ZIP, else the student's saved pickup ZIP, else their home ZIP, else none. It is recomputed from scratch on **every** address change (`index.tsx`), and used when a student is picked or given. With no ZIP nothing is searched, and the form says what is missing (§117).
 
 **Two copies.** `backend/src/utils/zipCode.ts` and `frontend/src/utils/zipCode.ts` keep `extractZipCode`, the region table and `calculateProximityScore` identical. `backend/src/__tests__/zipCodeParity.test.ts` loads both and runs one address table and every prefix pair through each. Addresses are never logged.
 
@@ -4059,7 +4060,7 @@ Frontend only. The wide sidebar, the top header, the phone drawer and the instru
 | Viewer | Home, Certificate stock (when on); no More | the same; no Book |
 
 - Only one of the two menus is ever in the page (`useMediaQuery('(min-width: 1024px)')`), so nothing is announced twice. `<main>` keeps its place in both, so turning a tablet does not restart the page.
-- **Book** opens the existing `SmartBookingForm` in a `ModalShell` over the current page, for owner, admin and staff.
+- **Book** opens `SmartBookingForm` (§117) over the current page, for owner, admin and staff.
 - The bar goes away while the on-screen keyboard is open (`useKeyboardOpen`: a text field has focus **and** the visible part of the screen shrank).
 - **Bell:** Notifications is under More. The bell is gone for instructors and viewers: the page it led to sent both of them back.
 - "Add New Account" and the account switcher are gone: they only wrote to the console.
@@ -4205,7 +4206,7 @@ The view and the instructor are kept for the session (`lessons-view-mode`, `less
 - Time off has no route for all instructors, so it is read once for each instructor find-slots named.
 - All or nothing: if any part fails there are no open times, and one line says "Open times couldn't be loaded".
 - Booking, rescheduling, marking and changing hours refresh them (everything under `['availability']`).
-- A click opens `SmartBookingForm` with `preselectedTime`; without a student it stops at Setup to pick one, then goes to Confirm with exactly that time. The server's booking checks still decide.
+- A click opens `SmartBookingForm` with `preselectedTime`; without a student it asks for one first, then goes to "Check and book" with exactly that time (§117). The server's booking checks still decide.
 
 **Day details.** From 1280px, `LessonDetailsPanel` with `beside` (drawn by `LessonBesidePanel`) stands next to the calendar; the fields come after Edit. Below that it is the usual sheet. `ended` puts "This lesson ended. What happened?" first. All marking goes through `MarkLessonDialog`, as on Home. Balance, progress and last note come from calls the panel already made.
 
@@ -4288,7 +4289,7 @@ Found on the way and fixed, because the rules above depend on them:
 - The booking check looked at only one approved time off per day. With two on one day, the second was ignored.
 - Two first-ever reads of a school's scheduling settings could collide on creating the row.
 
-**The final button.** `SmartBookingForm` sets a ref before it sends, so a second click or Enter in the same instant is ignored. It is freed after a failure, and by "Book another".
+**The final button.** `SmartBookingForm` sets a ref before it sends, so a second click or Enter in the same instant is ignored. It is freed after a failure, and by "Book another lesson".
 
 Tests: TESTING.md §2.144.
 
@@ -4706,7 +4707,7 @@ Nothing closes the form and Back is undone. A second press sends nothing (`useSe
 
 ### Escape and Back in booking
 
-Back goes to the step before, and keeps what was chosen. X, Cancel and Escape are about the whole form.
+Back goes one place back and keeps what was chosen: the lesson details, then checking, then the times, then the form closes (§117). Escape shuts the details first. X, and Escape without the details, are about the whole form. It has no Cancel button since §117.
 
 ### The menu behind a form
 
@@ -4721,6 +4722,73 @@ The student's panels (§112) behave as before. They don't warn before a reload.
 No migration, no new dependency, no backend change, and nothing a form sends is different.
 
 Tests: TESTING.md §2.157.
+
+## 117. Booking opens on the open times (feat/booking-new-look)
+
+**Before:** five steps (what to search for, instructors, one instructor's times, checking, done). The times were hidden inside each instructor.
+
+**Now** `SmartBookingForm` opens on a week of open times. Picking one, checking it and booking it is all there is. Moving a lesson is the same screen.
+
+### The pieces
+
+Everything is in `components/scheduling/SmartBookingForm/`.
+
+| File | What it does |
+|---|---|
+| `index.tsx` | What the lesson is, where in the form it is, and what is sent. Draws its own shell: no `ModalShell` around it. |
+| `useBookingTimes.ts` | The open times, a week at a time: what is asked for, and what stays on the screen meanwhile. |
+| `WhoStep.tsx` | "Who is the lesson for?", when no student is given. |
+| `Times.tsx` | The week, the days and the start times, for a phone and for a laptop. |
+| `LessonDetails.tsx` | "Change": pickup and length; under "More" the price, the number and the kind. |
+| `Check.tsx`, `PaymentNeededBanner.tsx` | The permit, the instructor, the note, what is owed; and "Lesson booked". |
+| `utils/bookingTimes.ts` | The rules, with no React: weeks and limits, one entry for each start time, the words for a distance, the permit. |
+
+### The layout
+
+- **From 1280px:** one window of at most 1300px, the week on the left and "Check and book" on the right. A day with no times gives its column up and is named below; a day that is over is not named.
+- **Below that:** the phone's layout. It fills the screen under 768px and is a window from there on. "Check and book" is a step of its own.
+- A time clicked on the calendar needs no week beside it, so it is the narrow window on a laptop too.
+- The button at the bottom floats. It is `sticky` inside the one scroller, so it takes its own room at the end and never covers the last time. What is picked is scrolled above it when it grows.
+
+### Which times, and how often the server is asked
+
+- `POST /availability/find-slots-ranked`, unchanged. No time of day is sent any more; everything it answers is shown.
+- **First:** today to the Saturday after next week, one request. It opens on the week of the first open time, and stepping inside those weeks costs nothing. **After that** one request for each week somebody goes to.
+- **"Look further ahead"** asks for the next eight weeks at once. No search is ever longer than the server's 180 days.
+- The key of each query holds everything the answer depends on. So an old answer that comes late has no place on the screen, and the same question within 60 seconds isn't asked again. The key starts with `'availability'`: a booking, a move and "just taken" make all of them old.
+- While something loads the last times stay, are marked busy and can't be picked. Another student's times are never shown.
+- While the details are open nothing is searched. It is searched once, when they are shut, and only if the pickup, the length or the instructor is another one.
+- Without a ZIP, or without the school's date, nothing is searched.
+- Morning, afternoon and evening have the server's limits (`filterByTimePreference`): before 12:00, 12:00 to 16:59, from 17:00. What is before 6:00 or after 21:00 is in the nearest one.
+
+### Which instructor
+
+- One entry for each start time, holding everyone who is free then **in the server's order**. The first one is chosen. There is no second ranking.
+- The words come from the server's `proximityScore`: **Closest** only for one person whose score is higher than everybody else's at that time, else **Nearby** (70 and over), **A bit further** (50 and over), **Far**. With no ZIP on file for the instructor: "Distance not known". `outsideServiceArea` adds "outside usual area".
+- The score is of regions, not of streets. That is why equal scores are both "Nearby".
+
+### No new classroom lessons here
+
+This form saves every lesson on the driving enrollment, so a classroom lesson booked here counted as driving hours on the DMV side. New lessons are Behind the wheel, Road test or Observation, and booking a classroom lesson again starts as Behind the wheel. **Moving** one keeps its kind and says so. How hours are counted, and lessons already saved, are untouched.
+
+### What is sent
+
+The same as before, for a new lesson and for a moved one. `requestBodies.test.tsx` holds it against requests recorded from the form before this one.
+
+- Moving sends the price in the form, which starts at the school's default and not at the lesson's own. That is as it was. The form now says so before it is saved ("The price will be $150.00. It is $75.00 now.").
+- The button has no price, because the server may take the driver education discount off.
+
+### Finding the student
+
+`GET /search/people`, which searches the whole school on the server, 250 ms after the last key. One request for a search and one to load the student who is picked, however many students there are. The list of the 100 newest is gone.
+
+### The permit
+
+`permitWarning` compares two `YYYY-MM-DD` texts: before the lesson's day warns, the same day doesn't. It never stops a booking.
+
+No migration, no new dependency, no backend change. `GET /availability/date-presets` has no caller in the app any more; it was left in place.
+
+Tests: TESTING.md §2.158.
 
 ---
 

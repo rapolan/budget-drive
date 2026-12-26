@@ -1,5 +1,4 @@
 import React, { ReactNode, useRef, useState } from 'react';
-import { ModalShell } from '@/components/common/ModalShell';
 import { SmartBookingForm } from '@/components/scheduling/SmartBookingForm';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTenant } from '@/contexts/TenantContext';
@@ -59,10 +58,8 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
         <BottomBar nav={nav} waiting={waiting} onBook={office ? () => setBooking(true) : undefined} bookRef={bookRef} />
       )}
       {booking && (
-        <ModalShell maxWidth="max-w-3xl">
-          {/* The form refreshes the lesson, student and availability lists itself. */}
-          <SmartBookingForm onBookingComplete={endBooking} onCancel={endBooking} fallbackRef={bookRef} />
-        </ModalShell>
+        // The form refreshes the lesson, student and availability lists itself.
+        <SmartBookingForm onBookingComplete={endBooking} onCancel={endBooking} fallbackRef={bookRef} />
       )}
     </div>
   );

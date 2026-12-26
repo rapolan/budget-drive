@@ -30,8 +30,8 @@ BDP features a **6-Dimensional Conflict Detection** system to ensure error-free 
 5.  **Time Off:** Blocks dates for vacations or sick days.
 6.  **Buffer Violation:** Enforces a minimum 30-minute transition time.
 
-### Recommendation: Use "Smart Booking"
-Located under `/scheduling`, this tool automatically suggests green (available) slots based on duration and instructor choice, respecting all 6 dimensions.
+### Book from the open times
+**Book a lesson** (Home, Lessons, a student, or **Book** on a phone) opens on a week of times that can really be booked, for every instructor. Pick one, check it, book it. All six checks above are already applied, and the server checks again when you book.
 
 ---
 

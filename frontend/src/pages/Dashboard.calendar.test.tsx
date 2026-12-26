@@ -265,7 +265,7 @@ describe.each([
     await block('Sam Saturday');
     expect(screen.getByRole('heading', { name: 'Saturday, August 22' })).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: /^Open time/ }));
-    expect(await screen.findByRole('dialog', { name: 'Book a lesson' })).toHaveTextContent('Sat, Aug 22, 2:45 PM to 4:45 PM');
+    expect(await screen.findByRole('dialog', { name: 'Book a lesson' })).toHaveTextContent('Book a lessonWho is the lesson for?');
     expect(ranges()).toEqual([`${SUN} ${SAT}`]);
   });
 });
@@ -353,6 +353,8 @@ describe('the day', () => {
   });
 });
 
+const person = (s: { id: string; fullName: string }) => ({ type: 'student', id: s.id, name: s.fullName, phone: null, email: null, status: 'active', archivedAt: null });
+
 describe('open times on Home', () => {
   const FRIDAY_SLOT = () => slot('i2', FRI, '14:45', '16:45');
 
@@ -360,20 +362,22 @@ describe('open times on Home', () => {
     home.role = role;
     home.slots = [FRIDAY_SLOT(), slot('i1', MON, '13:00', '15:00')];
     home.students = [student('New Student', { email: 'new@example.com', address: '9 Oak St, Bonita, CA 91902' })];
+    home.people = [person(home.students[0])];
     show();
     expect(await screen.findByText('1:00 open')).toBeInTheDocument();
     await pick('Friday, August 21');
     await waitFor(() => expect(open()).toEqual(['Open time, 2:45 PM to 4:45 PM, Devon Ashby. Book it']));
     fireEvent.click(screen.getByRole('button', { name: /^Open time/ }));
     const form = await screen.findByRole('dialog', { name: 'Book a lesson' });
+    expect(form).toHaveTextContent('Who is the lesson for?');
+    fireEvent.change(within(form).getByRole('textbox'), { target: { value: 'New' } });
+    fireEvent.click(await within(form).findByRole('button', { name: /^New Student/ }));
+    await within(form).findByRole('heading', { name: 'Check and book' });
     expect(form).toHaveTextContent('Devon Ashby');
-    expect(form).toHaveTextContent('Fri, Aug 21, 2:45 PM to 4:45 PM');
-    fireEvent.focus(within(form).getByPlaceholderText(/search by name/i));
-    fireEvent.click(await within(form).findByText('New Student'));
-    fireEvent.click(within(form).getByRole('button', { name: 'Continue' }));
-    await within(form).findByText('Booking Summary');
+    expect(form).toHaveTextContent('Fri, Aug 21, 2:45 PM');
+    expect(form).toHaveTextContent('2-hour drive');
     const before = asked('POST /availability/find-slots').length;
-    fireEvent.click(within(form).getByRole('button', { name: /confirm booking/i }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Book lesson' }));
     await waitFor(() => expect(asked('POST /lessons')).toHaveLength(1));
     expect(asked('POST /lessons')[0].body).toMatchObject({ instructorId: 'i2', date: FRI, startTime: '14:45:00', endTime: '16:45:00', duration: 120 });
     expect(await dayButton('Friday, August 21')).toHaveAccessibleName(/1 lesson$/);
@@ -470,8 +474,8 @@ describe('the lesson panel on another day', () => {
     expect(Boolean(within(panel).queryByRole('button', { name: /Reschedule/ }))).toBe(can);
     if (!can) return;
     press(/Reschedule/, panel);
-    const form = await screen.findByRole('dialog', { name: 'Reschedule a lesson' });
-    expect(await within(form).findByText('Ava Mitchell')).toBeInTheDocument();
+    const form = await screen.findByRole('dialog', { name: 'Move a lesson for Ava Mitchell' });
+    expect(form).toHaveTextContent('Now booked');
   });
 
   it('marks a lesson of an earlier day, once for a double click, and the day follows', async () => {
@@ -605,7 +609,7 @@ describe('Tomorrow, from 1600px', () => {
     expect(within(panel).getByRole('button', { name: /Reschedule/ })).toBeInTheDocument();
     press('Close panel', panel);
     fireEvent.click(await within(box).findByRole('button', { name: /^Open time/ }));
-    expect(await screen.findByRole('dialog', { name: 'Book a lesson' })).toHaveTextContent('Tue, Aug 18, 2:45 PM to 4:45 PM');
+    expect(await screen.findByRole('dialog', { name: 'Book a lesson' })).toHaveTextContent('Who is the lesson for?');
   });
 
   it('without lessons tomorrow it is the next day that has some, by its name', async () => {

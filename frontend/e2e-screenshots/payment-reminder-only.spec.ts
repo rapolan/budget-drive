@@ -108,10 +108,9 @@ test.beforeAll(async ({ request }) => {
 });
 
 // Searches Students.tsx's own search box down to exactly one match, opens
-// that student's detail modal, clicks "Book Lesson" there, and advances
-// through SmartBookingForm (free-choice instructor/slot pick - whichever
-// the backend's own availability search returns first, not hardcoded to
-// any particular seeded instructor's name) to the Confirm step.
+// that student's detail modal, clicks "Book Lesson" there, and picks the
+// first open time (whichever the backend's own search returns, not hardcoded
+// to any particular seeded instructor's name).
 async function openConfirmStepForStudent(page: Page, studentName: string, theme: 'light' | 'dark') {
   await page.goto('/students');
   await setTheme(page, theme);
@@ -133,39 +132,22 @@ async function openConfirmStepForStudent(page: Page, studentName: string, theme:
   const bookButton = page.getByRole('button', { name: /^book(\s+lesson)?$/i }).first();
   await bookButton.waitFor({ state: 'visible' });
   await bookButton.click();
-  await page.getByText('Smart Booking').waitFor({ state: 'visible' });
-  await page.waitForTimeout(500);
-
-  const findButton = page.getByRole('button', { name: /find available instructors|find available times/i });
-  await findButton.waitFor({ state: 'visible' });
-  await findButton.click();
-
-  await page.getByText('Available Time Slots').waitFor({ state: 'visible', timeout: 10000 });
-  await page.waitForTimeout(500);
-
-  // Expand whichever instructor group the search actually returned first -
-  // generic, not tied to any specific seeded instructor's name.
-  const instructorGroupHeading = page.locator('button:has(span.font-semibold)').first();
-  await instructorGroupHeading.waitFor({ state: 'visible', timeout: 10000 });
-  await instructorGroupHeading.click();
-  await page.waitForTimeout(300);
-
-  const slotButton = page.getByText(/\d{1,2}:\d{2}\s*(AM|PM)\s*-\s*\d{1,2}:\d{2}\s*(AM|PM)/i).first();
-  await slotButton.waitFor({ state: 'visible', timeout: 10000 });
-  await slotButton.click();
-
-  await page.getByText('Booking Summary').waitFor({ state: 'visible', timeout: 10000 });
+  await page.locator('[data-time]').first().click({ timeout: 15000 });
+  // On a phone there is a step between.
+  const next = page.getByRole('button', { name: 'Continue' });
+  if (await next.isVisible()) await next.click();
+  await page.getByRole('button', { name: 'Book lesson', exact: true }).waitFor({ state: 'visible' });
   await page.waitForTimeout(500);
 }
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`SmartBookingForm "Payment needed" reminder, Book lesson stays enabled (${theme})`, async ({ browser }) => {
+  test(`SmartBookingForm "Not paid yet" reminder, Book lesson stays enabled (${theme})`, async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
     const page = await context.newPage();
     await openConfirmStepForStudent(page, unpaidStudentName, theme);
 
-    await page.getByText('Payment needed').waitFor({ state: 'visible', timeout: 10000 });
-    await page.getByText(/no payment recorded yet for this lesson/i).waitFor({ state: 'visible' });
+    await page.getByText('Not paid yet').waitFor({ state: 'visible', timeout: 10000 });
+    await page.getByText('You can still book it.').waitFor({ state: 'visible' });
     await page.waitForTimeout(300);
 
     await page.screenshot({
@@ -198,7 +180,7 @@ test('Phone-width check - reminder stays fully readable and Book lesson stays en
   const page = await context.newPage();
   await openConfirmStepForStudent(page, unpaidStudentName, 'light');
 
-  await page.getByText('Payment needed').waitFor({ state: 'visible', timeout: 10000 });
+  await page.getByText('Not paid yet').waitFor({ state: 'visible', timeout: 10000 });
   await page.waitForTimeout(300);
   await page.screenshot({
     path: `e2e-screenshots/__screenshots__/payment-reminder-only-banner-phone.png`,

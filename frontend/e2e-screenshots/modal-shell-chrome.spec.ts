@@ -24,38 +24,6 @@ async function setTheme(page: Page, theme: 'light' | 'dark') {
 const VIEWPORT = { width: 1400, height: 800 };
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`Book-lesson modal chrome matches create-student modal - blur, rounding, internal scroll (${theme})`, async ({ browser }) => {
-    const context = await browser.newContext({ viewport: VIEWPORT });
-    const page = await context.newPage();
-    await page.goto('/lessons');
-    await setTheme(page, theme);
-    await page.waitForTimeout(800);
-
-    await page.getByRole('button', { name: 'Book a lesson' }).click();
-    await page.waitForTimeout(600);
-
-    const card = page.locator('.overflow-y-auto.rounded-3xl').first();
-    await card.waitFor({ state: 'visible' });
-
-    // Scroll+round structural checks - the actual bug (chrome split
-    // across two elements) would fail this even if it visually looked
-    // fine on a page short enough to never overflow.
-    const scrollInfo = await card.evaluate((el) => ({
-      scrollHeight: el.scrollHeight,
-      clientHeight: el.clientHeight,
-    }));
-    if (scrollInfo.scrollHeight <= scrollInfo.clientHeight) {
-      throw new Error('Booking modal content does not overflow - cannot confirm internal scroll with this content');
-    }
-
-    await page.screenshot({
-      path: `e2e-screenshots/__screenshots__/modal-shell-booking-${theme}.png`,
-      fullPage: false,
-    });
-
-    await context.close();
-  });
-
   test(`Create-student modal scrolls internally within its own rounded card (${theme})`, async ({ browser }) => {
     const context = await browser.newContext({ viewport: VIEWPORT });
     const page = await context.newPage();

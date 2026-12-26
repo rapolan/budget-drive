@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Calendar, CircleSlash, ClipboardList, DollarSign, Edit, GraduationCap, LogOut, Phone, Trash2 } from 'lucide-react';
 import { guardiansApi } from '@/api';
 import type { OverviewStudent, StudentNextStep } from '@/api/students';
-import { ModalShell, type ActionMenuItem } from '@/components/common';
+import type { ActionMenuItem } from '@/components/common';
 import { ToastContainer } from '@/components/common/ToastContainer';
 import { MarkFeesPaidDialog } from '@/components/fees/MarkFeesPaidDialog';
 import { GuardianModal } from '@/components/guardians/GuardianModal';
@@ -23,12 +23,11 @@ import { useBackCloses } from '@/hooks/useBackCloses';
 import { useSchoolClock } from '@/hooks/useSchoolClock';
 import { useToast } from '@/hooks/useToast';
 import type { Guardian, Lesson, LinkedStudent, Student } from '@/types';
+import { NEW_KINDS, type LessonType } from '@/utils/bookingTimes';
 import { cardView, completable, studentName, type Viewer } from '@/utils/studentCards';
-import { bucketTimePreference } from '@/utils/timePreferenceBucket';
 import { CallPanel } from './CallPanel';
 import { FinishDialog } from './FinishDialog';
 
-type LessonType = 'behind_wheel' | 'classroom' | 'observation' | 'road_test';
 export type RecordTab = 'details' | 'progress' | 'enrollments';
 
 /** What the booking form starts from. */
@@ -36,7 +35,6 @@ interface Prefill {
   prefilledInstructorId: string;
   prefilledDuration: number;
   prefilledLessonType: LessonType;
-  prefilledTimePreference?: ReturnType<typeof bucketTimePreference>;
   prefilledPickupAddress: string;
 }
 
@@ -50,14 +48,17 @@ export type Panel =
   | { kind: 'lesson'; student: Student; lesson: Lesson }
   | { kind: 'mark'; student: Student; request: MarkRequest };
 
-// The booking form offers these four; an older lesson can carry another one.
-const LESSON_TYPES: readonly string[] = ['behind_wheel', 'classroom', 'observation', 'road_test'];
 const from = (lesson: Lesson): Prefill => ({
   prefilledInstructorId: lesson.instructorId,
   // Numeric columns arrive as strings ("60.00"); the form adds with it.
   prefilledDuration: Number(lesson.duration),
-  prefilledLessonType: (LESSON_TYPES.includes(lesson.lessonType) ? lesson.lessonType : 'behind_wheel') as LessonType,
+  prefilledLessonType: lesson.lessonType,
   prefilledPickupAddress: lesson.pickupAddress || '',
+});
+/** The same again, as a new lesson: an older one can be of a kind that isn't booked any more. */
+const again = (lesson: Lesson): Prefill => ({
+  ...from(lesson),
+  prefilledLessonType: NEW_KINDS.some((kind) => kind.value === lesson.lessonType) ? lesson.lessonType : 'behind_wheel',
 });
 const icon = 'h-4 w-4 shrink-0';
 const isArchived = (student: OverviewStudent) => Boolean(student.archivedAt) || student.lifecycleStatus === 'archived';
@@ -147,7 +148,7 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
 
   /** From the record it starts from the student's last lesson; a card starts empty. */
   const bookLesson = (student: Student, last: Lesson | null) =>
-    show({ kind: 'book', student, ...(last && { from: { ...from(last), prefilledTimePreference: bucketTimePreference(last.startTime) } }) });
+    show({ kind: 'book', student, ...(last && { from: again(last) }) });
   const moveLesson = (student: Student, lesson: Lesson) => show({ kind: 'book', student, from: from(lesson), moving: lesson });
 
   /** Guardian first: the name and the address come over, nothing of the brother or sister themselves. */
@@ -320,25 +321,22 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
         />
       )}
       {panel?.kind === 'book' && (
-        <ModalShell maxWidth="max-w-3xl">
-          <SmartBookingForm
-            label={`${panel.moving ? 'Reschedule' : 'Book'} a lesson for ${studentName(panel.student)}`}
-            fallbackRef={pageRef}
-            preselectedStudent={panel.student}
-            existingLesson={panel.moving}
-            {...panel.from}
-            onBookingComplete={() => {
-              queryClient.invalidateQueries({ queryKey: ['lessons'] });
-              queryClient.invalidateQueries({ queryKey: ['availability'] });
-              queryClient.invalidateQueries({ queryKey: ['students'] });
-              // A new booking clears the student's no-show alert.
-              queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-              setAnnouncement(panel.moving ? 'Lesson rescheduled' : 'Lesson booked');
-              close();
-            }}
-            onCancel={close}
-          />
-        </ModalShell>
+        <SmartBookingForm
+          fallbackRef={pageRef}
+          preselectedStudent={panel.student}
+          existingLesson={panel.moving}
+          {...panel.from}
+          onBookingComplete={() => {
+            queryClient.invalidateQueries({ queryKey: ['lessons'] });
+            queryClient.invalidateQueries({ queryKey: ['availability'] });
+            queryClient.invalidateQueries({ queryKey: ['students'] });
+            // A new booking clears the student's no-show alert.
+            queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+            setAnnouncement(panel.moving ? 'Lesson rescheduled' : 'Lesson booked');
+            close();
+          }}
+          onCancel={close}
+        />
       )}
       {panel?.kind === 'mark' && (
         <MarkLessonDialog

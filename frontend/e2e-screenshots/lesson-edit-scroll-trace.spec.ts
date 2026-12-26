@@ -358,35 +358,7 @@ test('measure: StudentModal scroll (comparison)', async ({ browser }) => {
   await context.close();
 });
 
-test('measure: SmartBookingForm scroll (comparison)', async ({ browser }) => {
-  const context = await browser.newContext({
-    viewport: { width: 1400, height: 900 },
-    storageState: 'e2e-screenshots/.auth/admin.json',
-  });
-  const page = await context.newPage();
-  // The table is the List view (docs/ARCHITECTURE.md §105).
-  await page.addInitScript(() => sessionStorage.setItem('lessons-view-mode', 'list'));
-  await page.goto('/lessons');
-  await setTheme(page, 'light');
-  await page.waitForTimeout(1000);
-
-  await page.getByRole('button', { name: 'Book a lesson' }).click();
-  await page.waitForTimeout(600);
-
-  const card = page.locator('.overflow-y-auto.rounded-3xl').first();
-  await card.waitFor({ state: 'visible' });
-
-  const scrollResult = await withCdpTrace(context, page, 'smartbookingform-scroll', () =>
-    scrollAndMeasure(page, '.overflow-y-auto.rounded-3xl', 400, 20)
-  );
-  const last = results[results.length - 1];
-  last.rafAvgFrameMs = scrollResult.avg;
-  last.rafMaxFrameMs = scrollResult.max;
-  last.rafDroppedFrames = scrollResult.dropped;
-
-  await context.close();
-
-  // Final step of the whole suite - print the summary table.
+test.afterAll(() => {
   console.log('\n=== TRACE SUMMARY ===');
   for (const r of results) {
     console.log(`\n--- ${r.label} ---`);

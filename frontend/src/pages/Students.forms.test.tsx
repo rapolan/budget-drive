@@ -51,7 +51,6 @@ const openSide = async () => {
 describe('Side by side: a form open while the window gets narrower keeps what was typed', () => {
   const FORMS: [string, RegExp, () => HTMLElement][] = [
     ['Take a payment', /^Take a payment from Samuel Ward$/, () => screen.getByLabelText('Notes (optional)')],
-    ['Book a lesson', /^Book a lesson for Samuel Ward$/, () => screen.getByPlaceholderText(/pickup address/)],
   ];
   it.each(FORMS)('%s', async (button, name, field) => {
     const side = await openSide();
@@ -64,6 +63,35 @@ describe('Side by side: a form open while the window gets narrower keeps what wa
       expect(await form(name)).toBeInTheDocument();
       expect(field()).toHaveValue('Typed by hand');
     }
+    await back();
+    expect(await form(LEAVE)).toBeInTheDocument();
+    await press('Leave');
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(path).toBe('/students');
+    expect(writes()).toEqual([]);
+  });
+
+  it('Book a lesson: what was picked and what was typed, also with its details open', async () => {
+    const side = await openSide();
+    await press('Book a lesson', side);
+    const name = /^Book a lesson for Samuel Ward$/;
+    await form(name);
+    await settle();
+    if (!screen.queryByRole('dialog', { name: 'Lesson details' })) await press(/^Lesson details/);
+    await act(async () => fireEvent.click(screen.getByRole('radio', { name: /^Another place/ })));
+    const field = () => screen.getByRole('textbox', { name: 'Address of the other place' });
+    type(field(), 'Typed by hand');
+    for (const width of [1100, 900, 375, 1366]) {
+      act(() => setWidth(width));
+      await settle();
+      expect(await form(name)).toBeInTheDocument();
+      expect(field()).toHaveValue('Typed by hand');
+    }
+    // The first one shuts the details, the next one asks.
+    await back();
+    await settle();
+    expect(screen.queryByRole('dialog', { name: LEAVE })).toBeNull();
     await back();
     expect(await form(LEAVE)).toBeInTheDocument();
     await press('Leave');
@@ -106,7 +134,7 @@ describe('Back closes the form, and the page stays with its filter', () => {
     expect(await screen.findByText('Elsewhere')).toBeInTheDocument();
   });
 
-  it('Add a student: Book Lesson after it opens the booking in its place, with one Back for it', async () => {
+  it('Add a student: Book Lesson after it opens the booking in its place; without an address its details are first, and each has one Back', async () => {
     school.answers['POST /students'] = { ...school.rows[2], id: 's-new', fullName: 'New Person' };
     openAt(pages, '/students');
     await findCard('Samuel Ward');
@@ -119,7 +147,11 @@ describe('Back closes the form, and the page stays with its filter', () => {
     await screen.findByText('Student Added!');
     await press('Book Lesson', dialog);
     expect(await form(/^Book a lesson for/)).toBeInTheDocument();
+    expect(await form('Lesson details')).toHaveTextContent('Type one with a ZIP code');
     await settle();
+    await back();
+    await settle();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
     await back();
     await settle();
     expect(screen.queryByRole('dialog')).toBeNull();

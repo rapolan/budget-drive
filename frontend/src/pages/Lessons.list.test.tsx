@@ -354,14 +354,14 @@ describe.each(['owner', 'admin', 'staff'] as HomeRole[])('every action the row h
   it('reschedule', async () => {
     const { panel } = await show();
     press('Reschedule', panel);
-    const form = await screen.findByRole('dialog', { name: 'Reschedule a lesson' });
-    expect(await within(form).findByText('Ava Mitchell')).toBeInTheDocument();
+    const form = await screen.findByRole('dialog', { name: 'Move a lesson for Ava Mitchell' });
+    expect(form).toHaveTextContent('Now booked');
   });
 
   it('book again', async () => {
     const { panel } = await show({ status: 'cancelled' });
     press('Book Again', panel);
-    expect(await within(await screen.findByRole('dialog', { name: 'Book a lesson' })).findByText('Ava Mitchell')).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Book a lesson for Ava Mitchell' })).toBeInTheDocument();
   });
 
   it.each([

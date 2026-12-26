@@ -121,8 +121,10 @@ const start = () => ({
   fail: {} as Record<string, number>,
   /** What the server adds to such a failure. */
   failWith: {} as object,
-  /** "GET /path" to any other answer than an empty list. */
+  /** "GET /path" to any other answer than an empty list; a function is given what was asked. */
   answers: {} as Record<string, unknown>,
+  /** What stands beside `data` in such an answer. */
+  beside: {} as Record<string, object>,
   /** Holds a request back until it settles. */
   holdWhen: (() => undefined) as (call: string, query: Record<string, string>) => Promise<void> | undefined,
   /** What a save changes: "METHOD /path" to what the server then does. */
@@ -197,7 +199,10 @@ const adapter: AxiosAdapter = async (config) => {
     school.after[called](body);
     return done({});
   }
-  if (called in school.answers) return done(school.answers[called]);
+  if (called in school.answers) {
+    const answer = school.answers[called];
+    return done(typeof answer === 'function' ? answer({ query, body }) : answer, school.beside[called]);
+  }
   const guardians = called.match(/^GET \/students\/([^/]+)\/guardians$/);
   if (guardians) return done(school.guardians[guardians[1]] ?? []);
   const fees = called.match(/^GET \/students\/([^/]+)\/fee-flags$/);

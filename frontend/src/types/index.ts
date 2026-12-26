@@ -1262,11 +1262,10 @@ export interface FindRankedSlotsRequest {
   duration: number;
   // Search window, as YYYY-MM-DD strings in the tenant's timezone. Both
   // optional - the backend applies its own default (tomorrow through 13
-  // days later) when omitted. Always sourced from a DatePresetsResponse or
-  // raw user keystrokes into a date input - never computed client-side.
+  // days later) when omitted. Counted in whole days from tenantNow.today
+  // (utils/bookingTimes.ts), never from the browser's clock.
   startDate?: string;
   endDate?: string;
-  timePreference?: 'any' | 'morning' | 'afternoon' | 'evening';
   instructorId?: string;
   // Rescheduling an existing lesson (SmartBookingForm's existingLesson
   // mode) - excludes that lesson's own row from the search so it never
@@ -1278,18 +1277,4 @@ export interface FindRankedSlotsRequest {
 export interface FindRankedSlotsResult {
   slots: RankedTimeSlot[];
   failedInstructors: string[];
-}
-
-// A date range as YYYY-MM-DD strings, always server-computed in the
-// tenant's timezone (backend/src/utils/tenantTime.ts) - the frontend only
-// ever displays these values, never derives them itself.
-export interface DateRangeBoundary {
-  start: string;
-  end: string;
-}
-
-export interface DatePresetsResponse {
-  next2Weeks: DateRangeBoundary;
-  thisMonth: DateRangeBoundary;
-  nextMonth: DateRangeBoundary;
 }

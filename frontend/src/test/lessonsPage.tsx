@@ -160,8 +160,7 @@ const adapter: AxiosAdapter = async (config) => {
     'GET /availability/all': school.hours,
     'GET /availability/settings': school.scheduling,
     'POST /availability/find-slots': school.slots.map((s) => ({ ...s, startTime: '', endTime: '', vehicleId: null, duration: body?.duration, available: true })),
-    'GET /availability/date-presets': { next2Weeks: { start: '2027-01-15', end: '2027-01-28' }, thisMonth: { start: '2027-01-01', end: '2027-01-31' }, nextMonth: { start: '2027-02-01', end: '2027-02-28' } },
-    'GET /students': [{ id: 's-New Student', fullName: 'New Student', email: 'new@example.com', phone: '', address: '9 Oak St, Bonita, CA 91902' }],
+    'GET /search/people': [{ type: 'student', id: 's-New Student', name: 'New Student', phone: null, email: 'new@example.com', status: 'active', archivedAt: null }],
   };
   return done(answers[call] ?? []);
 };

@@ -12,15 +12,9 @@ export function resolvePickupZip(
   return extractZipCode(address) || student?.pickupZipCode || student?.zipCode || null;
 }
 
-// One source of truth for "what address does the booking wizard default
-// to for this student" - reused by SmartBookingForm's preselected-student
-// effect and SetupStep's student-picker dropdown, so they can't diverge.
-// A student's own designated pickup address (pickupAddressDifferentFromHome)
-// takes priority over their home address when set; the caller (SmartBookingForm)
-// still layers "Book again"'s prefilledPickupAddress - the most recent
-// lesson's actual pickup point - above whatever this returns, since a past
-// lesson's specific location is more relevant to a repeat booking than
-// either general default.
+// A student's own pickup place (pickupAddressDifferentFromHome) before their
+// home. startingPickup below still puts the address of the lesson that is booked
+// again before both: where somebody was picked up last says more than either.
 export function resolveStudentPickupAddress(student: Student): string {
   return ownPickupAddress(student) || homeAddress(student);
 }
@@ -42,4 +36,22 @@ export function pickupWords(lesson: { pickupAddress?: string | null }, student: 
   if (same(homeAddress(student)) || same(student.addressLine1)) return 'pickup at home';
   if (same(ownPickupAddress(student))) return 'pickup at the usual address';
   return `pickup at ${at}`;
+}
+
+/** home: where they live. saved: their own pickup place. last: another lesson's address. other: typed. */
+export type PickupPlace = 'home' | 'saved' | 'last' | 'other';
+export interface Pickup {
+  place: PickupPlace;
+  address: string;
+}
+
+/**
+ * What the booking form starts with (§117): the address that came with the
+ * lesson, else the student's own (resolveStudentPickupAddress), and which of
+ * their places that is.
+ */
+export function startingPickup(student: Student, carried?: string): Pickup {
+  const address = carried || resolveStudentPickupAddress(student);
+  const place = address === homeAddress(student) ? 'home' : address === ownPickupAddress(student) ? 'saved' : 'last';
+  return { place, address };
 }

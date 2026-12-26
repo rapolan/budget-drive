@@ -1,30 +1,38 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Handshake } from 'lucide-react';
 import { Student } from '@/types';
-import { enrollmentsApi } from '@/api';
+import { enrollmentsApi, feeFlagsApi } from '@/api';
 import { Button } from '@/components/common';
 import { PaymentModal } from '@/components/payments/PaymentModal';
+import { formatMoney } from '@/utils/moneyFormat';
+import { WRAP } from './parts';
 
-interface PaymentNeededBannerProps {
-  student: Student;
-  lessonCost: number;
-}
+/** Never stops a booking: a fee is a flag on the student, and is collected separately. */
+export const UnpaidFeeNote: React.FC<{ studentId: string }> = ({ studentId }) => {
+  const { data } = useQuery({
+    queryKey: ['fee-flags', 'student', studentId],
+    queryFn: () => feeFlagsApi.getOutstandingForStudent(studentId),
+  });
+  const flags = data?.data || [];
+  if (flags.length === 0) return null;
+  const total = flags.reduce((sum, f) => sum + Number(f.amount), 0);
+  return (
+    <div className={`page-card px-4 py-3 text-sm leading-[19px] text-tx-secondary ${WRAP}`}>
+      <p className="text-[15px] font-semibold leading-5 text-tx-primary">
+        {flags.length === 1 ? 'Unpaid fee' : `${flags.length} unpaid fees`}, {formatMoney(total)}
+      </p>
+      Collected separately. You can still book.
+    </div>
+  );
+};
 
 /**
- * "Payment needed" REMINDER (payment-reminder-only) - shown in
- * ConfirmStep before submit, via the same read-only
- * GET /enrollments/:id/payment-status the check is built on. Purely
- * informational: booking a lesson is NEVER blocked by payment, so "Book
- * lesson" stays enabled regardless of this banner's state, for every
- * booking including a student's very first lesson. Omitted entirely (not
- * rendered) when: there's no active enrollment to check, the enrollment's
- * payments already cover the lesson, or this is a reschedule (ConfirmStep
- * never renders this for `isReschedule` - skipping on reschedule is
- * enforced by the CALLER not mounting this component, not by any logic
- * inside it).
+ * Whether the lesson is paid, from the read-only GET /enrollments/:id/payment-status.
+ * A reminder only: booking is never stopped by it, not even for a first lesson.
+ * Nothing at all without a program, or when what was paid covers the lesson. The
+ * form doesn't use it when a lesson is moved.
  */
-export const PaymentNeededBanner: React.FC<PaymentNeededBannerProps> = ({ student, lessonCost }) => {
+export const PaymentNeededBanner: React.FC<{ student: Student; lessonCost: number }> = ({ student, lessonCost }) => {
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const enrollmentId = student.activeEnrollment?.id;
 
@@ -33,54 +41,33 @@ export const PaymentNeededBanner: React.FC<PaymentNeededBannerProps> = ({ studen
     queryFn: () => enrollmentsApi.getPaymentStatus(enrollmentId!, lessonCost),
     enabled: Boolean(enrollmentId) && lessonCost > 0,
   });
-
-  if (!enrollmentId) return null;
-
   const paymentStatus = data?.data;
-  if (!paymentStatus) return null;
+  if (!enrollmentId || !paymentStatus) return null;
 
   if (paymentStatus.hasPaymentArrangement) {
     return (
-      <div className="flex items-start gap-2 p-3 bg-status-info-bg border border-status-info-border rounded-lg">
-        <Handshake className="h-4 w-4 text-primary mt-0.5 flex-shrink-0" />
-        <div className="text-sm text-status-info-text">
-          Payment arrangement on file. No payment is needed to book.
-        </div>
+      <div className={`page-card px-4 py-3 text-sm leading-[19px] text-tx-secondary ${WRAP}`}>
+        <p className="text-[15px] font-semibold leading-5 text-tx-primary">Payment arrangement on file</p>
+        No payment is needed to book.
       </div>
     );
   }
-
-  if (paymentStatus.covered) return null;
+  if (paymentStatus.covered && !isPaymentModalOpen) return null;
 
   return (
     <>
-      <div className="flex items-start gap-3 p-4 bg-status-warning-bg border border-status-warning-border rounded-lg">
-        <AlertTriangle className="h-5 w-5 text-status-warning-text mt-0.5 flex-shrink-0" />
-        <div className="flex-1">
-          <h4 className="text-sm font-semibold text-status-warning-text">Payment needed</h4>
-          <p className="mt-1 text-sm text-status-warning-text">
-            No payment recorded yet for this lesson. You can still book it.
-          </p>
+      <div className="page-card flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2.5 pl-4 pr-2.5">
+        <div className={`text-sm leading-[19px] text-tx-secondary ${WRAP}`}>
+          <p className="text-[15px] font-semibold leading-5 text-tx-primary">Not paid yet</p>
+          You can still book it.
         </div>
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={() => setIsPaymentModalOpen(true)}
-          className="flex-shrink-0"
-        >
-          Record payment
-        </Button>
+        <Button variant="secondary" className="!font-semibold !text-tx-primary" onClick={() => setIsPaymentModalOpen(true)}>Take a payment</Button>
       </div>
-
       <PaymentModal
         isOpen={isPaymentModalOpen}
         onClose={() => {
           setIsPaymentModalOpen(false);
-          // Re-run the check whether the payment was actually saved or
-          // the modal was just cancelled - cheap, idempotent, and the
-          // only way to clear the banner without PaymentModal needing its
-          // own "did it save" signal threaded back out.
+          // Whether something was paid or not: it asks again either way.
           refetch();
         }}
         student={student}

@@ -416,46 +416,33 @@ curl http://localhost:4000/api/v1/treasury/status \
 
 **Known gap, not a bug to chase:** the frontend does not yet resolve its own "today"/"this week" boundaries (Dashboard, Lessons, the calendar view, the instructor weekly schedule) through the tenant's timezone — those still use the browser's local clock. Changing the tenant's timezone in this test will not visibly change what those specific pages consider "today" unless your browser's own timezone happens to match. This is a tracked, deliberate follow-up (see docs/ARCHITECTURE.md § Tenant Timezone Authority), not something this checklist step is meant to catch.
 
-### 2.18 Searching a specific month via preset
+### 2.18 Going to a later week
 
-**Do:** Open the booking wizard's setup step. Click **This Month**, then separately click **Next Month**, noting the From/To values each time. Pick a tenant/date combination that straddles a month boundary if possible (e.g. run this test in the last few days of a month so "This Month" and "Next Month" are visibly different spans), and if you can, try it once for a 31-day month rolling into a 30-day month (e.g. May → June).
+**Do:** Book a lesson for a student and press the right arrow until next month.
 
-**Pass looks like:** Clicking a preset chip highlights it (active style) and immediately populates both From and To with the computed boundary — no loading flicker where the inputs sit empty. **This Month**'s To date is the actual last day of the current calendar month (28/29/30/31 as appropriate), not a fixed offset. **Next Month**'s From is the 1st of next month and its To is the last day of *that* month — for a May → June rollover this must read **06/30**, never 06/31. Searching with either preset active only returns slots inside that window (spot-check a returned slot's date falls between From and To inclusive).
+**Pass looks like:** one week at a time, Sunday to Saturday, and the times of that week only. The left arrow stops at this week. (The presets and the From/To dates this section was about are gone: §2.158.)
 
-### 2.19 Searching a custom week
+### 2.19 No open times
 
-**Do:** On the setup step, manually edit the **From** date input to a date of your choosing (e.g. "the week of the 15th" of some future month), then edit **To** to 6-7 days later.
+**Do:** Choose an instructor who has no hours in the next two weeks.
 
-**Pass looks like:** As soon as you touch either date field, the preset chips all lose their active highlight (none of "Next 2 Weeks"/"This Month"/"Next Month" stays selected) — editing a date always switches the control to an implicit "Custom" state. The search runs against exactly the typed range. Separately, try setting **To** before **From**: expect the search to fail with a clear inverted-range error rather than silently returning an empty or wrong list.
+**Pass looks like:** the form says there are no open times and offers "Look further ahead".
 
 ### 2.20 Booking three lessons for one student in a single session
 
-**Do:** Open the booking wizard for a student with **Book Lesson** (not Book Again). Search, pick a slot, confirm. On the resulting success screen, click **Book Another Lesson**. Repeat two more times for a total of three separate lessons, then click **Done** on the last one.
+**Do:** Book a lesson for a student, then press **Book another lesson**. Do it once more, then press **Done**.
 
-**Pass looks like:** After the first confirm, you land on a success screen reading "Lesson Booked!" with **Done** and **Book Another Lesson** buttons — the wizard does not close. Clicking **Book Another Lesson** returns you to the **slot list** (not back to the setup step — you should not have to re-pick student/instructor/duration/lesson type/date range), the list is freshly re-searched, and the slot you just booked is no longer offered. All three lessons show up independently on the student's record / the Lessons page, each having gone through a normal conflict check (try deliberately colliding the second or third booking with the first, e.g. same instructor/overlapping time, and confirm it's rejected exactly like any standalone booking — see §2.13 for what that recovery looks like if you land on an already-taken slot mid-loop). Clicking **Done** at any point closes the wizard in one click with no extra confirmation step.
+**Pass looks like:** after each booking the form says when, who and where. "Book another lesson" keeps the student and the details and opens on times after the lesson just booked. All three lessons are on the student's page, each checked like any other booking.
 
 ### 2.21 Rebooking a returning student with prefilled preferences
 
-**Do:** Open a student who already has at least one past lesson (student detail / edit modal) and click **Book Again**. Separately, open a student with **no** prior lessons at all and confirm what button(s) are available.
+**Do:** Book for a student who has had a lesson, and for one who has not.
 
-**Pass looks like:** For the student with history, the wizard opens directly on the **setup** step (not skipped ahead to slot selection or confirm) with instructor, duration, lesson type, time-of-day preference, and pickup address all prefilled from that student's most recent lesson. The prefilled instructor is shown as the default selection but is a normal, changeable dropdown (including an "any available instructor" option) — confirm you can switch it to a different instructor or to "any" before searching. For the student with no prior lessons, no **Book Again** button appears at all (only the plain **Book Lesson** entry point) — opening the wizard via the normal path works cleanly with no error and no stale/blank prefill.
+**Pass looks like:** for the first, the times are of the last lesson's instructor, with that lesson's length and pickup address, and the menu goes to any other instructor or to "Any instructor". For the second, everyone's times. Moving a lesson works the same way: its instructor is chosen and can be changed.
 
-**Regression guard, cross-reference §2.14:** the **Reschedule** flow's instructor display must still be the original locked, non-editable card — open Reschedule on any existing lesson and confirm there is no dropdown/selector next to the instructor, only the plain display. The free-choice instructor selector introduced for Book Again must never appear there.
+### 2.22 Booking screenshots
 
-### 2.22 Booking-workflow screenshot script (manual, on-demand)
-
-Not part of the automated suite or CI — a small Playwright script for visually spot-checking the setup step's date presets and the success state's "Book another" offer, in both themes.
-
-**Do:**
-```bash
-cd frontend
-npm run screenshots
-```
-Requires both dev servers already running (backend on `:4000`, frontend on `:5173` — see §1) with the repo's seed data loaded. First run creates a saved login session (`e2e-screenshots/.auth/admin.json`, gitignored); subsequent runs reuse it so the script doesn't repeatedly hit the backend's `authLimiter`.
-
-**Pass looks like:** All 5 checks (1 login setup + 4 screenshot tests) pass, producing `setup-step-light.png`, `setup-step-dark.png`, `success-state-light.png`, `success-state-dark.png` in `frontend/e2e-screenshots/__screenshots__/` (gitignored — these are point-in-time captures for manual review, not committed golden-master baselines). Open each PNG and confirm: the setup-step screenshots show the three preset chips with "Next 2 Weeks" active and populated From/To dates; the success-state screenshots show "Lesson Booked!" with a visible "Book Another Lesson" button; dark-theme screenshots are actually dark, not a light-theme capture mislabeled.
-
-**If login fails with "Too many failed sign-in attempts":** 10 wrong passwords for one email (or 30 across all emails) from this machine within 15 minutes. Successful sign-ins never count (ARCHITECTURE.md §89). Either wait out the 15-minute window or restart the backend dev server, which resets its in-memory rate-limit store.
+The old script photographed steps that are gone. Pictures of the new form at six sizes, light and dark, come from `new-booking.spec.ts` (§2.158).
 
 ### 2.23 Default lesson cost
 
@@ -493,7 +480,7 @@ Requires both dev servers already running (backend on `:4000`, frontend on `:517
 
 ### 2.28 Confirming slot search reflects an edited end time
 
-**Do:** Shorten an instructor's availability for a specific day to a tight window that fits exactly one short lesson — e.g. `09:00`–`10:00` — and save. Then, using the booking wizard (or `POST /api/v1/availability/find-slots-ranked` directly), search that instructor on that date for a 60-minute lesson, then again for a 120-minute lesson.
+**Do:** Shorten an instructor's availability for a specific day to a tight window that fits exactly one short lesson — e.g. `09:00`–`10:00` — and save. Then, using the booking form (or `POST /api/v1/availability/find-slots-ranked` directly), search that instructor on that date for a 60-minute lesson, then again for a 120-minute lesson.
 
 **Pass looks like:** The 60-minute search returns exactly one slot, `09:00`–`10:00`, filling the window. The 120-minute search on the same day returns zero slots for that instructor — a lesson that can't fit inside the real, explicit end time is correctly rejected, not padded out past it. (If the student you're testing with already has another lesson booked that same day, you'll see zero slots for an unrelated reason — the one-lesson-per-student-per-day rule, not this feature; pick a student with no existing lesson on the test date.)
 
@@ -511,9 +498,9 @@ Requires both dev servers already running (backend on `:4000`, frontend on `:517
 
 ### 2.31 Seeing the fee at booking
 
-**Do:** With the student from §2.30 still carrying an outstanding fee (or **Priya Anand**, who is seeded with an outstanding no-show fee already in place — no setup needed), open the booking wizard and select that student on the setup step. Continue through to the Confirm step.
+**Do:** With the student from §2.30 still carrying an outstanding fee (or **Priya Anand**, who is seeded with an outstanding no-show fee already in place — no setup needed), book a lesson for that student and pick a time.
 
-**Pass looks like:** A banner reading "N outstanding fee(s) ($X.XX) - collected separately, does not affect this booking" appears right after the student info card on both the setup step and the Confirm step's Booking Summary. Neither **Find Available Instructors** nor **Confirm Booking** is ever disabled because of it — complete the booking normally and confirm it succeeds.
+**Pass looks like:** a note with the unpaid fee and its amount, saying it is collected separately and doesn't stop the booking. Book the lesson and confirm it succeeds.
 
 ### 2.32 Waiving a fee, and confirming it clears on the student's next completed lesson
 
@@ -541,9 +528,9 @@ Requires both dev servers already running (backend on `:4000`, frontend on `:517
 
 ### 2.36 Booking inside an instructor's configured service area
 
-**Do:** Configure a service area for one instructor that includes a specific ZIP (e.g. `90210`). Open the booking wizard for a student whose pickup ZIP is that same ZIP, and search for slots. Also give a second instructor a service area that deliberately excludes that ZIP (or leave a third instructor unconfigured) so more than one group can appear.
+**Do:** Configure a service area for one instructor that includes a specific ZIP (e.g. `90210`). Book a lesson for a student whose pickup ZIP is that same ZIP. Also give a second instructor a service area that deliberately excludes that ZIP (or leave a third instructor unconfigured) so that several are free at one time.
 
-**Pass looks like:** The configured, in-area instructor's slots appear at the top of the results, above any out-of-area instructor's slots. Any unconfigured instructor's slots also appear, ungrouped alongside the in-area instructor's (never excluded — an unconfigured instructor is always in-area). The "Outside their usual area" heading appears whenever any candidate instructor's configured area excludes the pickup ZIP — this is the routine case now, not a rare one, since service areas only rank results, never remove anyone from them.
+**Pass looks like:** for a time when several are free, the one inside their area is chosen first and is listed above the one outside. An instructor with no area set is never outside. "Outside usual area" stands behind each one whose area leaves the ZIP out. Nobody is ever left out because of it.
 
 ### 2.37 Booking where only an unconfigured instructor is available
 
@@ -769,14 +756,14 @@ Part of the automated suite — covers `docs/ARCHITECTURE.md` §38: rescheduling
 **Do:**
 ```bash
 cd frontend
-npx vitest run src/components/scheduling/SmartBookingForm/__tests__/SmartBookingForm.test.tsx
+npx vitest run src/components/scheduling/SmartBookingForm/__tests__/requestBodies.test.tsx
 npx vitest run src/components/lessons/LessonDetailsPanel.test.tsx
 cd ../backend
 npx vitest run src/__tests__/calendarFeedService.test.ts
 npx vitest run src/__tests__/lessonInviteService.test.ts
 ```
 
-**Pass looks like:** `SmartBookingForm.test.tsx`'s reschedule-mode update call never includes a `lessonNumber` key at all (the stored number is left untouched server-side). `calendarFeedService.test.ts` and `lessonInviteService.test.ts` each print the full "N of M" form when `N <= M`, and only the bare "#N" form (no "of M") when `N > M`. `LessonDetailsPanel.test.tsx`'s Progress cell does the same: "Lesson N of M" when `N <= M`, bare "Lesson N" otherwise.
+**Pass looks like:** `requestBodies.test.tsx`: the request that moves a lesson never includes a `lessonNumber` key at all (the stored number is left untouched server-side). `calendarFeedService.test.ts` and `lessonInviteService.test.ts` each print the full "N of M" form when `N <= M`, and only the bare "#N" form (no "of M") when `N > M`. `LessonDetailsPanel.test.tsx`'s Progress cell does the same: "Lesson N of M" when `N <= M`, bare "Lesson N" otherwise.
 
 **Known limitation, by design:** this fix only prevents new inflation and nonsensical display going forward — it does not rewrite any `lessonNumber` already inflated by the bug before this fix. Correct an already-wrong stored number by hand via `LessonDetailsPanel`'s Admin details section.
 
@@ -1165,10 +1152,10 @@ TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/driving_school n
 **Frontend (mocked, jsdom):**
 ```bash
 cd frontend
-npx vitest run src/components/scheduling/SmartBookingForm/__tests__/PaymentNeededBanner.test.tsx src/components/scheduling/SmartBookingForm/__tests__/SmartBookingForm.test.tsx src/pages/Settings.test.tsx
+npx vitest run src/components/scheduling/SmartBookingForm/__tests__/PaymentNeededBanner.test.tsx src/components/scheduling/SmartBookingForm/__tests__/bookingForm.test.tsx src/pages/Settings.test.tsx
 ```
 
-**Pass looks like:** `PaymentNeededBanner.test.tsx` — the "Payment needed" reminder ("No payment recorded yet for this lesson. You can still book it.") renders whenever `covered: false`, including a new explicit test that it renders identically for a student's FIRST lesson (no special-cased exemption any more — purely informational either way); the blue payment-arrangement note still renders instead, checked first; "Record payment" still opens `PaymentModal` and re-checks on close. `SmartBookingForm.test.tsx` — the banner renders for any non-reschedule booking (no setting to gate on any more, down from 3 tests to 2 — the old "never renders when the tenant setting is off" test was removed since there's no setting); never renders in reschedule mode. `Settings.test.tsx` — the entire "Payments and booking" tab describe block (toggle, preview table) was removed; the tab itself no longer exists.
+**Pass looks like:** `PaymentNeededBanner.test.tsx` — the "Not paid yet" reminder ("You can still book it.") renders whenever `covered: false`, including a new explicit test that it renders identically for a student's FIRST lesson (no special-cased exemption any more — purely informational either way); the blue payment-arrangement note still renders instead, checked first; "Take a payment" opens `PaymentModal` and re-checks on close. `bookingForm.test.tsx` — the banner renders for any non-reschedule booking (no setting to gate on any more, down from 3 tests to 2 — the old "never renders when the tenant setting is off" test was removed since there's no setting); never renders in reschedule mode. `Settings.test.tsx` — the entire "Payments and booking" tab describe block (toggle, preview table) was removed; the tab itself no longer exists.
 
 **Playwright screenshots (light + dark; reminder, arrangement note, phone width — force-add with `git add -f`, confirm with `git ls-tree`):**
 ```bash
@@ -1176,7 +1163,7 @@ cd frontend
 npx playwright test e2e-screenshots/payment-reminder-only.spec.ts
 ```
 
-**Pass looks like:** the "Payment needed" reminder renders in `SmartBookingForm`'s Confirm step in both themes and at phone width, with "Book lesson" visibly enabled; the blue "Payment arrangement on file" note renders instead for the arrangement student. Verify by looking at the actual screenshots, not just a green exit code.
+**Pass looks like:** the "Not paid yet" reminder renders in "Check and book" in both themes and at phone width, with "Book lesson" visibly enabled; the blue "Payment arrangement on file" note renders instead for the arrangement student. Verify by looking at the actual screenshots, not just a green exit code.
 
 ---
 
@@ -3954,9 +3941,9 @@ On main's code 12 of 16 failed. No existing test was changed.
 
 **Existing tests changed:** none.
 
-**Click-through** (local fake data, 375 px and desktop): `frontend/e2e-screenshots/pickup-zip.spec.ts` with `playwright.pickup-zip.config.ts`, against `npm run local-env`. Books Marcus Lee at "12345 Poway Rd, Poway, CA 92064" (shows 92064), then "Book another" and changes the address to "10500 Main St, Poway" (shows his saved 90001, not 92064).
+**Click-through** (local fake data, 375 px and desktop): `frontend/e2e-screenshots/pickup-zip.spec.ts` with `playwright.pickup-zip.config.ts`, against `npm run local-env`. Books Olivia Martin at "12345 Poway Rd, Poway, CA 92064". The search is for 92064; with the address "10500 Main St, Poway" it is for their saved 90002, not 92064.
 
-**By hand:** open Book for a student, type "12345 Poway Rd, Poway, CA 92064": "Zip code detected: 92064". Change it to "10500 Main St, Poway": the student's saved ZIP shows, not 92064 or 10500.
+**By hand:** book for a student, press Change, choose "Another place" and type "12345 Poway Rd, Poway, CA 92064": the times are found. Nothing is said about the ZIP unless there is none at all.
 
 ### 2.141 The app frame: rail, bar, More, sheet, titles, font (redesign PR 3)
 
@@ -4051,7 +4038,7 @@ cd backend && npx vitest run bookingRaceRealDb openTimesRealDb
 - `bookingRaceRealDb.integration.test.ts`: 20 rounds each of two requests at the same moment: the same booking twice, one instructor with two students, one student with two instructors, one car (picked, or left to the server), a reschedule against a new booking, and two edits of one lesson. Always one lesson and one 409. Then: nothing shared, both booked; 30 at once without a deadlock or a used-up pool; a failure at the last step leaves no lesson, no change and no lock; a refused booking sends nothing; two schools never block or see each other.
 - `openTimesRealDb.integration.test.ts`: started times, time off, buffer, dates and daily maximum, with the server in five time zones. In a busy week around each daylight-saving change, the offered times are exactly those the booking check accepts.
 
-**Automated, frontend:** `cd frontend && npx vitest run SmartBookingForm.oneRequest`: double click, double Enter, a late click, a reschedule, and trying again after a failure.
+**Automated, frontend:** `cd frontend && npx vitest run bookingForm`: a double tap on a new and on a moved lesson, and trying again after a failure.
 
 **By hand** (local fake data):
 1. Lessons, "Book a lesson": pick a student and a time, then double click the final button. **Pass looks like:** one lesson in the calendar, and one `POST /lessons` in the browser's network tab.
@@ -4336,13 +4323,39 @@ cd frontend && npx playwright test -c playwright.forms-leaving.config.ts --trace
 1. Vehicles, Add Vehicle, Back (iPhone: swipe from the left edge). **Pass looks like:** the form is closed and Vehicles is still there.
 2. The same, but type a make first. **Pass looks like:** "Leave without saving?". "Keep editing": the make is still there. Back again, "Leave": closed, still on Vehicles.
 3. The same as 2, but on the question go back twice quickly. **Pass looks like:** still on Vehicles. If the page is left, note the phone and the browser.
-4. Students, a filter, Book on a student, find a time and choose it. Back, Back, Back. **Pass looks like:** the times, the first step with your choices, then closed or the question. The filter is as it was.
+4. Students, a filter, Book on a student, choose a time, Continue. Back, Back. **Pass looks like:** the times with yours still picked, then the question. The filter is as it was.
 5. Book a lesson to the end, then Back. **Pass looks like:** closed, no question, one lesson.
 6. Take a payment, type a note, and tap each way to pay. **Pass looks like:** easy to hit. X asks.
 7. Add a student, add a guardian, Back. **Pass looks like:** the question.
 8. Open a form, reload the page, open the form again, Back once. **Pass looks like:** the form is closed and the page is still there. Back once more goes to Home.
 9. Type something in a form and reload. **Pass looks like:** the browser asks (Safari on an iPhone may not; that is Safari).
 10. Open a student, Contact and address, Edit, change the phone, Back. **Pass looks like:** as before, "Leave without saving?".
+
+### 2.158 Booking opens on the open times (feat/booking-new-look)
+
+**Automated:** `cd frontend && npx vitest run src/components/scheduling src/utils/bookingTimes` (also with `TZ=America/Los_Angeles`)
+
+- `requestBodies.test.tsx`: what is sent for a search, a new lesson and a moved one, at 375px and 1366px, held against requests recorded from the form before this one.
+- `bookingForm.test.tsx`: everything the form does, on the fake school of `src/test/studentsPage.tsx`: opening, weeks, a late answer, a taken time, no ZIP, the details, classroom, the permit, a double tap, booked, moving, a clicked time, Back and Escape, a reload, the clock changes, New Year, and browsers in other time zones.
+- `bookingTimes.test.ts`: the rules on their own.
+- Every way in (Book, a student, Book again, Reschedule, a clicked time) as owner, admin and staff: `App.sharedBrowser`, `Dashboard.calendar`, `Lessons.day`, `Lessons.list` and `Students.forms`.
+
+**In a browser**, with fake data:
+```
+cd backend && RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env
+cd frontend && npx playwright test -c playwright.new-booking.config.ts --trace off
+```
+**Pass looks like:** 14 passed. A crowded week at six sizes, light and dark: nothing slides sideways, buttons are 44px high, text is 14px or more and 4.5:1, edges 3:1, and the bar covers no time. Then a lesson booked, another one, and one moved, compared with what the server saved. It writes one student and two lessons for each of two sizes.
+
+**By hand on a real iPhone (Safari) and a real Android phone (Chrome):**
+1. A student, "Book a lesson". **Pass looks like:** open times at once. Scroll to the end: the bar covers no time.
+2. Pick a time, Continue, tap the note. **Pass looks like:** the keyboard doesn't hide what you type, and "Book lesson" can be reached.
+3. Back. **Pass looks like:** the times, with yours still picked. Change, then Back: only the details close.
+4. Tap "Book lesson" twice, fast. **Pass looks like:** "Lesson booked", and one lesson on the student's page.
+5. "Book another lesson". **Pass looks like:** the same student, days after the first one.
+6. Move a lesson. **Pass looks like:** what is booked now at the top, and the instructor above the button before you press it.
+7. Text at its largest in the phone's settings. **Pass looks like:** nothing slides sideways.
+8. The Book button, and type a phone number. **Pass looks like:** the student, however the number is typed.
 
 ---
 

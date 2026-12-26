@@ -1,0 +1,88 @@
+import React, { useState } from 'react';
+import { expect, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
+import { SmartBookingForm } from '@/components/scheduling/SmartBookingForm';
+import * as history from '@/hooks/useBackCloses';
+import type { Student } from '@/types';
+import { minor, row, school, sent } from './studentsPage';
+
+/** The booking form over the fake school: its open times, and how the tests go through it. */
+
+export const SLOTS = 'POST /availability/find-slots-ranked';
+export const HOME = { addressLine1: '342 Test Ave', city: 'San Diego', state: 'CA', zipCode: '92101' };
+export const mia = (over: Record<string, unknown> = {}) => row('Mia Minor', { ...minor, ...HOME, ...over }) as unknown as Student;
+
+const NAMES: Record<string, string> = { dana: 'Dana Kim', ben: 'Ben Ortiz', cleo: 'Cleo Park' };
+export const INSTRUCTORS = Object.entries(NAMES).map(([id, fullName]) => ({ id: `i-${id}`, fullName, status: 'active' }));
+interface Open { date: string; start: string; who?: string; score?: number; outside?: boolean; zip?: string | null }
+export const at = (date: string, start: string, who = 'dana', over: Partial<Open> = {}): Open => ({ date, start, who, ...over });
+const later = (start: string, minutes: number) => {
+  const [h, m] = start.split(':').map(Number);
+  const all = h * 60 + m + minutes;
+  return `${String(Math.floor(all / 60)).padStart(2, '0')}:${String(all % 60).padStart(2, '0')}`;
+};
+
+/** What the server finds: these, in this order, within the days and for the instructor that were asked for. */
+export function setOpen(open: Open[]) {
+  school.answers[SLOTS] = ({ body }: { body: { startDate: string; endDate: string; duration: number; instructorId?: string } }) =>
+    open
+      .filter((o) => o.date >= body.startDate && o.date <= body.endDate && (!body.instructorId || `i-${o.who}` === body.instructorId))
+      .map(({ date, start, who = 'dana', score = who === 'dana' ? 100 : 70, outside = false, zip = '92101' }) => ({
+        // The instants are UTC and another hour: only the local ones are the school's.
+        date, startTime: `${date}T${start}:00.000Z`, endTime: `${date}T${later(start, body.duration)}:00.000Z`,
+        startTimeLocal: start, endTimeLocal: later(start, body.duration),
+        instructorId: `i-${who}`, vehicleId: 'v-1', available: true, proximityScore: score, instructorName: NAMES[who], instructorZip: zip, comingFrom: 'home', outsideServiceArea: outside,
+      }));
+}
+
+export const done = vi.fn();
+export const cancelled = vi.fn();
+let navigate: ReturnType<typeof useNavigate>;
+/** The phone's own Back button. */
+export const phoneBack = () => act(async () => navigate(-1));
+
+const Host: React.FC<{ props: Partial<React.ComponentProps<typeof SmartBookingForm>> }> = ({ props }) => {
+  const [open, setOpen] = useState(false);
+  history.useFollowHistory?.();
+  navigate = useNavigate();
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>Open the form</button>
+      {open && (
+        <SmartBookingForm {...props} onBookingComplete={(id) => { done(id); setOpen(false); }} onCancel={() => { cancelled(); setOpen(false); }} />
+      )}
+    </>
+  );
+};
+
+export const settle = (ms = 20) => act(async () => { await new Promise((ready) => setTimeout(ready, ms)); });
+export async function openForm(props: Partial<React.ComponentProps<typeof SmartBookingForm>> = {}) {
+  done.mockClear();
+  cancelled.mockClear();
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/before', '/page']} initialIndex={1}>
+        <Host props={props} />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Open the form' })));
+  await settle();
+}
+
+export const press = (name: string | RegExp, inside: HTMLElement = document.body) => act(async () => fireEvent.click(within(inside).getByRole('button', { name })));
+export const type = (el: HTMLElement, value: string) => act(async () => { fireEvent.change(el, { target: { value } }); });
+export const choose = (name: string | RegExp) => act(async () => fireEvent.click(screen.getByRole('radio', { name })));
+/** "9:00 AM, 3 instructors, picked", as they are read out. */
+export const times = () => [...document.querySelectorAll('[data-time]')].map((el) => el.getAttribute('aria-label'));
+export const pick = async (name: string | RegExp) => {
+  await waitFor(() => expect(screen.getByRole('button', { name })).toBeInTheDocument());
+  await press(name);
+  await settle();
+};
+export const searches = () => sent(SLOTS);
+export const details = () => screen.getByRole('dialog', { name: 'Lesson details' });
+/** What a screen reader is told: loading, results, a notice. */
+export const status = () => screen.getAllByRole('status', { hidden: true }).map((el) => el.textContent).join(' ').trim();

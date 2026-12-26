@@ -55,6 +55,8 @@ export const dayNumber = (date: string) => Number(date.slice(8));
 export const shortWeekday = (date: string) => words(date, { weekday: 'short' });
 /** "Thursday, January 14" */
 export const longDay = (date: string) => words(date, { weekday: 'long', month: 'long', day: 'numeric' });
+/** "Sunday, Jan 17" */
+export const weekdayAndDay = (date: string) => words(date, { weekday: 'long', month: 'short', day: 'numeric' });
 /** "Feb 1" */
 export const monthDay = (date: string) => words(date, { month: 'short', day: 'numeric' });
 export const monthName = (date: string) => words(date, { month: 'long', year: 'numeric' });
