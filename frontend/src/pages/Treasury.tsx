@@ -10,14 +10,11 @@ import type { TreasuryTransaction } from '../api/treasury';
 import { useTenant } from '@/contexts/TenantContext';
 import { Coins, TrendingUp, Activity, Check, Clock, AlertCircle, ExternalLink } from 'lucide-react';
 import { BackButton, PageHeader } from '@/components/common';
-import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 
 const BSV_PRICE = 47; // Current BSV price in USD
 const BSV_NETWORK = 'testnet'; // Change to 'mainnet' when ready
 
 const Treasury: React.FC = () => {
-  // Enable swipe-to-go-back on mobile
-  useSwipeNavigation();
   const { settings } = useTenant();
   // NOTE: Backend returns snake_case field names from database (enable_blockchain_payments)
   // Frontend TypeScript types expect camelCase (enableBlockchainPayments)
@@ -202,7 +199,7 @@ const Treasury: React.FC = () => {
 
       {/* Recent Transactions */}
       <div className="page-card overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto overscroll-x-contain">
           <table className="min-w-full divide-y divide-edge">
             <thead className="bg-surface2">
               <tr>

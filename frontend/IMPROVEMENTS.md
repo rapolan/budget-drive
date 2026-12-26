@@ -170,7 +170,7 @@ if (isLoading) {
   - Browser history integration (`navigate(-1)`)
   - Optional custom navigation path
   - Micro-interactions (hover/active states)
-  - Mobile-friendly with swipe gesture support
+  - Mobile-friendly
 
 **Usage**:
 ```tsx
@@ -181,24 +181,8 @@ if (isLoading) {
 <BackButton to="/dashboard" label="Back to Dashboard" />
 ```
 
-### Swipe Navigation Hook
-**Location**: `frontend/src/hooks/useSwipeNavigation.ts`
-
-- **Purpose**: Native app-like swipe-to-go-back on mobile
-- **Features**:
-  - Right swipe = go back (iOS/Android pattern)
-  - Configurable swipe distance and speed
-  - Prevents interference with input elements
-  - Smooth, intuitive mobile UX
-
-**Usage**:
-```tsx
-export const MyPage = () => {
-  useSwipeNavigation(); // Enable swipe navigation
-
-  return <div>...</div>;
-};
-```
+### Going back by a swipe
+The app has no swipe of its own (`docs/ARCHITECTURE.md` §114): that is the phone's gesture, through the browser's history. Every page keeps the menu, and `<BackButton />` where it has one.
 
 ---
 
@@ -232,7 +216,6 @@ Consistent breakpoints across all pages:
 All pages now include:
 - ✅ Error boundaries for crash prevention
 - ✅ Back button with history navigation
-- ✅ Swipe navigation on mobile
 - ✅ Consistent header layout (responsive)
 - ✅ Micro-interactions on all buttons
 - ✅ Loading states with spinners
@@ -288,7 +271,7 @@ All pages now include:
 
 **Navigation**:
 - Always include `<BackButton />` on detail/form pages
-- Enable `useSwipeNavigation()` on all pages except Dashboard
+- Never navigate from a touch; a row that slides sideways gets `overscroll-x-contain`
 - Use consistent routing patterns
 
 **Accessibility**:
@@ -304,7 +287,7 @@ All pages now include:
 ### Bundle Size Impact
 - ErrorBoundary: ~2KB
 - Skeleton Loaders: ~3KB
-- Hooks (useDebounce, useApiError, useSwipeNavigation): ~4KB
+- Hooks (useDebounce, useApiError): ~4KB
 - **Total Addition**: ~9KB (minimal impact)
 
 ### Performance Gains
@@ -322,12 +305,9 @@ All pages now include:
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { BackButton, PageHeaderSkeleton, CardSkeleton } from '@/components/common';
-import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 import { useDebounce } from '@/hooks/useDebounce';
 
 export const NewPage: React.FC = () => {
-  useSwipeNavigation(); // Enable mobile swipe
-
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 300);
 
@@ -372,7 +352,7 @@ export const NewPage: React.FC = () => {
 ### Manual Testing Checklist
 - [ ] Test error boundary by throwing an error in a component
 - [ ] Test back button navigation across different page flows
-- [ ] Test swipe navigation on mobile/tablet
+- [ ] On a phone, a swipe in the middle of a page goes nowhere
 - [ ] Test search debounce (verify API calls are reduced)
 - [ ] Test skeleton loaders (throttle network in DevTools)
 - [ ] Test responsive layouts at all breakpoints

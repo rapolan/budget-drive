@@ -63,7 +63,7 @@ export const SchedulingPage: React.FC = () => {
       {/* Tabs */}
       <div className="page-card">
         <div className="border-b border-edge">
-          <nav className="flex -mb-px overflow-x-auto">
+          <nav className="flex -mb-px overflow-x-auto overscroll-x-contain">
             {tabs.map((tab) => (
               <button
                 key={tab.id}

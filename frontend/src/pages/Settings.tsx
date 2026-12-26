@@ -177,7 +177,7 @@ export const SettingsPage: React.FC = () => {
 
       {/* Tabs */}
       <div className="border-b border-edge">
-        <nav className="-mb-px flex space-x-4 sm:space-x-8 overflow-x-auto">
+        <nav className="-mb-px flex space-x-4 sm:space-x-8 overflow-x-auto overscroll-x-contain">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;

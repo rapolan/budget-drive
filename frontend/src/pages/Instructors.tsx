@@ -5,7 +5,6 @@ import { instructorsApi, lessonsApi } from '@/api';
 import type { Instructor } from '@/types';
 import { InstructorModal } from '@/components/instructors/InstructorModal';
 import { EmptyState, LoadingSpinner, FilterButton, BackButton, PageHeader } from '@/components/common';
-import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 import { useSessionState } from '@/hooks/useSessionState';
 import { useTenant } from '@/contexts/TenantContext';
 import { useAuth } from '@/contexts/AuthContext';
@@ -22,8 +21,6 @@ type ViewMode = 'table' | 'cards';
 const isViewMode = (v: string): v is ViewMode => v === 'table' || v === 'cards';
 
 export const InstructorsPage: React.FC = () => {
-  // Enable swipe-to-go-back on mobile
-  useSwipeNavigation();
   const { tenantNow } = useTenant();
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('active');
@@ -618,7 +615,7 @@ export const InstructorsPage: React.FC = () => {
       {/* Table */}
       {viewMode === 'table' && (
       <div ref={tableRef} className="page-card overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto overscroll-x-contain">
           <table className="min-w-full divide-y divide-edge">
             <thead className="bg-surface2">
               <tr>

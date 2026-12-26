@@ -471,7 +471,7 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                         fix), so it's no longer clipped by this table's
                         overflow-x-auto wrapper at any width. */}
                     <div className="hidden sm:block overflow-hidden rounded-lg border border-edge">
-                      <div className="overflow-x-auto">
+                      <div className="overflow-x-auto overscroll-x-contain">
                         <table className="min-w-full divide-y divide-edge">
                           <thead className="bg-surface2">
                             <tr>

@@ -7,7 +7,6 @@ import { PaymentModal, PaymentHistoryModal, PaymentPeriodSummaryPanel, WhoOwesYo
 import type { Student, WhoOwesYouRow } from '@/types';
 import { EmptyState, LoadingSpinner, BackButton, ToastContainer, PageHeader } from '@/components/common';
 import type { DateRangeValue } from '@/components/common';
-import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 import { useSamePlace } from '@/hooks/useSamePlace';
 import { useSessionState } from '@/hooks/useSessionState';
 import { useTenant } from '@/contexts/TenantContext';
@@ -69,8 +68,6 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
   const setSearchTerm = (typed: string) => keep({ searchTerm: typed });
   const setFilterStatus = (status: Kept['filterStatus']) => keep({ filterStatus: status });
   const setChosenPeriodRange = (range: DateRangeValue | null) => keep({ chosenPeriodRange: range });
-  // Enable swipe-to-go-back on mobile
-  useSwipeNavigation();
   const navigate = useNavigate();
   const { tenantNow } = useTenant();
   // Drop student / Write off from Who owes you, Refund credit from Credits
@@ -876,7 +873,7 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
           </div>
         ) : (
         <>
-        <div className="hidden sm:block overflow-x-auto">
+        <div className="hidden sm:block overflow-x-auto overscroll-x-contain">
           <table className="min-w-full divide-y divide-edge">
             <thead className="bg-surface2">
               <tr>

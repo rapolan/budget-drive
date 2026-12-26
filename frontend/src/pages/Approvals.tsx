@@ -317,7 +317,7 @@ const RecordChangedCompare: React.FC<{ meta: RecordChangedMeta }> = ({ meta }) =
       <p className="text-sm font-medium text-status-warning-text">
         This record changed after the request was made. Check the current version before approving.
       </p>
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto overscroll-x-contain">
         <table className="w-full text-xs">
           <thead>
             <tr className="text-left text-tx-muted">

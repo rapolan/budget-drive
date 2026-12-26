@@ -362,7 +362,7 @@ const BatchSerials: React.FC<{ batchId: string; permissions: StockPermissions; o
           </Button>
         )}
       </div>
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto overscroll-x-contain">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs uppercase tracking-wider text-tx-secondary">

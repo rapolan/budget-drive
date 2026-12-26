@@ -122,7 +122,7 @@ export const TableSkeleton: React.FC<{ rows?: number; columns?: number }> = ({
   columns = 6
 }) => (
   <div className="page-card">
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto overscroll-x-contain">
       <table className="min-w-full divide-y divide-edge">
         <thead className="bg-surface2">
           <tr>

@@ -27,7 +27,6 @@ import { useSchoolClock } from '@/hooks/useSchoolClock';
 import { useSessionState } from '@/hooks/useSessionState';
 import { useStudentForms } from '@/components/students/overview/useStudentForms';
 import { useStudentOverview } from '@/hooks/useStudentOverview';
-import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 import { cardView, type Viewer } from '@/utils/studentCards';
 
 type View = 'cards' | 'list';
@@ -88,7 +87,6 @@ const StudentList: React.FC = () => {
   const { user } = useAuth();
   const { today } = useSchoolClock();
   const wide = useMediaQuery('(min-width: 1024px)');
-  useSwipeNavigation();
 
   // The server's own rules (§70, §72): the viewer reads, and only the owner and
   // the admins complete, waive, drop and delete.
@@ -355,7 +353,7 @@ const StudentList: React.FC = () => {
           </div>
           {!wide && filterButton}
           {!guardians && !searching && (
-            <div className="flex items-center gap-2 max-lg:-mx-[18px] max-lg:w-[calc(100%+36px)] max-lg:overflow-x-auto max-lg:px-[18px] max-lg:py-1 max-lg:-my-1 max-lg:[scrollbar-width:none] max-lg:[&::-webkit-scrollbar]:hidden lg:flex-wrap lg:gap-2.5">
+            <div className="flex items-center gap-2 max-lg:-mx-[18px] max-lg:w-[calc(100%+36px)] max-lg:overflow-x-auto max-lg:overscroll-x-contain max-lg:px-[18px] max-lg:py-1 max-lg:-my-1 max-lg:[scrollbar-width:none] max-lg:[&::-webkit-scrollbar]:hidden lg:flex-wrap lg:gap-2.5">
               {filters.only && (
                 <Button variant="secondary" aria-label={`Remove filter: ${listName(filters)}`} className={CHOSEN} onClick={() => setFilters(NO_FILTERS)}>
                   {listName(filters)}<X className="h-4 w-4" aria-hidden="true" />

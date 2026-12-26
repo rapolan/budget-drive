@@ -2074,8 +2074,8 @@ Each screen's own test file gained a `(fix/date-display)` block for **America/Lo
   `overscroll-behavior` is simply ignored by older browsers, which behave as before.
 - **What stayed the same:**
   - The `.overflow-y-auto` class stays on every scroller. SmartBookingForm finds its scroll container with `closest('.overflow-y-auto')`.
-  - `useSwipeNavigation` uses passive listeners and was not the cause, so it is unchanged.
-  - The `overflow-x-auto` table wrappers are unchanged. The iPhone check showed no sideways sticking on table swipes (TESTING.md §2.92).
+  - `useSwipeNavigation` used passive listeners and was not the cause, so it was left alone then. It is gone since §114.
+  - The `overflow-x-auto` table wrappers were unchanged then; since §114 they keep a sideways slide to themselves. The iPhone check showed no sideways sticking on table swipes (TESTING.md §2.92).
 
 **Why the `supports-` variant is required:** a bare `max-h-[90vh] max-h-[90dvh]` pair does not work. Tailwind sorts arbitrary-value utilities itself and emits `.max-h-[90vh]` after `.max-h-[90dvh]`, so 90vh wins on every phone whatever the class order in the JSX. The `supports-` variant is emitted after the base utilities, so it wins where dvh exists.
 
@@ -2086,7 +2086,7 @@ Each screen's own test file gained a `(fix/date-display)` block for **America/Lo
 **Rule for new code:**
 - Don't use `h-screen`/`100vh` for anything inside the app shell.
 - Cap a scrolling popup with `max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh]`.
-- Give inner `overflow-y-auto` boxes `overscroll-contain`.
+- Give inner `overflow-y-auto` boxes `overscroll-contain`, and rows that slide sideways `overscroll-x-contain` (§114).
 
 `min-h-screen` on the standalone pages outside the shell is fine. It is a minimum height on a page that scrolls the document normally.
 
@@ -4589,6 +4589,26 @@ A browser tab that was opened before this version still runs the old form, and c
 No migration and no new dependency.
 
 Tests: TESTING.md §2.154.
+
+---
+
+## 114. No swipe of our own goes back a page (fix/swipe-back)
+
+**Before:** seven pages (Students, Lessons, Payments, Instructors, Vehicles, Treasury, Notification History) used `useSwipeNavigation`. It listened to the whole document and called `navigate(-1)` after any quick slide of more than 50px to the right, wherever it began. Sliding the filter pills or a table left the page, and so did a slide on a dialog over it, with what was typed.
+
+**Now:**
+- **The hook is gone, and nothing replaces it.** Going back by a swipe from the edge is the phone's own gesture. It goes through the browser's history, so it does what Back does: it closes an open panel first and asks about unsaved changes where the page has that (§104, §111, §112). An edge swipe of ours next to it could go back twice.
+- **No code goes anywhere from a touch.** Three files hear a touch at all: `ActionMenu` and `usePopover` close a menu on a press outside it, and `useSamePlace` stops putting the page where it was. Only `BackButton`, `useBackCloses` and `Student.tsx` go back.
+- **Every row that slides sideways has `overscroll-x-contain`** (`overscroll-behavior-x: contain`) next to its `overflow-x-auto`, with the same breakpoint: filter pills, tables, calendars, tab bars. At its end the slide isn't handed on. Up and down is still handed on, so the page scrolls from a table too. It is not on `html`, `body` or `<main>`, and no touch is ever `preventDefault`ed: the phone's edge gesture must keep working.
+- **The way back on a phone:** the bar with the menu is on all seven pages. Payments, Instructors, Vehicles, Treasury and Notification History also have Back above the title. Treasury shows only an error while BSV is off (its routes answer 501); then there is the bar, and no Back.
+
+**What the browser does by itself.** Some browsers have a swipe of their own that isn't only at the edge. In desktop Chromium 159 with a touch screen, a slide to the right of more than about 200px goes back a page, also on an empty page without any script. There `overscroll-behavior-x: contain` on the row, or on `<main>`, does **not** stop it; only on `html` does it. We don't set it on `html`, because on a phone that could take away the edge gesture. What Chrome on a real Android phone and Safari on a real iPhone do is checked by hand (TESTING.md §2.155).
+
+**Guards:** `__tests__/noSwipeNavigation.test.ts` reads the source: who may hear a touch, who may go back, and that every sideways row, and nothing else, has the class. `pages/swipeBack.test.tsx` slides on the seven real pages.
+
+No migration, no new dependency, no backend change.
+
+Tests: TESTING.md §2.155.
 
 ---
 

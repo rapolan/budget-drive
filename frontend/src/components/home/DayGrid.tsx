@@ -166,7 +166,7 @@ export const DayGrid: React.FC<DayGridProps> = ({ lessons, time, canMark, onOpen
 
   return (
     <div className={home ? `px-4 pb-2.5 ${HOME_BLOCK[home]}` : 'page-card px-4 pb-2.5 [--block:92px]'}>
-      <div ref={scrollRef} onScroll={measure} className="overflow-x-auto [scroll-padding-left:132px]" data-testid="day-grid">
+      <div ref={scrollRef} onScroll={measure} className="overflow-x-auto overscroll-x-contain [scroll-padding-left:132px]" data-testid="day-grid">
         <div className="flex" style={{ minWidth: minHour ? NAMES_PX + hours.length * minHour : undefined }}>
           <div className={`sticky left-0 z-10 ${home ? 'w-[124px]' : 'w-[108px]'} shrink-0 bg-surface`} aria-hidden="true">
             <div className="h-[38px]" />

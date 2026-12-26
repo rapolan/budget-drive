@@ -612,7 +612,7 @@ export const CertificatesPage: React.FC = () => {
         )}
 
         {!logLoading && filteredLog.length > 0 && logViewMode === 'table' && (
-          <div className="page-card overflow-hidden overflow-x-auto">
+          <div className="page-card overflow-hidden overflow-x-auto overscroll-x-contain">
             <table className="w-full">
               <thead className="bg-surface/8">
                 <tr>
