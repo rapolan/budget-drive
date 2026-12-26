@@ -4,7 +4,7 @@ import { TextField } from './fields';
 import { PanelForm, PanelShell } from './PanelShell';
 import type { PanelProps } from './StudentEditPanel';
 import { useEditForm } from './useEditForm';
-import { useLeaving } from './useLeaving';
+import { useLeaving } from '@/hooks/useLeaving';
 import { useSaveStudent } from './useSaveStudent';
 
 export const NotesPanel: React.FC<PanelProps> = ({ student, held, back, fallbackRef, onClose, onSaved }) => {

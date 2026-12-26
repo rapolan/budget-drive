@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { X, Plus, AlertCircle } from 'lucide-react';
 import { instructorsApi } from '@/api';
 import { Button } from '@/components/common/Button';
+import { useFormPart } from '@/hooks/useFormDialog';
 
 interface InstructorServiceAreasProps {
   instructorId: string;
@@ -34,6 +35,13 @@ export const InstructorServiceAreas: React.FC<InstructorServiceAreasProps> = ({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['instructor-service-areas', instructorId] });
     },
+  });
+
+  // Kept here until "Save Service Area": the form around it asks before it is lost (§116).
+  const saved = data?.data ?? [];
+  useFormPart({
+    dirty: zipInput.trim() !== '' || [...zips].sort().join() !== [...saved].sort().join(),
+    saving: saveMutation.isPending,
   });
 
   const handleAddZip = () => {

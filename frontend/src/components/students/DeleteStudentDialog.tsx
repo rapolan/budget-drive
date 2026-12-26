@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { studentsApi } from '@/api';
 import { ModalShell, Button } from '@/components/common';
+import { FocusTrap } from '@/components/home/FocusTrap';
 import type { Student } from '@/types';
 import { apiErrorCode, apiErrorMessage, apiErrorMeta } from '@/utils/apiErrorMessage';
 import { useSendOnce } from '@/hooks/useSendOnce';
@@ -27,6 +28,8 @@ interface DeleteStudentDialogProps {
   // Opens Drop student (§67; internally close-out) for this student.
   // Offered only when the server says a drop is possible (meta.canCloseOut).
   onCloseOut?: (student: Student) => void;
+  /** Gets the focus when the button that opened the dialog is gone. */
+  fallbackRef?: React.RefObject<HTMLElement | null>;
 }
 
 // The 409's structured detail (docs/ARCHITECTURE.md §66, §67): what blocks
@@ -53,7 +56,9 @@ export const DeleteStudentDialog: React.FC<DeleteStudentDialogProps> = ({
   onDeleted,
   onOpenStudentRecord,
   onCloseOut,
+  fallbackRef,
 }) => {
+  const nowhere = useRef<HTMLElement>(null);
   const queryClient = useQueryClient();
   const [blocked, setBlocked] = useState<Blocked | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -99,11 +104,16 @@ export const DeleteStudentDialog: React.FC<DeleteStudentDialogProps> = ({
 
   const busy = deleteMutation.isPending || archiveMutation.isPending;
 
+  const title = blocked ? "This student can't be deleted" : 'Delete student';
+
   return (
+    // No place in the history: a deleted student's own page is replaced by the
+    // list, and a place over it would leave that page behind (§116).
+    <FocusTrap label={title} onEscape={busy ? undefined : onClose} fallbackRef={fallbackRef ?? nowhere} keepFocus>
     <ModalShell maxWidth="max-w-md">
       <div className="flex items-center justify-between border-b border-edge-glass/40 px-6 py-4">
         <h2 className="text-lg font-semibold text-tx-primary">
-          {blocked ? "This student can't be deleted" : 'Delete student'}
+          {title}
         </h2>
         <button
           type="button"
@@ -201,5 +211,6 @@ export const DeleteStudentDialog: React.FC<DeleteStudentDialogProps> = ({
         </div>
       </div>
     </ModalShell>
+    </FocusTrap>
   );
 };

@@ -4,7 +4,7 @@ import type { Student } from '@/types';
 import { ContactPanel } from './ContactPanel';
 import { NotesPanel } from './NotesPanel';
 import { PermitPanel } from './PermitPanel';
-import type { Held } from './useLeaving';
+import type { Held } from '@/hooks/useLeaving';
 
 export type EditPart = 'contact' | 'permit' | 'notes';
 

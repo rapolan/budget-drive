@@ -6,12 +6,17 @@ import type { Guardian, CreateGuardianInput, LinkedStudent } from '@/types';
 import { formatPhoneNumber } from '@/utils/phoneFormat';
 import { EmptyState, LoadingSpinner } from '@/components/common';
 import { Button } from '@/components/common/Button';
+import { useFormDialog } from '@/hooks/useFormDialog';
+import { useSendOnce } from '@/hooks/useSendOnce';
+import { isChanged } from '@/utils/formChanges';
 
 interface GuardianModalProps {
   guardian: Guardian | null;
   onClose: () => void;
   onEnrollAnother?: (guardian: Guardian, primaryStudent: LinkedStudent | null) => void;
   onOpenStudent?: (studentId: string) => void;
+  /** Gets the focus when the button that opened the form is gone. */
+  fallbackRef?: React.RefObject<HTMLElement | null>;
 }
 
 export const GuardianModal: React.FC<GuardianModalProps> = ({
@@ -19,6 +24,7 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
   onClose,
   onEnrollAnother,
   onOpenStudent,
+  fallbackRef,
 }) => {
   const queryClient = useQueryClient();
   const isEditing = Boolean(guardian);
@@ -29,16 +35,20 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
     email: '',
     phone: '',
   });
+  // What it opened with: only something else than this is unsaved (§116).
+  const [openedWith, setOpenedWith] = useState(formData);
   const [validationError, setValidationError] = useState('');
 
   useEffect(() => {
     if (guardian) {
-      setFormData({
+      const onFile: CreateGuardianInput = {
         firstName: guardian.firstName || '',
         lastName: guardian.lastName || '',
         email: guardian.email || '',
         phone: guardian.phone || '',
-      });
+      };
+      setFormData(onFile);
+      setOpenedWith(onFile);
     }
   }, [guardian]);
 
@@ -81,7 +91,16 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
 
   const hasContact = Boolean(formData.email?.trim() || formData.phone?.trim());
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const { close, leaveFor, dialog } = useFormDialog({
+    label: isEditing ? 'Edit guardian' : 'Add a guardian',
+    dirty: isChanged(formData, openedWith),
+    saving: createMutation.isPending || updateMutation.isPending,
+    onClose,
+    fallbackRef,
+  });
+
+  const sendOnce = useSendOnce();
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setValidationError('');
 
@@ -90,24 +109,21 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
       return;
     }
 
-    if (isEditing) {
-      await updateMutation.mutateAsync(formData);
-    } else {
-      await createMutation.mutateAsync(formData);
-    }
+    // A failure is shown via errorMessage.
+    sendOnce(() => (isEditing ? updateMutation : createMutation).mutateAsync(formData));
   };
 
   const handleEnrollAnother = () => {
     if (!guardian || !onEnrollAnother) return;
     const primary = linkedStudents.find((s) => s.isPrimary) ?? linkedStudents[0] ?? null;
-    onEnrollAnother(guardian, primary);
+    leaveFor(() => onEnrollAnother(guardian, primary));
   };
 
   const initials = (
     (formData.firstName?.[0] ?? '') + (formData.lastName?.[0] ?? '')
   ).toUpperCase() || '?';
 
-  return (
+  return dialog(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px] p-4">
       <div className="w-full max-w-2xl max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh] overflow-y-auto overscroll-contain rounded-3xl bg-surface/80 backdrop-blur-3xl shadow-[0_4px_40px_-5px_rgba(0,0,0,0.2)] border border-edge-glass/60">
         {/* Header */}
@@ -128,7 +144,7 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
             </div>
             <button
               type="button"
-              onClick={onClose}
+              onClick={close}
               className="p-2 text-tx-muted hover:text-tx-secondary hover:bg-surface2 rounded-lg transition-all"
               aria-label="Close modal"
             >
@@ -202,7 +218,7 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
             <div className="flex items-center justify-end gap-3 pt-4 border-t border-edge">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={close}
                 className="px-4 py-2.5 text-sm font-medium text-tx-secondary border border-edge rounded-lg hover:bg-surface2 transition-all"
               >
                 Cancel
@@ -265,7 +281,7 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
                     <button
                       type="button"
                       key={s.id}
-                      onClick={() => onOpenStudent?.(s.id)}
+                      onClick={() => onOpenStudent && leaveFor(() => onOpenStudent(s.id))}
                       className="w-full flex items-center justify-between gap-3 px-4 py-3 bg-surface2 rounded-lg hover:bg-surface3 transition-colors text-left"
                     >
                       <div className="flex items-center gap-2 min-w-0">

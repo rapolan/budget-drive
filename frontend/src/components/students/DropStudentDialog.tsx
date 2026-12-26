@@ -9,6 +9,7 @@ import { CLOSE_OUT_REASONS, noteRequired } from '@/utils/closeOutReasons';
 import { formatShortDate, format12Hour } from '@/utils/timeFormat';
 import { formatMoney } from '@/utils/moneyFormat';
 import { dropMoneyLine } from '@/utils/balanceText';
+import { useFormPart } from '@/hooks/useFormDialog';
 import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface DropStudentDialogProps {
@@ -103,6 +104,15 @@ export const DropStudentDialog: React.FC<DropStudentDialogProps> = ({ student, o
       }
     },
   });
+
+  useFormPart(
+    {
+      dirty: reasonCode !== '' || note.trim() !== '' || lateFeeLessonIds.length > 0 || notifyStudent,
+      saving: dropMutation.isPending,
+      onClose,
+    },
+    Boolean(student)
+  );
 
   if (!student) return null;
 

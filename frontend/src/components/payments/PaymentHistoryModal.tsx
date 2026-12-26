@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useFormPart } from '@/hooks/useFormDialog';
 import { useQuery } from '@tanstack/react-query';
 import { X, DollarSign, Calendar, CreditCard, FileText, Mail, Phone, UserCircle, Wallet, AlertTriangle, Undo2, Handshake, Copy, Check, MessageSquareText, User } from 'lucide-react';
 import { paymentsApi, studentsApi } from '@/api';
@@ -103,6 +104,9 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
     enabled: !!student?.id && isOpen,
   });
   const writeOffs = writeOffsData?.data ?? [];
+
+  // Over a student's full form, Back and Escape close this first (§116).
+  useFormPart({ dirty: false, onClose }, isOpen);
 
   if (!isOpen) return null;
 

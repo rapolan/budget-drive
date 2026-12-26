@@ -10,6 +10,7 @@ import { formatMoney } from '@/utils/moneyFormat';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { ADJUSTMENT_REASON_LABELS, ADJUSTMENT_REASON_CODES } from '@/utils/adjustmentReasons';
 import { defaultRefundMethod, refundMethodOptions } from '@/utils/paymentMethods';
+import { useFormPart } from '@/hooks/useFormDialog';
 import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface RefundDialogProps {
@@ -98,6 +99,17 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({
       );
     },
   });
+
+  useFormPart(
+    {
+      dirty:
+        amount !== remainingAmount || reasonCode !== 'overpaid' || note.trim() !== '' ||
+        refundMethod !== defaultRefundMethod(payment?.paymentMethod),
+      saving: mutation.isPending,
+      onClose,
+    },
+    isOpen && Boolean(payment)
+  );
 
   if (!isOpen || !payment) return null;
 

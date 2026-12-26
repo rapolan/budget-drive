@@ -9,7 +9,7 @@ import { studentsApi, lessonsApi, instructorsApi, guardiansApi, feeFlagsApi, enr
 import { newApprovalRequest } from '@/api/approvals';
 import type { Student, CreateStudentInput, Guardian, GuardianCandidate, GuardianRelationship, Lesson, ProgramType, StudentChanges } from '@/types';
 import { changesOf, pickupUnused, withOldAddress } from './edit/studentChanges';
-import { same, type Values } from './edit/useEditForm';
+import { isChanged, same, type Values } from '@/utils/formChanges';
 import { StudentProgressCard } from './StudentProgressCard';
 import { LessonHistoryTimeline } from './LessonHistoryTimeline';
 import { GuardianSubPanel, type DisplayGuardian } from './GuardianSubPanel';
@@ -34,6 +34,7 @@ import { trainingHoursProblem } from '@/utils/trainingHours';
 import { needsTurning18Alert } from '@/utils/turning18';
 import { adultEmailProblem, defaultHoursOf, fullNameOf, hasRequiredContact as isReachable, hoursOnFile, isWholePhone } from '@/utils/studentRules';
 import { RELATIONSHIPS } from '@/utils/people';
+import { useFormDialog } from '@/hooks/useFormDialog';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import { isReadyToMarkComplete, MARK_COMPLETE_BUTTON_CLASSES } from '@/utils/studentActionEligibility';
 import { getNeedsAttentionReasons } from '@/utils/studentStatus';
@@ -114,9 +115,13 @@ interface StudentModalProps {
   canCloseOut?: boolean;
   // Owner/admin/staff: the Balance box (and Record payment / History).
   canSeeMoney?: boolean;
+  /** Gets the focus when the button that opened the form is gone. */
+  fallbackRef?: React.RefObject<HTMLElement | null>;
+  /** For what the page opens in place of this form: the same question first. */
+  leaveRef?: React.MutableRefObject<((then: () => void) => void) | null>;
 }
 
-export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, onBookLesson, initialEnrollmentPreset, prefillFromGuardian, onViewGuardian, initialTab, canCloseOut = false, canSeeMoney = false }) => {
+export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, onBookLesson, initialEnrollmentPreset, prefillFromGuardian, onViewGuardian, initialTab, canCloseOut = false, canSeeMoney = false, fallbackRef, leaveRef }) => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { settings, tenantNow } = useTenant();
@@ -378,6 +383,10 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     learnerPermitExpiration: '',
     notes: '',
   });
+  // What a new student's form opened with (§116). An edit has openedWith, below.
+  const [blank] = useState(formData);
+  /** The hours the form filled in last, by itself. */
+  const filledInHours = React.useRef(defaultHoursRequired);
 
   // Calculate student age from formData, on the SCHOOL's calendar day
   // (tenantNow.today) - never the browser's (fix/date-decisions, section 61).
@@ -417,13 +426,13 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   // costTouched pattern).
   const [initialDeCost, setInitialDeCost] = useState<string>('');
   const [initialDeCostTouched, setInitialDeCostTouched] = useState(false);
+  const defaultDeCost = String(
+    (initialDeliveryMode === 'classroom' ? settings?.defaultDeClassroomCost : settings?.defaultDeOnlineCost) ?? 150
+  );
 
   useEffect(() => {
     if (initialProgramType !== 'driver_education' || !initialDeliveryMode || initialDeCostTouched) return;
-    const defaultCost = initialDeliveryMode === 'classroom'
-      ? settings?.defaultDeClassroomCost ?? 150
-      : settings?.defaultDeOnlineCost ?? 150;
-    setInitialDeCost(String(defaultCost));
+    setInitialDeCost(defaultDeCost);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialProgramType, initialDeliveryMode, settings?.defaultDeClassroomCost, settings?.defaultDeOnlineCost]);
 
@@ -516,6 +525,21 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   });
   const [isAddingGuardian, setIsAddingGuardian] = useState(!isEditing && !prefillFromGuardian);
 
+  const [stagedAtFirst] = useState(stagedGuardians);
+
+  const picker = {
+    ...newGuardianFields,
+    query: guardianMode === 'search' ? guardianQuery : '',
+    selected: selectedGuardianId ?? '',
+    selectedAs: guardianRelationship,
+  };
+  // It can still hold what was added last time it was open.
+  const [pickerOpenedWith, setPickerOpenedWith] = useState(picker);
+  const openPicker = () => {
+    setPickerOpenedWith(picker);
+    setIsAddingGuardian(true);
+  };
+
   const isPickerOpen = isAddingGuardian;
 
   // GuardianSubPanel's DisplayGuardian shape for create mode - staged
@@ -577,6 +601,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   // Update hoursRequired when settings load
   useEffect(() => {
     if (!student && defaultHoursRequired) {
+      filledInHours.current = defaultHoursRequired;
       setFormData(prev => ({ ...prev, hoursRequired: defaultHoursRequired }));
     }
   }, [defaultHoursRequired, student]);
@@ -589,6 +614,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
       const age = calculateAge(formData.dateOfBirth, tenantNow?.today);
       if (age !== null) {
         const suggestedHours = age >= 18 ? adultHoursDefault : defaultHoursRequired;
+        filledInHours.current = suggestedHours;
         setFormData(prev => ({ ...prev, hoursRequired: suggestedHours }));
       }
     }
@@ -1084,14 +1110,17 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     },
   });
 
+  const externalDeOnFile = {
+    externalDeCompleted: driverTrainingEnrollment?.externalDeCompleted ?? false,
+    externalDeCompletedDate: driverTrainingEnrollment?.externalDeCompletedDate
+      ? new Date(driverTrainingEnrollment.externalDeCompletedDate).toISOString().split('T')[0]
+      : '',
+    externalDeProvider: driverTrainingEnrollment?.externalDeProvider ?? '',
+  };
   const startEditingExternalDe = () => {
-    setExternalDeCompleted(driverTrainingEnrollment?.externalDeCompleted ?? false);
-    setExternalDeCompletedDate(
-      driverTrainingEnrollment?.externalDeCompletedDate
-        ? new Date(driverTrainingEnrollment.externalDeCompletedDate).toISOString().split('T')[0]
-        : ''
-    );
-    setExternalDeProvider(driverTrainingEnrollment?.externalDeProvider ?? '');
+    setExternalDeCompleted(externalDeOnFile.externalDeCompleted);
+    setExternalDeCompletedDate(externalDeOnFile.externalDeCompletedDate);
+    setExternalDeProvider(externalDeOnFile.externalDeProvider);
     setIsEditingExternalDe(true);
   };
 
@@ -1236,8 +1265,77 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  /** What an edit has changed, the way it is saved. */
+  const changedFields = () => {
+    const values = asValues(formData);
+    return Object.keys(values).filter((key) => !same(key, values[key], openedWith.current[key] ?? '') && !pickupUnused(key, values));
+  };
+
+  // ---- Leaving (§116) ------------------------------------------------------
+
+  const guardianTyped =
+    isPickerOpen &&
+    isChanged(
+      // The student's own last name is filled in by itself.
+      { ...picker, lastName: picker.lastName === formData.lastName ? pickerOpenedWith.lastName : picker.lastName },
+      pickerOpenedWith
+    );
+  const newStudentChanged = () => {
+    const { hoursRequired, ...fields } = formData;
+    const { hoursRequired: _hours, ...blankFields } = blank;
+    const staged = (list: StagedGuardian[]) => JSON.stringify(list.map(({ key, relationship, isPrimary }) => [key, relationship, isPrimary]));
+    return (
+      isChanged(fields, blankFields) ||
+      (Number(hoursRequired) || 0) !== filledInHours.current ||
+      staged(stagedGuardians) !== staged(stagedAtFirst) ||
+      initialProgramType !== (initialEnrollmentPreset ? 'driver_education' : 'driver_training') ||
+      (initialProgramType === 'driver_education' &&
+        (initialDeliveryMode !== (initialEnrollmentPreset ? 'classroom' : null) ||
+          initialCohortId !== (initialEnrollmentPreset?.cohortId ?? '') ||
+          (initialDeCostTouched && initialDeCost !== defaultDeCost)))
+    );
+  };
+  // The small forms on the other tabs, while they are open.
+  const tabTyped =
+    (waivingFeeFlagId !== null && waiveReason.trim() !== '') ||
+    (showArchiveHoldForm && archiveHoldReason.trim() !== '') ||
+    (reopeningEnrollmentId !== null && reopenReason.trim() !== '') ||
+    (withdrawingEnrollmentId !== null && withdrawReason.trim() !== '') ||
+    (recordingCertificateEnrollmentId !== null &&
+      (certificateSerialNumber.trim() !== '' ||
+        certificateIssueDate !== (enrollments.find((e) => e.id === recordingCertificateEnrollmentId)?.completionDate ?? ''))) ||
+    (isEditingExternalDe && isChanged({ externalDeCompleted, externalDeCompletedDate, externalDeProvider }, externalDeOnFile));
+
+  const { close, leaveFor, dialog } = useFormDialog({
+    label: student ? `Full form of ${student.fullName}` : 'Add a student',
+    // Added: what is on the screen is saved.
+    dirty: isEditing
+      ? (openedWith.current.firstName !== undefined && changedFields().length > 0) || guardianTyped || tabTyped
+      : !createdStudent && (newStudentChanged() || guardianTyped),
+    saving: [
+      createMutation, createWithGuardianMutation, joinCohortAfterCreateMutation, updateMutation, linkGuardianMutation, completeMutation,
+      archiveEarlyMutation, archiveHoldMutation, createEnrollmentMutation, enrollInBtwMutation, completeEnrollmentMutation,
+      reopenEnrollmentMutation, withdrawEnrollmentMutation, recordCertificateMutation, waiveFeeFlagMutation, requestWaiverMutation,
+      externalDeMutation,
+    ].some((save) => save.isPending),
+    onClose,
+    fallbackRef,
+  });
+
+  useEffect(() => {
+    if (!leaveRef) return;
+    leaveRef.current = leaveFor;
+    return () => void (leaveRef.current = null);
+  });
+
+  const sendOnce = useSendOnce();
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    // A failure is shown from the mutation that failed.
+    sendOnce(submit);
+  };
+
+  const submit = async () => {
     setValidationError('');
 
     // Date of birth is deliberately NOT required (student-dob-optional) -
@@ -1256,7 +1354,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
 
     if (isEditing) {
       const values = asValues(formData);
-      const changed = Object.keys(values).filter((key) => !same(key, values[key], openedWith.current[key] ?? '') && !pickupUnused(key, values));
+      const changed = changedFields();
       if (changed.length === 0) return onClose();
       const changes = changesOf(...withOldAddress(values, changed, student?.address));
       // Same rule as the server (section 91), only for hours that changed.
@@ -1432,7 +1530,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     successBlockRef.current?.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'end' });
   }, [createdStudent]);
 
-  return (
+  return dialog(
     <ModalShell maxWidth="max-w-2xl" contentRef={scrollContainerRef}>
         {/* Header - Clean & Minimal. No backdrop-blur-xl here - a sticky
             header pinned over scrolling content keeps a live composited
@@ -1469,10 +1567,12 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
               {isEditing && student && onBookLesson && (
                 <Button
                   type="button"
-                  onClick={() => {
-                    onBookLesson(student, mostRecentLesson);
-                    onClose();
-                  }}
+                  onClick={() =>
+                    leaveFor(() => {
+                      onBookLesson(student, mostRecentLesson);
+                      onClose();
+                    })
+                  }
                 >
                   <Plus className="h-4 w-4" />
                   <span className="hidden sm:inline">Book Lesson</span>
@@ -1492,7 +1592,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
               )}
               <button
                 type="button"
-                onClick={onClose}
+                onClick={close}
                 className="p-2 text-tx-muted hover:text-tx-secondary hover:bg-surface2 rounded-lg transition-all"
                 aria-label="Close modal"
               >
@@ -2136,7 +2236,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   guardians={isEditing ? editGuardianRows : stagedGuardianRows}
                   isMinor={!isAdult}
                   isAddingGuardian={isAddingGuardian}
-                  onAddClick={() => setIsAddingGuardian(true)}
+                  onAddClick={openPicker}
                   onViewGuardian={isEditing ? onViewGuardian : undefined}
                   onUnlink={(key) => {
                     if (isEditing) {
@@ -2660,7 +2760,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                 <div className="flex items-center justify-end gap-3 pt-4 border-t border-edge">
                   <button
                     type="button"
-                    onClick={onClose}
+                    onClick={close}
                     className="px-4 py-2.5 text-sm font-medium text-tx-secondary border border-edge rounded-lg hover:bg-surface2 transition-all"
                   >
                     Cancel
@@ -2764,7 +2864,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   <div className="flex justify-end gap-3">
                     <button
                       type="button"
-                      onClick={onClose}
+                      onClick={close}
                       className="px-4 py-2.5 text-sm font-medium text-tx-secondary border border-edge rounded-lg hover:bg-surface2 transition-all"
                     >
                       Close
@@ -2871,7 +2971,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         </button>
                         <button
                           type="button"
-                          onClick={() => sendCompleteOnce(() => completeMutation.mutateAsync())}
+                          onClick={() => leaveFor(() => sendCompleteOnce(() => completeMutation.mutateAsync()))}
                           disabled={completeMutation.isPending}
                           className="px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                         >
@@ -3208,7 +3308,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                             </button>
                             <button
                               type="button"
-                              onClick={() => archiveEarlyMutation.mutate()}
+                              onClick={() => leaveFor(() => archiveEarlyMutation.mutate())}
                               disabled={archiveEarlyMutation.isPending}
                               className="px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                             >

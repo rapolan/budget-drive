@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Button } from '@/components/common';
+import { useFormPart } from '@/hooks/useFormDialog';
 import { noteRequired } from '@/utils/closeOutReasons';
 
 const fieldClass =
@@ -17,9 +18,12 @@ export const ReasonForm: React.FC<{
   pending: boolean;
   onCancel: () => void;
   onConfirm: (reasonCode: string, note: string | null) => void;
-}> = ({ idPrefix, reasons, label, confirmLabel, pending, onCancel, onConfirm }) => {
+  /** It is all of a small dialog, which closes with it. */
+  inDialog?: boolean;
+}> = ({ idPrefix, reasons, label, confirmLabel, pending, onCancel, onConfirm, inDialog }) => {
   const [reasonCode, setReasonCode] = useState('');
   const [note, setNote] = useState('');
+  useFormPart({ dirty: reasonCode !== '' || note.trim() !== '', saving: pending, onClose: inDialog ? onCancel : undefined });
   const valid = reasonCode !== '' && (!noteRequired(reasonCode) || note.trim().length > 0);
   return (
     <div className="space-y-2 rounded-lg border border-edge p-3">

@@ -9,6 +9,7 @@ import type { Payment } from '@/types';
 import { formatMoney } from '@/utils/moneyFormat';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { refundMethodOptions } from '@/utils/paymentMethods';
+import { useFormPart } from '@/hooks/useFormDialog';
 import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface CorrectionDialogProps {
@@ -79,13 +80,16 @@ export const CorrectionDialog: React.FC<CorrectionDialogProps> = ({ isOpen, onCl
     },
   });
 
-  if (!isOpen || !payment) return null;
-
   const unchanged =
-    amount === Number(payment.amount) &&
+    !payment ||
+    (amount === Number(payment.amount) &&
     date === dayOf(payment.date) &&
     paymentMethod === payment.paymentMethod &&
-    (referenceNumber.trim() || null) === (payment.referenceNumber || null);
+    (referenceNumber.trim() || null) === (payment.referenceNumber || null));
+  useFormPart({ dirty: !unchanged || note.trim() !== '', saving: mutation.isPending, onClose }, isOpen && Boolean(payment));
+
+  if (!isOpen || !payment) return null;
+
   const canSubmit = amount > 0 && /^\d{4}-\d{2}-\d{2}$/.test(date) && note.trim().length > 0 && !unchanged;
 
   const handleSubmit = (e: React.FormEvent) => {

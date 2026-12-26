@@ -91,6 +91,7 @@ export const WriteOffDialog: React.FC<WriteOffDialogProps> = ({ student, onClose
           confirmLabel={isRequest ? `Ask to write off ${formatMoney(student.owed)}` : `Write off ${formatMoney(student.owed)}`}
           pending={mutation.isPending}
           onCancel={onClose}
+          inDialog
           onConfirm={(reasonCode, note) => sendOnce(() => mutation.mutateAsync({ reasonCode, note }))}
         />
         {error && (

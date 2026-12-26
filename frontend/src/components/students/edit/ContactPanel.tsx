@@ -16,7 +16,7 @@ import { PanelForm, PanelShell } from './PanelShell';
 import { pickupUnused, withOldAddress } from './studentChanges';
 import type { PanelProps } from './StudentEditPanel';
 import { useEditForm } from './useEditForm';
-import { useLeaving } from './useLeaving';
+import { useLeaving } from '@/hooks/useLeaving';
 import { useSaveStudent } from './useSaveStudent';
 
 /** The same address twice: at home, and where to pick up. */
