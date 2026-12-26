@@ -84,7 +84,7 @@ describe('Home on a laptop', () => {
     await ready();
     const [top, inTheEmptyDay] = await screen.findAllByRole('button', { name: 'Book a lesson' });
     await userEvent.click(top);
-    expect(await screen.findByText('Smart Booking')).toBeInTheDocument();
+    expect(await screen.findByText('Who is the lesson for?')).toBeInTheDocument();
     expect(place.path).toBe('/');
     cleanup();
 
@@ -92,7 +92,7 @@ describe('Home on a laptop', () => {
     await ready();
     expect(inTheEmptyDay).toBeDefined();
     await userEvent.click((await screen.findAllByRole('button', { name: 'Book a lesson' }))[1]);
-    expect(await screen.findByText('Smart Booking')).toBeInTheDocument();
+    expect(await screen.findByText('Who is the lesson for?')).toBeInTheDocument();
   });
 
   it('Add a student and Take a payment open the dialogs they always did', async () => {

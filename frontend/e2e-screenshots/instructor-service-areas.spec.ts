@@ -69,7 +69,7 @@ for (const theme of ['light', 'dark'] as const) {
 // single search naturally produces both groups at once. Roberto needs real
 // availability rows to have any bookable slots at all - none are seeded for
 // him by default - added here via the same API the availability grid uses.
-test.describe('booking wizard - both in-area and out-of-area groups present', () => {
+test.describe('booking wizard - in-area and out-of-area instructors for one time', () => {
   test.beforeAll(async ({ browser }) => {
     const context = await browser.newContext({ storageState: 'e2e-screenshots/.auth/admin.json' });
     const page = await context.newPage();
@@ -131,30 +131,25 @@ test.describe('booking wizard - both in-area and out-of-area groups present', ()
   });
 
   for (const theme of ['light', 'dark'] as const) {
-    test(`shows both the usual-area and "Outside their usual area" groups in one result set (${theme})`, async ({ page }) => {
+    test(`says who is outside their usual area, and only of them (${theme})`, async ({ page }) => {
       await page.goto('/students');
       await setTheme(page, theme);
       await page.getByText(STUDENT_NAME, { exact: false }).first().click();
       await page.getByRole('button', { name: 'Book Lesson', exact: true }).click();
 
-      // Marcus Lee has a prior lesson, so "Book Lesson" prefills the setup
-      // step with that instructor preselected (the "Book again" continuity
-      // default) - clear it back to "Any available instructor" so the
-      // search actually spans every candidate, not just the one instructor.
-      const instructorSelect = page.locator('#booking-instructor-select');
-      if (await instructorSelect.isVisible().catch(() => false)) {
-        await instructorSelect.selectOption('');
-      }
+      // Marcus Lee has a prior lesson, so the form starts with its instructor:
+      // back to everyone.
+      const form = page.getByRole('dialog', { name: /^Book a lesson for/ });
+      await form.getByRole('combobox', { name: 'Instructor' }).selectOption('');
 
-      await page.getByRole('button', { name: /find available/i }).click();
-      await page.getByText(/available time slots/i).waitFor();
-
-      // Roberto's real service areas (San Diego zips) exclude Marcus Lee's
-      // LA pickup zip, so he lands in the out-of-area group; the other,
-      // unconfigured instructors land in the (unheaded) in-area group above
-      // it - both present together in the one ranked list.
-      await expect(page.getByText('Outside their usual area')).toBeVisible();
-      await expect(page.getByText(INSTRUCTOR_NAME, { exact: false })).toBeVisible();
+      // Roberto's real service areas (San Diego zips) exclude Marcus Lee's LA
+      // pickup zip; the other, unconfigured instructors are never outside.
+      // Both are offered for one start time, and only he is marked.
+      await form.getByRole('button', { name: /\d instructors/ }).first().click();
+      const next = form.getByRole('button', { name: 'Continue' });
+      if (await next.isVisible()) await next.click();
+      await expect(form.getByRole('radio', { name: new RegExp(`${INSTRUCTOR_NAME}.*outside usual area`, 'i') })).toBeVisible();
+      await expect(form.getByRole('radio', { name: /^(?!.*outside usual area)/i }).first()).toBeVisible();
 
       await page.screenshot({
         path: `e2e-screenshots/__screenshots__/booking-both-groups-${theme}.png`,

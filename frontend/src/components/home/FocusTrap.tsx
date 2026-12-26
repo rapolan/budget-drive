@@ -52,7 +52,7 @@ export const FocusTrap: React.FC<FocusTrapProps> = ({ label, onEscape, fallbackR
     }
     // Dealt with already by a dialog that is open inside this one.
     if (event.key !== 'Tab' || event.defaultPrevented) return;
-    const stops = [...(ref.current?.querySelectorAll<HTMLElement>(STOPS) ?? [])].filter((el) => !el.closest('[hidden]'));
+    const stops = [...(ref.current?.querySelectorAll<HTMLElement>(STOPS) ?? [])].filter((el) => el.tabIndex >= 0 && !el.closest('[hidden]'));
     const at = document.activeElement;
     const leaving = event.shiftKey ? at === stops[0] || at === ref.current : at === stops[stops.length - 1];
     if (!leaving) return;

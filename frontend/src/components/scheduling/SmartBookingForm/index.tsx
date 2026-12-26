@@ -1,800 +1,724 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Sparkles, X } from 'lucide-react';
-import { schedulingApi, lessonsApi, studentsApi, instructorsApi } from '@/api';
-import { Student, Instructor, Lesson, CreateLessonInput, FindRankedSlotsResult } from '@/types';
-import { ProgressStepper } from '@/components/common';
+import React, { useEffect, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ChevronDown, ChevronLeft, Loader2, X } from 'lucide-react';
+import { instructorsApi, lessonsApi } from '@/api';
+import { Button } from '@/components/common';
+import { PageGlow } from '@/components/layout/PageGlow';
 import { useTenant } from '@/contexts/TenantContext';
 import { useFormDialog } from '@/hooks/useFormDialog';
-import { formatShortDate, formatLocalDate, addCalendarDays, daysBetween } from '@/utils/timeFormat';
-import { resolveStudentPickupAddress, resolvePickupZip } from '@/utils/studentPickupAddress';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useSchoolClock } from '@/hooks/useSchoolClock';
+import { useVisibleArea } from '@/hooks/useVisibleArea';
+import type { CreateLessonInput, Instructor, Lesson, RankedTimeSlot, Student } from '@/types';
+import { apiErrorMessage } from '@/utils/apiErrorMessage';
+import { distanceWords, lengthWords, lessonWords, permitWarning, shortAddress, type LessonType, type StartTime } from '@/utils/bookingTimes';
 import { getConflictMessage } from '@/utils/conflictMessages';
-import { SlotWithProximity } from './GroupedAvailabilityView';
-import { SetupStep, TimePreference, LessonType, DatePreset } from './SetupStep';
-import { SlotsStep } from './SlotsStep';
-import { ConfirmStep } from './ConfirmStep';
-import { SuccessStep } from './SuccessStep';
+import { covers, datesOf, dayTitle, weekTitle } from '@/utils/lessonsCalendar';
+import { formatMoney } from '@/utils/moneyFormat';
+import { studentName } from '@/utils/studentCards';
+import { homeAddress, ownPickupAddress, resolvePickupZip, startingPickup, type Pickup } from '@/utils/studentPickupAddress';
+import { format12Hour, formatLocalDate, toDateOnlyString } from '@/utils/timeFormat';
+import { BIG, Booked, BookedButtons, InstructorChoice, NoteForInstructor, PermitWarning } from './Check';
+import { LessonDetails } from './LessonDetails';
+import { InstructorMenu, LINK, WRAP } from './parts';
+import { PaymentNeededBanner, UnpaidFeeNote } from './PaymentNeededBanner';
+import { DayTimes, WeekNav, WeekTimes } from './Times';
+import { useBookingTimes, type Search } from './useBookingTimes';
+import { WhoStep } from './WhoStep';
 
 interface SmartBookingFormProps {
+  /** Without one it asks first. */
   preselectedStudent?: Student;
-  // Locks the instructor as a read-only display card. Historically also
-  // doubled as "the Reschedule flow," but Reschedule now has its own
-  // explicit existingLesson prop below - preselectedInstructor on its own
-  // (no existingLesson) is only reachable today via
-  // handleAvailabilityClick/handleWeeklyBookSlot (clicking an open slot on
-  // the calendar/weekly view to book a NEW lesson there), which also
-  // always sets preselectedDate/preselectedTime and triggers
-  // canSkipToConfirm.
+  /** A time clicked on Home or the Lessons calendar, with these three: straight to "Check and book". */
   preselectedInstructor?: Instructor;
   preselectedDate?: Date;
   preselectedTime?: { start: string; end: string };
-  // "Book again" prefill (from a student's most recent lesson) - seeds
-  // setup-step fields the user can still freely change before searching,
-  // never skips ahead the way the preselected* props above do.
+  /** From another lesson ("Book again", moving) or the clicked time: what the form starts with. */
   prefilledInstructorId?: string;
   prefilledDuration?: number;
   prefilledLessonType?: LessonType;
-  prefilledTimePreference?: TimePreference;
   prefilledPickupAddress?: string;
-  // Presence of this prop IS reschedule mode: the student is locked (same
-  // treatment preselectedStudent already gives for free - see SetupStep,
-  // no component change needed there), the instructor seeds the
-  // free-choice selector via prefilledInstructorId (never locked - the
-  // whole point of rescheduling is finding a possibly-different slot),
-  // confirm calls lessonsApi.update(existingLesson.id, ...) instead of
-  // lessonsApi.create(...), and existingLesson.id is sent as
-  // excludeLessonId to BOTH the ranked-slots search and (automatically,
-  // server-side) the confirm/update's own conflict check - without the
-  // search-time exclusion, the lesson being rescheduled shows up as
-  // already occupying its own slot/day, which (confirmed live) can hide
-  // the ENTIRE day's availability for the student whenever
-  // maxLessonsPerStudentPerDay is already met by the lesson being moved.
-  // Never combined with preselectedInstructor/preselectedDate/
-  // preselectedTime/canSkipToConfirm - rescheduling always runs a fresh
-  // search, it never jumps straight to Confirm.
+  /** Moves this lesson, in place of booking a new one. */
   existingLesson?: Lesson;
   onBookingComplete?: (lessonId: string) => void;
   onCancel?: () => void;
-  /** The dialog's name, where it says who the lesson is for. */
-  label?: string;
   /** Gets the focus when the button that opened the form is gone. */
   fallbackRef?: React.RefObject<HTMLElement | null>;
 }
 
-// Conflict types that can genuinely change between search and confirm
-// because another booking landed in between - worth an automatic re-search.
-// outside_working_hours/time_off reflect schedule configuration, not a
-// timing race, so those stay as a plain error instead.
-const RACE_CONDITION_CONFLICT_TYPES = new Set([
-  'instructor_busy',
-  'vehicle_busy',
-  'student_busy',
-  'capacity_reached',
-  'buffer_violation',
-]);
+/** The time that is picked, and everyone who is free then. */
+interface Picked {
+  date: string;
+  start: string;
+  options: RankedTimeSlot[];
+  instructorId: string;
+  /** Somebody chose this instructor, rather than the form. */
+  byHand: boolean;
+  /** The details it was found with; null for a time that was clicked on a calendar. */
+  foundWith: string | null;
+}
 
-// A slot the caller named instead of one the search found, so it has no real
-// proximity score - neutral placeholders. start/end are already plain HH:MM
-// (never a ranked-slot ISO instant), so the *Local fields are the same value.
-const givenSlot = (instructor: Instructor, { date, start, end }: { date: string; start: string; end: string }): SlotWithProximity => ({
+// Another booking came in between: worth looking again. The others
+// (outside_working_hours, time_off) are about how the school is set up.
+const TAKEN = new Set(['instructor_busy', 'vehicle_busy', 'student_busy', 'capacity_reached', 'buffer_violation']);
+
+// A time the calendar named, not one the search found: 0 is no distance.
+const clickedTime = (instructor: Instructor, date: string, { start, end }: { start: string; end: string }): Picked => ({
   date,
-  startTime: start,
-  endTime: end,
-  startTimeLocal: start,
-  endTimeLocal: end,
+  start,
+  options: [{
+    date, startTime: start, endTime: end, startTimeLocal: start, endTimeLocal: end, instructorId: instructor.id, available: true,
+    proximityScore: 0, instructorName: instructor.fullName, instructorZip: instructor.zipCode || null, comingFrom: 'home', outsideServiceArea: false,
+  }],
   instructorId: instructor.id,
-  available: true,
-  proximityScore: 0,
-  instructorName: instructor.fullName,
-  instructorZip: instructor.zipCode || null,
-  comingFrom: 'home',
-  outsideServiceArea: false,
+  byHand: true,
+  foundWith: null,
 });
 
+const PLACE = { home: 'at home', saved: 'at the usual place', last: 'at another address', other: 'at another address' } as const;
+const PILL = '!px-4 !text-sm !font-semibold !text-tx-primary';
+
+/**
+ * Books a lesson, or moves one, straight from the open times (docs/ARCHITECTURE.md
+ * §117). On a laptop everything is in one wide window; with less room "Check and
+ * book" is a step of its own.
+ */
 export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
-  preselectedStudent,
-  preselectedInstructor,
-  preselectedDate,
-  preselectedTime,
-  prefilledInstructorId,
-  prefilledDuration,
-  prefilledLessonType,
-  prefilledTimePreference,
-  prefilledPickupAddress,
-  existingLesson,
-  onBookingComplete,
-  onCancel,
-  label,
-  fallbackRef,
+  preselectedStudent, preselectedInstructor, preselectedDate, preselectedTime, prefilledInstructorId, prefilledDuration, prefilledLessonType, prefilledPickupAddress,
+  existingLesson, onBookingComplete, onCancel, fallbackRef,
 }) => {
-  const isReschedule = Boolean(existingLesson);
-  const canSkipToConfirm = Boolean(
-    preselectedStudent && preselectedInstructor && preselectedDate && preselectedTime
-  );
-
-  // Tenant-configured default lesson cost (Settings > General > Training
-  // Defaults) - prefills the Confirm step's cost field below; the field
-  // stays freely editable per lesson, this is only the starting value.
-  // Postgres numeric columns come back through the API as strings (e.g.
-  // "150.00", not 150), same as defaultHoursRequired already does - must
-  // go through Number() or cost.toFixed() below throws at render time.
-  const { settings: tenantSettings } = useTenant();
-  const defaultLessonCost = Number(tenantSettings?.defaultLessonCost) || 50;
-
-  // An open time clicked on the Lessons calendar (§105) comes without a
-  // student. Setup asks for one, then goes to Confirm with exactly this time;
-  // the server's own checks still decide. Dropped by "Find another time" and
-  // when the time turns out to be taken.
-  const [chosenTime, setChosenTime] = useState(
-    !preselectedStudent && preselectedInstructor && preselectedDate && preselectedTime
-      ? { date: formatLocalDate(preselectedDate), ...preselectedTime }
-      : null
-  );
-
-  // Steps: 'setup' (student, pickup, duration, type) -> 'slots' (ranked
-  // slots) -> 'confirm' -> 'success' (offers "Book another", loops back to
-  // 'slots' with preferences intact - Constraint C).
-  const [step, setStep] = useState<'setup' | 'slots' | 'confirm' | 'success'>(canSkipToConfirm ? 'confirm' : 'setup');
-  const [error, setError] = useState<string | null>(null);
-  const [failedInstructorCount, setFailedInstructorCount] = useState(0);
-  const [staleSlotNotice, setStaleSlotNotice] = useState<string | null>(null);
-  const [lastBookedLessonId, setLastBookedLessonId] = useState<string | null>(null);
-
-  // Step 1: Setup data
-  const [selectedStudentId, setSelectedStudentId] = useState(preselectedStudent?.id || '');
-  const filledInAddress = preselectedStudent ? prefilledPickupAddress || resolveStudentPickupAddress(preselectedStudent) : '';
-  const [pickupAddress, setPickupAddress] = useState(filledInAddress);
-  const filledIn = useRef(filledInAddress);
-  const [pickupZip, setPickupZip] = useState<string | null>(null);
-  // Defensive coercion: prefilledDuration should already be a real number by
-  // the time it reaches here (its one caller, Students.tsx's handleBookAgain,
-  // coerces it), but Number(...) || 120 keeps this component safe on its own
-  // terms against any future caller that forgets - Postgres numeric columns
-  // arrive as strings ("60.00", not 60), and an uncoerced string here would
-  // reach schedulingService's slot-generation arithmetic and silently
-  // string-concatenate instead of adding, producing zero search results.
-  const [duration, setDuration] = useState(Number(prefilledDuration) || 120);
-  const [lessonType, setLessonType] = useState<LessonType>(prefilledLessonType ?? 'behind_wheel');
-  // "Book again" instructor prefill - a real, freely-changeable selection,
-  // never a locked display (that's preselectedInstructor's job, for
-  // Reschedule). Empty string means "any instructor."
-  const [selectedInstructorId, setSelectedInstructorId] = useState(prefilledInstructorId ?? '');
-
-  // Step 2: Filters
-  const [timePreference, setTimePreference] = useState<TimePreference>(prefilledTimePreference ?? 'any');
-  // Search date range - always either copied verbatim from the server-
-  // computed datePresets response, or a raw keystroke into a date input.
-  // Never computed here (Constraint B - tenant-timezone date math is
-  // backend-only, via backend/src/utils/tenantTime.ts).
-  const [datePreset, setDatePreset] = useState<DatePreset>('next2Weeks');
-  const [searchStartDate, setSearchStartDate] = useState<string | null>(null);
-  const [searchEndDate, setSearchEndDate] = useState<string | null>(null);
-
-  // What the form filled in by itself, or kept for "Book another": only
-  // something else than this is unsaved (§116). No range: the first preset's.
-  const [openedWith, setOpenedWith] = useState<{
-    studentId: string; duration: number; lessonType: LessonType; instructorId: string; timePreference: TimePreference;
-    pickupAddress?: string; range?: { start: string | null; end: string | null };
-  }>({ studentId: selectedStudentId, duration, lessonType, instructorId: selectedInstructorId, timePreference });
-
-  // Step 3: Slot selection
-  const [slotsWithProximity, setSlotsWithProximity] = useState<SlotWithProximity[]>([]);
-  const [selectedSlot, setSelectedSlot] = useState<SlotWithProximity | null>(null);
-
-  // Step 4: Confirm - cost starts at the tenant default (or the same
-  // hardcoded 50 fallback used before this setting existed, if the tenant
-  // context hasn't finished loading yet) and stays freely editable;
-  // costTouched tracks whether the user has actually changed it, so the
-  // effect below can keep prefilling as tenantSettings arrives/changes
-  // without ever clobbering a real edit.
-  const [cost, setCost] = useState(defaultLessonCost);
-  const [costTouched, setCostTouched] = useState(false);
-  useEffect(() => {
-    if (!costTouched) setCost(defaultLessonCost);
-  }, [defaultLessonCost, costTouched]);
-  const handleSetCost = (value: number) => {
-    setCostTouched(true);
-    setCost(value);
-  };
-
-  const [notes, setNotes] = useState('');
-  const [lessonNumber, setLessonNumber] = useState<number | null>(null);
-  const [lessonNumberTouched, setLessonNumberTouched] = useState(false);
-
-  // Search states
-  const [studentSearch, setStudentSearch] = useState('');
-  const [showStudentDropdown, setShowStudentDropdown] = useState(false);
-
+  const moving = Boolean(existingLesson);
   const queryClient = useQueryClient();
+  const clock = useSchoolClock();
+  const today = clock.today;
+  const { settings, error: settingsError, refreshSettings } = useTenant();
+  const roomForWeek = useMediaQuery('(min-width: 1280px)');
+  // Below that it fills the screen, and the round button of the header closes it.
+  const isWindow = useMediaQuery('(min-width: 768px)');
+  const free = useVisibleArea();
 
-  // Fetch data. Skipped entirely when a student is already preselected
-  // (Reschedule, or any other preselectedStudent caller - Dashboard.tsx,
-  // Students.tsx's "book again") - the search/dropdown UI this fetch feeds
-  // never renders in that case, so a 100-row fetch on every such modal
-  // open was pure waste. Found during the lesson-edit-redesign work.
-  const { data: studentsData } = useQuery({
-    queryKey: ['students', 'booking'],
-    queryFn: () => studentsApi.getAll(1, 100),
-    enabled: !preselectedStudent,
+  // ---- What the lesson is ----------------------------------------------------
+
+  const [found, setFound] = useState<Student | null>(null);
+  const student = preselectedStudent ?? found;
+  const [who, setWho] = useState('');
+
+  const [pickup, setPickup] = useState<Pickup | null>(null);
+  // Numeric columns arrive as strings ("60.00"), and the server adds with it.
+  const [ownLength] = useState(Number(prefilledDuration) || 120);
+  const [duration, setDuration] = useState(ownLength);
+  // A new lesson is never a classroom one: it would count as driving hours (§117).
+  const [ownKind] = useState<LessonType>(!moving && prefilledLessonType === 'classroom' ? 'behind_wheel' : prefilledLessonType ?? 'behind_wheel');
+  const [kind, setKind] = useState(ownKind);
+  const [instructorId, setInstructorId] = useState(prefilledInstructorId ?? preselectedInstructor?.id ?? '');
+  const [notes, setNotes] = useState('');
+  // As typed, so an empty box stays empty. Until then it follows the school's own price.
+  const [typedPrice, setTypedPrice] = useState<string | null>(null);
+  const defaultPrice = Number(settings?.defaultLessonCost) || 50;
+  const cost = typedPrice === null ? defaultPrice : parseFloat(typedPrice) || 0;
+  const [typedNumber, setTypedNumber] = useState<{ value: number | null } | null>(null);
+
+  const lessonsQuery = useQuery({
+    queryKey: ['lessons', 'by-student', student?.id],
+    queryFn: () => lessonsApi.getByStudent(student!.id),
+    enabled: Boolean(student),
   });
+  const lessons = lessonsQuery.data && (lessonsQuery.data.data ?? []);
+  const counted = lessons?.filter((l) => l.status === 'completed' || l.status === 'scheduled');
+  const nextNumber = counted ? counted.length + 1 : null;
+  const number = typedNumber ? typedNumber.value : nextNumber;
 
-  const students = studentsData?.data || [];
+  // What it starts with follows the student when they are loaded again; what somebody chose doesn't.
+  const starting = student && startingPickup(student, prefilledPickupAddress);
+  const at = pickup ?? starting;
+  const latest = counted?.filter((l) => l.pickupAddress?.trim()).sort((a, b) => (toDateOnlyString(b.date) + b.startTime).localeCompare(toDateOnlyString(a.date) + a.startTime))[0];
+  const lastAddress =
+    [at?.place === 'last' && at.address, starting?.place === 'last' && starting.address, !moving && latest?.pickupAddress].find(
+      (address) => address && student && address !== homeAddress(student) && address !== ownPickupAddress(student)
+    ) || null;
+  const address = at?.address ?? '';
+  const untyped = at?.place === 'other' && !address.trim();
+  const pickupZip = student && !untyped ? resolvePickupZip(address, student) : null;
+  const missing =
+    !student || pickupZip ? null
+    : untyped ? 'Type the address of the other place, with its ZIP code.'
+    : address ? 'The pickup address has no ZIP code. Type it with one, so we can find who is close.'
+    : 'There is no pickup address yet. Type one with a ZIP code, so we can find who is close.';
 
-  // Only needed for the free-choice instructor selector - "Book again"
-  // (prefilledInstructorId, no lock) or Reschedule (same prefill
-  // mechanism, via existingLesson below) - never for a LOCKED
-  // preselectedInstructor (calendar/weekly-view slot booking), which skips
-  // the fetch entirely since it renders a read-only card instead.
-  const showInstructorSelector = !preselectedInstructor && prefilledInstructorId !== undefined;
-  const { data: instructorsData } = useQuery({
-    queryKey: ['instructors', 'booking'],
-    queryFn: () => instructorsApi.getAll(),
-    enabled: showInstructorSelector,
+  const progress = student?.progress;
+  const left =
+    progress?.track === 'hours' && progress.lessonsRequired && student?.activeEnrollment && lessons
+      ? Math.max(0, progress.lessonsRequired - (progress.lessonsCompleted ?? 0) - lessons.filter((l) => l.status === 'scheduled' && l.enrollmentId === student.activeEnrollment!.id).length)
+      : null;
+
+  const instructorsQuery = useQuery({ queryKey: ['instructors'], queryFn: () => instructorsApi.getAll(), staleTime: 5 * 60_000 });
+  const everyone = instructorsQuery.data?.data;
+  const active = everyone?.filter((i) => i.status === 'active') ?? [];
+  // Somebody who has left can't be booked: the lesson's own instructor stays chosen only while they are here.
+  const gone = instructorId && everyone && !active.some((i) => i.id === instructorId) ? (everyone.find((i) => i.id === instructorId)?.fullName ?? 'The instructor') : null;
+  const askFor = gone ? '' : instructorId;
+
+  // ---- Where in the form ------------------------------------------------------
+
+  const clickedOn = preselectedDate && formatLocalDate(preselectedDate);
+  const [picked, setPicked] = useState<Picked | null>(() =>
+    preselectedInstructor && clickedOn && preselectedTime ? clickedTime(preselectedInstructor, clickedOn, preselectedTime) : null
+  );
+  const isClicked = picked !== null && picked.foundWith === null;
+  const [step, setStep] = useState<'who' | 'times' | 'check' | 'booked'>(!student ? 'who' : isClicked ? 'check' : 'times');
+  const [details, setDetails] = useState<{ before: string; more: boolean } | null>(null);
+  const [day, setDay] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [booked, setBooked] = useState<{ id: string; time: Picked; left: number | null } | null>(null);
+
+  // Beside the times there is room for "Check and book"; a clicked time needs no times beside it.
+  const wide = roomForWeek && (step === 'times' || (step === 'check' && !isClicked));
+  const view = wide ? 'times' : step;
+
+  const search: Search = { studentId: student?.id ?? '', pickupZip, duration, instructorId: askFor };
+  const searchKey = JSON.stringify(search);
+
+  // ---- Saving ---------------------------------------------------------------
+
+  const save = useMutation({
+    mutationFn: (lesson: CreateLessonInput | Partial<CreateLessonInput>) =>
+      existingLesson ? lessonsApi.update(existingLesson.id, lesson) : lessonsApi.create(lesson as CreateLessonInput),
   });
-  const instructors = instructorsData?.data || [];
-
-  // Server-computed date-range preset boundaries (Constraint B) - fetched
-  // once, never derived here. See backend/src/services/bookingPresetsService.ts.
-  const { data: datePresets } = useQuery({
-    queryKey: ['availability', 'date-presets'],
-    queryFn: () => schedulingApi.getDatePresets(),
-  });
-
-  // Populate the search date inputs from the active preset whenever the
-  // preset selection changes or the presets finish loading. Does nothing
-  // while datePreset is 'custom' - the user's own keystrokes own those
-  // fields at that point.
-  useEffect(() => {
-    if (!datePresets || datePreset === 'custom') return;
-    const boundary: { start: string; end: string } | undefined =
-      datePreset === 'next2Weeks' ? datePresets.next2Weeks
-      : datePreset === 'thisMonth' ? datePresets.thisMonth
-      : datePresets.nextMonth;
-    if (!boundary) return;
-    setSearchStartDate(boundary.start);
-    setSearchEndDate(boundary.end);
-  }, [datePresets, datePreset]);
-
-  // Only needed for the "suggested lesson number" field - scoped to the
-  // selected student rather than fetching every lesson in the tenant.
-  const { data: studentLessonsData } = useQuery({
-    queryKey: ['lessons', 'by-student', selectedStudentId],
-    queryFn: () => lessonsApi.getByStudent(selectedStudentId),
-    enabled: !!selectedStudentId,
-  });
-  const studentLessons = studentLessonsData?.data || [];
-
-  // students is empty whenever preselectedStudent is set (its fetch is
-  // disabled above, since the search/dropdown it feeds never renders in
-  // that case) - fall back to preselectedStudent directly so this doesn't
-  // silently resolve to undefined for every preselected-student caller.
-  const selectedStudent = preselectedStudent ?? students.find((s: Student) => s.id === selectedStudentId);
-
-  // Auto-fill pickup address when student is selected. "Book again"'s
-  // prefilledPickupAddress (the most recent lesson's actual pickup
-  // location) takes priority over resolveStudentPickupAddress (the
-  // student's own designated pickup address if set, else their home
-  // address) when both are available - the lesson's own pickup point is
-  // the more relevant default for a repeat booking.
-  useEffect(() => {
-    if (preselectedStudent) {
-      setSelectedStudentId(preselectedStudent.id);
-      const addr = prefilledPickupAddress || resolveStudentPickupAddress(preselectedStudent);
-      // The student can be loaded again while the form is open (Home,
-      // Lessons): only what the form filled in itself follows, never what
-      // somebody typed. The zip follows the address, below.
-      const before = filledIn.current;
-      filledIn.current = addr;
-      setPickupAddress((now) => (now === before ? addr : now));
-    }
-  }, [preselectedStudent, prefilledPickupAddress]);
-
-  // Recompute the pickup zip whenever the address changes. It used to set
-  // the zip only when the new address had one, so a zip read from the
-  // PREVIOUS address stuck around after it was edited out. Now it always
-  // resolves fresh: the address's own zip, else the student's saved zip,
-  // else none.
-  useEffect(() => {
-    setPickupZip(resolvePickupZip(pickupAddress, selectedStudent));
-  }, [pickupAddress, selectedStudent]);
-
-  // Calculate suggested lesson number - completedOrScheduled.length + 1 is
-  // correct even from an empty array (a student with zero prior lessons
-  // suggests "1"), so this only needs to wait for a student to be selected,
-  // not for studentLessons to be non-empty.
-  //
-  // Never runs in reschedule mode: studentLessons still includes the
-  // lesson being rescheduled itself (status 'scheduled'), so the count
-  // would include its own existing row and suggest a number one higher
-  // than it should be - the exact cause of "Lesson #4 of 3" after a
-  // reschedule. Reschedule keeps the lesson's already-stored lessonNumber
-  // unchanged (see the scheduleFields/lessonData construction below),
-  // so there is nothing to suggest here at all.
-  const suggestedLessonNumber =
-    studentLessons.filter((l: Lesson) => l.status === 'completed' || l.status === 'scheduled').length + 1;
-  useEffect(() => {
-    if (isReschedule) return;
-    if (selectedStudentId) setLessonNumber(suggestedLessonNumber);
-    // studentLessons too: it fills in again after every answer, as it always has.
-  }, [isReschedule, selectedStudentId, studentLessons, suggestedLessonNumber]);
-
-  // When student, instructor, date, and time are all preselected, skip the
-  // search entirely and seed the confirm step directly from those props.
-  // Proximity is otherwise computed server-side by findRankedAvailableSlots,
-  // so this pre-seeded slot doesn't have a real score - use neutral
-  // placeholders (proximityScore/comingFrom aren't rendered for this path).
-  useEffect(() => {
-    if (!canSkipToConfirm || !preselectedInstructor || !preselectedDate || !preselectedTime) return;
-
-    setSelectedSlot(givenSlot(preselectedInstructor, { date: formatLocalDate(preselectedDate), ...preselectedTime }));
-    setStep('confirm');
-  }, [canSkipToConfirm, preselectedInstructor, preselectedDate, preselectedTime]);
-
-  // Find available slots ranked by proximity - a single server call now
-  // does the 6D search across candidate instructors and computes proximity,
-  // rather than looping per-instructor and scoring client-side.
-  const findSlotsMutation = useMutation({
-    mutationFn: (): Promise<FindRankedSlotsResult> =>
-      schedulingApi.findRankedAvailableSlots({
-        studentId: selectedStudentId,
-        pickupZip: pickupZip!,
-        duration,
-        startDate: searchStartDate ?? undefined,
-        endDate: searchEndDate ?? undefined,
-        timePreference,
-        // A locked preselectedInstructor (calendar/weekly-view slot click)
-        // always wins; otherwise use whatever "Book again"/Reschedule's
-        // free-choice selector currently holds (empty string means "any
-        // instructor").
-        instructorId: preselectedInstructor?.id ?? (selectedInstructorId || undefined),
-        // Reschedule mode: excludes the lesson being moved from the search
-        // itself, not just the final confirm/update - without this, the
-        // lesson shows up as already occupying its own slot/day, which can
-        // hide the whole day's availability once maxLessonsPerStudentPerDay
-        // is met by the lesson being rescheduled (confirmed live).
-        excludeLessonId: existingLesson?.id,
-      }),
-    onSuccess: (result) => {
-      setSlotsWithProximity(result.slots);
-      setFailedInstructorCount(result.failedInstructors.length);
-      setStep('slots');
-    },
-  });
-
-  // Returns whether the search succeeded, so callers (e.g. the stale-slot
-  // recovery path below) can tell if the re-search itself also failed.
-  const handleFindSlots = async (): Promise<boolean> => {
-    if (!selectedStudentId || !pickupZip) {
-      setError('Please select a student and ensure pickup address has a valid zip code');
-      return false;
-    }
-
-    setError(null);
-    setFailedInstructorCount(0);
-    setStaleSlotNotice(null);
-
-    try {
-      await findSlotsMutation.mutateAsync();
-      return true;
-    } catch (err: any) {
-      const errorMsg = err.response?.data?.error || 'Failed to find available slots';
-      setError(getConflictMessage(err.response?.data?.conflictType, errorMsg));
-      console.error('Error finding slots:', err);
-      return false;
-    }
+  const refresh = () => {
+    // The week views' lessons, and what a student's progress is counted from.
+    queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] === 'lessons' || queryKey[0] === 'instructor-lessons' });
+    queryClient.invalidateQueries({ queryKey: ['availability'] });
+    queryClient.invalidateQueries({ queryKey: ['students'] });
   };
 
-  const handleUseChosenTime = () => {
-    if (!chosenTime || !preselectedInstructor) return;
-    setError(null);
-    setSelectedSlot(givenSlot(preselectedInstructor, chosenTime));
-    setStep('confirm');
-  };
-
-  const handleSelectSlot = (slot: SlotWithProximity) => {
-    setSelectedSlot(slot);
-    setStep('confirm');
-  };
-
-  const confirmBookingMutation = useMutation({
-    // Reschedule mode calls update(), never create() - PUT /lessons/:id
-    // always excludes the lesson being updated from its own conflict
-    // check server-side (lessonService.ts's updateLesson passes `id` as
-    // excludeLessonId automatically), so no client-side exclusion param is
-    // needed here.
-    mutationFn: (lessonData: CreateLessonInput | Partial<CreateLessonInput>) =>
-      isReschedule
-        ? lessonsApi.update(existingLesson!.id, lessonData)
-        : lessonsApi.create(lessonData as CreateLessonInput),
-    onSuccess: () => {
-      // Match Lessons.tsx's invalidateAllLessonQueries: catches the Weekly
-      // view's 'instructor-lessons'-keyed queries too, not just 'lessons'.
-      queryClient.invalidateQueries({
-        predicate: (query) =>
-          query.queryKey[0] === 'lessons' || query.queryKey[0] === 'instructor-lessons',
-      });
-      queryClient.invalidateQueries({ queryKey: ['availability'] });
-      // The Students list's progress bar reads student.progress, which is
-      // computed server-side from this student's lessons - without this,
-      // a freshly booked lesson doesn't move the bar until an unrelated
-      // refetch happens to invalidate ['students'] first.
-      queryClient.invalidateQueries({ queryKey: ['students'] });
-    },
+  const times = useBookingTimes({
+    search,
+    excludeLessonId: existingLesson?.id,
+    clock,
+    startOn: clickedOn,
+    // Not while the details are open: they are searched for once, when they are done.
+    enabled: (view === 'times' || step === 'check') && !isClicked && !details && !save.isPending && !save.isSuccess && (!instructorId || !instructorsQuery.isPending),
   });
+  const { shown } = times;
+
+  const slot = picked?.options.find((o) => o.instructorId === picked.instructorId);
+  const when = (time: { date: string; start: string }) => `${dayTitle(time.date, today ?? time.date)}, ${format12Hour(time.start)}`;
+  /** It was open with exactly these details. */
+  const ready = picked !== null && (isClicked || picked.foundWith === searchKey);
+
+  // Every new answer is held against the time that is picked.
+  useEffect(() => {
+    if (!picked || isClicked || !times.answered || !shown || !covers(shown.range, { start: picked.date, end: picked.date })) return;
+    const now = shown.times.find((t) => t.date === picked.date && t.start === picked.start);
+    if (!now) {
+      setPicked(null);
+      setStep('times');
+      setNotice(`${when(picked)} isn't open any more. Pick another time.`);
+      return;
+    }
+    if (now.options === picked.options && picked.foundWith === searchKey) return;
+    const kept = picked.byHand && now.options.some((o) => o.instructorId === picked.instructorId);
+    if (picked.byHand && !kept) setNotice(`${slot?.instructorName} isn't free then any more. ${now.options[0].instructorName} is.`);
+    setPicked({ ...picked, options: now.options, instructorId: kept ? picked.instructorId : now.options[0].instructorId, byHand: kept, foundWith: searchKey });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new answer, or other details, can change it
+  }, [shown, times.answered, searchKey, picked]);
+
+  const pick = ({ date, start, options }: StartTime) => {
+    setPicked({ date, start, options, instructorId: options[0].instructorId, byHand: false, foundWith: searchKey });
+    setNotice(null);
+    setProblem(null);
+  };
+  const chooseInstructor = (id: string) => setPicked((now) => now && { ...now, instructorId: id, byHand: true });
 
   // A ref, not state: the second click of a fast double click comes before the
-  // next render disables the button. Freed by a failure or "Book another";
-  // after a success it stays taken, so a late click can't book again.
-  const confirmSent = useRef(false);
-
-  const handleConfirmBooking = async () => {
-    if (!selectedSlot || confirmSent.current) return;
-    confirmSent.current = true;
-
-    setError(null);
-
-    // selectedSlot.startTimeLocal/endTimeLocal are already tenant wall-clock
-    // "HH:MM" strings - read directly, never parse startTime/endTime's ISO
-    // instant via new Date().getHours() (that reads the BROWSER's own
-    // timezone offset, not the tenant's - see docs/ARCHITECTURE.md §7).
-    // Sent as separate date/startTime/endTime fields (matching what
-    // lessonService.ts's else branch already parses with zero timezone
-    // conversion) instead of hand-composing a timezone-naive datetime string -
-    // this is the SAME field shape updateLesson reads on the reschedule
-    // path below, unlike LessonModal.tsx's old create path, which sent a
-    // scheduledStart/scheduledEnd shape updateLesson has no conversion for
-    // at all (a real, already-fixed-once production bug - see
-    // docs/ARCHITECTURE.md §30). Getting this shape right on both branches
-    // is the single highest-risk detail of reschedule mode.
-    const scheduleFields = {
-      instructorId: selectedSlot.instructorId,
-      vehicleId: selectedSlot.vehicleId,
-      date: selectedSlot.date,
-      startTime: `${selectedSlot.startTimeLocal}:00`,
-      endTime: `${selectedSlot.endTimeLocal}:00`,
+  // button is drawn as disabled. After a success it stays taken.
+  const sent = useRef(false);
+  const send = async () => {
+    if (!picked || !slot || !ready || sent.current) return;
+    sent.current = true;
+    setProblem(null);
+    // The server's own date and wall-clock times, never worked out here (§7, §30).
+    const fields = {
+      instructorId: slot.instructorId,
+      vehicleId: slot.vehicleId,
+      date: slot.date,
+      startTime: `${slot.startTimeLocal}:00`,
+      endTime: `${slot.endTimeLocal}:00`,
       duration,
-      lessonType,
+      lessonType: kind,
       cost,
-      pickupAddress: pickupAddress || null,
+      pickupAddress: address || null,
       notes: notes || undefined,
     };
-
-    // Reschedule never sends studentId at all - the student is locked/
-    // fixed, and updateLesson treats studentId's mere PRESENCE (even when
-    // unchanged) as a potential reassignment, running its own
-    // enrollment-resolution branch for no reason. Omitting the key
-    // entirely is simplest and safest. Create always needs studentId
-    // (CreateLessonInput requires it); vehicleId is auto-assigned
-    // server-side on create if left null, matching create's existing
-    // behavior - the slot's own vehicleId is only meaningful on reschedule,
-    // where it reflects what the search actually found available.
-    //
-    // lessonNumber is ALSO never sent on reschedule - it's omitted from
-    // scheduleFields entirely above and only added back in for create,
-    // below. Sending it on reschedule would overwrite the lesson's already-
-    // stored number with the (reschedule-mode-disabled, so stale/default)
-    // auto-suggested value - the lessonNumber effect above never runs in
-    // reschedule mode for exactly this reason. The stored number stays
-    // whatever it already was.
-    const lessonData: CreateLessonInput | Partial<CreateLessonInput> = isReschedule
-      ? scheduleFields
-      : { ...scheduleFields, studentId: selectedStudentId, vehicleId: null, lessonNumber: lessonNumber || null };
-
     try {
-      const lesson = await confirmBookingMutation.mutateAsync(lessonData);
-      const bookedLessonId = lesson.data?.id || '';
-      if (isReschedule || canSkipToConfirm || chosenTime) {
-        // Reschedule, or the locked calendar/weekly-view slot-click flow
-        // (canSkipToConfirm) - both are "exactly one lesson, done in one
-        // shot," with no meaningful "book another" here, so fire
-        // immediately and let the parent close the wizard.
-        onBookingComplete?.(bookedLessonId);
-      } else {
-        // Normal search-driven flow (including "Book again") - offer
-        // "Book another" before handing control back to the parent.
-        setLastBookedLessonId(bookedLessonId);
-        setStep('success');
+      // Moving sends no student and no number: the lesson keeps its own. For a
+      // new one the server finds the car.
+      const { data } = await save.mutateAsync(existingLesson ? fields : { ...fields, studentId: student!.id, vehicleId: null, lessonNumber: number || null });
+      refresh();
+      if (moving) onBookingComplete?.(data?.id || '');
+      else {
+        setBooked({ id: data?.id || '', time: picked, left: left === null ? null : Math.max(0, left - 1) });
+        setStep('booked');
       }
-    } catch (err: any) {
-      const conflictType = err.response?.data?.conflictType;
-      const fallbackMsg = isReschedule ? 'Failed to reschedule lesson' : 'Failed to create lesson';
-      const errorMsg = err.response?.data?.error || err.response?.data?.message || err.message || fallbackMsg;
-
-      if (RACE_CONDITION_CONFLICT_TYPES.has(conflictType)) {
-        // Another booking landed between search and confirm - the slot we
-        // picked is stale. Re-run the search rather than just showing an
-        // error, since the fix is usually "pick a different slot." Only
-        // show the recovery notice if the re-search actually succeeded -
-        // if it also failed, handleFindSlots already set its own error and
-        // the user stays wherever they were.
-        setChosenTime(null);
-        const researchSucceeded = await handleFindSlots();
-        if (researchSucceeded) {
-          setStaleSlotNotice('That slot was just taken - here are updated options.');
-        }
+    } catch (err) {
+      sent.current = false;
+      const { response } = err as { response?: { status?: number; data?: { conflictType?: string; message?: string } } };
+      const conflict = response?.data?.conflictType;
+      if (conflict && TAKEN.has(conflict)) {
+        times.goTo(picked.date);
+        setPicked(null);
+        setDay(picked.date);
+        setStep('times');
+        setNotice('That time was just taken. Pick another one.');
+        queryClient.invalidateQueries({ queryKey: ['availability'] });
       } else {
-        setError(getConflictMessage(conflictType, errorMsg));
+        const said = apiErrorMessage(err, response?.data?.message ?? '');
+        setProblem(
+          !response ? 'No answer came back. Look at the lessons first: it may have been saved.'
+          : !said || said === 'Internal server error' ? `The lesson was not ${moving ? 'moved' : 'booked'}. Try again.`
+          : getConflictMessage(conflict, said)
+        );
       }
-      confirmSent.current = false;
-      console.error(isReschedule ? 'Error rescheduling lesson:' : 'Error creating lesson:', err);
+      console.error(moving ? 'Error moving a lesson:' : 'Error booking a lesson:', err);
     }
   };
 
-  // Returns to SETUP (not slots) with student, instructor choice, duration,
-  // lesson type, and time preference all left untouched - only what's
-  // specific to the lesson just booked is cleared, plus the date range,
-  // which is pre-advanced to start the day after that lesson so the common
-  // case (booking the next one in a sequence) needs no editing before the
-  // user runs a fresh search. searchStartDate/searchEndDate/datePreset are
-  // otherwise never computed here (Constraint B - tenant-timezone date math
-  // is backend-only) - this is the one exception, and it's still just
-  // calendar-day arithmetic on an already-resolved YYYY-MM-DD date string
-  // (the just-booked slot's date), not a timezone interpretation.
-  const handleBookAnother = () => {
-    const bookedDate = selectedSlot?.date;
-    confirmSent.current = false;
-    setSelectedSlot(null);
-    setCost(defaultLessonCost);
-    setCostTouched(false);
-    setNotes('');
-    setLessonNumber(null);
-    setLessonNumberTouched(false);
-    setStaleSlotNotice(null);
-    setError(null);
-    let range = { start: searchStartDate, end: searchEndDate };
-    if (bookedDate) {
-      const nextDayStart = addCalendarDays(bookedDate, 1);
-      const currentRangeLength = searchStartDate && searchEndDate
-        ? daysBetween(searchStartDate, searchEndDate)
-        : 13;
-      setDatePreset('custom');
-      range = { start: nextDayStart, end: addCalendarDays(nextDayStart, currentRangeLength) };
-      setSearchStartDate(range.start);
-      setSearchEndDate(range.end);
+  // ---- Going on, and back -------------------------------------------------------
+
+  const openDetails = (more = false) => setDetails({ before: searchKey, more });
+  const closeDetails = () => {
+    if (details && details.before !== searchKey && picked) {
+      times.goTo(picked.date);
+      // A clicked time is looked up like any other from here on.
+      if (isClicked) setPicked({ ...picked, foundWith: '' });
     }
-    setOpenedWith({
-      studentId: selectedStudentId, duration, lessonType, instructorId: selectedInstructorId, timePreference, pickupAddress, range,
-    });
-    setStep('setup');
+    if (details && details.before !== searchKey) setNotice(null);
+    setDetails(null);
+  };
+  const chooseMenu = (id: string) => {
+    setInstructorId(id);
+    setNotice(null);
+    if (picked) times.goTo(picked.date);
+  };
+  const chooseStudent = (next: Student) => {
+    if (next.id !== found?.id) {
+      setPickup(null);
+      if (!isClicked) setPicked(null);
+    }
+    setFound(next);
+    setStep(isClicked ? 'check' : 'times');
+  };
+  const findAnother = () => {
+    if (picked) setDay(picked.date);
+    setPicked(null);
+    setStep('times');
   };
 
-  // The one place onBookingComplete fires for the normal (non-Reschedule)
-  // flow - only once the user explicitly chooses to finish rather than
-  // book another.
-  const handleDoneBooking = () => {
-    onBookingComplete?.(lastBookedLessonId || '');
+  // Lands on the times without a ZIP: that is asked for first, and nothing is searched.
+  const askedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (step !== 'times' || !student || askedFor.current === student.id) return;
+    askedFor.current = student.id;
+    if (missing) setDetails({ before: searchKey, more: false });
+  }, [step, student, missing, searchKey]);
+
+  // What it opened with, or kept for another lesson: only something else is unsaved (§116).
+  const now = { studentId: student?.id ?? '', address, duration, kind, instructorId };
+  const [kept, setKept] = useState<typeof now | null>(null);
+  const opened = kept ?? {
+    studentId: preselectedStudent?.id ?? '', address: starting?.address ?? '', duration: ownLength, kind: ownKind, instructorId: prefilledInstructorId ?? preselectedInstructor?.id ?? '',
   };
-
-  // ---- Leaving (§116) ------------------------------------------------------
-
-  const openedRange = openedWith.range ?? { start: datePresets?.next2Weeks?.start ?? null, end: datePresets?.next2Weeks?.end ?? null };
   const changed =
-    selectedStudentId !== openedWith.studentId ||
-    (!selectedStudentId && studentSearch.trim() !== '') ||
-    pickupAddress !== (openedWith.pickupAddress ?? filledInAddress) ||
-    lessonType !== openedWith.lessonType ||
-    duration !== openedWith.duration ||
-    selectedInstructorId !== openedWith.instructorId ||
-    timePreference !== openedWith.timePreference ||
-    searchStartDate !== openedRange.start ||
-    searchEndDate !== openedRange.end ||
+    (Object.keys(now) as (keyof typeof now)[]).some((key) => now[key] !== opened[key]) ||
+    (!student && who.trim() !== '') ||
     notes.trim() !== '' ||
-    (costTouched && cost !== defaultLessonCost) ||
-    (lessonNumberTouched && lessonNumber !== suggestedLessonNumber);
-  const searched = findSlotsMutation.isSuccess;
-  const timeWasGiven = Boolean(chosenTime) || (canSkipToConfirm && !searched);
-  const booked = step === 'success';
+    (typedPrice !== null && cost !== defaultPrice) ||
+    (typedNumber !== null && typedNumber.value !== nextNumber);
 
-  // The steps before this one, which the phone's Back goes to.
-  const before = step === 'slots' ? 1 : step !== 'confirm' ? 0 : chosenTime ? 1 : timeWasGiven ? 0 : 2;
-  const goBack = () => setStep(step === 'confirm' && !chosenTime ? 'slots' : 'setup');
+  const another = () => {
+    if (!booked) return;
+    sent.current = false;
+    save.reset();
+    setPicked(null);
+    setNotes('');
+    setTypedPrice(null);
+    setTypedNumber(null);
+    setNotice(null);
+    setDay(null);
+    setKept(now);
+    times.startAfter(booked.time.date);
+    setBooked(null);
+    setStep('times');
+  };
 
+  const chose = !preselectedStudent;
+  const before = step === 'booked' || step === 'who' ? 0 : (chose ? 1 : 0) + (view === 'check' && !isClicked ? 1 : 0);
+  const goBack = () => {
+    setProblem(null);
+    setStep(view === 'check' && !isClicked ? 'times' : 'who');
+  };
+  const name = student ? studentName(student) : '';
   const { close, dialog } = useFormDialog({
-    label: label ?? (isReschedule ? 'Reschedule a lesson' : 'Book a lesson'),
+    label: `${moving ? 'Move' : 'Book'} a lesson${name && ` for ${name}`}`,
     // Booked: there is nothing left to lose.
-    dirty: !booked && (changed || (step === 'confirm' && !timeWasGiven)),
-    saving: confirmBookingMutation.isPending,
-    onClose: booked ? handleDoneBooking : () => onCancel?.(),
+    dirty: !booked && (changed || (picked !== null && !isClicked)),
+    saving: save.isPending,
+    onClose: booked ? () => onBookingComplete?.(booked.id) : () => onCancel?.(),
     step: { before, onBack: goBack },
     fallbackRef,
   });
 
-  const loading = findSlotsMutation.isPending || confirmBookingMutation.isPending;
+  // ---- Focus ----------------------------------------------------------------------
 
-  // Always receives a tenant wall-clock "HH:MM" string (startTimeLocal/
-  // endTimeLocal) - never a raw ISO instant. Plain string/number math, no
-  // Date object involved (see docs/ARCHITECTURE.md §7).
-  const formatTime = (time: string) => {
-    const [hoursStr, minutes] = time.split(':');
-    const hour = parseInt(hoursStr, 10);
-    const ampm = hour >= 12 ? 'PM' : 'AM';
-    const displayHour = hour % 12 || 12;
-    return `${displayHour}:${minutes} ${ampm}`;
-  };
-
-  // Three-tier travel-distance scale mapped onto the 0-100 proximityScore
-  // range computed server-side (calculateProximityScore: 100 same zip, 70
-  // same region, 50 unknown/neutral, 30 different regions). Thresholds
-  // cover the full range with no gap: [80,100] Nearby, [50,80) Moderate,
-  // [0,50) Far - so 100/70/50/30 land as Nearby/Moderate/Moderate/Far.
-  const getProximityBadge = (score: number) => {
-    if (score >= 80) return { label: '🏠 Nearby', class: 'bg-status-success-bg text-status-success-text' };
-    if (score >= 50) return { label: '📍 Moderate', class: 'bg-status-warning-bg text-status-warning-text' };
-    return { label: '🗺️ Far', class: 'bg-status-terracotta-bg text-status-terracotta-text' };
-  };
-
-  // Orthogonal to proximity - null on the common (in-area) case so callers
-  // render nothing extra, per docs/BLUEPRINTS.md's filter-with-fallback rule.
-  const getServiceAreaBadge = (outsideServiceArea: boolean) =>
-    outsideServiceArea
-      ? { label: 'Outside usual area', class: 'bg-status-warning-bg text-status-warning-text' }
-      : null;
-
-  const bookingSteps = [
-    { number: 1, label: 'Setup' },
-    { number: 2, label: 'Select Slot' },
-    { number: 3, label: 'Confirm' },
-  ];
-
-  const currentStepNumber = step === 'setup' ? 1 : step === 'slots' ? 2 : 3;
-  // 'success' is a terminal state with an optional loop back to slot
-  // selection, not really "step 4" of the same journey - the numbered
-  // stepper (Setup/Select Slot/Confirm) is simply not shown there.
-  const showStepper = step !== 'success';
-
-  // The wizard itself doesn't scroll - its callers (Students.tsx, Lessons.tsx)
-  // wrap it in a fixed-height "max-h-[90vh] overflow-y-auto" modal container,
-  // which retains whatever scroll position the slots list left it at. Without
-  // this, the confirm step can render partway down that container, showing
-  // the middle of the Booking Summary instead of its top. Scrolls the
-  // nearest scrollable ancestor to 0 whenever the confirm step becomes
-  // active - not on every render, so it doesn't fight a user scrolling
-  // within the confirm step itself.
-  const rootRef = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const seen = useRef(view);
   useEffect(() => {
-    if (step !== 'confirm') return;
-    const scrollContainer = rootRef.current?.closest('.overflow-y-auto') as HTMLElement | null;
-    if (!scrollContainer) return;
-    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    scrollContainer.scrollTo({ top: 0, behavior: prefersReducedMotion ? 'auto' : 'smooth' });
-  }, [step]);
+    if (seen.current === view) return;
+    seen.current = view;
+    if (view !== 'who') heading.current?.focus({ preventScroll: true });
+  }, [view]);
+  const problemRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (problem) problemRef.current?.focus();
+  }, [problem]);
 
-  return dialog(
-    <div ref={rootRef} className="max-w-4xl mx-auto rounded-3xl bg-surface/95 shadow-[0_4px_40px_-5px_rgba(0,0,0,0.2)] border border-edge-glass/60">
-      {/* Header */}
-      <div className="sticky top-0 bg-surface/95 border-b border-edge-glass/40 px-6 py-4 z-10">
-        <div className="flex justify-between items-center mb-6">
-          <div className="flex items-center space-x-3">
-            <div className="p-2 bg-status-info-bg rounded-lg">
-              <Sparkles className="h-6 w-6 text-primary" />
-            </div>
-            <div>
-              <h2 className="text-xl font-semibold text-tx-primary">Smart Booking</h2>
-              <p className="text-sm text-tx-muted">Find the closest available instructor</p>
+  // The bar grows with what it says: what is picked, or has the focus, stays above it.
+  const scroller = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const pickedId = picked && `${picked.date} ${picked.start} ${picked.instructorId}`;
+  useEffect(() => {
+    if (!scroller.current) return;
+    scroller.current.style.scrollPaddingBottom = `${(barRef.current?.offsetHeight ?? 0) + 8}px`;
+    if (pickedId) scroller.current.querySelector('[data-picked]')?.scrollIntoView({ block: 'nearest' });
+  }, [pickedId, view, wide]);
+
+  // ---- What is said ------------------------------------------------------------------
+
+  const what = `${lessonWords(duration, kind)}, ${address ? `pickup ${PLACE[at!.place]}` : 'no pickup address'}`;
+  const atHome = at?.place === 'home';
+  const warning = picked && today && student ? permitWarning(student.learnerPermitExpiration, picked.date, today) : null;
+  const withWhom = askFor ? ` with ${active.find((i) => i.id === askFor)?.fullName ?? 'this instructor'}` : '';
+  const target = times.target;
+  const title = target && today ? weekTitle(target.start, target.end, today) : '';
+  const weekTimes = shown?.week ? shown.times.filter((t) => t.date >= shown.week!.start && t.date <= shown.week!.end) : [];
+  const shownTitle = shown && today ? (shown.week ? weekTitle(shown.week.start, shown.week.end, today) : weekTitle(shown.range.start, shown.range.end, today)) : '';
+  const shownDay =
+    [day, picked?.date, shown?.opensOn].find((d) => d && weekTimes.some((t) => t.date === d)) ?? weekTimes[0]?.date ?? '';
+  const paying = !moving && student;
+
+  const said =
+    view !== 'times' && ready ? ''
+    : times.busy ? 'Looking for open times'
+    : times.answered && view === 'times' ? `${weekTimes.length === 0 ? 'No open times' : weekTimes.length === 1 ? '1 open time' : `${weekTimes.length} open times`}, ${shownTitle}`
+    : '';
+
+  // ---- Its parts ---------------------------------------------------------------------
+
+  const failedToLoad = times.failedToLoad && (
+    <div role="alert" className="page-card mt-4 flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <p className="text-[15px] text-status-danger-text">The open times didn&apos;t load.</p>
+      <Button variant="secondary" onClick={times.tryAgain}>Try again</Button>
+    </div>
+  );
+  const toldMissing = missing && !details && (
+    <div className="page-card mt-4 px-4 py-3">
+      <p className="text-[15px] leading-5 text-tx-primary">{missing}</p>
+      <Button variant="secondary" className={`mt-3 ${PILL}`} onClick={() => openDetails()}>Add the pickup address</Button>
+    </div>
+  );
+  const told = (notice || gone) && (
+    <p className={`mt-3 rounded-[18px] bg-accent-soft px-4 py-3 text-[15px] leading-5 text-primary ${WRAP}`} data-testid="booking-notice">
+      {notice ?? `${gone} isn't teaching at the moment. These are everyone's times.`}
+    </p>
+  );
+  const menu = (
+    <InstructorMenu
+      shown={active.find((i) => i.id === askFor)?.fullName ?? (askFor ? 'One instructor' : 'Any instructor')}
+      options={[{ id: '', label: 'Any instructor' }, ...active.map((i) => ({ id: i.id, label: i.fullName }))]}
+      value={askFor}
+      onChoose={chooseMenu}
+    />
+  );
+
+  const openTimes = !today ? (
+    settingsError ? (
+      <div role="alert" className="page-card mt-4 flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <p className="text-[15px] text-status-danger-text">The school&apos;s own date didn&apos;t load.</p>
+        <Button variant="secondary" onClick={() => void refreshSettings()}>Try again</Button>
+      </div>
+    ) : null
+  ) : missing ? toldMissing : times.failedToLoad ? failedToLoad : !shown ? (
+    <p className="flex items-center gap-2 py-8 text-[15px] text-tx-secondary" aria-hidden="true">
+      <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> Looking for open times
+    </p>
+  ) : (
+    <>
+      {shown.failed > 0 && (
+        <p className={`mt-3 text-[15px] leading-5 text-tx-secondary ${WRAP}`}>
+          Couldn&apos;t check {shown.failed} {shown.failed === 1 ? 'instructor' : 'instructors'}. These are the times of everyone else.
+        </p>
+      )}
+      {weekTimes.length === 0 ? (
+        <div className={`mt-4 ${times.busy ? 'opacity-50' : ''}`} aria-busy={times.busy}>
+          {!wide && <div className="mb-4 flex justify-end">{menu}</div>}
+          <p className={`text-[15px] leading-5 text-tx-primary ${WRAP}`}>No open times{withWhom}, {shownTitle}.</p>
+          <div className="mt-3 flex flex-wrap gap-2.5">
+            <Button variant="secondary" className={PILL} onClick={() => !times.busy && times.lookAhead()}>Look further ahead</Button>
+            {askFor && <Button variant="secondary" className={PILL} onClick={() => chooseMenu('')}>Show any instructor</Button>}
+          </div>
+        </div>
+      ) : wide ? (
+        <WeekTimes dates={datesOf(shown.week!)} times={weekTimes} picked={picked} onPick={pick} busy={times.busy} today={today} />
+      ) : (
+        <DayTimes key={shown.week!.start} dates={datesOf(shown.week!)} times={weekTimes} picked={picked} onPick={pick} busy={times.busy} day={shownDay} onDay={setDay} menu={menu} />
+      )}
+    </>
+  );
+  const weekNav = target && !missing && (
+    <WeekNav title={title} busy={times.busy} canGoBack={times.canGoBack} spread={!wide} onStep={(by) => { setNotice(null); times.step(by); }} />
+  );
+
+  const noteBox = (folded?: boolean) => <NoteForInstructor value={notes} onChange={setNotes} folded={folded} />;
+  const nowPrice = existingLesson ? Number(existingLesson.cost) : cost;
+  // Moving has always saved the form's price with the lesson. Said, so that nobody changes it without seeing it.
+  const priceChange = moving && nowPrice !== cost && (
+    <p className={`text-sm leading-[19px] text-tx-secondary ${WRAP}`}>
+      The price will be {formatMoney(cost)}. It is {formatMoney(nowPrice)} now.{' '}
+      <button type="button" className={`${LINK} !text-sm`} onClick={() => openDetails(true)}>Change the price</button>
+    </p>
+  );
+  const problemLine = problem && (
+    <p ref={problemRef} tabIndex={-1} role="alert" className={`rounded-[18px] bg-status-danger-bg px-4 py-3 text-[15px] font-medium leading-5 text-status-danger-text focus:outline-none ${WRAP}`}>{problem}</p>
+  );
+  const sendButton = (
+    <Button className={BIG} loading={save.isPending} disabled={!ready} onClick={send}>{moving ? 'Move the lesson' : 'Book lesson'}</Button>
+  );
+  const stillLooking = picked && !ready && !missing && !times.failedToLoad && (
+    <p className="text-[15px] text-tx-secondary">Checking that this time is still open.</p>
+  );
+  const checks = (folded: boolean) => (
+    <>
+      {stillLooking}
+      <PermitWarning warning={warning} />
+      {picked && <InstructorChoice options={picked.options} chosen={picked.instructorId} onChoose={chooseInstructor} heading={!wide} />}
+      {paying && <UnpaidFeeNote studentId={paying.id} />}
+      {paying && <PaymentNeededBanner student={paying} lessonCost={cost} />}
+      {priceChange}
+      {noteBox(folded)}
+    </>
+  );
+
+  const detailsPanel = details && student && at && (
+    <LessonDetails
+      student={student}
+      wide={wide}
+      moving={moving}
+      pickup={at}
+      lastAddress={lastAddress}
+      onPickup={setPickup}
+      missing={missing}
+      duration={duration}
+      ownLength={ownLength}
+      onDuration={setDuration}
+      kind={kind}
+      ownKind={ownKind}
+      onKind={setKind}
+      price={typedPrice ?? String(defaultPrice)}
+      onPrice={setTypedPrice}
+      number={moving ? undefined : { value: number, onChange: (value) => setTypedNumber({ value }) }}
+      note={moving && !wide ? noteBox() : undefined}
+      startWithMore={details.more}
+      onClose={closeDetails}
+    />
+  );
+  const movingFrom = existingLesson && (
+    <div className={`page-card px-4 py-3 ${WRAP}`}>
+      <p className="text-sm leading-[19px] text-tx-secondary">Now booked</p>
+      <p className="text-base font-semibold leading-[22px] text-tx-primary">{when({ date: toDateOnlyString(existingLesson.date), start: existingLesson.startTime })}</p>
+      <p className="text-sm leading-[19px] text-tx-secondary">
+        {[existingLesson.instructorName ?? everyone?.find((i) => i.id === existingLesson.instructorId)?.fullName, starting?.place === 'home' ? 'home' : existingLesson.pickupAddress && shortAddress(existingLesson.pickupAddress)].filter(Boolean).join(', ')}
+      </p>
+    </div>
+  );
+
+  const leftWords = left === null ? '' : left === 0 ? 'All planned lessons are booked' : `${left} ${left === 1 ? 'lesson' : 'lessons'} left`;
+  const heads: Record<typeof view, [string, string]> = {
+    who: ['Book a lesson', 'Who is the lesson for?'],
+    times: moving ? ['Move a lesson', name] : [`Book ${name}`, leftWords],
+    check: ['Check and book', name],
+    booked: ['', ''],
+  };
+  const [head, under] = heads[view];
+  const headWords = (
+    <div className={WRAP}>
+      <h2 ref={heading} tabIndex={-1} className="text-[26px] font-semibold leading-8 tracking-tight text-tx-primary focus:outline-none">{head}</h2>
+      {(under || progress?.track === 'hours') && <p className="min-h-5 text-[15px] leading-5 text-tx-secondary">{under}</p>}
+    </div>
+  );
+  const closeButton = (
+    <Button variant="secondary" aria-label="Close" onClick={close} className="!w-11 !px-0 !text-tx-primary">
+      <X className="h-5 w-5" aria-hidden="true" />
+    </Button>
+  );
+  const status = <p role="status" className="sr-only">{[notice, said].filter(Boolean).join(' ')}</p>;
+
+  // ---- A laptop: one wide window --------------------------------------------------------
+
+  if (wide) {
+    return dialog(
+      <div data-modal className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+        <div className="flex h-[min(calc(100dvh-48px),860px)] w-full max-w-[1300px] flex-col overflow-hidden rounded-[30px] bg-surface p-4 pl-6 shadow-[0_12px_48px_rgba(11,18,32,0.28)]">
+          {status}
+          <div className="flex items-start justify-between gap-4">
+            {headWords}
+            <div className="flex shrink-0 items-center gap-2">
+              {chose && <Button variant="ghost" className="!text-primary" onClick={() => setStep('who')}>Another student</Button>}
+              {closeButton}
             </div>
           </div>
-          {onCancel && (
-            <button
-              type="button"
-              onClick={close}
-              aria-label="Close"
-              className="p-2 text-tx-muted hover:text-tx-secondary hover:bg-surface2 rounded-lg transition-all"
-            >
-              <X className="h-5 w-5" />
-            </button>
+          <div className="mt-3 flex min-h-0 flex-1 gap-6">
+            <div className="flex min-w-0 flex-1 flex-col">
+              {movingFrom && <div className="mb-3 max-w-md rounded-[22px] border border-edge">{movingFrom}</div>}
+              <div className="relative flex min-h-[44px] flex-wrap items-center justify-between gap-3 pb-2">
+                {weekNav || <span />}
+                <div className="flex min-w-0 gap-2">
+                  {menu}
+                  <Button variant="secondary" className={PILL} aria-haspopup="dialog" aria-label={`Lesson details: ${lengthWords(duration)}, ${what.split(', ')[1]}`} onClick={() => openDetails()}>
+                    {lengthWords(duration)}, {!address ? 'no address' : atHome ? 'home' : at?.place === 'saved' ? 'usual place' : 'another address'}
+                    <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                </div>
+                {detailsPanel}
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2 pr-1">
+                {told}
+                {openTimes}
+              </div>
+            </div>
+            <section aria-label={moving ? 'Check and move' : 'Check and book'} className="flex w-[360px] shrink-0 flex-col rounded-[26px] bg-appbg">
+              <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain p-4">
+                <div className={WRAP}>
+                  <h3 className="text-xl font-semibold leading-7 text-tx-primary">{picked ? when(picked) : 'Pick a time'}</h3>
+                  <p className="text-[15px] leading-5 text-tx-secondary">{what}</p>
+                  {!atHome && address && <p className="text-sm leading-[19px] text-tx-secondary">{shortAddress(address)}</p>}
+                </div>
+                {checks(true)}
+              </div>
+              <div className="space-y-3 p-4 pt-2">
+                {problemLine}
+                {sendButton}
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ---- A phone or a tablet: one thing at a time --------------------------------------------
+
+  const chosenName = slot?.instructorName;
+  const bar =
+    view === 'booked' ? <BookedButtons onDone={close} onAnother={another} />
+    : view === 'check' ? <>{problemLine}{sendButton}</>
+    : view === 'times' && picked ? (
+      <>
+        <p className={`px-1.5 text-base leading-[22px] text-tx-secondary ${WRAP}`}>
+          <strong className="font-semibold text-tx-primary">{when(picked)}</strong>{(!moving || picked.options.length === 1) && ` with ${chosenName}`}
+        </p>
+        {moving ? (
+          <>
+            {slot && picked.options.length > 1 && (
+              <InstructorMenu
+                className="w-full"
+                shown={`With ${slot.instructorName}`}
+                options={picked.options.map((o) => ({ id: o.instructorId, label: `${o.instructorName}, ${distanceWords(o, picked.options).toLowerCase()}` }))}
+                value={picked.instructorId}
+                onChoose={chooseInstructor}
+              />
+            )}
+            <PermitWarning warning={warning} />
+            {priceChange}
+            {problemLine}
+            {sendButton}
+          </>
+        ) : (
+          <Button className={BIG} onClick={() => setStep('check')}>Continue</Button>
+        )}
+      </>
+    ) : null;
+
+  const summary = (first: string, second: string | null) => (
+    <div className="page-card flex items-center justify-between gap-3 py-2.5 pl-4 pr-3">
+      <div className={WRAP}>
+        <p className="text-base font-semibold leading-[22px] text-tx-primary">{first}</p>
+        {second && <p className="text-sm leading-[19px] text-tx-secondary">{second}</p>}
+        {view === 'check' && !atHome && address && <p className="text-sm leading-[19px] text-tx-secondary">{shortAddress(address)}</p>}
+      </div>
+      <button type="button" className={LINK} aria-label="Change the lesson details" onClick={() => openDetails()}>Change</button>
+    </div>
+  );
+
+  return dialog(
+    <div data-modal className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 md:p-4" style={free && { top: free.top, bottom: free.bottom }}>
+      <div className="relative isolate flex h-full max-h-full w-full flex-col overflow-hidden bg-appbg md:h-[min(calc(100dvh-48px),860px)] md:max-w-[600px] md:rounded-[30px] md:shadow-[0_12px_48px_rgba(11,18,32,0.28)]">
+        <PageGlow />
+        {status}
+        {view === 'booked' && isWindow && <div className="absolute right-[18px] top-6 z-[1]">{closeButton}</div>}
+        <div key={view} ref={scroller} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain [&>*]:shrink-0 pl-[max(18px,env(safe-area-inset-left,0px))] pr-[max(18px,env(safe-area-inset-right,0px))] pt-[calc(24px+env(safe-area-inset-top,0px)+var(--env-banner-h,0px))] md:pt-6">
+          {view === 'booked' && booked ? (
+            <Booked
+              headingRef={heading}
+              who={[name, booked.left !== null && (booked.left === 0 ? 'all planned lessons are booked' : `${booked.left} ${booked.left === 1 ? 'lesson' : 'lessons'} left to book`)].filter(Boolean).join(', ')}
+              rows={[
+                { name: 'When', value: when(booked.time) },
+                { name: 'Instructor', value: chosenName ?? '' },
+                { name: 'Pickup', value: atHome && address ? 'Home' : address ? shortAddress(address) : 'No address' },
+              ]}
+            />
+          ) : (
+            <>
+              <div className="mb-5 flex items-center gap-3">
+                {(before > 0 || !isWindow) && (
+                  <Button variant="secondary" aria-label={before > 0 ? 'Back' : 'Close'} onClick={before > 0 ? goBack : close} className="!w-11 shrink-0 !px-0 !text-tx-primary">
+                    <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+                  </Button>
+                )}
+                {headWords}
+                {isWindow && <div className="ml-auto shrink-0">{closeButton}</div>}
+              </div>
+              {view === 'who' && <WhoStep text={who} onText={setWho} onChoose={chooseStudent} />}
+              {view === 'times' && (
+                <>
+                  {movingFrom}
+                  <div className={moving ? 'mt-3' : ''}>{summary(what, shortAddress(address) || null)}</div>
+                  {told}
+                  <div className="mt-3">{weekNav}</div>
+                  {openTimes}
+                </>
+              )}
+              {view === 'check' && picked && (
+                <div className="space-y-4">
+                  {summary(when(picked), what)}
+                  {isClicked && <button type="button" className={`${LINK} !mt-2`} onClick={findAnother}>Find another time</button>}
+                  {told}
+                  {toldMissing}
+                  {failedToLoad}
+                  {checks(false)}
+                </div>
+              )}
+            </>
+          )}
+          {/* In the flow after everything else, so at the end it covers nothing. */}
+          {bar && (
+            <div ref={barRef} className="sticky bottom-0 -mx-1 mt-auto pb-[calc(14px+env(safe-area-inset-bottom,0px))] pt-5" data-testid="booking-bar">
+              <div className="glass max-h-[75dvh] space-y-3 overflow-y-auto overscroll-contain rounded-[26px] p-3.5">{bar}</div>
+            </div>
           )}
         </div>
-        {showStepper && <ProgressStepper steps={bookingSteps} currentStep={currentStepNumber} />}
+        {detailsPanel}
       </div>
-
-      {/* Error Display */}
-      {error && (
-        <div className="mx-6 mt-6 bg-status-danger-bg border border-status-danger-border rounded-lg p-4">
-          <p className="text-status-danger-text text-sm">{error}</p>
-        </div>
-      )}
-
-      {step === 'setup' && (
-        <SetupStep
-          preselectedStudent={preselectedStudent}
-          preselectedInstructor={preselectedInstructor}
-          selectedStudent={selectedStudent}
-          selectedStudentId={selectedStudentId}
-          setSelectedStudentId={setSelectedStudentId}
-          students={students}
-          studentSearch={studentSearch}
-          setStudentSearch={setStudentSearch}
-          showStudentDropdown={showStudentDropdown}
-          setShowStudentDropdown={setShowStudentDropdown}
-          pickupAddress={pickupAddress}
-          setPickupAddress={setPickupAddress}
-          pickupZip={pickupZip}
-          setPickupZip={setPickupZip}
-          lessonType={lessonType}
-          setLessonType={setLessonType}
-          duration={duration}
-          setDuration={setDuration}
-          timePreference={timePreference}
-          setTimePreference={setTimePreference}
-          datePresets={datePresets}
-          datePreset={datePreset}
-          setDatePreset={setDatePreset}
-          searchStartDate={searchStartDate}
-          setSearchStartDate={setSearchStartDate}
-          searchEndDate={searchEndDate}
-          setSearchEndDate={setSearchEndDate}
-          showInstructorSelector={showInstructorSelector}
-          instructors={instructors}
-          selectedInstructorId={selectedInstructorId}
-          setSelectedInstructorId={setSelectedInstructorId}
-          loading={loading}
-          onCancel={onCancel && close}
-          onFindSlots={handleFindSlots}
-          chosenTime={chosenTime}
-          onUseChosenTime={handleUseChosenTime}
-          onDropChosenTime={() => {
-            setChosenTime(null);
-            // A school default outside the choices below would show as the wrong one.
-            if (![60, 90, 120].includes(duration)) {
-              setDuration(120);
-              setOpenedWith((was) => ({ ...was, duration: 120 }));
-            }
-          }}
-        />
-      )}
-
-      {step === 'slots' && (
-        <SlotsStep
-          pickupAddress={pickupAddress}
-          staleSlotNotice={staleSlotNotice}
-          failedInstructorCount={failedInstructorCount}
-          slotsWithProximity={slotsWithProximity}
-          onSelectSlot={handleSelectSlot}
-          formatSlotDate={formatShortDate}
-          formatTime={formatTime}
-          getProximityBadge={getProximityBadge}
-          getServiceAreaBadge={getServiceAreaBadge}
-          onChangeFilters={goBack}
-        />
-      )}
-
-      {step === 'confirm' && selectedSlot && (
-        <ConfirmStep
-          selectedStudent={selectedStudent}
-          selectedSlot={selectedSlot}
-          lessonType={lessonType}
-          duration={duration}
-          pickupAddress={pickupAddress}
-          lessonNumber={lessonNumber}
-          setLessonNumber={(value) => {
-            setLessonNumberTouched(true);
-            setLessonNumber(value);
-          }}
-          cost={cost}
-          setCost={handleSetCost}
-          notes={notes}
-          setNotes={setNotes}
-          loading={loading}
-          formatShortDate={formatShortDate}
-          formatTime={formatTime}
-          getProximityBadge={getProximityBadge}
-          onBack={goBack}
-          onConfirm={handleConfirmBooking}
-          showPaymentNeededBanner={!isReschedule}
-        />
-      )}
-
-      {step === 'success' && selectedSlot && (
-        <SuccessStep
-          selectedStudent={selectedStudent}
-          bookedSlot={selectedSlot}
-          loading={loading}
-          formatShortDate={formatShortDate}
-          formatTime={formatTime}
-          onBookAnother={handleBookAnother}
-          onDone={handleDoneBooking}
-        />
-      )}
     </div>
   );
 };

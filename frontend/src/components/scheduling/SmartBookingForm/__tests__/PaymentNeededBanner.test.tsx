@@ -50,14 +50,14 @@ beforeEach(() => {
 });
 
 describe('PaymentNeededBanner (payment-reminder-only - informational, never blocks booking)', () => {
-  it('shows the "Payment needed" reminder, with the "you can still book it" wording, when not covered', async () => {
+  it('shows "Not paid yet", with the "You can still book it." wording, when not covered', async () => {
     getPaymentStatus.mockResolvedValue({ data: { covered: false, hasPaymentArrangement: false } });
 
     renderBanner();
 
-    expect(await screen.findByText('Payment needed')).toBeInTheDocument();
-    expect(screen.getByText('No payment recorded yet for this lesson. You can still book it.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /record payment/i })).toBeInTheDocument();
+    expect(await screen.findByText('Not paid yet')).toBeInTheDocument();
+    expect(screen.getByText('You can still book it.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /take a payment/i })).toBeInTheDocument();
   });
 
   it('shows nothing when covered (no arrangement)', async () => {
@@ -66,11 +66,11 @@ describe('PaymentNeededBanner (payment-reminder-only - informational, never bloc
     renderBanner();
 
     await waitFor(() => expect(getPaymentStatus).toHaveBeenCalled());
-    expect(screen.queryByText('Payment needed')).not.toBeInTheDocument();
+    expect(screen.queryByText('Not paid yet')).not.toBeInTheDocument();
     expect(screen.queryByText(/payment arrangement on file/i)).not.toBeInTheDocument();
   });
 
-  it('shows the "Payment needed" reminder for a FIRST lesson (not covered) the same as any other booking', async () => {
+  it('shows the "Not paid yet" reminder for a FIRST lesson (not covered) the same as any other booking', async () => {
     // A brand-new enrollment's very first lesson, with nothing paid yet,
     // still reads as not-covered - the reminder shows the same as it
     // would for any later booking. There is no special-cased "first
@@ -80,16 +80,17 @@ describe('PaymentNeededBanner (payment-reminder-only - informational, never bloc
 
     renderBanner();
 
-    expect(await screen.findByText('Payment needed')).toBeInTheDocument();
+    expect(await screen.findByText('Not paid yet')).toBeInTheDocument();
   });
 
-  it('shows the blue payment-arrangement note instead of the reminder, and booking is implied to work (no blocking UI)', async () => {
+  it('shows the payment-arrangement note instead of the reminder, and booking is implied to work (no blocking UI)', async () => {
     getPaymentStatus.mockResolvedValue({ data: { covered: true, hasPaymentArrangement: true } });
 
     renderBanner();
 
-    expect(await screen.findByText(/payment arrangement on file\. no payment is needed to book\./i)).toBeInTheDocument();
-    expect(screen.queryByText('Payment needed')).not.toBeInTheDocument();
+    expect(await screen.findByText('Payment arrangement on file')).toBeInTheDocument();
+    expect(screen.getByText('No payment is needed to book.')).toBeInTheDocument();
+    expect(screen.queryByText('Not paid yet')).not.toBeInTheDocument();
   });
 
   it('shows the arrangement note even when the underlying numbers would otherwise show the reminder (arrangement always wins)', async () => {
@@ -103,23 +104,23 @@ describe('PaymentNeededBanner (payment-reminder-only - informational, never bloc
     renderBanner({ lessonCost: 999999 });
 
     expect(await screen.findByText(/payment arrangement on file/i)).toBeInTheDocument();
-    expect(screen.queryByText('Payment needed')).not.toBeInTheDocument();
+    expect(screen.queryByText('Not paid yet')).not.toBeInTheDocument();
   });
 
-  it('clicking "Record payment" opens PaymentModal, and closing it re-runs the check and clears the reminder', async () => {
+  it('clicking "Take a payment" opens PaymentModal, and closing it re-runs the check and clears the reminder', async () => {
     getPaymentStatus
       .mockResolvedValueOnce({ data: { covered: false, hasPaymentArrangement: false } })
       .mockResolvedValueOnce({ data: { covered: true, hasPaymentArrangement: false } });
 
     renderBanner();
 
-    fireEvent.click(await screen.findByRole('button', { name: /record payment/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /take a payment/i }));
     expect(screen.getByTestId('payment-modal-stub')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /close payment modal/i }));
 
     await waitFor(() => expect(getPaymentStatus).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.queryByText('Payment needed')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText('Not paid yet')).not.toBeInTheDocument());
   });
 
   it('renders nothing (no query at all) when the student has no active enrollment', () => {
@@ -128,6 +129,6 @@ describe('PaymentNeededBanner (payment-reminder-only - informational, never bloc
     renderBanner({ student: studentWithoutEnrollment });
 
     expect(getPaymentStatus).not.toHaveBeenCalled();
-    expect(screen.queryByText('Payment needed')).not.toBeInTheDocument();
+    expect(screen.queryByText('Not paid yet')).not.toBeInTheDocument();
   });
 });

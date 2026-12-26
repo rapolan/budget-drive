@@ -4,7 +4,6 @@ import { useNavigate } from 'react-router-dom';
 import { dashboardApi, instructorsApi, lessonsApi, studentsApi } from '@/api';
 import type { Lesson, Student } from '@/types';
 import { Button } from '@/components/common/Button';
-import { ModalShell } from '@/components/common/ModalShell';
 import { PageHeader } from '@/components/common/PageHeader';
 import { HomeSkeleton, Skeleton } from '@/components/common/Skeleton';
 import { GettingStartedChecklist } from '@/components/dashboard/GettingStartedChecklist';
@@ -492,33 +491,31 @@ export const DashboardPage: React.FC = () => {
       <PaymentModal isOpen={takingPayment} onClose={() => setTakingPayment(false)} student={null} fallbackRef={pageRef} />
 
       {booking && !(bookedStudentId && bookedStudent.isLoading) && (
-        <ModalShell maxWidth="max-w-3xl">
-          <SmartBookingForm
-            fallbackRef={pageRef}
-            preselectedStudent={booking.kind === 'new' ? booking.student : bookedStudent.data?.data}
-            {...(bookedTime && {
-              preselectedInstructor: instructors?.find((i) => i.id === bookedTime.instructorId),
-              preselectedDate: parseLocalDate(bookedTime.date),
-              preselectedTime: { start: bookedTime.start, end: bookedTime.end },
-              prefilledDuration: toMinutes(bookedTime.end) - toMinutes(bookedTime.start),
-            })}
-            {...(booking.kind === 'reschedule' && {
-              existingLesson: booking.lesson,
-              prefilledInstructorId: booking.lesson.instructorId,
-              prefilledDuration: Number(booking.lesson.duration),
-              prefilledLessonType: booking.lesson.lessonType as never,
-              prefilledPickupAddress: booking.lesson.pickupAddress || undefined,
-            })}
-            onBookingComplete={() => {
-              endBooking();
-              queryClient.invalidateQueries({ queryKey: ['lessons'] });
-              queryClient.invalidateQueries({ queryKey: ['availability'] });
-              // A new booking clears the student's no-show alert.
-              queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-            }}
-            onCancel={endBooking}
-          />
-        </ModalShell>
+        <SmartBookingForm
+          fallbackRef={pageRef}
+          preselectedStudent={booking.kind === 'new' ? booking.student : bookedStudent.data?.data}
+          {...(bookedTime && {
+            preselectedInstructor: instructors?.find((i) => i.id === bookedTime.instructorId),
+            preselectedDate: parseLocalDate(bookedTime.date),
+            preselectedTime: { start: bookedTime.start, end: bookedTime.end },
+            prefilledDuration: toMinutes(bookedTime.end) - toMinutes(bookedTime.start),
+          })}
+          {...(booking.kind === 'reschedule' && {
+            existingLesson: booking.lesson,
+            prefilledInstructorId: booking.lesson.instructorId,
+            prefilledDuration: Number(booking.lesson.duration),
+            prefilledLessonType: booking.lesson.lessonType,
+            prefilledPickupAddress: booking.lesson.pickupAddress || undefined,
+          })}
+          onBookingComplete={() => {
+            endBooking();
+            queryClient.invalidateQueries({ queryKey: ['lessons'] });
+            queryClient.invalidateQueries({ queryKey: ['availability'] });
+            // A new booking clears the student's no-show alert.
+            queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+          }}
+          onCancel={endBooking}
+        />
       )}
     </>
   );

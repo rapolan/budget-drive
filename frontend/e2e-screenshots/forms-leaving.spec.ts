@@ -58,16 +58,19 @@ interface Case {
   only?: 'wide' | 'phone';
   /** Staff can't do it, and has no button for it. */
   owner?: boolean;
+  /** For a student: what is typed is in "Lesson details", which is a place of its own for Back. */
+  booking?: boolean;
 }
-const pickup = (d: Locator) => d.getByPlaceholder(/pickup address/);
-const search = (d: Locator) => d.getByPlaceholder(/Search by name or email/);
+/** Where another pickup place is typed, inside "Lesson details". */
+const pickup = (d: Locator) => d.getByRole('textbox', { name: 'Address of the other place' });
+const search = (d: Locator) => d.getByRole('textbox', { name: "Student's name, phone or email" });
 const payNote = (d: Locator) => d.locator('[name="notes"]');
 const CASES: Case[] = [
   { form: 'Book, in the bar', at: '/payments', dialog: /^Book a lesson$/, only: 'phone', open: (p) => button(p, 'Book').click(), field: search },
   { form: 'Book, Home', at: '/', dialog: /^Book a lesson$/, open: (p, wide) => button(p, wide ? 'Book a lesson' : 'Book').click(), field: search },
   { form: 'Book, Lessons', at: '/lessons', dialog: /^Book a lesson$/, open: (p) => button(p, /^Book( a lesson)?$/).click(), field: search },
-  { form: 'Book, Students', at: '/students', dialog: /^Book a lesson for/, open: (p) => more(p, 'Book lesson'), field: pickup },
-  { form: 'Book, the student’s page', at: '/students', dialog: /^Book a lesson for/, open: async (p) => { await onStudent(p); await more(p, 'Book lesson').catch(() => button(p, /^Book/).click()); }, field: pickup },
+  { form: 'Book, Students', at: '/students', dialog: /^Book a lesson for/, open: (p) => more(p, 'Book lesson'), booking: true, field: pickup },
+  { form: 'Book, the student’s page', at: '/students', dialog: /^Book a lesson for/, open: async (p) => { await onStudent(p); await more(p, 'Book lesson').catch(() => button(p, /^Book/).click()); }, booking: true, field: pickup },
   { form: 'Add a vehicle', at: '/vehicles', dialog: /^Add a vehicle$/, open: (p) => button(p, 'Add Vehicle').click(), field: (d) => d.locator('[name="make"]') },
   { form: 'Edit a vehicle', at: '/vehicles', dialog: /^Edit vehicle$/, open: (p) => button(p, 'Edit').click(), field: (d) => d.locator('[name="make"]') },
   { form: 'Add an instructor', at: '/instructors', dialog: /^Add an instructor$/, owner: true, open: (p) => button(p, 'Add Instructor').click(), field: (d) => d.getByPlaceholder('First') },
@@ -77,7 +80,7 @@ const CASES: Case[] = [
     await expect(p.getByTestId('side-student').getByTestId('who')).toBeVisible();
     await p.getByTestId('side-student').getByRole('button', { name: /^(More|Actions)/ }).first().click();
     await p.getByRole('menuitem', { name: 'Book lesson' }).click();
-  }, field: pickup },
+  }, booking: true, field: pickup },
   { form: 'Edit a guardian', at: '/students', dialog: /^Edit guardian$/, open: async (p) => { if (await button(p, 'Guardians').isVisible()) await button(p, 'Guardians').click(); await p.locator('main tbody tr').first().click(); }, field: (d) => d.getByPlaceholder('First') },
   { form: 'Add a student', at: '/students', dialog: /^Add a student$/, open: (p) => button(p, /^Add a student$|^Add student$/).click(), field: (d) => d.getByPlaceholder('First').first() },
   { form: 'The full form', at: '/students', dialog: /^Full form of/, open: (p) => more(p, 'Full form'), field: (d) => d.locator('[name="student_notes_input"]') },
@@ -107,7 +110,7 @@ for (const [width, height] of [[375, 812], [1366, 768]] as const)
         await expect(page.getByText('Something went wrong')).toHaveCount(0);
       });
 
-      for (const { form, at, dialog: name, open, field } of CASES.filter((c) => (!c.only || (c.only === 'wide') === wide) && (!c.owner || role === 'owner')))
+      for (const { form, at, dialog: name, open, field } of CASES.filter((c) => !c.booking && (!c.only || (c.only === 'wide') === wide) && (!c.owner || role === 'owner')))
         test(form, async ({ page }) => {
           await openAt(page, at);
           await open(page, wide);
@@ -195,6 +198,49 @@ for (const [width, height] of [[375, 812], [1366, 768]] as const)
           await expect.poll(() => page.url()).not.toBe(here);
         });
 
+      for (const { form, at, dialog: name, open, field } of CASES.filter((c) => c.booking && (!c.only || (c.only === 'wide') === wide)))
+        test(form, async ({ page }) => {
+          await openAt(page, at);
+          await open(page, wide);
+          const dialog = page.getByRole('dialog', { name });
+          const details = page.getByRole('dialog', { name: 'Lesson details' });
+          await expect(dialog.locator('[data-time]').first()).toBeVisible();
+          const here = page.url();
+          // Untouched: Back closes it, and the page stays.
+          await page.goBack();
+          await expect(dialog).toHaveCount(0);
+          expect(page.url()).toBe(here);
+
+          if (/student’s page/.test(form)) await more(page, 'Book lesson').catch(() => button(page, /^Book/).click());
+          else await open(page, wide);
+          await expect(dialog.locator('[data-time]').first()).toBeVisible();
+          await button(dialog, /lesson details/i).click();
+          await details.getByRole('radio', { name: /^Another place/ }).check();
+          await field(dialog).fill('1 School Rd, Los Angeles, CA 90008');
+          await page.waitForTimeout(150);
+          // Back shuts the details and keeps what is in them; then it asks.
+          await page.goBack();
+          await expect(details).toHaveCount(0);
+          await expect(question(page)).toHaveCount(0);
+          await page.waitForTimeout(150);
+          await page.goBack();
+          await button(question(page), 'Keep editing').click();
+          await button(dialog, /lesson details/i).click();
+          await expect(field(dialog)).toHaveValue('1 School Rd, Los Angeles, CA 90008');
+          await page.keyboard.press('Escape');
+          await expect(details).toHaveCount(0);
+          // The place of the details is gone from the history too.
+          await page.waitForTimeout(150);
+          let warned = 0;
+          page.on('dialog', (d) => {
+            warned += 1;
+            void d.accept();
+          });
+          await page.reload();
+          expect(warned).toBe(1);
+          expect(page.url()).toBe(here);
+        });
+
       if (role === 'staff')
         test('no button to add an instructor', async ({ page }) => {
           await openAt(page, '/instructors');
@@ -210,31 +256,37 @@ for (const [width, height] of [[375, 812], [1366, 768]] as const)
         await button(page, `More actions for ${['Owen Castillo', 'Henry Coleman', 'Layla Cook', 'Ivy Delgado'][run]}`).click();
         await page.getByRole('menuitem', { name: 'Book lesson' }).click();
         const dialog = page.getByRole('dialog', { name: /^Book a lesson for/ });
-        await expect(pickup(dialog)).toBeVisible();
-        await pickup(dialog).fill('1 School Rd, Los Angeles, CA 90008');
-        await button(dialog, 'Next Month').click();
-        const find = async () => {
-          await button(dialog, /find available instructors/i).click();
-          await dialog.getByText(/\d+ available slots?/).nth(run % 3).click();
-          const slot = dialog.getByRole('button', { name: /\d+:\d+ [AP]M - / }).nth(run === 3 ? 9 : 0);
-          await expect(slot).toBeVisible();
-          return slot;
-        };
-        await (await find()).click();
-        const note = dialog.getByPlaceholder(/notes for the instructor/);
+        const times = dialog.locator('[data-time]');
+        await times.first().waitFor();
+        await dialog.getByRole('combobox', { name: 'Instructor' }).selectOption('');
+        await button(dialog, 'The week after').click();
+        await button(dialog, 'The week after').click();
+        await calm(page);
+        if (wide) await times.nth(run * 3).click();
+        else {
+          // Each its own day.
+          await dialog.getByRole('group', { name: 'Days' }).locator('button:enabled').nth(run).click();
+          await times.first().click();
+          await button(dialog, 'Continue').click();
+        }
+        if (wide) await button(dialog, 'Add a note for the instructor').click();
+        const note = dialog.getByRole('textbox', { name: 'Note for the instructor' });
         await note.fill('Gate code 12');
-        await page.goBack();
-        await expect(note).toHaveCount(0);
-        await page.goBack();
-        await expect(pickup(dialog)).toHaveValue('1 School Rd, Los Angeles, CA 90008');
+        await page.waitForTimeout(150);
+        if (!wide) {
+          await page.goBack();
+          await expect(note).toHaveCount(0);
+          await expect(dialog.getByRole('button', { name: /picked$/ })).toBeVisible();
+          await page.waitForTimeout(150);
+        }
         await page.goBack();
         await button(question(page), 'Keep editing').click();
-        await (await find()).click();
+        if (!wide) await button(dialog, 'Continue').click();
         await expect(note).toHaveValue('Gate code 12');
         let booked = 0;
         page.on('request', (r) => (booked += Number(r.method() === 'POST' && r.url().endsWith('/lessons'))));
-        await button(dialog, /^(Book|Confirm)/).dblclick();
-        await expect(button(dialog, /Book another/i)).toBeVisible();
+        await button(dialog, 'Book lesson').dblclick();
+        await expect(button(dialog, 'Book another lesson')).toBeVisible();
         await page.goBack();
         await expect(page.getByRole('dialog')).toHaveCount(0);
         expect(booked).toBe(1);

@@ -9,7 +9,7 @@ import { LessonsList } from '@/components/calendar/LessonsList';
 import { NO_FILTERS, type ListFilters } from '@/components/calendar/listFilters';
 import { MonthView } from '@/components/calendar/MonthView';
 import { WeekGrid } from '@/components/calendar/WeekGrid';
-import { KeyboardShortcutsHelp, ModalShell, PageHeader, ToastContainer } from '@/components/common';
+import { KeyboardShortcutsHelp, PageHeader, ToastContainer } from '@/components/common';
 import { Button } from '@/components/common/Button';
 import { DayGrid } from '@/components/home/DayGrid';
 import { FocusTrap } from '@/components/home/FocusTrap';
@@ -464,36 +464,34 @@ export const LessonsPage: React.FC = () => {
       )}
 
       {booking && !(bookedStudentId && bookedStudent.isLoading) && (
-        <ModalShell maxWidth="max-w-3xl">
-          <SmartBookingForm
-            fallbackRef={pageRef}
-            preselectedStudent={bookedStudent.data?.data}
-            {...(time && {
-              preselectedInstructor: instructors?.find((i) => i.id === time.instructorId),
-              preselectedDate: parseLocalDate(time.date),
-              preselectedTime: { start: time.start, end: time.end },
-              prefilledDuration: minutesOf(time.end) - minutesOf(time.start),
-            })}
-            {...(booking.kind === 'reschedule' && {
-              existingLesson: booking.lesson,
-              prefilledInstructorId: booking.lesson.instructorId,
-              prefilledDuration: Number(booking.lesson.duration),
-              prefilledLessonType: booking.lesson.lessonType as never,
-              prefilledPickupAddress: booking.lesson.pickupAddress || undefined,
-            })}
-            onBookingComplete={() => {
-              const moved = booking.kind === 'reschedule';
-              setBooking(null);
-              queryClient.invalidateQueries({ queryKey: ['lessons'] });
-              queryClient.invalidateQueries({ queryKey: ['availability'] });
-              // A new booking clears the student's no-show alert.
-              queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-              if (moved) success('Lesson rescheduled', 'The lesson has been moved to its new time.');
-              else success('Lesson booked successfully!', 'The lesson has been added to the schedule.');
-            }}
-            onCancel={() => setBooking(null)}
-          />
-        </ModalShell>
+        <SmartBookingForm
+          fallbackRef={pageRef}
+          preselectedStudent={bookedStudent.data?.data}
+          {...(time && {
+            preselectedInstructor: instructors?.find((i) => i.id === time.instructorId),
+            preselectedDate: parseLocalDate(time.date),
+            preselectedTime: { start: time.start, end: time.end },
+            prefilledDuration: minutesOf(time.end) - minutesOf(time.start),
+          })}
+          {...(booking.kind === 'reschedule' && {
+            existingLesson: booking.lesson,
+            prefilledInstructorId: booking.lesson.instructorId,
+            prefilledDuration: Number(booking.lesson.duration),
+            prefilledLessonType: booking.lesson.lessonType,
+            prefilledPickupAddress: booking.lesson.pickupAddress || undefined,
+          })}
+          onBookingComplete={() => {
+            const moved = booking.kind === 'reschedule';
+            setBooking(null);
+            queryClient.invalidateQueries({ queryKey: ['lessons'] });
+            queryClient.invalidateQueries({ queryKey: ['availability'] });
+            // A new booking clears the student's no-show alert.
+            queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+            if (moved) success('Lesson rescheduled', 'The lesson has been moved to its new time.');
+            else success('Lesson booked successfully!', 'The lesson has been added to the schedule.');
+          }}
+          onCancel={() => setBooking(null)}
+        />
       )}
 
       <KeyboardShortcutsHelp isOpen={helping} onClose={() => setHelping(false)} />

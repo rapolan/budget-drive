@@ -263,9 +263,9 @@ describe.each(['owner', 'admin', 'staff'] as HomeRole[])('what %s can do in the 
     fireEvent.click(await block('Leo Grant'));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Reschedule' })).toBeInTheDocument());
     press('Reschedule', await panel());
-    const form = await dialog('Reschedule a lesson');
-    expect(await within(form).findByText('Leo Grant')).toBeInTheDocument();
-    expect(within(form).queryByPlaceholderText(/search by name/i)).not.toBeInTheDocument();
+    const form = await dialog('Move a lesson for Leo Grant');
+    expect(form).toHaveTextContent('Now booked');
+    expect(within(form).queryByPlaceholderText('Name, phone or email')).not.toBeInTheDocument();
     expect(sent('GET /students/s-Leo Grant').length).toBeGreaterThan(0);
   });
 
@@ -274,7 +274,7 @@ describe.each(['owner', 'admin', 'staff'] as HomeRole[])('what %s can do in the 
     await openDay();
     fireEvent.click(await block('Max Hill'));
     press('Book Again', await panel());
-    expect(await within(await dialog('Book a lesson')).findByText('Max Hill')).toBeInTheDocument();
+    expect(await dialog('Book a lesson for Max Hill')).toBeInTheDocument();
   });
 });
 
@@ -404,13 +404,21 @@ describe('open times', () => {
     }
   );
 
+  const forNewStudent = async (form: HTMLElement) => {
+    fireEvent.change(within(form).getByRole('textbox'), { target: { value: 'New' } });
+    fireEvent.click(await within(form).findByRole('button', { name: /^New Student/ }));
+    await within(form).findByRole('heading', { name: 'Check and book' });
+  };
+
   it('one in a week cell opens the booking form with that instructor, date and time', async () => {
     school.slots = [slot('i-luis', '2027-01-15', '14:45', '16:45')];
     renderLessons(<LessonsPage />);
     fireEvent.click(await screen.findByRole('button', { name: /^1 open time/ }));
     const form = await dialog('Book a lesson');
+    await forNewStudent(form);
     expect(form).toHaveTextContent('Luis Ortega');
-    expect(form).toHaveTextContent('Fri, Jan 15, 2:45 PM to 4:45 PM');
+    expect(form).toHaveTextContent('Fri, Jan 15, 2:45 PM');
+    expect(form).toHaveTextContent('2-hour drive');
   });
 
   it('more than one opens that day, where each is a block', async () => {
@@ -427,13 +435,10 @@ describe('open times', () => {
     await openDay();
     fireEvent.click(await screen.findByRole('button', { name: 'Open time, 2:45 PM to 4:45 PM, Luis Ortega. Book it' }));
     const form = await dialog('Book a lesson');
-    fireEvent.focus(within(form).getByPlaceholderText(/search by name/i));
-    fireEvent.click(await within(form).findByText('New Student'));
-    fireEvent.click(within(form).getByRole('button', { name: 'Continue' }));
-    expect(await within(form).findByText('Booking Summary')).toBeInTheDocument();
+    await forNewStudent(form);
     expect(sent('POST /availability/find-slots-ranked')).toEqual([]);
     const slotsBefore = sent('POST /availability/find-slots').length;
-    fireEvent.click(within(form).getByRole('button', { name: /confirm booking/i }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Book lesson' }));
     await waitFor(() => expect(sent('POST /lessons')).toHaveLength(1));
     expect(sent('POST /lessons')[0].body).toMatchObject({
       studentId: 's-New Student', instructorId: 'i-luis', date: THURSDAY, startTime: '14:45:00', endTime: '16:45:00', duration: 120,

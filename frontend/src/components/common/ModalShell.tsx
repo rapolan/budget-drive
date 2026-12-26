@@ -2,15 +2,10 @@ import React from 'react';
 
 interface ModalShellProps {
   children: React.ReactNode;
-  // Callers size themselves: StudentModal uses max-w-2xl, the
-  // SmartBookingForm wrapper uses max-w-3xl.
+  // Callers size themselves: StudentModal uses max-w-2xl.
   maxWidth: string;
   // StudentModal needs a ref to its own scroll container for its
-  // internal scroll-to-section behavior (scrollSectionIntoView). Optional
-  // since most callers (SmartBookingForm's wrapper) don't need it -
-  // SmartBookingForm instead finds its scroll ancestor itself via
-  // `.closest('.overflow-y-auto')`, which keeps working unchanged since
-  // that class still lives on this same element either way.
+  // internal scroll-to-section behavior (scrollSectionIntoView).
   contentRef?: React.Ref<HTMLDivElement>;
   /** Nothing of the page behind shows through. */
   solid?: boolean;
@@ -21,11 +16,8 @@ interface ModalShellProps {
  * glassy card that is ALSO the scroll container (overflow-y-auto and
  * rounded-3xl on the same element) - the scrollbar rides inside the
  * card's own rounded corners instead of a separate square wrapper
- * clipping nothing. This is the exact pattern StudentModal already used
- * correctly; the SmartBookingForm wrapper (Lessons.tsx/Students.tsx) had
- * drifted from it - split scroll and rounding across two different
- * elements one layer apart, and used a darker, unblurred backdrop - which
- * is what made its modal look chrome-broken next to StudentModal's.
+ * clipping nothing. (The booking form fills the screen or a wide window and
+ * draws its own: docs/ARCHITECTURE.md §117.)
  *
  * The scrollable card itself used to ALSO carry backdrop-blur-3xl, which
  * forces a blur recomposite on every scroll frame - removed in favor of a

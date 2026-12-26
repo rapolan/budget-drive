@@ -122,12 +122,12 @@ describe.each(NAMES)('%s: a fast swipe to the right goes nowhere', (name) => {
   it('with a dialog open over it: still open, and what was typed still there', async () => {
     await open(name);
     fireEvent.click(screen.getByRole('button', { name: 'Book' }));
-    const box = await screen.findByPlaceholderText('Search by name or email...');
+    const box = await screen.findByPlaceholderText('Name, phone or email');
     fireEvent.change(box, { target: { value: 'Half a name' } });
-    swipeRight(screen.getByRole('heading', { name: 'Smart Booking' }));
+    swipeRight(screen.getByRole('heading', { name: 'Book a lesson' }));
     expect(where()).toBe(path);
-    expect(screen.getByRole('heading', { name: 'Smart Booking' })).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Search by name or email...')).toHaveValue('Half a name');
+    expect(screen.getByRole('heading', { name: 'Book a lesson' })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Name, phone or email')).toHaveValue('Half a name');
   });
 
   it('on a phone there is still a visible way on: the menu, and Back where the page has one', async () => {

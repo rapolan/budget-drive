@@ -20,11 +20,6 @@ vi.mock('@/contexts/TenantContext', async () => (await import('@/test/studentsPa
 
 const LEAVE = 'Leave without saving?';
 const SLOTS = 'POST /availability/find-slots-ranked';
-const PRESETS = {
-  next2Weeks: { start: '2026-12-24', end: '2027-01-06' },
-  thisMonth: { start: '2026-12-01', end: '2026-12-31' },
-  nextMonth: { start: '2027-01-01', end: '2027-01-31' },
-};
 const SLOT = {
   date: '2026-12-28', startTime: '10:00', endTime: '12:00', startTimeLocal: '10:00', endTimeLocal: '12:00', instructorId: 'i-dana', available: true,
   proximityScore: 100, instructorName: 'Dana Kim', instructorZip: '92101', comingFrom: 'home', outsideServiceArea: false,
@@ -95,9 +90,9 @@ const FORMS: Record<string, Form> = {
     name: 'Edit guardian', field: first('First'), typed: 'Pat', empty: 'Bert', save: 'Save Changes', request: 'PUT /guardians/g1', cancel: true,
   },
   'Book a lesson': {
-    form: (close) => <SmartBookingForm preselectedStudent={mia} onCancel={close} onBookingComplete={close} />,
-    name: 'Book a lesson', field: () => screen.getByPlaceholderText(/pickup address/), typed: '1 School Rd, San Diego, CA 92101', empty: '342 Test Ave, San Diego, CA, 92101',
-    save: '', request: 'POST /lessons', cancel: true,
+    form: (close) => <SmartBookingForm onCancel={close} onBookingComplete={close} />,
+    name: 'Book a lesson', field: () => screen.getByRole('textbox', { name: "Student's name, phone or email" }), typed: 'Mia', empty: '',
+    save: '', request: 'POST /lessons', cancel: false,
   },
 };
 const names = Object.keys(FORMS);
@@ -181,7 +176,6 @@ beforeEach(() => {
   installSchool();
   closed.mockClear();
   school.rows = [mia as never];
-  school.answers['GET /availability/date-presets'] = PRESETS;
   school.answers[SLOTS] = [SLOT];
   school.answers['GET /payments/quick-amounts/s-mia-minor'] = {};
   Element.prototype.scrollIntoView = vi.fn();
@@ -458,52 +452,41 @@ describe('dialogs inside the full student form', () => {
 // ---- Booking ------------------------------------------------------------------------------
 
 describe('booking a lesson, step by step', () => {
-  const find = async () => {
-    await press(/find available instructors/i);
-    await act(async () => fireEvent.click(await screen.findByText('Dana Kim')));
-    await screen.findByText(/10:00 AM - 12:00 PM/);
+  const begin = async () => {
+    await show((close) => <SmartBookingForm preselectedStudent={mia} onCancel={close} onBookingComplete={close} />);
+    await screen.findByRole('button', { name: /^10:00 AM/ });
     await settle();
   };
   const choose = async () => {
-    await act(async () => fireEvent.click(screen.getByText(/10:00 AM - 12:00 PM/)));
-    await screen.findByText('Booking Summary');
+    await press(/^10:00 AM/);
+    await press('Continue');
     await settle();
   };
-  const note = () => screen.getByPlaceholderText(/notes for the instructor/);
-  const book = () => screen.getByRole('button', { name: /^(Book|Confirm)/i });
+  const last = () => screen.queryByRole('heading', { name: 'Check and book' });
+  const note = () => screen.getByRole('textbox', { name: 'Note for the instructor' });
+  const book = () => screen.getByRole('button', { name: 'Book lesson' });
 
-  it('Back goes a step back each time and keeps what was chosen; on the first step it closes or asks', async () => {
-    const { field, typed } = await start('Book a lesson');
-    type(field(), typed);
-    await find();
+  it('Back goes a step back each time and keeps what was chosen; on the first step it asks', async () => {
+    await begin();
     await choose();
     type(note(), 'Gate code 12');
     await phoneBack();
     expect(question()).toBeNull();
-    expect(screen.getByText('Dana Kim')).toBeInTheDocument();
-    expect(screen.queryByText('Booking Summary')).toBeNull();
-    await settle();
-    await phoneBack();
-    expect(question()).toBeNull();
-    expect(field()).toHaveValue(typed);
+    expect(last()).toBeNull();
+    expect(screen.getByRole('button', { name: /^10:00 AM.*picked$/ })).toBeInTheDocument();
     await settle();
     await phoneBack();
     expect(question()).toBeInTheDocument();
     await answer('Keep editing');
     // Forward again: the note is still there.
-    await find();
-    await choose();
+    await press('Continue');
     expect(note()).toHaveValue('Gate code 12');
     expect(place).toBe('/page?filter=pay');
     expect(writes().filter((w) => w !== SLOTS)).toEqual([]);
   });
 
-  it('nothing changed: Back through the steps, and then it closes at once', async () => {
-    await start('Book a lesson');
-    await find();
-    await phoneBack();
-    await settle();
-    expect(closed).not.toHaveBeenCalled();
+  it('nothing changed: it closes at once', async () => {
+    await begin();
     await phoneBack();
     expect(question()).toBeNull();
     await onThePage();
@@ -521,24 +504,27 @@ describe('booking a lesson, step by step', () => {
       );
     };
     await show((close) => <Live close={close} />);
-    const { field, typed } = FORMS['Book a lesson'];
     await press('Loaded again');
-    expect(field()).toHaveValue('9 New St, San Diego, CA, 92101');
-    type(field(), typed);
+    expect(screen.getByText('9 New St, San Diego')).toBeInTheDocument();
+    await press('Change the lesson details');
+    await act(async () => fireEvent.click(screen.getByRole('radio', { name: /^Another place/ })));
+    const field = () => screen.getByRole('textbox', { name: 'Address of the other place' });
+    type(field(), '1 School Rd, San Diego, CA 92101');
     await press('Loaded again');
-    expect(field()).toHaveValue(typed);
+    expect(field()).toHaveValue('1 School Rd, San Diego, CA 92101');
+    await press('Show times');
+    await settle();
     await phoneBack();
     expect(question()).toBeInTheDocument();
   });
 
   it.each(['the X', 'Escape'])('%s on the last step asks about the whole form', async (way) => {
-    await start('Book a lesson');
-    await find();
+    await begin();
     await choose();
     await WAYS[way]();
     expect(question()).toBeInTheDocument();
     await answer('Keep editing');
-    expect(screen.getByText('Booking Summary')).toBeInTheDocument();
+    expect(last()).toBeInTheDocument();
     await WAYS[way]();
     await answer('Leave');
     await onThePage();
@@ -548,8 +534,7 @@ describe('booking a lesson, step by step', () => {
     let release!: () => void;
     const until = new Promise<void>((done) => (release = done));
     school.holdWhen = (call) => (call === 'POST /lessons' ? until : undefined);
-    await start('Book a lesson');
-    await find();
+    await begin();
     await choose();
     await act(async () => {
       book().click();
@@ -558,7 +543,7 @@ describe('booking a lesson, step by step', () => {
     for (const way of ['the X', 'Escape', 'Back']) {
       await WAYS[way]();
       await settle();
-      expect(screen.getByText('Booking Summary')).toBeInTheDocument();
+      expect(last()).toBeInTheDocument();
       expect(question()).toBeNull();
     }
     expect(closed).not.toHaveBeenCalled();
@@ -568,8 +553,7 @@ describe('booking a lesson, step by step', () => {
   });
 
   it.each(['the X', 'Escape', 'Back'])('booked: %s just closes, and nothing is left behind', async (way) => {
-    await start('Book a lesson');
-    await find();
+    await begin();
     await choose();
     type(note(), 'Gate code 12');
     await act(async () => book().click());
@@ -583,8 +567,7 @@ describe('booking a lesson, step by step', () => {
   });
 
   it('Book another starts clean: what it kept is not typed again', async () => {
-    await start('Book a lesson');
-    await find();
+    await begin();
     await choose();
     await act(async () => book().click());
     await press(/Book another/i);
@@ -596,8 +579,7 @@ describe('booking a lesson, step by step', () => {
 
   it('a booking that failed keeps the step and the note, and still asks', async () => {
     school.fail['POST /lessons'] = 500;
-    await start('Book a lesson');
-    await find();
+    await begin();
     await choose();
     type(note(), 'Gate code 12');
     await act(async () => book().click());

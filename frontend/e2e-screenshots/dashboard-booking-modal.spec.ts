@@ -6,7 +6,7 @@ import { test, type Page } from '@playwright/test';
  *
  * 1. "Book a lesson" (at the top, and on a day without lessons)
  *    previously navigated to /lessons; they now open SmartBookingForm
- *    in place on the dashboard, using the shared ModalShell chrome.
+ *    in place on the dashboard, as a window of its own.
  * 2. The create-student modal's "Book Lesson" follow-up (only shown once
  *    onBookLesson is wired up - it wasn't, on Dashboard, before this fix)
  *    opens the same in-place modal with the just-created student
@@ -31,6 +31,12 @@ for (const theme of ['light', 'dark'] as const) {
     await page.goto('/dashboard');
     await setTheme(page, theme);
     await page.waitForTimeout(800);
+    // A new school's setup is over it.
+    const later = page.getByRole('button', { name: 'Finish later' });
+    if (await later.isVisible()) {
+      await later.click();
+      await page.waitForURL((url) => url.pathname !== '/onboarding');
+    }
 
     const urlBefore = page.url();
     await page.getByRole('button', { name: 'Book a lesson' }).first().click();
@@ -39,7 +45,7 @@ for (const theme of ['light', 'dark'] as const) {
     if (page.url() !== urlBefore) {
       throw new Error(`Book a lesson navigated away (from ${urlBefore} to ${page.url()}) instead of opening a modal in place`);
     }
-    await page.getByText('Smart Booking').waitFor({ state: 'visible' });
+    await page.getByText('Who is the lesson for?').waitFor({ state: 'visible' });
 
     await page.screenshot({
       path: `e2e-screenshots/__screenshots__/dashboard-booking-modal-inplace-${theme}.png`,
@@ -55,6 +61,12 @@ for (const theme of ['light', 'dark'] as const) {
     await page.goto('/dashboard');
     await setTheme(page, theme);
     await page.waitForTimeout(800);
+    // A new school's setup is over it.
+    const later = page.getByRole('button', { name: 'Finish later' });
+    if (await later.isVisible()) {
+      await later.click();
+      await page.waitForURL((url) => url.pathname !== '/onboarding');
+    }
 
     await page.getByRole('button', { name: 'Add a student' }).click();
     await page.waitForTimeout(600);
@@ -77,8 +89,7 @@ for (const theme of ['light', 'dark'] as const) {
     await bookLessonButton.click();
     await page.waitForTimeout(600);
 
-    await page.getByText('Smart Booking').waitFor({ state: 'visible' });
-    await page.getByText(`Playwright BookLessonSpec${rand}`).waitFor({ state: 'visible' });
+    await page.getByRole('heading', { name: `Book Playwright BookLessonSpec${rand}` }).waitFor({ state: 'visible' });
 
     await page.screenshot({
       path: `e2e-screenshots/__screenshots__/dashboard-create-then-book-${theme}.png`,

@@ -4,9 +4,9 @@ import { test, type Page } from '@playwright/test';
  * Live verification of the new in-place Reschedule flow (Group B of the
  * lesson-edit-redesign) against the real running dev app and real
  * Postgres - not mocks. Confirms: the Reschedule button appears only on a
- * future scheduled lesson, clicking it opens SmartBookingForm with the
- * student locked, a real availability search runs, picking a new slot and
- * confirming updates the SAME lesson row (not a new one), and the Lessons
+ * future scheduled lesson, clicking it opens "Move a lesson" with the
+ * student given, a real availability search runs, picking a new time and
+ * moving updates the SAME lesson row (not a new one), and the Lessons
  * list reflects the new date/time afterward.
  *
  * Requires both dev servers already running (backend :4000, frontend
@@ -51,46 +51,20 @@ test('Reschedule a real scheduled lesson in place - same lesson id, new date/tim
   await page.getByRole('dialog', { name: 'Lesson details' }).getByRole('button', { name: /reschedule/i }).click();
   await page.waitForTimeout(600);
 
-  // Student should be shown locked (read-only card, no search box, no
-  // "Change" button) - confirms existingLesson mode, not a blank new booking.
-  const card = page.locator('.overflow-y-auto.rounded-3xl').first();
-  await card.waitFor({ state: 'visible' });
-  const changeButton = card.getByRole('button', { name: /^change$/i });
-  if (await changeButton.count() > 0) {
-    throw new Error('Student is shown as changeable - reschedule mode did not lock the student as expected');
-  }
-
-  // Run the real availability search.
-  const findButton = card.getByRole('button', { name: /find available/i });
-  await findButton.waitFor({ state: 'visible' });
-  await findButton.click();
-  await page.waitForTimeout(2000);
-
-  // Pick the first available slot shown - slots are grouped by instructor
-  // behind a collapsed "#1 <name> ... N available slots" header that must
-  // be clicked to expand before any individual slot button is visible.
-  const slotHeading = card.getByText(/available time slots/i);
-  await slotHeading.waitFor({ state: 'visible', timeout: 15_000 });
-
-  const firstGroupHeader = card.locator('button').filter({ hasText: /available slots/i }).first();
-  await firstGroupHeader.waitFor({ state: 'visible', timeout: 15_000 });
-  await firstGroupHeader.click();
-  await page.waitForTimeout(400);
-
-  const firstSlot = card.locator('button').filter({ hasText: /AM|PM/i }).first();
-  await firstSlot.waitFor({ state: 'visible', timeout: 10_000 });
-  const slotText = await firstSlot.textContent();
+  // The student is given and the times are there at once (docs/ARCHITECTURE.md §117).
+  const form = page.getByRole('dialog', { name: /^Move a lesson for / });
+  await form.getByText('Now booked').waitFor({ state: 'visible' });
+  if (await form.getByRole('button', { name: 'Another student' }).count() > 0) throw new Error('The student of a lesson that is moved can be changed');
+  const firstSlot = form.locator('[data-time]').first();
+  await firstSlot.waitFor({ state: 'visible', timeout: 15_000 });
+  const slotText = await firstSlot.getAttribute('aria-label');
   await firstSlot.click();
-
-  // Confirm step - submit.
-  const confirmButton = card.getByRole('button', { name: /confirm booking/i });
-  await confirmButton.waitFor({ state: 'visible' });
-  await confirmButton.click();
+  await form.getByRole('button', { name: 'Move the lesson' }).click();
   await page.waitForTimeout(1500);
 
   // Modal should close (onBookingComplete fires immediately for
   // reschedule - no "Book Another" success screen).
-  const stillOpen = await card.isVisible().catch(() => false);
+  const stillOpen = await form.isVisible().catch(() => false);
   if (stillOpen) {
     throw new Error('Reschedule modal still open after confirming - expected it to close immediately');
   }

@@ -268,16 +268,17 @@ test('book from an open time, mark, reschedule and cancel: the calendar follows'
   const [, instructor] = label.match(/for (.+?) on /)!;
   await openTimes.last().click();
   const form = page.getByRole('dialog', { name: 'Book a lesson' });
-  await expect(form).toContainText(instructor);
-  await form.getByPlaceholder(/search/i).first().fill('Joy');
-  await form.getByText('Joy Lane').first().click();
-  await settle(page);
+  await form.getByRole('textbox', { name: "Student's name, phone or email" }).fill('Joy');
   await shot('2-book-form');
-  await form.getByRole('button', { name: 'Continue' }).click();
+  await form.getByRole('button', { name: /^Joy Lane/ }).click();
+  const check = page.getByRole('dialog', { name: 'Book a lesson for Joy Lane' });
+  await expect(check).toContainText(instructor);
   await settle(page);
   await shot('3-book-confirm');
-  await form.getByRole('button', { name: /confirm booking/i }).dblclick();
-  await expect(form).toHaveCount(0);
+  await check.getByRole('button', { name: 'Book lesson' }).dblclick();
+  await expect(check.getByRole('heading', { name: 'Lesson booked' })).toBeVisible();
+  await check.getByRole('button', { name: 'Done' }).click();
+  await expect(check).toHaveCount(0);
   await expect(table.getByRole('button', { name: new RegExp(`^Joy Lane,.*with ${instructor}, upcoming$`) })).toBeVisible();
   await expect(openTimes).toHaveCount(before - 1);
   await settle(page);
@@ -310,16 +311,17 @@ test('book from an open time, mark, reschedule and cancel: the calendar follows'
   const from = (await moving.getAttribute('aria-label'))!;
   await moving.click();
   await page.getByRole('dialog', { name: 'Lesson details' }).getByRole('button', { name: /reschedule/i }).click();
-  const move = page.getByRole('dialog', { name: 'Reschedule a lesson' });
-  await move.getByRole('button', { name: /find available/i }).click();
+  const move = page.getByRole('dialog', { name: 'Move a lesson for Joy Lane' });
+  await expect(move.locator('[data-time]').first()).toBeVisible();
   await settle(page);
   await shot('8-reschedule-times');
-  await move.getByRole('button', { name: new RegExp(`${instructor}.*available slots`) }).click();
-  // A later week: the first ones offered may be inside the notice period.
-  await move.getByRole('button', { name: /\d:\d\d [AP]M/ }).nth(12).click();
+  // The next week: the first ones offered may be inside the notice period.
+  await move.getByRole('button', { name: 'The week after' }).click();
+  await settle(page);
+  await move.locator('[data-time]').last().click();
   await shot('8b-reschedule-confirm');
   sent.length = 0;
-  await move.getByRole('button', { name: /confirm/i }).dblclick();
+  await move.getByRole('button', { name: 'Move the lesson' }).dblclick();
   await expect(move).toHaveCount(0);
   await settle(page);
   await expect(page.getByRole('button', { name: from })).toHaveCount(0);

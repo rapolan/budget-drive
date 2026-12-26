@@ -10,15 +10,15 @@ import path from 'path';
  * screenshots, not a regression suite.
  *
  * Runs against `npm run local-env` (fake data, backend :4100, frontend
- * :5273). Uses the fake student Marcus Lee (saved ZIP 90001). WRITES: one
- * lesson per viewport for Marcus Lee, picked up at the fake address
+ * :5273). Uses the fake student Olivia Martin (saved ZIP 90002). WRITES: one
+ * lesson per viewport for Olivia Martin, picked up at the fake address
  * "12345 Poway Rd, Poway, CA 92064". Logs in as the local owner; the
  * password is read from the launcher's own summary file, never written here.
  *
  *   npx playwright test -c playwright.pickup-zip.config.ts
  */
 
-const STUDENT_NAME = 'Marcus Lee';
+const STUDENT_NAME = 'Olivia Martin';
 const OUT = 'e2e-screenshots/__screenshots__/pickup-zip';
 
 test.describe.configure({ mode: 'serial' });
@@ -40,64 +40,54 @@ async function signIn(page: Page) {
   await page.waitForURL((url) => !url.pathname.startsWith('/login'));
 }
 
-async function openBookingWizard(page: Page) {
-  await page.goto('/students');
-  await page.getByPlaceholder(/search students and guardians/i).fill(STUDENT_NAME);
-  await page.getByText(STUDENT_NAME, { exact: true }).first().click();
-  // The student modal's own header button: "Book" on a phone, "Book Lesson" wider.
-  await page.getByRole('button', { name: /^Book( Lesson)?$/ }).click();
-  await page.getByText('Smart Booking').waitFor({ state: 'visible' });
+async function openDetails(page: Page) {
+  await page.getByRole('button', { name: /lesson details/i }).first().click();
+  await page.getByRole('radio', { name: /^Another place/ }).check();
+  return page.getByRole('textbox', { name: 'Address of the other place' });
 }
-
-const pickup = (page: Page) => page.getByPlaceholder(/enter pickup address/i);
-
-async function shoot(page: Page, name: string, focus: ReturnType<Page['locator']>) {
-  await focus.scrollIntoViewIfNeeded();
-  await page.waitForTimeout(300); // let the hint settle after typing
-  await page.screenshot({ path: `${OUT}-${name}.png` });
-}
+const show = async (page: Page) => {
+  const asked = page.waitForRequest((r) => r.url().endsWith('/find-slots-ranked'));
+  await page.getByRole('button', { name: 'Show times' }).click();
+  return (await asked).postDataJSON().pickupZip;
+};
 
 for (const [label, viewport] of [
   ['375', { width: 375, height: 812 }],
-  ['desktop', { width: 1280, height: 900 }],
+  ['desktop', { width: 1366, height: 900 }],
 ] as const) {
   test(`booking with a 5-digit street number, then an address with no ZIP (${label})`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await signIn(page);
-    await openBookingWizard(page);
+    await page.goto('/lessons');
+    await page.getByRole('button', { name: /^Book( a lesson)?$/ }).filter({ visible: true }).first().click();
+    await page.getByRole('textbox', { name: "Student's name, phone or email" }).fill(STUDENT_NAME);
+    await page.getByRole('button', { name: new RegExp(`^${STUDENT_NAME}`) }).click();
+    await page.locator('[data-time]').first().waitFor();
 
-    // 1. Street number 12345, ZIP 92064: the ZIP is read, not the street number.
-    await pickup(page).fill('12345 Poway Rd, Poway, CA 92064');
-    await expect(page.getByText('Zip code detected: 92064')).toBeVisible();
-    await expect(page.getByText('Zip code detected: 12345')).toHaveCount(0);
-    await shoot(page, `1-street-number-${label}`, pickup(page));
+    // 1. Street number 12345, ZIP 92064: the ZIP is what is searched for.
+    await (await openDetails(page)).fill('12345 Poway Rd, Poway, CA 92064');
+    await page.screenshot({ path: `${OUT}-1-street-number-${label}.png` });
+    expect(await show(page)).toBe('92064');
+    await page.locator('[data-time]').first().waitFor();
 
-    // 2. Ranked times for that pickup.
-    await page.getByRole('button', { name: /find available/i }).click();
-    await page.getByText(/available time slots/i).waitFor();
-    await page.locator('button', { hasText: /available slots/i }).first().click();
-    const times = page.getByText(/\d{1,2}:\d{2} (AM|PM) - \d{1,2}:\d{2} (AM|PM)/i);
-    await times.first().waitFor();
-    await page.screenshot({ path: `${OUT}-2-ranked-${label}.png` });
+    // 2. No ZIP in the next address: the old 92064 does not stay, it is Olivia's
+    //    own again.
+    await (await openDetails(page)).fill('10500 Main St, Poway');
+    // Another length too: the times for 90002 are known from the start and would not be asked for.
+    await page.getByText('1 hour', { exact: true }).click();
+    expect(await show(page)).toBe('90002');
 
-    // 3. Book it (the last offered time - least likely to be taken already).
-    await times.last().click();
-    await page.getByText('Booking Summary').waitFor();
-    await expect(page.getByText('12345 Poway Rd, Poway, CA 92064').first()).toBeVisible();
-    await page.getByRole('button', { name: /confirm booking/i }).click();
-    await page.getByText('Lesson Booked!').waitFor();
+    // 3. Book it at the first address.
+    await (await openDetails(page)).fill('12345 Poway Rd, Poway, CA 92064');
+    await page.getByRole('button', { name: 'Show times' }).click();
+    await expect(page.getByTestId('times-busy')).toHaveCount(0);
+    await page.locator('[data-time]').last().click();
+    const next = page.getByRole('button', { name: 'Continue' });
+    if (await next.isVisible()) await next.click();
+    await expect(page.getByText('12345 Poway Rd, Poway').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Book lesson', exact: true }).click();
+    await page.getByRole('heading', { name: 'Lesson booked' }).waitFor();
     await page.screenshot({ path: `${OUT}-3-booked-${label}.png` });
-
-    // 4. Book another, and change the pickup to an address with no ZIP: the
-    //    old 92064 must not stay - it falls back to Marcus's saved 90001.
-    await page.getByRole('button', { name: /book another lesson/i }).click();
-    await pickup(page).waitFor();
-    await pickup(page).fill('12345 Poway Rd, Poway, CA 92064');
-    await expect(page.getByText('Zip code detected: 92064')).toBeVisible();
-    await pickup(page).fill('10500 Main St, Poway');
-    await expect(page.getByText('Zip code detected: 90001')).toBeVisible();
-    await expect(page.getByText('Zip code detected: 92064')).toHaveCount(0);
-    await shoot(page, `4-no-zip-falls-back-${label}`, pickup(page));
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(0);
