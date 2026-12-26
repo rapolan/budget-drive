@@ -28,7 +28,6 @@ import { useOpenTimes } from '@/hooks/useOpenTimes';
 import { useSamePlace } from '@/hooks/useSamePlace';
 import { useSchoolClock } from '@/hooks/useSchoolClock';
 import { useSessionState } from '@/hooks/useSessionState';
-import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 import { useToast } from '@/hooks/useToast';
 import type { HomeLesson } from '@/utils/homeDay';
 import {
@@ -71,7 +70,6 @@ export const LessonsPage: React.FC = () => {
   // server would refuse.
   const canWrite = isOffice(user?.role);
   const { toasts, success, removeToast } = useToast();
-  useSwipeNavigation();
 
   const [saved, setView] = useSessionState<string>('lessons-view-mode', 'week');
   const [savedInstructor, setInstructor] = useSessionState<string>('lessons-calendar-instructor-filter', ALL);

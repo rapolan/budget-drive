@@ -52,7 +52,7 @@ export const WeekGrid: React.FC<WeekGridProps> = ({ label, dates, today, rows, l
 
   return (
     <div className="page-card overflow-hidden pb-2.5 pl-3.5 pr-3.5">
-      <div className="max-h-[max(320px,calc(100dvh-128px))] overflow-auto [scroll-padding:40px_0_0_116px]">
+      <div className="max-h-[max(320px,calc(100dvh-128px))] overflow-auto overscroll-x-contain [scroll-padding:40px_0_0_116px]">
         <table aria-label={label} className="w-full table-fixed border-separate border-spacing-0" style={{ minWidth: 116 + dates.length * 118 }}>
           <thead>
             <tr>

@@ -5,7 +5,6 @@ import { vehiclesApi } from '@/api';
 import type { Vehicle } from '@/types';
 import { VehicleModal } from '@/components/vehicles/VehicleModal';
 import { EmptyState, LoadingSpinner, BackButton, PageHeader } from '@/components/common';
-import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 import { useSessionState } from '@/hooks/useSessionState';
 import { Button } from '@/components/common/Button';
 
@@ -13,8 +12,6 @@ type ViewMode = 'table' | 'cards';
 const isViewMode = (v: string): v is ViewMode => v === 'table' || v === 'cards';
 
 export const VehiclesPage: React.FC = () => {
-  // Enable swipe-to-go-back on mobile
-  useSwipeNavigation();
   const [searchTerm, setSearchTerm] = useState('');
   const [viewMode, setViewMode] = useSessionState<ViewMode>('vehicles-view-mode', 'table', isViewMode);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -258,7 +255,7 @@ export const VehiclesPage: React.FC = () => {
       {/* Table */}
       {viewMode === 'table' && (
       <div className="page-card">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto overscroll-x-contain">
           <table className="min-w-full divide-y divide-edge">
           <thead className="bg-surface2">
             <tr>

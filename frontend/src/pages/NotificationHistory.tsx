@@ -8,12 +8,9 @@ import { useQuery } from '@tanstack/react-query';
 import { Bell, RefreshCw, AlertCircle, CheckCircle, XCircle, Mail, Clock } from 'lucide-react';
 import { getNotificationHistory, processNotificationQueue } from '../api/notifications';
 import { BackButton, PageHeader } from '@/components/common';
-import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 import { Button } from '@/components/common/Button';
 
 export default function NotificationHistory() {
-  // Enable swipe-to-go-back on mobile
-  useSwipeNavigation();
   const [isProcessing, setIsProcessing] = useState(false);
   const [filterStatus, setFilterStatus] = useState<'all' | 'sent' | 'failed'>('all');
 
@@ -186,7 +183,7 @@ export default function NotificationHistory() {
               <p className="text-sm mt-2">Notifications will appear here once lessons are booked</p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto overscroll-x-contain">
               <table className="min-w-full divide-y divide-edge">
                 <thead className="bg-surface2">
                   <tr>

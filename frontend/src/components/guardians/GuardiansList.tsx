@@ -64,7 +64,7 @@ export const GuardiansList: React.FC<GuardiansListProps> = ({ onSelect }) => {
       </div>
 
       {/* List */}
-      <div className="page-card overflow-x-auto">
+      <div className="page-card overflow-x-auto overscroll-x-contain">
         <table className="min-w-full divide-y divide-white/20">
           <thead className="bg-surface/8">
             <tr>

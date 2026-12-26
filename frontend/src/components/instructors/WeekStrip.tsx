@@ -26,7 +26,7 @@ export const WeekStrip: React.FC<WeekStripProps> = ({ lessons, tenantToday, sele
   });
 
   return (
-    <div className="flex gap-2 overflow-x-auto pb-1 mb-4" role="tablist" aria-label="Week ahead">
+    <div className="flex gap-2 overflow-x-auto overscroll-x-contain pb-1 mb-4" role="tablist" aria-label="Week ahead">
       {days.map((day) => {
         const isSelected = day.dateStr === selectedDate;
         return (

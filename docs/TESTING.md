@@ -1820,7 +1820,7 @@ Afterwards, stop both servers, drop the throwaway database, and confirm ports 41
 
 **Result (2026-12-02, Rob, iPhone, Safari and Brave): passed.**
 - Every screen on the list scrolls properly, with no stuck swipes.
-- Swipes starting on tables, including Payments, don't stick sideways, so the `overflow-x-auto` table wrappers were left unchanged.
+- Swipes starting on tables, including Payments, don't stick sideways, so the `overflow-x-auto` table wrappers were left unchanged. (Since §2.155 they also have `overscroll-x-contain`.)
 - No Android phone was tested.
 
 ### 2.93 Login sessions: 12-hour tokens, sign out everywhere (fix/session-tokens)
@@ -4262,6 +4262,32 @@ It sets the pictures' day of 18 lessons with the school's clock in the morning, 
 3. Open the full form in one browser. In another, change the notes and save. Now change the street in the first and save. **Pass looks like:** both changes on the page.
 4. In Contact and address type another student's email and save. **Pass looks like:** "Another student already has this email" under the field, without a name.
 5. Empty the second contact's three fields and save. **Pass looks like:** it is gone from the page, and the first one is still there.
+
+---
+
+### 2.155 A swipe in the middle of the screen goes nowhere (fix/swipe-back)
+
+**Automated:** `cd frontend && npx vitest run src/pages/swipeBack src/__tests__/noSwipeNavigation` (also with `TZ=America/Los_Angeles`)
+
+- `swipeBack.test.tsx`: on each of the seven pages a quick slide to the right in the middle, on what filters it, on its table and on a dialog over it goes nowhere, and what was typed is still there. The menu is there on a phone, and Back where the page has one. The browser's Back closes a panel first, asks about unsaved changes, and then leaves.
+- `noSwipeNavigation.test.ts`: no code goes anywhere from a touch, and every row that slides sideways keeps the slide at its end.
+
+**In a browser with touch**, at 320px and 375px (Chromium's own swipe is switched off, see ARCHITECTURE.md §114):
+```
+cd backend && RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env
+cd frontend && npx playwright test -c playwright.swipe-back.config.ts --trace off
+```
+**Pass looks like:** 22 passed.
+
+**By hand on a real iPhone (Safari) and a real Android phone (Chrome).** Only this shows what the phone itself does. Before each step open Home and then the page, so that there is a page to go back to.
+1. Students: slide the filter pills to the end, on past it, back to the start and on past that, quickly and slowly. **Pass looks like:** still Students.
+2. Instructors and Vehicles: the same with the table. **Pass looks like:** still the same page.
+3. On all seven pages slide a finger to the right from the middle of the screen, once short and quick and once nearly across it. **Pass looks like:** still the same page. If the long one goes back, it is the phone's browser: note the phone and the browser.
+4. Vehicles, Add Vehicle, type a make, and slide to the right over the form. **Pass looks like:** the form is open, with the make.
+5. Swipe from the left edge of the screen (Android: with gesture navigation on). **Pass looks like:** one page back, not two.
+6. Open a student, Contact and address, Edit, change the phone and swipe from the edge. **Pass looks like:** "Leave without saving?".
+7. Scroll Students up and down, also with the finger starting on the pills. **Pass looks like:** the page scrolls as before.
+8. Pull down at the top of Students. **Pass looks like:** the same as before this change.
 
 ---
 
