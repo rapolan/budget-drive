@@ -4934,6 +4934,8 @@ The address, the view, the day, the filters and the search stay. Nothing is load
 
 No answer from the server ("it may have been saved") doesn't count as booked: the page stays where it was.
 
+**Known limit, older than this:** right after "Lesson booked" the form takes its earlier steps out of the browser's history (`useBackCloses`, §104). A Back in that instant, on a slow phone, is used up by it: the form stays open and a second Back closes it.
+
 No migration, no new dependency, no backend change.
 
 Tests: TESTING.md §2.161.

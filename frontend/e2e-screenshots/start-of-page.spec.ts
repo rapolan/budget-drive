@@ -114,16 +114,27 @@ async function book(page: Page, who: Made) {
     await search.fill(who.fullName);
     await button(page, new RegExp(`^${who.fullName}`)).click();
   }
-  await chooseTime(page);
-  if (await button(page, 'Continue').isVisible()) await button(page, 'Continue').click();
-  await button(page, 'Book lesson').click();
-  await expect(page.getByRole('heading', { name: 'Lesson booked' })).toBeFocused();
+  const booked = page.getByRole('heading', { name: 'Lesson booked' });
+  const refused = page.getByText(/^Nothing was booked\./).filter({ visible: true }).first();
+  // The tests beside this one book too: when the time or the car was just taken, another one.
+  for (let tries = 0; tries < 5; tries += 1) {
+    await chooseTime(page);
+    if (await button(page, 'Continue').isVisible()) await button(page, 'Continue').click();
+    await button(page, 'Book lesson').click();
+    await expect(booked.or(refused).first()).toBeVisible();
+    if (await booked.isVisible()) break;
+  }
+  await expect(booked).toBeFocused();
 }
 
 type Way = 'Done' | 'the X' | 'Escape' | 'Back';
 const leave = async (page: Page, way: Way) => {
   if (way === 'Escape') await page.keyboard.press('Escape');
-  else if (way === 'Back') await page.evaluate(() => window.history.back());
+  else if (way === 'Back') {
+    // The form takes its earlier steps out of the history first. A Back in that instant is used up by it (ARCHITECTURE.md §120, known limit).
+    await page.waitForFunction(() => window.history.state?.usr?.over === 1);
+    await page.evaluate(() => window.history.back());
+  }
   else await button(page, way === 'Done' ? 'Done' : 'Close').click();
 };
 
@@ -235,6 +246,8 @@ async function start(browser: Browser, width: number, from: From, who: Made) {
   const page = await newPage(browser, width, HEIGHT[width]);
   if (from.students) await page.addInitScript((view) => localStorage.setItem('students_view', view), from.students);
   await page.goto(from.url(who));
+  // "less than a minute ago" becomes "1 minute ago" during the test: on one line, so that no row gets another height.
+  if (from.students) await page.addStyleTag({ content: 'main td:last-child span { white-space: nowrap !important }' });
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await loaded(page);
   await from.choose?.(page);
@@ -288,9 +301,11 @@ for (const width of [PHONE, 1366])
 async function lessonFor(request: APIRequestContext, who: Made) {
   const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
   // Far from the weeks the forms are booked in.
-  const from = 42 + test.info().parallelIndex * 7;
-  const found = await (await request.post(`${API}/availability/find-slots-ranked`, { headers: headers(), data: { studentId: who.id, startDate: day(from), endDate: day(from + 6), duration: 120, pickupZip: '90001' } })).json();
-  const slot = found.data[Math.floor(Math.random() * found.data.length)];
+  let from = 42 + test.info().parallelIndex * 7;
+  const find = async () => (await (await request.post(`${API}/availability/find-slots-ranked`, { headers: headers(), data: { studentId: who.id, startDate: day(from), endDate: day(from + 6), duration: 120, pickupZip: '90001' } })).json()).data;
+  let found = await find();
+  for (; found.length === 0 && from < 90; found = await find()) from += 7;
+  const slot = found[Math.floor(Math.random() * found.length)];
   const res = await request.post(`${API}/lessons`, {
     headers: headers(),
     data: { studentId: who.id, instructorId: slot.instructorId, date: slot.date, startTime: `${slot.startTimeLocal}:00`, endTime: `${slot.endTimeLocal}:00`, duration: 120, cost: 70, pickupAddress: '1 Test St, Los Angeles, CA, 90001', lessonType: 'behind_wheel', vehicleId: null, lessonNumber: 1 },
