@@ -145,7 +145,7 @@ describe('student email optional for minors, required for adults', () => {
       .set('Authorization', `Bearer ${token}`)
       .send(adultPayload({ email: 'shared@example.com' }));
 
-    expect(res.status).toBe(400);
+    expect([res.status, res.body.error]).toEqual([409, 'Another student already has this email']);
   });
 
   it('two students of any age sharing a non-null email are rejected (the partial index does not special-case age)', async () => {
@@ -164,7 +164,7 @@ describe('student email optional for minors, required for adults', () => {
       .set('Authorization', `Bearer ${token}`)
       .send(minorPayload({ email: 'shared@example.com' }));
 
-    expect(res.status).toBe(400);
+    expect([res.status, res.body.error]).toEqual([409, 'Another student already has this email']);
   });
 
   it('updating an adult student email to empty is rejected', async () => {

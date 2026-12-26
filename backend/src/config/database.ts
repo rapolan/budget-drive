@@ -47,6 +47,18 @@ pool.on('error', (err) => {
   process.exit(-1);
 });
 
+/**
+ * A failed query as it is logged. When Postgres refuses a row it puts the row
+ * itself in `detail` ("Failing row contains (...)"), and values can be in
+ * `where`: a student's contacts, address and birth date. Those stay out of the
+ * log (docs/ARCHITECTURE.md §113); the code, constraint and column stay in it.
+ */
+const withoutValues = (error: unknown): unknown => {
+  if (!(error instanceof Error)) return error;
+  const { detail: _detail, where: _where, ...rest } = error as Error & { detail?: unknown; where?: unknown };
+  return { ...rest, message: error.message, stack: error.stack };
+};
+
 // Helper function to query database
 export const query = async (text: string, params?: any[]) => {
   const start = Date.now();
@@ -60,7 +72,7 @@ export const query = async (text: string, params?: any[]) => {
 
     return res;
   } catch (error) {
-    console.error('Database query error:', error);
+    console.error('Database query error:', withoutValues(error));
     throw error;
   }
 };

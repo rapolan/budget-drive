@@ -3,17 +3,20 @@
  */
 
 /**
- * Converts a snake_case string to camelCase
+ * Converts a snake_case string to camelCase. A number between two words is a
+ * word too: emergency_contact_2_phone -> emergencyContact2Phone (§113).
  */
 export function snakeToCamel(str: string): string {
-  return str.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
+  return str.replace(/_([a-z0-9])/g, (_, first) => first.toUpperCase());
 }
 
 /**
- * Converts a camelCase string to snake_case
+ * Converts a camelCase string to snake_case, as the columns are named: a
+ * number followed by another word stands alone (emergency_contact_2_phone), a
+ * number at the end belongs to its word (address_line1).
  */
 export function camelToSnake(str: string): string {
-  return str.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+  return str.replace(/[0-9]+(?=[A-Z])|[A-Z]/g, (part) => `_${part.toLowerCase()}`);
 }
 
 /**

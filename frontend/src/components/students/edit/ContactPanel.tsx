@@ -13,8 +13,9 @@ import { EditGuardianForm } from './EditGuardianForm';
 import { Field, Group } from './fields';
 import { GuardianList } from './GuardianList';
 import { PanelForm, PanelShell } from './PanelShell';
+import { pickupUnused, withOldAddress } from './studentChanges';
 import type { PanelProps } from './StudentEditPanel';
-import { TRY_AGAIN, useEditForm } from './useEditForm';
+import { useEditForm } from './useEditForm';
 import { useLeaving } from './useLeaving';
 import { useSaveStudent } from './useSaveStudent';
 
@@ -69,12 +70,10 @@ export const ContactPanel: React.FC<PanelProps & { addGuardian?: boolean }> = ({
         }),
       };
     },
-    // The pickup address isn't in view, or in use, without its box ticked.
-    unused: (key, values) => !values.pickupAddressDifferentFromHome && (ADDRESS.pickup as readonly string[]).includes(key),
-    // An old record can hold the address in one line too, which would come back in its place.
-    send: (values, changed) => (changed.includes('addressLine1') && !values.addressLine1.trim() && student.address ? send({ ...values, address: '' }, [...changed, 'address']) : send(values, changed)),
-    fieldOf: (said) => (/^email/i.test(said) ? 'email' : undefined),
-    noReason: (changed) => (changed.includes('email') ? `${TRY_AGAIN} If it keeps failing, check whether another student already has this email.` : TRY_AGAIN),
+    unused: pickupUnused,
+    send: (values, changed) => send(...withOldAddress(values, changed, student.address)),
+    // "Email is required ...", "Another student already has this email".
+    fieldOf: (said) => (/\bemail\b/i.test(said) ? 'email' : undefined),
     onDone: (sent) => (sent ? onSaved('Contact and address saved') : onClose()),
   });
 

@@ -4555,9 +4555,40 @@ Editing someone who also belongs to another student names that student. The Save
 - **Lesson window:** its buttons wrap, so "Cancel lesson" is on the screen at 320px.
 - **Order of the page:** laptop left Lessons, Notes, Payments, History; right Contact, Permit, Programs. Phone: Notes directly after Lessons, with the start of the note.
 
-`useVisibleArea` keeps Save above the phone's keyboard. No migration, no new dependency, and nothing about the server changed.
+`useVisibleArea` keeps Save above the phone's keyboard. No migration, no new dependency, and nothing about the server changed. `StudentModal` has saved only what was changed since §113.
 
 Tests: TESTING.md §2.153.
+
+---
+
+## 113. The second emergency contact, and the full form saves only what changed (fix/second-emergency-contact)
+
+**Before:** the second emergency contact was saved, but every read sent it as `emergencyContact_2FirstName`, `emergencyContact_2LastName` and `emergencyContact_2Phone`, because `snakeToCamel` skipped a "_" before a digit. No page knew those names, so none showed it. The full form (`StudentModal`) took it for empty and sent `''` for all three with every save, which erased it.
+
+**Now:**
+
+- **Names.** `snakeToCamel` converts "_" before a letter or a digit. Checked in the schema and in every query: only `students.emergency_contact_2_first_name`, `_last_name` and `_phone` have "_" before a digit, so no other answer changed. `camelToSnake` (which nothing calls) is its exact way back, also for `address_line1`. `caseConversion.test.ts` takes every column of every migration there and back.
+- **The full form sends only what was changed** when a student exists, with the helpers of the panels (§112): the comparison of `useEditForm` and the body of `changesOf`. Emptied is `null`. Nothing changed: it closes without a request. It compares with the student as the form opened, so it never puts back what a colleague changed meanwhile. Creating a student is unchanged.
+- **The form also shows a second contact when there is no first one.**
+
+### An email another student has
+
+`(tenant_id, email)` stays unique in the database (`idx_students_email_tenant`, exact text). Creating and updating a student now answer **409 "Another student already has this email"**, and never say who. `studentService` asks before it saves; if two saves arrive at the same moment, the database refuses one and that becomes the same 409. The same email at another school is still allowed. The contact panel shows the reason at the email field. An email sent as `''` is stored as `null`, so two students without one never collide.
+
+### Privacy
+
+- An instructor still gets no second emergency contact on any route, under the old or the new names: an instructor's answers are built from a list of allowed fields (§72). The calendar link still has the first contact's phone where §93 says so, and never the second.
+- When the database refuses a row, Postgres sends the whole row back in the error's `detail`. `config/database.ts` no longer logs `detail` and `where`. The code, constraint, table and column are still logged.
+
+### What was erased
+
+Nothing is restored or guessed. The app keeps no copy of the old values, so a contact that the full form erased cannot be brought back from it. A backup (§75) from before that save would still have it. A contact that was never overwritten shows again by itself.
+
+A browser tab that was opened before this version still runs the old form, and can still erase a contact until it is reloaded.
+
+No migration and no new dependency.
+
+Tests: TESTING.md §2.154.
 
 ---
 

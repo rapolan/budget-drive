@@ -86,6 +86,23 @@ const emptyToNull = (value: any): any => {
   return value === '' ? null : value;
 };
 
+/** Says nothing about whose it is. */
+export const EMAIL_TAKEN_MESSAGE = 'Another student already has this email';
+
+/** One student per email in a school: the same comparison as the database's own rule. */
+async function refuseTakenEmail(db: Queryable, tenantId: string, email: string, exceptStudentId?: string): Promise<void> {
+  const { rows } = await db.query('SELECT id FROM students WHERE email = $1 AND tenant_id = $2', [email, tenantId]);
+  if (rows.some((row) => (row as { id: string }).id !== exceptStudentId)) {
+    throw new AppError(EMAIL_TAKEN_MESSAGE, 409);
+  }
+}
+
+/** Two saves at the same moment both pass the check above; the database refuses the second. */
+const asEmailTaken = (error: unknown): unknown => {
+  const { code, constraint } = (error ?? {}) as { code?: string; constraint?: string };
+  return code === '23505' && constraint === 'idx_students_email_tenant' ? new AppError(EMAIL_TAKEN_MESSAGE, 409) : error;
+};
+
 /**
  * Attach computed progress to a batch of students in a single extra query
  * (not N+1) - the single source of truth for progress, per computeStudentProgress,
@@ -675,20 +692,7 @@ export const createStudent = async (
     // identical TOCTOU-avoidance reasoning) - only when an email was
     // actually provided (multiple students may share a null email, per the
     // partial unique index on (tenant_id, email)).
-    if (data.email) {
-      const existing = await client.query(
-        'SELECT id FROM students WHERE email = $1 AND tenant_id = $2',
-        [data.email, tenantId]
-      );
-
-      if (existing.rows.length > 0) {
-        logger.warn('Duplicate student email detected', {
-          tenantId,
-          email: data.email,
-        });
-        throw new AppError('Student with this email already exists', 400);
-      }
-    }
+    if (data.email) await refuseTakenEmail(client, tenantId, data.email);
 
     const result = await client.query(
       `INSERT INTO students (
@@ -791,8 +795,9 @@ export const createStudent = async (
     });
 
     return (await getStudentById(newStudent.id, tenantId)) as Student;
-  } catch (error) {
+  } catch (caught) {
     await client.query('ROLLBACK');
+    const error = asEmailTaken(caught);
     logger.error('Failed to create student', error as Error, {
       tenantId,
       email: data.email,
@@ -976,15 +981,7 @@ export const createStudentWithGuardian = async (
     // Duplicate-email check runs on the same client so it's serialized
     // with this transaction's own commit (avoids a TOCTOU gap against a
     // concurrent duplicate-email create via the pooled connection).
-    if (data.email) {
-      const existing = await client.query(
-        'SELECT id FROM students WHERE email = $1 AND tenant_id = $2',
-        [data.email, tenantId]
-      );
-      if (existing.rows.length > 0) {
-        throw new AppError('Student with this email already exists', 400);
-      }
-    }
+    if (data.email) await refuseTakenEmail(client, tenantId, data.email);
 
     const studentResult = await client.query(
       `INSERT INTO students (
@@ -1121,8 +1118,9 @@ export const createStudentWithGuardian = async (
     });
 
     return { student: newStudent, guardians: createdGuardians };
-  } catch (error) {
+  } catch (caught) {
     await client.query('ROLLBACK');
+    const error = asEmailTaken(caught);
     logger.error('Failed to create student with guardians, rolled back', error as Error, { tenantId });
     throw error;
   } finally {
@@ -1245,7 +1243,8 @@ export const updateStudent = async (
   }
   if (data.email !== undefined) {
     fields.push(`email = $${paramCount++}`);
-    values.push(data.email);
+    // '' is no email: kept as text, a second student with it would be "the same".
+    values.push(emptyToNull(data.email));
   }
   if (data.phone !== undefined) {
     fields.push(`phone = $${paramCount++}`);
@@ -1387,6 +1386,8 @@ export const updateStudent = async (
       }
     }
 
+    if (data.email) await refuseTakenEmail(db, tenantId, data.email, id);
+
     if (permitDateSent) {
       checkPermitDateOrder(data as unknown as Record<string, unknown>, {
         issueDate: current.learner_permit_issue_date,
@@ -1424,7 +1425,9 @@ export const updateStudent = async (
      WHERE id = $${paramCount} AND tenant_id = $${paramCount + 1}
      RETURNING *`,
     values
-  );
+  ).catch((error: unknown) => {
+    throw asEmailTaken(error);
+  });
 
   if (result.rows.length === 0) {
     throw new AppError('Student not found', 404);
