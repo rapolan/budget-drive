@@ -125,8 +125,6 @@ describe('student re-sync after a lesson is moved (updateLesson)', () => {
     startTime: '13:00:00',
     endTime: '15:00:00',
     duration: 120,
-    lessonType: 'behind_wheel',
-    cost: 75,
     pickupAddress: null,
     notes: undefined,
     ...over,
@@ -178,7 +176,7 @@ describe('student re-sync after a lesson is moved (updateLesson)', () => {
     expect(mockQueueStudentCalendarResync).not.toHaveBeenCalled();
   });
 
-  it('details edit (LessonDetailsPanel: type, cost, pickup, vehicle, note, lesson number): no re-sync', async () => {
+  it('details edit (LessonDetailsPanel: cost, pickup, vehicle, note, lesson number): no re-sync', async () => {
     mockQuery
       .mockResolvedValueOnce(queryResult([existingRow]))
       .mockResolvedValueOnce(queryResult([{ id: 'vehicle-1' }])) // vehicle check
@@ -189,7 +187,7 @@ describe('student re-sync after a lesson is moved (updateLesson)', () => {
     await updateLesson(
       LESSON_ID,
       TENANT_ID,
-      { lessonType: 'behind_wheel', cost: 75, pickupAddress: null, vehicleId: 'vehicle-1', notes: 'Bring glasses', lessonNumber: 3 } as never,
+      { cost: 75, pickupAddress: null, vehicleId: 'vehicle-1', notes: 'Bring glasses', lessonNumber: 3 } as never,
       'user-1'
     );
 

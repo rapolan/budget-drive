@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RankedTimeSlot } from '@/types';
-import { distanceWords, firstLook, kindLabel, lengthWords, lessonWords, nextLook, partOfDay, permitWarning, shortAddress, startTimes, stillToCome, studentSearch } from './bookingTimes';
+import { distanceWords, firstLook, lengthWords, lessonWords, nextLook, partOfDay, permitWarning, shortAddress, startTimes, stillToCome, studentSearch } from './bookingTimes';
 import { datesOf, weekOf } from './lessonsCalendar';
 
 const slot = (date: string, start: string, who: string, over: Partial<RankedTimeSlot> = {}) =>
@@ -95,9 +95,9 @@ describe('the permit', () => {
 it('lengths and kinds in words', () => {
   expect([60, 90, 120, 75, 150].map(lengthWords)).toEqual(['1 hour', '1.5 hours', '2 hours', '75 minutes', '2.5 hours']);
   expect(lessonWords(120, 'behind_wheel')).toBe('2-hour drive');
-  expect(lessonWords(90, 'road_test')).toBe('1.5-hour road test');
+  expect(lessonWords(90, 'road_test_prep')).toBe('1.5-hour road test prep');
+  expect(lessonWords(75, 'behind_wheel')).toBe('75-minute drive');
   expect(lessonWords(75, 'classroom')).toBe('75-minute classroom lesson');
-  expect(kindLabel('road_test_prep')).toBe('Road test prep');
 });
 
 it('an address without its state and ZIP', () => {

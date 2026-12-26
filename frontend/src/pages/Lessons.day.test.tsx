@@ -231,11 +231,10 @@ describe.each(['owner', 'admin', 'staff'] as HomeRole[])('what %s can do in the 
     fireEvent.change(note, { target: { value: 'New note' } });
     expect(within(beside).getByDisplayValue('512 Third Ave, Chula Vista, CA 91910')).toBeInTheDocument();
     press('Admin details', beside);
-    expect(within(beside).getByTitle('Select Lesson Type')).toHaveValue('behind_wheel');
     press('Save changes', beside);
     await waitFor(() => expect(sent(`PUT /lessons/${lesson.id}`)).toHaveLength(1));
     expect(sent(`PUT /lessons/${lesson.id}`)[0].body).toEqual({
-      lessonType: 'behind_wheel', cost: 150, pickupAddress: '512 Third Ave, Chula Vista, CA 91910', vehicleId: null, notes: 'New note', lessonNumber: 2,
+      cost: 150, pickupAddress: '512 Third Ave, Chula Vista, CA 91910', vehicleId: null, notes: 'New note', lessonNumber: 2,
     });
   });
 

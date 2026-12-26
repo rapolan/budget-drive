@@ -643,7 +643,8 @@ export interface Lesson {
   endTime: string;
   duration: number;
   lessonNumber?: number | null;
-  lessonType: 'behind_wheel' | 'classroom' | 'observation' | 'road_test';
+  // A new one is always behind_wheel; the others are on older lessons (§119).
+  lessonType: 'behind_wheel' | 'classroom' | 'road_test_prep';
   status: 'scheduled' | 'completed' | 'cancelled' | 'no_show';
   // Why it was cancelled (§71), on a cancelled lesson; null when no reason
   // was given (office cancels, lessons cancelled before reasons existed).
@@ -1092,7 +1093,7 @@ export interface CreateLessonInput {
   endTime: string;
   duration: number;
   lessonNumber?: number | null;
-  lessonType?: 'behind_wheel' | 'classroom' | 'observation' | 'road_test';
+  lessonType?: Lesson['lessonType'];
   cost?: number;
   pickupAddress?: string | null;
   notes?: string;

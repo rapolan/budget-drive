@@ -3,7 +3,8 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { book, findCard, installSchool, minor, money, openAt, pay, removeSchool, row, school, setWidth, writes } from '@/test/studentsPage';
+import { at, INSTRUCTORS, pick, setOpen } from '@/test/booking';
+import { book, findCard, installSchool, minor, money, openAt, pay, removeSchool, row, school, sent, setWidth, writes } from '@/test/studentsPage';
 import { StudentPage } from './Student';
 import { StudentsPage } from './Students';
 
@@ -184,5 +185,25 @@ describe('a guardian opened over the full form', () => {
     await settle();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(path).toBe('/students');
+  });
+});
+
+describe('booking from the full form', () => {
+  it.each(['classroom', 'road_test_prep'])('booking again from an older %s lesson is behind the wheel, at the price of the school (§119)', async (lessonType) => {
+    school.instructors = INSTRUCTORS;
+    setOpen([at('2026-12-29', '10:00')]);
+    school.answers['GET /lessons/student/s-layla-cook/most-recent'] = { id: 'l-old', instructorId: 'i-dana', duration: '60.00', lessonType, cost: '70.00', startTime: '09:00:00', pickupAddress: '9 School Rd, San Diego, CA 92102' };
+    openAt(pages, '/students');
+    await findCard('Layla Cook');
+    await press('More actions for Layla Cook');
+    await item('Full form');
+    const record = await form('Full form of Layla Cook');
+    await settle();
+    await press(/^Book Lesson/, record);
+    await form('Book a lesson for Layla Cook');
+    await pick(/10:00 AM/);
+    await press('Book lesson');
+    await settle();
+    expect(sent('POST /lessons')).toEqual([expect.objectContaining({ lessonType: 'behind_wheel', cost: 150, duration: 60, instructorId: 'i-dana', pickupAddress: '9 School Rd, San Diego, CA 92102' })]);
   });
 });

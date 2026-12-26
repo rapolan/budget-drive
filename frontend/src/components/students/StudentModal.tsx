@@ -86,7 +86,7 @@ interface StudentModalProps {
   student: Student | null;
   onClose: () => void;
   // Single booking entry point - prefills the form from the student's
-  // most recent lesson (instructor/duration/lessonType/pickup) when one exists, or opens a plain blank booking otherwise.
+  // most recent lesson (instructor/duration/pickup) when one exists, or opens a plain blank booking otherwise.
   // There is no separate "Book Again" affordance; prefill-or-not is
   // decided by lesson history alone, not by which button was clicked.
   onBookLesson?: (student: Student, mostRecentLesson: Lesson | null) => void;
@@ -1559,7 +1559,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
             <div className="flex items-center gap-2 flex-shrink-0">
               {/* Book Lesson - single entry point. When this student has a
                   prior lesson, the booking form is prefilled from it
-                  (instructor/duration/lessonType/pickup), and all of it
+                  (instructor/duration/pickup), and all of it
                   can still be changed; with no history
                   it opens a plain blank booking. Not gated on mostRecentLesson
                   - always shown once onBookLesson is provided. */}

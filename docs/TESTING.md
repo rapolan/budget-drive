@@ -696,7 +696,7 @@ npx playwright test lesson-details-panel.spec.ts --config=playwright.config.ts
 ```
 Requires both dev servers already running (backend on `:4000`, frontend on `:5173` — see §1) with at least one scheduled lesson in the Lessons table to click Edit on.
 
-**Pass looks like:** both light and dark runs pass. The script asserts no `<select name="studentId">` exists anywhere in the panel (a structural guard that this is genuinely the new details panel, not the old flat `LessonModal` form) and saves `e2e-screenshots/__screenshots__/lesson-details-panel-{light,dark}.png`. Open the screenshots and confirm the student/instructor names resolve correctly (not blank or "Loading..."), the read-only schedule summary and status badge render, and the editable fields are limited to lesson type, vehicle, cost, pickup address, and notes — no date/time/student/instructor inputs.
+**Pass looks like:** both light and dark runs pass. The script asserts no `<select name="studentId">` exists anywhere in the panel (a structural guard that this is genuinely the new details panel, not the old flat `LessonModal` form) and saves `e2e-screenshots/__screenshots__/lesson-details-panel-{light,dark}.png`. Open the screenshots and confirm the student/instructor names resolve correctly (not blank or "Loading..."), the read-only schedule summary and status badge render, and the editable fields are limited to lesson number, vehicle, cost, pickup address, and notes — no date/time/student/instructor inputs.
 
 ### 2.58 Lesson details panel v2: summary-first redesign, all three lesson states (screenshot script, manual, on-demand)
 
@@ -4335,15 +4335,15 @@ cd frontend && npx playwright test -c playwright.forms-leaving.config.ts --trace
 
 **Automated:** `cd frontend && npx vitest run src/components/scheduling src/utils/bookingTimes` (also with `TZ=America/Los_Angeles`)
 
-- `requestBodies.test.tsx`: what is sent for a search, a new lesson and a moved one, at 375px and 1366px, held against requests recorded from the form before this one (moving names no car since §2.159).
-- `bookingForm.test.tsx`: everything the form does, on the fake school of `src/test/studentsPage.tsx`: opening, weeks, a late answer, a taken time, no ZIP, the details, classroom, the permit, a double tap, booked, moving, a clicked time, Back and Escape, a reload, the clock changes, New Year, and browsers in other time zones.
+- `requestBodies.test.tsx`: what is sent for a search, a new lesson and a moved one, at 375px and 1366px, held against requests recorded from the form before this one (moving names no car since §2.159, and no kind and no unchanged price since §2.160).
+- `bookingForm.test.tsx`: everything the form does, on the fake school of `src/test/studentsPage.tsx`: opening, weeks, a late answer, a taken time, no ZIP, the details, an older lesson of another kind, the permit, a double tap, booked, moving, a clicked time, Back and Escape, a reload, the clock changes, New Year, and browsers in other time zones.
 - `bookingTimes.test.ts`: the rules on their own.
 - Every way in (Book, a student, Book again, Reschedule, a clicked time) as owner, admin and staff: `App.sharedBrowser`, `Dashboard.calendar`, `Lessons.day`, `Lessons.list` and `Students.forms`.
 
 **In a browser**, with fake data:
 ```
 cd backend && RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env
-cd frontend && npx playwright test -c playwright.new-booking.config.ts --trace off
+cd frontend && npx playwright test -c playwright.new-booking.config.ts new-booking --trace off
 ```
 **Pass looks like:** 14 passed. A crowded week at six sizes, light and dark: nothing slides sideways, buttons are 44px high, text is 14px or more and 4.5:1, edges 3:1, and the bar covers no time. Then a lesson booked, another one, and one moved, compared with what the server saved. It writes one student and two lessons for each of two sizes.
 
@@ -4374,6 +4374,29 @@ cd frontend && npx playwright test -c playwright.new-booking.config.ts --trace o
 2. Pick another time and book. **Pass looks like:** the message is gone, "Lesson booked", and the lesson has a car.
 3. Move a lesson that has a car. **Pass looks like:** it still has one in its details.
 4. In a lesson's details, take the car off and save. **Pass looks like:** no car.
+
+### 2.160 A moved lesson keeps its price, and a lesson has one kind (fix/moved-price-one-lesson-kind)
+
+**Automated**, on the test database: `cd backend && TZ=UTC npx vitest run lessonPriceAndKindRealDb`
+
+- A $70 lesson in a $150 school, moved with a new day, length, instructor and pickup, and twice in a row: $70 each time, and the student's balance is the same. Also with a drivers ed discount.
+- A new price and 0 are saved.
+- Every wrong kind is refused, on a new lesson and on a saved one, and nothing is saved. The kind a lesson has may be repeated.
+
+**Automated**, the app: `cd frontend && npx vitest run src/components/scheduling src/components/lessons src/utils/bookingTimes src/pages` (also with `TZ=America/Los_Angeles`). `bookingForm.test.tsx`: the price box when moving (its own price, typed, typed and put back, emptied, 0), and no kind to choose. `requestBodies.test.tsx`: moving sends no `lessonType`, and `cost` only when it was changed. `LessonDetailsPanel.test.tsx`: no kind to choose, none sent, and an older one named.
+
+**In a browser**, with fake data:
+```
+cd backend && RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env
+cd frontend && npx playwright test -c playwright.new-booking.config.ts moved-price --trace off
+```
+**Pass looks like:** 4 passed (375px and 1366px, light and dark). Each books a lesson at $70, moves it twice, moves it with a price of $85 and saves a note in its details, and holds the saved lesson against what it should be each time. It writes one student and one lesson.
+
+**By hand**, with the practice school:
+1. Move a lesson that has another price than the school's. **Pass looks like:** no words about the price, and the old price in its details afterwards.
+2. Again, and in Change, More, type another price. **Pass looks like:** "The price will be ... It is ... now." Type the old one: the words go.
+3. Empty the price box and tap somewhere else. **Pass looks like:** the old price is back.
+4. Open a lesson's details, Admin details. **Pass looks like:** the lesson number and the cost, and no kind.
 
 ---
 

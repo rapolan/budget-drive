@@ -6,6 +6,7 @@ import { formatDuration } from '@/components/lessons/lessonDuration';
 import type { SchoolClock } from '@/hooks/useSchoolClock';
 import type { Lesson } from '@/types';
 import { cancelReasonLabel } from '@/utils/cancelReasons';
+import { olderKind } from '@/utils/lessonKind';
 import { canReschedule } from '@/utils/lessonsCalendar';
 import { lessonToBook, whenWords } from '@/utils/studentCards';
 import { pickupWords } from '@/utils/studentPickupAddress';
@@ -28,7 +29,6 @@ interface LessonsPartProps {
 
 const CIRCLE = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-semibold';
 const PILL = '!px-4 !text-[15px] !font-semibold';
-const TYPES: Partial<Record<Lesson['lessonType'], string>> = { classroom: 'classroom', observation: 'observation', road_test: 'road test' };
 const join = (...words: (string | null | undefined | false)[]) => words.filter(Boolean).join(', ');
 
 const Row: React.FC<{ mark: React.ReactNode; title: string; children: React.ReactNode; button?: React.ReactNode }> = ({ mark, title, children, button }) => (
@@ -52,7 +52,7 @@ export const LessonsPart: React.FC<LessonsPartProps> = ({ student, parts, clock,
   const row = (lesson: Lesson, number: number | null) => {
     const { status } = lesson;
     const over = isOver(lesson);
-    const what = join(parts.instructorName(lesson), formatDuration(lesson.duration), TYPES[lesson.lessonType], status === 'scheduled' && pickupWords(lesson, student));
+    const what = join(parts.instructorName(lesson), formatDuration(lesson.duration), olderKind(lesson.lessonType)?.toLowerCase(), status === 'scheduled' && pickupWords(lesson, student));
     const became =
       status === 'cancelled' ? join('Cancelled', cancelReasonLabel(lesson.cancelReason))
       : status === 'no_show' ? 'No-show'

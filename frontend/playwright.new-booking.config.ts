@@ -1,10 +1,10 @@
 import { defineConfig } from '@playwright/test';
 
-// Standalone config for new-booking.spec.ts only. Runs against
+// Standalone config for new-booking.spec.ts and moved-price.spec.ts. Runs against
 // `npm run local-env` (backend :4100, frontend :5273, fake data only).
 export default defineConfig({
   testDir: './e2e-screenshots',
-  testMatch: /new-booking\.spec\.ts/,
+  testMatch: /(new-booking|moved-price)\.spec\.ts/,
   timeout: 60_000,
   retries: 0,
   workers: 4,

@@ -270,7 +270,7 @@ describe('LessonDetailsPanel - schedule fields are never editable', () => {
     expect(screen.queryByTitle('Select End Time')).not.toBeInTheDocument();
   });
 
-  it('renders notes, pickup address, and vehicle as editable, with lessonType/lessonNumber/cost inside the collapsed Admin details section', async () => {
+  it('renders notes, pickup address, and vehicle as editable, with the lesson number and the price inside the collapsed Admin details section', async () => {
     renderPanel();
     await waitForLoaded();
 
@@ -279,12 +279,10 @@ describe('LessonDetailsPanel - schedule fields are never editable', () => {
     expect(screen.getByTitle('Select Vehicle')).toBeInTheDocument();
 
     // Collapsed by default - not in the DOM as an interactive field yet.
-    expect(screen.queryByTitle('Select Lesson Type')).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText('50.00')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /admin details/i }));
 
-    expect(screen.getByTitle('Select Lesson Type')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('50.00')).toBeInTheDocument();
   });
 });
@@ -327,6 +325,37 @@ describe('LessonDetailsPanel - Admin details collapsed by default', () => {
   });
 });
 
+describe('LessonDetailsPanel - the kind of lesson (§119)', () => {
+  const openEdit = async (beside: boolean) => {
+    if (beside) fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: /admin details/i }));
+  };
+
+  it.each([false, true])('beside the calendar: %s. A normal lesson: no choice', async (beside) => {
+    const { container } = renderPanel({ beside });
+    await waitForLoaded();
+    // Beside the calendar it has always said so.
+    if (!beside) expect(container).not.toHaveTextContent(/behind the wheel|kind of lesson|lesson type/i);
+    await openEdit(beside);
+    expect(container).not.toHaveTextContent(/lesson type/i);
+    expect(screen.getAllByRole('combobox')).toEqual([screen.getByTitle('Select Vehicle')]);
+  });
+
+  it.each([
+    [false, 'classroom', 'Classroom'], [true, 'classroom', 'classroom'],
+    [false, 'road_test_prep', 'Road test prep'], [true, 'road_test_prep', 'road test prep'],
+  ] as const)('beside the calendar: %s. %s is said, can not be changed, and is not sent', async (beside, lessonType, words) => {
+    renderPanel({ beside, lesson: { ...LESSON, lessonType } });
+    await waitForLoaded();
+    expect(screen.getByText(words)).toBeInTheDocument();
+    await openEdit(beside);
+    expect(screen.getAllByRole('combobox')).toEqual([screen.getByTitle('Select Vehicle')]);
+    fireEvent.submit(screen.getByRole('button', { name: /save changes/i }).closest('form')!);
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+    expect(updateMock.mock.calls[0][1]).toEqual({ cost: 50, pickupAddress: '123 Main St', vehicleId: 'vehicle-1', notes: 'Some notes', lessonNumber: null });
+  });
+});
+
 describe('LessonDetailsPanel - submit payload', () => {
   it('sends only details-only fields, never studentId/instructorId/date/startTime/endTime', async () => {
     renderPanel();
@@ -342,12 +371,12 @@ describe('LessonDetailsPanel - submit payload', () => {
     const [calledId, payload] = updateMock.mock.calls[0];
     expect(calledId).toBe('lesson-1');
     expect(payload).toMatchObject({
-      lessonType: 'behind_wheel',
       cost: 50,
       pickupAddress: '123 Main St',
       vehicleId: 'vehicle-1',
       notes: 'Updated notes',
     });
+    expect(payload).not.toHaveProperty('lessonType');
     expect(payload).not.toHaveProperty('studentId');
     expect(payload).not.toHaveProperty('instructorId');
     expect(payload).not.toHaveProperty('date');

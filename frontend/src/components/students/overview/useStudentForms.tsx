@@ -23,7 +23,6 @@ import { useBackCloses } from '@/hooks/useBackCloses';
 import { useSchoolClock } from '@/hooks/useSchoolClock';
 import { useToast } from '@/hooks/useToast';
 import type { Guardian, Lesson, LinkedStudent, Student } from '@/types';
-import { NEW_KINDS, type LessonType } from '@/utils/bookingTimes';
 import { cardView, completable, studentName, type Viewer } from '@/utils/studentCards';
 import { CallPanel } from './CallPanel';
 import { FinishDialog } from './FinishDialog';
@@ -34,7 +33,6 @@ export type RecordTab = 'details' | 'progress' | 'enrollments';
 interface Prefill {
   prefilledInstructorId: string;
   prefilledDuration: number;
-  prefilledLessonType: LessonType;
   prefilledPickupAddress: string;
 }
 
@@ -52,13 +50,7 @@ const from = (lesson: Lesson): Prefill => ({
   prefilledInstructorId: lesson.instructorId,
   // Numeric columns arrive as strings ("60.00"); the form adds with it.
   prefilledDuration: Number(lesson.duration),
-  prefilledLessonType: lesson.lessonType,
   prefilledPickupAddress: lesson.pickupAddress || '',
-});
-/** The same again, as a new lesson: an older one can be of a kind that isn't booked any more. */
-const again = (lesson: Lesson): Prefill => ({
-  ...from(lesson),
-  prefilledLessonType: NEW_KINDS.some((kind) => kind.value === lesson.lessonType) ? lesson.lessonType : 'behind_wheel',
 });
 const icon = 'h-4 w-4 shrink-0';
 const isArchived = (student: OverviewStudent) => Boolean(student.archivedAt) || student.lifecycleStatus === 'archived';
@@ -148,7 +140,7 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
 
   /** From the record it starts from the student's last lesson; a card starts empty. */
   const bookLesson = (student: Student, last: Lesson | null) =>
-    show({ kind: 'book', student, ...(last && { from: again(last) }) });
+    show({ kind: 'book', student, ...(last && { from: from(last) }) });
   const moveLesson = (student: Student, lesson: Lesson) => show({ kind: 'book', student, from: from(lesson), moving: lesson });
 
   /** Guardian first: the name and the address come over, nothing of the brother or sister themselves. */

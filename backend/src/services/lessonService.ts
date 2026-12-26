@@ -622,6 +622,18 @@ const noCarIsFree = (tenantId: string, instructorId: string, startDate: Date): A
   return new AppError('Scheduling conflict: Vehicle is already assigned to another lesson', 409, vehicleConflict);
 };
 
+/**
+ * Lessons are behind the wheel (docs/ARCHITECTURE.md §119). Some older ones were
+ * saved as another kind the database accepts: they stay as they are.
+ */
+const LESSON_KIND: Lesson['lessonType'] = 'behind_wheel';
+
+/** `kind` as it was sent: absent or null is none. It can only be the one the lesson has. */
+const assertKind = (kind: unknown, has: Lesson['lessonType']): void => {
+  if (kind === undefined || kind === null || kind === has) return;
+  throw new AppError('Lessons are behind the wheel. Drivers ed is booked in Classroom.', 400);
+};
+
 export const createLesson = async (
   tenantId: string,
   data: any,
@@ -642,6 +654,8 @@ export const createLesson = async (
 
 
   try {
+    assertKind(data.lessonType, LESSON_KIND);
+
     // Validate that student, instructor, and vehicle belong to the same tenant
     const studentCheck = await query(
       'SELECT id FROM students WHERE id = $1 AND tenant_id = $2',
@@ -832,7 +846,7 @@ export const createLesson = async (
           endTime,
           duration,
           data.lessonNumber || null,
-          data.lessonType || 'behind_wheel',
+          LESSON_KIND,
           finalCost,
           deDiscountApplied,
           data.pickupAddress || null,
@@ -874,13 +888,13 @@ export const createLesson = async (
           sourceType: 'lesson_booking',
           sourceId: lesson.id,
           grossAmount: lesson.cost,
-          description: `Treasury split from lesson booking (${data.lessonType || 'behind_wheel'})`,
+          description: `Treasury split from lesson booking (${LESSON_KIND})`,
           metadata: {
             student_id: data.studentId,
             instructor_id: data.instructorId,
             vehicle_id: data.vehicleId,
             lesson_date: data.date,
-            lesson_type: data.lessonType || 'behind_wheel',
+            lesson_type: LESSON_KIND,
           },
         });
 
@@ -1134,6 +1148,7 @@ export const updateLesson = async (
       logger.warn('Lesson not found for update', { tenantId, lessonId: id });
       throw new AppError('Lesson not found', 404);
     }
+    assertKind(data.lessonType, existing.lessonType);
 
     const fields: string[] = [];
     const values: any[] = [];
@@ -1239,10 +1254,6 @@ export const updateLesson = async (
   if (data.lessonNumber !== undefined) {
     fields.push(`lesson_number = $${paramCount++}`);
     values.push(data.lessonNumber);
-  }
-  if (data.lessonType !== undefined) {
-    fields.push(`lesson_type = $${paramCount++}`);
-    values.push(data.lessonType);
   }
   if (data.status !== undefined) {
     fields.push(`status = $${paramCount++}`);

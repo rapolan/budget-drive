@@ -18,6 +18,7 @@ import { lessonsApi, instructorsApi, studentsApi, vehiclesApi } from '@/api';
 import type { Lesson, CreateLessonInput } from '@/types';
 import { getConflictMessage } from '@/utils/conflictMessages';
 import { cancelReasonLabel } from '@/utils/cancelReasons';
+import { olderKind } from '@/utils/lessonKind';
 import { format12Hour, parseLocalDate } from '@/utils/timeFormat';
 import { ModalShell } from '@/components/common/ModalShell';
 import { Skeleton } from '@/components/common/Skeleton';
@@ -50,7 +51,7 @@ interface LessonDetailsPanelProps {
 
 type DetailsFields = Pick<
   CreateLessonInput,
-  'lessonType' | 'cost' | 'pickupAddress' | 'vehicleId' | 'notes' | 'lessonNumber'
+  'cost' | 'pickupAddress' | 'vehicleId' | 'notes' | 'lessonNumber'
 >;
 
 const statusBadgeClass: Record<Lesson['status'], string> = {
@@ -88,7 +89,6 @@ const formatDate = (date: Date | string) => {
  * via submitError, same as every other field here.
  */
 const fieldsOf = (lesson: Lesson): DetailsFields => ({
-  lessonType: lesson.lessonType,
   // Postgres numeric columns arrive as strings ("50.00", not 50) - coerce
   // on seed so an edit that never touches cost doesn't round-trip a string.
   cost: Number(lesson.cost),
@@ -191,17 +191,17 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
     try {
       if (isTerminal) {
         // Terminal lessons: only Notes is editable (see point 8 of the
-        // spec) - never send cost/type/vehicle/pickup for a closed record.
+        // spec) - never send cost/vehicle/pickup for a closed record.
         await updateMutation.mutateAsync({ notes: fields.notes });
         return;
       }
 
       // Never includes studentId/instructorId/date/startTime/endTime/
-      // duration - those are reschedule-only. vehicleId IS included (see
+      // duration - those are reschedule-only - nor lessonType: a lesson
+      // keeps its kind (§119). vehicleId IS included (see
       // the component doc comment above on why that one field still
       // triggers the server's conflict re-check).
       await updateMutation.mutateAsync({
-        lessonType: fields.lessonType,
         cost: fields.cost,
         pickupAddress: fields.pickupAddress || null,
         vehicleId: fields.vehicleId || null,
@@ -312,23 +312,6 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="flex items-center gap-2 text-sm font-medium text-tx-primary mb-2">
-                    <FileText className="h-4 w-4 text-primary" />
-                    Lesson Type
-                  </label>
-                  <select
-                    name="lessonType"
-                    value={fields.lessonType}
-                    onChange={handleChange}
-                    title="Select Lesson Type"
-                    className="w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
-                  >
-                    <option value="behind_wheel">Behind the Wheel</option>
-                    <option value="classroom">Classroom</option>
-                    <option value="road_test_prep">Road Test Prep</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="flex items-center gap-2 text-sm font-medium text-tx-primary mb-2">
                     Lesson Number
                   </label>
                   <input
@@ -341,35 +324,35 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
                     className="w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
                   />
                 </div>
-              </div>
-              <div>
-                <label className="flex items-center gap-2 text-sm font-medium text-tx-primary mb-2">
-                  <span className="text-primary">$</span>
-                  Cost
-                </label>
-                <NumberInput
-                  name="cost"
-                  value={fields.cost}
-                  onValueChange={(cost) => setFields((prev) => ({ ...prev, cost }))}
-                  parse={Number}
-                  min="0"
-                  step="0.01"
-                  autoComplete="off"
-                  className="w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
-                  placeholder="50.00"
-                />
-                {/* Set at booking time when the student had a completed
-                    INTERNAL driver_education enrollment - shown for
-                    auditability, not editable (reflects what was applied
-                    at booking, not a live recalculation). */}
-                {lesson.deDiscountApplied != null && Number(lesson.deDiscountApplied) > 0 && (
+                <div>
+                  <label className="flex items-center gap-2 text-sm font-medium text-tx-primary mb-2">
+                    <span className="text-primary">$</span>
+                    Cost
+                  </label>
+                  <NumberInput
+                    name="cost"
+                    value={fields.cost}
+                    onValueChange={(cost) => setFields((prev) => ({ ...prev, cost }))}
+                    parse={Number}
+                    min="0"
+                    step="0.01"
+                    autoComplete="off"
+                    className="w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                    placeholder="50.00"
+                  />
+                  {/* Set at booking time when the student had a completed
+                      INTERNAL driver_education enrollment - shown for
+                      auditability, not editable (reflects what was applied
+                      at booking, not a live recalculation). */}
+                  {lesson.deDiscountApplied != null && Number(lesson.deDiscountApplied) > 0 && (
+                    <p className="text-xs text-tx-muted mt-1">
+                      ${Number(lesson.deDiscountApplied).toFixed(2)} driver education discount applied at booking
+                    </p>
+                  )}
                   <p className="text-xs text-tx-muted mt-1">
-                    ${Number(lesson.deDiscountApplied).toFixed(2)} driver education discount applied at booking
+                    Editing cost does not update treasury or payment records (known follow-up).
                   </p>
-                )}
-                <p className="text-xs text-tx-muted mt-1">
-                  Editing cost does not update treasury or payment records (known follow-up).
-                </p>
+                </div>
               </div>
             </div>
           )}
@@ -505,6 +488,13 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
               {vehicle ? `${vehicle.make} ${vehicle.model} (${vehicle.licensePlate})` : 'Unassigned'}
             </p>
           </div>
+          {/* Only an older lesson of another kind says so (§119). */}
+          {olderKind(lesson.lessonType) && (
+            <div>
+              <p className="text-xs font-medium text-tx-muted uppercase tracking-wide">Kind of lesson</p>
+              <p className="text-tx-primary mt-0.5">{olderKind(lesson.lessonType)}</p>
+            </div>
+          )}
           {/* Omitted when lesson-counts aren't cheaply available (no progress
               on this lesson's own enrollment) rather than showing 0 of 0.
               "Lesson N of M" (N = this lesson's own position) only when

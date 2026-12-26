@@ -61,11 +61,11 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: a time needs a free car', () =
       startTime: `${t.from}:00`, endTime: `${t.to}:00`, duration: 60, lessonType: 'behind_wheel',
       cost: 0, pickupAddress: null, notes: undefined, lessonNumber: null,
     });
-  /** What it sends to move one: no car. */
+  /** What it sends to move one: no car, no kind, no price (§119). */
   const move = (s: BookingSchool, lessonId: string, t: Time, more: object = {}) =>
     lessons.updateLesson(lessonId, s.tenantId, {
       instructorId: t.instructorId, date: t.date, startTime: `${t.from}:00`, endTime: `${t.to}:00`,
-      duration: 60, lessonType: 'behind_wheel', cost: 0, pickupAddress: null, notes: undefined, ...more,
+      duration: 60, pickupAddress: null, notes: undefined, ...more,
     } as never);
   const stored = async (lessonId: string) =>
     (await pool.query('SELECT * FROM lessons WHERE id = $1', [lessonId])).rows[0];
@@ -388,7 +388,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: a time needs a free car', () =
 
     describe('a car that is named, as the lesson details panel does', () => {
       /** LessonDetailsPanel's own body. */
-      const panel = (vehicleId: string | null) => ({ lessonType: 'behind_wheel', cost: 75, pickupAddress: null, vehicleId, notes: 'Bring glasses', lessonNumber: 3 });
+      const panel = (vehicleId: string | null) => ({ cost: 75, pickupAddress: null, vehicleId, notes: 'Bring glasses', lessonNumber: 3 });
       const edit = (s: BookingSchool, id: string, body: object) => lessons.updateLesson(id, s.tenantId, body as never);
 
       it('null takes it off, also while the lesson is moved', async () => {

@@ -1,0 +1,10 @@
+import type { Lesson } from '@/types';
+
+/**
+ * Lessons are behind the wheel (docs/ARCHITECTURE.md §119). These are the other
+ * kinds some older ones were saved as: shown as they are, never offered or sent.
+ */
+const OLDER: Partial<Record<Lesson['lessonType'], string>> = { classroom: 'Classroom', road_test_prep: 'Road test prep' };
+
+/** "Classroom", "Road test prep"; null for a normal lesson. */
+export const olderKind = (kind: Lesson['lessonType']): string | null => OLDER[kind] ?? null;
