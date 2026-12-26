@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { onHandOver } from '@/api/tabSession';
+import { STARTS_OVER } from '@/utils/startOfPage';
 import { isOverPage } from './useBackCloses';
 
 /** How a page was left: how far down, and what else it wants to keep. */
@@ -73,7 +74,7 @@ export function useSamePlace<T>(pageRef: React.RefObject<HTMLElement | null>, fr
     const letGo = () => {
       target.current = null;
     };
-    const events = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+    const events = ['wheel', 'touchstart', 'pointerdown', 'keydown', STARTS_OVER] as const;
     events.forEach((name) => area.addEventListener(name, letGo, { passive: true }));
     return () => {
       events.forEach((name) => area.removeEventListener(name, letGo));

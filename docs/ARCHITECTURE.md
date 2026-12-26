@@ -4060,7 +4060,7 @@ Frontend only. The wide sidebar, the top header, the phone drawer and the instru
 | Viewer | Home, Certificate stock (when on); no More | the same; no Book |
 
 - Only one of the two menus is ever in the page (`useMediaQuery('(min-width: 1024px)')`), so nothing is announced twice. `<main>` keeps its place in both, so turning a tablet does not restart the page.
-- **Book** opens `SmartBookingForm` (§117) over the current page, for owner, admin and staff.
+- **Book** opens `SmartBookingForm` (§117) over the current page, for owner, admin and staff. Once a lesson is booked that page is at its start (§120).
 - The bar goes away while the on-screen keyboard is open (`useKeyboardOpen`: a text field has focus **and** the visible part of the screen shrank).
 - **Bell:** Notifications is under More. The bell is gone for instructors and viewers: the page it led to sent both of them back.
 - "Add New Account" and the account switcher are gone: they only wrote to the console.
@@ -4660,7 +4660,7 @@ A change to a student's page is made there, once.
 
 ### Scrolling
 
-`.frame-main:has(> .side-by-side)` in `index.css` keeps the page as high as the window, only in this view. The list and the student each scroll by themselves; `<main>` doesn't. The right part has the student's id as its key, so another student starts at the top. The list is marked `data-keeps-place`, which is what `useSamePlace` puts back.
+`.frame-main:has(> .side-by-side)` in `index.css` keeps the page as high as the window, only in this view. The list and the student each scroll by themselves; `<main>` doesn't. The right part has the student's id as its key, so another student starts at the top. After a booking or a move it goes to its start too, and the list stays (§120). The list is marked `data-keeps-place`, which is what `useSamePlace` puts back.
 
 ### Found on the way: Payments crashed after a student's page
 
@@ -4716,7 +4716,7 @@ It can't be reached: the form covers it, and Tab stays inside. So there is no li
 
 ### Real dialogs
 
-Every one of these forms, and Delete student, has `role="dialog"`, `aria-modal`, a name, and `FocusTrap`: the focus stays inside and goes back to the button that opened it, or to the page if that button is gone. Delete student has nothing to lose and never asks. The ways to pay in Take a payment are 44px high.
+Every one of these forms, and Delete student, has `role="dialog"`, `aria-modal`, a name, and `FocusTrap`: the focus stays inside and goes back to the button that opened it, or to the page if that button is gone. After a lesson is booked or moved it goes to the page's heading instead (§120). Delete student has nothing to lose and never asks. The ways to pay in Take a payment are 44px high.
 
 The student's panels (§112) behave as before. They don't warn before a reload.
 
@@ -4898,6 +4898,47 @@ ORDER BY t.name, l.date;
 No migration, no new dependency.
 
 Tests: TESTING.md §2.160.
+
+---
+
+## 120. After a booking or a move, the page opens at its start (fix/start-of-page-after-booking)
+
+**Before:** after "Done" the page under the form was somewhere down. There were two reasons. Nobody took it to its start; and opening a form took it to its **end**: `FocusTrap` put the focus on the dialog, which stands after everything else on the page, and the browser scrolled there.
+
+**Now**, as if the page had just been opened:
+
+| The form is closed | The page | The focus |
+|---|---|---|
+| after a lesson was booked, with Done, X, Escape or Back | at its start | the page's heading |
+| after a lesson was moved | at its start | the page's heading |
+| after "Book another lesson" that is then given up | at its start: one was booked | the page's heading |
+| without booking or moving | where it was, to the pixel | what opened the form |
+
+The address, the view, the day, the filters and the search stay. Nothing is loaded again that wasn't before.
+
+### One place
+
+`utils/startOfPage.ts`. The four places that open the form do nothing for it: `SmartBookingForm` knows that something was saved, and calls `startPageOver` while it is taken away. That is before the browser draws, so the old place is never seen without the form.
+
+- **What moves:** `<main>` (§63), or in Side by side the part marked `data-starts-over`, the student. The list, and a week or day grid inside the page, keep their places.
+- **Once, and then never again.** A page at 0 stays there when its lists come back longer or shorter, so there is nothing to hold on to and no waiting time. Somebody who scrolls is left alone.
+- **`useSamePlace`** may still be on its way to an old place. The page is sent `startsover`, and it lets go, as it does for a touch.
+- **The focus:** `FocusTrap`, `useStudentForms` and `useKeepFocus` ask `focusedOnStart()` before they give the focus to anything. The first one that asks puts it on the heading, without scrolling, so it goes there once. In Side by side that is the student's name.
+- **A dialog that is still open** (Lessons on a student's page on a phone) keeps its place and the focus. The page under it is at its start already, and the heading gets the focus when that dialog closes.
+
+### Dialogs and the page behind them
+
+- `FocusTrap` opens without scrolling, for every dialog. Before, the page behind any of them could go to its end.
+- `still` (booking only) also closes without scrolling, when what opened it is half out of sight. Other forms close as before.
+- `PageHeader`'s `<h1>` can get the focus (`tabIndex={-1}`). The ring shows only after the keyboard was used.
+
+No answer from the server ("it may have been saved") doesn't count as booked: the page stays where it was.
+
+**Known limit, older than this:** right after "Lesson booked" the form takes its earlier steps out of the browser's history (`useBackCloses`, §104). A Back in that instant, on a slow phone, is used up by it: the form stays open and a second Back closes it.
+
+No migration, no new dependency, no backend change.
+
+Tests: TESTING.md §2.161.
 
 ---
 

@@ -35,10 +35,8 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
 
   const [booking, setBooking] = useState(false);
   const bookRef = useRef<HTMLButtonElement>(null);
-  const endBooking = () => {
-    setBooking(false);
-    bookRef.current?.focus();
-  };
+  // The form gives the focus back itself: to Book, or to the page's heading once a lesson is booked (§120).
+  const endBooking = () => setBooking(false);
 
   return (
     // One scroll area: the shell is fixed to the visible screen (not

@@ -32,15 +32,19 @@ vi.mock('@/contexts/TenantContext', () => ({
   useTenant: () => ({ settings: state.settings, tenant: state.tenant, tenantType: state.tenantType }),
 }));
 vi.mock('@/api', () => ({ approvalsApi: { summary } }));
-vi.mock('@/components/scheduling/SmartBookingForm', () => ({
-  SmartBookingForm: ({ onCancel, onBookingComplete }: { onCancel: () => void; onBookingComplete: (id: string) => void }) => (
-    <div>
-      booking form
-      <button onClick={onCancel}>Cancel booking</button>
-      <button onClick={() => onBookingComplete('l-1')}>Finish booking</button>
-    </div>
-  ),
-}));
+// With the real form's own dialog, which gives the focus back.
+vi.mock('@/components/scheduling/SmartBookingForm', async () => {
+  const { FocusTrap } = await import('@/components/home/FocusTrap');
+  return {
+    SmartBookingForm: ({ onCancel, onBookingComplete, fallbackRef }: { onCancel: () => void; onBookingComplete: (id: string) => void; fallbackRef: React.RefObject<HTMLElement> }) => (
+      <FocusTrap label="Book a lesson" fallbackRef={fallbackRef}>
+        booking form
+        <button onClick={onCancel}>Cancel booking</button>
+        <button onClick={() => onBookingComplete('l-1')}>Finish booking</button>
+      </FocusTrap>
+    ),
+  };
+});
 
 const realMatchMedia = window.matchMedia;
 beforeEach(() => {
@@ -284,15 +288,16 @@ describe('the bar and the sheet (below 1024px)', () => {
     expect(screen.queryAllByRole('button', { name: 'Book' })).toHaveLength(shows ? 1 : 0);
   });
 
-  it('Book opens the booking form over the page, and closing or finishing it comes back to Book', async () => {
+  it('Book opens the booking form over the page, and closing it comes back to Book', async () => {
     open('/payments');
+    // Finishing a real one goes to the page's heading instead (startOfPage.test.tsx).
     for (const end of ['Cancel booking', 'Finish booking']) {
       await user().click(screen.getByRole('button', { name: 'Book' }));
       expect(screen.getByText('booking form')).toBeInTheDocument();
       expect(screen.getByTestId('path')).toHaveTextContent('/payments');
       await user().click(screen.getByRole('button', { name: end }));
       expect(screen.queryByText('booking form')).toBeNull();
-      expect(screen.getByRole('button', { name: 'Book' })).toHaveFocus();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Book' })).toHaveFocus());
     }
   });
 

@@ -484,7 +484,7 @@ const StudentList: React.FC = () => {
         <div data-keeps-place data-testid="side-scroll" className="page-card scrollbar-thin min-h-0 overflow-y-auto overscroll-contain px-[7px] py-2">{results}</div>
       </div>
       {/* Reaches under the list and to the window's edges, so that no shadow or focus ring is cut off. Another student starts at the top. */}
-      <div key={open?.id ?? ''} data-testid="side-student" className="scrollbar-thin -mb-6 -ml-8 -mr-6 -mt-5 overflow-y-auto overscroll-contain pb-6 pl-8 pr-6 pt-5">
+      <div key={open?.id ?? ''} data-testid="side-student" data-starts-over className="scrollbar-thin -mb-6 -ml-8 -mr-6 -mt-5 overflow-y-auto overscroll-contain pb-6 pl-8 pr-6 pt-5">
         {open ? (
           <StudentRecord
             id={open.id}

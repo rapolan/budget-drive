@@ -23,6 +23,7 @@ import { useBackCloses } from '@/hooks/useBackCloses';
 import { useSchoolClock } from '@/hooks/useSchoolClock';
 import { useToast } from '@/hooks/useToast';
 import type { Guardian, Lesson, LinkedStudent, Student } from '@/types';
+import { focusedOnStart } from '@/utils/startOfPage';
 import { cardView, completable, studentName, type Viewer } from '@/utils/studentCards';
 import { CallPanel } from './CallPanel';
 import { FinishDialog } from './FinishDialog';
@@ -106,7 +107,9 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
     if (wasOpen.current && !anyOpen) {
       const { opener, studentId } = about.current;
       const student = studentId && [...(pageRef.current?.querySelectorAll<HTMLElement>('[data-student]') ?? [])].find((el) => el.dataset.student === studentId);
-      if (opener?.isConnected && opener !== document.body) opener.focus({ preventScroll: true });
+      if (focusedOnStart()) {
+        // A lesson was booked or moved: the heading has the focus (§120).
+      } else if (opener?.isConnected && opener !== document.body) opener.focus({ preventScroll: true });
       else (student || pageRef.current?.querySelector<HTMLElement>('h2') || pageRef.current)?.focus({ preventScroll: true });
       closed.current?.();
     }
