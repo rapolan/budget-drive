@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { focusedOnStart } from '@/utils/startOfPage';
 
 interface FocusTrapProps {
   label: string;
@@ -10,6 +11,8 @@ interface FocusTrapProps {
   startRef?: React.RefObject<HTMLElement | null>;
   /** Takes the focus back when what had it goes, as with a step of a form that is done. */
   keepFocus?: boolean;
+  /** Closing it doesn't move the page, also when what opened it is half out of sight. */
+  still?: boolean;
   className?: string;
   style?: React.CSSProperties;
   children: React.ReactNode;
@@ -21,7 +24,7 @@ const STOPS = 'a[href], button:not(:disabled), input:not(:disabled), select:not(
  * Makes what is inside a proper dialog: it takes the focus, Tab goes round in
  * it, and closing gives the focus back to what opened it.
  */
-export const FocusTrap: React.FC<FocusTrapProps> = ({ label, onEscape, fallbackRef, startRef, keepFocus, className, style, children }) => {
+export const FocusTrap: React.FC<FocusTrapProps> = ({ label, onEscape, fallbackRef, startRef, keepFocus, still = false, className, style, children }) => {
   const ref = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
 
@@ -29,16 +32,19 @@ export const FocusTrap: React.FC<FocusTrapProps> = ({ label, onEscape, fallbackR
     // Once: in development React runs this twice, with the dialog still there.
     const opener = (openerRef.current ??= document.activeElement as HTMLElement | null);
     const dialog = ref.current;
-    (startRef?.current ?? dialog)?.focus();
+    // The dialog itself stands at the end of the page, and what it shows is over it:
+    // without preventScroll opening it would take the page to its end.
+    if (startRef?.current) startRef.current.focus();
+    else dialog?.focus({ preventScroll: true });
     return () => {
       // Once React has taken this, and any row that was just dealt with, away.
       setTimeout(() => {
-        if (dialog?.isConnected) return;
-        if (opener?.isConnected && opener !== document.body) opener.focus();
+        if (dialog?.isConnected || focusedOnStart()) return;
+        if (opener?.isConnected && opener !== document.body) opener.focus({ preventScroll: still });
         else if (document.activeElement === document.body) fallbackRef.current?.focus({ preventScroll: true });
       });
     };
-  }, [fallbackRef, startRef]);
+  }, [fallbackRef, startRef, still]);
 
   useEffect(() => {
     if (keepFocus && document.activeElement === document.body) ref.current?.focus({ preventScroll: true });

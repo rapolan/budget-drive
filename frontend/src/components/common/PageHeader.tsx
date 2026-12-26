@@ -23,7 +23,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({ title, subtitle, back, a
     {back && <div className="-ml-3 mb-1">{back}</div>}
     <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between sm:max-lg:pr-16">
       <div className="min-w-0 max-sm:pr-16">
-        <h1 className="text-4xl font-semibold !leading-[1.05] tracking-[-0.035em] text-tx-primary lg:text-[34px]">{title}</h1>
+        <h1 tabIndex={-1} className="rounded text-4xl font-semibold !leading-[1.05] tracking-[-0.035em] text-tx-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:text-[34px]">{title}</h1>
         {subtitle && <p className="mt-1.5 text-base leading-snug text-tx-secondary lg:text-[15px]">{subtitle}</p>}
       </div>
       {tools && <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-3">{tools}</div>}

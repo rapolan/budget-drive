@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { focusedOnStart } from '@/utils/startOfPage';
 
 /**
  * For a page that changes by itself (docs/ARCHITECTURE.md §104): when what had
@@ -28,7 +29,7 @@ export function useKeepFocus(pageRef: React.RefObject<HTMLElement | null>, of: '
     const had = last.current;
     if (paused || !page || !had || had.element.isConnected) return;
     last.current = null;
-    if (document.activeElement !== document.body) return;
+    if (document.activeElement !== document.body || focusedOnStart()) return;
     const same = had.id && [...page.querySelectorAll<HTMLElement>(`[data-${of}]`)].find((el) => el.dataset[of] === had.id);
     const around = had.section?.isConnected ? had.section : page;
     // An h3 where the parts are one lower (§115).
