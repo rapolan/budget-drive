@@ -50,14 +50,14 @@ async function api<T = any>(
   return { status: resp.status(), json: await resp.json() };
 }
 
-let unpaidStudentName: string;
-let arrangementStudentName: string;
+let unpaidStudentId: string;
+let arrangementStudentId: string;
 
 test.beforeAll(async ({ request }) => {
   const token = tokenFromStorageState();
   const uniqueSuffix = Date.now();
 
-  unpaidStudentName = `ReminderDemo Unpaid${uniqueSuffix}`;
+  const unpaidStudentName = `ReminderDemo Unpaid${uniqueSuffix}`;
   const unpaidStudentResp = await api(request, token, '/students', {
     method: 'POST',
     data: {
@@ -74,10 +74,11 @@ test.beforeAll(async ({ request }) => {
   if (unpaidStudentResp.status !== 201) {
     throw new Error(`Failed to create unpaid demo student: ${unpaidStudentResp.status} ${JSON.stringify(unpaidStudentResp.json)}`);
   }
+  unpaidStudentId = unpaidStudentResp.json.data.id;
   // No payment at all - net paid $0, no arrangement, so the reminder shows
   // on their very first lesson (there is no first-lesson exemption).
 
-  arrangementStudentName = `ReminderDemo Arrangement${uniqueSuffix}`;
+  const arrangementStudentName = `ReminderDemo Arrangement${uniqueSuffix}`;
   const arrangementStudentResp = await api(request, token, '/students', {
     method: 'POST',
     data: {
@@ -94,6 +95,7 @@ test.beforeAll(async ({ request }) => {
   if (arrangementStudentResp.status !== 201) {
     throw new Error(`Failed to create arrangement demo student: ${arrangementStudentResp.status} ${JSON.stringify(arrangementStudentResp.json)}`);
   }
+  arrangementStudentId = arrangementStudentResp.json.data.id;
   const arrangementEnrollmentId = arrangementStudentResp.json.data.activeEnrollment?.id;
   if (!arrangementEnrollmentId) {
     throw new Error('Newly created student has no activeEnrollment.id to set a payment arrangement against');
@@ -107,31 +109,13 @@ test.beforeAll(async ({ request }) => {
   }
 });
 
-// Searches Students.tsx's own search box down to exactly one match, opens
-// that student's detail modal, clicks "Book Lesson" there, and picks the
-// first open time (whichever the backend's own search returns, not hardcoded
-// to any particular seeded instructor's name).
-async function openConfirmStepForStudent(page: Page, studentName: string, theme: 'light' | 'dark') {
-  await page.goto('/students');
+// Opens the booking form from the student's page and picks the first open time
+// (whichever the backend's own search returns, not hardcoded to any particular
+// seeded instructor's name).
+async function openConfirmStepForStudent(page: Page, studentId: string, theme: 'light' | 'dark') {
+  await page.goto(`/students/${studentId}`);
   await setTheme(page, theme);
-  await page.waitForTimeout(500);
-
-  await page.getByPlaceholder(/search students and guardians/i).fill(studentName);
-  await page.waitForTimeout(800);
-  // Not { exact: true } - the name can render CSS-truncated (e.g. at
-  // phone width) across nested text nodes, so an exact full-string match
-  // against the rendered text fails even though the untruncated name is
-  // still present in the DOM.
-  const studentRow = page.getByText(studentName).first();
-  await studentRow.waitFor({ state: 'visible', timeout: 10000 });
-  await studentRow.click();
-  await page.waitForTimeout(800);
-
-  // "Book Lesson" at normal widths, abbreviated to just "Book" below sm
-  // (StudentModal.tsx's own sm:hidden/sm:inline text-swap pattern).
-  const bookButton = page.getByRole('button', { name: /^book(\s+lesson)?$/i }).first();
-  await bookButton.waitFor({ state: 'visible' });
-  await bookButton.click();
+  await page.getByRole('button', { name: /^Book a lesson/ }).filter({ visible: true }).first().click();
   await page.locator('[data-time]').first().click({ timeout: 15000 });
   // On a phone there is a step between.
   const next = page.getByRole('button', { name: 'Continue' });
@@ -144,7 +128,7 @@ for (const theme of ['light', 'dark'] as const) {
   test(`SmartBookingForm "Not paid yet" reminder, Book lesson stays enabled (${theme})`, async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
     const page = await context.newPage();
-    await openConfirmStepForStudent(page, unpaidStudentName, theme);
+    await openConfirmStepForStudent(page, unpaidStudentId, theme);
 
     await page.getByText('Not paid yet').waitFor({ state: 'visible', timeout: 10000 });
     await page.getByText('You can still book it.').waitFor({ state: 'visible' });
@@ -161,7 +145,7 @@ for (const theme of ['light', 'dark'] as const) {
   test(`SmartBookingForm payment-arrangement note instead of the reminder (${theme})`, async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
     const page = await context.newPage();
-    await openConfirmStepForStudent(page, arrangementStudentName, theme);
+    await openConfirmStepForStudent(page, arrangementStudentId, theme);
 
     await page.getByText(/payment arrangement on file/i).waitFor({ state: 'visible', timeout: 10000 });
     await page.waitForTimeout(300);
@@ -178,7 +162,7 @@ for (const theme of ['light', 'dark'] as const) {
 test('Phone-width check - reminder stays fully readable and Book lesson stays enabled, nothing clipped', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
-  await openConfirmStepForStudent(page, unpaidStudentName, 'light');
+  await openConfirmStepForStudent(page, unpaidStudentId, 'light');
 
   await page.getByText('Not paid yet').waitFor({ state: 'visible', timeout: 10000 });
   await page.waitForTimeout(300);

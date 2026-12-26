@@ -31,6 +31,12 @@ for (const theme of ['light', 'dark'] as const) {
     await page.goto('/dashboard');
     await setTheme(page, theme);
     await page.waitForTimeout(800);
+    // A new school's setup is over it.
+    const later = page.getByRole('button', { name: 'Finish later' });
+    if (await later.isVisible()) {
+      await later.click();
+      await page.waitForURL((url) => url.pathname !== '/onboarding');
+    }
 
     const urlBefore = page.url();
     await page.getByRole('button', { name: 'Book a lesson' }).first().click();
@@ -55,6 +61,12 @@ for (const theme of ['light', 'dark'] as const) {
     await page.goto('/dashboard');
     await setTheme(page, theme);
     await page.waitForTimeout(800);
+    // A new school's setup is over it.
+    const later = page.getByRole('button', { name: 'Finish later' });
+    if (await later.isVisible()) {
+      await later.click();
+      await page.waitForURL((url) => url.pathname !== '/onboarding');
+    }
 
     await page.getByRole('button', { name: 'Add a student' }).click();
     await page.waitForTimeout(600);
