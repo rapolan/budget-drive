@@ -321,7 +321,7 @@ describe('the instructor', () => {
 });
 
 describe('lesson details', () => {
-  it('a home, a place of their own and the last one; the price, the number and the kind do not search again', async () => {
+  it('a home, a place of their own and the last one; the price and the number do not search again', async () => {
     const student = mia({ pickupAddressDifferentFromHome: true, pickupAddressLine1: 'Bayview High', pickupCity: 'San Diego', pickupState: 'CA', pickupZipCode: '92102' });
     school.lessons[student.id] = [lesson('2026-12-01', 'completed', { pickupAddress: '9 School Rd, San Diego, CA 92103' })];
     await openForm({ preselectedStudent: student });
@@ -332,7 +332,6 @@ describe('lesson details', () => {
     await press(/^More/);
     await type(screen.getByRole('spinbutton', { name: 'Price ($)' }), '99.5');
     await type(screen.getByRole('combobox', { name: 'Lesson number' }), '7');
-    await choose('Road test');
     expect(within(details()).getByText(/driver education discount, it is taken off when the lesson is saved/)).toBeInTheDocument();
     await showTimes();
     expect(searches()).toHaveLength(1);
@@ -407,35 +406,37 @@ describe('lesson details', () => {
   });
 });
 
-describe('classroom', () => {
-  it.each([undefined, 'classroom' as const])('a new lesson (%s) starts behind the wheel, and classroom is not offered', async (prefilledLessonType) => {
-    await openForm({ preselectedStudent: mia(), prefilledLessonType });
-    await change();
+describe('one kind of lesson (§119)', () => {
+  it.each([PHONE, LAPTOP])('a new one, at %ipx: nothing to choose, and it is behind the wheel', async (width) => {
+    setWidth(width);
+    await openForm({ preselectedStudent: mia() });
+    await change2(width === LAPTOP);
+    expect(within(details()).getByRole('button', { name: /^More/ })).toHaveTextContent(/^MorePrice, lesson number$/);
     await press(/^More/);
-    expect(within(details()).getByRole('radio', { name: 'Behind the wheel' })).toBeChecked();
-    expect(within(details()).getAllByRole('radio', { name: /wheel|test|Observation|lassroom/ })).toHaveLength(3);
-    expect(details()).not.toHaveTextContent(/classroom/i);
-  });
-
-  it('moving one keeps it: it is said, and there is nothing to choose', async () => {
-    await openForm(moving({ lessonType: 'classroom' }));
-    expect(screen.getByText('2-hour classroom lesson, pickup at home')).toBeInTheDocument();
-    await change();
-    await press(/^More/);
-    expect(within(details()).getByText('Classroom. Moving the lesson keeps it that way.')).toBeInTheDocument();
-    expect(within(details()).queryByRole('radio', { name: /wheel/ })).toBeNull();
+    expect(details()).not.toHaveTextContent(/kind|wheel|road test|observation|classroom/i);
     await showTimes();
-    await pick(/^10:00/);
-    await press('Move the lesson');
-    expect(sent('PUT /lessons/l-2026-12-28')[0]).toMatchObject({ lessonType: 'classroom' });
+    await pick(/10:00 AM/);
+    if (width === PHONE) await press('Continue');
+    await act(async () => book().click());
+    expect(booked()[0]).toMatchObject({ lessonType: 'behind_wheel', cost: 150 });
   });
 
-  it('moving another kind never offers it', async () => {
-    await openForm(moving({ lessonType: 'observation' }));
-    await change();
+  it.each([
+    [PHONE, 'classroom', '2-hour classroom lesson'], [LAPTOP, 'classroom', '2-hour classroom lesson'],
+    [PHONE, 'road_test_prep', '2-hour road test prep'], [LAPTOP, 'road_test_prep', '2-hour road test prep'],
+  ])('moving an older one, at %ipx: %s is still said, and no kind is sent', async (width, lessonType, words) => {
+    setWidth(width);
+    await openForm(moving({ lessonType }));
+    expect(form()).toHaveTextContent(`${words}, pickup at home`);
+    await change2(width === LAPTOP);
+    expect(within(details()).getByRole('button', { name: /^More/ })).toHaveTextContent(width === LAPTOP ? /^MorePrice$/ : /^MorePrice, note$/);
     await press(/^More/);
-    expect(within(details()).getByRole('radio', { name: 'Observation' })).toBeChecked();
-    expect(within(details()).queryByRole('radio', { name: /lassroom/ })).toBeNull();
+    expect(details()).not.toHaveTextContent(/kind|wheel|road test|observation|classroom/i);
+    await showTimes();
+    await pick(/10:00 AM/);
+    await press('Move the lesson');
+    expect(sent('PUT /lessons/l-2026-12-28')).toHaveLength(1);
+    expect(sent('PUT /lessons/l-2026-12-28')[0]).not.toHaveProperty('lessonType');
   });
 });
 
@@ -443,7 +444,7 @@ const moving = (over: object = {}, student: Student = mia()) => {
   const existingLesson = lesson('2026-12-28', 'scheduled', { studentId: student.id, instructorName: 'Dana Kim', pickupAddress: '342 Test Ave, San Diego, CA, 92101', ...over }) as unknown as Lesson;
   return {
     preselectedStudent: student, existingLesson, prefilledInstructorId: existingLesson.instructorId, prefilledDuration: Number(existingLesson.duration),
-    prefilledLessonType: existingLesson.lessonType, prefilledPickupAddress: existingLesson.pickupAddress ?? undefined,
+    prefilledPickupAddress: existingLesson.pickupAddress ?? undefined,
   };
 };
 
@@ -801,14 +802,97 @@ describe('moving', () => {
     expect(writes().filter((w) => w === 'POST /lessons')).toEqual([]);
   });
 
-  it('a price that will change is said before it is saved', async () => {
-    await openForm(moving({ cost: '75.00' }));
-    await pick(/^10:00/);
-    expect(form()).toHaveTextContent('The price will be $150.00. It is $75.00 now.');
-    await press('Change the price');
-    await type(screen.getByRole('spinbutton', { name: 'Price ($)' }), '75');
-    await showTimes();
-    expect(form()).not.toHaveTextContent(/The price will be/);
+  describe.each([PHONE, LAPTOP])('the price, at %ipx (§119)', (width) => {
+    const box = () => screen.getByRole('spinbutton', { name: 'Price ($)' });
+    const openMore = async () => { await change2(width === LAPTOP); await press(/^More/); };
+    const leave = () => act(async () => { fireEvent.blur(box()); });
+    const move = async () => { await press('Move the lesson'); return sent('PUT /lessons/l-2026-12-28')[0]; };
+    beforeEach(async () => {
+      setWidth(width);
+      await openForm(moving({ cost: '70.00' }));
+    });
+
+    it('is the lesson\'s own, not the school\'s: nothing is said and nothing is sent, also with another length, pickup and instructor', async () => {
+      await openMore();
+      expect(box()).toHaveValue(70);
+      await choose('1 hour');
+      await choose(/^Another place/);
+      await type(screen.getByRole('textbox', { name: 'Address of the other place' }), '9 School Rd, San Diego, CA 92102');
+      expect(box()).toHaveValue(70);
+      await showTimes();
+      await type(screen.getAllByRole('combobox', { name: 'Instructor' })[0], 'i-ben');
+      await settle();
+      await pick(/10:00 AM/);
+      expect(form()).not.toHaveTextContent(/The price will be/);
+      const body = await move();
+      expect(body).toMatchObject({ duration: 60, instructorId: 'i-ben', pickupAddress: '9 School Rd, San Diego, CA 92102' });
+      expect(body).not.toHaveProperty('cost');
+    });
+
+    it('typed: it is said and sent', async () => {
+      await openMore();
+      await type(box(), '150');
+      await showTimes();
+      await pick(/10:00 AM/);
+      expect(form()).toHaveTextContent('The price will be $150.00. It is $70.00 now.');
+      expect(await move()).toMatchObject({ cost: 150 });
+    });
+
+    it('typed and put back: nothing is said and nothing is sent', async () => {
+      await openMore();
+      await type(box(), '80');
+      await showTimes();
+      await pick(/10:00 AM/);
+      await press('Change the price');
+      expect(box()).toHaveValue(80);
+      await type(box(), '70.00');
+      await showTimes();
+      expect(form()).not.toHaveTextContent(/The price will be/);
+      expect(await move()).not.toHaveProperty('cost');
+    });
+
+    it('emptied: not changed, and the old price is there again when the box is left', async () => {
+      await openMore();
+      await type(box(), '80');
+      await type(box(), '');
+      expect(box()).toHaveValue(null);
+      await leave();
+      expect(box()).toHaveValue(70);
+      await type(box(), '');
+      // Shut without leaving the box.
+      await showTimes();
+      await pick(/10:00 AM/);
+      expect(form()).not.toHaveTextContent(/The price will be/);
+      await openMore();
+      expect(box()).toHaveValue(70);
+      await showTimes();
+      expect(await move()).not.toHaveProperty('cost');
+    });
+
+    it('0 is a price: it is said and sent', async () => {
+      await openMore();
+      await type(box(), '0');
+      await leave();
+      expect(box()).toHaveValue(0);
+      await showTimes();
+      await pick(/10:00 AM/);
+      expect(form()).toHaveTextContent('The price will be $0.00. It is $70.00 now.');
+      expect(await move()).toMatchObject({ cost: 0 });
+    });
+
+    it('typed is something to lose; put back is not', async () => {
+      await openMore();
+      await type(box(), '80');
+      await showTimes();
+      await press('Close');
+      expect(question()).toBeInTheDocument();
+      await press('Keep editing');
+      await openMore();
+      await type(box(), '70');
+      await showTimes();
+      await press('Close');
+      expect(cancelled).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('its instructor has left: everyone is shown, and that is said', async () => {

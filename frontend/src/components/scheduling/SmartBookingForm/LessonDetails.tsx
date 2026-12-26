@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import { Button } from '@/components/common';
+import { NumberInput } from '@/components/common/NumberInput';
 import { FocusTrap } from '@/components/home/FocusTrap';
 import { useFormPart } from '@/hooks/useFormDialog';
 import { useVisibleArea } from '@/hooks/useVisibleArea';
 import type { Student } from '@/types';
-import { LENGTHS, NEW_KINDS, kindLabel, lengthWords, shortAddress, type LessonType } from '@/utils/bookingTimes';
+import { LENGTHS, lengthWords, shortAddress } from '@/utils/bookingTimes';
 import { homeAddress, ownPickupAddress, type Pickup } from '@/utils/studentPickupAddress';
 import { Choice, FIELD } from './parts';
 
@@ -24,13 +25,10 @@ interface LessonDetailsProps {
   /** A length that came in with the lesson or the clicked time. */
   ownLength: number;
   onDuration: (minutes: number) => void;
-  kind: LessonType;
-  /** The kind it came in with. */
-  ownKind: LessonType;
-  onKind: (kind: LessonType) => void;
-  /** As typed: an empty box stays empty. */
-  price: string;
-  onPrice: (text: string) => void;
+  price: number;
+  /** What an emptied box means. */
+  emptyPrice: number;
+  onPrice: (price: number) => void;
   /** Absent when moving: a lesson keeps its number. */
   number?: { value: number | null; onChange: (value: number | null) => void };
   /** Where the note isn't beside the button that sends it: moving a lesson on a phone. */
@@ -68,7 +66,7 @@ const Pills = <T extends string | number>({ name, legend, options, value, onChan
  * in the form at once; the times are searched again when this is shut (§117).
  */
 export const LessonDetails: React.FC<LessonDetailsProps> = ({
-  student, wide, moving, pickup, lastAddress, onPickup, missing, duration, ownLength, onDuration, kind, ownKind, onKind, price, onPrice, number, note, startWithMore, onClose,
+  student, wide, moving, pickup, lastAddress, onPickup, missing, duration, ownLength, onDuration, price, emptyPrice, onPrice, number, note, startWithMore, onClose,
 }) => {
   // The phone's Back closes this first. What was typed is in the form already.
   useFormPart({ dirty: false, onClose });
@@ -86,9 +84,6 @@ export const LessonDetails: React.FC<LessonDetailsProps> = ({
   const home = homeAddress(student);
   const own = ownPickupAddress(student);
   const lengths = [...new Set([...LENGTHS, ownLength])].sort((a, b) => a - b);
-  // Driver education has its own section; any other kind it came in with stays a choice.
-  const fixedKind = moving && ownKind === 'classroom';
-  const kinds = NEW_KINDS.some((k) => k.value === ownKind) ? NEW_KINDS : [{ value: ownKind, label: kindLabel(ownKind) }, ...NEW_KINDS];
 
   const place = (which: Pickup['place'], title: string, at: string, text = shortAddress(at)) => (
     <Choice name="booking-pickup" title={title} text={text} checked={pickup.place === which} onChoose={() => onPickup({ place: which, address: at })} />
@@ -163,7 +158,7 @@ export const LessonDetails: React.FC<LessonDetailsProps> = ({
         >
           <span className="min-w-0 break-words">
             <span className="block text-[15px] font-semibold leading-5 text-tx-primary">More</span>
-            <span className="block text-sm leading-[19px] text-tx-secondary">{moving ? `Price, kind of lesson${note ? ', note' : ''}` : 'Price, lesson number, kind of lesson'}</span>
+            <span className="block text-sm leading-[19px] text-tx-secondary">{['Price', number && 'lesson number', note && 'note'].filter(Boolean).join(', ')}</span>
           </span>
           <ChevronDown aria-hidden="true" className={`h-5 w-5 shrink-0 ${more ? 'rotate-180' : ''}`} />
         </button>
@@ -171,16 +166,16 @@ export const LessonDetails: React.FC<LessonDetailsProps> = ({
           <div className="space-y-5 px-3.5 pb-4 pt-2">
             <div>
               <label htmlFor="booking-price" className={LABEL}>Price ($)</label>
-              <input
+              <NumberInput
                 id="booking-price"
-                type="number"
                 inputMode="decimal"
                 min="0"
                 step="0.01"
                 autoComplete="off"
                 aria-describedby={moving ? undefined : 'booking-price-hint'}
                 value={price}
-                onChange={(e) => onPrice(e.target.value)}
+                onValueChange={onPrice}
+                parse={(text) => { const typed = parseFloat(text); return Number.isNaN(typed) ? emptyPrice : typed; }}
                 className={`${FIELD} h-12`}
               />
               {!moving && (
@@ -204,14 +199,6 @@ export const LessonDetails: React.FC<LessonDetailsProps> = ({
                   ))}
                 </select>
               </div>
-            )}
-            {fixedKind ? (
-              <div>
-                <p className={LABEL}>Kind of lesson</p>
-                <p className="text-[15px] text-tx-primary">Classroom. Moving the lesson keeps it that way.</p>
-              </div>
-            ) : (
-              <Pills name="booking-kind" legend="Kind of lesson" options={kinds} value={kind} onChange={onKind} />
             )}
             {note}
           </div>

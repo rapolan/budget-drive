@@ -477,7 +477,6 @@ export const LessonsPage: React.FC = () => {
             existingLesson: booking.lesson,
             prefilledInstructorId: booking.lesson.instructorId,
             prefilledDuration: Number(booking.lesson.duration),
-            prefilledLessonType: booking.lesson.lessonType,
             prefilledPickupAddress: booking.lesson.pickupAddress || undefined,
           })}
           onBookingComplete={() => {

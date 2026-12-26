@@ -307,6 +307,18 @@ describe('Lessons', () => {
     expect((await screen.findByTestId('booking')).dataset.prefilled).toBe('["i-dana",120]');
   });
 
+  it('an older lesson of another kind says so; a normal one says nothing (§119)', async () => {
+    school.lessons['s-mia-minor'] = [
+      lesson('2026-12-28', 'scheduled', { lessonType: 'road_test_prep' }), lesson('2026-12-26', 'scheduled', { lessonType: 'classroom' }), lesson('2026-12-19', 'completed'),
+    ];
+    await open(mia());
+    await settled();
+    const rows = within(part('Lessons')).getAllByRole('listitem').map((li) => li.textContent);
+    expect(rows[0]).toMatch(/Dana Kim, 2 hours(?!, )/);
+    expect(rows[1]).toContain('Dana Kim, 2 hours, classroom');
+    expect(rows[2]).toContain('Dana Kim, 2 hours, road test prep');
+  });
+
   it('nothing "not booked yet" on the lessons track, once all are booked, or after they left', async () => {
     for (const student of [nora(), mia(btw(1, 2)), mia({ lifecycleStatus: 'dropped', group: null })]) {
       await open(student);

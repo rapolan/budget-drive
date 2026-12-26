@@ -780,7 +780,7 @@ Both existing call sites of `Lessons.tsx`'s old `handleReschedule` render **only
 
 `SmartBookingForm`'s new `existingLesson?: Lesson` prop - its presence IS reschedule mode:
 - **Student locked** via the existing `preselectedStudent` prop, resolved by the caller from `existingLesson.studentId` - confirmed by reading `SetupStep.tsx` directly that `preselectedStudent` alone already renders a locked, non-editable card with no "Change" button, independent of whether an instructor is also locked. No `SetupStep.tsx` change was needed.
-- **Instructor/duration/lessonType/pickupAddress seeded, never locked** - via the same `prefilledInstructorId`/`prefilledDuration`/`prefilledLessonType`/`prefilledPickupAddress` mechanism "Book again" already uses, passed by the caller from `existingLesson`'s own fields. The whole point of rescheduling is a fresh search that might land on a different instructor or time.
+- **Instructor/duration/pickupAddress seeded, never locked** (the kind is neither, §119) - via the same `prefilledInstructorId`/`prefilledDuration`/`prefilledPickupAddress` mechanism "Book again" already uses, passed by the caller from `existingLesson`'s own fields. The whole point of rescheduling is a fresh search that might land on a different instructor or time.
 - **Never skips to Confirm** - `canSkipToConfirm` stays false; a real `findRankedAvailableSlots` search always runs. `excludeLessonId` IS threaded through this search (see the follow-up section below for why the original decision not to was wrong).
 - **Confirm calls `lessonsApi.update(existingLesson.id, ...)`, never `create`** - `PUT /lessons/:id` already excludes the lesson being updated from its own conflict check server-side (`lessonService.ts`'s `updateLesson` passes `id` as `excludeLessonId` to `validateLessonBooking` unconditionally), so no client-side exclusion param is needed. The update payload uses the same plain `date`/`startTime`/`endTime`/`duration` field shape `updateLesson` already reads directly - never `scheduledStart`/`scheduledEnd` (the create path's shape), which is the exact payload-shape bug already fixed once in `LessonModal.tsx`'s edit path (§30). `studentId` is never sent on the update payload at all, since the student is fixed and `updateLesson` treats its mere presence as a potential reassignment.
 - **Success routes like the existing locked-slot-click flow** - `onBookingComplete` fires immediately (no "Book Another" offered), since `SuccessStep` is simply never reached when `isReschedule` is true - confirmed by reading the routing logic directly; no `SuccessStep.tsx` change was needed either.
@@ -834,7 +834,7 @@ Final group of the lesson-edit-redesign. `LessonModal.tsx` and its test file are
 
 ### What `LessonDetailsPanel` does
 
-Edit entry point for an **existing** lesson's non-schedule fields only: `lessonType`, `cost`, `pickupAddress`, `vehicleId`, `notes`, `lessonNumber`, plus the read-only `deDiscountApplied` auditability line ported verbatim from the old `LessonModal.tsx`. Student, instructor, date, and time are **read-only display**, never editable here - moving a lesson to a new time/instructor goes through the Reschedule button (added by Group B), which hands off to `SmartBookingForm`'s `existingLesson` mode entirely. `vehicleId` is the one editable field here that's still schedule-relevant per `lessonService.ts`'s `touchesSchedule` gate (changing it re-runs the full conflict check server-side) - the panel has no client-side pre-check for that, it just surfaces the server's rejection via the same `submitError`/`getConflictMessage` pattern every other field here already uses, same as how the Group A-era `LessonModal.tsx` handled its own server-side conflicts.
+Edit entry point for an **existing** lesson's non-schedule fields only (never the kind of lesson, §119): `cost`, `pickupAddress`, `vehicleId`, `notes`, `lessonNumber`, plus the read-only `deDiscountApplied` auditability line ported verbatim from the old `LessonModal.tsx`. Student, instructor, date, and time are **read-only display**, never editable here - moving a lesson to a new time/instructor goes through the Reschedule button (added by Group B), which hands off to `SmartBookingForm`'s `existingLesson` mode entirely. `vehicleId` is the one editable field here that's still schedule-relevant per `lessonService.ts`'s `touchesSchedule` gate (changing it re-runs the full conflict check server-side) - the panel has no client-side pre-check for that, it just surfaces the server's rejection via the same `submitError`/`getConflictMessage` pattern every other field here already uses, same as how the Group A-era `LessonModal.tsx` handled its own server-side conflicts.
 
 Status transitions reuse `StatusMenu` unchanged (confirmed in §33's planning to be pure/presentational, no API calls of its own) as the trigger wrapping a small status badge; the panel wires it straight to `Lessons.tsx`'s already-existing `handleComplete`/`handleNoShow`/`handleCancel` handlers (passed down as props) rather than duplicating their `window.confirm`/toast/`invalidateAllLessonQueries` logic.
 
@@ -852,7 +852,7 @@ Per edit-panel open: **1 student-by-id + 1 instructor-by-id + 1 vehicles-list re
 
 ### Tests and live verification
 
-`LessonDetailsPanel.test.tsx` (new): confirms the exact request scope above; confirms no `studentId`/`instructorId`/`date`/`startTime`/`endTime`/`duration` select or input renders anywhere, while `lessonType`/`vehicleId`/`cost`/`pickupAddress`/`notes` do; confirms the submit payload contains only the details-only fields (confirmed to fail with the exact expected symptom - a stray `studentId` in the payload - when temporarily reverted); confirms the Reschedule button's presence is driven by the `canReschedule` prop and calls `onReschedule` with the full lesson object; confirms `StatusMenu` wiring calls `onComplete`/`onNoShow`/`onCancel` with the lesson id, and that the status trigger is disabled for a non-`scheduled` lesson. Live-verified against the real running app in both themes (`frontend/e2e-screenshots/lesson-details-panel.spec.ts`) - screenshots confirm the student/instructor resolve to real names, the read-only schedule summary and status badge render correctly, and no `studentId` `<select>` exists anywhere (the structural check this spec asserts). Separately confirmed live with a genuinely future lesson that the Reschedule button appears, and that clicking it correctly opens `SmartBookingForm` with the student locked and the instructor/pickup/duration pre-filled from the lesson being rescheduled - the full Group B + Group C integration working together, not just each piece in isolation.
+`LessonDetailsPanel.test.tsx` (new): confirms the exact request scope above; confirms no `studentId`/`instructorId`/`date`/`startTime`/`endTime`/`duration` select or input renders anywhere, while `vehicleId`/`cost`/`pickupAddress`/`notes` do; confirms the submit payload contains only the details-only fields (confirmed to fail with the exact expected symptom - a stray `studentId` in the payload - when temporarily reverted); confirms the Reschedule button's presence is driven by the `canReschedule` prop and calls `onReschedule` with the full lesson object; confirms `StatusMenu` wiring calls `onComplete`/`onNoShow`/`onCancel` with the lesson id, and that the status trigger is disabled for a non-`scheduled` lesson. Live-verified against the real running app in both themes (`frontend/e2e-screenshots/lesson-details-panel.spec.ts`) - screenshots confirm the student/instructor resolve to real names, the read-only schedule summary and status badge render correctly, and no `studentId` `<select>` exists anywhere (the structural check this spec asserts). Separately confirmed live with a genuinely future lesson that the Reschedule button appears, and that clicking it correctly opens `SmartBookingForm` with the student locked and the instructor/pickup/duration pre-filled from the lesson being rescheduled - the full Group B + Group C integration working together, not just each piece in isolation.
 
 ---
 
@@ -867,7 +867,7 @@ Full redesign of §35's `LessonDetailsPanel`, not an incremental change - "a qui
 3. **"Last lesson" note** - the student's most recent previous *completed* lesson's notes and date, hidden entirely when there is none.
 4. **Action row** (scheduled lessons only) - Reschedule on the left (`canReschedule`), Complete/No-show/Cancel on the right as plain visible buttons - not a hidden dropdown.
 5. **Editable section** - Notes first, then Pickup Address and Vehicle side by side.
-6. **Collapsed-by-default "Admin details"** - Lesson Type, Lesson Number, Cost (with the `deDiscountApplied` line and a note that editing cost does not update treasury/payments).
+6. **Collapsed-by-default "Admin details"** - Lesson Number, Cost (with the `deDiscountApplied` line and a note that editing cost does not update treasury/payments).
 7. **Footer** - Close and Save changes.
 8. **Terminal lessons** (completed, cancelled, no_show) - no action row; everything read-only except Notes. Cancelled shows "Book Again" (never un-cancels in place, same reasoning as §33/§34).
 9. Student name renders from a `Skeleton` placeholder while loading, not a "Loading..." text flicker.
@@ -4740,7 +4740,7 @@ Everything is in `components/scheduling/SmartBookingForm/`.
 | `useBookingTimes.ts` | The open times, a week at a time: what is asked for, and what stays on the screen meanwhile. |
 | `WhoStep.tsx` | "Who is the lesson for?", when no student is given. |
 | `Times.tsx` | The week, the days and the start times, for a phone and for a laptop. |
-| `LessonDetails.tsx` | "Change": pickup and length; under "More" the price, the number and the kind. |
+| `LessonDetails.tsx` | "Change": pickup and length; under "More" the price and the lesson number, or when moving the price and, on a phone, the note (§119). |
 | `Check.tsx`, `PaymentNeededBanner.tsx` | The permit, the instructor, the note, what is owed; and "Lesson booked". |
 | `utils/bookingTimes.ts` | The rules, with no React: weeks and limits, one entry for each start time, the words for a distance, the permit. |
 
@@ -4768,15 +4768,10 @@ Everything is in `components/scheduling/SmartBookingForm/`.
 - The words come from the server's `proximityScore`: **Closest** only for one person whose score is higher than everybody else's at that time, else **Nearby** (70 and over), **A bit further** (50 and over), **Far**. With no ZIP on file for the instructor: "Distance not known". `outsideServiceArea` adds "outside usual area".
 - The score is of regions, not of streets. That is why equal scores are both "Nearby".
 
-### No new classroom lessons here
-
-This form saves every lesson on the driving enrollment, so a classroom lesson booked here counted as driving hours on the DMV side. New lessons are Behind the wheel, Road test or Observation, and booking a classroom lesson again starts as Behind the wheel. **Moving** one keeps its kind and says so. How hours are counted, and lessons already saved, are untouched.
-
 ### What is sent
 
-The same as before, for a new lesson and for a moved one, except that moving names no car since §118. `requestBodies.test.tsx` holds it against requests recorded from the form before this one.
+The same as before, for a new lesson and for a moved one, except that moving names no car since §118, and no kind and no unchanged price since §119. `requestBodies.test.tsx` holds it against requests recorded from the form before this one.
 
-- Moving sends the price in the form, which starts at the school's default and not at the lesson's own. That is as it was. The form now says so before it is saved ("The price will be $150.00. It is $75.00 now.").
 - The button has no price, because the server may take the driver education discount off.
 
 ### Finding the student
@@ -4855,6 +4850,54 @@ A car is added in the lesson's details, or by moving the lesson.
 No migration, no new dependency.
 
 Tests: TESTING.md §2.159.
+
+---
+
+## 119. A moved lesson keeps its price, and a lesson has one kind (fix/moved-price-one-lesson-kind)
+
+**What went wrong.** Moving a lesson sent the price in the form, which was the school's default, so a $70 lesson became $150 because its day changed. And the form offered "Road test" and "Observation", which `lessons_lesson_type_check` has never accepted, while the details panel could turn a drive into "Classroom".
+
+### The price of a moved lesson
+
+- The price box starts at the lesson's own `cost`. `PUT /lessons/:id` carries `cost` only if the price in the box is another number. Without it `updateLesson` leaves `cost` alone.
+- "The price will be $150.00. It is $70.00 now." shows only then, and is gone when the old price is typed again.
+- An emptied box counts as not changed and shows the old price again when it is left (`common/NumberInput`). A typed 0 is a price of $0.
+- The length, the pickup and the instructor don't touch the price.
+- `cost` already has the drivers ed discount taken off, and `de_discount_applied` says how much it was. Only `createLesson` works it out. A move doesn't take it off again or put it back, also when a new price is typed.
+- A new lesson, "Book again" and "Book another lesson" start at the school's default price, as before.
+
+### One kind of lesson
+
+Road tests are the DMV's, observation isn't needed, and drivers ed has its own Classroom section. So a lesson is `behind_wheel` and there is nothing to choose.
+
+| Request | `lessonType` | Answer |
+|---|---|---|
+| `POST /lessons` | none, `null`, `behind_wheel` | saved as `behind_wheel` |
+| `POST /lessons` | anything else | 400 |
+| `PUT /lessons/:id` | none, `null`, or the kind it has | saved, the kind untouched |
+| `PUT /lessons/:id` | anything else | 400, nothing saved |
+
+- The 400 says "Lessons are behind the wheel. Drivers ed is booked in Classroom." The rule is `assertKind` in `lessonService.ts`, not in the route, because an update has to know the kind the lesson has.
+- `updateLesson` never writes `lesson_type`. The app sends no kind on a move or a details save.
+- **Lessons saved as `classroom` or `road_test_prep` stay as they are**, and the constraint still allows them. Where they are shown, plain text says so ("Classroom", "Road test prep"; `utils/lessonKind.ts`). For a normal lesson nothing is said that wasn't before.
+- How driving hours are counted is unchanged.
+
+### Prices that earlier moves changed
+
+They stay as they are, and they can't be found reliably: nothing keeps a lesson's earlier price, and a move, an edit in the details and a price typed on purpose leave the same row. Only one group gives itself away: the discount is noted, but the price is the full default. This only reads, and finds only those (a price typed on purpose can be among them):
+
+```sql
+SELECT t.name AS school, l.date, l.cost, l.de_discount_applied, l.updated_at, l.id
+FROM lessons l
+JOIN tenants t ON t.id = l.tenant_id
+JOIN tenant_settings ts ON ts.tenant_id = l.tenant_id
+WHERE l.de_discount_applied > 0 AND l.cost = ts.default_lesson_cost
+ORDER BY t.name, l.date;
+```
+
+No migration, no new dependency.
+
+Tests: TESTING.md §2.160.
 
 ---
 

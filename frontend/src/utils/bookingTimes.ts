@@ -1,5 +1,6 @@
 import type { Lesson, RankedTimeSlot } from '@/types';
 import type { SchoolClock } from '@/hooks/useSchoolClock';
+import { olderKind } from './lessonKind';
 import { addCalendarDays, toDateOnlyString } from './timeFormat';
 import { monthDay, weekOf, type DateRange } from './lessonsCalendar';
 
@@ -7,8 +8,6 @@ import { monthDay, weekOf, type DateRange } from './lessonsCalendar';
  * The rules of the booking form (docs/ARCHITECTURE.md §117). Dates and times are
  * the school's own, as the server sent them; the browser's clock plays no part.
  */
-
-export type LessonType = Lesson['lessonType'];
 
 /** One start time of one day. */
 export interface StartTime {
@@ -86,20 +85,10 @@ const isHalfHours = (minutes: number) => minutes % 30 === 0;
 export const lengthWords = (minutes: number): string =>
   !isHalfHours(minutes) ? `${minutes} minutes` : minutes === 60 ? '1 hour' : `${minutes / 60} hours`;
 
-/** What a new lesson can be. Driver education has its own section, so "classroom" isn't one (§117). */
-export const NEW_KINDS: { value: LessonType; label: string }[] = [
-  { value: 'behind_wheel', label: 'Behind the wheel' },
-  { value: 'road_test', label: 'Road test' },
-  { value: 'observation', label: 'Observation' },
-];
-export const kindLabel = (kind: string): string => {
-  const words = kind.replace(/_/g, ' ');
-  return NEW_KINDS.find((k) => k.value === kind)?.label ?? words.charAt(0).toUpperCase() + words.slice(1);
-};
-/** "2-hour drive", "1.5-hour road test", "75-minute classroom lesson" */
-export function lessonWords(minutes: number, kind: string): string {
+/** "2-hour drive"; an older lesson of another kind: "75-minute classroom lesson", "1.5-hour road test prep" */
+export function lessonWords(minutes: number, kind: Lesson['lessonType']): string {
   const long = isHalfHours(minutes) ? `${minutes / 60}-hour` : `${minutes}-minute`;
-  return `${long} ${kind === 'behind_wheel' ? 'drive' : kind === 'classroom' ? 'classroom lesson' : kindLabel(kind).toLowerCase()}`;
+  return `${long} ${kind === 'classroom' ? 'classroom lesson' : olderKind(kind)?.toLowerCase() ?? 'drive'}`;
 }
 
 /** "342 Test Ave, National City": enough to know the place by. */

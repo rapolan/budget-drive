@@ -11,7 +11,7 @@ import { useSchoolClock } from '@/hooks/useSchoolClock';
 import { useVisibleArea } from '@/hooks/useVisibleArea';
 import type { CreateLessonInput, Instructor, Lesson, RankedTimeSlot, Student } from '@/types';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
-import { distanceWords, lengthWords, lessonWords, permitWarning, shortAddress, slotKey, type LessonType, type StartTime } from '@/utils/bookingTimes';
+import { distanceWords, lengthWords, lessonWords, permitWarning, shortAddress, slotKey, type StartTime } from '@/utils/bookingTimes';
 import { refusedTimeMessage } from '@/utils/conflictMessages';
 import { covers, datesOf, dayTitle, weekdayAndDay, weekTitle } from '@/utils/lessonsCalendar';
 import { formatMoney } from '@/utils/moneyFormat';
@@ -36,7 +36,6 @@ interface SmartBookingFormProps {
   /** From another lesson ("Book again", moving) or the clicked time: what the form starts with. */
   prefilledInstructorId?: string;
   prefilledDuration?: number;
-  prefilledLessonType?: LessonType;
   prefilledPickupAddress?: string;
   /** Moves this lesson, in place of booking a new one. */
   existingLesson?: Lesson;
@@ -92,7 +91,7 @@ const PILL = '!px-4 !text-sm !font-semibold !text-tx-primary';
  * book" is a step of its own.
  */
 export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
-  preselectedStudent, preselectedInstructor, preselectedDate, preselectedTime, prefilledInstructorId, prefilledDuration, prefilledLessonType, prefilledPickupAddress,
+  preselectedStudent, preselectedInstructor, preselectedDate, preselectedTime, prefilledInstructorId, prefilledDuration, prefilledPickupAddress,
   existingLesson, onBookingComplete, onCancel, fallbackRef,
 }) => {
   const moving = Boolean(existingLesson);
@@ -115,15 +114,12 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   // Numeric columns arrive as strings ("60.00"), and the server adds with it.
   const [ownLength] = useState(Number(prefilledDuration) || 120);
   const [duration, setDuration] = useState(ownLength);
-  // A new lesson is never a classroom one: it would count as driving hours (§117).
-  const [ownKind] = useState<LessonType>(!moving && prefilledLessonType === 'classroom' ? 'behind_wheel' : prefilledLessonType ?? 'behind_wheel');
-  const [kind, setKind] = useState(ownKind);
   const [instructorId, setInstructorId] = useState(prefilledInstructorId ?? preselectedInstructor?.id ?? '');
   const [notes, setNotes] = useState('');
-  // As typed, so an empty box stays empty. Until then it follows the school's own price.
-  const [typedPrice, setTypedPrice] = useState<string | null>(null);
-  const defaultPrice = Number(settings?.defaultLessonCost) || 50;
-  const cost = typedPrice === null ? defaultPrice : parseFloat(typedPrice) || 0;
+  // Until somebody types one: a moved lesson keeps its own price, a new one follows the school's (§119).
+  const ownPrice = existingLesson ? Number(existingLesson.cost) : Number(settings?.defaultLessonCost) || 50;
+  const [typedPrice, setTypedPrice] = useState<number | null>(null);
+  const cost = typedPrice ?? ownPrice;
   const [typedNumber, setTypedNumber] = useState<{ value: number | null } | null>(null);
 
   const lessonsQuery = useQuery({
@@ -278,15 +274,18 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
       startTime: `${slot.startTimeLocal}:00`,
       endTime: `${slot.endTimeLocal}:00`,
       duration,
-      lessonType: kind,
-      cost,
       pickupAddress: address || null,
       notes: notes || undefined,
     };
     try {
-      // Moving sends no student, no number and no car: the lesson keeps its own,
-      // or the server finds another car. For a new one it finds the car too.
-      const { data } = await save.mutateAsync(existingLesson ? fields : { ...fields, studentId: student!.id, vehicleId: null, lessonNumber: number || null });
+      // Moving sends no student, no number, no kind and no car: the lesson keeps its
+      // own, or the server finds another car. For a new one it finds the car too.
+      // A price is only sent when somebody changed it (§119).
+      const { data } = await save.mutateAsync(
+        existingLesson
+          ? { ...fields, ...(cost !== ownPrice && { cost }) }
+          : { ...fields, lessonType: 'behind_wheel', cost, studentId: student!.id, vehicleId: null, lessonNumber: number || null }
+      );
       refresh();
       if (moving) onBookingComplete?.(data?.id || '');
       else {
@@ -359,16 +358,16 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   }, [step, student, missing, searchKey]);
 
   // What it opened with, or kept for another lesson: only something else is unsaved (§116).
-  const now = { studentId: student?.id ?? '', address, duration, kind, instructorId };
+  const now = { studentId: student?.id ?? '', address, duration, instructorId };
   const [kept, setKept] = useState<typeof now | null>(null);
   const opened = kept ?? {
-    studentId: preselectedStudent?.id ?? '', address: starting?.address ?? '', duration: ownLength, kind: ownKind, instructorId: prefilledInstructorId ?? preselectedInstructor?.id ?? '',
+    studentId: preselectedStudent?.id ?? '', address: starting?.address ?? '', duration: ownLength, instructorId: prefilledInstructorId ?? preselectedInstructor?.id ?? '',
   };
   const changed =
     (Object.keys(now) as (keyof typeof now)[]).some((key) => now[key] !== opened[key]) ||
     (!student && who.trim() !== '') ||
     notes.trim() !== '' ||
-    (typedPrice !== null && cost !== defaultPrice) ||
+    cost !== ownPrice ||
     (typedNumber !== null && typedNumber.value !== nextNumber);
 
   const another = () => {
@@ -437,7 +436,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
 
   // ---- What is said ------------------------------------------------------------------
 
-  const what = `${lessonWords(duration, kind)}, ${address ? `pickup ${PLACE[at!.place]}` : 'no pickup address'}`;
+  const what = `${lessonWords(duration, existingLesson?.lessonType ?? 'behind_wheel')}, ${address ? `pickup ${PLACE[at!.place]}` : 'no pickup address'}`;
   const atHome = at?.place === 'home';
   const warning = picked && today && student ? permitWarning(student.learnerPermitExpiration, picked.date, today) : null;
   const withWhom = askFor ? ` with ${active.find((i) => i.id === askFor)?.fullName ?? 'this instructor'}` : '';
@@ -528,11 +527,9 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   );
 
   const noteBox = (folded?: boolean) => <NoteForInstructor value={notes} onChange={setNotes} folded={folded} />;
-  const nowPrice = existingLesson ? Number(existingLesson.cost) : cost;
-  // Moving has always saved the form's price with the lesson. Said, so that nobody changes it without seeing it.
-  const priceChange = moving && nowPrice !== cost && (
+  const priceChange = moving && cost !== ownPrice && (
     <p className={`text-sm leading-[19px] text-tx-secondary ${WRAP}`}>
-      The price will be {formatMoney(cost)}. It is {formatMoney(nowPrice)} now.{' '}
+      The price will be {formatMoney(cost)}. It is {formatMoney(ownPrice)} now.{' '}
       <button type="button" className={`${LINK} !text-sm`} onClick={() => openDetails(true)}>Change the price</button>
     </p>
   );
@@ -575,10 +572,8 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
         if (next !== duration) setRefused([]);
         setDuration(next);
       }}
-      kind={kind}
-      ownKind={ownKind}
-      onKind={setKind}
-      price={typedPrice ?? String(defaultPrice)}
+      price={cost}
+      emptyPrice={moving ? ownPrice : 0}
       onPrice={setTypedPrice}
       number={moving ? undefined : { value: number, onChange: (value) => setTypedNumber({ value }) }}
       note={moving && !wide ? noteBox() : undefined}

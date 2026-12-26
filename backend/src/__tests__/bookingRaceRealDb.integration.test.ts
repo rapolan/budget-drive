@@ -130,7 +130,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: bookings at the same moment', 
       const lesson = await s.lesson({ instructorId, studentId: a, vehicleId: carA, date: day(n), from: '07:00', to: '09:00' });
       await oneWins(
         // The booking form's reschedule payload.
-        () => move(s, lesson, { instructorId, vehicleId: carA, date: day(n), startTime: '14:00:00', endTime: '16:00:00', duration: 120, lessonType: 'behind_wheel', cost: 0, pickupAddress: null }),
+        () => move(s, lesson, { instructorId, vehicleId: carA, date: day(n), startTime: '14:00:00', endTime: '16:00:00', duration: 120, pickupAddress: null }),
         () => book(s, { instructorId, studentId: b, vehicleId: carB, date: day(n), from: '14:00', to: '16:00' })
       );
       expect(clashes(await s.live(day(n)))).toEqual([]);

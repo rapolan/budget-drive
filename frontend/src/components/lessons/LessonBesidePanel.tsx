@@ -5,6 +5,7 @@ import { Skeleton } from '@/components/common/Skeleton';
 import type { Lesson, Student, Vehicle } from '@/types';
 import { cancelReasonLabel } from '@/utils/cancelReasons';
 import { LessonAudit } from './LessonAudit';
+import { olderKind } from '@/utils/lessonKind';
 import { formatMoney } from '@/utils/moneyFormat';
 import { format12Hour, formatShortDate } from '@/utils/timeFormat';
 
@@ -53,8 +54,6 @@ const STATUS: Record<Lesson['status'], string> = { scheduled: 'Scheduled', compl
 /** "$150", and "$150.50" when there are cents. */
 const dollars = (amount: number) => formatMoney(amount).replace(/\.00$/, '');
 
-const TYPES: Partial<Record<string, string>> = { behind_wheel: 'behind the wheel' };
-
 const Ring: React.FC<{ done: number; of: number }> = ({ done, of }) => (
   <svg viewBox="0 0 46 46" role="img" aria-label={`${done} of ${of} lessons done`} className="h-[46px] w-[46px] shrink-0">
     <circle cx="23" cy="23" r="20" fill="none" strokeWidth="4" className="stroke-surface3" />
@@ -85,7 +84,7 @@ export const LessonBesidePanel: React.FC<LessonBesidePanelProps> = ({
   lesson, student, instructorName, vehicle, progress, paymentSummary, lastNote, mapsHref, ended, canReschedule,
   onClose, onReschedule, onComplete, onNoShow, onCancel, onBookAgain, onCorrect, onOpenStudent, editing, onEdit, children,
 }) => {
-  const type = TYPES[lesson.lessonType] ?? lesson.lessonType.replace(/_/g, ' ');
+  const type = olderKind(lesson.lessonType)?.toLowerCase() ?? 'behind the wheel';
   const required = progress?.lessonsRequired;
   // A number past the plan ("4 of 3") would read as a mistake (see LessonDetailsPanel).
   const place =
