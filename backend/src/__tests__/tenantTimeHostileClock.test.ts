@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
-import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
+import { mockQuery, mockQueryWithCars, resetMockQuery, queryResult } from './mocks/database';
 import {
   tenantToday,
   tenantTomorrow,
@@ -9,7 +9,7 @@ import {
 } from '../utils/tenantTime';
 import { calculateAge } from '../services/studentProgressService';
 
-vi.mock('../config/database', () => ({ query: mockQuery }));
+vi.mock('../config/database', () => ({ query: mockQueryWithCars }));
 
 // Item 9: the whole backend test suite runs under a forced UTC process
 // clock (TZ=UTC in backend/.env - item 7), so every test in this file

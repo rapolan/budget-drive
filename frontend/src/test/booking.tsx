@@ -33,7 +33,7 @@ export function setOpen(open: Open[]) {
         // The instants are UTC and another hour: only the local ones are the school's.
         date, startTime: `${date}T${start}:00.000Z`, endTime: `${date}T${later(start, body.duration)}:00.000Z`,
         startTimeLocal: start, endTimeLocal: later(start, body.duration),
-        instructorId: `i-${who}`, vehicleId: 'v-1', available: true, proximityScore: score, instructorName: NAMES[who], instructorZip: zip, comingFrom: 'home', outsideServiceArea: outside,
+        instructorId: `i-${who}`, vehicleId: null, available: true, proximityScore: score, instructorName: NAMES[who], instructorZip: zip, comingFrom: 'home', outsideServiceArea: outside,
       }));
 }
 

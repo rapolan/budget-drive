@@ -15,8 +15,9 @@ import { ledger } from './Ledger';
 import lessonInviteService from './lessonInviteService';
 import { validateLessonBooking, findOverlaps } from './schedulingService';
 import { withBookingLocks, withTransaction, type BookingLockTarget } from './bookingLocks';
+import { activeCars, pickCar } from './bookingCars';
 import { waiveLessonFees, type Actor } from './approvalService';
-import { holdsItsTime } from '../utils/bookingRules';
+import { bookingWindow, carsFor, holdsItsTime } from '../utils/bookingRules';
 import { getTenantSettings } from './tenantService';
 import { keysToCamel } from '../utils/caseConversion';
 import { type CancelReason, cancelReasonWaivesFee } from '../utils/cancelReasons';
@@ -603,6 +604,24 @@ export const getLessonsByDateRange = async (
   return result.rows.map(keysToCamel) as Lesson[];
 };
 
+/** pickCar for these two instants. */
+const findCar = async (
+  tenantId: string,
+  carIds: string[],
+  { startDate, endDate, timezone }: { startDate: Date; endDate: Date; timezone: string },
+  excludeLessonId: string | undefined,
+  db: Queryable
+): Promise<string | null | undefined> =>
+  pickCar(tenantId, carIds, formatInTenantZone(startDate, timezone, 'yyyy-MM-dd'), bookingWindow(startDate, endDate, 0, timezone), excludeLessonId, db);
+
+const noCarIsFree = (tenantId: string, instructorId: string, startDate: Date): AppError => {
+  logger.warn('Every vehicle is busy at the requested time', { tenantId, instructorId, startDate });
+  const vehicleConflict: SchedulingConflict[] = [
+    { type: 'vehicle_busy', message: 'Vehicle is already assigned to another lesson' },
+  ];
+  return new AppError('Scheduling conflict: Vehicle is already assigned to another lesson', 409, vehicleConflict);
+};
+
 export const createLesson = async (
   tenantId: string,
   data: any,
@@ -718,15 +737,10 @@ export const createLesson = async (
       });
     }
 
-    // Vehicle: if none was provided, auto-assign the instructor's own vehicle
-    // (if they have one on file), else fall back to an active school-owned
-    // vehicle that has no overlapping lesson at the requested date/time, so
-    // the Vehicle dimension's conflict check actually runs for the common
-    // case of booking without explicitly picking a vehicle - and so the
-    // fallback doesn't always pick the same (possibly already-busy) car.
-    // Which school car is free is only decided under the locks below, so
-    // every car it may pick is locked.
-    let schoolCarsToPickFrom: string[] = [];
+    // The car: the one that was named, else the server picks one (§118).
+    // Which of them is free is only decided under the locks below, so every
+    // car it may pick is locked.
+    let carsToPickFrom: string[] = [];
     if (data.vehicleId) {
       const vehicleCheck = await query(
         'SELECT id FROM vehicles WHERE id = $1 AND tenant_id = $2',
@@ -738,34 +752,9 @@ export const createLesson = async (
       }
       logger.debug('Vehicle validated', { tenantId, vehicleId: data.vehicleId });
     } else {
-      const instructorVehicleResult = await query(
-        `SELECT id FROM vehicles
-         WHERE tenant_id = $1 AND status = 'active'
-         AND ownership_type = 'instructor_owned' AND owner_instructor_id = $2
-         LIMIT 1`,
-        [tenantId, data.instructorId]
-      );
-
-      if (instructorVehicleResult.rows.length > 0) {
-        data.vehicleId = instructorVehicleResult.rows[0].id;
-        logger.debug('Auto-assigned instructor-owned vehicle', { tenantId, instructorId: data.instructorId, vehicleId: data.vehicleId });
-      } else {
-        // No instructor-owned vehicle - does the tenant have any active
-        // school-owned vehicles at all? If not, keep the existing fallback
-        // (book without a vehicle, instructor assigns later). If some exist,
-        // pick one with no overlapping lesson at the requested date/time; if
-        // every one of them is busy, fail outright rather than silently
-        // booking without a vehicle a tenant clearly expects to be assigned.
-        const schoolVehiclesExistResult = await query(
-          `SELECT id FROM vehicles WHERE tenant_id = $1 AND status = 'active' AND ownership_type = 'school_owned'`,
-          [tenantId]
-        );
-
-        if (schoolVehiclesExistResult.rows.length === 0) {
-          logger.warn('No vehicle available to auto-assign - instructor will assign later', { tenantId });
-        } else {
-          schoolCarsToPickFrom = schoolVehiclesExistResult.rows.map((row: { id: string }) => row.id);
-        }
+      carsToPickFrom = carsFor(await activeCars(tenantId), data.instructorId);
+      if (carsToPickFrom.length === 0) {
+        logger.warn('No vehicle available to auto-assign - instructor will assign later', { tenantId });
       }
     }
 
@@ -776,38 +765,13 @@ export const createLesson = async (
       date: formatInTenantZone(startDate, timezone, 'yyyy-MM-dd'),
       instructorId: data.instructorId,
       studentId: data.studentId,
-      vehicleIds: data.vehicleId ? [data.vehicleId] : schoolCarsToPickFrom,
+      vehicleIds: data.vehicleId ? [data.vehicleId] : carsToPickFrom,
     };
     const lesson = await withBookingLocks(tenantId, lockTarget, async (db) => {
-      if (schoolCarsToPickFrom.length > 0) {
-        const availableSchoolVehicleResult = await db.query(
-          `SELECT v.id FROM vehicles v
-           WHERE v.tenant_id = $1 AND v.status = 'active' AND v.ownership_type = 'school_owned'
-           AND v.id = ANY($5)
-           AND NOT EXISTS (
-             SELECT 1 FROM lessons l
-             WHERE l.vehicle_id = v.id AND l.tenant_id = $1 AND l.date = $2
-             AND l.status NOT IN ('cancelled', 'no_show')
-             AND (
-               (l.start_time <= $3 AND l.end_time > $3)
-               OR (l.start_time < $4 AND l.end_time >= $4)
-               OR (l.start_time >= $3 AND l.end_time <= $4)
-             )
-           )
-           LIMIT 1`,
-          [tenantId, lessonDate, lessonStartTime, endTime, schoolCarsToPickFrom]
-        );
-
-        if (availableSchoolVehicleResult.rows.length > 0) {
-          data.vehicleId = availableSchoolVehicleResult.rows[0].id;
-          logger.debug('Auto-assigned available school-owned vehicle', { tenantId, instructorId: data.instructorId, vehicleId: data.vehicleId });
-        } else {
-          logger.warn('All school-owned vehicles are busy at the requested time', { tenantId, instructorId: data.instructorId, lessonDate, lessonStartTime, endTime });
-          const vehicleConflict: SchedulingConflict[] = [
-            { type: 'vehicle_busy', message: 'Vehicle is already assigned to another lesson' },
-          ];
-          throw new AppError('Scheduling conflict: Vehicle is already assigned to another lesson', 409, vehicleConflict);
-        }
+      if (!data.vehicleId) {
+        data.vehicleId = await findCar(tenantId, carsToPickFrom, { startDate, endDate, timezone }, undefined, db);
+        if (data.vehicleId === undefined) throw noCarIsFree(tenantId, data.instructorId, startDate);
+        logger.debug('Auto-assigned vehicle', { tenantId, instructorId: data.instructorId, vehicleId: data.vehicleId });
       }
 
       // Check for scheduling conflicts before booking
@@ -1192,6 +1156,8 @@ export const updateLesson = async (
       values.push(data.instructorId);
     }
 
+    // The edit names a car that somebody owns (see the check below).
+    let namedOwnCar = false;
     if (data.vehicleId !== undefined) {
       // A null vehicleId explicitly clears the assignment (or leaves a
       // vehicle-less lesson vehicle-less) - only a real id needs the
@@ -1199,7 +1165,7 @@ export const updateLesson = async (
       // (data.vehicleId)` guard above.
       if (data.vehicleId) {
         const vehicleCheck = await query(
-          'SELECT id FROM vehicles WHERE id = $1 AND tenant_id = $2',
+          'SELECT id, ownership_type, owner_instructor_id FROM vehicles WHERE id = $1 AND tenant_id = $2',
           [data.vehicleId, tenantId]
         );
         if (vehicleCheck.rows.length === 0) {
@@ -1210,6 +1176,8 @@ export const updateLesson = async (
           });
           throw new AppError('Vehicle not found or does not belong to this organization', 404);
         }
+        const [named] = vehicleCheck.rows;
+        namedOwnCar = named.ownership_type !== 'school_owned' && Boolean(named.owner_instructor_id);
       }
       fields.push(`vehicle_id = $${paramCount++}`);
       values.push(data.vehicleId);
@@ -1340,20 +1308,28 @@ export const updateLesson = async (
       (data.vehicleId !== undefined && (data.vehicleId || null) !== (existing.vehicleId || null)) ||
       (data.studentId !== undefined && data.studentId !== existing.studentId);
 
-    values.push(id, tenantId);
     const save = (db: Queryable) =>
       db.query(
         `UPDATE lessons SET ${fields.join(', ')}
          WHERE id = $${paramCount} AND tenant_id = $${paramCount + 1}
          RETURNING *, (SELECT e.student_id FROM enrollments e WHERE e.id = lessons.enrollment_id) AS student_id`,
-        values
+        [...values, id, tenantId]
       );
 
     let result;
     if (touchesSchedule || (takesTime && !holdsItsTime(existing.status))) {
       const mergedInstructorId = data.instructorId ?? existing.instructorId;
       const mergedStudentId = data.studentId ?? existing.studentId;
-      const mergedVehicleId = data.vehicleId !== undefined ? data.vehicleId : existing.vehicleId;
+      // A move that names no car: the server decides, under the locks (§118).
+      const picksCar =
+        data.vehicleId === undefined &&
+        (data.date !== undefined || data.startTime !== undefined || data.endTime !== undefined || data.instructorId !== undefined) &&
+        // Its own time again: a car it has is left alone.
+        (moves || !existing.vehicleId);
+      const carsToPickFrom = picksCar
+        ? carsFor(await activeCars(tenantId), mergedInstructorId, mergedInstructorId === existing.instructorId ? existing.vehicleId : null)
+        : [];
+      let mergedVehicleId = data.vehicleId !== undefined ? data.vehicleId : existing.vehicleId;
       // existing.existingDateText is read directly as ::text in the SELECT
       // above (timezone-audit) - never derived by parsing existing.date
       // (a JS Date pg would otherwise produce) back into a string, which
@@ -1381,7 +1357,7 @@ export const updateLesson = async (
         date: formatInTenantZone(startDate, timezone, 'yyyy-MM-dd'),
         instructorId: mergedInstructorId,
         studentId: mergedStudentId,
-        vehicleIds: mergedVehicleId ? [mergedVehicleId] : [],
+        vehicleIds: [...new Set([...carsToPickFrom, ...(mergedVehicleId ? [mergedVehicleId] : [])])],
       };
       // Same locks as createLesson, around the same check and the save.
       result = await withBookingLocks(tenantId, lockTarget, async (db) => {
@@ -1390,6 +1366,17 @@ export const updateLesson = async (
         const current = await readStoredLesson(id, tenantId, db, true);
         if (!current) throw new AppError('Lesson not found', 404);
         if (!sameBooking(existing, current)) throw new LessonChangedSinceRead();
+
+        if (picksCar) {
+          const car = await findCar(tenantId, carsToPickFrom, { startDate, endDate, timezone }, id, db);
+          // Its own time again takes nothing new: without a free car it stays without.
+          if (car === undefined && moves) throw noCarIsFree(tenantId, mergedInstructorId, startDate);
+          if (car !== undefined && car !== existing.vehicleId) {
+            mergedVehicleId = car;
+            fields.push(`vehicle_id = $${paramCount++}`);
+            values.push(car);
+          }
+        }
 
         const takesTimeBack = takesTime && !holdsItsTime(current.status);
         const overlaps = takesTimeBack && !moves ? await findOverlaps(tenantId, lessonTime(current), db) : [];
@@ -1400,7 +1387,9 @@ export const updateLesson = async (
             tenantId,
             mergedInstructorId,
             mergedStudentId,
-            mergedVehicleId || null,
+            // An own car was not looked at before §118. One that is in two lessons
+            // already must not stop a note on either of them from being saved.
+            namedOwnCar && !moves ? null : mergedVehicleId || null,
             startDate,
             endDate,
             id,

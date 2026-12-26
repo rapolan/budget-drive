@@ -17,6 +17,7 @@ const booked = () => sent('POST /lessons');
 const form = () => screen.getByRole('dialog', { name: /a lesson/ });
 const book = () => screen.getByRole('button', { name: 'Book lesson' });
 const change = () => press('Change the lesson details');
+const change2 = (wide: boolean) => (wide ? press(/^Lesson details/) : change());
 const showTimes = async () => { await press('Show times'); await settle(); };
 const toCheck = async (time: RegExp = /^10:00 AM/) => { await pick(time); await press('Continue'); await settle(); };
 const days = () => within(screen.getByRole('group', { name: 'Days' })).getAllByRole('button').map((b) => b.getAttribute('aria-label') + ((b as HTMLButtonElement).disabled ? ' (disabled)' : ''));
@@ -493,46 +494,6 @@ describe('check and book', () => {
     expect(booked()).toHaveLength(1);
   });
 
-  it('just taken: searches again, keeps what was typed, says so, and another one can be booked', async () => {
-    await openForm({ preselectedStudent: mia() });
-    await toCheck();
-    await type(screen.getByRole('textbox', { name: 'Note for the instructor' }), 'Gate code 12');
-    school.fail['POST /lessons'] = 409;
-    school.failWith = { conflictType: 'instructor_busy' };
-    setOpen([at('2026-12-29', '13:30', 'ben')]);
-    await act(async () => book().click());
-    await settle();
-    expect(screen.getByTestId('booking-notice')).toHaveTextContent('That time was just taken. Pick another one.');
-    expect(searches()).toHaveLength(2);
-    expect(times()).toEqual(['1:30 PM, Ben Ortiz']);
-    delete school.fail['POST /lessons'];
-    await toCheck(/^1:30/);
-    expect(screen.getByRole('textbox', { name: 'Note for the instructor' })).toHaveValue('Gate code 12');
-    await act(async () => book().click());
-    expect(booked()).toHaveLength(2);
-    expect(booked()[1]).toMatchObject({ startTime: '13:30:00', notes: 'Gate code 12' });
-  });
-
-  it('just taken, and the new search fails too: Try again, and it can still be booked', async () => {
-    await openForm({ preselectedStudent: mia() });
-    await toCheck();
-    school.fail['POST /lessons'] = 409;
-    school.failWith = { conflictType: 'instructor_busy' };
-    school.fail[SLOTS] = 500;
-    await act(async () => book().click());
-    await settle();
-    expect(screen.getByTestId('booking-notice')).toHaveTextContent('That time was just taken. Pick another one.');
-    expect(times()).toEqual([]);
-    delete school.fail['POST /lessons'];
-    delete school.fail[SLOTS];
-    await press('Try again');
-    await settle();
-    await toCheck();
-    await act(async () => { book().click(); book().click(); });
-    expect(await screen.findByText('Lesson booked')).toBeInTheDocument();
-    expect(booked()).toHaveLength(2);
-  });
-
   it('any other failure is said beside the button, and it can be pressed again', async () => {
     school.fail['POST /lessons'] = 500;
     school.failWith = { error: 'Internal server error' };
@@ -545,6 +506,232 @@ describe('check and book', () => {
     delete school.fail['POST /lessons'];
     await act(async () => book().click());
     expect(await screen.findByText('Lesson booked')).toBeInTheDocument();
+  });
+});
+
+describe('the server refuses a time', () => {
+  const TAKEN = 'Nothing was booked. That time was just taken. Pick another one.';
+  const NO_CAR = 'Nothing was booked. No car is free at that time. Pick another time.';
+  const refusal = () => screen.queryByTestId('booking-refusal');
+  /** What is read out at once: every text it has been, in order. */
+  let readOut: string[];
+  let scrolled: Element[];
+  const refuse = (conflictType = 'vehicle_busy', call = 'POST /lessons') => {
+    school.fail[call] = 409;
+    school.failWith = { conflictType, error: 'Scheduling conflict: Vehicle is already assigned to another lesson' };
+  };
+  const accept = (call = 'POST /lessons') => { delete school.fail[call]; };
+  const send = async (name = 'Book lesson') => { await act(async () => screen.getByRole('button', { name }).click()); await settle(); await settle(); };
+  /** From here on: every change of the live region. One that comes with its text already in it is not read out. */
+  let listener: MutationObserver | undefined;
+  const listen = () => {
+    expect(screen.getByTestId('booking-refusal-said')).toBeEmptyDOMElement();
+    listener = new MutationObserver((changes) => {
+      for (const { target } of changes) {
+        const el = target instanceof Element ? target : target.parentElement;
+        if (el?.getAttribute('data-testid') === 'booking-refusal-said' && el.textContent) readOut.push(el.textContent);
+      }
+    });
+    listener.observe(document.body, { childList: true, characterData: true, subtree: true });
+  };
+  const scroll = Element.prototype.scrollIntoView;
+  beforeEach(() => {
+    readOut = [];
+    scrolled = [];
+    Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this); };
+  });
+  afterEach(() => {
+    listener?.disconnect();
+    Element.prototype.scrollIntoView = scroll;
+  });
+
+  it.each([PHONE, LAPTOP])('no car, at %ipx: the time is gone although the search still finds it, the rest is as it was, and it does not loop', async (width) => {
+    setWidth(width);
+    const wide = width === LAPTOP;
+    setOpen([at('2026-12-29', '10:00'), at('2026-12-29', '13:30'), at('2026-12-30', '17:00')]);
+    await openForm({ preselectedStudent: mia() });
+    await change2(wide);
+    await choose('1.5 hours');
+    await showTimes();
+    await pick(/10:00 AM/);
+    if (wide) await press('Add a note for the instructor');
+    else { await press('Continue'); await settle(); }
+    await type(screen.getByRole('textbox', { name: 'Note for the instructor' }), 'Gate code 12');
+    refuse();
+    listen();
+    await send();
+    expect(refusal()).toHaveTextContent(new RegExp(`^${NO_CAR}$`));
+    expect(refusal()).toHaveClass('bg-status-warning-bg', 'text-status-warning-text');
+    expect(scrolled).toContain(refusal());
+    expect(readOut).toEqual([NO_CAR]);
+    // The search was asked again, and still has it.
+    expect(searches().pop()).toMatchObject({ duration: 90 });
+    expect(times().filter((t) => t!.includes('10:00 AM'))).toEqual([]);
+    expect(times().some((t) => t!.includes('1:30 PM'))).toBe(true);
+    // Directly under the header.
+    const header = heading(/^Book Mia Minor/);
+    expect(header.compareDocumentPosition(refusal()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const between = wide ? screen.getByRole('button', { name: 'The week after' }) : screen.getByRole('button', { name: 'Change the lesson details' });
+    expect(refusal()!.compareDocumentPosition(between) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // It stays through anything but a new time, and is not read out again.
+    await press('The week after');
+    await settle();
+    await press('The week before');
+    await settle();
+    expect(refusal()).toBeInTheDocument();
+    expect(readOut).toHaveLength(1);
+    accept();
+    await pick(/1:30 PM/);
+    expect(refusal()).toBeNull();
+    if (!wide) { await press('Continue'); await settle(); }
+    expect(screen.getByRole('textbox', { name: 'Note for the instructor' })).toHaveValue('Gate code 12');
+    await send();
+    expect(booked().map((b) => [b.startTime, b.duration, b.notes])).toEqual([['10:00:00', 90, 'Gate code 12'], ['13:30:00', 90, 'Gate code 12']]);
+  });
+
+  it.each([
+    ['vehicle_busy', NO_CAR],
+    ...['instructor_busy', 'student_busy', 'capacity_reached', 'buffer_violation'].map((type) => [type, TAKEN]),
+    ['time_off', 'Nothing was booked. The instructor has time off during this period. Please choose a different time slot.'],
+    ['student_daily_limit', 'Nothing was booked. This student has reached their maximum number of lessons for this day. Please choose a different day.'],
+  ])('%s: the right words', async (type, words) => {
+    await openForm({ preselectedStudent: mia() });
+    await toCheck(/^1:30 PM/);
+    refuse(type);
+    await send();
+    expect(refusal()).toHaveTextContent(words);
+    expect(times()).toEqual(['10:00 AM, 2 instructors']);
+  });
+
+  it('somebody else is free then: the time stays with only them', async () => {
+    await openForm({ preselectedStudent: mia() });
+    await toCheck();
+    refuse('instructor_busy');
+    await send();
+    expect(times()).toEqual(['10:00 AM, Ben Ortiz', '1:30 PM, Ben Ortiz']);
+    await toCheck();
+    await send();
+    expect(booked().map((b) => b.instructorId)).toEqual(['i-dana', 'i-ben']);
+    expect(times()).toEqual(['1:30 PM, Ben Ortiz']);
+    expect(refusal()).toHaveTextContent(TAKEN);
+  });
+
+  it.each([['a day of this week', '2026-12-31', 'Thursday, Dec 31'], ['a later week', '2027-01-07', 'Thursday, Jan 7'], ['further than it had looked', '2027-01-28', 'Thursday, Jan 28']])(
+    'nothing left that day: the next open day, %s, and it is named',
+    async (_name, next, words) => {
+      setOpen([at('2026-12-28', '09:00'), at('2026-12-29', '10:00'), at(next, '11:00')]);
+      await openForm({ preselectedStudent: mia() });
+      await press(/^Tuesday, December 29/);
+      await toCheck();
+      refuse();
+      listen();
+      await send();
+      expect(refusal()).toHaveTextContent(`${NO_CAR} The next open day is ${words}.`);
+      expect(times()).toEqual(['11:00 AM, Dana Kim']);
+      expect(days().find((d) => d.startsWith(words.split(',')[0]))).toContain('1 open time');
+      expect(readOut).toEqual([`${NO_CAR} The next open day is ${words}.`]);
+    }
+  );
+
+  it('nothing left at all: it says so, and asks the server only once more', async () => {
+    setOpen([at('2026-12-29', '10:00')]);
+    await openForm({ preselectedStudent: mia() });
+    await toCheck();
+    refuse();
+    await send();
+    expect(refusal()).toHaveTextContent(new RegExp(`^${NO_CAR}$`));
+    expect(form()).toHaveTextContent('No open times');
+    expect(searches()).toHaveLength(3);
+  });
+
+  it('another length or pickup makes it available again', async () => {
+    await openForm({ preselectedStudent: mia() });
+    await toCheck();
+    refuse();
+    await send();
+    expect(times()[0]).toBe('10:00 AM, Ben Ortiz');
+    await change();
+    await choose('1 hour');
+    await showTimes();
+    expect(times()[0]).toBe('10:00 AM, 2 instructors');
+    await toCheck();
+    await send();
+    expect(times()[0]).toBe('10:00 AM, Ben Ortiz');
+    await change();
+    await choose(/^Another place/);
+    await type(screen.getByRole('textbox', { name: 'Address of the other place' }), '9 School Rd, San Diego, CA 92102');
+    await showTimes();
+    expect(times()[0]).toBe('10:00 AM, 2 instructors');
+  });
+
+  it('another student too', async () => {
+    school.rows = [mia() as never, row('Ana Adult', { addressLine1: '1 Test St', city: 'San Diego', state: 'CA', zipCode: '92101' }) as never];
+    school.people = ['Mia Minor', 'Ana Adult'].map((name) => ({ type: 'student', id: `s-${name.toLowerCase().replace(' ', '-')}`, name, phone: null, email: null, status: 'active', archivedAt: null }));
+    await openForm();
+    const who = async (typed: string, name: RegExp) => {
+      await type(screen.getByRole('textbox'), typed);
+      await settle(450);
+      await settle();
+      await press(name);
+      await settle();
+    };
+    await who('mia', /^Mia Minor/);
+    await toCheck();
+    refuse();
+    await send();
+    expect(times()[0]).toBe('10:00 AM, Ben Ortiz');
+    await press('Back');
+    await who('ana', /^Ana Adult/);
+    expect(times()[0]).toBe('10:00 AM, 2 instructors');
+  });
+
+  it('the new search fails too: Try again, and another time can still be booked, once', async () => {
+    await openForm({ preselectedStudent: mia() });
+    await toCheck();
+    refuse('instructor_busy');
+    school.fail[SLOTS] = 500;
+    listen();
+    await send();
+    expect(refusal()).toHaveTextContent(TAKEN);
+    expect(readOut).toEqual([TAKEN]);
+    expect(times()).toEqual([]);
+    accept();
+    delete school.fail[SLOTS];
+    await press('Try again');
+    await settle();
+    await toCheck();
+    await act(async () => { book().click(); book().click(); });
+    expect(await screen.findByText('Lesson booked')).toBeInTheDocument();
+    expect(booked().map((b) => b.instructorId)).toEqual(['i-dana', 'i-ben']);
+  });
+
+  it.each([PHONE, LAPTOP])('moving, at %ipx: "The lesson was not moved.", and the same rules', async (width) => {
+    setWidth(width);
+    await openForm(moving());
+    await pick(/10:00 AM/);
+    refuse('vehicle_busy', 'PUT /lessons/l-2026-12-28');
+    listen();
+    await send('Move the lesson');
+    // Dana had only that time.
+    expect(refusal()).toHaveTextContent(/^The lesson was not moved\. No car is free at that time\. Pick another time\. The next open day is Wednesday, Dec 30\.$/);
+    expect(readOut).toHaveLength(1);
+    expect(scrolled).toContain(refusal());
+    expect(times()).toEqual([expect.stringMatching(/5:00 PM/)]);
+    expect(done).not.toHaveBeenCalled();
+  });
+
+  it.each([PHONE, LAPTOP])('a time clicked on the calendar, at %ipx: the open times of that day, without it', async (width) => {
+    setWidth(width);
+    setOpen([at('2026-12-30', '13:15', 'ben'), at('2026-12-30', '15:00', 'ben')]);
+    await openForm({
+      preselectedStudent: mia(), preselectedInstructor: { id: 'i-ben', fullName: 'Ben Ortiz' } as Instructor, preselectedDate: new Date(2026, 11, 30), preselectedTime: { start: '13:15', end: '14:30' }, prefilledDuration: 75,
+    });
+    refuse('outside_working_hours');
+    listen();
+    await send();
+    expect(refusal()).toHaveTextContent("Nothing was booked. This time is outside the instructor's available hours. Please choose a different time slot.");
+    expect(readOut).toHaveLength(1);
+    expect(times()).toEqual([expect.stringMatching(/3:00 PM/)]);
   });
 });
 
