@@ -236,14 +236,26 @@ export const guardian = (firstName: string, phone: string | null, over: object =
   id: `g-${firstName}`, firstName, lastName: 'Lee', phone, email: null, relationship: 'mother', isPrimary: false, ...over,
 });
 
-/** A laptop, or a phone below 1024px. */
-export function setWidth(wide: boolean) {
-  window.matchMedia = ((query: string) => ({
-    matches: query.includes('min-width: 1024px') && wide,
-    media: query,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
+/** A laptop (1024px), a phone, or a width in px. Whoever is already on the page hears of the change. */
+let px = 1024;
+const watching = new Set<{ media: string; before: boolean; onChange: () => void }>();
+const fits = (media: string) => {
+  const from = media.match(/min-width: (\d+)px/);
+  return from !== null && px >= Number(from[1]);
+};
+export function setWidth(width: boolean | number) {
+  px = width === true ? 1024 : width === false ? 375 : width;
+  window.matchMedia = ((media: string) => ({
+    get matches() { return fits(media); },
+    media,
+    addEventListener: (_: string, onChange: () => void) => void watching.add({ media, before: fits(media), onChange }),
+    removeEventListener: (_: string, onChange: () => void) => watching.forEach((w) => w.onChange === onChange && watching.delete(w)),
   })) as unknown as typeof window.matchMedia;
+  for (const w of [...watching]) {
+    if (fits(w.media) === w.before) continue;
+    w.before = !w.before;
+    w.onChange();
+  }
 }
 
 const realAdapter = apiClient.defaults.adapter;
@@ -258,6 +270,7 @@ export function installSchool() {
 export function removeSchool() {
   apiClient.defaults.adapter = realAdapter;
   window.matchMedia = realMatchMedia;
+  watching.clear();
 }
 
 /** Where the app is, and with what. */

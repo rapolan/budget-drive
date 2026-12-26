@@ -4,7 +4,7 @@ import { ActionMenu, type ActionMenuItem } from '@/components/common';
 import { Button } from '@/components/common/Button';
 import { STEP_WORD, type CardView } from '@/utils/studentCards';
 import { ProgressRing } from './ProgressRing';
-import { STEP_COLOR } from './stepColor';
+import { lineClass, moneyClass, STEP_COLOR } from './stepColor';
 
 /** A student with everything their card, or row, shows and does. */
 export interface ShownStudent {
@@ -20,7 +20,6 @@ export interface ListActions {
 }
 
 const ATTENTION = 'bg-status-warning-bg dark:bg-[color-mix(in_srgb,var(--status-warning-bg)_50%,var(--bg-surface))]';
-const BOLD = 'font-semibold text-status-warning-text';
 
 /** One, or Finish and Book. The key is the step: another step is another button, so the focus never stays on one that now does something else. */
 export const StepButtons: React.FC<ShownStudent & Pick<ListActions, 'onStep'> & { className?: string }> = ({ student, view, onStep, className = '' }) =>
@@ -42,9 +41,6 @@ export const StepButtons: React.FC<ShownStudent & Pick<ListActions, 'onStep'> & 
       ))}
     </div>
   );
-
-const lineClass = (view: CardView) => (view.bold === 'line' ? BOLD : 'text-tx-secondary');
-const moneyClass = (view: CardView) => (view.bold === 'money' ? BOLD : 'text-tx-secondary');
 
 /** The name opens the student; stretched over the card, so does everything on it that is no button. */
 const Name: React.FC<ShownStudent & Pick<ListActions, 'onOpen'> & { ring?: string }> = ({ student, view, onOpen, ring = 'after:rounded-[21px]' }) =>

@@ -41,25 +41,26 @@ export interface StudentParts {
 /**
  * What the student's own page reads besides the student (docs/ARCHITECTURE.md
  * §111): the calls the record already made, each for this one student and each
- * on its own, so one that is slow or fails leaves the others alone.
+ * on its own, so one that is slow or fails leaves the others alone. `load`
+ * false: only what is already here, and nothing is asked for.
  */
-export function useStudentParts(id: string, canSeeMoney: boolean): StudentParts {
-  const lessons = useQuery({ queryKey: ['lessons', 'student', id], queryFn: () => lessonsApi.getByStudent(id) });
-  const payments = useQuery({ queryKey: ['payments', 'student', id], queryFn: () => paymentsApi.getByStudent(id), enabled: canSeeMoney });
-  const fees = useQuery({ queryKey: ['fee-flags', 'student', id, 'history'], queryFn: () => feeFlagsApi.getHistoryForStudent(id), enabled: canSeeMoney });
-  const guardians = useQuery({ queryKey: ['students', id, 'guardians'], queryFn: () => guardiansApi.getForStudent(id) });
-  const enrollments = useQuery({ queryKey: ['students', id, 'enrollments'], queryFn: () => enrollmentsApi.getForStudent(id) });
-  const instructors = useQuery({ queryKey: ['instructors'], queryFn: () => instructorsApi.getAll() });
+export function useStudentParts(id: string, canSeeMoney: boolean, load = true): StudentParts {
+  const lessons = useQuery({ queryKey: ['lessons', 'student', id], queryFn: () => lessonsApi.getByStudent(id), enabled: load });
+  const payments = useQuery({ queryKey: ['payments', 'student', id], queryFn: () => paymentsApi.getByStudent(id), enabled: load && canSeeMoney });
+  const fees = useQuery({ queryKey: ['fee-flags', 'student', id, 'history'], queryFn: () => feeFlagsApi.getHistoryForStudent(id), enabled: load && canSeeMoney });
+  const guardians = useQuery({ queryKey: ['students', id, 'guardians'], queryFn: () => guardiansApi.getForStudent(id), enabled: load });
+  const enrollments = useQuery({ queryKey: ['students', id, 'enrollments'], queryFn: () => enrollmentsApi.getForStudent(id), enabled: load });
+  const instructors = useQuery({ queryKey: ['instructors'], queryFn: () => instructorsApi.getAll(), enabled: load });
 
   const completed = (enrollments.data?.data ?? []).filter((e) => e.completed).map((e) => e.id);
   const certificates = useQuery({
     queryKey: ['students', id, 'certificates', completed.join(',')],
     queryFn: () => certificatesApi.getForEnrollments(completed),
-    enabled: enrollments.isSuccess,
+    enabled: load && enrollments.isSuccess,
   });
 
   const family = useQueries({
-    queries: (guardians.data?.data ?? []).map((g) => ({ queryKey: ['guardians', g.id, 'students'], queryFn: () => guardiansApi.getStudentsForGuardian(g.id) })),
+    queries: (guardians.data?.data ?? []).map((g) => ({ queryKey: ['guardians', g.id, 'students'], queryFn: () => guardiansApi.getStudentsForGuardian(g.id), enabled: load })),
   });
   const siblings: StudentParts['siblings'] = {
     data:

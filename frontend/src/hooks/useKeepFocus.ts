@@ -30,7 +30,9 @@ export function useKeepFocus(pageRef: React.RefObject<HTMLElement | null>, of: '
     last.current = null;
     if (document.activeElement !== document.body) return;
     const same = had.id && [...page.querySelectorAll<HTMLElement>(`[data-${of}]`)].find((el) => el.dataset[of] === had.id);
-    const heading = (had.section?.isConnected ? had.section : page).querySelector<HTMLElement>('h2');
+    const around = had.section?.isConnected ? had.section : page;
+    // An h3 where the parts are one lower (§115).
+    const heading = around.querySelector<HTMLElement>('h2') ?? around.querySelector<HTMLElement>('h3');
     (same || heading || page).focus({ preventScroll: true });
   });
 }

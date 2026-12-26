@@ -4291,6 +4291,32 @@ cd frontend && npx playwright test -c playwright.swipe-back.config.ts --trace of
 
 ---
 
+### 2.156 Students: Side by side (feat/students-side-by-side)
+
+**Automated:** `cd frontend && npx vitest run src/pages/Students.sideBySide src/pages/Student src/hooks/useSamePlace` (also with `TZ=America/Los_Angeles`)
+
+- `Students.sideBySide.test.tsx`: the switch and the 1200px, who opens, click and keys, ten fast Down presses, a slow answer that comes too late, booking under "To book", the way back, deleting, filters, search, failures, the roles, and that a double click sends one request.
+- `useSamePlace.test.tsx`: a page never gets what another one kept, and a visit to another page doesn't push it out.
+
+**In a browser**, with fake data:
+```
+cd backend && RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env
+cd frontend && npx playwright test -c playwright.side-by-side.config.ts --trace off
+```
+**Pass looks like:** 17 passed. It checks 1200, 1366 and 1920px, light and dark, as owner and staff: nothing scrolls sideways, the page has no scrollbar of its own, everything can be tapped and read in every school color. It also prints how many requests one student and ten fast Down presses cost.
+
+**By hand:**
+1. Students at 1366px, Side by side. **Pass looks like:** the first student is open.
+2. Click a row and hold Down. **Pass looks like:** the row and the name move at once, the rest comes when you let go.
+3. "To book", then book the open student. **Pass looks like:** they leave the list, the count is one less, and they are still open.
+4. "Open the full page", then Payments in the menu, then Back twice. **Pass looks like:** the same student and the same place in the list.
+5. Make the window narrower than 1200px and wide again. **Pass looks like:** Cards, then Side by side with the same student.
+6. With a screen reader: Down in the list. **Pass looks like:** it says who is open, and the focus stays in the list.
+
+**Searching an answer as text (backend).** A test that says "no fee and no 150 in this answer" searches `answerText(body)` (`__tests__/fixtures/answerText.ts`), not `JSON.stringify(body)`: a random id such as `827eb875-fee3-...` has "fee" in it. Only values that are nothing but an id or a time are left out; names of fields and everything else stay.
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.

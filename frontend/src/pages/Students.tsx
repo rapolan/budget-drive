@@ -12,7 +12,9 @@ import { GuardiansList } from '@/components/guardians/GuardiansList';
 import { UnifiedSearchResults } from '@/components/guardians/UnifiedSearchResults';
 import { LoadError } from '@/components/home/ListCard';
 import { isOffice } from '@/components/layout/nav';
+import { StudentRecord } from '@/components/students/page/StudentRecord';
 import { FilterPanel } from '@/components/students/overview/FilterPanel';
+import { SideKeys, SideRows } from '@/components/students/overview/SideList';
 import { StudentCard, StudentRow, type ListActions, type ShownStudent } from '@/components/students/overview/StudentCard';
 import { StudentTable } from '@/components/students/overview/StudentTable';
 import {
@@ -25,17 +27,18 @@ import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useSamePlace } from '@/hooks/useSamePlace';
 import { useSchoolClock } from '@/hooks/useSchoolClock';
 import { useSessionState } from '@/hooks/useSessionState';
+import { useSideStudent, type KeptOpen } from '@/hooks/useSideStudent';
 import { useStudentForms } from '@/components/students/overview/useStudentForms';
 import { useStudentOverview } from '@/hooks/useStudentOverview';
-import { cardView, type Viewer } from '@/utils/studentCards';
+import { cardView, studentName, type Viewer } from '@/utils/studentCards';
 
-type View = 'cards' | 'list';
+type View = 'cards' | 'side' | 'list';
 /** The view last used in this browser (§101: a choice, nobody's data). */
 const VIEW_KEY = 'students_view';
-const VIEWS: [View, string][] = [['cards', 'Cards'], ['list', 'List']];
+const VIEWS: [View, string][] = [['cards', 'Cards'], ['side', 'Side by side'], ['list', 'List']];
 const savedView = (): View => {
   try {
-    return window.localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'cards';
+    return VIEWS.find(([view]) => view === window.localStorage.getItem(VIEW_KEY))?.[0] ?? 'cards';
   } catch {
     return 'cards';
   }
@@ -51,6 +54,12 @@ const Loading = () => (
   </div>
 );
 
+const SideLoading: React.FC<{ rows: number }> = ({ rows }) => (
+  <div role="status" aria-label="Loading students" className="space-y-2">
+    {Array.from({ length: rows }, (_, i) => <Skeleton key={i} width="100%" height={52} className="!rounded-2xl" />)}
+  </div>
+);
+
 /** A heading with its count, and the students under it. */
 const Section: React.FC<{ name: string; count: number | undefined; children: React.ReactNode }> = ({ name, count, children }) => (
   <section aria-label={name} className="min-w-0">
@@ -62,7 +71,7 @@ const Section: React.FC<{ name: string; count: number | undefined; children: Rea
 );
 
 /** What is there again on the way back from a student: in memory only. */
-interface Kept {
+interface Kept extends KeptOpen {
   quietOpen: boolean;
   term: string;
   /** Whose page was opened. */
@@ -87,6 +96,7 @@ const StudentList: React.FC = () => {
   const { user } = useAuth();
   const { today } = useSchoolClock();
   const wide = useMediaQuery('(min-width: 1024px)');
+  const roomy = useMediaQuery('(min-width: 1200px)');
 
   // The server's own rules (§70, §72): the viewer reads, and only the owner and
   // the admins complete, waive, drop and delete.
@@ -95,7 +105,7 @@ const StudentList: React.FC = () => {
   const viewer: Viewer = { canWrite, isManager, canSeeMoney: canWrite };
 
   const pageRef = useRef<HTMLDivElement>(null);
-  const [kept, setKept] = useSamePlace<Kept>(pageRef, { quietOpen: false, term: '', student: null });
+  const [kept, setKept] = useSamePlace<Kept>(pageRef, { quietOpen: false, term: '', student: null, open: null, openFor: null });
   const { quietOpen, term } = kept;
   const setQuietOpen = (open: boolean) => setKept((now) => ({ ...now, quietOpen: open }));
   const setTerm = (typed: string) => setKept((now) => ({ ...now, term: typed }));
@@ -105,7 +115,10 @@ const StudentList: React.FC = () => {
   const filters = readFilters(storedFilters);
   const setFilters = (next: StudentFilters) => storeFilters(JSON.stringify(next));
   const [chosenView, setChosenView] = useState<View>(savedView);
-  const view = wide ? chosenView : 'cards';
+  // A tablet that is turned doesn't close a form of the student beside the list.
+  const [sideBusy, setSideBusy] = useState(false);
+  const fitting = chosenView === 'side' && !roomy && !sideBusy ? 'cards' : chosenView;
+  const view = wide || sideBusy ? fitting : 'cards';
   const settledTerm = useDebounce(term, 400).trim();
   const searching = settledTerm.length >= 2;
 
@@ -128,7 +141,7 @@ const StudentList: React.FC = () => {
 
   const list = useStudentOverview(queryOf(filters), today, tab !== 'guardians');
   const sections = inSections(filters);
-  const quiet = useStudentOverview({ ...queryOf(filters), group: 'quiet' }, today, tab !== 'guardians' && sections && view === 'cards' && quietOpen);
+  const quiet = useStudentOverview({ ...queryOf(filters), group: 'quiet' }, today, tab !== 'guardians' && sections && view !== 'list' && quietOpen);
   const counts = list.last?.counts;
   const groups = list.rows ? counts?.groups : undefined;
 
@@ -151,7 +164,11 @@ const StudentList: React.FC = () => {
   };
   const forms = useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent: canWrite ? openStudent : undefined });
   const { panel, show, close, openRecord, menuFor, step } = forms;
-  useKeepFocus(pageRef, 'student', forms.anyOpen);
+  const listRef = useRef<HTMLDivElement>(null);
+  const guardians = tab === 'guardians';
+  const side = view === 'side' && !guardians;
+  // The student on the right keeps the focus on their own side.
+  useKeepFocus(side ? listRef : pageRef, 'student', forms.anyOpen);
 
   // Back from a student's page: once, as soon as they are on the page again.
   const back = useRef(kept.student);
@@ -188,10 +205,10 @@ const StudentList: React.FC = () => {
   const next = of('next');
   const track = of('track');
   // The quiet ones come last and have a section of their own.
-  const more = sections && view === 'cards' ? next.length + track.length < (groups ? groups.next + groups.track : 0) : list.hasNextPage;
+  const more = sections && view !== 'list' ? next.length + track.length < (groups ? groups.next + groups.track : 0) : list.hasNextPage;
   const showMore = (query: typeof list, there: boolean | undefined) =>
     query.isFetchNextPageError ? (
-      <LoadError what="The next ones" onRetry={() => query.fetchNextPage()} />
+      <LoadError inCard={view === 'side'} what="The next ones" onRetry={() => query.fetchNextPage()} />
     ) : (
       there && (
         <div className="flex justify-center">
@@ -201,6 +218,41 @@ const StudentList: React.FC = () => {
         </div>
       )
     );
+
+  // ---- Side by side (§115) ----------------------------------------------------
+
+  const picked = (students: OverviewStudent[]) => students.map((s) => ({ id: s.id, name: studentName(s) }));
+  const unfolded = quietOpen ? quiet.rows ?? [] : [];
+  const beside = useSideStudent({
+    active: side,
+    filters: JSON.stringify(filters),
+    loaded: rows && picked([...rows, ...(quiet.rows ?? [])]),
+    shown: picked(sections ? [...next, ...track, ...unfolded] : rows ?? []),
+    kept,
+    keep: (open) => setKept((now) => ({ ...now, ...open })),
+  });
+  const here = (students: OverviewStudent[]) => students.filter((s) => !beside.wasDeleted(s.id));
+  const sideShown = here(sections ? [...next, ...track, ...unfolded] : rows ?? []);
+  const { open } = beside;
+  const openName = open && (sideShown.find((s) => s.id === open.id) ? studentName(sideShown.find((s) => s.id === open.id)!) : open.name);
+  const stopId = sideShown.some((s) => s.id === open?.id) ? open?.id : sideShown[0]?.id;
+
+  // Deleted: the focus was in a dialog that went with them.
+  const toRow = useRef(false);
+  useEffect(() => {
+    if (!toRow.current) return;
+    toRow.current = false;
+    const row = listRef.current?.querySelector<HTMLElement>('[data-row][tabindex="0"]');
+    (row ?? pageRef.current)?.focus({ preventScroll: true });
+    row?.scrollIntoView?.({ block: 'nearest' });
+  }, [open?.id]);
+  // Back from the search the list is a new one: with the open student in sight.
+  const listing = side && !searching && Boolean(rows);
+  const listedBefore = useRef(true);
+  useEffect(() => {
+    if (listing && !listedBefore.current) listRef.current?.querySelector('[aria-current]')?.scrollIntoView?.({ block: 'nearest' });
+    listedBefore.current = listing || !searching;
+  }, [listing, searching]);
 
   const plain = !filters.step && !filters.only && filters.program === 'all';
   const nobody = filters.step
@@ -214,17 +266,73 @@ const StudentList: React.FC = () => {
           : 'No students yet';
   const everyone = filters.status === 'active' && plain;
 
+  const sideRows = (students: OverviewStudent[]) => (
+    <SideRows
+      students={here(students).map((student) => ({ student, view: cardView(student, today ?? '', viewer, program) }))}
+      openId={open?.id}
+      stopId={stopId}
+      onOpen={({ student, view: { name } }) => beside.pick({ id: student.id, name })}
+    />
+  );
+  const sideHeading = (name: string, count: number | undefined, students: OverviewStudent[]) =>
+    students.length > 0 && (
+      <section aria-label={name}>
+        <h2 tabIndex={-1} className="mb-0.5 ml-2.5 w-fit rounded text-lg font-semibold tracking-[-0.01em] text-tx-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          {name} <span className="font-normal text-tx-secondary">{count?.toLocaleString('en-US')}</span>
+        </h2>
+        {sideRows(students)}
+      </section>
+    );
+  const sideList = () => (
+    <SideKeys onKeys={(id) => {
+      const student = sideShown.find((s) => s.id === id);
+      if (student) beside.pick({ id, name: studentName(student) }, 'keys');
+    }}>
+      {sections ? (
+        <>
+          {sideHeading('Next step', groups?.next, next)}
+          {sideHeading('On track', groups?.track, track)}
+        </>
+      ) : sideHeading(listName(filters), list.last?.pagination.total, rows!)}
+      {showMore(list, more)}
+      {sections && Boolean(groups?.quiet) && (
+        <section aria-label="Quiet">
+          <h2>
+            <button
+              type="button"
+              aria-expanded={quietOpen}
+              title="No lesson for over 60 days, or paused"
+              onClick={() => setQuietOpen(!quietOpen)}
+              className="flex min-h-[44px] w-full items-center gap-2 rounded-2xl px-2.5 text-left text-lg font-semibold tracking-[-0.01em] text-tx-primary hover:bg-surface2 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+            >
+              Quiet <span className="font-normal text-tx-secondary">{groups!.quiet.toLocaleString('en-US')}</span>
+              <ChevronDown aria-hidden="true" className={`ml-auto h-5 w-5 shrink-0 text-tx-secondary ${quietOpen ? 'rotate-180' : ''}`} />
+            </button>
+          </h2>
+          {quietOpen && (
+            <>
+              {quiet.isError && <LoadError inCard what="The quiet students" onRetry={() => quiet.refetch()} />}
+              {quiet.rows ? sideRows(quiet.rows) : !quiet.isError && <SideLoading rows={3} />}
+              {showMore(quiet, quiet.rows && quiet.hasNextPage)}
+            </>
+          )}
+        </section>
+      )}
+    </SideKeys>
+  );
+
   const listed = () => {
-    if (!rows) return !list.isError && <Loading />;
+    if (!rows) return !list.isError && (side ? <SideLoading rows={8} /> : <Loading />);
     if (rows.length === 0)
       return (
-        <div className="page-card flex flex-col items-center gap-4 px-5 py-12 text-center">
+        <div className={`${view === 'side' ? '' : 'page-card '}flex flex-col items-center gap-4 px-5 py-12 text-center`}>
           <h2 tabIndex={-1} className="rounded text-base font-semibold text-tx-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">{nobody}</h2>
           {everyone
             ? canWrite && <Button onClick={() => openRecord(null)}>Add a student</Button>
             : <Button variant="secondary" className="!text-tx-primary" onClick={() => setFilters(NO_FILTERS)}>Show all active students</Button>}
         </div>
       );
+    if (side) return sideList();
     if (view === 'list' || !sections)
       return (
         <>
@@ -275,7 +383,6 @@ const StudentList: React.FC = () => {
     }
   };
 
-  const guardians = tab === 'guardians';
   const addWords = guardians ? 'Add a guardian' : 'Add a student';
   const add = () => {
     if (!guardians) return openRecord(null);
@@ -305,9 +412,100 @@ const StudentList: React.FC = () => {
     </Button>
   );
 
+  const controls = (
+    <div className={side ? 'flex flex-wrap items-center gap-x-2 gap-y-2.5' : 'flex flex-wrap items-center gap-2.5 max-lg:gap-2'}>
+      <div className={`flex min-h-[44px] min-w-0 flex-1 items-center gap-3 rounded-full border border-edge-strong bg-surface/60 pl-4 pr-1 text-tx-primary focus-within:ring-2 focus-within:ring-primary ${side ? '' : 'lg:max-w-[340px]'}`}>
+        <Search className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+        <input
+          type="text"
+          aria-label="Search students and guardians"
+          placeholder={wide && !side ? 'Student, parent, phone or email' : 'Student, parent or phone'}
+          value={term}
+          autoComplete="off"
+          onChange={(e) => setTerm(e.target.value)}
+          className="-my-px h-[44px] min-w-0 flex-1 border-none bg-transparent text-base text-tx-primary outline-none placeholder:text-tx-secondary focus:ring-0 lg:text-[15px]"
+        />
+        {term && (
+          <Button variant="ghost" aria-label="Clear search" className="!w-11 shrink-0 !px-0" onClick={() => setTerm('')}>
+            <X className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        )}
+      </div>
+      {(!wide || side) && filterButton}
+      {!guardians && !searching && (
+        <div className={side ? 'flex basis-full flex-wrap gap-2' : 'flex items-center gap-2 max-lg:-mx-[18px] max-lg:w-[calc(100%+36px)] max-lg:overflow-x-auto max-lg:overscroll-x-contain max-lg:px-[18px] max-lg:py-1 max-lg:-my-1 max-lg:[scrollbar-width:none] max-lg:[&::-webkit-scrollbar]:hidden lg:flex-wrap lg:gap-2.5'}>
+          {filters.only && (
+            <Button variant="secondary" aria-label={`Remove filter: ${listName(filters)}`} className={CHOSEN} onClick={() => setFilters(NO_FILTERS)}>
+              {listName(filters)}<X className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          )}
+          <div role="group" aria-label="Show" className={side ? 'flex flex-wrap gap-2' : 'flex items-center gap-2 lg:flex-wrap lg:gap-2.5'}>
+            {chip('Active', counts?.lifecycle.active, '')}
+            {STEPS.filter((s) => s.step !== 'pay' || viewer.canSeeMoney).map(({ step: of, name }) =>
+              chip(name, of === 'book' ? counts?.toBook : of === 'pay' ? counts?.toPay : counts?.followUp, of)
+            )}
+          </div>
+          {!wide && toGuardians}
+        </div>
+      )}
+      {wide && !side && filterButton}
+    </div>
+  );
+
+  const results = searching ? (
+    search.isError ? (
+      <LoadError inCard={side} what="The search" onRetry={() => search.refetch()} />
+    ) : (
+      <UnifiedSearchResults
+        results={search.data?.data ?? []}
+        isLoading={search.isPending}
+        onSelectStudent={(id) => (side ? beside.pick({ id, name: search.data?.data?.find((p) => p.type === 'student' && p.id === id)?.name ?? '' }) : openStudent(id))}
+        onSelectGuardian={forms.openGuardianById}
+        beside={side ? { openId: open?.id } : undefined}
+      />
+    )
+  ) : guardians ? (
+    <GuardiansList
+      onSelect={forms.openGuardian}
+    />
+  ) : (
+    <>
+      {list.isError && !list.isFetchNextPageError && <LoadError inCard={side} what="The students" onRetry={() => list.refetch()} />}
+      {listed()}
+    </>
+  );
+
+  /** The part under the title: the list, and beside it whoever is open. Each scrolls by itself. */
+  const sideBySide = () => (
+    <div className="grid min-h-0 flex-1 grid-cols-[366px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-[18px]">
+      <div ref={listRef} data-testid="side-list" className="relative z-[1] flex min-h-0 flex-col gap-2.5">
+        {controls}
+        {forms.problem}
+        <div data-keeps-place data-testid="side-scroll" className="page-card scrollbar-thin min-h-0 overflow-y-auto overscroll-contain px-[7px] py-2">{results}</div>
+      </div>
+      {/* Reaches under the list and to the window's edges, so that no shadow or focus ring is cut off. Another student starts at the top. */}
+      <div key={open?.id ?? ''} data-testid="side-student" className="scrollbar-thin -mb-6 -ml-8 -mr-6 -mt-5 overflow-y-auto overscroll-contain pb-6 pl-8 pr-6 pt-5">
+        {open ? (
+          <StudentRecord
+            id={open.id}
+            beside={{ name: openName ?? '', load: beside.load, onFullPage: () => openStudent(open.id), onBusy: setSideBusy, onNotFound: () => void list.refetch() }}
+            onDeleted={() => {
+              toRow.current = true;
+              beside.onDeleted(open.id);
+            }}
+          />
+        ) : rows || list.isError ? (
+          <p className="page-card px-5 py-12 text-center text-[15px] text-tx-secondary">Choose a student</p>
+        ) : (
+          <div role="status" aria-label="Loading the student"><Skeleton width="100%" height={230} className="!rounded-[26px]" /></div>
+        )}
+      </div>
+    </div>
+  );
+
   return (
     <>
-      <div ref={pageRef} tabIndex={-1} className="space-y-4 focus:outline-none" aria-busy={list.isFetching || undefined}>
+      <div ref={pageRef} tabIndex={-1} className={side ? 'side-by-side flex flex-col gap-[18px] focus:outline-none' : 'space-y-4 focus:outline-none'} aria-busy={list.isFetching || undefined}>
         <div className="relative max-lg:flex max-lg:min-h-[46px] max-lg:items-center">
           <PageHeader
             title={guardians ? 'Guardians' : 'Students'}
@@ -319,7 +517,7 @@ const StudentList: React.FC = () => {
             actions={wide && (
               <>
                 {!guardians && toGuardians}
-                {!guardians && <ViewSwitch view={view} views={VIEWS} onChange={pickView} />}
+                {!guardians && <ViewSwitch view={view} views={roomy ? VIEWS : VIEWS.filter(([v]) => v !== 'side')} onChange={pickView} />}
                 {canWrite && <Button onClick={add}>{addWords}</Button>}
               </>
             )}
@@ -333,65 +531,13 @@ const StudentList: React.FC = () => {
         </div>
         <p role="status" className="sr-only !mt-0">{forms.announcement}</p>
 
-        <div className="flex flex-wrap items-center gap-2.5 max-lg:gap-2">
-          <div className="flex min-h-[44px] min-w-0 flex-1 items-center gap-3 rounded-full border border-edge-strong bg-surface/60 pl-4 pr-1 text-tx-primary focus-within:ring-2 focus-within:ring-primary lg:max-w-[340px]">
-            <Search className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
-            <input
-              type="text"
-              aria-label="Search students and guardians"
-              placeholder={wide ? 'Student, parent, phone or email' : 'Student, parent or phone'}
-              value={term}
-              autoComplete="off"
-              onChange={(e) => setTerm(e.target.value)}
-              className="-my-px h-[44px] min-w-0 flex-1 border-none bg-transparent text-base text-tx-primary outline-none placeholder:text-tx-secondary focus:ring-0 lg:text-[15px]"
-            />
-            {term && (
-              <Button variant="ghost" aria-label="Clear search" className="!w-11 shrink-0 !px-0" onClick={() => setTerm('')}>
-                <X className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            )}
-          </div>
-          {!wide && filterButton}
-          {!guardians && !searching && (
-            <div className="flex items-center gap-2 max-lg:-mx-[18px] max-lg:w-[calc(100%+36px)] max-lg:overflow-x-auto max-lg:overscroll-x-contain max-lg:px-[18px] max-lg:py-1 max-lg:-my-1 max-lg:[scrollbar-width:none] max-lg:[&::-webkit-scrollbar]:hidden lg:flex-wrap lg:gap-2.5">
-              {filters.only && (
-                <Button variant="secondary" aria-label={`Remove filter: ${listName(filters)}`} className={CHOSEN} onClick={() => setFilters(NO_FILTERS)}>
-                  {listName(filters)}<X className="h-4 w-4" aria-hidden="true" />
-                </Button>
-              )}
-              <div role="group" aria-label="Show" className="flex items-center gap-2 lg:flex-wrap lg:gap-2.5">
-                {chip('Active', counts?.lifecycle.active, '')}
-                {STEPS.filter((s) => s.step !== 'pay' || viewer.canSeeMoney).map(({ step: of, name }) =>
-                  chip(name, of === 'book' ? counts?.toBook : of === 'pay' ? counts?.toPay : counts?.followUp, of)
-                )}
-              </div>
-              {!wide && toGuardians}
-            </div>
-          )}
-          {wide && filterButton}
-        </div>
+        {side && <p role="status" data-testid="opened" className="sr-only">{open && beside.load ? `${openName} is open` : ''}</p>}
 
-        {forms.problem}
-
-        {searching ? (
-          search.isError ? (
-            <LoadError what="The search" onRetry={() => search.refetch()} />
-          ) : (
-            <UnifiedSearchResults
-              results={search.data?.data ?? []}
-              isLoading={search.isPending}
-              onSelectStudent={openStudent}
-              onSelectGuardian={forms.openGuardianById}
-            />
-          )
-        ) : guardians ? (
-          <GuardiansList
-            onSelect={forms.openGuardian}
-          />
-        ) : (
+        {side ? sideBySide() : (
           <>
-            {list.isError && !list.isFetchNextPageError && <LoadError what="The students" onRetry={() => list.refetch()} />}
-            {listed()}
+            {controls}
+            {forms.problem}
+            {results}
           </>
         )}
       </div>

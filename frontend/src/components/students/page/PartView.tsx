@@ -1,7 +1,16 @@
 import React from 'react';
 import { Skeleton } from '@/components/common/Skeleton';
 import { LoadError } from '@/components/home/ListCard';
+import { HeadingsDown } from './headingsDown';
 import type { Part } from './useStudentParts';
+
+type HeadingProps = React.HTMLAttributes<HTMLHeadingElement> & { level: 1 | 2 | 3; 'data-student'?: string };
+/** A heading of the student's own page: an h1, h2 or h3 there, and one lower beside the list. */
+export const Heading = React.forwardRef<HTMLHeadingElement, HeadingProps>(({ level, ...rest }, ref) => {
+  const Tag = `h${level + React.useContext(HeadingsDown)}` as 'h1' | 'h2' | 'h3' | 'h4';
+  return <Tag ref={ref} {...rest} />;
+});
+Heading.displayName = 'Heading';
 
 /** Nothing is claimed about what isn't here: a grey line while it loads, and what failed with "Try again". */
 export function PartView<T>({ part, what, lines = 2, children }: { part: Part<T>; what: string; lines?: number; children: (data: T) => React.ReactNode }) {

@@ -8,6 +8,8 @@ interface UnifiedSearchResultsProps {
   isLoading: boolean;
   onSelectStudent: (id: string) => void;
   onSelectGuardian: (id: string) => void;
+  /** Beside the open student (docs/ARCHITECTURE.md §115): who that is, and a narrow list. */
+  beside?: { openId: string | undefined };
 }
 
 /**
@@ -22,10 +24,11 @@ export const UnifiedSearchResults: React.FC<UnifiedSearchResultsProps> = ({
   isLoading,
   onSelectStudent,
   onSelectGuardian,
+  beside,
 }) => {
   if (isLoading) {
     return (
-      <div className="page-card py-12">
+      <div className={beside ? 'py-12' : 'page-card py-12'}>
         <LoadingSpinner />
       </div>
     );
@@ -33,7 +36,7 @@ export const UnifiedSearchResults: React.FC<UnifiedSearchResultsProps> = ({
 
   if (results.length === 0) {
     return (
-      <div className="page-card">
+      <div className={beside ? '' : 'page-card'}>
         <EmptyState
           icon={<Users className="h-12 w-12" />}
           title="No matches found"
@@ -43,15 +46,19 @@ export const UnifiedSearchResults: React.FC<UnifiedSearchResultsProps> = ({
     );
   }
 
+  const isOpen = (result: PersonSearchResult) => result.type === 'student' && beside !== undefined && result.id === beside.openId;
   return (
-    <div className="page-card divide-y divide-white/20">
+    <div className={beside ? '' : 'page-card divide-y divide-white/20'}>
       {results.map((result) => (
         <button
           type="button"
           key={`${result.type}-${result.id}`}
           data-student={result.type === 'student' ? result.id : undefined}
           onClick={() => (result.type === 'student' ? onSelectStudent(result.id) : onSelectGuardian(result.id))}
-          className="w-full flex items-center justify-between gap-3 px-6 py-4 hover:bg-surface2 transition-colors text-left"
+          aria-current={isOpen(result) || undefined}
+          className={`w-full flex items-center justify-between gap-3 transition-colors text-left ${
+            beside ? 'min-h-[44px] rounded-2xl px-3 py-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary' : 'px-6 py-4'
+          } ${isOpen(result) ? 'bg-accent-soft' : 'hover:bg-surface2'}`}
         >
           <div className="flex items-center gap-3 min-w-0">
             <div
@@ -77,7 +84,7 @@ export const UnifiedSearchResults: React.FC<UnifiedSearchResultsProps> = ({
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-3 text-xs text-tx-muted mt-0.5">
+              <div className={`flex items-center gap-3 text-xs mt-0.5 ${beside ? 'flex-wrap gap-y-0 text-tx-secondary [overflow-wrap:anywhere]' : 'text-tx-muted'}`}>
                 {result.email && (
                   <span className="flex items-center gap-1">
                     <Mail className="h-3 w-3" />
