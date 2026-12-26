@@ -19,11 +19,15 @@ export interface StartTime {
   options: RankedTimeSlot[];
 }
 
-/** By day and then by time; each time once, whoever is free. */
-export function startTimes(slots: RankedTimeSlot[], { today, time }: SchoolClock): StartTime[] {
+/** One start time of one instructor: what the server refused (§118). */
+export const slotKey = (date: string, start: string, instructorId: string) => `${date} ${start} ${instructorId}`;
+
+/** By day and then by time; each time once, whoever is free. Without what was refused. */
+export function startTimes(slots: RankedTimeSlot[], { today, time }: SchoolClock, refused: string[] = []): StartTime[] {
   const found = new Map<string, StartTime>();
   for (const slot of slots) {
     const { date, startTimeLocal: start } = slot;
+    if (refused.includes(slotKey(date, start, slot.instructorId))) continue;
     // The server leaves these out; this is for a time that starts while the form is open.
     if (today && (date < today || (date === today && start <= time))) continue;
     const key = `${date} ${start}`;

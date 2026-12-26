@@ -10,7 +10,8 @@ vi.mock('@/contexts/TenantContext', async () => (await import('@/test/studentsPa
 /**
  * What the form sends, held against what the form before it (§117) sent for the
  * same choices. BEFORE is not written by hand: the old form was filled in over
- * this same school, and these are its requests.
+ * this same school, and these are its requests. One thing is different on
+ * purpose: moving a lesson names no car any more, the server decides (§118).
  */
 const BEFORE = {
   'plain': {
@@ -41,11 +42,11 @@ const BEFORE = {
   },
   'moved': {
     search: { studentId: "s-mia-minor", pickupZip: "92102", duration: 90, instructorId: "i-dana", excludeLessonId: "l-2026-12-30" },
-    sent: { instructorId: "i-dana", vehicleId: "v-1", date: "2026-12-29", startTime: "10:00:00", endTime: "11:30:00", duration: 90, lessonType: "classroom", cost: 150, pickupAddress: "9 School Rd, San Diego, CA 92102" },
+    sent: { instructorId: "i-dana", date: "2026-12-29", startTime: "10:00:00", endTime: "11:30:00", duration: 90, lessonType: "classroom", cost: 150, pickupAddress: "9 School Rd, San Diego, CA 92102" },
   },
   'moved with changes': {
     search: { studentId: "s-mia-minor", pickupZip: "92101", duration: 120, instructorId: "i-dana", excludeLessonId: "l-2026-12-30" },
-    sent: { instructorId: "i-ben", vehicleId: "v-1", date: "2026-12-29", startTime: "10:00:00", endTime: "12:00:00", duration: 120, lessonType: "road_test", cost: 75, pickupAddress: "342 Test Ave, San Diego, CA, 92101", notes: "Ring twice" },
+    sent: { instructorId: "i-ben", date: "2026-12-29", startTime: "10:00:00", endTime: "12:00:00", duration: 120, lessonType: "road_test", cost: 75, pickupAddress: "342 Test Ave, San Diego, CA, 92101", notes: "Ring twice" },
   },
 } as const;
 
@@ -169,6 +170,8 @@ it.each(WIDTHS.flatMap((width) => (Object.keys(BEFORE) as (keyof typeof BEFORE)[
   const moving = way.startsWith('moved');
   expect(sent('POST /lessons')).toEqual(moving ? [] : [BEFORE[way].sent]);
   expect(sent('PUT /lessons/l-2026-12-30')).toEqual(moving ? [BEFORE[way].sent] : []);
+  // null would take the car off.
+  expect('vehicleId' in (sent(moving ? 'PUT /lessons/l-2026-12-30' : 'POST /lessons')[0] as object)).toBe(!moving);
   const before = BEFORE[way];
   if (!('search' in before)) expect(searches()).toEqual([]);
   // The days are the week's now, and the time of day is not asked for any more.

@@ -20,7 +20,8 @@ export interface BookingSchool {
   /** Open every day 06:00-22:00 unless `hours` says otherwise. */
   instructor(hours?: Array<{ day?: number; from: string; to: string; max?: number | null }>): Promise<string>;
   student(): Promise<string>;
-  car(): Promise<string>;
+  /** An active school car, unless `c` says otherwise. */
+  car(c?: { owner?: string; type?: 'school_owned' | 'instructor_owned' | 'leased'; status?: 'active' | 'maintenance' | 'inactive' | 'retired' }): Promise<string>;
   lesson(l: { instructorId: string; studentId: string; date: string; from: string; to: string; vehicleId?: string | null; status?: string }): Promise<string>;
   timeOff(t: { instructorId: string; first: string; last: string; from?: string; to?: string; approved?: boolean }): Promise<string>;
   /** Lessons that hold their time, as plain text. */
@@ -80,10 +81,10 @@ export async function createBookingSchool(
       ));
       return studentId;
     },
-    car: () => id(
-      `INSERT INTO vehicles (tenant_id, ownership_type, make, model, year, license_plate, registration_expiration, insurance_expiration, status)
-       VALUES ($1, 'school_owned', 'Toyota', 'Corolla', 2024, $2, '2030-01-01', '2030-01-01', 'active') RETURNING id`,
-      [tenantId, unique('').slice(-20)]
+    car: ({ owner, type = owner ? 'instructor_owned' : 'school_owned', status = 'active' } = {}) => id(
+      `INSERT INTO vehicles (tenant_id, ownership_type, owner_instructor_id, make, model, year, license_plate, registration_expiration, insurance_expiration, status)
+       VALUES ($1, $3, $4, 'Toyota', 'Corolla', 2024, $2, '2030-01-01', '2030-01-01', $5) RETURNING id`,
+      [tenantId, unique('').slice(-20), type, owner ?? null, status]
     ),
     lesson: (l) => id(
       `INSERT INTO lessons (tenant_id, instructor_id, vehicle_id, date, start_time, end_time, duration, lesson_type, cost, enrollment_id, status)

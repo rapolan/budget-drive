@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { mockQuery, resetMockQuery, queryResult, mockBookingGetClient } from './mocks/database';
+import { mockCars, mockQuery, mockQueryWithCars, resetMockQuery, queryResult, mockBookingGetClient } from './mocks/database';
 import { AppError } from '../middleware/errorHandler';
 
-vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockBookingGetClient }));
+vi.mock('../config/database', () => ({ query: mockQueryWithCars, getClient: mockBookingGetClient }));
 
 const mockValidateLessonBooking = vi.fn();
 vi.mock('../services/schedulingService', () => ({
@@ -76,10 +76,9 @@ describe('lessonService.createLesson - structured conflict propagation', () => {
       .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID }])) // student check
       .mockResolvedValueOnce(queryResult([{ id: 'enrollment-1', student_id: STUDENT_ID, tenant_id: TENANT_ID, program_type: 'driver_training', status: 'active' }])) // active driver_training enrollment lookup
       .mockResolvedValueOnce(queryResult([{ id: INSTRUCTOR_ID }])) // instructor check
-      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // getTenantSettings
-      .mockResolvedValueOnce(queryResult([])) // no instructor-owned vehicle
-      .mockResolvedValueOnce(queryResult([{ id: 'car-A' }, { id: 'car-B' }])) // school-owned vehicles exist
-      .mockResolvedValueOnce(queryResult([])); // none available - both busy
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])); // getTenantSettings
+    mockCars.active = ['car-A', 'car-B'].map((id) => ({ id, ownership_type: 'school_owned', owner_instructor_id: null }));
+    mockCars.lessons = ['car-A', 'car-B'].map((vehicle_id) => ({ id: `lesson-${vehicle_id}`, vehicle_id, date: '2026-08-03', start_time: '11:00:00', end_time: '13:00:00' }));
 
     let caught: unknown;
     try {

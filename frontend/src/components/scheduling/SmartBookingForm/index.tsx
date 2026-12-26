@@ -11,9 +11,9 @@ import { useSchoolClock } from '@/hooks/useSchoolClock';
 import { useVisibleArea } from '@/hooks/useVisibleArea';
 import type { CreateLessonInput, Instructor, Lesson, RankedTimeSlot, Student } from '@/types';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
-import { distanceWords, lengthWords, lessonWords, permitWarning, shortAddress, type LessonType, type StartTime } from '@/utils/bookingTimes';
-import { getConflictMessage } from '@/utils/conflictMessages';
-import { covers, datesOf, dayTitle, weekTitle } from '@/utils/lessonsCalendar';
+import { distanceWords, lengthWords, lessonWords, permitWarning, shortAddress, slotKey, type LessonType, type StartTime } from '@/utils/bookingTimes';
+import { refusedTimeMessage } from '@/utils/conflictMessages';
+import { covers, datesOf, dayTitle, weekdayAndDay, weekTitle } from '@/utils/lessonsCalendar';
 import { formatMoney } from '@/utils/moneyFormat';
 import { studentName } from '@/utils/studentCards';
 import { homeAddress, ownPickupAddress, resolvePickupZip, startingPickup, type Pickup } from '@/utils/studentPickupAddress';
@@ -58,9 +58,17 @@ interface Picked {
   foundWith: string | null;
 }
 
-// Another booking came in between: worth looking again. The others
-// (outside_working_hours, time_off) are about how the school is set up.
-const TAKEN = new Set(['instructor_busy', 'vehicle_busy', 'student_busy', 'capacity_reached', 'buffer_violation']);
+/** The server refused a time. It is said until another one is picked (§118). */
+interface Refusal {
+  words: string;
+  date: string;
+  /** The day after it with open times, when its own has none left. */
+  nextDay?: string;
+  /** Looked further ahead for that day already. */
+  lookedAhead?: boolean;
+  /** The new times are here, so there is nothing to add: it can be read out, once. */
+  settled?: boolean;
+}
 
 // A time the calendar named, not one the search found: 0 is no distance.
 const clickedTime = (instructor: Instructor, date: string, { start, end }: { start: string; end: string }): Picked => ({
@@ -170,6 +178,9 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   const [day, setDay] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
+  // Not offered again in this form, until the lesson is another one: a different student, pickup or length.
+  const [refused, setRefused] = useState<string[]>([]);
   const [booked, setBooked] = useState<{ id: string; time: Picked; left: number | null } | null>(null);
 
   // Beside the times there is room for "Check and book"; a clicked time needs no times beside it.
@@ -194,6 +205,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
 
   const times = useBookingTimes({
     search,
+    refused,
     excludeLessonId: existingLesson?.id,
     clock,
     startOn: clickedOn,
@@ -224,10 +236,31 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new answer, or other details, can change it
   }, [shown, times.answered, searchKey, picked]);
 
+  // The day of a refused time, or the next one that is open: once the new times are here.
+  useEffect(() => {
+    if (!refusal || refusal.settled || step !== 'times') return;
+    // Nothing is searched without a ZIP, and a search that failed has its own message.
+    if (missing || times.failedToLoad) return setRefusal({ ...refusal, settled: true });
+    if (!times.answered || !shown) return;
+    if (shown.times.some((t) => t.date === refusal.date)) return setRefusal({ ...refusal, settled: true });
+    const next = shown.times.find((t) => t.date > refusal.date)?.date;
+    if (!next && !refusal.lookedAhead) {
+      setRefusal({ ...refusal, lookedAhead: true });
+      times.lookAhead();
+      return;
+    }
+    if (next) {
+      setDay(next);
+      times.goTo(next);
+    }
+    setRefusal({ ...refusal, nextDay: next, settled: true });
+  }, [refusal, step, missing, times, shown]);
+
   const pick = ({ date, start, options }: StartTime) => {
     setPicked({ date, start, options, instructorId: options[0].instructorId, byHand: false, foundWith: searchKey });
     setNotice(null);
     setProblem(null);
+    setRefusal(null);
   };
   const chooseInstructor = (id: string) => setPicked((now) => now && { ...now, instructorId: id, byHand: true });
 
@@ -241,7 +274,6 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     // The server's own date and wall-clock times, never worked out here (§7, §30).
     const fields = {
       instructorId: slot.instructorId,
-      vehicleId: slot.vehicleId,
       date: slot.date,
       startTime: `${slot.startTimeLocal}:00`,
       endTime: `${slot.endTimeLocal}:00`,
@@ -252,8 +284,8 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
       notes: notes || undefined,
     };
     try {
-      // Moving sends no student and no number: the lesson keeps its own. For a
-      // new one the server finds the car.
+      // Moving sends no student, no number and no car: the lesson keeps its own,
+      // or the server finds another car. For a new one it finds the car too.
       const { data } = await save.mutateAsync(existingLesson ? fields : { ...fields, studentId: student!.id, vehicleId: null, lessonNumber: number || null });
       refresh();
       if (moving) onBookingComplete?.(data?.id || '');
@@ -265,19 +297,21 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
       sent.current = false;
       const { response } = err as { response?: { status?: number; data?: { conflictType?: string; message?: string } } };
       const conflict = response?.data?.conflictType;
-      if (conflict && TAKEN.has(conflict)) {
+      const said = apiErrorMessage(err, response?.data?.message ?? '');
+      if (conflict) {
         times.goTo(picked.date);
+        setRefused((before) => [...before, slotKey(picked.date, picked.start, slot.instructorId)]);
+        setRefusal({ words: `${moving ? 'The lesson was not moved.' : 'Nothing was booked.'} ${refusedTimeMessage(conflict, said)}`, date: picked.date });
         setPicked(null);
         setDay(picked.date);
         setStep('times');
-        setNotice('That time was just taken. Pick another one.');
+        setNotice(null);
         queryClient.invalidateQueries({ queryKey: ['availability'] });
       } else {
-        const said = apiErrorMessage(err, response?.data?.message ?? '');
         setProblem(
           !response ? 'No answer came back. Look at the lessons first: it may have been saved.'
           : !said || said === 'Internal server error' ? `The lesson was not ${moving ? 'moved' : 'booked'}. Try again.`
-          : getConflictMessage(conflict, said)
+          : said
         );
       }
       console.error(moving ? 'Error moving a lesson:' : 'Error booking a lesson:', err);
@@ -303,6 +337,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   };
   const chooseStudent = (next: Student) => {
     if (next.id !== found?.id) {
+      setRefused([]);
       setPickup(null);
       if (!isClicked) setPicked(null);
     }
@@ -383,6 +418,13 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     if (problem) problemRef.current?.focus();
   }, [problem]);
 
+  // Also when the button that was pressed is far below it.
+  const refusalRef = useRef<HTMLParagraphElement>(null);
+  const refusalWords = refusal?.words;
+  useEffect(() => {
+    if (refusalWords) refusalRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [refusalWords]);
+
   // The bar grows with what it says: what is picked, or has the focus, stays above it.
   const scroller = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -430,6 +472,12 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   const told = (notice || gone) && (
     <p className={`mt-3 rounded-[18px] bg-accent-soft px-4 py-3 text-[15px] leading-5 text-primary ${WRAP}`} data-testid="booking-notice">
       {notice ?? `${gone} isn't teaching at the moment. These are everyone's times.`}
+    </p>
+  );
+  const refusalSaid = refusal && [refusal.words, refusal.nextDay && `The next open day is ${weekdayAndDay(refusal.nextDay)}.`].filter(Boolean).join(' ');
+  const refusalBox = refusalSaid && (
+    <p ref={refusalRef} className={`scroll-mt-28 rounded-[18px] bg-status-warning-bg px-4 py-3 text-[15px] font-medium leading-5 text-status-warning-text ${WRAP}`} data-testid="booking-refusal">
+      {refusalSaid}
     </p>
   );
   const menu = (
@@ -516,11 +564,17 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
       moving={moving}
       pickup={at}
       lastAddress={lastAddress}
-      onPickup={setPickup}
+      onPickup={(next) => {
+        if (next.address !== address) setRefused([]);
+        setPickup(next);
+      }}
       missing={missing}
       duration={duration}
       ownLength={ownLength}
-      onDuration={setDuration}
+      onDuration={(next) => {
+        if (next !== duration) setRefused([]);
+        setDuration(next);
+      }}
       kind={kind}
       ownKind={ownKind}
       onKind={setKind}
@@ -561,7 +615,13 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
       <X className="h-5 w-5" aria-hidden="true" />
     </Button>
   );
-  const status = <p role="status" className="sr-only">{[notice, said].filter(Boolean).join(' ')}</p>;
+  const status = (
+    <>
+      <p role="status" className="sr-only">{[notice, said].filter(Boolean).join(' ')}</p>
+      {/* Of its own: it is read out once, not again with every search. */}
+      <p role="status" className="sr-only" data-testid="booking-refusal-said">{refusal?.settled ? refusalSaid : ''}</p>
+    </>
+  );
 
   // ---- A laptop: one wide window --------------------------------------------------------
 
@@ -577,6 +637,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
               {closeButton}
             </div>
           </div>
+          {refusalBox && <div className="mt-3">{refusalBox}</div>}
           <div className="mt-3 flex min-h-0 flex-1 gap-6">
             <div className="flex min-w-0 flex-1 flex-col">
               {movingFrom && <div className="mb-3 max-w-md rounded-[22px] border border-edge">{movingFrom}</div>}
@@ -688,6 +749,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
                 {headWords}
                 {isWindow && <div className="ml-auto shrink-0">{closeButton}</div>}
               </div>
+              {refusalBox && <div className="mb-3">{refusalBox}</div>}
               {view === 'who' && <WhoStep text={who} onText={setWho} onChoose={chooseStudent} />}
               {view === 'times' && (
                 <>

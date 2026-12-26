@@ -10,6 +10,28 @@ export const mockQuery = vi.fn();
 
 export const resetMockQuery = () => {
   mockQuery.mockReset();
+  mockCars.active = [];
+  mockCars.lessons = [];
+};
+
+/**
+ * The school's cars and the lessons that have one (services/bookingCars.ts):
+ * none, unless a test fills them in.
+ */
+export const mockCars = {
+  active: [] as { id: string; ownership_type: string; owner_instructor_id: string | null }[],
+  lessons: [] as { id: string; vehicle_id: string; date: string; start_time: string; end_time: string }[],
+};
+
+/**
+ * `query()` for the search and for booking: reads of the cars are answered from
+ * mockCars, and every other query takes the next answer queued on mockQuery.
+ */
+export const mockQueryWithCars = async (sql: string, params?: unknown[]) => {
+  if (sql.includes("status = 'active' ORDER BY created_at, id")) return queryResult(mockCars.active);
+  if (sql.includes('vehicle_id IS NOT NULL')) return queryResult(mockCars.lessons);
+  if (sql.startsWith('SELECT instructor_id, vehicle_id FROM lessons')) return queryResult([]);
+  return mockQuery(sql, params);
 };
 
 export const queryResult = (rows: any[]) => ({
@@ -62,7 +84,7 @@ export const mockBookingGetClient = async () => ({
       const firstRead = mockQuery.mock.calls.findLastIndex(([text]) => String(text).includes('existing_date_text'));
       return mockQuery.mock.results[firstRead].value;
     }
-    return mockQuery(sql, params);
+    return mockQueryWithCars(sql, params);
   },
   release: () => undefined,
 });

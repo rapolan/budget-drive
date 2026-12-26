@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { mockQuery, resetMockQuery, queryResult, mockBookingGetClient } from './mocks/database';
+import { mockCars, mockQuery, mockQueryWithCars, resetMockQuery, queryResult, mockBookingGetClient } from './mocks/database';
 
-vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockBookingGetClient }));
+vi.mock('../config/database', () => ({ query: mockQueryWithCars, getClient: mockBookingGetClient }));
 
 const mockValidateLessonBooking = vi.fn();
 vi.mock('../services/schedulingService', () => ({
@@ -38,8 +38,11 @@ describe('lessonService.createLesson - vehicle auto-assignment', () => {
       .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID }])) // student check
       .mockResolvedValueOnce(queryResult([{ id: 'enrollment-1', student_id: STUDENT_ID, tenant_id: TENANT_ID, program_type: 'driver_training', status: 'active' }])) // active driver_training enrollment lookup
       .mockResolvedValueOnce(queryResult([{ id: INSTRUCTOR_ID }])) // instructor check
-      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // getTenantSettings
-      .mockResolvedValueOnce(queryResult([{ id: 'vehicle-instructor-owned' }])); // instructor-owned vehicle lookup
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])); // getTenantSettings
+    mockCars.active = [
+      { id: 'vehicle-instructor-owned', ownership_type: 'instructor_owned', owner_instructor_id: INSTRUCTOR_ID },
+      { id: 'car-A', ownership_type: 'school_owned', owner_instructor_id: null },
+    ];
 
     mockValidateLessonBooking.mockResolvedValueOnce({
       valid: false,
@@ -69,12 +72,6 @@ describe('lessonService.createLesson - vehicle auto-assignment', () => {
       undefined,
       expect.objectContaining({ release: expect.any(Function) }) // the locked client, not the pool
     );
-
-    // No school-owned fallback query should have run - the instructor has their own vehicle
-    const schoolOwnedCall = mockQuery.mock.calls.find(
-      ([sql]) => typeof sql === 'string' && sql.includes('school_owned') && sql.includes('NOT EXISTS')
-    );
-    expect(schoolOwnedCall).toBeUndefined();
   });
 
   it('with two school cars and car A booked at the requested time, auto-assigns car B', async () => {
@@ -84,10 +81,9 @@ describe('lessonService.createLesson - vehicle auto-assignment', () => {
       .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID }])) // student check
       .mockResolvedValueOnce(queryResult([{ id: 'enrollment-1', student_id: STUDENT_ID, tenant_id: TENANT_ID, program_type: 'driver_training', status: 'active' }])) // active driver_training enrollment lookup
       .mockResolvedValueOnce(queryResult([{ id: INSTRUCTOR_ID }])) // instructor check
-      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // getTenantSettings
-      .mockResolvedValueOnce(queryResult([])) // no instructor-owned vehicle
-      .mockResolvedValueOnce(queryResult([{ id: 'car-A' }, { id: 'car-B' }])) // school-owned vehicles exist
-      .mockResolvedValueOnce(queryResult([{ id: 'car-B' }])); // available (no overlap) -> car B (car A excluded by the query itself)
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])); // getTenantSettings
+    mockCars.active = ['car-A', 'car-B'].map((id) => ({ id, ownership_type: 'school_owned', owner_instructor_id: null }));
+    mockCars.lessons = ['car-A'].map((vehicle_id) => ({ id: `lesson-${vehicle_id}`, vehicle_id, date: '2026-08-03', start_time: '11:00:00', end_time: '13:00:00' }));
 
     mockValidateLessonBooking.mockResolvedValueOnce({ valid: true, conflicts: [] });
 
@@ -129,14 +125,6 @@ describe('lessonService.createLesson - vehicle auto-assignment', () => {
       undefined,
       expect.objectContaining({ release: expect.any(Function) }) // the locked client, not the pool
     );
-
-    // Confirm the fallback query excludes vehicles with an overlapping lesson,
-    // not just LIMIT 1 on an unfiltered list
-    const overlapAwareCall = mockQuery.mock.calls.find(
-      ([sql]) => typeof sql === 'string' && sql.includes('school_owned') && sql.includes('NOT EXISTS')
-    );
-    expect(overlapAwareCall).toBeDefined();
-    expect(overlapAwareCall![1]).toEqual([TENANT_ID, '2026-08-03', '10:00:00', '12:00:00', ['car-A', 'car-B']]);
   });
 
   it('with both school cars busy at the requested time, the booking fails with vehicle_busy', async () => {
@@ -146,10 +134,9 @@ describe('lessonService.createLesson - vehicle auto-assignment', () => {
       .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID }])) // student check
       .mockResolvedValueOnce(queryResult([{ id: 'enrollment-1', student_id: STUDENT_ID, tenant_id: TENANT_ID, program_type: 'driver_training', status: 'active' }])) // active driver_training enrollment lookup
       .mockResolvedValueOnce(queryResult([{ id: INSTRUCTOR_ID }])) // instructor check
-      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // getTenantSettings
-      .mockResolvedValueOnce(queryResult([])) // no instructor-owned vehicle
-      .mockResolvedValueOnce(queryResult([{ id: 'car-A' }, { id: 'car-B' }])) // school-owned vehicles DO exist
-      .mockResolvedValueOnce(queryResult([])); // but none are available - both busy at this time
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])); // getTenantSettings
+    mockCars.active = ['car-A', 'car-B'].map((id) => ({ id, ownership_type: 'school_owned', owner_instructor_id: null }));
+    mockCars.lessons = ['car-A', 'car-B'].map((vehicle_id) => ({ id: `lesson-${vehicle_id}`, vehicle_id, date: '2026-08-03', start_time: '11:00:00', end_time: '13:00:00' }));
 
     await expect(
       createLesson(TENANT_ID, {
@@ -176,9 +163,7 @@ describe('lessonService.createLesson - vehicle auto-assignment', () => {
       .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID }])) // student check
       .mockResolvedValueOnce(queryResult([{ id: 'enrollment-1', student_id: STUDENT_ID, tenant_id: TENANT_ID, program_type: 'driver_training', status: 'active' }])) // active driver_training enrollment lookup
       .mockResolvedValueOnce(queryResult([{ id: INSTRUCTOR_ID }])) // instructor check
-      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // getTenantSettings
-      .mockResolvedValueOnce(queryResult([])) // no instructor-owned vehicle
-      .mockResolvedValueOnce(queryResult([])); // no school-owned vehicles exist in the tenant at all
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])); // getTenantSettings; no vehicles at all
 
     mockValidateLessonBooking.mockResolvedValueOnce({ valid: true, conflicts: [] });
 
@@ -218,16 +203,10 @@ describe('lessonService.createLesson - vehicle auto-assignment', () => {
       undefined,
       expect.objectContaining({ release: expect.any(Function) }) // the locked client, not the pool
     );
-
-    // The overlap-filtered NOT EXISTS query should never run since there
-    // were no school-owned vehicles to check in the first place
-    const overlapAwareCall = mockQuery.mock.calls.find(
-      ([sql]) => typeof sql === 'string' && sql.includes('NOT EXISTS')
-    );
-    expect(overlapAwareCall).toBeUndefined();
   });
 
-  it('does not query for a default vehicle when one is explicitly provided', async () => {
+  it('a vehicle that is explicitly provided is used, whatever the server would pick', async () => {
+    mockCars.active = [{ id: 'vehicle-instructor-owned', ownership_type: 'instructor_owned', owner_instructor_id: INSTRUCTOR_ID }];
     const { createLesson } = await import('../services/lessonService');
 
     mockQuery
@@ -266,9 +245,7 @@ describe('lessonService.createLesson - vehicle auto-assignment', () => {
       cost: 0,
     });
 
-    const defaultVehicleCall = mockQuery.mock.calls.find(
-      ([sql]) => typeof sql === 'string' && sql.includes('instructor_owned')
-    );
-    expect(defaultVehicleCall).toBeUndefined();
+    // Not the instructor's own car, although there is one.
+    expect(mockValidateLessonBooking.mock.calls[0][3]).toBe('vehicle-explicit');
   });
 });

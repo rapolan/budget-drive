@@ -17,6 +17,15 @@ export const CONFLICT_MESSAGES: Record<SchedulingConflict['type'], string> = {
   student_daily_limit: 'This student has reached their maximum number of lessons for this day. Please choose a different day.',
 };
 
+/** Another booking came in between. The others are about how the school is set up, or about the student. */
+const TAKEN = new Set<string>(['instructor_busy', 'student_busy', 'capacity_reached', 'buffer_violation']);
+
+/** What the booking form says when the server refuses a time (docs/ARCHITECTURE.md §118). */
+export const refusedTimeMessage = (conflictType: string, fallbackMessage: string): string =>
+  conflictType === 'vehicle_busy' ? 'No car is free at that time. Pick another time.'
+  : TAKEN.has(conflictType) ? 'That time was just taken. Pick another one.'
+  : getConflictMessage(conflictType, fallbackMessage);
+
 /**
  * Resolve a friendly conflict message from a structured conflictType when
  * available, falling back to the raw backend message for unknown/missing

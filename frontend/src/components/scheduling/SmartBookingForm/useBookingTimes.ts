@@ -37,8 +37,10 @@ export interface Shown {
  * key), so one that comes late can't take the place of a newer one; until the
  * new one is there, the last times stay (`shown`) and `busy` says so.
  */
-export function useBookingTimes({ search, excludeLessonId, clock, startOn, enabled }: {
+export function useBookingTimes({ search, refused, excludeLessonId, clock, startOn, enabled }: {
   search: Search;
+  /** Times the server refused (slotKey): never offered again, whatever it finds. */
+  refused: string[];
   excludeLessonId?: string;
   clock: SchoolClock;
   /** The day to start looking from; without one, the school's today. */
@@ -87,7 +89,7 @@ export function useBookingTimes({ search, excludeLessonId, clock, startOn, enabl
   });
 
   const { data } = query;
-  const times = useMemo(() => (data ? startTimes(data.slots, clock) : []), [data, clock]);
+  const times = useMemo(() => (data ? startTimes(data.slots, clock, refused) : []), [data, clock, refused]);
   const answered = asking && Boolean(data) && !query.isPlaceholderData;
 
   const last = useRef<(Shown & { studentId: string }) | null>(null);

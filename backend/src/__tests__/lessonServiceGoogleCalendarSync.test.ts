@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { mockQuery, resetMockQuery, queryResult, mockBookingGetClient } from './mocks/database';
+import { mockQuery, mockQueryWithCars, resetMockQuery, queryResult, mockBookingGetClient } from './mocks/database';
 
 // Regression/behavioral coverage for the Google Calendar sync hook points
 // wired into lessonService.ts's 5 lesson-mutating functions
@@ -10,7 +10,7 @@ import { mockQuery, resetMockQuery, queryResult, mockBookingGetClient } from './
 // that only resolves after the assertion on createLesson's own timing
 // already ran.
 
-vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockBookingGetClient }));
+vi.mock('../config/database', () => ({ query: mockQueryWithCars, getClient: mockBookingGetClient }));
 
 const mockValidateLessonBooking = vi.fn();
 vi.mock('../services/schedulingService', () => ({

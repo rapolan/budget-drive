@@ -16,6 +16,7 @@ import {
 import { getSchedulingSettings } from './availabilityService';
 import { getTenantSettings } from './tenantService';
 import { getServiceAreasForInstructorsBatch } from './instructorServiceAreaService';
+import { lessonInCar, readCarsForSearch } from './bookingCars';
 import { extractZipCode, calculateProximityScore } from '../utils/zipCode';
 import { AppError } from '../middleware/errorHandler';
 import {
@@ -57,11 +58,11 @@ const formatDate = (date: Date, timezone: string): string =>
  * Find available time slots for scheduling lessons.
  *
  * Batched: issues a small, fixed number of queries for the whole request
- * (settings, instructor list, availability, time-off, lessons) rather than
+ * (settings, instructor list, availability, time-off, lessons, cars) rather than
  * looping per-day-per-instructor, then computes availability/time-off/slot
  * generation entirely in memory from the pre-fetched data.
  *
- * The rules themselves (started, time off, buffer, daily maximum) are the
+ * The rules themselves (started, time off, buffer, daily maximum, cars) are the
  * booking check's own, from utils/bookingRules.ts.
  */
 export const findAvailableSlots = async (
@@ -219,6 +220,9 @@ export const findAvailableSlots = async (
     }
   }
 
+  // The cars: every car and every lesson that has one, whoever teaches it (§118).
+  const hasCar = request.hasCar ?? (await readCarsForSearch(tenantId, { from: startDateStr, to: endDateStr, vehicleId, excludeLessonId }));
+
   const availableSlots: TimeSlot[] = [];
   const vehicleForLesson: string | null = vehicleId || null;
 
@@ -283,6 +287,7 @@ export const findAvailableSlots = async (
           if (blockingTimeOff(timeOffToday, window)) continue;
           const blocksAroundSlot = blocksForDay.filter((b) => b.start_time <= window.start && b.end_time >= window.end);
           if (instructorLessons.length >= dailyMaximum(blocksAroundSlot, settings.defaultMaxStudentsPerDay)) continue;
+          if (!hasCar(instId, dateStr, window)) continue;
 
           availableSlots.push({
             date: dateStr,
@@ -474,46 +479,14 @@ export const checkSchedulingConflicts = async (
     });
   }
 
-  // 6. Check vehicle availability (if vehicle is school-owned)
-  if (vehicleId) {
-    const vehicleCheck = await db.query(
-      `SELECT ownership_type, owner_instructor_id FROM vehicles WHERE id = $1 AND tenant_id = $2`,
-      [vehicleId, tenantId]
-    );
-
-    if (vehicleCheck.rows.length > 0) {
-      const vehicle = vehicleCheck.rows[0];
-
-      // Only check availability for school-owned vehicles
-      if (vehicle.ownership_type === 'school_owned' || !vehicle.owner_instructor_id) {
-        let vehicleLessonQuery = `
-          SELECT id FROM lessons
-          WHERE vehicle_id = $1 AND tenant_id = $2 AND date = $3
-          AND ${HOLDS_ITS_TIME_SQL}
-          AND (
-            (start_time <= $4 AND end_time > $4)
-            OR (start_time < $5 AND end_time >= $5)
-            OR (start_time >= $4 AND end_time <= $5)
-          )
-        `;
-        const vehicleParams: any[] = [vehicleId, tenantId, dateStr, startTimeStr, endTimeStr];
-
-        if (excludeLessonId) {
-          vehicleLessonQuery += ` AND id != $6`;
-          vehicleParams.push(excludeLessonId);
-        }
-
-        const vehicleLessonsResult = await db.query(vehicleLessonQuery, vehicleParams);
-
-        if (vehicleLessonsResult.rows.length > 0) {
-          conflicts.push({
-            type: 'vehicle_busy',
-            message: 'Vehicle is already assigned to another lesson',
-            conflictingLessonId: vehicleLessonsResult.rows[0].id,
-          });
-        }
-      }
-    }
+  // 6. Check that the car is free, whoever owns it
+  const carLesson = vehicleId ? await lessonInCar(tenantId, vehicleId, dateStr, window, excludeLessonId, db) : undefined;
+  if (carLesson) {
+    conflicts.push({
+      type: 'vehicle_busy',
+      message: 'Vehicle is already assigned to another lesson',
+      conflictingLessonId: carLesson.id,
+    });
   }
 
   // 7. Check for student conflicts (optional - if we want to prevent double-booking students)
@@ -837,6 +810,9 @@ export const findRankedAvailableSlots = async (
     });
   };
 
+  // Once for everybody: the cars are the whole school's.
+  const hasCar = await readCarsForSearch(tenantId, { from: startDateStr, to: endDateStr, excludeLessonId });
+
   for (const instructor of candidateInstructors) {
     try {
       const slots = await findAvailableSlots({
@@ -848,6 +824,7 @@ export const findRankedAvailableSlots = async (
         studentId,
         timezone,
         excludeLessonId,
+        hasCar,
       });
 
       const filteredSlots = filterByTimePreference(slots);

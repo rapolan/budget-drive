@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
+import { mockCars, mockQuery, mockQueryWithCars, resetMockQuery, queryResult } from './mocks/database';
 import { formatInTenantZone } from '../utils/tenantTime';
 
-vi.mock('../config/database', () => ({ query: mockQuery }));
+vi.mock('../config/database', () => ({ query: mockQueryWithCars }));
 
 const TENANT_ID = 'tenant-abc';
 const INSTRUCTOR_ID = 'instructor-1';
@@ -57,11 +57,10 @@ const AVAILABLE_ROW = { id: 'avail-1', start_time: '09:00:00', end_time: '17:00:
  *   5. time-off check
  *   6. instructor-overlap check
  *   7. buffer-violation check
- *   8. vehicle lookup (ownership_type)
- *   9. vehicle-overlap check (only if vehicle is school-owned / no owner)
- *   10. student-overlap check
- *   11. getTenantSettings -> SELECT tenant_settings (max_lessons_per_student_per_day)
- *   12. student daily-count check
+ *   8. student-overlap check
+ *   9. getTenantSettings -> SELECT tenant_settings (max_lessons_per_student_per_day)
+ *   10. student daily-count check
+ * The lessons the vehicle is in are read from mockCars.
  *
  * Each test configures only the calls relevant to what it wants to assert;
  * unlisted calls default to "no rows"/zero-count (no conflict) via the
@@ -73,8 +72,6 @@ function mockConflictSequence(overrides: Partial<{
   timeOff: any[];
   instructorOverlap: any[];
   bufferViolation: any[];
-  vehicleLookup: any[];
-  vehicleOverlap: any[];
   studentOverlap: any[];
   studentDailyCount: number;
   tenantSettings: typeof TENANT_SETTINGS_ROW;
@@ -88,8 +85,6 @@ function mockConflictSequence(overrides: Partial<{
     .mockResolvedValueOnce(queryResult(overrides.timeOff ?? [])) // time off
     .mockResolvedValueOnce(queryResult(overrides.instructorOverlap ?? [])) // instructor overlap
     .mockResolvedValueOnce(queryResult(overrides.bufferViolation ?? [])) // buffer violation
-    .mockResolvedValueOnce(queryResult(overrides.vehicleLookup ?? [{ ownership_type: 'school_owned', owner_instructor_id: null }])) // vehicle lookup
-    .mockResolvedValueOnce(queryResult(overrides.vehicleOverlap ?? [])) // vehicle overlap
     .mockResolvedValueOnce(queryResult(overrides.studentOverlap ?? [])) // student overlap
     .mockResolvedValueOnce(queryResult([overrides.tenantSettings ?? TENANT_SETTINGS_ROW])) // getTenantSettings (max_lessons_per_student_per_day)
     .mockResolvedValueOnce(queryResult([{ count: String(overrides.studentDailyCount ?? 0) }])); // student daily count
@@ -120,7 +115,8 @@ describe('scheduling conflict detection', () => {
 
   it('detects vehicle already booked (vehicle_busy)', async () => {
     const { checkSchedulingConflicts } = await import('../services/schedulingService');
-    mockConflictSequence({ vehicleOverlap: [{ id: 'lesson-vehicle-conflict' }] });
+    mockConflictSequence();
+    mockCars.lessons = [{ id: 'lesson-vehicle-conflict', vehicle_id: VEHICLE_ID, date: '2026-08-03', start_time: '00:00:00', end_time: '23:59:00' }];
 
     const conflicts = await checkSchedulingConflicts(
       TENANT_ID,
@@ -241,8 +237,6 @@ describe('scheduling conflict detection', () => {
       .mockResolvedValueOnce(queryResult([])) // time off
       .mockResolvedValueOnce(queryResult([])) // instructor overlap
       .mockResolvedValueOnce(queryResult([])) // buffer violation
-      .mockResolvedValueOnce(queryResult([{ ownership_type: 'school_owned', owner_instructor_id: null }])) // vehicle lookup
-      .mockResolvedValueOnce(queryResult([])) // vehicle overlap
       .mockResolvedValueOnce(queryResult([])) // student overlap
       .mockResolvedValueOnce(queryResult([TENANT_SETTINGS_ROW])) // getTenantSettings (max_lessons_per_student_per_day)
       .mockResolvedValueOnce(queryResult([{ count: '0' }])); // student daily count (excludeLessonId applied)
@@ -260,8 +254,8 @@ describe('scheduling conflict detection', () => {
     expect(conflicts).not.toContainEqual(expect.objectContaining({ type: 'student_daily_limit' }));
 
     // Confirm the daily-count query actually received the exclusion
-    // (index 11: ...student overlap, getTenantSettings, THEN daily count)
-    const dailyCountCall = mockQuery.mock.calls[11];
+    // (index 9: ...student overlap, getTenantSettings, THEN daily count)
+    const dailyCountCall = mockQuery.mock.calls[9];
     expect(dailyCountCall[0]).toContain('id !=');
     expect(dailyCountCall[1]).toContain(RESCHEDULED_LESSON_ID);
   });
@@ -355,8 +349,6 @@ describe('scheduling conflict detection', () => {
       .mockResolvedValueOnce(queryResult([])) // time off
       .mockResolvedValueOnce(queryResult([])) // instructor overlap
       .mockResolvedValueOnce(queryResult([])) // buffer violation
-      .mockResolvedValueOnce(queryResult([{ ownership_type: 'school_owned', owner_instructor_id: null }])) // vehicle lookup
-      .mockResolvedValueOnce(queryResult([])) // vehicle overlap
       .mockResolvedValueOnce(queryResult([])) // student overlap
       .mockResolvedValueOnce(queryResult([TENANT_SETTINGS_ROW])) // getTenantSettings (max_lessons_per_student_per_day)
       .mockResolvedValueOnce(queryResult([{ count: '0' }])); // student daily count
@@ -418,8 +410,6 @@ describe('scheduling conflict detection', () => {
       .mockResolvedValueOnce(queryResult([])) // time off
       .mockResolvedValueOnce(queryResult([])) // instructor overlap
       .mockResolvedValueOnce(queryResult([])) // buffer violation
-      .mockResolvedValueOnce(queryResult([{ ownership_type: 'school_owned', owner_instructor_id: null }])) // vehicle lookup
-      .mockResolvedValueOnce(queryResult([])) // vehicle overlap
       .mockResolvedValueOnce(queryResult([])) // student overlap
       .mockResolvedValueOnce(queryResult([TENANT_SETTINGS_ROW])) // getTenantSettings (max_lessons_per_student_per_day)
       .mockResolvedValueOnce(queryResult([{ count: '0' }])); // student daily count
@@ -447,8 +437,6 @@ describe('scheduling conflict detection', () => {
       .mockResolvedValueOnce(queryResult([]))
       .mockResolvedValueOnce(queryResult([]))
       .mockResolvedValueOnce(queryResult([]))
-      .mockResolvedValueOnce(queryResult([{ ownership_type: 'school_owned', owner_instructor_id: null }]))
-      .mockResolvedValueOnce(queryResult([]))
       .mockResolvedValueOnce(queryResult([]))
       .mockResolvedValueOnce(queryResult([TENANT_SETTINGS_ROW]))
       .mockResolvedValueOnce(queryResult([{ count: '0' }]));
@@ -475,8 +463,6 @@ describe('scheduling conflict detection', () => {
       .mockResolvedValueOnce(queryResult([{ count: '2' }])) // 2 lessons already booked -> at the morning cap
       .mockResolvedValueOnce(queryResult([]))
       .mockResolvedValueOnce(queryResult([]))
-      .mockResolvedValueOnce(queryResult([]))
-      .mockResolvedValueOnce(queryResult([{ ownership_type: 'school_owned', owner_instructor_id: null }]))
       .mockResolvedValueOnce(queryResult([]))
       .mockResolvedValueOnce(queryResult([]))
       .mockResolvedValueOnce(queryResult([TENANT_SETTINGS_ROW]))

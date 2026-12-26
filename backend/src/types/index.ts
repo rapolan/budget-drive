@@ -4,6 +4,7 @@
  */
 
 import type { TimeOffReason } from '../utils/timeOffReasons';
+import type { HasCar } from '../utils/bookingRules';
 import type { PaymentMethod } from '../utils/paymentMethods';
 
 export type { PaymentMethod };
@@ -1628,8 +1629,11 @@ export interface AvailabilityRequest {
   // iteration. Callers outside schedulingService should omit this -
   // findAvailableSlots resolves it itself when absent.
   timezone?: string;
+  // Internal only, for the same reason: the school's cars, read once for all
+  // instructors (services/bookingCars.ts).
+  hasCar?: HasCar;
   // Rescheduling an existing lesson: excludes that lesson's own row from
-  // both the instructor-busy and student-busy/student-daily-limit checks
+  // the instructor-busy, car-busy and student-busy/student-daily-limit checks
   // below, so searching for a new slot for a lesson never treats that
   // SAME lesson's current slot (and day, for the per-day student limit) as
   // already-occupied. Omitted for every other caller (new bookings).

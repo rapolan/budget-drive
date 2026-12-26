@@ -4264,7 +4264,7 @@ Tests: TESTING.md §2.143, List §2.145, Month §2.147.
 - One transaction: take the locks, check, save, commit. The one that comes second waits, then sees the first one's lesson and gets the usual 409.
 - `pg_advisory_xact_lock` on school + day + instructor, school + day + student, and school + day + car. They end with the transaction, whatever happens. The day is the school's.
 - The key is a 64-bit number from a SHA-256 of the name. Locks are taken one by one in the order of the numbers, so two bookings can't wait for each other.
-- Without a chosen car the server picks a free school car under the locks, so every active school car is locked for that day. Two bookings then get two cars.
+- Without a chosen car the server picks a free one under the locks (§118), so every car it may pick is locked for that day. Two bookings then get two cars. Moving a lesson does the same.
 - **Inside the callback use only the `db` it gives you.** Asking the pool for a second connection while holding a lock can leave every connection waiting. The check and what it reads (`validateLessonBooking`, `getTenantSettings`, `getSchedulingSettings`, `hasCompletedInternalDriverEducation`) take `db` as the last argument.
 - **Email, calendar sync, invites and the ledger run after the commit**, never for a refused booking.
 - An edit works out the new time from the stored lesson, so after the locks it reads the row again (`FOR UPDATE`). If someone else moved the lesson meanwhile, it starts over from what is stored now.
@@ -4281,6 +4281,7 @@ New code that creates or moves lessons must go through `withBookingLocks`.
 | Buffer | Only the fixed positions left a gap; a lesson elsewhere in the day was compared without the buffer. `lessonInsideBuffer`, with `allowBackToBackLessons`. It counts the instructor's lessons only |
 | Dates asked for | `2026-08-03T00:00:00Z` was read as an instant: the evening of the 2nd in the US. The day is now used as written, for find-slots and inside the ranked search. Anything that isn't a date is a 400 |
 | Daily maximum | It only limited how many positions were made. `dailyMaximum`, with the check's own count |
+| Cars | Added later: the search didn't look at them at all (§118) |
 
 The positions, the ranking and the scores are unchanged.
 
@@ -4755,7 +4756,7 @@ Everything is in `components/scheduling/SmartBookingForm/`.
 - `POST /availability/find-slots-ranked`, unchanged. No time of day is sent any more; everything it answers is shown.
 - **First:** today to the Saturday after next week, one request. It opens on the week of the first open time, and stepping inside those weeks costs nothing. **After that** one request for each week somebody goes to.
 - **"Look further ahead"** asks for the next eight weeks at once. No search is ever longer than the server's 180 days.
-- The key of each query holds everything the answer depends on. So an old answer that comes late has no place on the screen, and the same question within 60 seconds isn't asked again. The key starts with `'availability'`: a booking, a move and "just taken" make all of them old.
+- The key of each query holds everything the answer depends on. So an old answer that comes late has no place on the screen, and the same question within 60 seconds isn't asked again. The key starts with `'availability'`: a booking, a move and a refused time (§118) make all of them old.
 - While something loads the last times stay, are marked busy and can't be picked. Another student's times are never shown.
 - While the details are open nothing is searched. It is searched once, when they are shut, and only if the pickup, the length or the instructor is another one.
 - Without a ZIP, or without the school's date, nothing is searched.
@@ -4773,7 +4774,7 @@ This form saves every lesson on the driving enrollment, so a classroom lesson bo
 
 ### What is sent
 
-The same as before, for a new lesson and for a moved one. `requestBodies.test.tsx` holds it against requests recorded from the form before this one.
+The same as before, for a new lesson and for a moved one, except that moving names no car since §118. `requestBodies.test.tsx` holds it against requests recorded from the form before this one.
 
 - Moving sends the price in the form, which starts at the school's default and not at the lesson's own. That is as it was. The form now says so before it is saved ("The price will be $150.00. It is $75.00 now.").
 - The button has no price, because the server may take the driver education discount off.
@@ -4789,6 +4790,71 @@ The same as before, for a new lesson and for a moved one. `requestBodies.test.ts
 No migration, no new dependency, no backend change. `GET /availability/date-presets` has no caller in the app any more; it was left in place.
 
 Tests: TESTING.md §2.158.
+
+## 118. Only times that have a car, and a moved lesson keeps one (fix/booking-needs-a-free-car)
+
+**What went wrong.** Booking needs a free car, but the search for open times never looked at cars. So the form offered times that booking then refused, said "just taken", and offered them again. And moving a lesson sent `vehicleId: null`, because found times carry no car, which took the car off the lesson without a word.
+
+### One rule for the car
+
+The rule is `carsFor` and `carIsOut` in `utils/bookingRules.ts`; the reading is in `services/bookingCars.ts`. The search, booking and moving all use them.
+
+| The school and the instructor | The car |
+|---|---|
+| The instructor has active cars of their own | One of those. All busy: the time isn't available, also when a school car is free |
+| Otherwise, the school has active cars of its own | The first one that is free, oldest first |
+| Neither | The lesson goes without a car, and cars limit no times |
+
+- Only `status = 'active'` counts. Leased cars are never picked by the server, only by hand.
+- A car is out while **any** lesson that holds its time has it, whoever teaches it, also an inactive instructor. Cancelled and no-show lessons hold nothing. End to start is fine; the buffer is about instructors, not cars.
+- `checkSchedulingConflicts` looks at every car that is named, whoever owns it. Before, it skipped cars that belong to an instructor. One exception: an edit that moves nothing (a note, say) on a lesson whose own car is in two lessons already can still be saved.
+
+### The search
+
+`readCarsForSearch` reads the active cars and the lessons that have one, once for the whole school and range: two queries, and one more when a lesson is moved. The ranked search does it before it goes through the instructors and hands the answer on (`hasCar`). It is the last check of a time, so nothing else about the times or their order is different. Found times still carry `vehicleId: null`: which car it is gets decided when it is booked.
+
+### Moving
+
+A `PUT /lessons/:id` with a date, a time or an instructor and **no** `vehicleId` lets the server decide, under the booking locks (§106), with every car it may pick locked:
+
+1. The same instructor, and the lesson's car is in use and free then: it is kept, whatever the rule would pick.
+2. Otherwise the rule above, for whoever will teach it. A lesson without a car gets one.
+3. No car free: 409 `vehicle_busy`, and nothing is changed.
+
+Sent with the time the lesson has already, a car it has is left alone, and one without a car gets one only if one is free. The search for a moved lesson (`excludeLessonId`) knows all this, so it leaves out the same times.
+
+`vehicleId` with an id, or `null` to take the car off, works as before. `lessonsApi.update` has two callers: the booking form, which names no car, and `LessonDetailsPanel`, which always does and never sends a time.
+
+### What the form says
+
+Every 409 with a `conflictType` goes back to the times. An amber message right under the header says it, scrolled into view and read out once, until another time is picked:
+
+- First "Nothing was booked." or "The lesson was not moved."
+- `vehicle_busy`: "No car is free at that time. Pick another time." Someone came first (`instructor_busy`, `student_busy`, `capacity_reached`, `buffer_violation`): "That time was just taken. Pick another one." The others say their own reason. Words: `refusedTimeMessage`.
+- If that day has no times left, the form goes to the next open day and names it. If none is known yet, it looks eight weeks further, once.
+
+The refused time (`slotKey`: day, start, instructor) isn't offered again in this form, whatever the search finds. Others who are free then stay. Another length, pickup or student makes it available again. The note and everything chosen stay.
+
+### Lessons saved before
+
+They were not touched. Upcoming lessons without a car in a school that has cars (only reads):
+
+```sql
+SELECT t.name AS school, l.date, l.start_time, l.end_time, i.full_name AS instructor, l.id
+FROM lessons l
+JOIN tenants t ON t.id = l.tenant_id
+JOIN instructors i ON i.id = l.instructor_id AND i.tenant_id = l.tenant_id
+WHERE l.status = 'scheduled' AND l.vehicle_id IS NULL AND l.date >= CURRENT_DATE
+  AND EXISTS (SELECT 1 FROM vehicles v WHERE v.tenant_id = l.tenant_id AND v.status = 'active'
+              AND (v.ownership_type = 'school_owned' OR (v.ownership_type = 'instructor_owned' AND v.owner_instructor_id = l.instructor_id)))
+ORDER BY t.name, l.date, l.start_time;
+```
+
+A car is added in the lesson's details, or by moving the lesson.
+
+No migration, no new dependency.
+
+Tests: TESTING.md §2.159.
 
 ---
 

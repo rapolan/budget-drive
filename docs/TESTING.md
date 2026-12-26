@@ -366,16 +366,16 @@ curl http://localhost:4000/api/v1/treasury/status \
 
 ### 2.12 Conflict copy: buffer, capacity, and vehicle conflicts
 
-**Do:** Trigger each of these and confirm the UI shows its specific friendly message (from `frontend/src/utils/conflictMessages.ts`), not a generic "something went wrong":
-- **Buffer violation:** with "Allow back-to-back lessons" off (Settings → Scheduling, the default), book a lesson for an instructor, then try to book another lesson for the **same instructor** starting less than the buffer window (15 min by default) after the first ends. Expect: *"There needs to be a 30-minute buffer between lessons. Please choose a time slot with more spacing."* (Note: this message always says "30-minute" regardless of the tenant's actual configured buffer value — a copy/config mismatch worth knowing about, not something to "fix" during this pass.)
-- **Capacity reached:** book 3 lessons for one instructor on one day (3 is the default `default_max_students_per_day`), then try to book a 4th new lesson for that instructor on that same day. Expect: *"This instructor has reached their maximum students for the day. Please choose a different day."*
-- **Vehicle busy:** book two lessons at overlapping times using the same **school-owned** vehicle (instructor-owned vehicles don't trigger this check) — e.g. don't specify a vehicle and let auto-assignment exhaust the pool, or explicitly pick the same vehicle for both. Expect: *"The vehicle is already in use at this time. Please choose a different time slot."*
+**Do:** Trigger each of these and confirm the UI shows its message (`refusedTimeMessage` in `frontend/src/utils/conflictMessages.ts`) after "Nothing was booked.", not a generic "something went wrong":
+- **Buffer violation:** with "Allow back-to-back lessons" off (Settings → Scheduling, the default), book a lesson for an instructor, then try to book another lesson for the **same instructor** starting less than the buffer window (15 min by default) after the first ends. Expect: *"That time was just taken. Pick another one."* (since §2.159)
+- **Capacity reached:** book 3 lessons for one instructor on one day (3 is the default `default_max_students_per_day`), then try to book a 4th new lesson for that instructor on that same day. Expect: *"That time was just taken. Pick another one."* (since §2.159)
+- **Vehicle busy:** since §2.159 the open times leave out every time without a free car, so two windows are needed: see §2.159, by hand. It counts for every car, whoever owns it. Expect: *"No car is free at that time. Pick another time."*
 
 ### 2.13 Stale-slot recovery
 
 **Do:** Start a booking in one browser tab/session (search for slots, land on the slot-picker). In a second tab/session, book that same slot first (same instructor/time) so it's taken. Back in the first tab, select the now-stale slot and confirm.
 
-**Pass looks like:** The confirm request fails with a race-condition-shaped conflict (`instructor_busy`/`vehicle_busy`/`student_busy`/`capacity_reached`/`buffer_violation`), the app automatically re-searches, and you're returned to the **slots** step (not left on a dead-end error). A blue notice box reads exactly: *"That slot was just taken - here are updated options."* The slot list is refreshed (the stale slot is no longer offered).
+**Pass looks like:** The confirm request fails with a conflict (`instructor_busy`/`student_busy`/`capacity_reached`/`buffer_violation`), the app searches again, and you're back at the open times. An amber message right under the header reads: *"Nothing was booked. That time was just taken. Pick another one."* That time is no longer offered for that instructor. For `vehicle_busy` see §2.159.
 
 ### 2.14 Reschedule on a full-capacity day
 
@@ -4335,7 +4335,7 @@ cd frontend && npx playwright test -c playwright.forms-leaving.config.ts --trace
 
 **Automated:** `cd frontend && npx vitest run src/components/scheduling src/utils/bookingTimes` (also with `TZ=America/Los_Angeles`)
 
-- `requestBodies.test.tsx`: what is sent for a search, a new lesson and a moved one, at 375px and 1366px, held against requests recorded from the form before this one.
+- `requestBodies.test.tsx`: what is sent for a search, a new lesson and a moved one, at 375px and 1366px, held against requests recorded from the form before this one (moving names no car since §2.159).
 - `bookingForm.test.tsx`: everything the form does, on the fake school of `src/test/studentsPage.tsx`: opening, weeks, a late answer, a taken time, no ZIP, the details, classroom, the permit, a double tap, booked, moving, a clicked time, Back and Escape, a reload, the clock changes, New Year, and browsers in other time zones.
 - `bookingTimes.test.ts`: the rules on their own.
 - Every way in (Book, a student, Book again, Reschedule, a clicked time) as owner, admin and staff: `App.sharedBrowser`, `Dashboard.calendar`, `Lessons.day`, `Lessons.list` and `Students.forms`.
@@ -4356,6 +4356,24 @@ cd frontend && npx playwright test -c playwright.new-booking.config.ts --trace o
 6. Move a lesson. **Pass looks like:** what is booked now at the top, and the instructor above the button before you press it.
 7. Text at its largest in the phone's settings. **Pass looks like:** nothing slides sideways.
 8. The Book button, and type a phone number. **Pass looks like:** the student, however the number is typed.
+
+### 2.159 Only times that have a car, and a moved lesson keeps one (fix/booking-needs-a-free-car)
+
+**Automated**, on the test database: `cd backend && TZ=UTC npx vitest run bookingCarsRealDb`
+
+- A school with 3 instructors and 2 cars: **every** time the search offers is booked and undone, one at a time, and all must be accepted. The same for moving. The reverse: a time left out because of cars is refused by booking.
+- Own cars, busy or not; only inactive cars; no cars; a mix; cancelled and no-show lessons; end to start; every kind of overlap; an inactive instructor's lesson; another school's cars.
+- Moving: the car kept, changed, an own car, none free (nothing is changed), a lesson without a car, a school without cars, the panel still taking a car off.
+- The last car wanted twice at the same moment: two bookings, a booking and a move, two moves. One wins.
+- The number of queries is the same for two days and for two weeks.
+
+**Automated**, the form: `cd frontend && npx vitest run src/components/scheduling/SmartBookingForm` (also with `TZ=America/Los_Angeles`). "the server refuses a time" in `bookingForm.test.tsx`: the words, seen and read out once, the refused time gone, others at that time stay, the next open day, the note kept, a clicked time. `requestBodies.test.tsx`: moving sends no `vehicleId`.
+
+**By hand**, with the practice school (`cd backend && RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`) and two windows:
+1. Window 1: book a student, pick a time, type a note, stop before "Book lesson". Window 2: book other lessons at that time until both cars are in use. Window 1: "Book lesson". **Pass looks like:** amber under the header, "Nothing was booked. No car is free at that time. Pick another time." That time is gone and the note is still there.
+2. Pick another time and book. **Pass looks like:** the message is gone, "Lesson booked", and the lesson has a car.
+3. Move a lesson that has a car. **Pass looks like:** it still has one in its details.
+4. In a lesson's details, take the car off and save. **Pass looks like:** no car.
 
 ---
 

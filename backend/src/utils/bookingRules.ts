@@ -86,3 +86,32 @@ export function dailyMaximum<T extends TimeSpan & { max_students?: number | null
   const tightest = blocksAroundLesson.reduce<T | null>((best, block) => (!best || isTighter(block, best) ? block : best), null);
   return tightest?.max_students ?? schoolDefault;
 }
+
+/** Whether a lesson of this instructor on that day (YYYY-MM-DD) and time would get a car. */
+export type HasCar = (instructorId: string, date: string, window: BookingWindow) => boolean;
+
+/** A car that is in use (status 'active'). */
+export interface Car {
+  id: string;
+  ownership_type: string;
+  owner_instructor_id: string | null;
+}
+
+/**
+ * The cars a lesson of this instructor may get, the first free one wins (§118):
+ * their own if they have one, else the school's. `keep` is the car of a lesson
+ * that is moved and stays with its instructor: it comes first while it is in
+ * use. None at all means the lesson goes without a car.
+ */
+export function carsFor(activeCars: Car[], instructorId: string, keep?: string | null): string[] {
+  const own = activeCars.filter((car) => car.ownership_type === 'instructor_owned' && car.owner_instructor_id === instructorId);
+  const usual = own.length > 0 ? own : activeCars.filter((car) => car.ownership_type === 'school_owned');
+  const kept = activeCars.filter((car) => car.id === keep);
+  return [...new Set([...kept, ...usual].map((car) => car.id))];
+}
+
+/** Whether this lesson has its car out during the proposed one. End to start is fine. */
+export const carIsOut = (lesson: TimeSpan, { start, end }: BookingWindow): boolean =>
+  (lesson.start_time <= start && lesson.end_time > start) ||
+  (lesson.start_time < end && lesson.end_time >= end) ||
+  (lesson.start_time >= start && lesson.end_time <= end);
