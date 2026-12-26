@@ -11,19 +11,23 @@ import { digits, guardianName, primaryFirst, relation } from '@/utils/people';
 import { balanceWords, contactedWords, fullDayWords, isMinor, studentName, unpaidFeeWords, whenWords, type CardView } from '@/utils/studentCards';
 import { pickupWords } from '@/utils/studentPickupAddress';
 import { toDateOnlyString } from '@/utils/timeFormat';
-import { EmailWords, PartView } from './PartView';
+import { EmailWords, Heading, PartView } from './PartView';
 import { lastPaidWords } from './words';
 import { lastDone, type StudentParts } from './useStudentParts';
 
-const PILL = '!px-4 !text-[15px] !font-semibold !text-tx-primary shrink-0';
+const PILL = '!font-semibold !text-tx-primary shrink-0';
+const PAGE = '!px-4 !text-[15px]';
 const LINK_PILL =
-  'inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full border border-edge-strong bg-surface px-4 text-[15px] font-semibold text-tx-primary hover:bg-surface2 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface';
+  'inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full border border-edge-strong bg-surface font-semibold text-tx-primary hover:bg-surface2 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface';
+
+/** Beside the list the buttons are a little smaller; to tap they are as high. */
+const BESIDE = '!px-3.5 !text-sm';
 
 /** One of the three answers. */
-const Answer: React.FC<{ name: string; label?: string; answer: React.ReactNode; aside?: React.ReactNode; children?: React.ReactNode; testId?: string }> = ({ name, label, answer, aside, children, testId }) => (
-  <section aria-label={name} data-testid={testId} className="relative flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2.5 px-4 py-3.5 lg:px-[22px] lg:py-0">
-    <div className="min-w-0 flex-1 basis-40">
-      <h2 tabIndex={-1} className="w-fit rounded text-sm leading-[19px] text-tx-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">{label ?? name}</h2>
+const Answer: React.FC<{ name: string; label?: string; answer: React.ReactNode; aside?: React.ReactNode; under: boolean; children?: React.ReactNode; testId?: string }> = ({ name, label, answer, aside, under, children, testId }) => (
+  <section aria-label={name} data-testid={testId} className={`relative flex min-w-0 ${under ? 'flex-col gap-2.5 px-4' : 'flex-wrap items-center gap-x-3 gap-y-2.5 px-4 py-3.5 lg:px-[22px] lg:py-0'}`}>
+    <div className={under ? 'min-w-0' : 'min-w-0 flex-1 basis-40'}>
+      <Heading level={2} tabIndex={-1} className="w-fit rounded text-sm leading-[19px] text-tx-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">{label ?? name}</Heading>
       <div data-testid="answer" className="break-words text-[17px] font-semibold leading-[22px] text-tx-primary">{answer}</div>
       <div className="break-words text-sm leading-[19px] text-tx-secondary [overflow-wrap:anywhere]">{children}</div>
     </div>
@@ -38,7 +42,11 @@ interface AnswersProps {
   today: string;
   canWrite: boolean;
   canSeeMoney: boolean;
+  /** The buttons under the text, beside the list (§115), and not next to it. */
+  under: boolean;
   onOpenLesson: (lesson: Lesson) => void;
+  /** Absent: the lesson's row has it, or it can't be moved. */
+  onReschedule?: () => void;
   onFinish: () => void;
   onSeeFee: () => void;
   onAddGuardian: () => void;
@@ -47,7 +55,7 @@ interface AnswersProps {
 const waiting = <Skeleton width={130} height={14} className="mt-1" />;
 
 /** When is the next lesson, what do they owe, who do I call (docs/ARCHITECTURE.md §111). */
-export const Answers: React.FC<AnswersProps> = ({ student, view, parts, today, canWrite, canSeeMoney, onOpenLesson, onFinish, onSeeFee, onAddGuardian }) => {
+export const Answers: React.FC<AnswersProps> = ({ student, view, parts, today, canWrite, canSeeMoney, under, onOpenLesson, onReschedule, onFinish, onSeeFee, onAddGuardian }) => {
   const { nextLesson } = student;
   const lessons = parts.lessons.data;
   const next = nextLesson && lessons?.find((l) => l.id === nextLesson.id);
@@ -64,6 +72,7 @@ export const Answers: React.FC<AnswersProps> = ({ student, view, parts, today, c
   return (
     <div className="max-lg:divide-y max-lg:divide-edge lg:grid lg:auto-cols-fr lg:grid-flow-col lg:divide-x lg:divide-edge-strong/50 lg:[&>:first-child]:pl-1">
       <Answer
+        under={under}
         name="Next lesson"
         answer={
           !when ? 'None booked'
@@ -78,10 +87,11 @@ export const Answers: React.FC<AnswersProps> = ({ student, view, parts, today, c
             </button>
           ) : when
         }
-        aside={(finish || (when && next)) && (
+        aside={(finish || onReschedule || (!under && when && next)) && (
           <>
             {finish && <span className="relative z-[1]">{finish}</span>}
-            {when && next && <ChevronRight aria-hidden="true" className="h-5 w-5 self-center text-tx-secondary lg:hidden" />}
+            {onReschedule && <Button variant="secondary" className={`${PILL} ${under ? BESIDE : PAGE} relative z-[1]`} aria-label={`Reschedule, ${when}`} onClick={onReschedule}>Reschedule</Button>}
+            {!under && when && next && <ChevronRight aria-hidden="true" className="h-5 w-5 self-center text-tx-secondary lg:hidden" />}
           </>
         )}
       >
@@ -95,33 +105,33 @@ export const Answers: React.FC<AnswersProps> = ({ student, view, parts, today, c
       </Answer>
 
       {canSeeMoney && (
-        <Answer name="Balance" answer={balanceWords(student)} aside={unpaid && canWrite && <Button variant="secondary" className={PILL} onClick={onSeeFee}>See fee</Button>}>
+        <Answer under={under} name="Balance" answer={balanceWords(student)} aside={unpaid && canWrite && <Button variant="secondary" className={`${PILL} ${under ? BESIDE : PAGE}`} onClick={onSeeFee}>See fee</Button>}>
           {unpaid && <p className="font-semibold text-status-warning-text">{unpaid}</p>}
           {partUnknown && <p>Part of the balance is unknown: check the enrollment cost.</p>}
           {!unpaid && paid && `Last paid ${paid}`}
         </Answer>
       )}
 
-      <WhoToCall {...{ student, parts, today, canWrite, onAddGuardian }} />
+      <WhoToCall {...{ student, parts, today, canWrite, under, onAddGuardian }} />
     </div>
   );
 };
 
-const TextAndCall: React.FC<{ name: string; phone: string }> = ({ name, phone }) => (
+const TextAndCall: React.FC<{ name: string; phone: string; under: boolean }> = ({ name, phone, under }) => (
   <>
-    <a href={`sms:${digits(phone)}`} aria-label={`Text ${name}`} className={LINK_PILL}>Text</a>
-    <a href={`tel:${digits(phone)}`} aria-label={`Call ${name}`} className={LINK_PILL}>Call</a>
+    <a href={`sms:${digits(phone)}`} aria-label={`Text ${name}`} className={`${LINK_PILL} ${under ? BESIDE : PAGE}`}>Text</a>
+    <a href={`tel:${digits(phone)}`} aria-label={`Call ${name}`} className={`${LINK_PILL} ${under ? BESIDE : PAGE}`}>Call</a>
   </>
 );
 const NO_NUMBER = 'No phone number';
 
 /** For a minor the primary guardian; for an adult, and without a birth date, the student. */
-const WhoToCall: React.FC<Pick<AnswersProps, 'student' | 'parts' | 'today' | 'canWrite' | 'onAddGuardian'>> = ({ student, parts, today, canWrite, onAddGuardian }) => {
-  const common = { name: 'Who to call', testId: 'who-to-call' };
+const WhoToCall: React.FC<Pick<AnswersProps, 'student' | 'parts' | 'today' | 'canWrite' | 'under' | 'onAddGuardian'>> = ({ student, parts, today, canWrite, under, onAddGuardian }) => {
+  const common = { name: 'Who to call', testId: 'who-to-call', under };
   if (!isMinor(student, today)) {
     const { phone, email } = student;
     return (
-      <Answer {...common} label="Phone" answer={phone || NO_NUMBER} aside={phone && <TextAndCall name={studentName(student)} phone={phone} />}>
+      <Answer {...common} label="Phone" answer={phone || NO_NUMBER} aside={phone && <TextAndCall name={studentName(student)} phone={phone} under={under} />}>
         {email && <EmailWords>{email}</EmailWords>}
       </Answer>
     );
@@ -142,7 +152,7 @@ const WhoToCall: React.FC<Pick<AnswersProps, 'student' | 'parts' | 'today' | 'ca
     );
   const name = guardianName(guardian);
   return (
-    <Answer {...common} label={relation(guardian.relationship)} answer={name} aside={guardian.phone && <TextAndCall name={name} phone={guardian.phone} />}>
+    <Answer {...common} label={relation(guardian.relationship)} answer={name} aside={guardian.phone && <TextAndCall name={name} phone={guardian.phone} under={under} />}>
       {guardian.phone || NO_NUMBER}
     </Answer>
   );

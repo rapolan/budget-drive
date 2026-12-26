@@ -12,11 +12,15 @@ interface Left<T> {
   keep: T;
 }
 
-let left: Left<unknown> | null = null;
+/** By page: what one kept is no use to another, and doesn't push it out either. */
+const leftPages = new Map<string, Left<unknown>>();
 // Nothing of one person's visit is for the next (docs/ARCHITECTURE.md §101).
 onHandOver(() => {
-  left = null;
+  leftPages.clear();
 });
+
+/** What scrolls: the page, or the part of it that does so by itself (Side by side's list, §115). */
+const areaOf = (page: HTMLElement | null) => page?.querySelector<HTMLElement>('[data-keeps-place]') ?? page?.closest('main');
 
 /** The router numbers its places in the browser's history. */
 const index = () => (window.history.state as { idx?: number } | null)?.idx;
@@ -27,7 +31,8 @@ const index = () => (window.history.state as { idx?: number } | null)?.idx;
  * other way it starts at the top. Kept in memory only.
  */
 export function useSamePlace<T>(pageRef: React.RefObject<HTMLElement | null>, fresh: T) {
-  const { key, state } = useLocation();
+  const { key, state, pathname } = useLocation();
+  const [path] = useState(pathname);
   // A panel over the page has a place in the history of its own.
   const ownKey = useRef(key);
   const overPage = isOverPage(state);
@@ -35,7 +40,10 @@ export function useSamePlace<T>(pageRef: React.RefObject<HTMLElement | null>, fr
     if (!overPage) ownKey.current = key;
   }, [key, overPage]);
 
-  const [back] = useState(() => (left && (left.key === key || (left.next !== undefined && index() === left.next + 1)) ? (left as Left<T>) : null));
+  const [back] = useState(() => {
+    const left = leftPages.get(path) as Left<T> | undefined;
+    return left && (left.key === key || (left.next !== undefined && index() === left.next + 1)) ? left : null;
+  });
   const [keep, setKept] = useState<T>(back?.keep ?? fresh);
   // At once, not after the next render: a click can both change it and leave.
   const latest = useRef(keep);
@@ -47,14 +55,15 @@ export function useSamePlace<T>(pageRef: React.RefObject<HTMLElement | null>, fr
   /** Still to reach: the page may not be long enough until its lists are in. */
   const target = useRef(back?.top ?? null);
   useLayoutEffect(() => {
-    const area = pageRef.current?.closest('main');
+    const area = areaOf(pageRef.current);
     if (!area || target.current === null) return;
     area.scrollTop = target.current;
     if (Math.abs(area.scrollTop - target.current) < 2) target.current = null;
   });
 
   useLayoutEffect(() => {
-    const area = pageRef.current?.closest('main');
+    const page = pageRef.current;
+    const area = page?.closest('main');
     if (!area) return;
     const letGo = () => {
       target.current = null;
@@ -63,9 +72,9 @@ export function useSamePlace<T>(pageRef: React.RefObject<HTMLElement | null>, fr
     events.forEach((name) => area.addEventListener(name, letGo, { passive: true }));
     return () => {
       events.forEach((name) => area.removeEventListener(name, letGo));
-      left = { key: ownKey.current, next: index(), top: target.current ?? area.scrollTop, keep: latest.current };
+      leftPages.set(path, { key: ownKey.current, next: index(), top: target.current ?? (areaOf(page) ?? area).scrollTop, keep: latest.current });
     };
-  }, [pageRef]);
+  }, [pageRef, path]);
 
   return [keep, setKeep] as const;
 }

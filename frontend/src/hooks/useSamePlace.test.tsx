@@ -19,6 +19,12 @@ const Page = () => {
     </div>
   );
 };
+/** Another page that keeps something of its own: words, and not true or false. */
+const Payments = () => {
+  const ref = useRef<HTMLDivElement>(null);
+  const [typed] = useSamePlace(ref, 'nothing typed');
+  return <div ref={ref}><p>{typed}</p></div>;
+};
 const Shell = ({ children }: { children?: React.ReactNode }) => {
   navigate = useNavigate();
   return <main>{children}</main>;
@@ -27,6 +33,7 @@ const App = () => (
   <BrowserRouter>
     <Routes>
       <Route path="/" element={<Shell key="home"><Page /></Shell>} />
+      <Route path="/payments" element={<Shell key="payments"><Payments /></Shell>} />
       <Route path="*" element={<Shell key="other" />} />
     </Routes>
   </BrowserRouter>
@@ -104,5 +111,20 @@ describe('useSamePlace', () => {
     // Any change of the page.
     fireEvent.click(screen.getByRole('button'));
     expect(main().scrollTop).toBe(ends);
+  });
+
+  // Students, a student, and then Payments in the menu: the page crashed on what Students had kept.
+  it('one page never gets what another one kept', async () => {
+    await leaveAt(640);
+    await go('/payments');
+    expect(screen.getByText('nothing typed')).toBeInTheDocument();
+    expect(main().scrollTop).toBe(0);
+  });
+
+  it('with Back from another page that keeps its place too', async () => {
+    await leaveAt(640, '/payments');
+    await back();
+    expect(main().scrollTop).toBe(640);
+    expect(screen.getByRole('button')).toHaveTextContent('open');
   });
 });

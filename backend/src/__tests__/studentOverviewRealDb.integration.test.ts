@@ -3,6 +3,7 @@ import { Pool } from 'pg';
 import crypto from 'crypto';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
+import { answerText } from './fixtures/answerText';
 import nextStepCases from './fixtures/nextStepCases.json';
 
 /**
@@ -163,9 +164,10 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
   const birthDates = { adult: '1990-05-05', minor: `${Number(localDay(0).slice(0, 4)) - 16}-01-01` };
 
   /** One student of the shared table (or a variation of one). */
-  async function seed(s: School, facts: Partial<Case> & { name: string; createdAt?: string }): Promise<string> {
+  async function seed(s: School, facts: Partial<Case> & { name: string; createdAt?: string; id?: string }): Promise<string> {
     const [firstName, ...rest] = facts.name.split(' ');
     const studentId = await insert('students', {
+      ...(facts.id && { id: facts.id }),
       tenant_id: s.tid,
       full_name: facts.name,
       first_name: firstName,
@@ -677,7 +679,9 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
     it('an instructor sees only their own students, without money, birth date or a word about either', async () => {
       if (!TEST_DATABASE_URL) return;
       const s = await makeSchool('instructor');
-      const mine = await seed(s, { name: 'Mine Owes', birth: 'minor', btw: ACTIVE_BTW, lessons: [{ day: 0, status: 'scheduled' }], owed: 150, fee: 40 });
+      // An id that happens to say "fee" and "150" is no word about money.
+      const id = crypto.randomUUID().replace(/^(.{8})-.{4}-.{4}/, '$1-fee3-4150');
+      const mine = await seed(s, { id, name: 'Mine Owes', birth: 'minor', btw: ACTIVE_BTW, lessons: [{ day: 0, status: 'scheduled' }], owed: 150, fee: 40 });
       const theirs = await seed(s, { name: 'Theirs Owes', btw: ACTIVE_BTW, permitDay: -1, owed: 150 });
       await pool.query('UPDATE enrollments SET assigned_instructor_id = $1 WHERE student_id = $2', [s.otherInstructorId, theirs]);
       const body = await overview(s, '', 'instructor');
@@ -694,7 +698,7 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
       });
       expect(nextLesson).toMatchObject({ date: localDay(0) });
       expect(body.counts).toMatchObject({ toPay: null, toBook: 0, followUp: 0, lifecycle: { active: 1 } });
-      const text = JSON.stringify(body);
+      const text = answerText(body);
       for (const word of ['balance', 'owes', 'fee', '150', 'dateOfBirth', 'no_guardian']) expect(text).not.toContain(word);
       expect((await get(s, '/overview?step=pay', 'instructor')).status).toBe(403);
     });
@@ -792,7 +796,7 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
       const res = await one(s, mine, 'instructor');
       expect(res.status).toBe(200);
       expect(res.body.data).toEqual((await overview(s, '', 'instructor')).data[0]);
-      for (const word of ['balance', 'owes', 'fee', '150', 'dateOfBirth', 'no_guardian']) expect(JSON.stringify(res.body)).not.toContain(word);
+      for (const word of ['balance', 'owes', 'fee', '150', 'dateOfBirth', 'no_guardian']) expect(answerText(res.body)).not.toContain(word);
       expect((await one(s, theirs, 'instructor')).status).toBe(404);
     });
 

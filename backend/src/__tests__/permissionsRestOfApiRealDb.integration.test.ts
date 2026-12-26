@@ -3,6 +3,7 @@ import { Pool } from 'pg';
 import crypto from 'crypto';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
+import { answerText } from './fixtures/answerText';
 
 /**
  * Real-Postgres proof for fix/permissions-rest-of-api (docs/ARCHITECTURE.md
@@ -545,7 +546,7 @@ describe('real-Postgres: permissions for the rest of the API (fix/permissions-re
         expect((await call('get', path, userId, role)).status, `${role} GET ${path}`).toBe(200);
       }
       const enrollment = await call('get', `/enrollments/${s.assigned.enrollmentId}`, userId, role);
-      expect(JSON.stringify(enrollment.body), `${role} still gets enrollment money`).toContain('300');
+      expect(answerText(enrollment.body), `${role} still gets enrollment money`).toContain('300');
     }
     // Another school's guardian: 404, never 403.
     expect((await call('get', `/guardians/${other.assigned.guardianId}`, s.owner, 'owner')).status).toBe(404);

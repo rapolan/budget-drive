@@ -4156,7 +4156,7 @@ Between 1024 and 1600px it shows 3 rows and "2 more", which opens the rest in pl
 - *To do* is one list: the lessons to mark, then the rows of `useNeedsYou` in its order. The first 5 show, by the same `firstRows` as on a laptop, so urgent rows are never behind "3 more".
 - *The next day* is `useHomeDays`' `next`, as on a big monitor. It and Open calendar go to Lessons with `openDay` (§105). A viewer has no Lessons page (§71), so for a viewer the day is only words and Open calendar is left out.
 - *What changes by itself* never closes what somebody opened: open lines are kept by name (next, later, earlier, to do), not by what is in them. `useKeepFocus`: when the element with the focus goes away, the focus goes to the same lesson (`data-lesson`) where it is now, else to the heading of its section.
-- *The same place:* `useSamePlace` keeps in memory how far down the page was and which lines were open. It is used with Back, and with a link to Home from the page that was opened from Home. Any other way in starts at the top. Cleared when the browser changes hands (§101).
+- *The same place:* `useSamePlace` keeps in memory how far down the page was and which lines were open. It is used with Back, and with a link to Home from the page that was opened from Home. Any other way in starts at the top. Cleared when the browser changes hands (§101). Each page (by its address) has a memory of its own: what Students kept is never given to Payments, and a visit to Payments doesn't push it out (§115). What scrolls is `<main>`, or the part of the page marked `data-keeps-place`.
 - *Find a student* is `StudentSearch` with `screen`: the same box, rules and results, over the whole screen, in the part the on-screen keyboard leaves free (`visualViewport`).
 
 **Marking one after another** (`MarkLessons`, from Mark in To do): the lessons of the review queue, in its order, fixed when the panel opens. `MarkLessons` only decides which lesson is next; every step is `MarkLessonDialog` with `series`, so the confirmation, fee sentences and errors are the ones used everywhere.
@@ -4397,7 +4397,7 @@ Order: call then pay with attention, each by the oldest reason; then book, pay, 
 - **Words and colors in one place:** `cardView()` turns a row into its ring, line, money and tone. Amber (`status-warning`) only with attention, green (`status-success`) only for Finish and a full ring, the accent for the rest. In the List amber is on the words and the button only, never the row (§110). Neither amber nor green follows the accent.
 - **Pages of 50, "Show more".** The key is `['students', 'overview', filters, today]`: everything that refreshes `['students']` refreshes it, and a new school day asks again. Another filter is another key, so an old answer can't replace a newer one. When a total changed between two pages, all are read again.
 - **Sections** (Next step, On track, Quiet) only for active students in the default order. A filter or another sort is one list with a heading. Quiet asks for its rows when it is opened.
-- **View:** `students_view` in localStorage. Below 1024px always cards, without a switch. Filters are in sessionStorage (`students-filters`).
+- **View:** `students_view` in localStorage. Below 1024px always cards, without a switch. From 1200px there is also Side by side (§115). Filters are in sessionStorage (`students-filters`).
 - **Focus** follows the student to the new place (`useKeepFocus`, now for lessons and students). It waits while a dialog is open.
 - **Roles.** Staff see "All lessons done" but no Finish and no "Mark complete": the server allows those to owner and admin only. The route stays office-only; the page itself is also safe for a viewer (no writes, no money).
 
@@ -4466,7 +4466,7 @@ Tests: TESTING.md §2.151.
 
 **Before:** a click on a student opened `StudentModal`, an edit form with four tabs. To see when the next lesson is, you opened a form.
 
-**Now** `/students/:id` (`pages/Student.tsx`) is there to read. Everything on it that changes something opens a form or dialog that already existed. `StudentModal` still creates students. Editing is one part at a time (§112).
+**Now** `/students/:id` is there to read. `pages/Student.tsx` has the way back and the frame; everything else is `StudentRecord` (`components/students/page/StudentRecord.tsx`), which Side by side shows too (§115). Everything on it that changes something opens a form or dialog that already existed. `StudentModal` still creates students. Editing is one part at a time (§112).
 
 ### Ways in and back
 
@@ -4490,7 +4490,7 @@ The student as above, and with `useStudentParts` (`components/students/page/useS
 
 - Each part arrives on its own. While it loads there is a gray line, and when it fails it says so with its own "Try again". Nothing is claimed about it before then: no "None booked", "Paid" or empty list.
 - A 400, 403 or 404 for the student is "This student wasn't found". Any other failure is "This student didn't load" with "Try again".
-- After a form or dialog closes, students, lessons, payments, fees, guardians and Home are read again (`onClosed` in `Student.tsx`), so the list is right too.
+- After a form or dialog closes, students, lessons, payments, fees, guardians and Home are read again (`onClosed` in `StudentRecord.tsx`), so the list is right too.
 
 ### Shared with the Students page
 
@@ -4609,6 +4609,64 @@ Tests: TESTING.md §2.154.
 No migration, no new dependency, no backend change.
 
 Tests: TESTING.md §2.155.
+
+---
+
+## 115. Students: Side by side (feat/students-side-by-side)
+
+**Before:** going through several students in a row meant opening a page and going back, each time.
+
+**Now** Students has a third view on a wide screen: the list on the left (366px), the open student on the right.
+
+### The view
+
+- `ViewSwitch` offers Cards, Side by side, List. The value `side` is kept in the same `students_view`. It is offered from 1200px. In a narrower window the button is gone and Cards are shown; what was remembered stays, so the view is back when the window is wide again.
+- One exception: while a form of the open student is on the screen, a window that gets narrower keeps the view until the form is closed. Otherwise what was typed would be gone.
+- **The list** is the list of Cards: the same query, sections, counts, order, filters, "Show more" and search. `SideList.tsx` only draws it, one button per student, with the words of `cardView()`. Amber is on the words, never on the row. The open row has `bg-accent-soft` and `aria-current`.
+- **Keys** (`SideKeys`): Up, Down, Home and End go through the rows across the headings. One row is a Tab stop. Search results are plain buttons that Tab goes through.
+
+### The student is not a copy
+
+`StudentRecord` is the student's page (§111). With `beside` it is shown next to the list, and only this differs:
+
+| | Own page | Beside the list |
+|---|---|---|
+| Top | Back | "Open the full page" |
+| Headings | h1, h2 | h2, h3 (`Heading` in `PartView.tsx` counts one down) |
+| The three answers | buttons next to the text | buttons under it |
+| Reschedule | in the lesson's row | under the next lesson, and not in its row |
+| Columns | two from 1024px | two from 700px of its own width (a container query), else one |
+| Focus | goes to the name | stays in the list; a `role="status"` line says who is open |
+
+A change to a student's page is made there, once.
+
+### Who is open
+
+`hooks/useSideStudent.ts`, kept in `useSamePlace` (§104): in memory only, not in the address, the history or the browser's storage.
+
+- The first one opens by itself. After that only the person chooses.
+- **After a save** somebody may leave the list (booked, under "To book"). They stay open.
+- **Another filter** keeps them if they are among the rows that are loaded, also in a folded Quiet; otherwise the first one opens.
+- **Deleted here:** the next one opens, or the one above the last. Deleted by a colleague: "This student wasn't found" stays, the list is read again, and nobody else opens by itself.
+- Nobody in the list: "Choose a student".
+
+### Loading
+
+- **After a key** the name changes at once and the student is asked for 300ms after the last key (`load` in `StudentRecord` and `useStudentParts`). A click asks at once. Opening one student is 7 or 8 requests; ten fast Down presses are the same as one student. The server allows 500 per 15 minutes.
+- **Never one student under another's name.** `StudentRecord` has the student's id as its key, so nothing of the last one is left, and every query has the id in its key, so a late answer goes to its own student. Until the student is there: the name from the list, and gray blocks.
+- A failure is said on the right with "Try again". The list goes on working.
+
+### Scrolling
+
+`.frame-main:has(> .side-by-side)` in `index.css` keeps the page as high as the window, only in this view. The list and the student each scroll by themselves; `<main>` doesn't. The right part has the student's id as its key, so another student starts at the top. The list is marked `data-keeps-place`, which is what `useSamePlace` puts back.
+
+### Found on the way: Payments crashed after a student's page
+
+Students, a student, and then Payments in the menu: "Something went wrong". `useSamePlace` remembered one page only and recognized "the page before" by its number in the history, so Payments was given what Students had kept. It now remembers by address (§104).
+
+No migration, no new dependency, no backend change.
+
+Tests: TESTING.md §2.156.
 
 ---
 

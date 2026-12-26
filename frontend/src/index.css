@@ -428,6 +428,15 @@ body {
   }
 }
 
+/* Side by side (section 115): the list and the student scroll, each by itself,
+   and the page around them doesn't. */
+.frame-main:has(> .side-by-side) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.side-by-side { flex: 1 1 0; min-height: 0; }
+
 /* A card straight on the page background. The clear border only shows in high
    contrast mode, where shadows and backgrounds go away. */
 @layer components {

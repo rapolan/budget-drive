@@ -13,7 +13,7 @@ import { dayWords, dollars, studentName } from '@/utils/studentCards';
 import { homeAddress, ownPickupAddress } from '@/utils/studentPickupAddress';
 import { toDateOnlyString } from '@/utils/timeFormat';
 import { needsTurning18Alert } from '@/utils/turning18';
-import { EmailWords, Fact, LINK_LOOK, LINK_ROOM, PartView, Quiet, WordLink } from './PartView';
+import { EmailWords, Fact, Heading, LINK_LOOK, LINK_ROOM, PartView, Quiet, WordLink } from './PartView';
 import type { StudentParts } from './useStudentParts';
 import { agoWords } from './words';
 
@@ -237,7 +237,7 @@ export const ProgramsPart: React.FC<PartProps & { onChoose?: () => void; onAdd?:
               return (
                 <li key={e.id} className="py-2.5 text-sm leading-[19px] text-tx-secondary first:pt-1">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                    <h3 className="text-[15px] font-semibold leading-5 text-tx-primary">{PROGRAM[e.programType]}</h3>
+                    <Heading level={3} className="text-[15px] font-semibold leading-5 text-tx-primary">{PROGRAM[e.programType]}</Heading>
                     <span className={state.startsWith('Completed') ? 'font-semibold text-status-success-text' : 'text-tx-primary'}>{state}</span>
                   </div>
                   {more.map((words) => <p key={words} className="break-words [overflow-wrap:anywhere]">{words}</p>)}
@@ -276,7 +276,7 @@ export const HistoryPart: React.FC<PartProps & { timezone: string; canSeeMoney: 
             const settled = fees.filter((f) => f.status !== 'outstanding');
             return settled.length > 0 && (
               <div className="mt-2 border-t border-edge pt-3">
-                <h3 className="pb-1.5 text-[15px] font-semibold text-tx-primary">Fees</h3>
+                <Heading level={3} className="pb-1.5 text-[15px] font-semibold text-tx-primary">Fees</Heading>
                 <SettledFees history={settled} canUndo={canUndo} />
               </div>
             );

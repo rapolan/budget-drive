@@ -9,7 +9,7 @@ import { cancelReasonLabel } from '@/utils/cancelReasons';
 import { canReschedule } from '@/utils/lessonsCalendar';
 import { lessonToBook, whenWords } from '@/utils/studentCards';
 import { pickupWords } from '@/utils/studentPickupAddress';
-import { PartView, Quiet } from './PartView';
+import { Heading, PartView, Quiet } from './PartView';
 import { lastDone, type StudentParts } from './useStudentParts';
 
 interface LessonsPartProps {
@@ -19,6 +19,8 @@ interface LessonsPartProps {
   canWrite: boolean;
   /** Every lesson there was, newest first. */
   all: boolean;
+  /** The lesson whose "Reschedule" is already somewhere else beside the list (§115). */
+  movedElsewhere?: string;
   onReschedule: (lesson: Lesson) => void;
   onMark: (lesson: Lesson) => void;
   onBook: () => void;
@@ -34,7 +36,7 @@ const Row: React.FC<{ mark: React.ReactNode; title: string; children: React.Reac
     <div className="flex min-w-0 flex-1 basis-52 items-center gap-3.5">
       {mark}
       <div className="min-w-0 break-words text-sm leading-[19px] text-tx-secondary [overflow-wrap:anywhere]">
-        <h3 className="text-[15px] font-semibold leading-5 text-tx-primary">{title}</h3>
+        <Heading level={3} className="text-[15px] font-semibold leading-5 text-tx-primary">{title}</Heading>
         {children}
       </div>
     </div>
@@ -43,7 +45,7 @@ const Row: React.FC<{ mark: React.ReactNode; title: string; children: React.Reac
 );
 
 /** What was, what is booked, and which planned lesson isn't. */
-export const LessonsPart: React.FC<LessonsPartProps> = ({ student, parts, clock, canWrite, all, onReschedule, onMark, onBook }) => {
+export const LessonsPart: React.FC<LessonsPartProps> = ({ student, parts, clock, canWrite, all, movedElsewhere, onReschedule, onMark, onBook }) => {
   const { today } = clock;
   const isOver = (lesson: Lesson) => lesson.status === 'scheduled' && !canReschedule(lesson, clock);
 
@@ -69,7 +71,7 @@ export const LessonsPart: React.FC<LessonsPartProps> = ({ student, parts, clock,
         button={
           canWrite && status === 'scheduled' && (over
             ? <Button variant="secondary" className={`${PILL} !text-tx-primary`} aria-label={`Mark lesson, ${when}`} onClick={() => onMark(lesson)}>Mark</Button>
-            : <Button variant="secondary" className={`${PILL} !text-tx-primary`} aria-label={`Reschedule, ${when}`} onClick={() => onReschedule(lesson)}>Reschedule</Button>)
+            : lesson.id !== movedElsewhere && <Button variant="secondary" className={`${PILL} !text-tx-primary`} aria-label={`Reschedule, ${when}`} onClick={() => onReschedule(lesson)}>Reschedule</Button>)
         }
       >
         <p>{what}</p>
