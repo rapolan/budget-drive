@@ -4317,6 +4317,35 @@ cd frontend && npx playwright test -c playwright.side-by-side.config.ts --trace 
 
 ---
 
+### 2.157 Every form asks before typed work is lost (feat/forms-ask-before-leaving)
+
+**Automated:** `cd frontend && npx vitest run src/pages/formsAskBeforeLeaving src/pages/Students.forms src/hooks` (also with `TZ=America/Los_Angeles`)
+
+- `formsAskBeforeLeaving.test.tsx`: every form with X, Cancel, Escape and Back, untouched and changed; a save that is on its way, that failed and that worked; the names and the focus; the steps of booking; a reload.
+- `Students.forms.test.tsx`: over the Students page, with its filter, and Side by side while the window gets narrower.
+- `useBackCloses.browser.test.tsx`: a Back that comes before the router has drawn the form.
+
+**In a browser**, with fake data:
+```
+cd backend && RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env
+cd frontend && npx playwright test -c playwright.forms-leaving.config.ts --trace off
+```
+**Pass looks like:** 64 passed. Every form at 375px and 1366px as owner and staff, with the browser's own Back and a reload, and every page in the menu from Students, Lessons and Home and back. It books four lessons.
+
+**By hand on a real iPhone (Safari) and a real Android phone (Chrome).** Open Home first, then the page.
+1. Vehicles, Add Vehicle, Back (iPhone: swipe from the left edge). **Pass looks like:** the form is closed and Vehicles is still there.
+2. The same, but type a make first. **Pass looks like:** "Leave without saving?". "Keep editing": the make is still there. Back again, "Leave": closed, still on Vehicles.
+3. The same as 2, but on the question go back twice quickly. **Pass looks like:** still on Vehicles. If the page is left, note the phone and the browser.
+4. Students, a filter, Book on a student, find a time and choose it. Back, Back, Back. **Pass looks like:** the times, the first step with your choices, then closed or the question. The filter is as it was.
+5. Book a lesson to the end, then Back. **Pass looks like:** closed, no question, one lesson.
+6. Take a payment, type a note, and tap each way to pay. **Pass looks like:** easy to hit. X asks.
+7. Add a student, add a guardian, Back. **Pass looks like:** the question.
+8. Open a form, reload the page, open the form again, Back once. **Pass looks like:** the form is closed and the page is still there. Back once more goes to Home.
+9. Type something in a form and reload. **Pass looks like:** the browser asks (Safari on an iPhone may not; that is Safari).
+10. Open a student, Contact and address, Edit, change the phone, Back. **Pass looks like:** as before, "Leave without saving?".
+
+---
+
 ## 3. Known issues to route around
 
 - **Email not configured**: the backend logs `⚠️ Email configuration incomplete` on startup — expected, `SMTP_USER`/`SMTP_PASS` aren't set by default. Notifications requiring actual email delivery won't send; this is not a bug to chase during UI testing.

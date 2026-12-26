@@ -7,6 +7,7 @@ import type { InstructorPaidMethod } from '@/api/feeFlags';
 import { useTenant } from '@/contexts/TenantContext';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { PaidToInstructorFields } from './PaidToInstructorFields';
+import { useFormPart } from '@/hooks/useFormDialog';
 import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface MarkFeesPaidDialogProps {
@@ -31,6 +32,7 @@ export const MarkFeesPaidDialog: React.FC<MarkFeesPaidDialogProps> = ({ studentI
   const today = tenantNow?.today ?? '';
   const [method, setMethod] = useState<InstructorPaidMethod | null>(null);
   const [paidOn, setPaidOn] = useState(today);
+  const [openedOn] = useState(today);
 
   const { data, isLoading } = useQuery({
     queryKey: ['fee-flags', 'student', studentId],
@@ -55,6 +57,8 @@ export const MarkFeesPaidDialog: React.FC<MarkFeesPaidDialogProps> = ({ studentI
       onClose();
     },
   });
+
+  useFormPart({ dirty: method !== null || paidOn !== openedOn, saving: mutation.isPending, onClose });
 
   const canSubmit = flags.length > 0 && (!needsInstructorDetails || (method !== null && paidOn !== ''));
 

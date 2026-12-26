@@ -6,6 +6,7 @@ import { useTenant } from '@/contexts/TenantContext';
 import { formatHours } from '@/utils/formatHours';
 import { trainingHoursProblem } from '@/utils/trainingHours';
 import { Button } from '@/components/common/Button';
+import { useFormPart } from '@/hooks/useFormDialog';
 
 const PROGRAM_LABELS: Record<ProgramType, string> = {
   driver_education: 'Driver Education',
@@ -174,6 +175,18 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
       setBtwHoursRequired('');
     }
   }, [isEnrollingBtw, currentPermit.number, currentPermit.issueDate, currentPermit.expiration]);
+
+  // The record around it asks before this is lost (§116).
+  useFormPart({
+    dirty:
+      (isAddingProgramType !== null &&
+        (draftHoursRequired !== '' || draftManualHours !== '' || draftDeliveryMode !== null || draftDeCostTouched)) ||
+      (isEnrollingBtw &&
+        (btwRecordExternalDe || btwHoursRequired !== '' ||
+          btwPermitNumber !== (currentPermit.number ?? '') ||
+          btwPermitIssueDate !== (currentPermit.issueDate ?? '') ||
+          btwPermitExpiration !== (currentPermit.expiration ?? ''))),
+  });
 
   // The escape hatch itself flips eligibility on for THIS submission -
   // checking "record DE completed elsewhere" travels with the same

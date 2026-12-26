@@ -484,40 +484,40 @@ export const DashboardPage: React.FC = () => {
       {addingStudent && (
         <StudentModal
           student={null}
+          fallbackRef={pageRef}
           onClose={() => setAddingStudent(false)}
           onBookLesson={(student) => setBooking({ kind: 'new', student })}
         />
       )}
-      <PaymentModal isOpen={takingPayment} onClose={() => setTakingPayment(false)} student={null} />
+      <PaymentModal isOpen={takingPayment} onClose={() => setTakingPayment(false)} student={null} fallbackRef={pageRef} />
 
       {booking && !(bookedStudentId && bookedStudent.isLoading) && (
         <ModalShell maxWidth="max-w-3xl">
-          <FocusTrap label={booking.kind === 'reschedule' ? 'Reschedule a lesson' : 'Book a lesson'} fallbackRef={pageRef}>
-            <SmartBookingForm
-              preselectedStudent={booking.kind === 'new' ? booking.student : bookedStudent.data?.data}
-              {...(bookedTime && {
-                preselectedInstructor: instructors?.find((i) => i.id === bookedTime.instructorId),
-                preselectedDate: parseLocalDate(bookedTime.date),
-                preselectedTime: { start: bookedTime.start, end: bookedTime.end },
-                prefilledDuration: toMinutes(bookedTime.end) - toMinutes(bookedTime.start),
-              })}
-              {...(booking.kind === 'reschedule' && {
-                existingLesson: booking.lesson,
-                prefilledInstructorId: booking.lesson.instructorId,
-                prefilledDuration: Number(booking.lesson.duration),
-                prefilledLessonType: booking.lesson.lessonType as never,
-                prefilledPickupAddress: booking.lesson.pickupAddress || undefined,
-              })}
-              onBookingComplete={() => {
-                endBooking();
-                queryClient.invalidateQueries({ queryKey: ['lessons'] });
-                queryClient.invalidateQueries({ queryKey: ['availability'] });
-                // A new booking clears the student's no-show alert.
-                queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-              }}
-              onCancel={endBooking}
-            />
-          </FocusTrap>
+          <SmartBookingForm
+            fallbackRef={pageRef}
+            preselectedStudent={booking.kind === 'new' ? booking.student : bookedStudent.data?.data}
+            {...(bookedTime && {
+              preselectedInstructor: instructors?.find((i) => i.id === bookedTime.instructorId),
+              preselectedDate: parseLocalDate(bookedTime.date),
+              preselectedTime: { start: bookedTime.start, end: bookedTime.end },
+              prefilledDuration: toMinutes(bookedTime.end) - toMinutes(bookedTime.start),
+            })}
+            {...(booking.kind === 'reschedule' && {
+              existingLesson: booking.lesson,
+              prefilledInstructorId: booking.lesson.instructorId,
+              prefilledDuration: Number(booking.lesson.duration),
+              prefilledLessonType: booking.lesson.lessonType as never,
+              prefilledPickupAddress: booking.lesson.pickupAddress || undefined,
+            })}
+            onBookingComplete={() => {
+              endBooking();
+              queryClient.invalidateQueries({ queryKey: ['lessons'] });
+              queryClient.invalidateQueries({ queryKey: ['availability'] });
+              // A new booking clears the student's no-show alert.
+              queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+            }}
+            onCancel={endBooking}
+          />
         </ModalShell>
       )}
     </>

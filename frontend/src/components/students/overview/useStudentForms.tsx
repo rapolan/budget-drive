@@ -84,19 +84,18 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
   const queryClient = useQueryClient();
   const clock = useSchoolClock();
   const { canWrite, isManager } = viewer;
-  // The payment form starts in its amount, also inside the dialog around it.
-  const amountRef = useRef<HTMLInputElement | null>(null);
 
   const [panel, setPanel] = useState<Panel | null>(null);
   const [record, setRecord] = useState<{ student: Student | null; tab: RecordTab; prefill?: GuardianPrefill } | null>(null);
   const [guardian, setGuardian] = useState<{ guardian: Guardian | null } | null>(null);
+  const leaveRecord = useRef<((then: () => void) => void) | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const { toasts, removeToast, success } = useToast();
   /** One part of the record in its own panel (§112). The phone's Back closes it, or asks. */
   const [part, setPart] = useState<{ student: Student; addGuardian?: boolean } | null>(null);
   const held = useRef(false);
   const back = useRef(() => {});
-  const editing = useBackCloses<EditPart>(held, { as: 'edit', onHeld: () => back.current() });
+  const editing = useBackCloses<EditPart>(held, { onHeld: () => back.current() });
   const open = editing.open && part ? { ...part, part: editing.open } : null;
 
   // ---- Opening and closing -------------------------------------------------
@@ -154,7 +153,7 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
   /** Guardian first: the name and the address come over, nothing of the brother or sister themselves. */
   const enrollAnother = (of: Guardian, primary: LinkedStudent | null) => {
     setGuardian(null);
-    openRecord(null, 'details', {
+    const prefill = {
       guardianId: of.id,
       lastName: of.lastName || primary?.lastName || undefined,
       addressLine1: primary?.addressLine1,
@@ -165,7 +164,11 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
       emergencyContactFirstName: primary?.emergencyContactFirstName,
       emergencyContactLastName: primary?.emergencyContactLastName,
       emergencyContactPhone: primary?.emergencyContactPhone,
-    });
+    };
+    // From a guardian opened over a student's form: that one is left for it.
+    const enroll = () => openRecord(null, 'details', prefill);
+    if (leaveRecord.current) leaveRecord.current(enroll);
+    else enroll();
   };
 
   // ---- What can be done with a student ----------------------------------------
@@ -235,7 +238,10 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
     <>
       {record && (
         <StudentModal
+          key={record.student?.id ?? record.prefill?.guardianId ?? 'new'}
           student={record.student}
+          fallbackRef={pageRef}
+          leaveRef={leaveRecord}
           onClose={() => setRecord(null)}
           onBookLesson={bookLesson}
           prefillFromGuardian={record.prefill}
@@ -262,7 +268,7 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
           }}
         />
       )}
-      {guardian && <GuardianModal guardian={guardian.guardian} onClose={() => setGuardian(null)} onEnrollAnother={enrollAnother} />}
+      {guardian && <GuardianModal guardian={guardian.guardian} onClose={() => setGuardian(null)} onEnrollAnother={enrollAnother} fallbackRef={pageRef} />}
 
       {panel?.kind === 'call' && (
         <CallPanel
@@ -282,11 +288,7 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
         />
       )}
       {panel?.kind === 'pay' && (
-        <FocusTrap label={`Take a payment from ${studentName(panel.student)}`} fallbackRef={pageRef} startRef={amountRef}>
-          <div ref={(form) => void (amountRef.current = form?.querySelector('input') ?? null)}>
-            <PaymentModal isOpen onClose={close} student={panel.student} />
-          </div>
-        </FocusTrap>
+        <PaymentModal isOpen onClose={close} student={panel.student} fallbackRef={pageRef} />
       )}
       {panel?.kind === 'payments' && (
         <FocusTrap label={`Payments of ${studentName(panel.student)}`} fallbackRef={pageRef}>
@@ -319,23 +321,23 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
       )}
       {panel?.kind === 'book' && (
         <ModalShell maxWidth="max-w-3xl">
-          <FocusTrap label={`${panel.moving ? 'Reschedule' : 'Book'} a lesson for ${studentName(panel.student)}`} fallbackRef={pageRef}>
-            <SmartBookingForm
-              preselectedStudent={panel.student}
-              existingLesson={panel.moving}
-              {...panel.from}
-              onBookingComplete={() => {
-                queryClient.invalidateQueries({ queryKey: ['lessons'] });
-                queryClient.invalidateQueries({ queryKey: ['availability'] });
-                queryClient.invalidateQueries({ queryKey: ['students'] });
-                // A new booking clears the student's no-show alert.
-                queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-                setAnnouncement(panel.moving ? 'Lesson rescheduled' : 'Lesson booked');
-                close();
-              }}
-              onCancel={close}
-            />
-          </FocusTrap>
+          <SmartBookingForm
+            label={`${panel.moving ? 'Reschedule' : 'Book'} a lesson for ${studentName(panel.student)}`}
+            fallbackRef={pageRef}
+            preselectedStudent={panel.student}
+            existingLesson={panel.moving}
+            {...panel.from}
+            onBookingComplete={() => {
+              queryClient.invalidateQueries({ queryKey: ['lessons'] });
+              queryClient.invalidateQueries({ queryKey: ['availability'] });
+              queryClient.invalidateQueries({ queryKey: ['students'] });
+              // A new booking clears the student's no-show alert.
+              queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+              setAnnouncement(panel.moving ? 'Lesson rescheduled' : 'Lesson booked');
+              close();
+            }}
+            onCancel={close}
+          />
         </ModalShell>
       )}
       {panel?.kind === 'mark' && (
@@ -356,6 +358,7 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
         onDeleted={onDeleted}
         onOpenStudentRecord={(student) => openRecord(student, 'enrollments')}
         onCloseOut={isManager ? (student) => show({ kind: 'drop', student }) : undefined}
+        fallbackRef={pageRef}
       />
       <DropStudentDialog student={panel?.kind === 'drop' ? panel.student : null} onClose={close} />
       <ToastContainer toasts={toasts} onClose={removeToast} />

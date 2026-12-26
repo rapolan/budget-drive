@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { studentsApi } from '@/api';
 import type { Student } from '@/types';
 import { changesOf } from './studentChanges';
-import type { Values } from './useEditForm';
+import type { Values } from '@/utils/formChanges';
 
 /** Saves what changed; every page that shows the student reads them again. */
 export function useSaveStudent(student: Pick<Student, 'id'>) {

@@ -8,7 +8,7 @@ import { Field, Group } from './fields';
 import { PanelForm, PanelShell } from './PanelShell';
 import type { PanelProps } from './StudentEditPanel';
 import { useEditForm } from './useEditForm';
-import { useLeaving } from './useLeaving';
+import { useLeaving } from '@/hooks/useLeaving';
 import { useSaveStudent } from './useSaveStudent';
 
 const day = (date: string | Date | null | undefined) => (date ? toDateOnlyString(date) : '');

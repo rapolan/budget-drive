@@ -61,7 +61,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
       {booking && (
         <ModalShell maxWidth="max-w-3xl">
           {/* The form refreshes the lesson, student and availability lists itself. */}
-          <SmartBookingForm onBookingComplete={endBooking} onCancel={endBooking} />
+          <SmartBookingForm onBookingComplete={endBooking} onCancel={endBooking} fallbackRef={bookRef} />
         </ModalShell>
       )}
     </div>

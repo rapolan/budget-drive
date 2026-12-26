@@ -31,7 +31,7 @@ vi.mock('@/components/scheduling/SmartBookingForm', () => ({
   ),
 }));
 vi.mock('@/components/payments/PaymentModal', () => ({
-  PaymentModal: ({ isOpen, student, onClose }: Record<string, any>) => isOpen && <div data-testid="payment"><input aria-label="Amount" /><p>Payment of {student.fullName}</p><button type="button" onClick={onClose}>Close payment</button></div>,
+  PaymentModal: ({ isOpen, student, onClose }: Record<string, any>) => isOpen && <div data-testid="payment"><input aria-label="Amount" autoFocus /><p>Payment of {student.fullName}</p><button type="button" onClick={onClose}>Close payment</button></div>,
 }));
 vi.mock('@/components/payments/PaymentHistoryModal', () => ({
   PaymentHistoryModal: ({ isOpen, student }: Record<string, any>) => isOpen && <p>Every payment of {student.fullName}</p>,

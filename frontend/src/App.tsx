@@ -6,6 +6,7 @@ import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { lastPersonHere, onHandOver } from '@/api/tabSession';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { AppLayout } from '@/components/layout/AppLayout';
+import { useFollowHistory } from '@/hooks/useBackCloses';
 import { InstructorLayout } from '@/components/layout/InstructorLayout';
 import { RequireRole } from '@/components/routing/RequireRole';
 import { ErrorBoundary } from '@/components/common';
@@ -532,6 +533,12 @@ export function AppRoutes() {
   );
 }
 
+/** Places in the history left over from before a reload never use up a Back, on any page (§116). */
+const FollowHistory: React.FC = () => {
+  useFollowHistory();
+  return null;
+};
+
 function App() {
   return (
     <ThemeProvider>
@@ -542,6 +549,7 @@ function App() {
         <ErrorBoundary>
           <QueryClientProvider client={queryClient}>
             <BrowserRouter>
+              <FollowHistory />
               <AuthProvider>
                 <AuthenticatedApp>
                   <AppRoutes />

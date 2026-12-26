@@ -7,12 +7,17 @@ import { ModalShell, Button, NumberInput, blankWhenZero } from '@/components/com
 import { useTenant } from '@/contexts/TenantContext';
 import { parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
 import { formatMoney } from '@/utils/moneyFormat';
+import { useFormDialog } from '@/hooks/useFormDialog';
 import { useSendOnce } from '@/hooks/useSendOnce';
+import { isChanged } from '@/utils/formChanges';
+import { studentName } from '@/utils/studentCards';
 
 interface PaymentModalProps {
   isOpen: boolean;
   onClose: () => void;
   student: Student | null;
+  /** Gets the focus when the button that opened the form is gone. */
+  fallbackRef?: React.RefObject<HTMLElement | null>;
 }
 
 // The visible chip row and its mapping onto the real payment_method CHECK
@@ -71,6 +76,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   isOpen,
   onClose,
   student: preselectedStudent,
+  fallbackRef,
 }) => {
   const queryClient = useQueryClient();
   const { settings, tenantNow } = useTenant();
@@ -85,6 +91,8 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   const [savedPayment, setSavedPayment] = useState<Payment | null>(null);
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [formData, setFormData] = useState<CreatePaymentInput>(() => EMPTY_FORM(preselectedStudent?.id || '', today));
+  // What it opened with: only something else than this is unsaved (§116).
+  const [openedWith, setOpenedWith] = useState(formData);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [duplicateDismissed, setDuplicateDismissed] = useState(false);
   const amountInputRef = useRef<HTMLInputElement>(null);
@@ -129,12 +137,17 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   // on `isOpen`, not the resolved student - selecting a student from the
   // dropdown (when none was preselected) must NOT wipe whatever the admin
   // already typed, same as the prior component's own behavior.
+  const startWith = (studentId: string) => {
+    const empty = EMPTY_FORM(studentId, today);
+    setFormData(empty);
+    setOpenedWith(empty);
+  };
   useEffect(() => {
     if (!isOpen) return;
     setStep('form');
     setSavedPayment(null);
     setSelectedStudentId(preselectedStudent?.id || '');
-    setFormData(EMPTY_FORM(preselectedStudent?.id || '', today));
+    startWith(preselectedStudent?.id || '');
     setDuplicateDismissed(false);
     setErrors({});
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -188,7 +201,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   });
 
   const resetFormForSameStudent = () => {
-    setFormData(EMPTY_FORM(student?.id || '', today));
+    startWith(student?.id || '');
     setDuplicateDismissed(false);
     setErrors({});
     setSavedPayment(null);
@@ -271,9 +284,15 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
     }
   };
 
-  const handleDone = () => {
-    onClose();
-  };
+  const recorded = step === 'confirmation' && savedPayment !== null;
+  const { close, dialog } = useFormDialog({
+    label: recorded ? 'Payment recorded' : student ? `Take a payment from ${studentName(student)}` : 'Take a payment',
+    open: isOpen,
+    dirty: !recorded && isChanged(formData, openedWith),
+    saving: createMutation.isPending,
+    onClose,
+    fallbackRef,
+  });
 
   if (!isOpen) return null;
 
@@ -332,7 +351,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   if (step === 'confirmation' && savedPayment) {
     const methodLabel = METHOD_CHIPS.find((c) => c.value === savedPayment.paymentMethod)?.label
       ?? (savedPayment.paymentMethod === 'bsv' ? 'BSV' : savedPayment.paymentMethod === 'mnee' ? 'MNEE' : savedPayment.paymentMethod);
-    return (
+    return dialog(
       <ModalShell maxWidth="max-w-md">
         <div className="px-6 py-8 text-center">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-status-success-bg">
@@ -349,7 +368,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
             <Button type="button" variant="secondary" onClick={resetFormForSameStudent} className="w-full justify-center">
               Record another
             </Button>
-            <Button type="button" variant="primary" onClick={handleDone} className="w-full justify-center">
+            <Button type="button" variant="primary" onClick={close} className="w-full justify-center">
               Done
             </Button>
           </div>
@@ -358,14 +377,14 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
     );
   }
 
-  return (
+  return dialog(
     <ModalShell maxWidth="max-w-lg">
       {/* Header */}
       <div className="flex items-center justify-between border-b border-edge-glass/40 px-6 py-4">
         <h2 className="text-lg font-semibold text-tx-primary">Record Payment</h2>
         <button
           type="button"
-          onClick={onClose}
+          onClick={close}
           className="rounded-lg p-1.5 text-tx-muted hover:bg-surface2 hover:text-tx-secondary transition-all"
           aria-label="Close modal"
         >
@@ -481,7 +500,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                   type="button"
                   aria-pressed={selected}
                   onClick={() => handleMethodSelect(chip.value)}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-full border transition-colors ${
+                  className={`min-h-11 px-3 py-1.5 text-xs font-medium rounded-full border transition-colors ${
                     selected
                       ? 'bg-accent-soft text-primary border-primary'
                       : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary/60'
@@ -500,7 +519,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                 type="button"
                 aria-pressed={formData.paymentMethod === 'bsv'}
                 onClick={() => handleMethodSelect('bsv')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-full border transition-colors ${
+                className={`min-h-11 px-3 py-1.5 text-xs font-medium rounded-full border transition-colors ${
                   formData.paymentMethod === 'bsv'
                     ? 'bg-accent-soft text-primary border-primary'
                     : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary/60'
@@ -514,7 +533,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                 type="button"
                 aria-pressed={formData.paymentMethod === 'mnee'}
                 onClick={() => handleMethodSelect('mnee')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-full border transition-colors ${
+                className={`min-h-11 px-3 py-1.5 text-xs font-medium rounded-full border transition-colors ${
                   formData.paymentMethod === 'mnee'
                     ? 'bg-accent-soft text-primary border-primary'
                     : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary/60'

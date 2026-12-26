@@ -9,6 +9,7 @@ import type { Payment, AdjustmentReasonCode } from '@/types';
 import { formatMoney } from '@/utils/moneyFormat';
 import { ADJUSTMENT_REASON_LABELS } from '@/utils/adjustmentReasons';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
+import { useFormPart } from '@/hooks/useFormDialog';
 import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface VoidDialogProps {
@@ -87,6 +88,11 @@ export const VoidDialog: React.FC<VoidDialogProps> = ({
       );
     },
   });
+
+  useFormPart(
+    { dirty: reasonCode !== 'entered_in_error' || note.trim() !== '', saving: mutation.isPending, onClose },
+    isOpen && Boolean(payment)
+  );
 
   if (!isOpen || !payment) return null;
 

@@ -126,7 +126,8 @@ export const LessonsPage: React.FC = () => {
   }
   // Done once: not again after a reload, or on the way back to this page.
   useEffect(() => {
-    if (location.state) navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null });
+    const { openSmartBooking: book, scrollToTable: table, openDay: day } = (location.state ?? {}) as Record<string, unknown>;
+    if (book || table || day) navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null });
   }, [location, navigate]);
 
   const instructorsQuery = useQuery({ queryKey: ['instructors'], queryFn: () => instructorsApi.getAll() });
@@ -464,35 +465,34 @@ export const LessonsPage: React.FC = () => {
 
       {booking && !(bookedStudentId && bookedStudent.isLoading) && (
         <ModalShell maxWidth="max-w-3xl">
-          <FocusTrap label={booking.kind === 'reschedule' ? 'Reschedule a lesson' : 'Book a lesson'} fallbackRef={pageRef}>
-            <SmartBookingForm
-              preselectedStudent={bookedStudent.data?.data}
-              {...(time && {
-                preselectedInstructor: instructors?.find((i) => i.id === time.instructorId),
-                preselectedDate: parseLocalDate(time.date),
-                preselectedTime: { start: time.start, end: time.end },
-                prefilledDuration: minutesOf(time.end) - minutesOf(time.start),
-              })}
-              {...(booking.kind === 'reschedule' && {
-                existingLesson: booking.lesson,
-                prefilledInstructorId: booking.lesson.instructorId,
-                prefilledDuration: Number(booking.lesson.duration),
-                prefilledLessonType: booking.lesson.lessonType as never,
-                prefilledPickupAddress: booking.lesson.pickupAddress || undefined,
-              })}
-              onBookingComplete={() => {
-                const moved = booking.kind === 'reschedule';
-                setBooking(null);
-                queryClient.invalidateQueries({ queryKey: ['lessons'] });
-                queryClient.invalidateQueries({ queryKey: ['availability'] });
-                // A new booking clears the student's no-show alert.
-                queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-                if (moved) success('Lesson rescheduled', 'The lesson has been moved to its new time.');
-                else success('Lesson booked successfully!', 'The lesson has been added to the schedule.');
-              }}
-              onCancel={() => setBooking(null)}
-            />
-          </FocusTrap>
+          <SmartBookingForm
+            fallbackRef={pageRef}
+            preselectedStudent={bookedStudent.data?.data}
+            {...(time && {
+              preselectedInstructor: instructors?.find((i) => i.id === time.instructorId),
+              preselectedDate: parseLocalDate(time.date),
+              preselectedTime: { start: time.start, end: time.end },
+              prefilledDuration: minutesOf(time.end) - minutesOf(time.start),
+            })}
+            {...(booking.kind === 'reschedule' && {
+              existingLesson: booking.lesson,
+              prefilledInstructorId: booking.lesson.instructorId,
+              prefilledDuration: Number(booking.lesson.duration),
+              prefilledLessonType: booking.lesson.lessonType as never,
+              prefilledPickupAddress: booking.lesson.pickupAddress || undefined,
+            })}
+            onBookingComplete={() => {
+              const moved = booking.kind === 'reschedule';
+              setBooking(null);
+              queryClient.invalidateQueries({ queryKey: ['lessons'] });
+              queryClient.invalidateQueries({ queryKey: ['availability'] });
+              // A new booking clears the student's no-show alert.
+              queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+              if (moved) success('Lesson rescheduled', 'The lesson has been moved to its new time.');
+              else success('Lesson booked successfully!', 'The lesson has been added to the schedule.');
+            }}
+            onCancel={() => setBooking(null)}
+          />
         </ModalShell>
       )}
 

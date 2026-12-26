@@ -4164,7 +4164,7 @@ Between 1024 and 1600px it shows 3 rows and "2 more", which opens the rest in pl
 - The panel stays; the confirmation takes the place of the buttons in it. The next lesson comes only after the server has answered.
 - The queue is read again when the panel opens and after every save. A lesson no longer in it is passed over with a line that says so. If the page didn't know yet, the server refuses the second mark (409, §107), the queue is read again, and it is passed over then.
 - For 400 ms after anything new is shown, taps in the panel are ignored, so the second half of a double tap never lands on what came. The panel stands on the bottom edge, so its buttons keep their place whatever the length of a name.
-- *Back* (`useBackCloses`): opening the panel or the search adds a place to the history at the same address. Back takes it away and closes; closing any other way takes it away too. During a save Back is undone.
+- *Back* (`useBackCloses`): opening the panel or the search adds a place to the history at the same address. Back takes it away and closes; closing any other way takes it away too. During a save Back is undone. How the places are kept: §116.
 
 **No money totals.** Revenue This Month left Home on purpose; it is "Collected This Calendar Month" on Payments, from the same period summary. Home does not request it.
 
@@ -4539,7 +4539,7 @@ Tests: TESTING.md §2.152.
 - **The rules are shared, not copied:** `utils/studentRules.ts` (adult email, who must be reachable, training hours) is used by `StudentModal` and the panels. The panels check only what was changed, so something that was already missing never stops another change. Permit order and hours locked by a certificate are the server's to say; its reason appears at the field.
 - One click, one request (`useSendOnce`, §109). A failed save keeps the panel and everything typed.
 - After a save the answer goes straight into the page, and students, lessons, payments and Home are read again.
-- X, Cancel, Escape, a click outside and the phone's Back all go through `useLeaving`: they ask "Leave without saving?" when something was typed. For Back, `useBackCloses` has `onHeld`, which puts the history step back and asks.
+- X, Cancel, Escape, a click outside and the phone's Back all go through `useLeaving` (`hooks/useLeaving.tsx`, shared with the older forms since §116): they ask "Leave without saving?" when something was typed. For Back, `useBackCloses` has `onHeld`, which puts the history step back and asks.
 - Nothing typed is kept anywhere: no draft, nothing in the address or the browser's storage.
 
 ### Guardians
@@ -4667,6 +4667,60 @@ Students, a student, and then Payments in the menu: "Something went wrong". `use
 No migration, no new dependency, no backend change.
 
 Tests: TESTING.md §2.156.
+
+## 116. Every form asks before typed work is lost (feat/forms-ask-before-leaving)
+
+**Before:** only the edit panels of a student (§112) asked "Leave without saving?". In the older forms the phone's Back left the whole page, and what was typed was gone.
+
+**Now** the same is true for: Book and Reschedule a lesson, a vehicle, an instructor, the full student form and Add a student, Take a payment, and a guardian. A new form gets it with `useFormDialog`.
+
+### The pieces
+
+| File | What it does |
+|---|---|
+| `hooks/useFormDialog.tsx` | For a form: a real dialog with a name and the focus inside, Escape, Back, and the browser's warning before a reload. Returns `dialog` (goes around the form), `close` (for every button that closes) and `leaveFor` (for a button that goes on to something else). |
+| `useFormPart` (same file) | A part of a form that keeps what is typed to itself, or a dialog over the form, tells the form whether something is unsaved. Outside a form it does nothing. |
+| `hooks/useLeaving.tsx`, `common/Ask.tsx` | The question. Moved here from the student's panels, which use the same ones. |
+| `hooks/useBackCloses.ts` | The places in the browser's history. |
+| `utils/formChanges.ts` | Compares a form with what it opened with. |
+
+### What counts as typed
+
+- Only a difference from what the form opened with. What it filled in by itself (today, the hours, the chosen student, their address) doesn't count, and typing something and taking it out again is no change.
+- In the student form also: a guardian that is typed or staged, and what is typed in its Enrollment tab and dialogs.
+- In booking: also a time that was chosen from the search. A time given by the calendar doesn't count. Once booked, nothing is unsaved.
+- When the student is loaded again while the booking is open, the pickup address follows only if nobody has changed it.
+- Nothing typed is stored in the browser or the address.
+
+### While saving, and after
+
+Nothing closes the form and Back is undone. A second press sends nothing (`useSendOnce`). After the save, closing never asks. After a failure the form is still there and asks as before.
+
+### Back, and the history
+
+- What is open has places in the history on top of the page, at the page's own address: `state: { over: 1 }`, 2, 3. One for a form, one more for each step in booking and for each dialog over the form. So Back is one step, and a dialog over a form closes before the form.
+- `useBackCloses.ts` keeps one list of what is open and compares it with where the browser is after every change. It adds places, or goes back over the ones too many. One form that closes while another opens changes nothing.
+- **After a reload** the browser still has the places, and nothing is open. `FollowHistory` in `App.tsx` goes back over them at once: they never use up a Back, and the page is never left because of them. The same for Forward onto such a place.
+- A Back that comes before the router has drawn the new place, or together with our own going back, counts as a Back.
+- Only `BackButton`, `useBackCloses` and `pages/Student.tsx` go back in the history (§114).
+
+### Escape and Back in booking
+
+Back goes to the step before, and keeps what was chosen. X, Cancel and Escape are about the whole form.
+
+### The menu behind a form
+
+It can't be reached: the form covers it, and Tab stays inside. So there is no link to ask about. Buttons inside a form that lead to something else ("Book Lesson", "Enroll another student", "Mark complete") ask first.
+
+### Real dialogs
+
+Every one of these forms, and Delete student, has `role="dialog"`, `aria-modal`, a name, and `FocusTrap`: the focus stays inside and goes back to the button that opened it, or to the page if that button is gone. Delete student has nothing to lose and never asks. The ways to pay in Take a payment are 44px high.
+
+The student's panels (§112) behave as before. They don't warn before a reload.
+
+No migration, no new dependency, no backend change, and nothing a form sends is different.
+
+Tests: TESTING.md §2.157.
 
 ---
 

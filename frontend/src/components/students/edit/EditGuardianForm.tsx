@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { guardiansApi } from '@/api';
+import { Ask } from '@/components/common/Ask';
 import { Button } from '@/components/common/Button';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import type { GuardianRelationship, LinkedGuardian } from '@/types';
@@ -11,7 +12,7 @@ import { studentName } from '@/utils/studentCards';
 import { Choice, Field } from './fields';
 import { SavedMark } from './GuardianList';
 import { useGuardianPage, type GuardianPageProps } from './guardianPage';
-import { Ask, PanelForm } from './PanelShell';
+import { PanelForm } from './PanelShell';
 import { saved as asSaved } from './studentChanges';
 import { TRY_AGAIN, useEditForm } from './useEditForm';
 

@@ -12,6 +12,7 @@ import { formatShortDate } from '@/utils/timeFormat';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { ADJUSTMENT_REASON_LABELS, ADJUSTMENT_REASON_CODES } from '@/utils/adjustmentReasons';
 import { defaultRefundMethod, getPaymentMethodLabel, refundMethodOptions } from '@/utils/paymentMethods';
+import { useFormPart } from '@/hooks/useFormDialog';
 import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface RefundCreditDialogProps {
@@ -116,6 +117,15 @@ export const RefundCreditDialog: React.FC<RefundCreditDialogProps> = ({ student,
       creditQuery.refetch();
     },
   });
+
+  useFormPart(
+    {
+      dirty: reasonCode !== 'student_withdrew' || note.trim() !== '' || JSON.stringify(rows) !== JSON.stringify(prefillRefunds(enrollments)),
+      saving: mutation.isPending,
+      onClose,
+    },
+    Boolean(student)
+  );
 
   if (!student) return null;
 

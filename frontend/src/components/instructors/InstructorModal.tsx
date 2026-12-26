@@ -13,13 +13,18 @@ import { useTenant } from '@/contexts/TenantContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { computeLicenseStatus } from '@/utils/licenseExpiry';
 import { Button } from '@/components/common/Button';
+import { useFormDialog } from '@/hooks/useFormDialog';
+import { useSendOnce } from '@/hooks/useSendOnce';
+import { isChanged } from '@/utils/formChanges';
 
 interface InstructorModalProps {
   instructor: Instructor | null;
   onClose: () => void;
+  /** Gets the focus when the button that opened the form is gone. */
+  fallbackRef?: React.RefObject<HTMLElement | null>;
 }
 
-export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, onClose }) => {
+export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, onClose, fallbackRef }) => {
   const queryClient = useQueryClient();
   const isEditing = Boolean(instructor);
   const { tenantNow } = useTenant();
@@ -56,6 +61,8 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
     hourlyRate: 0,
     notes: '',
   });
+  // What it opened with: only something else than this is unsaved (§116).
+  const [openedWith, setOpenedWith] = useState(formData);
 
   useEffect(() => {
     if (instructor) {
@@ -67,7 +74,7 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
       const lastName = nameParts.length > 1 ? nameParts[nameParts.length - 1] : '';
       const middleName = nameParts.length > 2 ? nameParts.slice(1, -1).join(' ') : '';
 
-      setFormData({
+      const onFile: CreateInstructorInput = {
         fullName: instructor.fullName,
         firstName,
         middleName,
@@ -95,7 +102,9 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
         // only falls back on falsy values, it doesn't coerce a non-empty string.
         hourlyRate: Number(instructor.hourlyRate) || 0,
         notes: instructor.notes || '',
-      });
+      };
+      setFormData(onFile);
+      setOpenedWith(onFile);
     }
   }, [instructor]);
 
@@ -160,7 +169,16 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
     });
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const { close, dialog } = useFormDialog({
+    label: isEditing ? 'Edit instructor' : 'Add an instructor',
+    dirty: isChanged(formData, openedWith),
+    saving: createMutation.isPending || updateMutation.isPending || inviteMutation.isPending,
+    onClose,
+    fallbackRef,
+  });
+
+  const sendOnce = useSendOnce();
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
     const generatedFullName = [formData.firstName, formData.middleName, formData.lastName]
@@ -176,15 +194,8 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
       hourlyRate: formData.hourlyRate || null,
     };
 
-    try {
-      if (isEditing) {
-        await updateMutation.mutateAsync(submitData);
-      } else {
-        await createMutation.mutateAsync(submitData);
-      }
-    } catch {
-      // Surfaced via errorMessage (createMutation/updateMutation.onError) below.
-    }
+    // A failure is shown via errorMessage (createMutation/updateMutation.onError) below.
+    sendOnce(() => (isEditing ? updateMutation : createMutation).mutateAsync(submitData));
   };
 
   const handleChange = (
@@ -202,7 +213,7 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
     }));
   };
 
-  return (
+  return dialog(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
       <div className="w-full max-w-2xl max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh] overflow-y-auto overscroll-contain rounded-xl bg-surface shadow-2xl">
         {/* Header */}
@@ -226,7 +237,7 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
             </div>
             <button
               type="button"
-              onClick={onClose}
+              onClick={close}
               className="p-2 text-tx-muted hover:text-tx-secondary hover:bg-surface2 rounded-lg transition-all"
               aria-label="Close modal"
             >
@@ -674,7 +685,7 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
           <div className="flex justify-end gap-3 pt-6 border-t border-edge">
             <button
               type="button"
-              onClick={onClose}
+              onClick={close}
               className="rounded-lg border border-edge-strong bg-surface px-4 py-2.5 text-sm font-medium text-tx-secondary hover:bg-surface2 transition-colors"
             >
               Cancel

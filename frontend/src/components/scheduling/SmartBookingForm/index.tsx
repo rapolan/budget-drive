@@ -5,6 +5,7 @@ import { schedulingApi, lessonsApi, studentsApi, instructorsApi } from '@/api';
 import { Student, Instructor, Lesson, CreateLessonInput, FindRankedSlotsResult } from '@/types';
 import { ProgressStepper } from '@/components/common';
 import { useTenant } from '@/contexts/TenantContext';
+import { useFormDialog } from '@/hooks/useFormDialog';
 import { formatShortDate, formatLocalDate, addCalendarDays, daysBetween } from '@/utils/timeFormat';
 import { resolveStudentPickupAddress, resolvePickupZip } from '@/utils/studentPickupAddress';
 import { getConflictMessage } from '@/utils/conflictMessages';
@@ -54,6 +55,10 @@ interface SmartBookingFormProps {
   existingLesson?: Lesson;
   onBookingComplete?: (lessonId: string) => void;
   onCancel?: () => void;
+  /** The dialog's name, where it says who the lesson is for. */
+  label?: string;
+  /** Gets the focus when the button that opened the form is gone. */
+  fallbackRef?: React.RefObject<HTMLElement | null>;
 }
 
 // Conflict types that can genuinely change between search and confirm
@@ -99,6 +104,8 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   existingLesson,
   onBookingComplete,
   onCancel,
+  label,
+  fallbackRef,
 }) => {
   const isReschedule = Boolean(existingLesson);
   const canSkipToConfirm = Boolean(
@@ -135,7 +142,9 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
 
   // Step 1: Setup data
   const [selectedStudentId, setSelectedStudentId] = useState(preselectedStudent?.id || '');
-  const [pickupAddress, setPickupAddress] = useState('');
+  const filledInAddress = preselectedStudent ? prefilledPickupAddress || resolveStudentPickupAddress(preselectedStudent) : '';
+  const [pickupAddress, setPickupAddress] = useState(filledInAddress);
+  const filledIn = useRef(filledInAddress);
   const [pickupZip, setPickupZip] = useState<string | null>(null);
   // Defensive coercion: prefilledDuration should already be a real number by
   // the time it reaches here (its one caller, Students.tsx's handleBookAgain,
@@ -161,6 +170,13 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   const [searchStartDate, setSearchStartDate] = useState<string | null>(null);
   const [searchEndDate, setSearchEndDate] = useState<string | null>(null);
 
+  // What the form filled in by itself, or kept for "Book another": only
+  // something else than this is unsaved (§116). No range: the first preset's.
+  const [openedWith, setOpenedWith] = useState<{
+    studentId: string; duration: number; lessonType: LessonType; instructorId: string; timePreference: TimePreference;
+    pickupAddress?: string; range?: { start: string | null; end: string | null };
+  }>({ studentId: selectedStudentId, duration, lessonType, instructorId: selectedInstructorId, timePreference });
+
   // Step 3: Slot selection
   const [slotsWithProximity, setSlotsWithProximity] = useState<SlotWithProximity[]>([]);
   const [selectedSlot, setSelectedSlot] = useState<SlotWithProximity | null>(null);
@@ -183,6 +199,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
 
   const [notes, setNotes] = useState('');
   const [lessonNumber, setLessonNumber] = useState<number | null>(null);
+  const [lessonNumberTouched, setLessonNumberTouched] = useState(false);
 
   // Search states
   const [studentSearch, setStudentSearch] = useState('');
@@ -263,8 +280,12 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     if (preselectedStudent) {
       setSelectedStudentId(preselectedStudent.id);
       const addr = prefilledPickupAddress || resolveStudentPickupAddress(preselectedStudent);
-      setPickupAddress(addr);
-      setPickupZip(resolvePickupZip(addr, preselectedStudent));
+      // The student can be loaded again while the form is open (Home,
+      // Lessons): only what the form filled in itself follows, never what
+      // somebody typed. The zip follows the address, below.
+      const before = filledIn.current;
+      filledIn.current = addr;
+      setPickupAddress((now) => (now === before ? addr : now));
     }
   }, [preselectedStudent, prefilledPickupAddress]);
 
@@ -289,15 +310,13 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   // reschedule. Reschedule keeps the lesson's already-stored lessonNumber
   // unchanged (see the scheduleFields/lessonData construction below),
   // so there is nothing to suggest here at all.
+  const suggestedLessonNumber =
+    studentLessons.filter((l: Lesson) => l.status === 'completed' || l.status === 'scheduled').length + 1;
   useEffect(() => {
     if (isReschedule) return;
-    if (selectedStudentId) {
-      const completedOrScheduled = studentLessons.filter(
-        (l: Lesson) => l.status === 'completed' || l.status === 'scheduled'
-      );
-      setLessonNumber(completedOrScheduled.length + 1);
-    }
-  }, [isReschedule, selectedStudentId, studentLessons]);
+    if (selectedStudentId) setLessonNumber(suggestedLessonNumber);
+    // studentLessons too: it fills in again after every answer, as it always has.
+  }, [isReschedule, selectedStudentId, studentLessons, suggestedLessonNumber]);
 
   // When student, instructor, date, and time are all preselected, skip the
   // search entirely and seed the confirm step directly from those props.
@@ -519,17 +538,23 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     setCostTouched(false);
     setNotes('');
     setLessonNumber(null);
+    setLessonNumberTouched(false);
     setStaleSlotNotice(null);
     setError(null);
+    let range = { start: searchStartDate, end: searchEndDate };
     if (bookedDate) {
       const nextDayStart = addCalendarDays(bookedDate, 1);
       const currentRangeLength = searchStartDate && searchEndDate
         ? daysBetween(searchStartDate, searchEndDate)
         : 13;
       setDatePreset('custom');
-      setSearchStartDate(nextDayStart);
-      setSearchEndDate(addCalendarDays(nextDayStart, currentRangeLength));
+      range = { start: nextDayStart, end: addCalendarDays(nextDayStart, currentRangeLength) };
+      setSearchStartDate(range.start);
+      setSearchEndDate(range.end);
     }
+    setOpenedWith({
+      studentId: selectedStudentId, duration, lessonType, instructorId: selectedInstructorId, timePreference, pickupAddress, range,
+    });
     setStep('setup');
   };
 
@@ -539,6 +564,40 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   const handleDoneBooking = () => {
     onBookingComplete?.(lastBookedLessonId || '');
   };
+
+  // ---- Leaving (§116) ------------------------------------------------------
+
+  const openedRange = openedWith.range ?? { start: datePresets?.next2Weeks?.start ?? null, end: datePresets?.next2Weeks?.end ?? null };
+  const changed =
+    selectedStudentId !== openedWith.studentId ||
+    (!selectedStudentId && studentSearch.trim() !== '') ||
+    pickupAddress !== (openedWith.pickupAddress ?? filledInAddress) ||
+    lessonType !== openedWith.lessonType ||
+    duration !== openedWith.duration ||
+    selectedInstructorId !== openedWith.instructorId ||
+    timePreference !== openedWith.timePreference ||
+    searchStartDate !== openedRange.start ||
+    searchEndDate !== openedRange.end ||
+    notes.trim() !== '' ||
+    (costTouched && cost !== defaultLessonCost) ||
+    (lessonNumberTouched && lessonNumber !== suggestedLessonNumber);
+  const searched = findSlotsMutation.isSuccess;
+  const timeWasGiven = Boolean(chosenTime) || (canSkipToConfirm && !searched);
+  const booked = step === 'success';
+
+  // The steps before this one, which the phone's Back goes to.
+  const before = step === 'slots' ? 1 : step !== 'confirm' ? 0 : chosenTime ? 1 : timeWasGiven ? 0 : 2;
+  const goBack = () => setStep(step === 'confirm' && !chosenTime ? 'slots' : 'setup');
+
+  const { close, dialog } = useFormDialog({
+    label: label ?? (isReschedule ? 'Reschedule a lesson' : 'Book a lesson'),
+    // Booked: there is nothing left to lose.
+    dirty: !booked && (changed || (step === 'confirm' && !timeWasGiven)),
+    saving: confirmBookingMutation.isPending,
+    onClose: booked ? handleDoneBooking : () => onCancel?.(),
+    step: { before, onBack: goBack },
+    fallbackRef,
+  });
 
   const loading = findSlotsMutation.isPending || confirmBookingMutation.isPending;
 
@@ -600,7 +659,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     scrollContainer.scrollTo({ top: 0, behavior: prefersReducedMotion ? 'auto' : 'smooth' });
   }, [step]);
 
-  return (
+  return dialog(
     <div ref={rootRef} className="max-w-4xl mx-auto rounded-3xl bg-surface/95 shadow-[0_4px_40px_-5px_rgba(0,0,0,0.2)] border border-edge-glass/60">
       {/* Header */}
       <div className="sticky top-0 bg-surface/95 border-b border-edge-glass/40 px-6 py-4 z-10">
@@ -617,7 +676,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
           {onCancel && (
             <button
               type="button"
-              onClick={onCancel}
+              onClick={close}
               aria-label="Close"
               className="p-2 text-tx-muted hover:text-tx-secondary hover:bg-surface2 rounded-lg transition-all"
             >
@@ -669,14 +728,17 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
           selectedInstructorId={selectedInstructorId}
           setSelectedInstructorId={setSelectedInstructorId}
           loading={loading}
-          onCancel={onCancel}
+          onCancel={onCancel && close}
           onFindSlots={handleFindSlots}
           chosenTime={chosenTime}
           onUseChosenTime={handleUseChosenTime}
           onDropChosenTime={() => {
             setChosenTime(null);
             // A school default outside the choices below would show as the wrong one.
-            if (![60, 90, 120].includes(duration)) setDuration(120);
+            if (![60, 90, 120].includes(duration)) {
+              setDuration(120);
+              setOpenedWith((was) => ({ ...was, duration: 120 }));
+            }
           }}
         />
       )}
@@ -692,7 +754,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
           formatTime={formatTime}
           getProximityBadge={getProximityBadge}
           getServiceAreaBadge={getServiceAreaBadge}
-          onChangeFilters={() => setStep('setup')}
+          onChangeFilters={goBack}
         />
       )}
 
@@ -704,7 +766,10 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
           duration={duration}
           pickupAddress={pickupAddress}
           lessonNumber={lessonNumber}
-          setLessonNumber={setLessonNumber}
+          setLessonNumber={(value) => {
+            setLessonNumberTouched(true);
+            setLessonNumber(value);
+          }}
           cost={cost}
           setCost={handleSetCost}
           notes={notes}
@@ -713,7 +778,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
           formatShortDate={formatShortDate}
           formatTime={formatTime}
           getProximityBadge={getProximityBadge}
-          onBack={() => setStep(chosenTime ? 'setup' : 'slots')}
+          onBack={goBack}
           onConfirm={handleConfirmBooking}
           showPaymentNeededBanner={!isReschedule}
         />

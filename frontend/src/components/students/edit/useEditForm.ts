@@ -1,21 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
-import { digits } from '@/utils/people';
+import { same, type Values } from '@/utils/formChanges';
 
-export type Values = Record<string, string | boolean>;
 type Key<T> = keyof T & string;
 /** What was wrong, by the field it is about; `general` when it is about none. */
 export type Problems<T> = Partial<Record<Key<T> | 'general', string>>;
 
 export const TRY_AGAIN = "This didn't save. Try again.";
-
-/** Typing a phone number again the way the app writes it, or a space at the end, is no change. */
-export const same = (key: string, a: string | boolean, b: string | boolean): boolean => {
-  if (typeof a === 'boolean' || typeof b === 'boolean') return a === b;
-  if (/phone/i.test(key) && a.trim() && b.trim()) return digits(a) === digits(b);
-  return a.trim() === b.trim();
-};
 
 interface Options<T extends Values, Saved> {
   /** What is saved now. It can change while somebody types: what isn't touched follows it. */

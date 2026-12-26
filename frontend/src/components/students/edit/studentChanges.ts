@@ -1,6 +1,6 @@
 import type { StudentChanges } from '@/types';
 import { fullNameOf } from '@/utils/studentRules';
-import type { Values } from './useEditForm';
+import type { Values } from '@/utils/formChanges';
 
 const NAMES = ['firstName', 'middleName', 'lastName'];
 const PICKUP = ['pickupAddressLine1', 'pickupAddressLine2', 'pickupCity', 'pickupState', 'pickupZipCode'];

@@ -4,13 +4,18 @@ import { X } from 'lucide-react';
 import { vehiclesApi, instructorsApi } from '@/api';
 import type { Vehicle, CreateVehicleInput } from '@/types';
 import { Button } from '@/components/common/Button';
+import { useFormDialog } from '@/hooks/useFormDialog';
+import { useSendOnce } from '@/hooks/useSendOnce';
+import { isChanged } from '@/utils/formChanges';
 
 interface VehicleModalProps {
   vehicle: Vehicle | null;
   onClose: () => void;
+  /** Gets the focus when the button that opened the form is gone. */
+  fallbackRef?: React.RefObject<HTMLElement | null>;
 }
 
-export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose }) => {
+export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose, fallbackRef }) => {
   const queryClient = useQueryClient();
   const isEditing = Boolean(vehicle);
 
@@ -30,6 +35,8 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose }) 
     currentMileage: 0,
     notes: '',
   });
+  // What it opened with: only something else than this is unsaved (§116).
+  const [openedWith, setOpenedWith] = useState(formData);
 
   const { data: instructorsData } = useQuery({
     queryKey: ['instructors'],
@@ -38,7 +45,7 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose }) 
 
   useEffect(() => {
     if (vehicle) {
-      setFormData({
+      const onFile: CreateVehicleInput = {
         ownershipType: vehicle.ownershipType,
         ownerInstructorId: vehicle.ownerInstructorId || null,
         make: vehicle.make || '',
@@ -57,7 +64,9 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose }) 
           : '',
         currentMileage: vehicle.currentMileage || 0,
         notes: vehicle.notes || '',
-      });
+      };
+      setFormData(onFile);
+      setOpenedWith(onFile);
     }
   }, [vehicle]);
 
@@ -79,20 +88,19 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose }) 
 
   const activeMutation = isEditing ? updateMutation : createMutation;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const { close, dialog } = useFormDialog({
+    label: isEditing ? 'Edit vehicle' : 'Add a vehicle',
+    dirty: isChanged(formData, openedWith),
+    saving: activeMutation.isPending,
+    onClose,
+    fallbackRef,
+  });
 
-    try {
-      if (isEditing) {
-        await updateMutation.mutateAsync(formData);
-      } else {
-        await createMutation.mutateAsync(formData);
-      }
-    } catch {
-      // Already surfaced via activeMutation.isError below - swallow here
-      // so a rejected mutation doesn't also throw as an unhandled promise
-      // rejection out of this submit handler.
-    }
+  const sendOnce = useSendOnce();
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    // A failure is shown via activeMutation.isError below.
+    sendOnce(() => activeMutation.mutateAsync(formData));
   };
 
   const handleChange = (
@@ -113,7 +121,7 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose }) 
     });
   };
 
-  return (
+  return dialog(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
       <div className="w-full max-w-2xl max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh] overflow-y-auto overscroll-contain rounded-lg bg-surface p-6 shadow-xl">
         {/* Header */}
@@ -122,7 +130,9 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose }) 
             {isEditing ? 'Edit Vehicle' : 'Add New Vehicle'}
           </h2>
           <button
-            onClick={onClose}
+            type="button"
+            onClick={close}
+            aria-label="Close"
             className="text-tx-muted hover:text-tx-secondary"
           >
             <X className="h-6 w-6" />
@@ -382,7 +392,7 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose }) 
           <div className="flex justify-end space-x-3 pt-4 border-t border-edge mt-6">
             <button
               type="button"
-              onClick={onClose}
+              onClick={close}
               className="rounded-md border border-edge-strong bg-surface px-4 py-2 text-sm font-medium text-tx-secondary hover:bg-surface2 transition-colors"
             >
               Cancel

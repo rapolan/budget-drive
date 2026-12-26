@@ -42,7 +42,12 @@ export function useSamePlace<T>(pageRef: React.RefObject<HTMLElement | null>, fr
 
   const [back] = useState(() => {
     const left = leftPages.get(path) as Left<T> | undefined;
-    return left && (left.key === key || (left.next !== undefined && index() === left.next + 1)) ? left : null;
+    if (!left) return null;
+    if (left.key === key) return left;
+    // From the page opened from here; or Back onto a place that something open
+    // here had, which useBackCloses goes on from to the page itself.
+    const from = left.next === undefined ? undefined : (index() ?? NaN) - left.next;
+    return from === 1 || (from === -1 && overPage) ? left : null;
   });
   const [keep, setKept] = useState<T>(back?.keep ?? fresh);
   // At once, not after the next render: a click can both change it and leave.

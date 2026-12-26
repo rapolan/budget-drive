@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useFormPart } from '@/hooks/useFormDialog';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { enrollmentsApi } from '@/api';
@@ -67,9 +68,13 @@ export const PaymentArrangementDialog: React.FC<PaymentArrangementDialogProps> =
     },
   });
 
-  if (!isOpen || !enrollmentId) return null;
-
   const isPending = setMutation.isPending || clearMutation.isPending;
+  useFormPart(
+    { dirty: enabled !== !!current || note !== (current?.note ?? ''), saving: isPending, onClose },
+    isOpen && Boolean(enrollmentId)
+  );
+
+  if (!isOpen || !enrollmentId) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

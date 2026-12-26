@@ -256,7 +256,7 @@ describe('closing', () => {
     await rest();
     close();
     await gone();
-    expect(place).toEqual({ path: '/', state: null });
+    await waitFor(() => expect(place).toEqual({ path: '/', state: null }));
     expect(writes()).toEqual(['POST /lessons/m0/complete']);
     expect(await screen.findByText('2 lessons to mark')).toBeInTheDocument();
     await waitFor(() => expect(button).toHaveFocus());
