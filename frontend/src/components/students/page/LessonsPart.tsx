@@ -6,7 +6,7 @@ import { formatDuration } from '@/components/lessons/lessonDuration';
 import type { SchoolClock } from '@/hooks/useSchoolClock';
 import type { Lesson } from '@/types';
 import { cancelReasonLabel } from '@/utils/cancelReasons';
-import { olderKind } from '@/utils/lessonKind';
+import { notCounted, olderKind } from '@/utils/lessonKind';
 import { canReschedule } from '@/utils/lessonsCalendar';
 import { lessonToBook, whenWords } from '@/utils/studentCards';
 import { pickupWords } from '@/utils/studentPickupAddress';
@@ -75,6 +75,7 @@ export const LessonsPart: React.FC<LessonsPartProps> = ({ student, parts, clock,
         }
       >
         <p>{what}</p>
+        {notCounted(lesson) && <p>{notCounted(lesson)}</p>}
         {became && <p className={over ? 'font-semibold text-status-warning-text' : 'text-tx-primary'}>{became}</p>}
         {lesson.instructorNote && <p className="whitespace-pre-line text-tx-primary">{lesson.instructorNote}</p>}
         {lesson.notes && (all || status === 'scheduled') && <p className="whitespace-pre-line">For the instructor: {lesson.notes}</p>}
@@ -86,8 +87,10 @@ export const LessonsPart: React.FC<LessonsPartProps> = ({ student, parts, clock,
     <PartView part={parts.lessons} what="The lessons" lines={4}>
       {(lessons) => {
         const booked = lessons.filter((l) => l.status === 'scheduled');
+        // Only a drive is one of the planned lessons (§121).
+        const drives = booked.filter((l) => !notCounted(l));
         const done = student.progress?.lessonsCompleted ?? 0;
-        const numberOf = (lesson: Lesson) => (student.progress && lesson.enrollmentId === student.activeEnrollment?.id ? done + booked.indexOf(lesson) + 1 : null);
+        const numberOf = (lesson: Lesson) => (student.progress && lesson.enrollmentId === student.activeEnrollment?.id && !notCounted(lesson) ? done + drives.indexOf(lesson) + 1 : null);
         const last = lastDone(lessons);
         const missing = lessonToBook(student);
         if (all) return <ul className="divide-y divide-edge">{[...lessons].reverse().map((l) => row(l, numberOf(l)))}</ul>;

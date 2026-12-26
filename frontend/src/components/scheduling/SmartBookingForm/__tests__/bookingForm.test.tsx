@@ -754,6 +754,20 @@ describe('booked', () => {
     expect(question()).toBeNull();
   });
 
+  it('only driving is counted: an older classroom lesson is none of the planned ones, done or booked (§121)', async () => {
+    const student = mia({ ...btw(2, 3) });
+    school.lessons[student.id] = [
+      lesson('2026-12-01', 'completed'), lesson('2026-12-02', 'completed'), lesson('2026-12-03', 'completed', { lessonType: 'classroom' }), lesson('2027-01-20', 'scheduled', { lessonType: 'road_test_prep' }),
+    ];
+    await openForm({ preselectedStudent: student });
+    expect(form()).toHaveTextContent('1 lesson left');
+    await toCheck();
+    await act(async () => book().click());
+    await settle();
+    expect(form()).toHaveTextContent('all planned lessons are booked');
+    expect(booked()[0]).toMatchObject({ lessonNumber: 3 });
+  });
+
   it('an adult has no fixed number: nothing is said', async () => {
     await openForm({ preselectedStudent: mia({ ...btw(1, 3, 'lessons'), dateOfBirth: '1990-01-01T00:00:00.000Z' }) });
     await settle();

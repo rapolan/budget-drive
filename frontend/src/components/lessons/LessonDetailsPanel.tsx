@@ -18,7 +18,7 @@ import { lessonsApi, instructorsApi, studentsApi, vehiclesApi } from '@/api';
 import type { Lesson, CreateLessonInput } from '@/types';
 import { getConflictMessage } from '@/utils/conflictMessages';
 import { cancelReasonLabel } from '@/utils/cancelReasons';
-import { olderKind } from '@/utils/lessonKind';
+import { notCounted, olderKind } from '@/utils/lessonKind';
 import { format12Hour, parseLocalDate } from '@/utils/timeFormat';
 import { ModalShell } from '@/components/common/ModalShell';
 import { Skeleton } from '@/components/common/Skeleton';
@@ -493,6 +493,7 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
             <div>
               <p className="text-xs font-medium text-tx-muted uppercase tracking-wide">Kind of lesson</p>
               <p className="text-tx-primary mt-0.5">{olderKind(lesson.lessonType)}</p>
+              {notCounted(lesson) && <p className="text-tx-muted">{notCounted(lesson)}</p>}
             </div>
           )}
           {/* Omitted when lesson-counts aren't cheaply available (no progress
@@ -503,7 +504,8 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
               null - AND only when N <= M; a reschedule or a student needing
               extra lessons can legitimately push lessonNumber past
               lessonsRequired, and "Lesson 4 of 3" reads as nonsensical, so
-              that case drops the "of M" half entirely ("Lesson 4"). Falls
+              that case drops the "of M" half entirely ("Lesson 4"). So does an
+              older lesson that isn't a drive (§121): it is none of the M. Falls
               back to "N of M completed" when lessonNumber isn't set at all,
               which is always correct regardless of where THIS lesson falls
               in the sequence (the earlier "Lesson 0 of 3" wording
@@ -515,7 +517,7 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
               <p className="text-xs font-medium text-tx-muted uppercase tracking-wide">Progress</p>
               <p className="text-tx-primary mt-0.5">
                 {lesson.lessonNumber != null
-                  ? lesson.lessonNumber <= progress.lessonsRequired
+                  ? lesson.lessonNumber <= progress.lessonsRequired && !notCounted(lesson)
                     ? `Lesson ${lesson.lessonNumber} of ${progress.lessonsRequired}`
                     : `Lesson ${lesson.lessonNumber}`
                   : `${progress.lessonsCompleted} of ${progress.lessonsRequired} completed`}

@@ -5,7 +5,7 @@ import { Skeleton } from '@/components/common/Skeleton';
 import type { Lesson, Student, Vehicle } from '@/types';
 import { cancelReasonLabel } from '@/utils/cancelReasons';
 import { LessonAudit } from './LessonAudit';
-import { olderKind } from '@/utils/lessonKind';
+import { notCounted, olderKind } from '@/utils/lessonKind';
 import { formatMoney } from '@/utils/moneyFormat';
 import { format12Hour, formatShortDate } from '@/utils/timeFormat';
 
@@ -86,10 +86,11 @@ export const LessonBesidePanel: React.FC<LessonBesidePanelProps> = ({
 }) => {
   const type = olderKind(lesson.lessonType)?.toLowerCase() ?? 'behind the wheel';
   const required = progress?.lessonsRequired;
-  // A number past the plan ("4 of 3") would read as a mistake (see LessonDetailsPanel).
+  // A number past the plan ("4 of 3") would read as a mistake (see LessonDetailsPanel),
+  // and a lesson that isn't a drive is none of the planned ones (§121).
   const place =
     lesson.lessonNumber != null
-      ? required != null && lesson.lessonNumber <= required ? `${lesson.lessonNumber} of ${required}` : `Lesson ${lesson.lessonNumber}`
+      ? required != null && lesson.lessonNumber <= required && !notCounted(lesson) ? `${lesson.lessonNumber} of ${required}` : `Lesson ${lesson.lessonNumber}`
       : null;
   const owed = Number(paymentSummary?.outstandingBalance ?? 0);
   const money = !paymentSummary || paymentSummary.paymentStatus === 'unknown'
@@ -134,7 +135,10 @@ export const LessonBesidePanel: React.FC<LessonBesidePanelProps> = ({
                 {student?.phone ? <a href={`tel:${student.phone}`} className={LINK}>{student.phone}</a> : 'Not on file'}
               </Row>
               {vehicle && <Row name="Vehicle">{vehicle.make} {vehicle.model} ({vehicle.licensePlate})</Row>}
-              <Row name="Lesson">{place ? `${place}, ${type}` : <span className="inline-block first-letter:uppercase">{type}</span>}</Row>
+              <Row name="Lesson">
+                {place ? `${place}, ${type}` : <span className="inline-block first-letter:uppercase">{type}</span>}
+                {notCounted(lesson) && <span className="block text-tx-secondary">{notCounted(lesson)}</span>}
+              </Row>
               {money && <Row name="Money">{money}</Row>}
             </dl>
 

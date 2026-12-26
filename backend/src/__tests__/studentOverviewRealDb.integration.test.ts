@@ -650,7 +650,7 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
     const rows = await everyPage(big, '', 100);
     expect(rows).toHaveLength(byId.size);
     for (const row of rows) {
-      const { nextStep: _1, attention: _2, reason: _3, nextLesson: _4, group: _5, noShowAlert: _6, scheduledLessons: _7, ...rest } = row;
+      const { nextStep: _1, attention: _2, reason: _3, nextLesson: _4, group: _5, noShowAlert: _6, scheduledLessons: _7, scheduledDrivingLessons: _8, ...rest } = row;
       expect(rest).toEqual(byId.get(row.id));
     }
   });
@@ -660,7 +660,7 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
     const res = await get(big, '?page=1&limit=50&status=active');
     expect(Object.keys(res.body).sort()).toEqual(['data', 'pagination', 'statusCounts', 'success']);
     expect(res.body.data).toHaveLength(50);
-    for (const field of ['nextStep', 'attention', 'reason', 'nextLesson', 'group', 'noShowAlert', 'scheduledLessons']) {
+    for (const field of ['nextStep', 'attention', 'reason', 'nextLesson', 'group', 'noShowAlert', 'scheduledLessons', 'scheduledDrivingLessons']) {
       expect(res.body.data[0]).not.toHaveProperty(field);
     }
     const created = res.body.data.map((r: Row) => r.createdAt as string);
@@ -686,7 +686,7 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
       await pool.query('UPDATE enrollments SET assigned_instructor_id = $1 WHERE student_id = $2', [s.otherInstructorId, theirs]);
       const body = await overview(s, '', 'instructor');
       expect(body.data.map((r) => r.id)).toEqual([mine]);
-      const [{ nextStep, attention, reason, nextLesson, group, noShowAlert, scheduledLessons, ...rest }] = body.data;
+      const [{ nextStep, attention, reason, nextLesson, group, noShowAlert, scheduledLessons, scheduledDrivingLessons, ...rest }] = body.data;
       const list = await get(s, '', 'instructor');
       expect(rest).toEqual(list.body.data[0]);
       expect({ nextStep, attention, reason, group, noShowAlert }).toEqual({

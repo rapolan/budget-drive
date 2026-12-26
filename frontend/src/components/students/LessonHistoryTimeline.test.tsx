@@ -155,3 +155,12 @@ describe('LessonHistoryTimeline - cancel reason', () => {
     expect(screen.queryByText(/^Reason:/)).not.toBeInTheDocument();
   });
 });
+
+describe('LessonHistoryTimeline - older lessons of another kind (§121)', () => {
+  it("says beside the kind that it doesn't count, and nothing for a normal lesson", () => {
+    const { rerender } = render(<LessonHistoryTimeline lessons={[lesson({ lessonType: 'classroom', countsAsDriving: false })]} instructors={[INSTRUCTOR]} />);
+    expect(screen.getByText("Doesn't count toward driving hours")).toBeInTheDocument();
+    rerender(<LessonHistoryTimeline lessons={[lesson({ countsAsDriving: true })]} instructors={[INSTRUCTOR]} />);
+    expect(screen.queryByText(/count toward/)).toBeNull();
+  });
+});

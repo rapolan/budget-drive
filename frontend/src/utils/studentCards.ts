@@ -196,6 +196,8 @@ export function cardView(student: OverviewStudent, today: string, viewer: Viewer
   else if (lifecycleStatus === 'completed') line = student.deEnrollment?.awaitingCertificate ? 'Completed, awaiting certificate' : 'Completed';
   else if (lifecycleStatus === 'archived') line = 'Archived';
   else if (maybeDone) line = `${lessonsDone(student.progress?.lessonsCompleted ?? 0)}, none booked`;
+  // Something is on the calendar, but it is an older lesson that isn't a drive (§121).
+  else if (reason?.code === 'no_lesson_booked' && next) line = 'No driving lesson booked';
   else if (reason && reason.code !== 'owes' && reason.code !== 'fee') line = reasonWords(reason, today);
   else line = next ?? programLine(student);
 
@@ -290,9 +292,9 @@ export function whoWords(student: OverviewStudent, today: string): string {
 }
 
 /** The number of the next lesson to book, when a set number is planned and not all of them are booked. */
-export function lessonToBook({ progress, activeEnrollment, lifecycleStatus, scheduledLessons }: OverviewStudent): number | null {
+export function lessonToBook({ progress, activeEnrollment, lifecycleStatus, scheduledDrivingLessons }: OverviewStudent): number | null {
   if (lifecycleStatus !== 'active' || !activeEnrollment || progress?.track !== 'hours' || lessonsFinished(progress)) return null;
-  const next = (progress.lessonsCompleted ?? 0) + scheduledLessons + 1;
+  const next = (progress.lessonsCompleted ?? 0) + scheduledDrivingLessons + 1;
   return next <= (progress.lessonsRequired ?? 0) ? next : null;
 }
 

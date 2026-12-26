@@ -120,7 +120,7 @@ One lean, lifecycle-covering dataset — every student is in a **different** lif
 | 6 | Caleb Nguyen | **Withdrawn** minor, guardian linked, 2 lessons done before leaving | "Dropped" status, withdrawal transcript |
 | 7 | Priya Anand | Mid-progress minor, guardian linked, **outstanding no-show fee** | Fee-at-next-lesson flow end to end |
 | 8 | Jordan Vance | Mid-progress **adult**, no guardian, no certificate: 2 completed, 1 upcoming | Adults on the lessons track |
-| 9 | Naomi Frasier | Completed **adult**, no certificate | Confirms a completed adult stays out of the minors-only certificate worklist |
+| 9 | Naomi Frasier | Completed **adult**, no certificate, with an older Road test prep lesson that doesn't count as driving (§2.162) | Confirms a completed adult stays out of the minors-only certificate worklist |
 
 Grace Kim's guardian role from the old cast is replaced by: Carla Delgado (Ivy's mother), Rosa Torres (Mia's mother), Grant Whitfield (Leo's father), Elena Sandoval (Ruby's mother), Minh Nguyen (Caleb's father), and Deepa Anand (Priya's mother) — six guardians total, one per linked minor. Owen Castillo is the one minor deliberately left unlinked.
 
@@ -608,7 +608,7 @@ The old script photographed steps that are gone. Pictures of the new form at six
 
 **Do:** **Caleb Nguyen** is already seeded `withdrawn` (reason: "Moved out of state", 2 completed lessons before leaving) — open his record's **Enrollments** tab to see the end state directly, or pick a different, still-**active** student and click **Withdraw** yourself to walk the transition live. Enter a reason and confirm. Then click **Generate transcript** on the now-withdrawn enrollment.
 
-**Pass looks like:** The enrollment's status badge changes to `withdrawn` (danger styling), the withdrawal reason displays on the card, the **Withdraw** action disappears (only available on `active` enrollments), and a **Mark complete** action is no longer offered either (withdrawal and completion are mutually exclusive). Clicking **Generate transcript** downloads a `.txt` file named `transcript-<Student Name>-<date>.txt` — open it and confirm it lists the student, program, enrollment date, the withdrawal date and reason, every lesson on that enrollment (date, duration, instructor, status), and total completed hours. Separately, confirm **Generate transcript** is also available (and produces a transcript with "Status: active" instead of withdrawal info) on a still-**active** enrollment that hasn't been withdrawn — the action has no age check and isn't restricted to withdrawn enrollments specifically.
+**Pass looks like:** The enrollment's status badge changes to `withdrawn` (danger styling), the withdrawal reason displays on the card, the **Withdraw** action disappears (only available on `active` enrollments), and a **Mark complete** action is no longer offered either (withdrawal and completion are mutually exclusive). Clicking **Generate transcript** downloads a `.txt` file named `transcript-<Student Name>-<date>.txt` — open it and confirm it lists the student, program, enrollment date, the withdrawal date and reason, every lesson on that enrollment (date, duration, instructor, status), and total completed driving hours (§2.162). Separately, confirm **Generate transcript** is also available (and produces a transcript with "Status: active" instead of withdrawal info) on a still-**active** enrollment that hasn't been withdrawn — the action has no age check and isn't restricted to withdrawn enrollments specifically.
 
 ---
 
@@ -4421,6 +4421,22 @@ cd frontend && npx playwright test -c playwright.start-of-page.config.ts --proje
 7. A student, Lessons, Reschedule, move it, then close Lessons. **Pass looks like:** Lessons stays open where it was, and the student's page under it is at its start.
 8. Done, and scroll down at once with your finger. **Pass looks like:** the page stays with your finger.
 9. With VoiceOver or TalkBack: book, Done. **Pass looks like:** the page's title is read, and swiping right goes on from there.
+
+---
+
+### 2.162 Only behind-the-wheel lessons count as driving (fix/only-driving-counts-as-driving)
+
+**Automated:** `cd backend && npx vitest run drivingHours` with `TEST_DATABASE_URL` set (19 tests, a real database). One test reads the same student in the list, on their page, in the record, the lesson panel, the worksheet, the checklist, the calendar note and the transcript, and compares them. Another runs the office's query out of ARCHITECTURE.md §121. In the frontend: `npx vitest run src/pages/Student.test.tsx bookingForm LessonDetailsPanel studentCards LessonHistoryTimeline StudentProgressCard`.
+
+**In a browser.** The app can't make such a lesson, so put one in the LOCAL database, never anywhere else. **Naomi Frasier** in the seed has one (Road test prep). For a minor:
+```sql
+UPDATE lessons SET lesson_type = 'classroom' WHERE id = '<a completed lesson of a minor>';
+```
+1. Open the student. **Pass looks like:** the older lesson says "classroom" and under it, in grey, "Doesn't count toward driving hours". The other lessons say nothing new. The hours are without it.
+2. Students. **Pass looks like:** the ring is without it, and the card offers Book, not Finish, if the student is short.
+3. Click the lesson in Lessons. **Pass looks like:** the same grey sentence beside its kind.
+4. Certificates, Record from worksheet, choose the student. **Pass looks like:** the hours without it, and "Completed hours are under the 6 required. Check before issuing.". The form can still be recorded.
+5. The student's balance. **Pass looks like:** the same as before the change: the lesson is still charged.
 
 ---
 

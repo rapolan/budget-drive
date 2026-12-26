@@ -2,7 +2,7 @@
 // finished (docs/ARCHITECTURE.md §110), and that a minor's says what it did.
 import { describe, expect, it } from 'vitest';
 import type { OverviewStudent } from '@/api/students';
-import { TODAY, book, btw, call, classroom, fee, finish, minor, online, pay, row } from '@/test/studentsPage';
+import { TODAY, book, btw, lessonOn, call, classroom, fee, finish, minor, online, pay, row } from '@/test/studentsPage';
 import { cardView, type Viewer } from './studentCards';
 
 const office = { canWrite: true, canSeeMoney: true };
@@ -70,6 +70,7 @@ describe('not both buttons', () => {
     ['money owed', pay(150, true, btw(2, 2, 'lessons')), ['pay'], 'No lesson booked'],
     ['a fee', fee(40, btw(2, 2, 'lessons')), ['pay'], 'No lesson booked'],
     ['the hours track', book(btw(2, 3)), ['book'], 'No lesson booked'],
+    ['only an older classroom lesson on the calendar', book({ ...btw(2, 3), scheduledLessons: 1, scheduledDrivingLessons: 0, nextLesson: lessonOn('2026-12-26') }), ['book'], 'No driving lesson booked'],
     ['the hours track, every hour done', finish(), ['finish'], 'All lessons done'],
     ['a minor', book({ ...minor, ...btw(2, 3) }), ['book'], 'No lesson booked'],
     ['a minor pinned to the lessons track', adult(2, 2, minor), ['book'], '2 lessons done, none booked'],

@@ -13,6 +13,7 @@ import type { CreateLessonInput, Instructor, Lesson, RankedTimeSlot, Student } f
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { distanceWords, lengthWords, lessonWords, permitWarning, shortAddress, slotKey, type StartTime } from '@/utils/bookingTimes';
 import { refusedTimeMessage } from '@/utils/conflictMessages';
+import { notCounted } from '@/utils/lessonKind';
 import { covers, datesOf, dayTitle, weekdayAndDay, weekTitle } from '@/utils/lessonsCalendar';
 import { formatMoney } from '@/utils/moneyFormat';
 import { studentName } from '@/utils/studentCards';
@@ -130,7 +131,9 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   });
   const lessons = lessonsQuery.data && (lessonsQuery.data.data ?? []);
   const counted = lessons?.filter((l) => l.status === 'completed' || l.status === 'scheduled');
-  const nextNumber = counted ? counted.length + 1 : null;
+  // Only drives are planned lessons, so only they are counted (§121).
+  const drives = counted?.filter((l) => !notCounted(l));
+  const nextNumber = drives ? drives.length + 1 : null;
   const number = typedNumber ? typedNumber.value : nextNumber;
 
   // What it starts with follows the student when they are loaded again; what somebody chose doesn't.
@@ -152,8 +155,8 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
 
   const progress = student?.progress;
   const left =
-    progress?.track === 'hours' && progress.lessonsRequired && student?.activeEnrollment && lessons
-      ? Math.max(0, progress.lessonsRequired - (progress.lessonsCompleted ?? 0) - lessons.filter((l) => l.status === 'scheduled' && l.enrollmentId === student.activeEnrollment!.id).length)
+    progress?.track === 'hours' && progress.lessonsRequired && student?.activeEnrollment && drives
+      ? Math.max(0, progress.lessonsRequired - (progress.lessonsCompleted ?? 0) - drives.filter((l) => l.status === 'scheduled' && l.enrollmentId === student.activeEnrollment!.id).length)
       : null;
 
   const instructorsQuery = useQuery({ queryKey: ['instructors'], queryFn: () => instructorsApi.getAll(), staleTime: 5 * 60_000 });

@@ -33,6 +33,7 @@ import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useSchoolClock } from '@/hooks/useSchoolClock';
 import { markDeleted } from '@/hooks/useSideStudent';
 import type { Lesson } from '@/types';
+import { notCounted } from '@/utils/lessonKind';
 import { canReschedule, longDay, stateOn } from '@/utils/lessonsCalendar';
 import { creditCanBeRefunded, debtCanBeWrittenOff } from '@/utils/balanceText';
 import { cardView, isMinor, programWords, reasonWords, whoWords, type Viewer } from '@/utils/studentCards';
@@ -191,8 +192,9 @@ function shortAnswers(student: OverviewStudent, parts: StudentParts, today: stri
   return {
     Lessons: {
       said: words(parts.lessons, (lessons) => {
+        // The drives, like the ring above it (§121).
         const of = (status: Lesson['status'], word: string) => {
-          const n = lessons.filter((l) => l.status === status).length;
+          const n = lessons.filter((l) => l.status === status && !notCounted(l)).length;
           return n > 0 && `${n} ${word}`;
         };
         return [of('completed', 'done'), of('scheduled', 'booked')].filter(Boolean).join(', ') || 'None yet';

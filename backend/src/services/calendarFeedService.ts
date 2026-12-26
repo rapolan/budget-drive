@@ -409,7 +409,7 @@ export const loadCalendarExtras = async (
       [tenantId, enrollmentIds]
     ),
     query(
-      `SELECT enrollment_id, status, duration
+      `SELECT enrollment_id, status, duration, lesson_type
          FROM lessons
         WHERE tenant_id = $1 AND enrollment_id = ANY($2::uuid[])`,
       [tenantId, enrollmentIds]
@@ -442,10 +442,10 @@ export const loadCalendarExtras = async (
     guardiansByStudent.set(g.student_id, list);
   }
 
-  const lessonsByEnrollment = new Map<string, { status: Lesson['status']; duration: number }[]>();
+  const lessonsByEnrollment = new Map<string, Pick<Lesson, 'status' | 'duration' | 'lessonType'>[]>();
   for (const l of lessonsResult.rows) {
     const list = lessonsByEnrollment.get(l.enrollment_id) ?? [];
-    list.push({ status: l.status, duration: Number(l.duration) });
+    list.push({ status: l.status, duration: Number(l.duration), lessonType: l.lesson_type });
     lessonsByEnrollment.set(l.enrollment_id, list);
   }
   const enrollments = new Map<string, (typeof enrollmentResult.rows)[number]>(

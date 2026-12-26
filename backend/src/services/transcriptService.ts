@@ -18,6 +18,11 @@ import { AppError } from '../middleware/errorHandler';
 import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone, formatInTenantZone } from '../utils/tenantTime';
 import { requireDateOfBirth } from '../utils/dobRequired';
+import { countsAsDriving } from '../utils/drivingLessons';
+import type { Lesson } from '../types';
+
+/** The kinds only older lessons have (§119): they stay in the list, but not in the total (§121). */
+const KIND_WORDS: Record<Exclude<Lesson['lessonType'], 'behind_wheel'>, string> = { classroom: 'Classroom', road_test_prep: 'Road test prep' };
 
 export interface WithdrawalTranscript {
   filename: string;
@@ -57,7 +62,7 @@ export const generateWithdrawalTranscript = async (
   const timezone = resolveTenantTimezone(tenantSettings?.timezone);
 
   const lessonsResult = await query(
-    `SELECT l.date, l.start_time, l.end_time, l.duration, l.status, i.full_name AS instructor_name
+    `SELECT l.date, l.start_time, l.end_time, l.duration, l.status, l.lesson_type, i.full_name AS instructor_name
      FROM lessons l
      LEFT JOIN instructors i ON i.id = l.instructor_id
      WHERE l.enrollment_id = $1 AND l.tenant_id = $2
@@ -65,7 +70,7 @@ export const generateWithdrawalTranscript = async (
     [enrollmentId, tenantId]
   );
 
-  const completedLessons = lessonsResult.rows.filter((l: any) => l.status === 'completed');
+  const completedLessons = lessonsResult.rows.filter((l: any) => l.status === 'completed' && countsAsDriving(l.lesson_type));
   const totalHours = completedLessons.reduce((sum: number, l: any) => sum + parseFloat(l.duration) / 60, 0);
 
   const now = new Date();
@@ -96,7 +101,8 @@ export const generateWithdrawalTranscript = async (
       const dateStr = formatDateOnly(lesson.date);
       lines.push(
         `${dateStr}  ${lesson.start_time.slice(0, 5)}-${lesson.end_time.slice(0, 5)}  ` +
-        `${lesson.duration} min  ${lesson.status}  ${lesson.instructor_name || 'Unassigned'}`
+        `${lesson.duration} min  ${lesson.status}  ${lesson.instructor_name || 'Unassigned'}` +
+        (countsAsDriving(lesson.lesson_type) ? '' : `  ${KIND_WORDS[lesson.lesson_type as keyof typeof KIND_WORDS]}, not counted as driving`)
       );
     }
   }

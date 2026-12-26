@@ -645,6 +645,8 @@ export interface Lesson {
   lessonNumber?: number | null;
   // A new one is always behind_wheel; the others are on older lessons (§119).
   lessonType: 'behind_wheel' | 'classroom' | 'road_test_prep';
+  // The server's answer (§121): false on an older lesson of another kind.
+  countsAsDriving?: boolean;
   status: 'scheduled' | 'completed' | 'cancelled' | 'no_show';
   // Why it was cancelled (§71), on a cancelled lesson; null when no reason
   // was given (office cancels, lessons cancelled before reasons existed).

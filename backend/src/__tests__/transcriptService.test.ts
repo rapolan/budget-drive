@@ -32,8 +32,8 @@ describe('transcriptService.generateWithdrawalTranscript', () => {
       .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // getTenantSettings
       .mockResolvedValueOnce(
         queryResult([
-          { date: '2026-02-01', start_time: '09:00:00', end_time: '11:00:00', duration: 120, status: 'completed', instructor_name: 'Coach Lee' },
-          { date: '2026-02-08', start_time: '09:00:00', end_time: '11:00:00', duration: 120, status: 'cancelled', instructor_name: 'Coach Lee' },
+          { date: '2026-02-01', start_time: '09:00:00', end_time: '11:00:00', duration: 120, status: 'completed', lesson_type: 'behind_wheel', instructor_name: 'Coach Lee' },
+          { date: '2026-02-08', start_time: '09:00:00', end_time: '11:00:00', duration: 120, status: 'cancelled', lesson_type: 'behind_wheel', instructor_name: 'Coach Lee' },
         ])
       ); // lessons
 

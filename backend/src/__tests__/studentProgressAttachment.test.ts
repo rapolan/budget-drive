@@ -44,7 +44,7 @@ describe('GET /api/v1/students - progress attachment', () => {
     ); // active driver_training enrollments batch
     mockQuery.mockResolvedValueOnce(queryResult([])); // getDeEnrollmentsBatch - no DE enrollment
     mockQuery.mockResolvedValueOnce(
-      queryResult([{ enrollment_id: ENROLLMENT_ID, status: 'completed', duration: 270, cost: 150 }])
+      queryResult([{ enrollment_id: ENROLLMENT_ID, status: 'completed', duration: 270, cost: 150, lesson_type: 'behind_wheel' }])
     ); // lessons for those enrollments
     mockQuery.mockResolvedValueOnce(queryResult([])); // batched payments for those enrollments
     mockQuery.mockResolvedValueOnce(queryResult([])); // batched guardian counts (minor, none linked)
@@ -338,7 +338,7 @@ describe('GET /api/v1/students - progress attachment', () => {
     ); // getDisplayDriverTrainingEnrollmentsBatch - resolves the completed enrollment, not null
     mockQuery.mockResolvedValueOnce(queryResult([])); // getDeEnrollmentsBatch - no DE enrollment
     mockQuery.mockResolvedValueOnce(
-      queryResult([{ enrollment_id: ENROLLMENT_ID, status: 'completed', duration: 360, cost: 300 }])
+      queryResult([{ enrollment_id: ENROLLMENT_ID, status: 'completed', duration: 360, cost: 300, lesson_type: 'behind_wheel' }])
     ); // lessons for that enrollment
     mockQuery.mockResolvedValueOnce(queryResult([])); // batched payments
     mockQuery.mockResolvedValueOnce(queryResult([])); // batched guardian counts

@@ -80,7 +80,7 @@ export function row(fullName: string, over: Record<string, unknown> = {}): Row {
     balance: money({}),
     deEnrollment: null,
     ...btw(1, 3),
-    nextStep: null, attention: false, reason: null, nextLesson: null, group: 'track', noShowAlert: null, scheduledLessons: 0,
+    nextStep: null, attention: false, reason: null, nextLesson: null, group: 'track', noShowAlert: null, scheduledLessons: 0, scheduledDrivingLessons: over.scheduledLessons ?? 0,
     fits: {},
     ...over,
   } as unknown as Row;
@@ -322,8 +322,8 @@ export const inSection = (name: string) =>
 
 const lessonBase = { tenantId: 't', enrollmentId: 'btw-1', instructorId: 'i-dana', vehicleId: null, duration: '120.00', lessonType: 'behind_wheel', cost: '150.00', pickupAddress: null };
 /** As GET /lessons/student/:id sends it: numbers are strings, no names. */
-export const lesson = (date: string, status: string, over: object = {}) => ({
-  ...lessonBase, id: `l-${date}`, date: `${date}T00:00:00.000Z`, startTime: '09:00:00', endTime: '11:00:00', status, ...over,
+export const lesson = (date: string, status: string, over: { lessonType?: string; [field: string]: unknown } = {}) => ({
+  ...lessonBase, countsAsDriving: (over.lessonType ?? 'behind_wheel') === 'behind_wheel', id: `l-${date}`, date: `${date}T00:00:00.000Z`, startTime: '09:00:00', endTime: '11:00:00', status, ...over,
 });
 export const payment = (date: string, amount: number, over: object = {}) => ({
   id: `p-${date}`, date: `${date}T00:00:00.000Z`, amount: amount.toFixed(2), paymentMethod: 'zelle', paymentType: 'lesson_payment',
