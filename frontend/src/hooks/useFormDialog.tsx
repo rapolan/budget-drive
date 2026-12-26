@@ -44,6 +44,8 @@ interface FormDialogOptions {
   step?: { before: number; onBack: () => void };
   /** Gets the focus when the button that opened the form is gone. */
   fallbackRef?: React.RefObject<HTMLElement | null>;
+  /** Closing it doesn't move the page (FocusTrap). */
+  still?: boolean;
 }
 
 /**
@@ -52,7 +54,7 @@ interface FormDialogOptions {
  * button that closes it calls `close`, or `leaveFor` when it goes on to
  * something else. Escape, the phone's Back and reloading the page are here.
  */
-export function useFormDialog({ label, open = true, dirty, saving, onClose, step, fallbackRef }: FormDialogOptions) {
+export function useFormDialog({ label, open = true, dirty, saving, onClose, step, fallbackRef, still }: FormDialogOptions) {
   const held = useRef(false);
   const back = useRef(() => {});
   const nowhere = useRef<HTMLElement>(null);
@@ -99,7 +101,7 @@ export function useFormDialog({ label, open = true, dirty, saving, onClose, step
   const dialog = (content: React.ReactNode) => (
     <FormParts.Provider value={tell}>
       {inRouter && <BackPlaces places={1 + (step?.before ?? 0) + dialogs.length} held={held} back={back} />}
-      <FocusTrap label={label} onEscape={top ? stepBack : close} fallbackRef={fallback} keepFocus>
+      <FocusTrap label={label} onEscape={top ? stepBack : close} fallbackRef={fallback} keepFocus still={still}>
         {content}
       </FocusTrap>
       {question}

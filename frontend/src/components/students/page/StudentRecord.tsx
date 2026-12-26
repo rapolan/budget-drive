@@ -166,7 +166,7 @@ export const StudentRecord: React.FC<StudentRecordProps> = ({ id, back, beside, 
         </div>
       ) : (
         <>
-          <h1 className="sr-only">Student</h1>
+          <h1 tabIndex={-1} className="sr-only">Student</h1>
           {failed || loading}
         </>
       )}

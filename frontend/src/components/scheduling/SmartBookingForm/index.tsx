@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronLeft, Loader2, X } from 'lucide-react';
 import { instructorsApi, lessonsApi } from '@/api';
@@ -16,6 +16,7 @@ import { refusedTimeMessage } from '@/utils/conflictMessages';
 import { covers, datesOf, dayTitle, weekdayAndDay, weekTitle } from '@/utils/lessonsCalendar';
 import { formatMoney } from '@/utils/moneyFormat';
 import { studentName } from '@/utils/studentCards';
+import { startPageOver } from '@/utils/startOfPage';
 import { homeAddress, ownPickupAddress, resolvePickupZip, startingPickup, type Pickup } from '@/utils/studentPickupAddress';
 import { format12Hour, formatLocalDate, toDateOnlyString } from '@/utils/timeFormat';
 import { BIG, Booked, BookedButtons, InstructorChoice, NoteForInstructor, PermitWarning } from './Check';
@@ -263,6 +264,10 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   // A ref, not state: the second click of a fast double click comes before the
   // button is drawn as disabled. After a success it stays taken.
   const sent = useRef(false);
+  // Also when "Book another lesson" is then given up. Here, so that it is the same
+  // wherever the form was opened, and however it is closed (§120).
+  const saved = useRef(false);
+  useLayoutEffect(() => () => void (saved.current && startPageOver()), []);
   const send = async () => {
     if (!picked || !slot || !ready || sent.current) return;
     sent.current = true;
@@ -286,6 +291,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
           ? { ...fields, ...(cost !== ownPrice && { cost }) }
           : { ...fields, lessonType: 'behind_wheel', cost, studentId: student!.id, vehicleId: null, lessonNumber: number || null }
       );
+      saved.current = true;
       refresh();
       if (moving) onBookingComplete?.(data?.id || '');
       else {
@@ -401,6 +407,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     onClose: booked ? () => onBookingComplete?.(booked.id) : () => onCancel?.(),
     step: { before, onBack: goBack },
     fallbackRef,
+    still: true,
   });
 
   // ---- Focus ----------------------------------------------------------------------
