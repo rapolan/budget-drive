@@ -4407,9 +4407,9 @@ cd frontend && npx playwright test -c playwright.new-booking.config.ts moved-pri
 cd backend && RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env
 cd frontend && npx playwright test -c playwright.start-of-page.config.ts --project chromium --trace off
 ```
-**Pass looks like:** 82 passed, in about 3 minutes. At 390px and 1366px, on every page the form opens from: scroll down, close without booking (the place is the same), book, close, and once everything has loaded the page is at 0. Every place that is drawn after the form is gone is looked at, so a jump would show. It also checks that the focus moves once, to the heading, without a ring after a tap or a click; that "Lesson booked" is said once; and that the view, the day and the filters are the same. Then moving, Side by side at 1366px and 1920px, "Book another lesson", answers that take a second, and a scroll by hand meanwhile. It writes 60 students and more, and a lesson or two for each test: use a fresh copy.
+**Pass looks like:** 82 passed, in about 2 minutes (WebKit about 3). At 390px and 1366px, on every page the form opens from: scroll down, close without booking (the place is the same), book, close, and once everything has loaded the page is at 0. Every place that is drawn after the form is gone is looked at, so a jump would show. It also checks that the focus moves once, to the heading, without a ring after a tap or a click; that "Lesson booked" is said once; and that the view, the day and the filters are the same. Then moving, Side by side at 1366px and 1920px, "Book another lesson", answers that take a second, and a scroll by hand meanwhile. It writes 60 students and more, and a lesson or two for each test: use a fresh copy.
 
-`--project webkit` runs the same in Safari's engine, after `npx playwright install webkit`.
+`--project webkit` runs the same in Safari's engine, after `npx playwright install webkit`. Start each run on a fresh copy.
 
 **By hand on a real iPhone (Safari) and a real Android phone (Chrome):**
 1. A student with a few lessons. Scroll to the end, "Book a lesson", book, Done. **Pass looks like:** the student's name at the top, at once, with no jump.

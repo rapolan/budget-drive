@@ -242,8 +242,8 @@ const PAGES: Record<number, From[]> = {
 };
 const HEIGHT: Record<number, number> = { [PHONE]: 844, 1366: 640 };
 
-async function start(browser: Browser, width: number, from: From, who: Made) {
-  const page = await newPage(browser, width, HEIGHT[width]);
+async function start(browser: Browser, width: number, from: From, who: Made, height = HEIGHT[width]): Promise<{ page: Page; before: number }> {
+  const page = await newPage(browser, width, height);
   if (from.students) await page.addInitScript((view) => localStorage.setItem('students_view', view), from.students);
   await page.goto(from.url(who));
   // "less than a minute ago" becomes "1 minute ago" during the test: on one line, so that no row gets another height.
@@ -252,11 +252,12 @@ async function start(browser: Browser, width: number, from: From, who: Made) {
   await loaded(page);
   await from.choose?.(page);
   await loaded(page);
-  // A day with few lessons fits on the screen: then on a smaller one.
-  for (let height = HEIGHT[width]; (await down(page, from)) <= 20 && height > 300; height -= 60) await page.setViewportSize({ width, height });
-  const before = await place(page);
-  expect(before, 'there is something to scroll').toBeGreaterThan(20);
-  return { page, before };
+  const before = await down(page, from);
+  if (before > 20) return { page, before };
+  // A day with few lessons fits on the screen: then on a smaller one. Opened anew, as a window that gets shorter looks like a keyboard that opens.
+  expect(height, 'there is something to scroll').toBeGreaterThan(300);
+  await page.close();
+  return start(browser, width, from, who, height - 60);
 }
 /** The view, the day or month, the filters and what was searched for. */
 const chosen = (page: Page) =>
