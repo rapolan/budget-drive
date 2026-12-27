@@ -3868,6 +3868,7 @@ Tests: TESTING.md §2.136.
 | `accent-soft` | the school color's tint | selected tabs, days and chips, avatars, step circles; `text-primary` goes on it |
 | `accent-raw` | the school color as picked | decoration only: the first page glow (§103), the sign-in gradients. Never behind or as words that rely on it |
 | `status-{success,warning,danger}-strong` / `on-status-*-strong` | green, amber or red with the words that go on it | a solid button, badge or icon tile in a status color. Hover is `hover:brightness-90`, never a fixed shade |
+| `status-{success,warning}-bar` | green or amber for a thin bar, 3:1 on a card | bars without words (§105). Never words: those need 4.5:1 |
 | `status-*`, `gold-*` | fixed | anything that means a status. Words in an info box are `text-status-info-text`, not `text-primary` |
 
 **Tokens** (`index.css`; each has an `-rgb` companion):
@@ -3889,8 +3890,10 @@ Tests: TESTING.md §2.136.
 | `status-warning-strong` | `#92400e` | `#fbbf24` |
 | `status-danger-strong` | `#991b1b` | `#f87171` |
 | `on-status-*-strong` | `#ffffff` | `#0b1220` |
+| `status-success-bar` | `#159447` | `#4ade80` |
+| `status-warning-bar` | `#c27803` | `#fbbf24` |
 
-(The four `strong` rows exist only as `-rgb` tokens.)
+(The four `strong` rows and the two `bar` rows exist only as `-rgb` tokens.)
 
 **Never put white words on `bg-status-*-text`.** Those are word colors and turn light in dark mode: the Dashboard's "Complete" was 1.4:1. The older `status-*-solid` tokens are a different thing: one fixed shade in both modes, used by `FilterButton` only.
 
@@ -4226,11 +4229,12 @@ The view and the instructor are kept for the session (`lessons-view-mode`, `less
 | Level | When | Token in light, in dark |
 |---|---|---|
 | `full`, red | the rule for "Full" | `status-danger-solid`, `status-danger-strong` |
-| `nearly`, yellow | something open, and `open * 4 <= taken + open` | `status-warning-strong` |
-| `open`, green | more than a quarter open | `status-success-strong` |
+| `nearly`, yellow | something open, and `open * 4 <= taken + open` | `status-warning-bar` |
+| `open`, green | more than a quarter open | `status-success-bar` |
 | nothing | past days, nobody works, nothing taken and nothing open, loading, failed, a viewer | |
 
-- The tokens are the ones that reach 3:1 on a card and on today's tint for every school color; `tokens.test.ts` holds it. `status-warning-solid` is 2.94:1 on white, and `status-success-solid` 2.97:1 on today's tint with Midnight. The words use the `-text` tokens.
+- Every bar reaches 3:1 on a card, on a hovered day and on today's tint for every school color; `tokens.test.ts` holds it. In light mode the lowest is 3.05:1 for amber and 3.41:1 for green, both on today's tint with a black school color. The amber looks like the "to mark" dot, whose own `status-warning-solid` is only 2.94:1 on white. The words use the `-text` tokens.
+- In light mode amber is lighter than the red of a full day and well apart from it, also for people who don't see red or green; the same test holds it. The brown `status-warning-strong` was too close to the red.
 - These colors mean only how full a day is. The school's color stays on today and the buttons.
 - Yellow and green keep at least 5px of color and a gap of 5px, so only a full day has no gap, also without colors.
 - The room for the bar is always there. Rows have a least height, not a fixed one, so 200% text makes them grow.

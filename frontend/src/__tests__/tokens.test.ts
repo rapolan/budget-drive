@@ -22,6 +22,23 @@ const COLORS = ['#3B82F6', '#475569', '#059669', '#DC2626', '#1E40AF', '#7C3AED'
 const STEPS = ['00', '40', '80', 'bf', 'ff'];
 const MANY_COLORS = [...COLORS, ...STEPS.flatMap((r) => STEPS.flatMap((g) => STEPS.map((b) => `#${r}${g}${b}`)))];
 
+// How a color looks to people who see all colors, no red, and no green
+// (Machado, Oliveira and Fernandes 2009, complete), then as OKLab: lightness
+// first. The distance between two of these is how different they look.
+type Matrix = number[][];
+const SEEN_BY: Record<string, Matrix> = {
+  everyone: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+  'no red': [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]],
+  'no green': [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.01182, 0.04294, 0.968881]],
+};
+const times = (matrix: Matrix, v: number[]) => matrix.map((row) => row.reduce((sum, x, i) => sum + x * v[i], 0));
+const seenAs = (hex: string, matrix: Matrix) => {
+  const linear = hexToRgbChannels(hex).split(' ').map((c) => Number(c) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  const seen = times(matrix, linear).map((c) => Math.min(1, Math.max(0, c)));
+  const cones = times([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566], [0.0883024619, 0.2817188376, 0.6299787005]], seen);
+  return times([[0.2104542553, 0.793617785, -0.0040720468], [1.9779984951, -2.428592205, 0.4505937099], [0.0259040371, 0.7827717662, -0.808675766]], cones.map(Math.cbrt));
+};
+
 const plainCss = () => indexCss().replace(/\/\*[\s\S]*?\*\//g, '');
 const glowRule = () => plainCss().match(/\.page-glow \{([\s\S]*?)\n\}/)![1];
 
@@ -57,7 +74,7 @@ describe.each(['light', 'dark'] as const)('tokens - %s', (mode) => {
 
   it("the bars of the month are at least 3:1 on a card, hovered, and on today's tint of any color", () => {
     // MonthView (section 105): red has its brighter shade in dark mode.
-    const bars = ['--status-success-strong-rgb', '--status-warning-strong-rgb', mode === 'light' ? '--status-danger-solid-rgb' : '--status-danger-strong-rgb'];
+    const bars = ['--status-success-bar-rgb', '--status-warning-bar-rgb', mode === 'light' ? '--status-danger-solid-rgb' : '--status-danger-strong-rgb'];
     const words = ['success', 'warning', 'danger'].map((s) => `--status-${s}-text-rgb`);
     for (const color of MANY_COLORS) {
       applyAccent(color);
@@ -152,6 +169,21 @@ describe.each(['light', 'dark'] as const)('tokens - %s', (mode) => {
     for (const name of new Set(names)) {
       expect(token(`${name}-rgb`), name).toBe(hexToRgbChannels(token(name)));
     }
+  });
+});
+
+describe('the bars of the month (section 105)', () => {
+  it.each(Object.entries(SEEN_BY))('in light mode nearly full is lighter than full and well apart from it, seen by %s', (_, matrix) => {
+    const nearly = seenAs(tokenHex('--status-warning-bar-rgb'), matrix);
+    const full = seenAs(tokenHex('--status-danger-solid-rgb'), matrix);
+    // The brown this replaced was darker than the red, and 0.045 from it without red.
+    expect(nearly[0] - full[0]).toBeGreaterThan(0.04);
+    expect(Math.hypot(...nearly.map((v, i) => v - full[i]))).toBeGreaterThan(0.05);
+  });
+
+  it('green and amber are the strong shades in dark mode', () => {
+    document.documentElement.className = 'dark';
+    for (const s of ['success', 'warning']) expect(tokenHex(`--status-${s}-bar-rgb`)).toBe(tokenHex(`--status-${s}-strong-rgb`));
   });
 });
 

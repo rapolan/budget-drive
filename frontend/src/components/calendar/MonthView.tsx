@@ -37,11 +37,11 @@ const Dot = () => <span data-testid="to-mark-dot" aria-hidden="true" className="
 /**
  * Only how full a day is; the school's color stays on today and the buttons.
  * Shades that reach 3:1 on a card and on today's tint, whatever the school's
- * color: tokens.test.ts.
+ * color, and keep nearly full apart from full: tokens.test.ts.
  */
 const LEVELS: Record<Fullness['level'], { word: string; fill: string; text: string }> = {
-  open: { word: 'Open', fill: 'bg-status-success-strong', text: 'text-status-success-text' },
-  nearly: { word: 'Nearly full', fill: 'bg-status-warning-strong', text: 'text-status-warning-text' },
+  open: { word: 'Open', fill: 'bg-status-success-bar', text: 'text-status-success-text' },
+  nearly: { word: 'Nearly full', fill: 'bg-status-warning-bar', text: 'text-status-warning-text' },
   full: { word: 'Full', fill: 'bg-status-danger-solid dark:bg-status-danger-strong', text: 'text-status-danger-text' },
 };
 /** The key's own bars. */
