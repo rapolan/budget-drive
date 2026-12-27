@@ -143,10 +143,10 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: only driving counts as driving
   });
 
   describe.each(OLDER)('4 driving hours and a 2-hour %s', (kind) => {
-    it('completed: 4 of 6 hours, 2 of 3 lessons, not finished, under the hours, and the next step is Book', async () => {
+    it('completed: 4 of 6 hours, 1 lesson to go, not finished, under the hours, and the next step is Book', async () => {
       const s = await seed([...DRIVES, [kind, 120]]);
       const row = await listRow(s);
-      expect(row.progress).toMatchObject({ hoursCompleted: 4, hoursScheduled: 0, hoursRequired: 6, lessonsCompleted: 2, lessonsRequired: 3, percentComplete: 67, displayLabel: '4 / 6 hrs' });
+      expect(row.progress).toMatchObject({ hoursCompleted: 4, hoursScheduled: 0, hoursRequired: 6, lessonsCompleted: 2, lessonsToDo: 1, percentComplete: 67, displayLabel: '4 / 6 hrs' });
       expect([row.nextStep, row.reason.code]).toEqual(['book', 'no_lesson_booked']);
       expect(await worksheet(s)).toMatchObject({ hoursCompleted: '4.00', hoursRequired: '6.00', underRequired: true, lessonsCompleted: 2 });
     });
@@ -154,7 +154,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: only driving counts as driving
     it('only scheduled: the same, and it is not the lesson that was missing', async () => {
       const s = await seed([...DRIVES, [kind, 120, 'scheduled']]);
       const row = await listRow(s);
-      expect(row.progress).toMatchObject({ hoursCompleted: 4, hoursScheduled: 0, lessonsCompleted: 2, lessonsRequired: 3, percentComplete: 67 });
+      expect(row.progress).toMatchObject({ hoursCompleted: 4, hoursScheduled: 0, lessonsCompleted: 2, lessonsToBook: 1, percentComplete: 67 });
       expect(row).toMatchObject({ nextStep: 'book', scheduledLessons: 1, scheduledDrivingLessons: 0, nextLesson: { id: s.lessonIds[2] } });
       expect(await worksheet(s)).toMatchObject({ hoursCompleted: '4.00', underRequired: true, lessonsCompleted: 2 });
       expect(await checklist(s)).toMatchObject({ lessonsStillScheduled: 0 });
@@ -172,7 +172,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: only driving counts as driving
   it('6 driving hours and a classroom lesson: 6 of 6, not 8, and Finish', async () => {
     const s = await seed([...DRIVES, ['behind_wheel', 120], ['classroom', 120]]);
     const row = await listRow(s);
-    expect(row.progress).toMatchObject({ hoursCompleted: 6, lessonsCompleted: 3, lessonsRequired: 3, percentComplete: 100 });
+    expect(row.progress).toMatchObject({ hoursCompleted: 6, lessonsCompleted: 3, lessonsToDo: 0, percentComplete: 100 });
     expect(row.nextStep).toBe('finish');
     expect(await worksheet(s)).toMatchObject({ hoursCompleted: '6.00', underRequired: false, lessonsCompleted: 3 });
   });
@@ -192,7 +192,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: only driving counts as driving
 
   it('every place says the same about the same student', async () => {
     const s = await seed([...DRIVES, ['classroom', 120]]);
-    const progress = { hoursCompleted: 4, hoursScheduled: 0, hoursRequired: 6, lessonsCompleted: 2, lessonsRequired: 3, percentComplete: 67 };
+    const progress = { hoursCompleted: 4, hoursScheduled: 0, hoursRequired: 6, hoursToDo: 2, hoursToBook: 2, lessonsCompleted: 2, lessonsToDo: 1, lessonsToBook: 1, percentComplete: 67 };
     const [row, own, record, lesson, program] = await Promise.all([
       listRow(s), page(s), get(s.school, `/students/${s.studentId}`), panel(s), get(s.school, `/students/${s.studentId}/enrollments`),
     ]);

@@ -25,7 +25,7 @@ function makeStudent(progress: StudentProgress): Student {
 // every other || 6 fallback elsewhere in the app). It must now render only
 // the backend-computed progress payload's displayLabel.
 describe('StudentProgressCard', () => {
-  it('renders the hours-track display label exactly, not a recomputed value', () => {
+  it('the big words are the hours the server sent, not a recomputed value', () => {
     render(
       <StudentProgressCard
         student={makeStudent({
@@ -41,7 +41,7 @@ describe('StudentProgressCard', () => {
       />
     );
 
-    expect(screen.getByText('4.5 / 6 hrs')).toBeInTheDocument();
+    expect(screen.getAllByText('4.5 of 6 hours')).toHaveLength(2);
     // The stale totalHoursCompleted (999) must never leak into the display.
     expect(screen.queryByText(/999/)).not.toBeInTheDocument();
   });
@@ -88,7 +88,7 @@ describe('StudentProgressCard', () => {
     expect(screen.getByText('The Golden Ticket')).toBeInTheDocument();
   });
 
-  it('shows the lesson count as the primary label and the hours figure in a separate caption for a minor', () => {
+  it('a minor: the hours, the lessons line under the bar, and what California requires', () => {
     render(
       <StudentProgressCard
         student={makeStudent({
@@ -97,18 +97,20 @@ describe('StudentProgressCard', () => {
           hoursRequired: 6,
           hoursScheduled: 0,
           lessonsCompleted: 3,
-          lessonsRequired: 3,
+          lessonsToDo: 1,
           displayLabel: '4.5 / 6 hrs',
-          percentComplete: 100,
+          percentComplete: 75,
           needsDateOfBirth: false,
         })}
         lessons={[]}
       />
     );
 
-    expect(screen.getByText('3 / 3 lessons')).toBeInTheDocument();
+    expect(screen.getByText('3 lessons done, 1 to go')).toBeInTheDocument();
+    expect(screen.getByText('75.0% Complete')).toBeInTheDocument();
+    expect(screen.queryByText(/Lesson count met/)).toBeNull();
     expect(screen.getByText('Required Hours')).toBeInTheDocument();
-    expect(screen.getByText('4.5 / 6 hrs')).toBeInTheDocument();
+    expect(screen.getAllByText('4.5 of 6 hours')).toHaveLength(2);
     expect(screen.getByText(/California requires 6 behind-the-wheel hours/i)).toBeInTheDocument();
   });
 
@@ -131,29 +133,6 @@ describe('StudentProgressCard', () => {
     expect(screen.queryByText('Required Hours')).not.toBeInTheDocument();
   });
 
-  it('flags lesson-count-met-but-hours-not-met: three 90-minute lessons against a 6-hour/120-minute-standard minor', () => {
-    // lessonsRequired = ceil(6*60/120) = 3, lessonsCompleted = 3 (count met),
-    // but hoursCompleted = 4.5 < hoursRequired = 6 (hours not met).
-    render(
-      <StudentProgressCard
-        student={makeStudent({
-          track: 'hours',
-          hoursCompleted: 4.5,
-          hoursRequired: 6,
-          hoursScheduled: 0,
-          lessonsCompleted: 3,
-          lessonsRequired: 3,
-          displayLabel: '4.5 / 6 hrs',
-          percentComplete: 100,
-          needsDateOfBirth: false,
-        })}
-        lessons={[]}
-      />
-    );
-
-    expect(screen.getByText(/Lesson count met, but only 4.5 of 6 required hours logged/i)).toBeInTheDocument();
-  });
-
   // fix/phase1-polish (section 91): numeric strings from the API show as "6", not "6.00".
   it('hours that arrive as numeric strings ("6.00", "4.50") show without forced decimals', () => {
     render(
@@ -164,58 +143,16 @@ describe('StudentProgressCard', () => {
           hoursRequired: '6.00' as unknown as number,
           hoursScheduled: 0,
           lessonsCompleted: 3,
-          lessonsRequired: 3,
+          lessonsToDo: 1,
           displayLabel: '4.5 / 6 hrs',
-          percentComplete: 100,
+          percentComplete: 75,
           needsDateOfBirth: false,
         })}
         lessons={[]}
       />
     );
     expect(screen.getByText(/California requires 6 behind-the-wheel hours/)).toBeInTheDocument();
-    expect(screen.getByText(/only 4\.5 of 6 required hours logged/)).toBeInTheDocument();
-  });
-
-  it('does not flag the mismatch when both lesson count and hours are met', () => {
-    render(
-      <StudentProgressCard
-        student={makeStudent({
-          track: 'hours',
-          hoursCompleted: 6,
-          hoursRequired: 6,
-          hoursScheduled: 0,
-          lessonsCompleted: 3,
-          lessonsRequired: 3,
-          displayLabel: '6 / 6 hrs',
-          percentComplete: 100,
-          needsDateOfBirth: false,
-        })}
-        lessons={[]}
-      />
-    );
-
-    expect(screen.queryByText(/Lesson count met, but only/i)).not.toBeInTheDocument();
-  });
-
-  it('does not flag the mismatch when the lesson count itself is not yet met', () => {
-    render(
-      <StudentProgressCard
-        student={makeStudent({
-          track: 'hours',
-          hoursCompleted: 2,
-          hoursRequired: 6,
-          hoursScheduled: 0,
-          lessonsCompleted: 1,
-          lessonsRequired: 3,
-          displayLabel: '2 / 6 hrs',
-          percentComplete: 33,
-          needsDateOfBirth: false,
-        })}
-        lessons={[]}
-      />
-    );
-
-    expect(screen.queryByText(/Lesson count met, but only/i)).not.toBeInTheDocument();
+    expect(screen.getAllByText('4.5 of 6 hours')).toHaveLength(2);
   });
 
   it('shows an "add date of birth" prompt when needsDateOfBirth is true', () => {
@@ -242,10 +179,10 @@ it('counts only driving in its boxes, like the progress above them (§121)', () 
   const lesson = (id: string, status: string, countsAsDriving: boolean) => ({ id, studentId: 'student-1', status, countsAsDriving }) as unknown as Lesson;
   const { container } = render(
     <StudentProgressCard
-      student={makeStudent({ track: 'hours', hoursCompleted: 4, hoursRequired: 6, hoursScheduled: 0, lessonsCompleted: 2, lessonsRequired: 3, displayLabel: '4 / 6 hrs', percentComplete: 67, needsDateOfBirth: false })}
+      student={makeStudent({ track: 'hours', hoursCompleted: 4, hoursRequired: 6, hoursScheduled: 0, lessonsCompleted: 2, lessonsToDo: 1, displayLabel: '4 / 6 hrs', percentComplete: 67, needsDateOfBirth: false })}
       lessons={[lesson('a', 'completed', true), lesson('b', 'completed', true), lesson('c', 'completed', false), lesson('d', 'scheduled', false)]}
     />
   );
-  expect(container).toHaveTextContent('2 / 3 lessons');
+  expect(container).toHaveTextContent('2 lessons done, 1 to go');
   expect(container).toHaveTextContent('2Completed0Scheduled2Total');
 });

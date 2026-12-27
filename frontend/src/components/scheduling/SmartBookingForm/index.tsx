@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronLeft, Loader2, X } from 'lucide-react';
-import { instructorsApi, lessonsApi } from '@/api';
+import { instructorsApi, lessonsApi, studentsApi } from '@/api';
 import { Button } from '@/components/common';
 import { PageGlow } from '@/components/layout/PageGlow';
 import { useTenant } from '@/contexts/TenantContext';
@@ -16,6 +16,7 @@ import { refusedTimeMessage } from '@/utils/conflictMessages';
 import { notCounted } from '@/utils/lessonKind';
 import { covers, datesOf, dayTitle, weekdayAndDay, weekTitle } from '@/utils/lessonsCalendar';
 import { formatMoney } from '@/utils/moneyFormat';
+import { toBookWords } from '@/utils/drivingHours';
 import { studentName } from '@/utils/studentCards';
 import { startPageOver } from '@/utils/startOfPage';
 import { homeAddress, ownPickupAddress, resolvePickupZip, startingPickup, type Pickup } from '@/utils/studentPickupAddress';
@@ -153,11 +154,14 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     : address ? 'The pickup address has no ZIP code. Type it with one, so we can find who is close.'
     : 'There is no pickup address yet. Type one with a ZIP code, so we can find who is close.';
 
-  const progress = student?.progress;
-  const left =
-    progress?.track === 'hours' && progress.lessonsRequired && student?.activeEnrollment && drives
-      ? Math.max(0, progress.lessonsRequired - (progress.lessonsCompleted ?? 0) - drives.filter((l) => l.status === 'scheduled' && l.enrollmentId === student.activeEnrollment!.id).length)
-      : null;
+  // What is still to book is the server's to say (§122): as it is now, and once more after each booking.
+  const live = useQuery({
+    queryKey: ['students', student?.id, 'to-book'],
+    queryFn: () => studentsApi.getById(student!.id),
+    enabled: student?.progress?.track === 'hours' && !moving,
+  });
+  const upToDate = live.isSuccess && !live.isFetching;
+  const progress = (live.data?.data ?? student)?.progress;
 
   const instructorsQuery = useQuery({ queryKey: ['instructors'], queryFn: () => instructorsApi.getAll(), staleTime: 5 * 60_000 });
   const everyone = instructorsQuery.data?.data;
@@ -181,7 +185,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   // Not offered again in this form, until the lesson is another one: a different student, pickup or length.
   const [refused, setRefused] = useState<string[]>([]);
-  const [booked, setBooked] = useState<{ id: string; time: Picked; left: number | null } | null>(null);
+  const [booked, setBooked] = useState<{ id: string; time: Picked } | null>(null);
 
   // Beside the times there is room for "Check and book"; a clicked time needs no times beside it.
   const wide = roomForWeek && (step === 'times' || (step === 'check' && !isClicked));
@@ -298,7 +302,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
       refresh();
       if (moving) onBookingComplete?.(data?.id || '');
       else {
-        setBooked({ id: data?.id || '', time: picked, left: left === null ? null : Math.max(0, left - 1) });
+        setBooked({ id: data?.id || '', time: picked });
         setStep('booked');
       }
     } catch (err) {
@@ -601,10 +605,10 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     </div>
   );
 
-  const leftWords = left === null ? '' : left === 0 ? 'All planned lessons are booked' : `${left} ${left === 1 ? 'lesson' : 'lessons'} left`;
+  const stillToBook = upToDate ? toBookWords(progress, 'left to book') : null;
   const heads: Record<typeof view, [string, string]> = {
     who: ['Book a lesson', 'Who is the lesson for?'],
-    times: moving ? ['Move a lesson', name] : [`Book ${name}`, leftWords],
+    times: moving ? ['Move a lesson', name] : [`Book ${name}`, toBookWords(progress) ?? ''],
     check: ['Check and book', name],
     booked: ['', ''],
   };
@@ -736,7 +740,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
           {view === 'booked' && booked ? (
             <Booked
               headingRef={heading}
-              who={[name, booked.left !== null && (booked.left === 0 ? 'all planned lessons are booked' : `${booked.left} ${booked.left === 1 ? 'lesson' : 'lessons'} left to book`)].filter(Boolean).join(', ')}
+              who={[name, stillToBook && `${stillToBook[0].toLowerCase()}${stillToBook.slice(1)}`].filter(Boolean).join(', ')}
               rows={[
                 { name: 'When', value: when(booked.time) },
                 { name: 'Instructor', value: chosenName ?? '' },

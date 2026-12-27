@@ -65,6 +65,19 @@ describe('lesson invite email shows the school date and time', () => {
     expect(mail.attachments[0].content).toContain('DTEND:20270101T033000Z');
   });
 
+  it("the total in the .ics goes by the school's own lesson length", async () => {
+    const { sendLessonInviteForLesson } = await import('../services/lessonInviteService');
+    for (const standard_lesson_length_minutes of [120, 60]) {
+      mockQuery
+        .mockResolvedValueOnce(queryResult([inviteLessonRow()]))
+        .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles', standard_lesson_length_minutes }]));
+      await sendLessonInviteForLesson('lesson-1', 'tenant-1');
+    }
+    const [twoHours, oneHour] = sendMail.mock.calls.map(([mail]) => mail.attachments[0].content as string);
+    expect(twoHours).toContain('Lesson: 2 of 3');
+    expect(oneHour).toContain('Lesson: 2 of 6');
+  });
+
   it('reads the lesson date as text in SQL and scopes the lookup to the tenant', async () => {
     const { sendLessonInviteForLesson } = await import('../services/lessonInviteService');
     mockQuery

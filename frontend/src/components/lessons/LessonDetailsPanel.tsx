@@ -18,6 +18,7 @@ import { lessonsApi, instructorsApi, studentsApi, vehiclesApi } from '@/api';
 import type { Lesson, CreateLessonInput } from '@/types';
 import { getConflictMessage } from '@/utils/conflictMessages';
 import { cancelReasonLabel } from '@/utils/cancelReasons';
+import { hoursLine } from '@/utils/drivingHours';
 import { notCounted, olderKind } from '@/utils/lessonKind';
 import { format12Hour, parseLocalDate } from '@/utils/timeFormat';
 import { ModalShell } from '@/components/common/ModalShell';
@@ -511,7 +512,15 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
               in the sequence (the earlier "Lesson 0 of 3" wording
               incorrectly implied this lesson was #0 for any upcoming/
               cancelled lesson, when 0 was really just the completed-count
-              so far). */}
+              so far). All of that is an adult's: where hours are counted
+              (§122) no number of lessons is fixed, so it says the hours. */}
+          {progress?.track === 'hours' && (
+            <div>
+              <p className="text-xs font-medium text-tx-muted uppercase tracking-wide">Progress</p>
+              {lesson.lessonNumber != null && <p className="text-tx-primary mt-0.5">Lesson {lesson.lessonNumber}</p>}
+              <p className="text-tx-primary mt-0.5">{hoursLine(progress)} done</p>
+            </div>
+          )}
           {progress?.lessonsCompleted != null && progress?.lessonsRequired != null && (
             <div>
               <p className="text-xs font-medium text-tx-muted uppercase tracking-wide">Progress</p>

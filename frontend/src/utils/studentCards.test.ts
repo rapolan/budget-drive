@@ -2,8 +2,8 @@
 // finished (docs/ARCHITECTURE.md §110), and that a minor's says what it did.
 import { describe, expect, it } from 'vitest';
 import type { OverviewStudent } from '@/api/students';
-import { TODAY, book, btw, lessonOn, call, classroom, fee, finish, minor, online, pay, row } from '@/test/studentsPage';
-import { cardView, type Viewer } from './studentCards';
+import { TODAY, book, btw, lessonOn, call, classroom, fee, finish, hours, minor, online, pay, row } from '@/test/studentsPage';
+import { cardView, lessonToBook, whoWords, type Viewer } from './studentCards';
 
 const office = { canWrite: true, canSeeMoney: true };
 const VIEWERS: Record<string, Viewer> = {
@@ -13,6 +13,8 @@ const VIEWERS: Record<string, Viewer> = {
 };
 const manager = VIEWERS['owner or admin'];
 const see = (over: object, viewer = manager, today = TODAY, program?: 'btw' | 'de') => cardView(row('Nora Hayes', { ...over }) as OverviewStudent, today, viewer, program);
+/** "1 to go" doesn't break over two lines. */
+const plain = (words: string | null) => words?.replace(/\u00a0/g, ' ');
 const words = (view: ReturnType<typeof cardView>) => view.steps.map(({ step }) => step);
 const adult = (done: number, planned = done, over: object = {}) => book({ ...btw(done, planned, 'lessons'), ...over });
 const EMPTY_RING = { filled: 0, done: false };
@@ -26,7 +28,7 @@ describe('an adult with lessons done and none booked', () => {
     const view = see(adult(2), VIEWERS[who]);
     expect(words(view)).toEqual(steps);
     expect(view).toMatchObject({ line: '2 lessons done, none booked', tone: 'accent', bold: null, progress: '2 lessons done' });
-    expect(view.ring).toEqual({ text: '2', spoken: '2 lessons done', ...EMPTY_RING });
+    expect(view.ring).toEqual({ text: '2', unit: 'done', spoken: '2 lessons done', ...EMPTY_RING });
   });
 
   it('Finish is green, Book the accent', () => {
@@ -71,7 +73,7 @@ describe('not both buttons', () => {
     ['a fee', fee(40, btw(2, 2, 'lessons')), ['pay'], 'No lesson booked'],
     ['the hours track', book(btw(2, 3)), ['book'], 'No lesson booked'],
     ['only an older classroom lesson on the calendar', book({ ...btw(2, 3), scheduledLessons: 1, scheduledDrivingLessons: 0, nextLesson: lessonOn('2026-12-26') }), ['book'], 'No driving lesson booked'],
-    ['the hours track, every hour done', finish(), ['finish'], 'All lessons done'],
+    ['the hours track, every hour done', finish(), ['finish'], 'All hours done'],
     ['a minor', book({ ...minor, ...btw(2, 3) }), ['book'], 'No lesson booked'],
     ['a minor pinned to the lessons track', adult(2, 2, minor), ['book'], '2 lessons done, none booked'],
     ['no birth date', adult(2, 2, { dateOfBirth: null }), ['book'], '2 lessons done, none booked'],
@@ -91,16 +93,17 @@ describe('the ring', () => {
     [4, 4, '4', '4 lessons done'],
   ])('lessons track, %s of %s booked: only what is done, never filled, never green', (done, planned, text, spoken) => {
     const view = see({ ...btw(done, planned, 'lessons') });
-    expect(view.ring).toEqual({ text, spoken, ...EMPTY_RING });
+    expect(view.ring).toEqual({ text, unit: 'done', spoken, ...EMPTY_RING });
     expect(view.progress).toBe(spoken);
   });
 
   it.each([
-    ['a minor under way', book({ ...minor, ...btw(1, 3) }), { text: '1/3', spoken: '1 of 3 lessons', filled: 1 / 3, done: false }, 'No lesson booked'],
-    ['a minor who is done', finish(minor), { text: '3/3', spoken: '3 of 3 lessons', filled: 1, done: true }, 'All lessons done'],
-  ])('%s reads as before, and keeps the bar in the list', (_who, over, ring, line) => {
+    ['a minor under way', book({ ...minor, ...btw(1, 3) }), { text: '2/6', unit: 'hours', spoken: '2 of 6 driving hours', filled: 0.33, done: false }, 'No lesson booked', '1 lesson done, 2 to go'],
+    ['a minor who is done', finish(minor), { text: '6/6', unit: 'hours', spoken: '6 of 6 driving hours', filled: 1, done: true }, 'All hours done', '3 lessons done'],
+  ])('%s: the hours in the ring, the lessons on a line of their own, and the bar in the list', (_who, over, ring, line, lessons) => {
     const view = see(over);
     expect(view).toMatchObject({ ring, line, progress: null });
+    expect(plain(view.lessons)).toBe(lessons);
     expect(view.steps).toHaveLength(1);
   });
 
@@ -122,9 +125,47 @@ describe('the ring', () => {
   });
 
   it('dropped: as before, and never "No lessons yet" when the lessons are done', () => {
-    expect(see({ ...btw(1, 3), lifecycleStatus: 'dropped' }).ring).toEqual({ text: '1/3', spoken: '1 of 3 lessons', filled: 1 / 3, done: false });
+    expect(see({ ...btw(1, 3), lifecycleStatus: 'dropped' }).ring).toEqual({ text: '2/6', unit: 'hours', spoken: '2 of 6 driving hours', filled: 0.33, done: false });
+    // Nothing is "to go" for somebody who left.
+    expect(see({ ...btw(1, 3), lifecycleStatus: 'dropped' })).toMatchObject({ lessons: '1 lesson done', hoursAndLessons: '2 of 6 hours, 1 lesson done' });
     const ring = see({ ...completed, lifecycleStatus: 'dropped' }).ring;
     expect(ring.spoken).not.toBe('No lessons yet');
     expect(ring).toMatchObject({ text: '–', filled: 0, done: false });
+  });
+});
+
+describe('required driving hours (§122)', () => {
+  const at = (did: number, required: number, lessons: number, over?: Parameters<typeof hours>[3]) => see({ ...minor, ...hours(did, required, lessons, over) });
+  it.each<[string, ReturnType<typeof at>, string, string, string, number]>([
+    ['three 1-hour drives', at(3, 6, 3), '3/6', '3 of 6 driving hours', '3 lessons done, 2 to go', 0.5],
+    ['nothing yet', at(0, 6, 0), '0/6', '0 of 6 driving hours', 'No lessons yet, 3 to go', 0],
+    ['nothing yet, 1-hour lessons', at(0, 6, 0, { standard: 1 }), '0/6', '0 of 6 driving hours', 'No lessons yet, 6 to go', 0],
+    ['nothing yet, 1.5-hour lessons', at(0, 6, 0, { standard: 1.5 }), '0/6', '0 of 6 driving hours', 'No lessons yet, 4 to go', 0],
+    ['1.5 hours', at(1.5, 6, 1), '1.5/6', '1.5 of 6 driving hours', '1 lesson done, 3 to go', 0.25],
+    ['5.5 hours', at(5.5, 6, 3), '5.5/6', '5.5 of 6 driving hours', '3 lessons done, 1 to go', 0.92],
+    ['another number of hours', at(4, 10, 2), '4/10', '4 of 10 driving hours', '2 lessons done, 3 to go', 0.4],
+    ['one hour required and done', at(1, 1, 1), '1/1', '1 of 1 driving hour', '1 lesson done', 1],
+    ['six 1-hour drives', at(6, 6, 6), '6/6', '6 of 6 driving hours', '6 lessons done', 1],
+    ['past the goal', at(7, 6, 4), '7', '7 driving hours', '4 lessons done', 1],
+    ['no required hours: never full, never done', at(4, 0, 2), '4', '4 driving hours', '2 lessons done, required hours not set', 0],
+  ])('%s', (_what, view, text, spoken, lessons, filled) => {
+    expect(view.ring).toEqual({ text, unit: 'hours', spoken, filled, done: filled === 1 });
+    expect(plain(view.lessons)).toBe(lessons);
+  });
+
+  it('the row for the lesson that is not booked: there while there are hours still to book', () => {
+    const toBook = (over: object, booked = 0) => lessonToBook(row('Mia Minor', { ...minor, ...over, scheduledDrivingLessons: booked }) as OverviewStudent);
+    expect(toBook(hours(4, 6, 2))).toEqual({ number: 3, hours: 2 });
+    expect(toBook(hours(3, 6, 3, { booked: 2 }), 1)).toEqual({ number: 5, hours: 1 });
+    expect(toBook(hours(4, 6, 2, { booked: 2 }), 1)).toBeNull();
+    expect(toBook(hours(6, 6, 6))).toBeNull();
+    expect(toBook(hours(4, 0, 2))).toBeNull();
+    expect(toBook({ ...hours(4, 6, 2), lifecycleStatus: 'dropped' })).toBeNull();
+    expect(toBook({ ...btw(1, 3, 'lessons') })).toBeNull();
+  });
+
+  it('an adult: nothing about hours, and the line under the name as it was', () => {
+    expect(see(adult(2))).toMatchObject({ lessons: null, hoursAndLessons: null });
+    expect(whoWords(row('Nora Hayes', adult(2)) as OverviewStudent, TODAY)).toBe('Adult, 36. Behind the wheel, 2 lessons done');
   });
 });

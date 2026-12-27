@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  TODAY, add, asked, book, btw, call, card, change, classroom, fee, findCard, finish, guardian, inSection, installSchool, lastAsked, lessonOn, minor, money,
+  TODAY, add, asked, book, btw, call, card, change, classroom, fee, findCard, finish, hours, guardian, inSection, installSchool, lastAsked, lessonOn, minor, money,
   nameButton, online, openStudents, pay, quiet, removeSchool, row, school, section, sent, setWidth, writes, type Row,
 } from '@/test/studentsPage';
 import { StudentsPage } from './Students';
@@ -286,7 +286,7 @@ describe('what a card says, and its button', () => {
   });
 
   it.each([
-    ['All lessons done', finish(minor), '3/3'],
+    ['All hours done', finish(minor), '6/6hours'],
     ['All class days attended', finish({ ...classroom(4), reason: { code: 'class_done' } }), '4/4'],
   ])('Finish: green, "%s"', async (words, over, count) => {
     school.rows = [row('Owen Diaz', over)];
@@ -346,12 +346,13 @@ describe('what a card says, and its button', () => {
   });
 
   it.each([
-    ['1/3', btw(1, 3), '1 of 3 lessons'],
-    ['0/3', btw(0, 3), '0 of 3 lessons'],
-    ['4', btw(4, 3), '4 lessons done'],
+    ['2/6hours', btw(1, 3), '2 of 6 driving hours'],
+    ['0/6hours', btw(0, 3), '0 of 6 driving hours'],
+    ['1.5/6hours', hours(1.5, 6, 1), '1.5 of 6 driving hours'],
+    ['8hours', btw(4, 3), '8 driving hours'],
     ['2/4', classroom(2), '2 of 4 class days'],
-    ['0', btw(0, 0, 'lessons'), 'No lessons yet'],
-    ['2', btw(2, 3, 'lessons'), '2 lessons done'],
+    ['0done', btw(0, 0, 'lessons'), 'No lessons yet'],
+    ['2done', btw(2, 3, 'lessons'), '2 lessons done'],
     ['12h', online(12), '12 hours of online class'],
     ['12.5h', online('12.50'), '12.5 hours of online class'],
     ['0h', online(null), '0 hours of online class'],
@@ -374,6 +375,17 @@ describe('what a card says, and its button', () => {
     expect(within(card('Ada Adult')).getByRole('img').querySelectorAll('circle')).toHaveLength(1);
     expect(within(card('Mia More')).getByRole('img').querySelectorAll('circle')).toHaveLength(2);
     expect(within(card('Mia More')).getByRole('img').outerHTML).toContain(GREEN);
+  });
+
+  it('counted hours: the lessons on a line of their own above the one that was there; an adult has none', async () => {
+    school.rows = [row('Mia Minor', { ...minor, ...book(hours(3, 6, 3)), ...pay(150, true), nextStep: 'book' }), row('Ada Adult', book(btw(2, 2, 'lessons')))];
+    open();
+    const it = await findCard('Mia Minor');
+    expect(within(it).getByTestId('lessons')).toHaveTextContent(/^3 lessons done, 2 to go$/);
+    expect(within(it).getByTestId('lessons').compareDocumentPosition(line('Mia Minor')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line('Mia Minor')).toHaveTextContent(/^No lesson booked$/);
+    expect(amount('Mia Minor')).toHaveTextContent('Owes $150');
+    expect(within(card('Ada Adult')).queryByTestId('lessons')).toBeNull();
   });
 
   it('no codes, no seconds, no percentages anywhere', async () => {
@@ -905,7 +917,7 @@ describe('every action the two old views had is still there', () => {
     open();
     expect(await menu('Ada Adult')).toEqual(['Edit', 'Book lesson', 'Call, text or email', 'Mark fees paid', 'Full form']);
     // Completing is the owner's and the admins': said, but no button.
-    expect(card('Owen Diaz')).toHaveTextContent('All lessons done');
+    expect(card('Owen Diaz')).toHaveTextContent('All hours done');
     expect(within(card('Owen Diaz')).queryByRole('button', { name: /finish/i })).toBeNull();
   });
 
@@ -1162,7 +1174,7 @@ describe('List', () => {
     const progress = async (name: string) => (await findCard(name)).querySelectorAll('td')[4].textContent;
     expect(await progress('Nora Hayes')).toBe('2 lessons done');
     expect(await progress('Nell New')).toBe('No lessons yet');
-    expect(await progress('Mia Minor')).toBe('1 / 3 lessons33%');
+    expect(await progress('Mia Minor')).toBe('2 of 6 hours33%1 lesson done, 2\u00a0to\u00a0go');
   });
 
   it('the name opens the student, and so does the row; the filters are the same', async () => {

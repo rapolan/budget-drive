@@ -31,10 +31,10 @@ export const MARK_COMPLETE_BUTTON_CLASSES =
 //      computeStudentProgress; never re-derived here, per Constraint A -
 //      progressCalculationOwnership.test.ts enforces this for every
 //      display file in this codebase):
-//        - HOURS track (minors, or an admin-pinned override):
-//          percentComplete is measured against the real DMV-required
-//          hours - an objective finish line, so the action auto-surfaces
-//          once it hits 100%.
+//        - HOURS track (minors, no date of birth, or an admin-pinned
+//          override): percentComplete is driving hours done of the hours
+//          required, and 100 only when they are reached (ARCHITECTURE
+//          §122) - an objective finish line, so the action auto-surfaces.
 //        - LESSONS track (adults): lessonsRequired is defined as
 //          lessonsBooked itself, so no percentage ever means "finished" -
 //          an adult decides when they're done, not a computed milestone.

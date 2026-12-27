@@ -40,6 +40,7 @@ describe('needsTurning18Alert', () => {
       hoursCompleted: 2,
       hoursScheduled: 1,
       hoursRequired: 6, // 2 + 1 = 3 < 6
+      hoursToBook: 3,
     });
     expect(needsTurning18Alert(student, TODAY)).toBe(true);
   });
@@ -49,6 +50,7 @@ describe('needsTurning18Alert', () => {
       hoursCompleted: 2,
       hoursScheduled: 4,
       hoursRequired: 6, // 2 + 4 = 6, not < 6
+      hoursToBook: 0,
     });
     expect(needsTurning18Alert(student, TODAY)).toBe(false);
   });
@@ -58,6 +60,7 @@ describe('needsTurning18Alert', () => {
       hoursCompleted: 0,
       hoursScheduled: 8,
       hoursRequired: 6,
+      hoursToBook: 0,
     });
     expect(needsTurning18Alert(student, TODAY)).toBe(false);
   });
@@ -67,6 +70,7 @@ describe('needsTurning18Alert', () => {
       hoursCompleted: 0,
       hoursScheduled: 0,
       hoursRequired: 6,
+      hoursToBook: 6,
     });
     expect(needsTurning18Alert(student, TODAY)).toBe(false);
   });
@@ -86,6 +90,7 @@ describe('needsTurning18Alert', () => {
       hoursCompleted: 0,
       hoursScheduled: 0,
       hoursRequired: 6,
+      hoursToBook: 6,
     });
     expect(needsTurning18Alert(student, TODAY)).toBe(false);
   });
@@ -95,6 +100,7 @@ describe('needsTurning18Alert', () => {
       hoursCompleted: 0,
       hoursScheduled: 0,
       hoursRequired: 6,
+      hoursToBook: 6,
       needsDateOfBirth: true,
     });
     student.dateOfBirth = undefined;

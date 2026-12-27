@@ -2,6 +2,7 @@ import React from 'react';
 import { Clock, AlertCircle } from 'lucide-react';
 import type { Student, Lesson } from '@/types';
 import { AchievementBadges } from './AchievementBadges';
+import { hoursLine, lessonsLine } from '@/utils/drivingHours';
 import { formatHours } from '@/utils/formatHours';
 import { notCounted } from '@/utils/lessonKind';
 
@@ -16,7 +17,7 @@ export const StudentProgressCard: React.FC<StudentProgressCardProps> = ({ studen
   // Lesson-count stats (Completed/Scheduled/Total) are a plain count of the
   // driving lessons, not track-gated progress math - kept local. Older lessons
   // that aren't drives (§121) are in the History tab, not here: the boxes must
-  // not say 3 under "2 / 3 lessons".
+  // not say 3 under "2 lessons done".
   const studentLessons = lessons.filter(l => l.studentId === student.id && !notCounted(l));
   const completedLessons = studentLessons.filter(l => l.status === 'completed').length;
   const totalLessons = studentLessons.length;
@@ -48,9 +49,7 @@ export const StudentProgressCard: React.FC<StudentProgressCardProps> = ({ studen
         <div className="flex items-center justify-between mb-2">
           <h3 className="text-sm font-medium text-tx-secondary">Training Progress</h3>
           <span className="text-sm font-semibold text-primary">
-            {progress.track === 'hours'
-              ? `${progress.lessonsCompleted ?? 0} / ${progress.lessonsRequired ?? 0} lessons`
-              : progress.displayLabel}
+            {progress.track === 'hours' ? hoursLine(progress) : progress.displayLabel}
           </span>
         </div>
 
@@ -73,38 +72,21 @@ export const StudentProgressCard: React.FC<StudentProgressCardProps> = ({ studen
             {progressPercentage.toFixed(1)}% Complete
           </div>
         )}
+        {progress.track === 'hours' && <p className="mt-1 text-sm text-tx-secondary">{lessonsLine(progress)}</p>}
       </div>
 
       {/* Hours requirement (minors only) - the legally meaningful figure for
-          California behind-the-wheel training, kept visible on the record
-          even though the list above speaks in lessons. */}
+          California behind-the-wheel training. */}
       {progress.track === 'hours' && (
         <div className="bg-status-info-bg border border-status-info-border rounded-lg p-3">
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium text-status-info-text">Required Hours</span>
-            <span className="text-sm font-semibold text-status-info-text">{progress.displayLabel}</span>
+            <span className="text-sm font-semibold text-status-info-text">{hoursLine(progress)}</span>
           </div>
           <p className="mt-1 text-xs text-tx-muted">
             California requires {formatHours(progress.hoursRequired)} behind-the-wheel hours for minors - this is the legally required figure.
           </p>
         </div>
-      )}
-
-      {/* Short-lesson mismatch: lesson durations vary, so a minor can hit
-          their required lesson COUNT while still short of their required
-          HOURS (e.g. three 90-minute lessons is 4.5 of 6 hours). Flag it
-          clearly so nobody marks the program complete on the lesson count
-          alone. */}
-      {progress.track === 'hours' &&
-        (progress.lessonsCompleted ?? 0) >= (progress.lessonsRequired ?? 0) &&
-        Number(progress.hoursCompleted ?? 0) < Number(progress.hoursRequired ?? 0) && (
-          <div className="bg-status-warning-bg border border-status-warning-border rounded-lg p-3 flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 text-status-warning-text flex-shrink-0 mt-0.5" />
-            <span className="text-sm text-status-warning-text">
-              Lesson count met, but only {formatHours(progress.hoursCompleted)} of {formatHours(progress.hoursRequired)} required hours logged -
-              do not mark this program complete yet.
-            </span>
-          </div>
       )}
 
       {/* Stats Grid */}

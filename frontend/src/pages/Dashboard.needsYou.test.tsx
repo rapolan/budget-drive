@@ -23,7 +23,7 @@ const settled = async () => {
 };
 const rows = async () => within(await section()).queryAllByRole('listitem').map((li) => [...li.querySelectorAll('p')].map((p) => p.textContent));
 const permit = (days: string) => ({ learnerPermitExpiration: days });
-const underBooked = { progress: { track: 'hours', hoursCompleted: 1, hoursScheduled: 0, hoursRequired: 6, displayLabel: '', percentComplete: 17, needsDateOfBirth: false } };
+const underBooked = { progress: { track: 'hours', hoursCompleted: 1, hoursScheduled: 0, hoursRequired: 6, hoursToBook: 5, displayLabel: '', percentComplete: 17, needsDateOfBirth: false } };
 const license = (instructorName: string, daysUntilExpiry: number) => ({ instructorId: instructorName, instructorName, expirationDate: '', daysUntilExpiry, severity: 'warning' });
 
 // Enrolled over a week ago with nothing booked: computeStudentStatus's own rule.
@@ -149,7 +149,7 @@ describe('Needs you', () => {
   });
 
   it('a student with enough hours booked is not turning 18 with hours to go', async () => {
-    home.students = [student('Fully Booked', { dateOfBirth: '2008-08-17', progress: { ...underBooked.progress, hoursCompleted: 2, hoursScheduled: 4 } })];
+    home.students = [student('Fully Booked', { dateOfBirth: '2008-08-17', progress: { ...underBooked.progress, hoursCompleted: 2, hoursScheduled: 4, hoursToBook: 0 } })];
     renderHome(<DashboardPage />);
     await waitFor(async () => expect(within(await section()).getByText('Nothing needs you right now')).toBeInTheDocument());
   });

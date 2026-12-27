@@ -1,0 +1,63 @@
+/**
+ * The words for a student whose required driving hours are counted
+ * (docs/ARCHITECTURE.md §122). The server works out what is done and what is
+ * left; this only says it, the same way everywhere.
+ */
+import type { Student, StudentProgress } from '@/types';
+import { calculateAge } from './age';
+import { formatHours } from './formatHours';
+
+/** "1 hour", "1.5 hours". */
+export const hoursWords = (hours: number | undefined): string => {
+  const n = formatHours(hours);
+  return `${n} ${n === '1' ? 'hour' : 'hours'}`;
+};
+export const lessonsWords = (lessons: number): string => `${lessons} ${lessons === 1 ? 'lesson' : 'lessons'}`;
+export const lessonsDone = (done: number): string => (done === 0 ? 'No lessons yet' : `${lessonsWords(done)} done`);
+
+/** Every required hour is done. Without required hours: never. */
+export const hoursReached = (progress: StudentProgress): boolean => progress.track === 'hours' && progress.percentComplete >= 100;
+
+/** "4/6", past the goal only "7". Without required hours there is nothing to be "of". */
+export const hoursCount = (progress: StudentProgress, of = '/'): string => {
+  const { hoursCompleted = 0, hoursRequired = 0 } = progress;
+  return hoursRequired > 0 && hoursCompleted <= hoursRequired ? `${formatHours(hoursCompleted)}${of}${formatHours(hoursRequired)}` : formatHours(hoursCompleted);
+};
+const unit = (count: string) => (count === '1' || count.endsWith(' 1') ? 'hour' : 'hours');
+/** "4 of 6 hours", "4 of 6 driving hours", "7 hours". */
+export const hoursLine = (progress: StudentProgress, kind = ''): string => {
+  const count = hoursCount(progress, ' of ');
+  return `${count} ${kind}${unit(count)}`;
+};
+
+/** "2 lessons done, 1 to go"; the last words stay together when the line breaks. */
+export const lessonsLine = (progress: StudentProgress): string => {
+  const done = lessonsDone(progress.lessonsCompleted ?? 0);
+  if (!progress.hoursRequired) return `${done}, required hours not set`;
+  return hoursReached(progress) ? done : `${done}, ${progress.lessonsToDo ?? 0}\u00a0to\u00a0go`;
+};
+
+/** For the booking form: "1 lesson left, 2 hours", or that there is nothing to book. null: nothing to say. */
+export const toBookWords = (progress: StudentProgress | undefined, left = 'left'): string | null => {
+  if (progress?.track !== 'hours' || !progress.hoursRequired) return null;
+  if (progress.hoursToBook) return `${lessonsWords(progress.lessonsToBook ?? 0)} ${left}, ${hoursWords(progress.hoursToBook)}`;
+  if (hoursReached(progress)) return 'All hours done';
+  const all = hoursWords(progress.hoursRequired);
+  return `All ${all} ${all === '1 hour' ? 'is' : 'are'} booked`;
+};
+
+/** What to say before a program is completed with too few hours, and on its button. */
+export interface ShortHours {
+  words: string[];
+  button: string;
+}
+/** null: the hours are reached, or this program doesn't count hours. Never a refusal. */
+export function shortHours(progress: StudentProgress | undefined, student: Pick<Student, 'firstName' | 'fullName' | 'dateOfBirth'>, today: string | null | undefined): ShortHours | null {
+  if (progress?.track !== 'hours' || hoursReached(progress)) return null;
+  const age = calculateAge(student.dateOfBirth, today);
+  const words = [`${student.firstName || student.fullName} has ${hoursLine(progress, 'driving ')}.`];
+  if (!progress.hoursRequired) words.push("The required hours aren't set.");
+  if (!student.dateOfBirth) words.push('The date of birth is missing.');
+  else if (progress.hoursRequired && age !== null && age < 18) words.push(`A minor can't get the DMV certificate before ${hoursWords(progress.hoursRequired)}.`);
+  return { words, button: `Complete with ${hoursLine(progress)}` };
+}

@@ -23,6 +23,7 @@ import { useBackCloses } from '@/hooks/useBackCloses';
 import { useSchoolClock } from '@/hooks/useSchoolClock';
 import { useToast } from '@/hooks/useToast';
 import type { Guardian, Lesson, LinkedStudent, Student } from '@/types';
+import { shortHours } from '@/utils/drivingHours';
 import { focusedOnStart } from '@/utils/startOfPage';
 import { cardView, completable, studentName, type Viewer } from '@/utils/studentCards';
 import { CallPanel } from './CallPanel';
@@ -230,6 +231,7 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
   // ---- The dialogs -------------------------------------------------------------
 
   const mode = isManager ? 'direct' : 'request';
+  const finishing = panel?.kind === 'finish' ? (findNow(panel.student.id) ?? panel.student) : null;
   const dialogs = (
     <>
       {record && (
@@ -307,6 +309,7 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
           name={panel.student.fullName}
           enrollmentId={panel.enrollmentId}
           program={panel.program}
+          short={panel.enrollmentId === finishing!.activeEnrollment?.id ? shortHours(finishing!.progress, finishing!, today) : null}
           fallbackRef={pageRef}
           onClose={close}
           onDone={() => {

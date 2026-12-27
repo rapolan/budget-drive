@@ -68,8 +68,8 @@ export const StudentCard: React.FC<ShownStudent & ListActions> = (props) => {
   const big = view.steps.length > 0 || view.tone !== 'plain';
   return (
     <li
-      className={`page-card relative grid min-w-0 content-center items-center gap-x-3 px-3.5 py-3 lg:grid-cols-[44px_minmax(0,1fr)_auto] lg:px-4 lg:py-3.5 ${
-        two ? 'grid-cols-[44px_minmax(0,1fr)_auto]' : 'grid-cols-[44px_minmax(0,1fr)_auto_auto]'
+      className={`page-card relative grid min-w-0 content-center items-center gap-x-3 px-3.5 py-3 lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:px-4 lg:py-3.5 ${
+        two ? 'grid-cols-[auto_minmax(0,1fr)_auto]' : 'grid-cols-[auto_minmax(0,1fr)_auto_auto]'
       } ${big ? 'lg:content-between' : ''} ${onOpen ? 'hover:shadow-md' : ''} ${view.tone === 'attention' ? `!border-status-warning-border ${ATTENTION}` : ''}`}
     >
       <div className={`col-start-1 row-start-1 self-center ${two ? '' : 'row-span-2'} ${big ? 'lg:[grid-row:1]' : ''}`}>
@@ -80,6 +80,7 @@ export const StudentCard: React.FC<ShownStudent & ListActions> = (props) => {
           <Name {...props} />
         </div>
         {/* On a laptop it runs on below the "…", so "2 lessons done, none booked" is one line. */}
+        {view.lessons && <p data-testid="lessons" className={`break-words text-sm leading-[19px] text-tx-secondary ${big ? 'lg:-mr-2' : 'lg:pr-8'}`}>{view.lessons}</p>}
         <p data-testid="line" className={`break-words text-sm leading-[19px] ${big ? 'lg:-mr-2' : 'lg:pr-8'} ${lineClass(view)}`}>{view.line}</p>
       </div>
       <div className={two ? 'col-span-full row-start-2 mt-1.5 flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5' : 'contents'}>
@@ -110,6 +111,7 @@ export const StudentRow: React.FC<ShownStudent & ListActions> = (props) => {
     <li className="relative flex min-h-[58px] items-center gap-2 py-2 pl-4">
       <div className="min-w-0 flex-1">
         <Name {...props} ring="after:rounded-xl after:-outline-offset-2" />
+        {view.hoursAndLessons && <p data-testid="lessons" className="break-words text-sm leading-[19px] text-tx-secondary">{view.hoursAndLessons}</p>}
         <p data-testid="line" className={`break-words text-sm leading-[19px] ${lineClass(view)}`}>{view.line}</p>
       </div>
       {view.money && <p data-testid="money" className={`max-w-[40%] text-right text-sm ${moneyClass(view)}`}>{view.money}</p>}

@@ -2,11 +2,13 @@ import React from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { Skeleton } from '@/components/common/Skeleton';
-import type { Lesson, Student, Vehicle } from '@/types';
+import { ProgressRing } from '@/components/students/overview/ProgressRing';
+import type { Lesson, Student, StudentProgress, Vehicle } from '@/types';
 import { cancelReasonLabel } from '@/utils/cancelReasons';
 import { LessonAudit } from './LessonAudit';
 import { notCounted, olderKind } from '@/utils/lessonKind';
 import { formatMoney } from '@/utils/moneyFormat';
+import { lessonPanelRing } from '@/utils/studentCards';
 import { format12Hour, formatShortDate } from '@/utils/timeFormat';
 
 interface MarkHandlers {
@@ -32,7 +34,7 @@ interface LessonBesidePanelProps extends MarkHandlers {
   student: Student | null | undefined;
   instructorName: string | undefined;
   vehicle: Vehicle | undefined;
-  progress: { lessonsCompleted?: number; lessonsRequired?: number } | null | undefined;
+  progress: StudentProgress | null | undefined;
   paymentSummary: { totalPaid: number; outstandingBalance: number | null; paymentStatus: string } | null | undefined;
   lastNote: { date: string; notes?: string | null; instructorNote: string | null } | null | undefined;
   mapsHref: string | null;
@@ -54,18 +56,6 @@ const STATUS: Record<Lesson['status'], string> = { scheduled: 'Scheduled', compl
 /** "$150", and "$150.50" when there are cents. */
 const dollars = (amount: number) => formatMoney(amount).replace(/\.00$/, '');
 
-const Ring: React.FC<{ done: number; of: number }> = ({ done, of }) => (
-  <svg viewBox="0 0 46 46" role="img" aria-label={`${done} of ${of} lessons done`} className="h-[46px] w-[46px] shrink-0">
-    <circle cx="23" cy="23" r="20" fill="none" strokeWidth="4" className="stroke-surface3" />
-    <circle
-      cx="23" cy="23" r="20" fill="none" strokeWidth="4" strokeLinecap="round" pathLength={100}
-      strokeDasharray={`${Math.min(100, (done / of) * 100)} 100`} transform="rotate(-90 23 23)"
-      className={done > 0 ? 'stroke-primary' : 'stroke-transparent'}
-    />
-    <text x="23" y="27.5" textAnchor="middle" className="fill-tx-primary text-[13px] font-semibold">{done}/{of}</text>
-  </svg>
-);
-
 const Row: React.FC<{ name: string; children: React.ReactNode }> = ({ name, children }) => (
   <div className="flex gap-3 text-sm">
     <dt className="w-[74px] shrink-0 text-tx-secondary">{name}</dt>
@@ -85,6 +75,8 @@ export const LessonBesidePanel: React.FC<LessonBesidePanelProps> = ({
   onClose, onReschedule, onComplete, onNoShow, onCancel, onBookAgain, onCorrect, onOpenStudent, editing, onEdit, children,
 }) => {
   const type = olderKind(lesson.lessonType)?.toLowerCase() ?? 'behind the wheel';
+  const ring = lessonPanelRing(progress);
+  // Only an adult has one: how many lessons the hours take isn't fixed (§122).
   const required = progress?.lessonsRequired;
   // A number past the plan ("4 of 3") would read as a mistake (see LessonDetailsPanel),
   // and a lesson that isn't a drive is none of the planned ones (§121).
@@ -103,7 +95,7 @@ export const LessonBesidePanel: React.FC<LessonBesidePanelProps> = ({
   return (
     <div className="page-card p-5 shadow-[0_12px_32px_rgba(11,18,32,0.12)]">
       <div className="flex items-start gap-3">
-        {progress && required ? <Ring done={progress.lessonsCompleted ?? 0} of={required} /> : null}
+        {ring && <ProgressRing ring={ring} />}
         <div className="min-w-0 flex-1">
           {student ? (
             <h2 className="break-words text-[22px] font-semibold leading-tight tracking-[-0.02em] text-tx-primary">{student.fullName}</h2>

@@ -117,7 +117,7 @@ A `student` is a **person** — identity, address, date of birth, guardians, per
 Progress is derived live, never stored as a running total. `enrollments` has no hours-completed column at all — carrying one forward from the old `students.total_hours_completed` (a dead legacy column that nothing wrote to) would have recreated the exact stale-cache trap this design avoids.
 
 - **Track derivation** (`backend/src/services/studentProgressService.ts`, `computeStudentProgress`; counts only behind-the-wheel lessons since §121): unchanged in algorithm, changed in input — it takes an enrollment's `hoursRequired`/`completed`/`completedAt`/`completionReason`/`trackOverride` plus the person's `dateOfBirth` (passed separately, since identity stays on the student). A student's age is computed live from `date_of_birth` (never persisted). Minors (under 18, or `date_of_birth` null) progress on an **hours track** against the enrollment's `hours_required`, defaulted at creation from the tenant's `tenant_settings.default_hours_required`. Adults (18+) progress on a **lessons track** — booked-lesson count vs. completed-lesson count, since adults have no mandated hour minimum. `enrollments.track_override` (`'hours' | 'lessons' | null`) lets an admin pin a track regardless of age (used at the turning-18 boundary), scoped to the specific enrollment.
-- **Lesson-equivalent view** (`tenant_settings.standard_lesson_length_minutes`, integer, default 120): `computeStudentProgress` uses it to derive `lessonsRequired = ceil(hoursRequired * 60 / standardLessonLengthMinutes)` for minors, attached to the `StudentProgress` payload alongside the existing hours fields. Adults' `lessonsRequired` is simply an alias for their existing `lessonsBooked`. `percentComplete` is derived from the lesson-count view on both tracks.
+- **Lesson-equivalent view** (`tenant_settings.standard_lesson_length_minutes`, integer, default 120): `computeStudentProgress` uses it to say how many lessons are left to do and to book for a student whose hours are counted, always from the hours that are left (§122). They have no `lessonsRequired`. Adults' `lessonsRequired` is simply an alias for their existing `lessonsBooked`. `percentComplete` is hours done of hours required on the hours track (§122), and lessons done of lessons booked on the lessons track.
 - **Completion**: `enrollments.completed`/`completed_at`/`completed_by`/`completion_reason` are the sole source of truth for program completion on that enrollment — not an hours-threshold auto-derivation. `POST /api/v1/enrollments/:id/complete` sets these columns and computes `completion_hash` (see §12). The minor-needs-guardian gate (§8) still evaluates against the **person**, resolved from the enrollment's `student_id`.
 - **Reopen is a guarded write**, not a plain undo: `POST /api/v1/enrollments/:id/reopen` requires a non-empty `reason` in the body and is restricted to `owner`/`admin` roles (`requireRole`). It records `reopened_at`/`reopened_by`/`reopened_reason` — a new event, not an erasure — and deliberately never clears `completion_hash`, since the historical fact "a completion occurred" must survive a later reopen. It returns `certificateExists: boolean` (a lookup against `certificates.student_id` — see the TODO in §11 on why this is person-scoped, not yet enrollment-scoped) so the caller can warn the user; the endpoint itself does not touch the certificate row.
 - **Read-path attachment**: every student list/detail read (`getAllStudents`, `getStudentById`, `getStudentsByInstructor`) attaches a `progress` object derived from that student's **active** `driver_training` enrollment, via one batched query (not N+1). A student with no active `driver_training` enrollment (their prior one completed and no new one has started — a legitimate, common state, not an error) gets `progress: undefined`; `StudentProgressBar` renders "No active enrollment" for it, distinct from the zero-progress state.
@@ -919,7 +919,7 @@ The existing `validateUUID` middleware only ever reads `req.params` - it has no 
 Four small fixes found by reviewing the §36 screenshots themselves:
 
 1. **Duration formatting** - the subtitle showed the raw Postgres numeric string unconverted (`"120.00 min"`). A new `formatDuration` helper coerces to a number and renders whole-hour durations as `"2 hours"`/`"1 hour"`, anything else as whole minutes (`"90 min"`) - never a decimal.
-2. **Progress wording was actively misleading** - `progress.lessonsCompleted` was being labeled `"Lesson N of M"`, which reads as "this lesson is #N in the sequence." It isn't - `lessonsCompleted` is just the completed-count-so-far, so an upcoming or cancelled lesson always showed `"Lesson 0 of 3"` regardless of where it actually falls. Fixed to use the lesson's own `lessonNumber` field (already on the lesson row, zero new requests) for the `"Lesson N of M"` phrasing ONLY when it's actually set - `lessonNumber` is a plain optional field, not auto-assigned at booking time, so it's frequently null. Otherwise falls back to the honest `"N of M completed"` wording, which is correct regardless of this lesson's position.
+2. **Progress wording was actively misleading** - `progress.lessonsCompleted` was being labeled `"Lesson N of M"`, which reads as "this lesson is #N in the sequence." It isn't - `lessonsCompleted` is just the completed-count-so-far, so an upcoming or cancelled lesson always showed `"Lesson 0 of 3"` regardless of where it actually falls. Fixed to use the lesson's own `lessonNumber` field (already on the lesson row, zero new requests) for the `"Lesson N of M"` phrasing ONLY when it's actually set - `lessonNumber` is a plain optional field, not auto-assigned at booking time, so it's frequently null. Otherwise falls back to the honest `"N of M completed"` wording, which is correct regardless of this lesson's position. *Since §122 only an adult's panel says "of M"; where hours are counted it says "Lesson 3" and "4 of 6 hours done".*
 3. **Payment relabeled "Enrollment balance"** - the cell showed the enrollment's running totals (`totalPaid`/`outstandingBalance`), not anything about this specific lesson's own cost, and "Payment" invited reading it as the latter.
 4. **Payment cell hidden entirely when `paymentStatus === 'unknown'`** - previously rendered a bare "Unknown" label with no other information, which is not useful enough to take up grid space for.
 
@@ -944,7 +944,7 @@ Fixed both halves: the auto-suggest effect now returns immediately when `isResch
 Grepped the whole repo for `lessonNumber`/`lesson_number` and checked each result for an "N of M"-style string construction (as opposed to a plain field read, a column selection, or an unrelated pagination count like `Lessons.tsx`'s `"{filteredLessons.length} of {data.pagination.total} lessons"`, which is not `lessonNumber`-derived at all):
 
 - **`calendarFeedService.ts` (~line 199, `buildLessonEventContent`)** - the ONE shared description-builder behind both `generateICSFeed` (the ICS subscription feed) and `googleCalendarSyncService.ts`'s real Google Calendar sync (`googleCalendarSyncService.ts` imports `buildLessonEventContent` directly - it has no separate description-building code of its own). Printed `Lesson #N of estimatedTotal` (`estimatedTotal = Math.max(3, Math.ceil(hoursRequired / 2))`, a rough estimate, not a hard cap) unconditionally. Fixed: prints `"of M"` only when `N <= M`, otherwise just `"Lesson #N"`.
-- **`lessonInviteService.ts` (~line 82, the invite email's ICS description)** - the exact same bug, independently: `Lesson: N of estimatedTotalLessons` (`Math.ceil(hoursRequired / 2)`, no floor this time) with no `N <= M` guard. The function already had an `else if (data.lessonNumber)` fallback to the bare `"Lesson: #N"` form for the no-`hoursRequired` case - extended that same fallback to the N-exceeds-M case too, rather than inventing new wording.
+- **`lessonInviteService.ts` (~line 82, the invite email's ICS description)** - the exact same bug, independently: `Lesson: N of estimatedTotalLessons` (`Math.ceil(hoursRequired / 2)`, no floor this time) with no `N <= M` guard. The function already had an `else if (data.lessonNumber)` fallback to the bare `"Lesson: #N"` form for the no-`hoursRequired` case - extended that same fallback to the N-exceeds-M case too, rather than inventing new wording. *Since §122 the total uses the school's standard lesson length instead of 2 hours.*
 - **`LessonDetailsPanel.tsx`'s Progress cell (§36/§37)** - already uses `lesson.lessonNumber` for `"Lesson N of M"` (added in §37's polish pass, which predates this fix). Same missing guard: `lesson.lessonNumber <= progress.lessonsRequired` now gates whether `"of M"` prints, falling back to the bare `"Lesson N"` form otherwise.
 - **`ConfirmStep.tsx`'s lesson-number `<select>`** - a plain numeric input field, no "N of M" string built anywhere in it. Not a site of this bug.
 - Everywhere else `lessonNumber`/`lesson_number` appears in the codebase (`types/index.ts`, `lessonService.ts`'s column list, various test fixtures) is either a type declaration, a column selection, or test data - not a description-building site.
@@ -4401,7 +4401,7 @@ Order: call then pay with attention, each by the oldest reason; then book, pay, 
 - **Sections** (Next step, On track, Quiet) only for active students in the default order. A filter or another sort is one list with a heading. Quiet asks for its rows when it is opened.
 - **View:** `students_view` in localStorage. Below 1024px always cards, without a switch. From 1200px there is also Side by side (§115). Filters are in sessionStorage (`students-filters`).
 - **Focus** follows the student to the new place (`useKeepFocus`, now for lessons and students). It waits while a dialog is open.
-- **Roles.** Staff see "All lessons done" but no Finish and no "Mark complete": the server allows those to owner and admin only. The route stays office-only; the page itself is also safe for a viewer (no writes, no money).
+- **Roles.** Staff see "All hours done" (§122) but no Finish and no "Mark complete": the server allows those to owner and admin only. The route stays office-only; the page itself is also safe for a viewer (no writes, no money).
 
 Tests: TESTING.md §2.149.
 
@@ -4500,7 +4500,7 @@ The student as above, and with `useStudentParts` (`components/students/page/useS
 |---|---|
 | `components/students/overview/useStudentForms.tsx` | every form, dialog and the "…" menu of a student, one at a time |
 | `hooks/useFollowUp.ts` | "Mark as contacted" and "Dismiss no-show follow-up", one request each |
-| `utils/studentCards.ts` | the ring, the balance, the reason, the days: the same words as on the cards. New: `whoWords`, `balanceWords`, `unpaidFeeWords`, `lessonToBook` |
+| `utils/studentCards.ts` | the ring, the balance, the reason, the days: the same words as on the cards. New: `whoWords`, `balanceWords`, `unpaidFeeWords`, `lessonToBook`. Counted hours have a line of their own (§122) |
 | `utils/balanceText.ts` | `creditCanBeRefunded`, `debtCanBeWrittenOff`, also used by the Balance box |
 
 **One click, one request.** `useSendOnce` (§109) now also guards the dialogs the page opens: payment, fees paid and its Undo, refund, correction, void, refund credit, write off, drop, delete. Before, a fast double click on "Mark paid" sent two requests.
@@ -4958,8 +4958,8 @@ A lesson counts as driving when its `lesson_type` is `behind_wheel`. It stands o
 | Progress everywhere (list, student's page, record, lesson panels, calendar note) | driving |
 | Certificate checklist and worksheet: hours, lessons done, lessons still scheduled, `underRequired` | driving |
 | Transcript | the total: driving. The list: every lesson, an older one with "Classroom, not counted as driving" |
-| Students, next step Book and "All lessons done" (§108); `scheduledDrivingLessons` | driving |
-| The number a new lesson gets, "lessons left", "Lesson 3, Not booked yet", "2 done, 1 booked" beside Lessons on a phone, the three boxes on the Progress tab | driving |
+| Students, next step Book and "All hours done" (§108, §122); `scheduledDrivingLessons` | driving |
+| The number a new lesson gets, what is still to book, "Lesson 3, 2 more hours to do" (§122), "2 done, 1 booked" beside Lessons on a phone, the three boxes on the Progress tab | driving |
 | What a student owes, lesson prices, instructors' hours and pay, reports, the dashboard's lesson counts | every lesson |
 | Cars, times, daily limits, reminders, quiet and follow-up (somebody was in touch), closing a student out | every lesson |
 | Finish and "Mark complete" wait while a lesson is on the calendar | every lesson, as before |
@@ -5010,6 +5010,56 @@ ORDER BY t.name, (h.before > h.now) DESC, h.completed_at, h.student_id;
 ```
 
 Tests: TESTING.md §2.162.
+
+---
+
+## 122. Done when the hours are done (fix/finish-goes-by-hours)
+
+A minor needs a number of driving hours, not of lessons. The app turned the hours into lessons and measured progress in those, so three 1-hour drives at a school with 2-hour lessons read "3 of 3", 100%, and Finish was offered at 3 of 6 hours. Now the hours decide, and the lessons are only said beside them.
+
+"Hours are counted" means `progress.track === 'hours'`: a minor, a student without a date of birth on file, or one pinned to hours by an admin. An adult (`'lessons'`) is as before, but for the small word "done" in the circle.
+
+**The rule** is in `computeStudentProgress` (`studentProgressService.ts`) and nowhere else, in whole minutes:
+
+| Field | What |
+|---|---|
+| `percentComplete` | minutes done of minutes required. 100 only when nothing is left; otherwise at most 99, also for 99.6 |
+| `hoursToDo` | required minus done |
+| `hoursToBook` | required minus done minus scheduled |
+| `lessonsToDo`, `lessonsToBook` | those, divided by the school's standard lesson length, rounded up |
+
+None is ever below 0. The minutes done are added up in one place (`done` there): hours from another school go in there. `lessonsRequired` is no longer sent for these students, because how many lessons it takes isn't fixed; adults keep it (the bar for instructors and the lesson panel read it).
+
+**Required hours 0 or missing:** never done, 0%, the circle has only the hours done, and the words are "2 lessons done, required hours not set".
+
+**Next step** (`studentNextStep.ts`), `isReadyToMarkComplete`, "Closest to done", the turning-18 alert and the calendar note ask this rule. WHEN Book comes is unchanged. Finish still waits while a lesson is on the calendar.
+
+**The words** are in `frontend/src/utils/drivingHours.ts`, one function for each sentence; the app never works out what is left (`progressCalculationOwnership.test.ts`).
+
+| Where | What it says |
+|---|---|
+| Circle (`ProgressRing`) | "4/6" over "hours", read out as "4 of 6 driving hours"; past the goal "7" over "hours". In Side by side's list it is too small for the word, so the line beside it starts with "4 of 6 hours". The text is drawn in the circle's own measure: what fits at one size fits at all |
+| Cards, the student's page | "2 lessons done, 1 to go", a line of its own above the one that was there. No "to go" for somebody who left |
+| List | "4 of 6 hours", the bar in hours, the lessons under it |
+| Lesson not booked yet | "Lesson 3", "2 more hours to do" (the hours still to book), while there are any |
+| Booking form | "1 lesson left, 2 hours"; after booking "1 lesson left to book, 2 hours" or "all 6 hours are booked". From a fresh `GET /students/:id`; when that fails, nothing is said after booking |
+| Lesson panels | "Lesson 3" without "of 3", and the hours |
+| Record, Progress tab | the big words and the bar are hours, the lessons under them |
+
+**Completing with too few hours is not refused.** It is said first (`ShortHoursWarning`, words from `shortHours`), in amber with an icon: "Mia has 3 of 6 driving hours." For a minor also "A minor can't get the DMV certificate before 6 hours.", without a date of birth "The date of birth is missing." The button says "Complete with 3 of 6 hours". `POST /enrollments/:id/complete` checks, answers and records as before.
+
+| Way to complete behind the wheel | Warning |
+|---|---|
+| Finish on a card, in the list, in Side by side or on the student's page | in `FinishDialog`; only offered when the hours are reached, so it shows when a lesson was corrected meanwhile |
+| "Mark complete" in the three dots of the same places | the same dialog |
+| Full form, Enrollments, "Mark complete" (also reached from the button at the top of the form) | yes: this is where it can be done with too few hours |
+| Full form, Progress, "Mark program complete" for somebody who turned 18 | yes |
+
+Driver education has no driving hours and no warning: the Classroom page, the Enrollments tab, and "Complete & issue certificate" on Certificates.
+
+**The lesson invite** worked out its total as hours / 2. It uses the school's standard lesson length now ("Lesson: 2 of 6" with 1-hour lessons). With 2-hour lessons the text is the same.
+
+**Not included:** the worksheet, the certificate checklist and the transcript add up driving hours in their own queries (same lessons, same hours). Hours from another school have to be added there too.
 
 ---
 

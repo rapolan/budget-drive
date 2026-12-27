@@ -326,7 +326,14 @@ export interface StudentProgress {
   hoursCompleted?: number;
   hoursRequired?: number;
   hoursScheduled?: number;
+  // Hours track only (docs/ARCHITECTURE.md §122), never below 0. The lessons are
+  // the hours in lessons of the school's standard length, rounded up.
+  hoursToDo?: number;
+  hoursToBook?: number;
+  lessonsToDo?: number;
+  lessonsToBook?: number;
   lessonsCompleted?: number;
+  // Lessons track only: what happens to be booked, twice.
   lessonsBooked?: number;
   lessonsRequired?: number;
   lessonsPercent?: number;

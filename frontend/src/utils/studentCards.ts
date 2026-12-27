@@ -9,6 +9,7 @@ import type { FeeFlagHistoryEntry } from '@/api/feeFlags';
 import type { Lesson, Student, StudentProgress } from '@/types';
 import { calculateAge } from './age';
 import { getCloseOutReasonLabel } from './closeOutReasons';
+import { hoursCount, hoursLine, hoursReached, lessonsDone, lessonsLine } from './drivingHours';
 import { feeKindLabel } from './feeFlagLabels';
 import { formatMoney } from './moneyFormat';
 import { isReadyToMarkComplete, isReadyToMarkDeComplete } from './studentActionEligibility';
@@ -57,7 +58,7 @@ export function reasonWords(reason: StudentReason, today: string): string {
     case 'no_birth_date': return 'Birth date missing';
     case 'no_guardian': return 'Guardian missing';
     case 'no_program': return 'No program yet';
-    case 'lessons_done': return 'All lessons done';
+    case 'lessons_done': return 'All hours done';
     case 'class_done': return 'All class days attended';
     case 'suspended': return 'Program suspended';
     case 'inactive': return 'Program inactive';
@@ -101,8 +102,10 @@ export function unpaidFeeWords({ hasOutstandingFee, outstandingFeeAmount = 0 }: 
 }
 
 export interface Ring {
-  /** In the ring: "1/3", or only the number done. */
+  /** In the ring: "4/6", or only the number done. */
   text: string;
+  /** What it counts, small under it where there is room. */
+  unit?: 'hours' | 'done';
   spoken: string;
   /** 0 to 1. */
   filled: number;
@@ -111,13 +114,6 @@ export interface Ring {
   /** A check mark in place of the text: the program is completed. */
   check?: boolean;
 }
-
-/** "2 lessons done": all there is to say without a set number to reach. */
-const lessonsDone = (done: number): string => (done === 0 ? 'No lessons yet' : `${done} ${done === 1 ? 'lesson' : 'lessons'} done`);
-
-/** Only the hours track has a finish line (isReadyToMarkComplete). */
-const lessonsFinished = (progress: StudentProgress): boolean =>
-  progress.track === 'completed' || (progress.track === 'hours' && progress.percentComplete >= 100);
 
 const COMPLETED: Ring = { text: '', spoken: 'Program completed', filled: 1, done: true, check: true };
 
@@ -149,12 +145,19 @@ function ring(student: OverviewStudent, program: 'btw' | 'de' | undefined): Ring
   if (!progress) return { text: '–', spoken: 'No program', filled: 0, done: false };
   const did = progress.lessonsCompleted ?? 0;
   // What happens to be booked is no goal: the count alone, in an empty ring.
-  if (progress.track === 'lessons') return { text: String(did), spoken: lessonsDone(did), filled: 0, done: false };
-  const planned = progress.lessonsRequired ?? 0;
-  const done = lessonsFinished(progress);
-  if (planned === 0 && did === 0) return { text: '0', spoken: 'No lessons yet', filled: 0, done: false };
-  if (did > planned || (done && did < planned)) return { text: String(did), spoken: lessonsDone(did), filled: 1, done };
-  return { text: `${did}/${planned}`, spoken: `${did} of ${planned} lessons`, filled: done ? 1 : did / planned, done };
+  if (progress.track === 'lessons') return { text: String(did), unit: 'done', spoken: lessonsDone(did), filled: 0, done: false };
+  return hoursRing(progress);
+}
+
+/** "4/6 hours", for a student whose hours are counted (§122). */
+const hoursRing = (progress: StudentProgress): Ring =>
+  ({ text: hoursCount(progress), unit: 'hours', spoken: hoursLine(progress, 'driving '), filled: progress.percentComplete / 100, done: hoursReached(progress) });
+
+/** For a lesson's panel: the hours, or for an adult the lessons done of those booked. null without a program to count. */
+export function lessonPanelRing(progress: StudentProgress | null | undefined): Ring | null {
+  if (progress?.track === 'hours') return hoursRing(progress);
+  const [did, booked] = [progress?.lessonsCompleted ?? 0, progress?.lessonsRequired];
+  return booked ? { text: `${did}/${booked}`, unit: 'done', spoken: `${did} of ${booked} lessons done`, filled: did / booked, done: false } : null;
 }
 
 /** amber, blue, green, or plain. */
@@ -165,6 +168,10 @@ export interface CardView {
   ring: Ring;
   /** The list's Progress in words; null: a bar says it. */
   progress: string | null;
+  /** Where the hours are counted, a line of its own: "2 lessons done, 1 to go". */
+  lessons: string | null;
+  /** The same with the hours first, for where the ring has no room to name them, or there is none. */
+  hoursAndLessons: string | null;
   line: string;
   /** null: nothing to say, or not to this person. */
   money: string | null;
@@ -205,10 +212,18 @@ export function cardView(student: OverviewStudent, today: string, viewer: Viewer
   const may = said === 'call' || (viewer.canWrite && (said !== 'finish' || viewer.isManager));
   const steps: CardView['steps'] = said && may ? [{ step: said, tone }] : [];
   if (maybeDone && may && viewer.isManager && isAdult(student, today)) steps.unshift({ step: 'finish', tone: 'done' });
+  const shown = ring(student, program);
+  // Nothing is "to go" for somebody who left.
+  const lessons =
+    shown.unit !== 'hours' ? null
+    : lifecycleStatus === 'active' ? lessonsLine(student.progress!)
+    : lessonsDone(student.progress!.lessonsCompleted ?? 0);
   return {
     name: studentName(student),
-    ring: ring(student, program),
-    progress: !student.progress ? ring(student, program).spoken : student.progress.track === 'lessons' ? lessonsDone(student.progress.lessonsCompleted ?? 0) : null,
+    ring: shown,
+    lessons,
+    hoursAndLessons: lessons && `${hoursLine(student.progress!)}, ${lessons[0].toLowerCase()}${lessons.slice(1)}`,
+    progress: !student.progress ? shown.spoken : student.progress.track === 'lessons' ? lessonsDone(student.progress.lessonsCompleted ?? 0) : null,
     line,
     money: viewer.canSeeMoney && !(lifecycleStatus === 'dropped' && student.closeOut) ? money(student) : null,
     steps,
@@ -258,27 +273,23 @@ export const fullDayWords = (date: string, today: string): string =>
 
 const small = (words: string) => words[0].toLowerCase() + words.slice(1);
 
-/** The programs a student is in now and how far they are: "Behind the wheel, 2 lessons left". */
+/** The programs a student is in now and how far they are: "Behind the wheel, 2 lessons done". Counted hours have a line of their own (§122). */
 function programsNow(student: OverviewStudent, today: string): string[] {
   const { activeEnrollment, deEnrollment, progress, reason } = student;
   const programs: string[] = [];
   if (activeEnrollment) {
-    const did = progress?.lessonsCompleted ?? 0;
-    const left = (progress?.lessonsRequired ?? 0) - did;
     const how =
-      !progress ? null
-      : progress.track === 'lessons' ? small(lessonsDone(did))
-      : lessonsFinished(progress) ? 'all lessons done'
-      : left > 0 ? `${left} ${left === 1 ? 'lesson' : 'lessons'} left`
-      : small(lessonsDone(did));
-    programs.push(['Behind the wheel', how].filter(Boolean).join(', '));
+      progress?.track === 'lessons' ? small(lessonsDone(progress.lessonsCompleted ?? 0))
+      : progress?.track === 'completed' ? 'all lessons done'
+      : null;
+    if (progress?.track !== 'hours') programs.push(['Behind the wheel', how].filter(Boolean).join(', '));
   }
   if (deEnrollment && !deEnrollment.completed) programs.push(`Driver education, ${ring(student, 'de').spoken}`);
-  if (programs.length > 0) return programs;
+  if (programs.length > 0 || activeEnrollment) return programs;
   return [reason?.code === 'suspended' || reason?.code === 'inactive' ? reasonWords(reason, today) : 'No program yet'];
 }
 
-/** The line under the name on the student's own page (§111): "Minor, 16. Behind the wheel, 2 lessons left". */
+/** The line under the name on the student's own page (§111): "Adult, 30. Behind the wheel, 2 lessons done"; for counted hours only "Minor, 16". */
 export function whoWords(student: OverviewStudent, today: string): string {
   const age = calculateAge(student.dateOfBirth, today);
   const who = age === null ? 'Birth date missing' : `${age < 18 ? 'Minor' : 'Adult'}, ${age}`;
@@ -291,11 +302,10 @@ export function whoWords(student: OverviewStudent, today: string): string {
   return [who, ...state].join('. ');
 }
 
-/** The number of the next lesson to book, when a set number is planned and not all of them are booked. */
-export function lessonToBook({ progress, activeEnrollment, lifecycleStatus, scheduledDrivingLessons }: OverviewStudent): number | null {
-  if (lifecycleStatus !== 'active' || !activeEnrollment || progress?.track !== 'hours' || lessonsFinished(progress)) return null;
-  const next = (progress.lessonsCompleted ?? 0) + scheduledDrivingLessons + 1;
-  return next <= (progress.lessonsRequired ?? 0) ? next : null;
+/** The number of the next lesson to book, and the hours that aren't booked yet; null when there are none, or none are counted. */
+export function lessonToBook({ progress, activeEnrollment, lifecycleStatus, scheduledDrivingLessons }: OverviewStudent): { number: number; hours: number } | null {
+  if (lifecycleStatus !== 'active' || !activeEnrollment || progress?.track !== 'hours' || !progress.hoursToBook) return null;
+  return { number: (progress.lessonsCompleted ?? 0) + scheduledDrivingLessons + 1, hours: progress.hoursToBook };
 }
 
 /** What else is missing or open, that the line doesn't say already. For the list, which has room for it. */

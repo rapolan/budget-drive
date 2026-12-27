@@ -218,6 +218,36 @@ describe('LessonDetailsPanel - summary content', () => {
     expect(screen.queryByText(/Lesson 11 of/)).not.toBeInTheDocument();
   });
 
+  describe('counted hours (§122): the hours, and "Lesson 3" without "of 3"', () => {
+    const progress = { track: 'hours', hoursCompleted: 4, hoursRequired: 6, lessonsCompleted: 2, lessonsToDo: 1, percentComplete: 67 };
+    const minor = (over = {}) => studentGetByIdMock.mockResolvedValueOnce({ data: { id: 'student-1', fullName: 'Test Student', enrollments: [{ id: 'enrollment-1', progress: { ...progress, ...over } }] } });
+    const lesson = { ...LESSON, lessonNumber: 3 } as Lesson;
+
+    it('the panel', async () => {
+      minor();
+      renderPanel({ lesson });
+      await waitForLoaded();
+      expect(screen.getByText('Lesson 3')).toBeInTheDocument();
+      expect(screen.getByText('4 of 6 hours done')).toBeInTheDocument();
+      expect(screen.queryByText(/of 3|completed$/)).toBeNull();
+    });
+
+    it('beside the day calendar, with the hours in the ring', async () => {
+      minor();
+      renderPanel({ lesson, beside: true });
+      await waitForLoaded();
+      expect(screen.getByRole('img', { name: '4 of 6 driving hours' })).toHaveTextContent('4/6hours');
+      expect(screen.getByText('Lesson 3, behind the wheel')).toBeInTheDocument();
+    });
+
+    it('an adult beside the day calendar: as before, with the small "done"', async () => {
+      renderPanel({ lesson, beside: true });
+      await waitForLoaded();
+      expect(screen.getByRole('img', { name: '4 of 10 lessons done' })).toHaveTextContent('4/10done');
+      expect(screen.getByText('3 of 10, behind the wheel')).toBeInTheDocument();
+    });
+  });
+
   it('hides the Payment cell entirely when paymentStatus is "unknown"', async () => {
     studentGetByIdMock.mockResolvedValueOnce({
       data: {

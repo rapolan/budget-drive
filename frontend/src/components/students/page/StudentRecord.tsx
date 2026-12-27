@@ -353,6 +353,11 @@ const Loaded: React.FC<Pick<StudentRecordProps, 'back' | 'beside' | 'onDeleted'>
       <div className="min-w-0">
         <Name studentId={student.id} beside={Boolean(beside)}>{name}</Name>
         <p data-testid="who" className={`mt-0.5 break-words leading-5 text-tx-secondary ${beside ? 'text-sm' : 'text-[15px]'}`}>{whoWords(student, today)}</p>
+        {view.lessons && (
+          <p data-testid="lessons" className={`break-words leading-5 text-tx-secondary ${beside ? 'text-sm' : 'text-[15px]'}`}>
+            {view.lessons}{view.ring.done && ', all hours done'}
+          </p>
+        )}
       </div>
     </div>
   );

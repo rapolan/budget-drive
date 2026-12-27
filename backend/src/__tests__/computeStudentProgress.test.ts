@@ -144,46 +144,64 @@ describe('computeStudentProgress', () => {
     expect(progress.track).toBe('hours');
   });
 
-  // Lesson-equivalent view: both hours and lesson-count representations
-  // must come from this one function (Constraint A) - no other file may
-  // derive lessonsRequired or recompute percentComplete.
-  describe('lesson-equivalent progress', () => {
-    it('a minor with 6 required hours and a 120-minute standard length requires 3 lessons', () => {
-      const progress = computeStudentProgress(minor({ hoursRequired: 6 }), [], 120);
-      expect(progress.track).toBe('hours');
-      expect(progress.lessonsRequired).toBe(3);
+  // Hours decide (docs/ARCHITECTURE.md §122). The lessons beside them are
+  // worked out here and nowhere else (Constraint A).
+  describe('hours track: done when the hours are done', () => {
+    const drives = (...minutes: number[]) => minutes.map((duration) => ({ status: 'completed' as const, duration, lessonType: 'behind_wheel' as const }));
+    const booked = (duration: number) => ({ status: 'scheduled' as const, duration, lessonType: 'behind_wheel' as const });
+    const of = (hoursRequired: unknown, lessons: Parameters<typeof computeStudentProgress>[1], standard = 120) =>
+      computeStudentProgress(minor({ hoursRequired: hoursRequired as number }), lessons, standard);
+
+    it.each([
+      ['nothing yet', [], 120, { percentComplete: 0, lessonsCompleted: 0, hoursToDo: 6, hoursToBook: 6, lessonsToDo: 3, lessonsToBook: 3 }],
+      ['nothing yet, 1-hour lessons', [], 60, { lessonsToDo: 6, lessonsToBook: 6 }],
+      ['nothing yet, 1.5-hour lessons', [], 90, { lessonsToDo: 4, lessonsToBook: 4 }],
+      ['three of 1 hour', [60, 60, 60], 120, { hoursCompleted: 3, percentComplete: 50, lessonsCompleted: 3, hoursToDo: 3, lessonsToDo: 2 }],
+      ['one of 1.5 hours', [90], 120, { hoursCompleted: 1.5, percentComplete: 25, hoursToDo: 4.5, lessonsToDo: 3 }],
+      ['six of 1 hour', Array(6).fill(60), 120, { hoursCompleted: 6, percentComplete: 100, hoursToDo: 0, lessonsToDo: 0 }],
+      ['four of 1.5 hours', Array(4).fill(90), 120, { hoursCompleted: 6, percentComplete: 100, hoursToDo: 0, lessonsToDo: 0 }],
+      ['three of 2 hours', Array(3).fill(120), 120, { hoursCompleted: 6, percentComplete: 100, hoursToDo: 0, lessonsToDo: 0 }],
+      ['5.5 hours', [120, 120, 90], 120, { hoursCompleted: 5.5, percentComplete: 92, hoursToDo: 0.5, lessonsToDo: 1 }],
+      ['7 hours', [120, 120, 120, 60], 120, { hoursCompleted: 7, percentComplete: 100, hoursToDo: 0, hoursToBook: 0, lessonsToDo: 0, lessonsToBook: 0 }],
+    ])('%s of 6 hours', (_what, minutes, standard, expected) => {
+      expect(of(6, drives(...minutes), standard)).toMatchObject(expected);
     });
 
-    it('the same 6 required hours needs 4 lessons at a 90-minute standard length (rounds up)', () => {
-      const progress = computeStudentProgress(minor({ hoursRequired: 6 }), [], 90);
-      expect(progress.lessonsRequired).toBe(4); // ceil(360/90) = 4
+    it('one minute short is not done, and never 100% or "6 hours" by rounding', () => {
+      const progress = of(6, drives(120, 120, 119));
+      expect(progress).toMatchObject({ percentComplete: 99, lessonsToDo: 1 });
+      expect(progress.hoursCompleted).toBeLessThan(6);
+      // 5.99 hours, as the numeric column could hold it.
+      expect(of(6, drives(359.4)).percentComplete).toBe(99);
+      expect(of(200, drives(200 * 60 - 1)).percentComplete).toBe(99);
     });
 
-    it('a minor defaults to a 120-minute standard length when none is passed', () => {
-      const progress = computeStudentProgress(minor({ hoursRequired: 6 }), []);
-      expect(progress.lessonsRequired).toBe(3);
+    it('booked lessons are taken off what is still to book, not off what is still to do', () => {
+      expect(of(6, [...drives(120, 120), booked(120)])).toMatchObject({ percentComplete: 67, hoursScheduled: 2, hoursToDo: 2, lessonsToDo: 1, hoursToBook: 0, lessonsToBook: 0 });
+      expect(of(6, [...drives(120), booked(60)])).toMatchObject({ hoursToDo: 4, lessonsToDo: 2, hoursToBook: 3, lessonsToBook: 2 });
     });
 
-    it("a minor's lessonsCompleted counts completed lessons, independent of duration", () => {
-      const progress = computeStudentProgress(minor({ hoursRequired: 6 }), [
-        { status: 'completed', duration: 90, lessonType: 'behind_wheel' },
-        { status: 'completed', duration: 90, lessonType: 'behind_wheel' },
-        { status: 'scheduled', duration: 90, lessonType: 'behind_wheel' },
-      ], 120);
-      expect(progress.lessonsCompleted).toBe(2);
+    it('a school that requires 10 hours, and odd numbers of hours', () => {
+      expect(of(10, drives(120, 120, 120))).toMatchObject({ percentComplete: 60, hoursToDo: 4, lessonsToDo: 2 });
+      // 4.17 hours is 250 minutes; 1.1 * 60 is a little more than 66 in floating point.
+      expect(of(4.17, drives(120, 130)).percentComplete).toBe(100);
+      expect(of('1.10', drives(66)).percentComplete).toBe(100);
     });
 
-    it("a minor's percentComplete is lesson-count-based, not hours-based", () => {
-      // 1 of 3 required lessons completed -> 33%, even though the completed
-      // lesson's duration (90 min = 1.5 hrs) is a different fraction of the
-      // 6-hour requirement (25%) - proves percentComplete tracks lessons.
-      const progress = computeStudentProgress(minor({ hoursRequired: 6 }), [
-        { status: 'completed', duration: 90, lessonType: 'behind_wheel' },
-      ], 120);
-      expect(progress.lessonsRequired).toBe(3);
-      expect(progress.percentComplete).toBe(33);
+    it.each([0, '0.00', null, undefined])('without required hours (%s) it is never done by itself', (hoursRequired) => {
+      expect(of(hoursRequired, drives(120, 120))).toMatchObject({ hoursCompleted: 4, hoursRequired: 0, percentComplete: 0, hoursToDo: 0, lessonsToDo: 0, displayLabel: '4 hrs' });
     });
 
+    it('an older lesson that is no drive counts for nothing', () => {
+      expect(of(6, [...drives(120, 120), { status: 'completed', duration: 120, lessonType: 'classroom' }])).toMatchObject({ hoursCompleted: 4, lessonsCompleted: 2, lessonsToDo: 1 });
+    });
+
+    it('no number of required lessons is sent: how many it takes is not fixed', () => {
+      expect(of(6, [])).not.toHaveProperty('lessonsRequired');
+    });
+  });
+
+  describe('adults: counted in lessons, as before', () => {
     it("an adult's lessonsRequired equals their booked-lesson count, unaffected by standardLessonLengthMinutes", () => {
       const progress = computeStudentProgress(adult(), [
         { status: 'completed', duration: 60, lessonType: 'behind_wheel' },
