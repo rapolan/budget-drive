@@ -98,15 +98,85 @@ describe('on a phone', () => {
     expect(days()[at]).toHaveAccessibleName(/, today$/);
   });
 
-  it('the search button opens List, and there is a way back and to Month', async () => {
+  it('the search button in Days opens List', async () => {
     renderLessons(<LessonsPage />);
     await screen.findByText('No lessons this day');
     press('Search lessons');
     expect(await screen.findByRole('textbox', { name: 'Search lessons' })).toBeInTheDocument();
-    press('Month');
-    expect(await screen.findByText('January 2027')).toBeInTheDocument();
-    press('Days');
-    expect(await screen.findByText('No lessons this day')).toBeInTheDocument();
+    expect(pressed('List')).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Search lessons' })).not.toBeInTheDocument();
+  });
+
+  describe('the switch', () => {
+    const FIND = 'POST /availability/find-slots';
+    const views = () => screen.getByRole('group', { name: 'View' });
+    const range = 'GET /lessons/date-range';
+
+    it('is there in Days, with Days chosen, under the title and above the dates', async () => {
+      renderLessons(<LessonsPage />);
+      await screen.findByText('No lessons this day');
+      expect(within(views()).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['Days', 'true'], ['Month', 'false'], ['List', 'false']]);
+      const after = Node.DOCUMENT_POSITION_FOLLOWING;
+      expect(screen.getByRole('heading', { level: 1 }).compareDocumentPosition(views()) & after).toBeTruthy();
+      expect(views().compareDocumentPosition(screen.getByTestId('shown-dates')) & after).toBeTruthy();
+    });
+
+    it("Month opens with one tap, on the chosen day's month, and Days goes back to that day", async () => {
+      renderLessons(<LessonsPage />);
+      await screen.findByText('No lessons this day');
+      for (let i = 0; i < 4; i += 1) press('Next week');
+      await waitFor(() => expect(days()[5]).toHaveTextContent('Fri12'));
+      fireEvent.click(days()[5]);
+      await quiet();
+      expect(sent(FIND)).toEqual([]);
+      press('Month');
+      expect(await screen.findByRole('table', { name: 'February 2027' })).toBeInTheDocument();
+      await quiet();
+      expect(sent(FIND)).toHaveLength(1);
+      press('Days');
+      await screen.findByText('No lessons this day');
+      expect(days()[5]).toHaveAccessibleName('Friday, February 12');
+      expect(days()[5]).toHaveAttribute('aria-pressed', 'true');
+      await quiet();
+      expect(sent(FIND)).toHaveLength(1);
+    });
+
+    it('List opens with one tap, and Days goes back to the same day', async () => {
+      renderLessons(<LessonsPage />);
+      await screen.findByText('No lessons this day');
+      fireEvent.click(days()[1]);
+      press('List');
+      expect(await screen.findByRole('textbox', { name: 'Search lessons' })).toBeInTheDocument();
+      press('Days');
+      await screen.findByText('No lessons this day');
+      expect(days()[1]).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('keeps the focus in every view: it is the same button, not a new one', async () => {
+      renderLessons(<LessonsPage />);
+      await screen.findByText('No lessons this day');
+      for (const view of ['Month', 'Days', 'List', 'Days', 'Month', 'List']) {
+        const button = within(views()).getByRole('button', { name: view });
+        button.focus();
+        fireEvent.click(button);
+        await quiet();
+        expect(pressed(view)).toBe(true);
+        expect(document.activeElement).toBe(button);
+        expect(within(views()).getByRole('button', { name: view })).toBe(button);
+      }
+    });
+
+    it("is there while the lessons load, and when they didn't load", async () => {
+      let release = () => {};
+      school.hold[range] = new Promise<void>((resolve) => (release = resolve));
+      school.fail[range] = 500;
+      renderLessons(<LessonsPage />);
+      expect(await screen.findByRole('status', { name: 'Loading lessons' })).toBeInTheDocument();
+      expect(views()).toBeInTheDocument();
+      release();
+      expect(await screen.findByText("The lessons didn't load.")).toBeInTheDocument();
+      expect(views()).toBeInTheDocument();
+    });
   });
 });
 

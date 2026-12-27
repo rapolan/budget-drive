@@ -384,7 +384,7 @@ export const LessonsPage: React.FC = () => {
         ) : (
           <>
             <PageHeader title="Lessons" />
-            {view !== 'day' && <ViewSwitch view={view} views={PHONE} onChange={pickView} />}
+            <ViewSwitch view={view} views={PHONE} onChange={pickView} />
             {dateNav}
             {view === 'day' && shown && (
               <DayPicker

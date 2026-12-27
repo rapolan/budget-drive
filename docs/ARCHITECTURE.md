@@ -4181,6 +4181,8 @@ Tests: TESTING.md §2.142, phone §2.148.
 | Month | `MonthView`: whole weeks, with lessons, to mark and open times for each day | the same table: number, lessons, a dot when something is to mark, a bar for how full the day is |
 | List | `LessonsList`: every lesson, searched by the server, in a table | the same as rows, no table |
 
+**The switch on a phone** (fix/phone-lessons-switch): below 1024px `ViewSwitch` (Days, Month, List) stands under the title and above the dates in all three views, also while the lessons load and when they didn't. Always draw it, in that place: it then is the same element in every view, so it doesn't move and keeps the keyboard focus. Anything only one view has goes below it. Before, Days hid it, and the only way to Month was the search button. That button is still in Days and opens List.
+
 The view and the instructor are kept for the session (`lessons-view-mode`, `lessons-calendar-instructor-filter`). Old values are converted by `savedView`: table and cards open List, calendar opens Month, weekly opens Week, anything else Week.
 
 **One week rule** (fix/week-starts-sunday): `weekOf` in `utils/lessonsCalendar.ts`, Sunday to Saturday, so a Sunday belongs to the week it starts. For today it gives the same days as `tenantNow.weekStart` and `weekEnd` (§7). The columns, phone buttons, title, dates loaded, open times and List's This week filter all come from it. Don't write a second one. Home's week strip (§104) uses it too. All seven days always show, also an empty Sunday; an instructor without Sunday hours has a blank Sunday, never "0 open" or "closed".
@@ -4264,7 +4266,7 @@ The view and the instructor are kept for the session (`lessons-view-mode`, `less
 
 **Viewer.** The components have a read-only form (`LessonSummary`, no buttons that write, no refused call), but the route stays office-only (§71), so a viewer is still sent home.
 
-Tests: TESTING.md §2.143, List §2.145, Month §2.147. Pictures: `docs/screenshots/month-fullness-*.webp`.
+Tests: TESTING.md §2.143, List §2.145, Month §2.147. The switch on a phone §2.166. Pictures: `docs/screenshots/month-fullness-*.webp`, `lessons-switch-375-*.webp`.
 
 ---
 
