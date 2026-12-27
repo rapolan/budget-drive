@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { bookableTimes, datesOf, monthSheet, pickupCity, weekOf } from './lessonsCalendar';
+import { bookableTimes, datesOf, dayFullness, monthSheet, pickupCity, weekOf } from './lessonsCalendar';
 
 describe('weekOf', () => {
   const realTz = process.env.TZ;
@@ -97,5 +97,29 @@ describe('bookableTimes', () => {
 
   it('nothing outside the days asked for', () => {
     expect(starts([slot('13:00', '14:00', '2027-01-14'), slot('13:00', '14:00', '2027-01-16')])).toEqual([]);
+  });
+});
+
+describe('dayFullness', () => {
+  it.each([
+    [17, 3, 'nearly', 0.85],
+    [14, 6, 'open', 0.7],
+    [3, 1, 'nearly', 0.75], // exactly a quarter
+    [2, 1, 'open', 2 / 3],
+    [4, 0, 'full', 1],
+    [0, 12, 'open', 0],
+    [299, 100, 'open', 299 / 399], // 25.06% open: whole numbers, not rounded ones
+    [300, 100, 'nearly', 0.75],
+  ])('%i taken, %i open: %s', (taken, open, level, filled) => {
+    expect(dayFullness({ taken, open, works: true })).toEqual({ level, filled });
+  });
+  it('nothing taken and nothing open is nothing', () => {
+    expect(dayFullness({ taken: 0, open: 0, works: true })).toBeNull();
+  });
+  it('full only where somebody works', () => {
+    expect(dayFullness({ taken: 4, open: 0, works: false })).toBeNull();
+  });
+  it('open times that are not known are never a guess', () => {
+    expect(dayFullness({ taken: 4, open: null, works: true })).toBeNull();
   });
 });

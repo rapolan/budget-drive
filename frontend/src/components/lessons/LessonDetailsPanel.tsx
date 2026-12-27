@@ -17,6 +17,7 @@ import {
 import { lessonsApi, instructorsApi, studentsApi, vehiclesApi } from '@/api';
 import type { Lesson, CreateLessonInput } from '@/types';
 import { getConflictMessage } from '@/utils/conflictMessages';
+import { OPEN_TIMES_KEY } from '@/hooks/useOpenTimes';
 import { cancelReasonLabel } from '@/utils/cancelReasons';
 import { hoursLine } from '@/utils/drivingHours';
 import { notCounted, olderKind } from '@/utils/lessonKind';
@@ -168,6 +169,8 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
         predicate: (query) =>
           query.queryKey[0] === 'lessons' || query.queryKey[0] === 'instructor-lessons',
       });
+      // Another car can open or close a time.
+      queryClient.invalidateQueries({ queryKey: OPEN_TIMES_KEY });
       // Editing cost affects treasury.
       queryClient.invalidateQueries({ queryKey: ['treasury'] });
       if (beside) setEditing(false);

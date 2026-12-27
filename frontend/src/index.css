@@ -191,6 +191,14 @@
   --on-status-danger-strong-rgb:  255 255 255;
 }
 
+/* Status "bar" - thin bars without words, such as how full a day is
+   (ARCHITECTURE section 105). At least 3:1 on a card and on today's tint, and
+   amber stays apart from the solid red. Not for words: those need 4.5:1. */
+:root {
+  --status-success-bar-rgb: 21 148 71;
+  --status-warning-bar-rgb: 194 120 3;
+}
+
 /* ─── Semantic surface/text tokens — dark mode ──────────────────────────────── */
 /* Screen only: paper is white, so anything printed (certificate, receipt,
    DL 803) keeps the light tokens above whatever the theme. */
@@ -269,6 +277,8 @@
     --on-status-warning-strong-rgb: 11 18 32;
     --status-danger-strong-rgb:     248 113 113;
     --on-status-danger-strong-rgb:  11 18 32;
+    --status-success-bar-rgb: 74 222 128;
+    --status-warning-bar-rgb: 251 191 36;
 
     --status-terracotta-bg:        #3f1f13;
     --status-terracotta-bg-rgb:        63 31 19;

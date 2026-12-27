@@ -82,6 +82,7 @@ export default {
             border: 'rgb(var(--status-success-border-rgb) / <alpha-value>)',
             solid:  'rgb(var(--status-success-solid-rgb) / <alpha-value>)',
             strong: 'rgb(var(--status-success-strong-rgb) / <alpha-value>)',
+            bar:    'rgb(var(--status-success-bar-rgb) / <alpha-value>)',
           },
           warning: {
             bg:     'rgb(var(--status-warning-bg-rgb) / <alpha-value>)',
@@ -89,6 +90,7 @@ export default {
             border: 'rgb(var(--status-warning-border-rgb) / <alpha-value>)',
             solid:  'rgb(var(--status-warning-solid-rgb) / <alpha-value>)',
             strong: 'rgb(var(--status-warning-strong-rgb) / <alpha-value>)',
+            bar:    'rgb(var(--status-warning-bar-rgb) / <alpha-value>)',
           },
           danger: {
             bg:     'rgb(var(--status-danger-bg-rgb) / <alpha-value>)',

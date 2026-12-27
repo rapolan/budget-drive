@@ -3868,6 +3868,7 @@ Tests: TESTING.md §2.136.
 | `accent-soft` | the school color's tint | selected tabs, days and chips, avatars, step circles; `text-primary` goes on it |
 | `accent-raw` | the school color as picked | decoration only: the first page glow (§103), the sign-in gradients. Never behind or as words that rely on it |
 | `status-{success,warning,danger}-strong` / `on-status-*-strong` | green, amber or red with the words that go on it | a solid button, badge or icon tile in a status color. Hover is `hover:brightness-90`, never a fixed shade |
+| `status-{success,warning}-bar` | green or amber for a thin bar, 3:1 on a card | bars without words (§105). Never words: those need 4.5:1 |
 | `status-*`, `gold-*` | fixed | anything that means a status. Words in an info box are `text-status-info-text`, not `text-primary` |
 
 **Tokens** (`index.css`; each has an `-rgb` companion):
@@ -3889,8 +3890,10 @@ Tests: TESTING.md §2.136.
 | `status-warning-strong` | `#92400e` | `#fbbf24` |
 | `status-danger-strong` | `#991b1b` | `#f87171` |
 | `on-status-*-strong` | `#ffffff` | `#0b1220` |
+| `status-success-bar` | `#159447` | `#4ade80` |
+| `status-warning-bar` | `#c27803` | `#fbbf24` |
 
-(The four `strong` rows exist only as `-rgb` tokens.)
+(The four `strong` rows and the two `bar` rows exist only as `-rgb` tokens.)
 
 **Never put white words on `bg-status-*-text`.** Those are word colors and turn light in dark mode: the Dashboard's "Complete" was 1.4:1. The older `status-*-solid` tokens are a different thing: one fixed shade in both modes, used by `FilterButton` only.
 
@@ -4175,7 +4178,7 @@ Tests: TESTING.md §2.142, phone §2.148.
 |---|---|---|
 | Week (opens here) | `WeekGrid`: a row per instructor, seven columns, Sunday to Saturday | the day list |
 | Day | Home's `DayGrid` with its `calendar` options | `TodayList` with seven day buttons, Sunday to Saturday (opens here) |
-| Month | `MonthView`: whole weeks, with lessons, to mark and open times for each day | the same table: number, lessons, a dot when something is to mark |
+| Month | `MonthView`: whole weeks, with lessons, to mark and open times for each day | the same table: number, lessons, a dot when something is to mark, a bar for how full the day is |
 | List | `LessonsList`: every lesson, searched by the server, in a table | the same as rows, no table |
 
 The view and the instructor are kept for the session (`lessons-view-mode`, `lessons-calendar-instructor-filter`). Old values are converted by `savedView`: table and cards open List, calendar opens Month, weekly opens Week, anything else Week.
@@ -4190,12 +4193,13 @@ The view and the instructor are kept for the session (`lessons-view-mode`, `less
 
 **States** are Home's (§104) on today. On another day a scheduled lesson is "Mark this" if the day is over, else upcoming (`stateOn`). The number on a heading leaves out cancelled lessons and says so.
 
-**Open times** (`hooks/useOpenTimes.ts`), only for roles that can book, on a laptop, from today on:
+**Open times** (`hooks/useOpenTimes.ts`), only for roles that can book, from today on; on a laptop in Day, Week and Month, below 1024px in Month only:
 - Day, Week and Month use this one hook, so a day has the same number in each for the same instructor filter. Don't count them another way.
 - One `POST /availability/find-slots` for all days and instructors, with the school's default lesson length. Since §106 find-slots itself offers only bookable times; `bookableTimes` stays as a second guard, for a page left open: times already started, times inside the school's buffer of another lesson, times inside approved time off, and days outside the range.
 - Time off has no route for all instructors, so it is read once for each instructor find-slots named.
 - All or nothing: if any part fails there are no open times, and one line says "Open times couldn't be loaded".
-- Booking, rescheduling, marking and changing hours refresh them (everything under `['availability']`).
+- Booking, rescheduling, marking and saving a lesson's details (its car) refresh them (under `['availability']`). Hours, time off, cars and settings are changed on other pages, so opening the page always asks again (`refetchOnMount: 'always'`).
+- Month passes `keepFor`: while the page stays open, an answer is good for 60 seconds, so going to another month and back asks nothing. Day and Week ask as before. A new change on the Lessons page that can open or close a time must invalidate `OPEN_TIMES_KEY`.
 - A click opens `SmartBookingForm` with `preselectedTime`; without a student it asks for one first, then goes to "Check and book" with exactly that time (§117). The server's booking checks still decide.
 
 **Day details.** From 1280px, `LessonDetailsPanel` with `beside` (drawn by `LessonBesidePanel`) stands next to the calendar; the fields come after Edit. Below that it is the usual sheet. `ended` puts "This lesson ended. What happened?" first. All marking goes through `MarkLessonDialog`, as on Home. Balance, progress and last note come from calls the panel already made.
@@ -4210,15 +4214,32 @@ The view and the instructor are kept for the session (`lessons-view-mode`, `less
 |---|---|
 | "18 lessons", "1 lesson", "No lessons" | always; cancelled ones don't count |
 | "3 to mark" (a dot on a phone) | lessons with state `mark` (`stateOn`); not for a viewer |
-| "2 open" | today or later, on a laptop, open times loaded; not for a viewer |
-| "Full" | all of it: today or later, open times `loaded`, at least one lesson, an active instructor the filter shows has weekly hours that weekday, nothing open. Otherwise nothing is written, never a guess |
+| "2 open", on a laptop | today or later, open times loaded; not for a viewer |
+| "Full" | all of it: today or later, open times `loaded`, at least one lesson, an active instructor the filter shows has weekly hours that weekday, nothing open. Otherwise nothing is written, never a guess. A no-show holds no time, so a day with only no-shows isn't full |
+| a bar, green, yellow or red | how full the day is, see below |
 
 - `useOpenTimes` returns `loaded`: false while loading, after a failure, and while the times are still those of another range (`keepPreviousData`). An empty list means "none" only when `loaded`.
 - Open times are asked for the month **on screen**, which stays complete until the next month's lessons are here. So one month's numbers never stand under another's name, and a month only passed through costs no find-slots.
 - Rows have a height of their own (`rowHeight`), so nothing moves when open times arrive. Six weeks fit 1366x768; rows grow to 140px.
 - A day opened from January's sheet may be in February. `monthLeft` remembers January, and Month goes back to it as long as January's sheet shows the day Day is on; further away it is that day's own month.
-- Below 1024px nothing asks for open times.
-- The day's label says it all: full date, lessons, completed, no-show, cancelled, to mark, open.
+- The day's label says it all: full date, lessons, completed, no-show, cancelled, to mark, and "6 open times", "Nearly full, 2 open times" or "Full, no open times". The bar is hidden from screen readers.
+
+**How full a day is** (feat/month-fullness-colors): `dayFullness` in `utils/lessonsCalendar.ts`, for laptop and phone alike. `open` is the number above; `taken` is that day's lessons that hold their time (`takesPlace`, the server's `HOLDS_ITS_TIME_SQL`), for the same instructor filter. Filled is taken / (taken + open).
+
+| Level | When | Token in light, in dark |
+|---|---|---|
+| `full`, red | the rule for "Full" | `status-danger-solid`, `status-danger-strong` |
+| `nearly`, yellow | something open, and `open * 4 <= taken + open` | `status-warning-bar` |
+| `open`, green | more than a quarter open | `status-success-bar` |
+| nothing | past days, nobody works, nothing taken and nothing open, loading, failed, a viewer | |
+
+- Every bar reaches 3:1 on a card, on a hovered day and on today's tint for every school color; `tokens.test.ts` holds it. In light mode the lowest is 3.05:1 for amber and 3.41:1 for green, both on today's tint with a black school color. The amber looks like the "to mark" dot, whose own `status-warning-solid` is only 2.94:1 on white. The words use the `-text` tokens.
+- In light mode amber is lighter than the red of a full day and well apart from it, also for people who don't see red or green; the same test holds it. The brown `status-warning-strong` was too close to the red.
+- These colors mean only how full a day is. The school's color stays on today and the buttons.
+- Yellow and green keep at least 5px of color and a gap of 5px, so only a full day has no gap, also without colors.
+- The room for the bar is always there. Rows have a least height, not a fixed one, so 200% text makes them grow.
+- Below 1024px there are no words in a day, and a key stands under the table: the three bars when there is at least one, "To mark" when something is.
+- Two times at the same moment are both counted, also when the school has one free car for them: find-slots checks each time by itself (§118).
 
 **List** (redesign PR 5b) reads `GET /lessons/search` (office roles; `lessonService.searchLessons`), 50 lessons a page. `GET /lessons` is unchanged and still feeds Home, Students, Instructors and the student form.
 
@@ -4243,7 +4264,7 @@ The view and the instructor are kept for the session (`lessons-view-mode`, `less
 
 **Viewer.** The components have a read-only form (`LessonSummary`, no buttons that write, no refused call), but the route stays office-only (§71), so a viewer is still sent home.
 
-Tests: TESTING.md §2.143, List §2.145, Month §2.147.
+Tests: TESTING.md §2.143, List §2.145, Month §2.147. Pictures: `docs/screenshots/month-fullness-*.webp`.
 
 ---
 
@@ -5151,6 +5172,8 @@ The same hash means that the facts are the ones that were sealed. The last line'
 **Archiving twice.** A student who is archived already is refused with 409, code `STUDENT_ALREADY_ARCHIVED`, "This student is already archived."; the hash, the date and the person stay. The student's row is locked first, so of two people at the same moment one gets the 409. Another school's student is still 404.
 
 "Archive all eligible" sends one request per student. It goes on past this one code and stops at any other refusal, as before. The list is loaded again in every case, also after a refused single "Archive".
+
+The Archive page shows and groups sealed records by the school's own day of `archivedAt` (`schoolDayOf` in `utils/timeFormat.ts`), not the day in UTC, which is already the next one in a US evening.
 
 Tests: TESTING.md §2.165.
 

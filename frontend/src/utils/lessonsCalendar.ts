@@ -160,6 +160,23 @@ export function bookableTimes(
     .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
 }
 
+export interface Fullness {
+  level: 'open' | 'nearly' | 'full';
+  /** Of the day's times, how many are taken: 0 to 1. */
+  filled: number;
+}
+
+/**
+ * How full a day is (docs/ARCHITECTURE.md §105), or null when there is nothing
+ * certain to say. `open`: null when it isn't known, or the day is over.
+ * `works`: someone shown has weekly hours that day.
+ */
+export function dayFullness({ taken, open, works }: { taken: number; open: number | null; works: boolean }): Fullness | null {
+  if (open === null) return null;
+  if (open > 0) return { level: open * 4 <= taken + open ? 'nearly' : 'open', filled: taken / (taken + open) };
+  return taken > 0 && works ? { level: 'full', filled: 1 } : null;
+}
+
 /** "9:05 AM and 3:00 PM" */
 export const timesInWords = (times: OpenTime[]) =>
   times.map((t) => format12Hour(t.start)).join(', ').replace(/, ([^,]*)$/, ' and $1');
