@@ -142,6 +142,45 @@ describe('Archive - eligibility worklist', () => {
 
     await waitFor(() => expect(screen.getByText(/archive all 2 eligible/i)).toBeInTheDocument());
   });
+
+  const three = ['Ada Chen', 'Priya Nair', 'Theo Vance'].map((studentName, i) => worklistEntry({ studentId: `student-${i + 1}`, studentName }));
+  const refusal = (code: string, status = 409) => Object.assign(new Error(code), { response: { status, data: { success: false, error: code, code } } });
+
+  it('"Archive all" goes on past one that somebody else just archived, and loads the list again', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    (studentsApi.getArchiveWorklist as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ data: three }).mockResolvedValueOnce({ data: [] });
+    (studentsApi.archive as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ data: {} }).mockRejectedValueOnce(refusal('STUDENT_ALREADY_ARCHIVED')).mockResolvedValueOnce({ data: {} });
+    renderArchivePage();
+
+    await userEvent.click(await screen.findByRole('button', { name: /archive all 3 eligible/i }));
+
+    await waitFor(() => expect(screen.getByText('Nothing ready to archive')).toBeInTheDocument());
+    expect((studentsApi.archive as ReturnType<typeof vi.fn>).mock.calls).toEqual([['student-1'], ['student-2'], ['student-3']]);
+  });
+
+  it('"Archive all" still stops at any other refusal, and the list shows who is left', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    (studentsApi.getArchiveWorklist as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ data: three }).mockResolvedValueOnce({ data: three.slice(1) });
+    (studentsApi.archive as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ data: {} }).mockRejectedValueOnce(refusal('STUDENT_STILL_OWES'));
+    renderArchivePage();
+
+    await userEvent.click(await screen.findByRole('button', { name: /archive all 3 eligible/i }));
+
+    await waitFor(() => expect(screen.queryByText('Ada Chen')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: /archive all 2 eligible/i })).toBeEnabled();
+    expect(studentsApi.archive).toHaveBeenCalledTimes(2);
+  });
+
+  it('one that somebody else just archived leaves the list', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    (studentsApi.getArchiveWorklist as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ data: [worklistEntry()] }).mockResolvedValueOnce({ data: [] });
+    (studentsApi.archive as ReturnType<typeof vi.fn>).mockRejectedValueOnce(refusal('STUDENT_ALREADY_ARCHIVED'));
+    renderArchivePage();
+
+    await userEvent.click(await screen.findByRole('button', { name: /^archive$/i }));
+
+    await waitFor(() => expect(screen.queryByText('Ada Chen')).not.toBeInTheDocument());
+  });
 });
 
 describe('Archive - held tab', () => {

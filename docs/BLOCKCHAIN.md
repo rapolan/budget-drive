@@ -125,6 +125,14 @@ Certificate issuance tracking (13 CCR §340.27 — see [ARCHITECTURE.md](ARCHITE
 - **No blockchain import anywhere in this path** — `certificateService.ts` and `transcriptService.ts` never import `walletService`, `treasuryService`, or the `Ledger` seam directly, matching the same isolation discipline as `enrollmentService.ts`'s own completion path and `fee_flags`' revenue isolation.
 - `BDP_CERT` (10 sats, §2 above) is the fee schedule already reserved for a future certificate-issuance anchor call — like `BDP_PROGRESS`, currently unused by any real code path, since `BSV_ENABLED` stays `false` and nothing calls `LedgerService.issueCertificate` outside its own interface/no-op implementation and tests.
 
+### The Archive Seal as a Third Anchorable Attestation
+
+Archiving a student stores `students.archive_hash`, a SHA-256 over their whole record: programs, lessons, hours, certificates, write-offs. Nothing is written to a chain; `archive_ledger_txid` stays `NULL`.
+
+- **Version 2** (`sealVersion: 2`): the facts are ids, dates, numbers and codes, hashed as canonical JSON (keys sorted), and kept in the audit log line `student.archived` beside the hash. So a seal can be checked without a chain. The list of facts and how to check one: [ARCHITECTURE.md](ARCHITECTURE.md) §124.
+- **A hash without such a line is from before version 2.** Its lesson minutes were multiplied by 60, a completed program had its required hours as the total, and its facts weren't kept. It can't be checked, and must not be anchored as proof of hours. It is never made again or cleared.
+- The hash has no salt. Before one is ever published it needs a salted fingerprint, as certificates have (`docs/research/bsv-anchoring-research.md` §5).
+
 ### Ledger Seam Discipline and Wallet Key Safety (Health-Audit Fix-Up, Pass 2)
 
 Two structural fixes to the dormant scaffolding above, neither of which enables or wires up any real BSV behavior - `BSV_ENABLED` stays `false` throughout.

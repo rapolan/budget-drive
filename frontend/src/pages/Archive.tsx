@@ -9,6 +9,7 @@ import type { TabItem } from '@/components/common';
 import { formatShortDate } from '@/utils/timeFormat';
 import { useSessionState } from '@/hooks/useSessionState';
 import { archiveReasonText } from '@/utils/archiveReasonText';
+import { apiErrorCode } from '@/utils/apiErrorMessage';
 
 type ArchiveTab = 'worklist' | 'held' | 'sealed';
 const isArchiveTab = (v: string): v is ArchiveTab => v === 'worklist' || v === 'held' || v === 'sealed';
@@ -87,7 +88,8 @@ export const ArchivePage: React.FC = () => {
 
   const archiveMutation = useMutation({
     mutationFn: (studentId: string) => studentsApi.archive(studentId),
-    onSuccess: () => invalidate(),
+    // Also after a refusal: somebody else may have archived them just now.
+    onSettled: () => invalidate(),
   });
 
   const holdMutation = useMutation({
@@ -115,10 +117,16 @@ export const ArchivePage: React.FC = () => {
   const archiveAllMutation = useMutation({
     mutationFn: async (entries: ArchiveReadyEntry[]) => {
       for (const entry of entries) {
-        await studentsApi.archive(entry.studentId);
+        try {
+          await studentsApi.archive(entry.studentId);
+        } catch (error) {
+          // Archived by somebody else since this list was loaded: already as
+          // asked, so the others go on. Anything else stops here.
+          if (apiErrorCode(error) !== 'STUDENT_ALREADY_ARCHIVED') throw error;
+        }
       }
     },
-    onSuccess: () => invalidate(),
+    onSettled: () => invalidate(),
   });
 
   // Grouped year -> month, newest first - grouping happens here (the

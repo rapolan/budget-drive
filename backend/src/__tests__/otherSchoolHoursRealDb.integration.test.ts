@@ -619,7 +619,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: hours from another school', ()
       expect((await request(app).delete(`/api/v1/students/${none.studentId}`).set('Authorization', token(school))).status).toBe(200);
     });
 
-    it('archiving keeps the rows, and seals exactly what it sealed before', async () => {
+    it('archiving keeps the rows, and the seal has the hours but not the name of the school (§124)', async () => {
       const s = await seed([[120], [120], [120]]);
       await add(s);
       await complete(s);
@@ -629,6 +629,9 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: hours from another school', ()
       const { rows } = await pool.query('SELECT * FROM students WHERE id = $1', [s.studentId]);
       expect(rows[0].archive_hash).toMatch(/^[0-9a-f]{64}$/);
       expect(JSON.stringify(rows[0])).not.toContain('Golden State');
+      const { rows: [line] } = await pool.query(`SELECT new_value FROM audit_log WHERE subject_id = $1 AND action = 'student.archived'`, [s.studentId]);
+      expect(line.new_value.facts.enrollments[0]).toMatchObject({ hoursTaught: 6, hoursElsewhere: 2, hoursTotal: 8 });
+      expect(JSON.stringify(line)).not.toContain('Golden State');
     });
 
     it('dropping keeps the rows', async () => {

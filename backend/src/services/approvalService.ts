@@ -50,6 +50,7 @@ import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone, tenantToday } from '../utils/tenantTime';
 import { isPaymentMethod, PAYMENT_METHODS } from '../utils/paymentMethods';
 import { isValidUUID } from '../middleware/validate';
+import { snapshotHash } from '../utils/canonicalJson';
 import {
   assertAdjustmentFields,
   createAdjustmentTx,
@@ -133,28 +134,6 @@ export interface ApprovalRequestListItem extends ApprovalRequest {
   // The school's calendar day the request was made / decided (tenant time).
   requestedOn: string;
   decidedOn: string | null;
-}
-
-// ---------------------------------------------------------------------------
-// Canonical snapshot hash
-// ---------------------------------------------------------------------------
-
-/** JSON with object keys sorted at every level - same value, same string. */
-export function stableStringify(value: unknown): string {
-  if (value === null || typeof value !== 'object') {
-    return JSON.stringify(value === undefined ? null : value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map((v) => stableStringify(v)).join(',')}]`;
-  }
-  const entries = Object.keys(value as Record<string, unknown>)
-    .sort()
-    .map((k) => `${JSON.stringify(k)}:${stableStringify((value as Record<string, unknown>)[k])}`);
-  return `{${entries.join(',')}}`;
-}
-
-export function snapshotHash(snapshot: Record<string, unknown>): string {
-  return crypto.createHash('sha256').update(stableStringify(snapshot), 'utf8').digest('hex');
 }
 
 const money = (v: unknown): string => round2(Number(v ?? 0)).toFixed(2);

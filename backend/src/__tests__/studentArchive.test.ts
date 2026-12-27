@@ -284,15 +284,15 @@ describe('studentService.archiveStudent', () => {
     resetMockClient();
   });
 
-  // archiveStudent runs the seal in one transaction on a client (§67:
-  // Close out shares the same sealAndArchiveStudent inside its own).
+  // archiveStudent runs the seal in one transaction on a client. What is in
+  // the seal is tested on a real database: archiveSealRealDb.
   it('rejects a student with no completed enrollment', async () => {
     const { archiveStudent } = await import('../services/studentService');
 
     mockQuery.mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])); // getTenantSettings
     mockClientQuery
       .mockResolvedValueOnce(queryResult([])) // BEGIN
-      .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID }])) // student FOR UPDATE
+      .mockResolvedValueOnce(queryResult([{ archived_at: null, archive_hash: null }])) // student FOR UPDATE
       .mockResolvedValueOnce(queryResult([])) // enrollments - none
       .mockResolvedValueOnce(queryResult([])); // ROLLBACK
 
@@ -309,7 +309,7 @@ describe('studentService.archiveStudent', () => {
     mockClientQuery
       .mockResolvedValueOnce(queryResult([])) // BEGIN
       .mockResolvedValueOnce(
-        queryResult([{ id: STUDENT_ID, tenant_id: TENANT_ID, full_name: 'Secret Name', email: 'secret@example.com' }])
+        queryResult([{ archived_at: null, archive_hash: null, full_name: 'Secret Name', email: 'secret@example.com' }])
       ) // student FOR UPDATE
       .mockResolvedValueOnce(
         queryResult([
@@ -320,8 +320,10 @@ describe('studentService.archiveStudent', () => {
             program_type: 'driver_training',
             status: 'completed',
             completed: true,
-            completed_at: '2026-01-01T00:00:00.000Z',
+            completed_at_iso: '2026-01-01T00:00:00.000Z',
             hours_required: 6,
+            manual_completed_hours: null,
+            close_out_id: null,
             withdrawn_date_local: null,
           },
         ])
@@ -346,14 +348,16 @@ describe('studentService.archiveStudent', () => {
         ])
       ) // loadEnrollmentBalances
       .mockResolvedValueOnce(queryResult([])) // balance_write_offs
+      .mockResolvedValueOnce(queryResult([])) // other_school_hours
       .mockResolvedValueOnce(queryResult([])) // student_close_outs
       .mockResolvedValueOnce(queryResult([{ serial_number: 'CS0000001' }])) // certificates for enrollment
       .mockResolvedValueOnce(
-        queryResult([{ date: new Date('2026-01-01'), duration: 2, instructor_id: 'instructor-1' }])
+        queryResult([{ date: '2026-01-01', duration: '120.00', lesson_type: 'behind_wheel', status: 'completed', instructor_id: 'instructor-1' }])
       ) // lessons for enrollment (hash-building query)
       .mockResolvedValueOnce(
         queryResult([{ id: STUDENT_ID, tenant_id: TENANT_ID, archived_at: new Date().toISOString(), archive_hash: 'abc123' }])
       ) // UPDATE students
+      .mockResolvedValueOnce(queryResult([])) // audit_log
       .mockResolvedValueOnce(queryResult([])); // COMMIT
 
     const result = await archiveStudent(STUDENT_ID, TENANT_ID, USER_ID);
