@@ -1,11 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
-import { Archive, ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { studentsApi } from '@/api';
 import type { OverviewStudent } from '@/api/students';
-import { ActionMenu, type ActionMenuItem } from '@/components/common';
 import { Button } from '@/components/common/Button';
 import { Skeleton } from '@/components/common/Skeleton';
 import { FocusTrap } from '@/components/home/FocusTrap';
@@ -17,6 +16,7 @@ import { PageBar } from '@/components/layout/pageBar';
 import { LessonDetailsPanel } from '@/components/lessons/LessonDetailsPanel';
 import { ProgressRing } from '@/components/students/overview/ProgressRing';
 import type { EditPart } from '@/components/students/edit/StudentEditPanel';
+import { StudentMenu } from '@/components/students/menu/StudentMenu';
 import { useStudentForms } from '@/components/students/overview/useStudentForms';
 import { LessonsPart } from '@/components/students/page/LessonsPart';
 import { HeadingsDown } from '@/components/students/page/headingsDown';
@@ -282,12 +282,7 @@ const Loaded: React.FC<Pick<StudentRecordProps, 'back' | 'beside' | 'onDeleted'>
   const nextToMove = beside && canWrite && first && canReschedule(first, clock) ? first : undefined;
   const openLesson = (lesson: Lesson) => show({ kind: 'lesson', student, lesson });
 
-  // Early archive and "Hold active" are in the form, where the record is.
-  const menu: ActionMenuItem[] = forms.menuFor(student);
-  if (canWrite && !archived && parts.enrollments.data?.some((e) => e.completed)) {
-    const last = menu.findIndex((item) => item.key === 'full-form' || item.key === 'close-out' || item.key === 'delete');
-    menu.splice(last === -1 ? menu.length : last, 0, { key: 'archive', label: 'Archive or hold', icon: <Archive className="h-4 w-4 shrink-0" />, onSelect: () => openRecord(student, 'progress') });
-  }
+  const menu = forms.menuFor(student, view, { mayArchive: !archived && Boolean(parts.enrollments.data?.some((e) => e.completed)) });
 
   const common = { student, parts, today };
   const bodies: Record<PartName, React.ReactNode> = {
@@ -366,7 +361,7 @@ const Loaded: React.FC<Pick<StudentRecordProps, 'back' | 'beside' | 'onDeleted'>
       </div>
     </div>
   );
-  const more = <ActionMenu label={`More actions for ${name}`} items={menu} triggerClassName={`${ROUND} rounded-full border border-edge-strong bg-surface`} />;
+  const more = <StudentMenu menu={menu} triggerClassName={`${ROUND} rounded-full border border-edge-strong bg-surface`} />;
   /** As it is now, also after it was saved. */
   const looked = panel?.kind === 'lesson' && (parts.lessons.data?.find((l) => l.id === panel.lesson.id) ?? panel.lesson);
   const said = shortAnswers(student, parts, today, timezone);

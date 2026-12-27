@@ -352,7 +352,7 @@ The tables and your school are created now, while the live app is still on the o
 
 27. **[BROWSER] Check the booking screens with the same student.**
     - **Only if they really have a lesson scheduled:** **Lessons → Book a lesson** with the instructor from step 25. **Pass:** it shows on the Lessons page on the right day and time (Pacific), and on the instructor's schedule.
-    - Otherwise, on **Students**, use that student's **Book lesson** action to open the booking form, search for slots with the instructor from step 25, then **close it without booking**. **Pass:** open slots appear inside the hours you set in step 25, in Pacific time.
+    - Otherwise, on **Students**, use that student's **Book** button, or **Book a lesson** in the "…" menu, to open the booking form, search for slots with the instructor from step 25, then **close it without booking**. **Pass:** open slots appear inside the hours you set in step 25, in Pacific time.
     - **Log out and log back in.** **Pass:** works.
 
     The nightly backup doesn't need this student (Part 6): it only needs Part 3's migrations, school and owner.

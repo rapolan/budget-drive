@@ -1,9 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Calendar, CircleSlash, ClipboardList, DollarSign, Edit, GraduationCap, LogOut, Phone, Trash2 } from 'lucide-react';
+import { Archive, Calendar, ClipboardList, LogOut, PenLine, PhoneMissed, Trash2 } from 'lucide-react';
 import { guardiansApi } from '@/api';
 import type { OverviewStudent, StudentNextStep } from '@/api/students';
-import type { ActionMenuItem } from '@/components/common';
 import { ToastContainer } from '@/components/common/ToastContainer';
 import { MarkFeesPaidDialog } from '@/components/fees/MarkFeesPaidDialog';
 import { GuardianModal } from '@/components/guardians/GuardianModal';
@@ -17,6 +16,7 @@ import { SmartBookingForm } from '@/components/scheduling/SmartBookingForm';
 import { DeleteStudentDialog } from '@/components/students/DeleteStudentDialog';
 import { DropStudentDialog } from '@/components/students/DropStudentDialog';
 import { StudentEditPanel, type EditPart } from '@/components/students/edit/StudentEditPanel';
+import type { MenuRow, MenuTask, StudentMenuContent } from '@/components/students/menu/StudentMenu';
 import { StudentModal, type GuardianPrefill } from '@/components/students/StudentModal';
 import { WriteOffDialog } from '@/components/students/WriteOffDialog';
 import { useBackCloses } from '@/hooks/useBackCloses';
@@ -25,7 +25,7 @@ import { useToast } from '@/hooks/useToast';
 import type { Guardian, Lesson, LinkedStudent, OtherSchoolHours, Student } from '@/types';
 import { shortHours } from '@/utils/drivingHours';
 import { focusedOnStart } from '@/utils/startOfPage';
-import { cardView, completable, studentName, type Viewer } from '@/utils/studentCards';
+import { cardView, completable, completedWords, dollars, feeKindWords, studentName, type CardView, type Viewer } from '@/utils/studentCards';
 import { CallPanel } from './CallPanel';
 import { FinishDialog } from './FinishDialog';
 import { HoursElsewhereSheet } from './HoursElsewhereSheet';
@@ -58,7 +58,6 @@ const from = (lesson: Lesson): Prefill => ({
   prefilledDuration: Number(lesson.duration),
   prefilledPickupAddress: lesson.pickupAddress || '',
 });
-const icon = 'h-4 w-4 shrink-0';
 const isArchived = (student: OverviewStudent) => Boolean(student.archivedAt) || student.lifecycleStatus === 'archived';
 
 interface Options {
@@ -179,7 +178,7 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
     const both = Boolean(student.activeEnrollment && student.deEnrollment);
     return programs.map(({ enrollmentId, program }) => {
       const words = program === 'btw' ? 'behind the wheel' : 'driver education';
-      return { enrollmentId, program: both ? words : undefined, key: `complete-${program}`, label: both ? `Mark ${words} complete` : 'Mark complete' };
+      return { enrollmentId, program: both ? words : undefined, key: `complete-${program}` };
     });
   };
 
@@ -200,37 +199,52 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
     }
   };
 
-  /** Everything the old rows and cards could do that isn't the one button (the list is in §108). */
-  const menuFor = (student: OverviewStudent): ActionMenuItem[] => [
-    ...(canWrite
-      ? [
-          { key: 'edit', label: 'Edit', icon: <Edit className={icon} />, onSelect: () => openPart(student, 'contact') },
-          // Archived: the record is closed, and restored first (§67).
-          ...(isArchived(student) ? [] : [{ key: 'book', label: 'Book lesson', icon: <Calendar className={icon} />, onSelect: () => bookLesson(student, null) }]),
-        ]
-      : []),
-    { key: 'contact', label: 'Call, text or email', icon: <Phone className={icon} />, onSelect: () => show({ kind: 'call', student, followUp: false }) },
-    ...(isManager
-      ? finishItems(student).map(({ key, label, enrollmentId, program }) => ({
-          key, label, icon: <GraduationCap className={icon} />, onSelect: () => show({ kind: 'finish', student, enrollmentId, program }),
-        }))
-      : []),
-    ...(canWrite && student.hasOutstandingFee
-      ? [{ key: 'fees-paid', label: 'Mark fees paid', icon: <DollarSign className={icon} />, onSelect: () => show({ kind: 'fees', student }) }]
-      : []),
-    // The waive form, with its reason, is on the record.
-    ...(isManager && student.hasOutstandingFee
-      ? [{ key: 'waive', label: 'Waive fees', icon: <CircleSlash className={icon} />, onSelect: () => openRecord(student, 'progress') }]
-      : []),
-    // All of the record at once, with what no panel has.
-    ...(canWrite ? [{ key: 'full-form', label: 'Full form', icon: <ClipboardList className={icon} />, onSelect: () => openRecord(student) }] : []),
-    ...(isManager && student.closeOutAvailable
-      ? [{ key: 'close-out', label: 'Drop student', icon: <LogOut className={icon} />, onSelect: () => show({ kind: 'drop', student }) }]
-      : []),
-    ...(isManager
-      ? [{ key: 'delete', label: 'Delete', icon: <Trash2 className={icon} />, destructive: true, onSelect: () => show({ kind: 'delete', student }) }]
-      : []),
-  ];
+  /**
+   * The "…" menu (§126): what needs doing, what can be done, and leaving. `page`: on their
+   * own page or beside the list, where Book has a button and the record knows whether it
+   * can be archived. In a list both are left to the menu.
+   */
+  const menuFor = (student: OverviewStudent, view: CardView, page?: { mayArchive: boolean }): StudentMenuContent => {
+    const programs = isManager ? finishItems(student) : [];
+    const tasks: MenuTask[] = programs.map(({ enrollmentId, program, key }) => ({
+      key,
+      tone: 'done',
+      ...completedWords(student, key === 'complete-btw' ? 'btw' : 'de'),
+      buttons: [{ label: 'Mark complete', name: programs.length > 1 ? `Mark complete, ${program}` : undefined, run: () => show({ kind: 'finish', student, enrollmentId, program }) }],
+    }));
+    if (student.hasOutstandingFee && canWrite && viewer.canSeeMoney) {
+      tasks.push({
+        key: 'fee',
+        tone: 'owed',
+        title: `${dollars(Number(student.outstandingFeeAmount))} owed`,
+        of: feeKindWords(student),
+        buttons: [
+          // The waive form, with its reason, is on the record.
+          ...(isManager ? [{ label: 'Waive', run: () => openRecord(student, 'progress') }] : []),
+          { label: 'Mark paid', run: () => show({ kind: 'fees', student }) },
+        ],
+      });
+    }
+    const edit = canWrite ? () => openPart(student, 'contact') : undefined;
+    // Archived: the record is closed, and restored first (§67).
+    const mayBook = !page && !isArchived(student) && !view.steps.some(({ step }) => step === 'book');
+    const actions: MenuRow[] = [];
+    if (edit) {
+      if (mayBook) actions.push({ key: 'book', label: 'Book a lesson', icon: Calendar, run: () => bookLesson(student, null) });
+      actions.push({ key: 'edit', label: 'Edit contact info', icon: PenLine, run: edit });
+      // All of the record at once, with what no panel has.
+      actions.push({ key: 'record', label: 'Full record', icon: ClipboardList, run: () => openRecord(student) });
+      // Where the next step is Call, dismissing it stands there.
+      if (student.noShowAlert && student.nextStep !== 'call') actions.push({ key: 'no-show', label: 'No-show follow-up', icon: PhoneMissed, run: () => show({ kind: 'call', student, followUp: false }) });
+      // Early archive and "Hold active" are in the form, where the record is.
+      if (page?.mayArchive) actions.push({ key: 'archive', label: 'Archive or hold', icon: Archive, run: () => openRecord(student, 'progress') });
+    }
+    const leaving: MenuRow[] = [];
+    if (isManager && student.closeOutAvailable) leaving.push({ key: 'drop', label: 'Drop student', icon: LogOut, run: () => show({ kind: 'drop', student }) });
+    // The server's own answer, by the rule it deletes by.
+    if (isManager && student.canDelete) leaving.push({ key: 'delete', label: 'Delete', icon: Trash2, run: () => show({ kind: 'delete', student }) });
+    return { student, view, today: today ?? '', tasks, actions, leaving, onEditContact: edit };
+  };
 
   // ---- The dialogs -------------------------------------------------------------
 
@@ -311,7 +325,11 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
       {panel?.kind === 'writeOff' && (
         <WriteOffDialog student={{ id: panel.student.id, fullName: panel.student.fullName, owed: panel.student.balance?.owed ?? 0 }} onClose={close} mode={mode} />
       )}
-      {panel?.kind === 'fees' && <MarkFeesPaidDialog studentId={panel.student.id} studentName={studentName(panel.student)} onClose={close} />}
+      {panel?.kind === 'fees' && (
+        <FocusTrap label={`Fees of ${studentName(panel.student)}`} fallbackRef={pageRef}>
+          <MarkFeesPaidDialog studentId={panel.student.id} studentName={studentName(panel.student)} onClose={close} />
+        </FocusTrap>
+      )}
       {panel?.kind === 'finish' && (
         <FinishDialog
           name={panel.student.fullName}
@@ -370,7 +388,11 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
         onCloseOut={isManager ? (student) => show({ kind: 'drop', student }) : undefined}
         fallbackRef={pageRef}
       />
-      <DropStudentDialog student={panel?.kind === 'drop' ? panel.student : null} onClose={close} />
+      {panel?.kind === 'drop' && (
+        <FocusTrap label={`Drop ${studentName(panel.student)}`} fallbackRef={pageRef}>
+          <DropStudentDialog student={panel.student} onClose={close} />
+        </FocusTrap>
+      )}
       <ToastContainer toasts={toasts} onClose={removeToast} />
     </>
   );

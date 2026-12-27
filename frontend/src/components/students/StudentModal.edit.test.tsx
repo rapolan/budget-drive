@@ -1,4 +1,4 @@
-// The full form on a student who exists (docs/ARCHITECTURE.md §113), over a fake server that answers like the real one.
+// The full record on a student who exists (docs/ARCHITECTURE.md §113), over a fake server that answers like the real one.
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Student } from '@/types';
@@ -43,7 +43,7 @@ afterEach(() => {
   removeSchool();
 });
 
-describe('the second emergency contact in the full form', () => {
+describe('the second emergency contact in the full record', () => {
   it('is shown', () => {
     open();
     expect(['guardian2_firstname_input', 'guardian2_lastname_input', 'guardian2_phone_input'].map((name) => box(name).value)).toEqual(['Ed', 'Two', '(555) 010-0200']);
@@ -68,7 +68,7 @@ describe('the second emergency contact in the full form', () => {
   });
 });
 
-describe('the full form saves what changed, and no more', () => {
+describe('the full record saves what changed, and no more', () => {
   it('nothing changed: it closes, and nothing is sent', async () => {
     open();
     await saved();

@@ -2167,7 +2167,7 @@ npx vitest run src/pages/Students.test.tsx src/components/payments/WhoOwesYouLis
 ```
 **Pass:**
 - **Students list, table and card views alike:**
-  - **Menu by role:** owner/admin get Edit, Book lesson, Close out and Delete. Close out is missing when `closeOutAvailable` is false. Staff, instructor and viewer get Edit and Book lesson only.
+  - **Menu by role:** now in `studentMenu.test.tsx` (§2.168).
   - **One menu per student:** no loose Edit, Book or Delete icons.
   - **Delete:** opens the confirm, and a 409 is shown. **Close out** opens the dialog.
   - **Keyboard:** Enter opens on Edit; ↓, End and wrap-around move focus; Escape closes and refocuses the trigger.
@@ -2184,10 +2184,10 @@ npx vitest run src/pages/Students.test.tsx src/components/payments/WhoOwesYouLis
 3. From the record, use **Write off $X**. **Pass:** the balance is 0, payment history shows the write-off row, and the student appears on the Archive worklist as "Closed out ... - balance settled".
 4. **Reverse** the write-off. **Pass:** the amount is owed again, and both rows are kept.
 5. Try to delete a student with lessons. **Pass:** the dialog lists the blockers and offers **Close out instead**.
-6. In both list views, open a student's ⋯ menu. **Pass:** Edit, Book lesson, Close out (when available) and Delete. Delete a just-created typo student. **Pass:** it is gone.
+6. In both list views, open a student's ⋯ menu. **Pass:** what ARCHITECTURE.md §126 says. Delete a just-created typo student. **Pass:** it is gone.
 7. In Payments → Who owes you, open the ⋯ menu. **Pass:** Close out for a still-enrolled student, and Write off for a closed-out one (this removes them from the list).
 8. At a 375px width, open the menu in both views. **Pass:** it stays inside the screen and an item can be tapped.
-9. Sign in as `staff@example.com`. **Pass:** the list menus show only Edit and Book lesson; the record has no Close out; Who owes you has no ⋯ menu, only Record payment.
+9. Sign in as `staff@example.com`. **Pass:** the list menus have no Mark complete, Waive, Drop student or Delete; the record has no Close out; Who owes you has no ⋯ menu, only Record payment.
 
 Note: the login limiter allows 10 sign-ins per 15 minutes per IP, so a scripted click-through should sign in once per role.
 
@@ -4227,12 +4227,12 @@ It sets the pictures' day of 18 lessons with the school's clock in the morning, 
 4. Add a guardian with the phone of someone on file. **Pass looks like:** the question whether to link to them or create a separate record. Nothing is linked before you choose.
 5. In Permit and DMV put the expiration before the issue date and save. **Pass looks like:** the reason under the date, and the date still there.
 6. On a real phone open Notes and tap in the text. **Pass looks like:** Save stays above the keyboard.
-7. Open Naomi Frasier. **Pass looks like:** a full green ring with a check mark. Ella Wallace (archived) has no "Book lesson" in "…".
+7. Open Naomi Frasier. **Pass looks like:** a full green ring with a check mark. Ella Wallace (archived) has no "Book a lesson" in "…".
 8. On a phone 320px wide open a booked lesson. **Pass looks like:** Complete, No-show and Cancel lesson all on the screen.
 
 ---
 
-### 2.154 The second emergency contact, and the full form saves only what changed (fix/second-emergency-contact)
+### 2.154 The second emergency contact, and the full record saves only what changed (fix/second-emergency-contact)
 
 **Automated, backend** (needs `TEST_DATABASE_URL`): `cd backend && npx vitest run secondEmergencyContactRealDb caseConversion studentEmailOptional`
 
@@ -4241,13 +4241,13 @@ It sets the pictures' day of 18 lessons with the school's clock in the morning, 
 
 **Automated, frontend:** `cd frontend && npx vitest run src/components/students src/pages/Student` (also with `TZ=America/Los_Angeles`)
 
-- `StudentModal.edit.test.tsx`: the full form sends only what changed, field by field; nothing changed sends nothing; emptied is `null`; a refusal keeps what was typed.
+- `StudentModal.edit.test.tsx`: the full record sends only what changed, field by field; nothing changed sends nothing; emptied is `null`; a refusal keeps what was typed.
 - `Student.edit.test.tsx`: the second contact added and emptied in the panel; the taken email at its field.
 
 **By hand** (local fake data, `npm run local-env`), at 375px and 1366px:
 1. Open Owen Castillo, Contact and address, Edit, "Add a second emergency contact". Fill in a name and phone and save. **Pass looks like:** both emergency contacts on the page, also after a reload.
-2. "…", "Full form", "Save Changes" without changing anything. **Pass looks like:** the form closes, and the second contact is still on the page after a reload.
-3. Open the full form in one browser. In another, change the notes and save. Now change the street in the first and save. **Pass looks like:** both changes on the page.
+2. "…", "Full record", "Save Changes" without changing anything. **Pass looks like:** the form closes, and the second contact is still on the page after a reload.
+3. Open the full record in one browser. In another, change the notes and save. Now change the street in the first and save. **Pass looks like:** both changes on the page.
 4. In Contact and address type another student's email and save. **Pass looks like:** "Another student already has this email" under the field, without a name.
 5. Empty the second contact's three fields and save. **Pass looks like:** it is gone from the page, and the first one is still there.
 
@@ -4456,7 +4456,7 @@ npx playwright test -c playwright.finish-by-hours.config.ts --trace off
 **By hand**, with a minor at a school with 2-hour lessons:
 1. Three completed 1-hour drives. **Pass looks like:** 3/6 hours in the circle, "3 lessons done, 2 to go", Book, no Finish.
 2. Open the student. **Pass looks like:** the last row under Lessons is "Lesson 4", "3 more hours to book".
-3. Full form, Enrollments, "Mark complete". **Pass looks like:** first, in amber, "Mia has 3 of 6 driving hours." and "A minor can't get the DMV certificate before 6 hours."; the button says "Complete with 3 of 6 hours". Cancel.
+3. Full record, Enrollments, "Mark complete". **Pass looks like:** first, in amber, "Mia has 3 of 6 driving hours." and "A minor can't get the DMV certificate before 6 hours."; the button says "Complete with 3 of 6 hours". Cancel.
 4. Book a lesson. **Pass looks like:** "2 lessons left, 3 hours" at the top; after a 2-hour lesson "1 lesson left to book, 1 hour".
 5. Give the student six hours. **Pass looks like:** a full green circle, "All hours done", Finish.
 6. An adult. **Pass looks like:** as before, with the small word "done" in the circle.
@@ -4526,11 +4526,34 @@ Known, and older than this: the seven day buttons are 37px wide at 320px (62px h
 **Automated, server** (`TEST_DATABASE_URL` set, a real database): `cd backend && npx vitest run certificateRealHours canonicalCertificate completeOnce approvalsRealDb otherSchoolHours`. Every fingerprint is checked with a second, separate way of making it, written in the test, from the line read back from the database. The tests "at the same moment" run twenty rounds each. `canonicalCertificate.test.ts` (version 1, byte for byte) may never change.
 
 **By hand**, on the local copy (`npm run local-env`), as the owner, with the checks of ARCHITECTURE.md §125:
-1. A student with 3 of 6 hours: Full form, Enrollments, Mark complete, and confirm the warning. Check the completed program. **Pass looks like:** required 6.00, taught 3.00, elsewhere 0.00, total 3.00, "the same".
+1. A student with 3 of 6 hours: Full record, Enrollments, Mark complete, and confirm the warning. Check the completed program. **Pass looks like:** required 6.00, taught 3.00, elsewhere 0.00, total 3.00, "the same".
 2. A student with 4 hours here and 2 from another school: Mark complete. **Pass looks like:** 6.00, 4.00, 2.00, 6.00.
 3. Certificates: record one for each and check them. **Pass looks like:** the same figures, "the same".
 4. Void the first one with a replacement. **Pass looks like:** both certificates still check, each with its own line; the replacement names the first in `reissueOfCertificateId`.
 5. Look at both students, their History, Certificates and Approvals. **Pass looks like:** nothing that wasn't there before.
+
+### 2.168 The "…" menu of a student (feat/student-menu)
+
+**Automated, server** (`TEST_DATABASE_URL` set, a real database): `cd backend && npx vitest run studentCanDelete studentDelete studentOverview`. For everything that blocks a delete, the answer in the list, the answer on the student's page and the real delete agree. It also fails when a table with a foreign key to students isn't in the rule.
+
+**Automated, app:** `cd frontend && npx vitest run studentMenu Students Student tokens`.
+- `studentMenu.test.tsx`: what is in it, for 14 kinds of student, four roles and four places; Call, Text, Email and Copy; the keyboard into each action and back; Back; a double tap; no other student's people.
+- `tokens.test.ts`: contrast on the menu's glass, over black and white, light and dark, for every test color.
+
+**In a real browser**, on the local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`):
+```
+cd frontend
+psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/student-menu-fill.sql
+npx playwright test -c playwright.student-menu.config.ts --trace off
+```
+320 to 1920px, 100% and 200% text, the four places, a phone on its side, the last row, Back, keyboard, Copy, less motion. `E2E_SHOTS=<folder>` saves pictures.
+
+**By hand**, as the owner:
+1. On a phone, open a student and tap "…". **Pass looks like:** a card near the bottom with the name on top, the page behind it soft. Back closes it, and the student is still there.
+2. Tap Call. **Pass looks like:** the guardians first for a minor, each with a round button that starts the call. Tap Call again: they are gone.
+3. On a laptop, Call and then "Copy". **Pass looks like:** the button says "Copied", and the number can be pasted.
+4. Open "…" of a student with a lesson or payment. **Pass looks like:** no Delete. Add a student, with nothing else: Delete is there, in red, and works.
+5. Sign in as `staff@example.com`: no "Mark complete", "Waive", "Drop student" or "Delete". As `viewer@example.com`: only Call, Text and Email, and no money.
 
 ---
 

@@ -461,6 +461,7 @@ export interface Student {
   // convention as progress/needsGuardian/activeEnrollment above.
   hasOutstandingFee?: boolean; // At least one 'outstanding' fee_flags row for this student
   outstandingFeeAmount?: number; // Sum of those flags' amounts - listed-then-summed here, never a stored total
+  outstandingFeeReasons?: string[]; // What each of those flags is for ('no_show', 'late_cancellation'), one per flag
   // This minor's primary linked guardian (or an arbitrary one if none is
   // marked primary), for the Contact column's guardian-contact fallback
   // and the clickable-guardian-name display. undefined for adults and for
@@ -566,6 +567,9 @@ export interface StudentStepFields {
   scheduledDrivingLessons: number;
   // The no-show follow-up nobody dismissed (POST /dashboard/alerts/:id/dismiss).
   noShowAlert: { notificationId: string; date: string } | null;
+  // Whether deleteStudent would delete them (§126). Owner and admin only:
+  // for anyone else the field isn't there.
+  canDelete?: boolean;
 }
 
 export interface StudentOverviewCounts {

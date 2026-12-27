@@ -1,7 +1,7 @@
 import React from 'react';
 import type { OverviewStudent, StudentNextStep } from '@/api/students';
-import { ActionMenu, type ActionMenuItem } from '@/components/common';
 import { Button } from '@/components/common/Button';
+import { StudentMenu, type StudentMenuContent } from '@/components/students/menu/StudentMenu';
 import { STEP_WORD, type CardView } from '@/utils/studentCards';
 import { ProgressRing } from './ProgressRing';
 import { lineClass, moneyClass, STEP_COLOR } from './stepColor';
@@ -10,7 +10,7 @@ import { lineClass, moneyClass, STEP_COLOR } from './stepColor';
 export interface ShownStudent {
   student: OverviewStudent;
   view: CardView;
-  menu: ActionMenuItem[];
+  menu: StudentMenuContent;
 }
 
 export interface ListActions {
@@ -98,7 +98,7 @@ export const StudentCard: React.FC<ShownStudent & ListActions> = (props) => {
       </div>
       {/* 44px wide without taking the name's room: its empty sides lie in the gap and in the card's edge. */}
       <div className={`relative z-[1] row-start-1 -ml-3 -mr-3.5 lg:absolute lg:right-1 lg:top-0 lg:col-auto lg:row-auto lg:m-0 ${two ? 'col-start-3 -mt-1 self-start' : 'col-start-4 row-span-2'}`}>
-        <ActionMenu label={`More actions for ${view.name}`} items={menu} triggerClassName="h-11 w-11" />
+        <StudentMenu named menu={menu} triggerClassName="h-11 w-11" />
       </div>
     </li>
   );
@@ -116,7 +116,7 @@ export const StudentRow: React.FC<ShownStudent & ListActions> = (props) => {
       </div>
       {view.money && <p data-testid="money" className={`max-w-[40%] text-right text-sm ${moneyClass(view)}`}>{view.money}</p>}
       <div className="relative z-[1] -ml-2">
-        <ActionMenu label={`More actions for ${view.name}`} items={menu} triggerClassName="h-11 w-11" />
+        <StudentMenu named menu={menu} triggerClassName="h-11 w-11" />
       </div>
     </li>
   );

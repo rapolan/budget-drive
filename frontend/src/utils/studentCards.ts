@@ -9,7 +9,7 @@ import type { FeeFlagHistoryEntry } from '@/api/feeFlags';
 import type { Lesson, Student, StudentProgress } from '@/types';
 import { calculateAge } from './age';
 import { getCloseOutReasonLabel } from './closeOutReasons';
-import { hoursCount, hoursLine, hoursReached, lessonsDone, lessonsLine } from './drivingHours';
+import { hoursCount, hoursLine, hoursReached, hoursWords, lessonsDone, lessonsLine } from './drivingHours';
 import { feeKindLabel } from './feeFlagLabels';
 import { formatMoney } from './moneyFormat';
 import { isReadyToMarkComplete, isReadyToMarkDeComplete } from './studentActionEligibility';
@@ -17,6 +17,9 @@ import { getCloseOutLabel } from './studentStatus';
 import { addCalendarDays, daysBetween, format12Hour, parseLocalDate, toDateOnlyString } from './timeFormat';
 
 export const STEP_WORD: Record<StudentNextStep, string> = { call: 'Call', pay: 'Pay', book: 'Book', add: 'Add', finish: 'Finish' };
+
+const small = (words: string) => words[0].toLowerCase() + words.slice(1);
+const capital = (words: string) => words[0].toUpperCase() + words.slice(1);
 
 export const studentName = (student: Pick<Student, 'firstName' | 'lastName' | 'fullName'>): string =>
   [student.firstName, student.lastName].filter(Boolean).join(' ') || student.fullName;
@@ -99,6 +102,12 @@ export function unpaidFeeWords({ hasOutstandingFee, outstandingFeeAmount = 0 }: 
   if (!hasOutstandingFee) return null;
   if (fees && fees.length > 1) return `${fees.length} fees not paid, ${dollars(outstandingFeeAmount)}`;
   return `${dollars(outstandingFeeAmount)} ${fees?.length === 1 ? `${feeKindLabel(fees[0].reason)} ` : ''}fee not paid`;
+}
+
+/** "No-show fee", or "2 fees". */
+export function feeKindWords({ outstandingFeeReasons: reasons = [] }: OverviewStudent): string {
+  if (reasons.length > 1) return `${reasons.length} fees`;
+  return reasons[0] ? `${capital(feeKindLabel(reasons[0]))} fee` : 'Unpaid fee';
 }
 
 export interface Ring {
@@ -248,6 +257,15 @@ export function completable(student: OverviewStudent): { enrollmentId: string; p
   ];
 }
 
+/** Of a program that can be marked complete: "All 6 hours done", and which program it is. */
+export function completedWords({ progress, deEnrollment }: OverviewStudent, program: 'btw' | 'de'): { title: string; of: string } {
+  if (program === 'btw') return { title: progress?.track === 'hours' ? `All ${hoursWords(progress.hoursRequired)} done` : 'Lessons done', of: 'Behind the wheel' };
+  const hours = Number(deEnrollment?.manualCompletedHours ?? 0);
+  // Online the app doesn't know when they are done, only the hours somebody wrote down.
+  const online = hours > 0 ? `Online class, ${hoursWords(hours)}` : 'Online class';
+  return { title: deEnrollment?.deDeliveryMode === 'online' ? online : 'All class days attended', of: 'Driver education' };
+}
+
 /** After marking as contacted: what still keeps the reason there. */
 export const contactedWords = (student: OverviewStudent): string =>
   student.noShowAlert
@@ -271,7 +289,6 @@ export function whenWords(lesson: { date: string | Date; startTime: string }, to
 export const fullDayWords = (date: string, today: string): string =>
   `${parseLocalDate(date).toLocaleDateString('en-US', { weekday: 'short' })}, ${dayWords(date, today)}`;
 
-const small = (words: string) => words[0].toLowerCase() + words.slice(1);
 
 /** The programs a student is in now and how far they are: "Behind the wheel, 2 lessons done". Counted hours have a line of their own (§122). */
 function programsNow(student: OverviewStudent, today: string): string[] {

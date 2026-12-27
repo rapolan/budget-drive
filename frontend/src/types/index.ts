@@ -300,6 +300,8 @@ export interface Student {
   // convention as progress/needsGuardian/activeEnrollment above.
   hasOutstandingFee?: boolean;
   outstandingFeeAmount?: number;
+  // What each of those fees is for ('no_show'), one per fee.
+  outstandingFeeReasons?: string[];
   // This minor's primary linked guardian, for the Contact column's
   // guardian-contact fallback and the clickable-guardian-name display.
   // undefined for adults and for minors with zero linked guardians.

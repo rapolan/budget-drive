@@ -1319,7 +1319,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     (isEditingExternalDe && isChanged({ externalDeCompleted, externalDeCompletedDate, externalDeProvider }, externalDeOnFile));
 
   const { close, leaveFor, dialog } = useFormDialog({
-    label: student ? `Full form of ${student.fullName}` : 'Add a student',
+    label: student ? `Full record of ${student.fullName}` : 'Add a student',
     // Added: what is on the screen is saved.
     dirty: isEditing
       ? (openedWith.current.firstName !== undefined && changedFields().length > 0) || guardianTyped || tabTyped

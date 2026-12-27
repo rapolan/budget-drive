@@ -13,6 +13,7 @@ import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone, tenantToday, daysBetweenTenantDates, tenantLocalDateSql } from '../utils/tenantTime';
 import { computeStudentProgress, calculateAge, minutesIn } from './studentProgressService';
 import { loadMinutesElsewhere, loadOtherSchoolHours, minutesThatCount } from './otherSchoolHoursReads';
+import { loadDeleteBlockers, type DeleteBlocker } from './studentDeleteRule';
 import { recordAudit } from './auditService';
 import { countGuardiansForStudentsBatch, getGuardiansForStudentsBatch, getGuardiansForStudent, StudentGuardianLink } from './studentGuardianService';
 import { getOutstandingFlagsForStudentsBatch, getOutstandingFlagsForStudent } from './feeFlagService';
@@ -326,6 +327,7 @@ async function attachProgress(students: Student[], tenantId: string): Promise<St
       ),
       hasOutstandingFee,
       outstandingFeeAmount,
+      outstandingFeeReasons: outstandingFees.map((f) => f.reason),
       primaryGuardian: primaryGuardian
         ? {
             id: primaryGuardian.id,
@@ -585,6 +587,7 @@ export const getStudentById = async (
     hasCompletedInternalDe,
     hasOutstandingFee: outstandingFees.length > 0,
     outstandingFeeAmount: outstandingFees.reduce((sum, f) => sum + Number(f.amount), 0),
+    outstandingFeeReasons: outstandingFees.map((f) => f.reason),
     primaryGuardian: primaryGuardianRecord
       ? {
           id: primaryGuardianRecord.id,
@@ -1450,11 +1453,6 @@ export const updateStudent = async (
 export const STUDENT_HAS_RECORDS_MESSAGE =
   'This student has lesson, payment or certificate records, which must be kept. Archive the student instead.';
 
-export interface DeleteBlocker {
-  kind: string;
-  count: number;
-}
-
 const BLOCKER_LABELS: Record<string, [singular: string, plural: string]> = {
   lessons: ['a lesson', 'lessons'],
   payments: ['a payment', 'payments'],
@@ -1501,16 +1499,8 @@ export const STUDENT_HAS_RECORDS_CANNOT_ARCHIVE = 'STUDENT_HAS_RECORDS_CANNOT_AR
  * 13 CCR §344.32, docs/research/ca-dmv-recordkeeping.md) and payments are
  * append-only. See docs/ARCHITECTURE.md §66.
  *
- * Every student has at least one enrollment from creation (Constraint A),
- * so an enrollment only blocks when it is not empty. Empty means: still in
- * its initial state (status 'active', never completed / reopened /
- * withdrawn, no completion hash or ledger txid, no external-DE completion,
- * no manual hours, no payment arrangement) AND nothing hangs off it - no
- * lessons of any status, payments of any status, certificates, DE
- * attendance, cohort membership, fee flags or hours from another school
- * (removed ones too, §123). Student-level history also
- * blocks: invoices, payment plans, fee flags, lesson invites, follow-ups,
- * recurring lesson patterns, a converted lead, or any archive history.
+ * What counts as history is studentDeleteRule.ts, the same rule the "…" menu
+ * offers Delete by.
  *
  * Check and delete run in one transaction. The student row and all of its
  * enrollment rows are locked FOR UPDATE first, which conflicts with the
@@ -1534,7 +1524,7 @@ export const deleteStudent = async (
     await client.query('BEGIN');
 
     const studentResult = await client.query(
-      `SELECT id, archived_at, archive_hash, archive_held, archive_held_at
+      `SELECT id, archived_at
        FROM students
        WHERE id = $1 AND tenant_id = $2
        FOR UPDATE`,
@@ -1555,66 +1545,7 @@ export const deleteStudent = async (
 
     // Counts, not just yes/no, so the 409 can say exactly what must be kept
     // ("3 lessons and a withdrawn enrollment").
-    const historyResult = await client.query(
-      `SELECT
-         (SELECT count(*) FROM enrollments e
-          WHERE e.student_id = $1 AND e.tenant_id = $2 AND e.completed IS TRUE) AS completed_enrollments,
-         (SELECT count(*) FROM enrollments e
-          WHERE e.student_id = $1 AND e.tenant_id = $2 AND e.completed IS NOT TRUE AND e.status = 'withdrawn') AS withdrawn_enrollments,
-         (SELECT count(*) FROM enrollments e
-          WHERE e.student_id = $1 AND e.tenant_id = $2
-            AND e.completed IS NOT TRUE AND e.status <> 'withdrawn'
-            AND (
-              e.status <> 'active'
-              OR e.completed_at IS NOT NULL
-              OR e.completion_hash IS NOT NULL
-              OR e.ledger_txid IS NOT NULL
-              OR e.reopened_at IS NOT NULL
-              OR e.withdrawn_at IS NOT NULL
-              OR e.external_de_completed IS TRUE
-              OR COALESCE(e.manual_completed_hours, 0) <> 0
-              OR e.payment_arrangement_set_at IS NOT NULL
-              OR e.close_out_id IS NOT NULL
-            )) AS other_enrollments,
-         (SELECT count(*) FROM lessons l JOIN enrollments e ON e.id = l.enrollment_id
-          WHERE e.student_id = $1 AND e.tenant_id = $2) AS lessons,
-         (SELECT count(*) FROM payments p JOIN enrollments e ON e.id = p.enrollment_id
-          WHERE e.student_id = $1 AND e.tenant_id = $2) AS payments,
-         (SELECT count(*) FROM balance_write_offs w JOIN enrollments e ON e.id = w.enrollment_id
-          WHERE e.student_id = $1 AND e.tenant_id = $2 AND w.tenant_id = $2) AS write_offs,
-         (SELECT count(*) FROM certificates c JOIN enrollments e ON e.id = c.enrollment_id
-          WHERE e.student_id = $1 AND e.tenant_id = $2) AS certificates,
-         (SELECT count(*) FROM de_attendance a JOIN enrollments e ON e.id = a.enrollment_id
-          WHERE e.student_id = $1 AND e.tenant_id = $2) AS attendance,
-         (SELECT count(*) FROM de_cohort_enrollments ce JOIN enrollments e ON e.id = ce.enrollment_id
-          WHERE e.student_id = $1 AND e.tenant_id = $2) AS cohort,
-         (SELECT count(*) FROM other_school_hours h JOIN enrollments e ON e.id = h.enrollment_id
-          WHERE e.student_id = $1 AND e.tenant_id = $2 AND h.tenant_id = $2) AS other_school_hours,
-         (SELECT count(*) FROM fee_flags f
-          WHERE f.tenant_id = $2
-            AND (f.student_id = $1
-                 OR f.enrollment_id IN (SELECT e.id FROM enrollments e
-                                        WHERE e.student_id = $1 AND e.tenant_id = $2))) AS fee_flags,
-         (SELECT count(*) FROM invoices i WHERE i.student_id = $1 AND i.tenant_id = $2) AS invoices,
-         (SELECT count(*) FROM payment_plans pp WHERE pp.student_id = $1 AND pp.tenant_id = $2) AS payment_plans,
-         (SELECT count(*) FROM lesson_invites li WHERE li.student_id = $1 AND li.tenant_id = $2) AS lesson_invites,
-         (SELECT count(*) FROM follow_ups fu WHERE fu.student_id = $1 AND fu.tenant_id = $2) AS follow_ups,
-         (SELECT count(*) FROM recurring_lesson_patterns r WHERE r.student_id = $1 AND r.tenant_id = $2) AS recurring_patterns,
-         (SELECT count(*) FROM leads ld WHERE ld.converted_to_student_id = $1 AND ld.tenant_id = $2) AS converted_lead,
-         (SELECT count(*) FROM student_close_outs co WHERE co.student_id = $1 AND co.tenant_id = $2) AS close_outs`,
-      [id, tenantId]
-    );
-
-    const history = historyResult.rows[0] as Record<string, string | number>;
-    const blockers: DeleteBlocker[] = Object.entries(history)
-      .map(([kind, value]) => ({ kind, count: Number(value) }))
-      .filter((b) => b.count > 0);
-    const hasArchiveHistory =
-      student.archived_at !== null ||
-      student.archive_hash !== null ||
-      student.archive_held === true ||
-      student.archive_held_at !== null;
-    if (hasArchiveHistory) blockers.push({ kind: 'archive_history', count: 1 });
+    const blockers = (await loadDeleteBlockers(client, tenantId, [id])).get(id) ?? [];
 
     if (blockers.length > 0) {
       // Archive accepts a not-yet-archived student with a completed
@@ -1638,7 +1569,7 @@ export const deleteStudent = async (
       const canCloseOut =
         student.archived_at === null &&
         (enrollments.some((e) => e.status === 'active') ||
-          (Number(history.close_outs) === 0 && enrollments.some((e) => e.status === 'withdrawn' && !e.completed)));
+          (!blockers.some((b) => b.kind === 'close_outs') && enrollments.some((e) => e.status === 'withdrawn' && !e.completed)));
       logger.info('Student delete blocked: student has records that must be kept', {
         tenantId,
         studentId: id,

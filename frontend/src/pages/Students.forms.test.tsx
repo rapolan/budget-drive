@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { at, INSTRUCTORS, pick, setOpen } from '@/test/booking';
-import { book, findCard, installSchool, minor, money, openAt, pay, removeSchool, row, school, sent, setWidth, writes } from '@/test/studentsPage';
+import { book, findCard, installSchool, menuButton, minor, money, openAt, pay, removeSchool, row, school, sent, setWidth, writes } from '@/test/studentsPage';
 import { StudentPage } from './Student';
 import { StudentsPage } from './Students';
 
@@ -25,7 +25,7 @@ const press = (name: string | RegExp, area: HTMLElement = document.body) => act(
 const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 30)); });
 const form = (name: string | RegExp) => screen.findByRole('dialog', { name });
 const type = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
-const item = async (name: string) => act(async () => fireEvent.click(await screen.findByRole('menuitem', { name })));
+const item = async (name: string) => act(async () => fireEvent.click(menuButton(name)));
 
 beforeEach(() => {
   installSchool();
@@ -102,12 +102,12 @@ describe('Side by side: a form open while the window gets narrower keeps what wa
     expect(writes()).toEqual([]);
   });
 
-  it('the full form', async () => {
+  it('the full record', async () => {
     const side = await openSide();
     await press(/^More/, side);
-    await item('Full form');
+    await item('Full record');
     const notes = () => document.querySelector<HTMLTextAreaElement>('[name="student_notes_input"]')!;
-    await form('Full form of Samuel Ward');
+    await form('Full record of Samuel Ward');
     type(notes(), 'Typed by hand');
     act(() => setWidth(375));
     await settle();
@@ -122,8 +122,8 @@ describe('Back closes the form, and the page stays with its filter', () => {
     await press(/^To pay/);
     await waitFor(() => expect(screen.queryByText('Tia Track')).toBeNull());
     await press(/^More/, await findCard('Samuel Ward'));
-    await item('Full form');
-    await form('Full form of Samuel Ward');
+    await item('Full record');
+    await form('Full record of Samuel Ward');
     await settle();
     await back();
     await settle();
@@ -160,15 +160,15 @@ describe('Back closes the form, and the page stays with its filter', () => {
   });
 });
 
-describe('a guardian opened over the full form', () => {
+describe('a guardian opened over the full record', () => {
   it('Enroll another student asks before the form under it is left', async () => {
     school.guardians['s-layla-cook'] = [{ id: 'g1', firstName: 'Bert', lastName: 'Lee', phone: '(555) 010-0008', email: null, isPrimary: true, relationship: 'father' }];
     school.answers['GET /guardians/g1'] = { id: 'g1', firstName: 'Bert', lastName: 'Lee', phone: '(555) 010-0008', email: null };
     school.linked['g1'] = [{ ...school.rows[1], isPrimary: true }];
     openAt(pages, '/students');
     await press(/^More/, await findCard('Layla Cook'));
-    await item('Full form');
-    await form('Full form of Layla Cook');
+    await item('Full record');
+    await form('Full record of Layla Cook');
     const notes = () => document.querySelector<HTMLTextAreaElement>('[name="student_notes_input"]')!;
     type(notes(), 'Typed by hand');
     await act(async () => fireEvent.click(await screen.findByRole('button', { name: /^Bert Lee/ })));
@@ -188,7 +188,7 @@ describe('a guardian opened over the full form', () => {
   });
 });
 
-describe('booking from the full form', () => {
+describe('booking from the full record', () => {
   it.each(['classroom', 'road_test_prep'])('booking again from an older %s lesson is behind the wheel, at the price of the school (§119)', async (lessonType) => {
     school.instructors = INSTRUCTORS;
     setOpen([at('2026-12-29', '10:00')]);
@@ -196,8 +196,8 @@ describe('booking from the full form', () => {
     openAt(pages, '/students');
     await findCard('Layla Cook');
     await press('More actions for Layla Cook');
-    await item('Full form');
-    const record = await form('Full form of Layla Cook');
+    await item('Full record');
+    const record = await form('Full record of Layla Cook');
     await settle();
     await press(/^Book Lesson/, record);
     await form('Book a lesson for Layla Cook');

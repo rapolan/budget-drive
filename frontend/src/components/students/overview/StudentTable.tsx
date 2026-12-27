@@ -1,6 +1,6 @@
 import React from 'react';
-import { ActionMenu } from '@/components/common';
 import { AuditColumn } from '@/components/common/AuditColumn';
+import { StudentMenu } from '@/components/students/menu/StudentMenu';
 import { StudentProgressBar } from '@/components/students/StudentProgressBar';
 import { programWords, otherFlags } from '@/utils/studentCards';
 import { getStudentContactDisplay } from '@/utils/studentContact';
@@ -58,7 +58,7 @@ export const StudentTable: React.FC<{ students: ShownStudent[] } & ListActions> 
                   ) : (
                     <p data-student={student.id} tabIndex={-1} className="min-w-0 flex-1 break-words text-[15px] font-semibold text-tx-primary focus:outline-none">{view.name}</p>
                   )}
-                  <ActionMenu label={`More actions for ${view.name}`} items={menu} triggerClassName="h-11 w-11" />
+                  <StudentMenu named menu={menu} triggerClassName="h-11 w-11" />
                 </div>
               </td>
               <td className="break-words">

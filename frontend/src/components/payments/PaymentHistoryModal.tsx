@@ -105,7 +105,7 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
   });
   const writeOffs = writeOffsData?.data ?? [];
 
-  // Over a student's full form, Back and Escape close this first (§116).
+  // Over a student's full record, Back and Escape close this first (§116).
   useFormPart({ dirty: false, onClose }, isOpen);
 
   if (!isOpen) return null;

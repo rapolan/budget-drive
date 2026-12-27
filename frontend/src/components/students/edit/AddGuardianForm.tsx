@@ -26,7 +26,7 @@ const Candidate: React.FC<{ of: GuardianCandidate; onPick: () => void }> = ({ of
   </li>
 );
 
-/** Somebody new, or somebody on file already: the same calls and the same check as in the full form. */
+/** Somebody new, or somebody on file already: the same calls and the same check as in the full record. */
 export const AddGuardianForm: React.FC<GuardianPageProps> = (page) => {
   const { student, guardians, onDone, onBack, onClose } = page;
   const [picked, setPicked] = useState<Guardian | null>(null);

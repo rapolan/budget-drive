@@ -24,8 +24,10 @@ import { resolveTenantTimezone, tenantLocalDateSql, tenantToday, zonedWallClockT
 import { countsAsDrivingSql } from '../utils/drivingLessons';
 import { dateOnly } from '../utils/instructorStudentView';
 import { LessonFacts, NextStepResult, nextStepFor, NO_LESSONS } from '../utils/studentNextStep';
+import { poolQueryable } from './balanceService';
 import { studentLifecycleSql } from './closeOutRecords';
 import { getStudentsWithActiveNoShowAlert } from './dashboardService';
+import { loadDeleteBlockers } from './studentDeleteRule';
 import { calculateAge } from './studentProgressService';
 import { getStudentsByInstructor, getStudentsForOverview } from './studentService';
 import { getTenantSettings } from './tenantService';
@@ -274,9 +276,18 @@ const SORTS: Record<OverviewFilters['sort'], (a: Entry, b: Entry) => number> = {
  * `instructor` set (even without an id inside the object): an instructor
  * asks. They get their own students only, and nothing in the answer comes
  * from money, birth dates or guardians - what §72 hides from them.
+ * `mayDelete`: an owner or admin asks, and only they hear who can be deleted.
  */
 interface OverviewViewer {
   instructor?: { instructorId: string | undefined };
+  mayDelete?: boolean;
+}
+
+/** `canDelete` of these students (§126), or nothing for who may not delete. */
+async function loadCanDelete(tenantId: string, { mayDelete }: OverviewViewer, studentIds: string[]) {
+  if (!mayDelete) return () => ({});
+  const blockers = await loadDeleteBlockers(poolQueryable, tenantId, studentIds);
+  return (id: string) => ({ canDelete: !blockers.has(id) });
 }
 
 /** What the rule looks at: of the whole school, or of one student. */
@@ -371,8 +382,11 @@ export async function getOverviewOfStudent(
 ): Promise<StudentOverview['rows'][number] | null> {
   const student = (await loadStudents(tenantId, viewer, { ids: [studentId] })).find((s) => s.id === studentId);
   if (!student) return null;
-  const { stepOf, fieldsOf } = await loadStepFacts(tenantId, viewer, studentId);
-  return { student, step: fieldsOf(studentId, stepOf(student)) };
+  const [{ stepOf, fieldsOf }, canDeleteOf] = await Promise.all([
+    loadStepFacts(tenantId, viewer, studentId),
+    loadCanDelete(tenantId, viewer, [studentId]),
+  ]);
+  return { student, step: { ...fieldsOf(studentId, stepOf(student)), ...canDeleteOf(studentId) } };
 }
 
 export async function getStudentOverview(
@@ -444,7 +458,11 @@ export async function getStudentOverview(
 
   // Only the light lists still need their rows read.
   const missing = cut.filter((e) => !e.student).map((e) => e.id);
-  const read = new Map((await getStudentsForOverview(tenantId, { ids: missing })).map((s) => [s.id, s]));
+  const [late, canDeleteOf] = await Promise.all([
+    getStudentsForOverview(tenantId, { ids: missing }),
+    loadCanDelete(tenantId, viewer, cut.map((e) => e.id)),
+  ]);
+  const read = new Map(late.map((s) => [s.id, s]));
 
   const lifecycle = schoolLifecycle ?? { active: 0, dropped: 0, completed: 0, archived: 0 };
   if (instructor) for (const { student } of loaded) lifecycle[student!.lifecycleStatus ?? 'active']++;
@@ -453,7 +471,10 @@ export async function getStudentOverview(
     rows: cut.flatMap((entry) => {
       const student = entry.student ?? read.get(entry.id);
       if (!student) return []; // deleted between the two reads
-      return { student, step: { ...fieldsOf(entry.id, entry.step), nextLesson: entry.nextLesson ?? null } };
+      return {
+        student,
+        step: { ...fieldsOf(entry.id, entry.step), nextLesson: entry.nextLesson ?? null, ...canDeleteOf(entry.id) },
+      };
     }),
     total,
     counts: {

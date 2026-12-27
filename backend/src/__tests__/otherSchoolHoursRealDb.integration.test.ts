@@ -224,7 +224,8 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: hours from another school', ()
       await add(await seed([[120]]));
       const seen = vi.spyOn(appPool, 'query');
       await get(school, '/students/overview?limit=100');
-      expect(seen.mock.calls.filter(([sql]) => String(sql).includes('other_school_hours'))).toHaveLength(1);
+      // The hours themselves, and once more in the rule for deleting (studentDeleteRule.ts).
+      expect(seen.mock.calls.filter(([sql]) => String(sql).includes('other_school_hours'))).toHaveLength(2);
       seen.mockRestore();
     });
 

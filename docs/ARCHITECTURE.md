@@ -2217,7 +2217,7 @@ Details:
 
 So a student with lessons and payments disappeared together with all of them, and the response said "Student deleted successfully". When a non-cascading key blocked it (`certificates.enrollment_id`, `payment_adjustments.payment_id`, `vehicle_mileage_log.lesson_id`, `blockchain_records`, `leads.converted_to_student_id`), the user got a bare 500, and `Students.tsx` swallowed it ("nothing happens"). The route also had no role gate, so any member, viewer included, could delete.
 
-**What counts as history** (`studentService.deleteStudent`). Every student has one enrollment from creation (Constraint A), so an enrollment blocks only when it is not empty. Any one of these gives a 409:
+**What counts as history** (`studentDeleteRule.ts`, §126). Every student has one enrollment from creation (Constraint A), so an enrollment blocks only when it is not empty. Any one of these gives a 409:
 - **An enrollment that has left its initial state:** `status <> 'active'`, `completed`, `completed_at`, `completion_hash`, `ledger_txid`, `reopened_at`, `withdrawn_at`, `external_de_completed`, non-zero `manual_completed_hours`, or `payment_arrangement_set_at`.
 - **Anything under an enrollment:** lessons (any status, including cancelled and no-show), payments (any status, including voided or refunded), certificates (issued or void), DE attendance, cohort membership, or fee flags.
 - **Anything on the student:** invoices, payment plans, fee flags, lesson invites, follow-ups, recurring lesson patterns, a converted lead (`leads.converted_to_student_id`), or archive history (`archived_at`, `archive_hash`, `archive_held`, `archive_held_at`).
@@ -2240,7 +2240,7 @@ A foreign-key insert (a lesson, payment, certificate, invite and so on) takes `F
 - Owner/admin only: `requireRole('owner', 'admin')` on the route itself, never `router.use` (§28).
 
 **Frontend** (`components/students/DeleteStudentDialog.tsx`, opened from the Students list):
-- **Delete action:** shown to owner/admin only.
+- **Delete action:** shown to owner/admin only, and since §126 only when the server would allow it.
 - **Confirm step:** *"Permanently delete this student? This can't be undone."* Nothing is sent until "Delete permanently" is clicked.
 - **409, can archive:** the server's message plus **Archive instead**, which uses the existing `POST /students/:id/archive`.
 - **409, cannot archive:** the server's message, then: *"This student has records that must be kept, so they can't be deleted or archived yet. If they've stopped training, open the student and Withdraw their enrollment (the reason is recorded). If this is a duplicate, contact support."* Below it, **Open student record**, which opens the record on its Enrollments tab, where the existing Withdraw flow is. There is no Archive button, because the dialog never shows a button that would fail.
@@ -2386,17 +2386,12 @@ Close-outs and write-offs count as history: a student with either can never be d
   - Notify.
 - **Where Close out starts** (owner/admin only, and only when `closeOutAvailable`):
   - the student record's header (**Close out**, next to Book Lesson);
-  - the Students list's per-student **More (⋯)** menu;
+  - the student's **⋯** menu, as "Drop student" (§126);
   - Payments → Who owes you;
   - the blocked-delete dialog (**Close out instead**).
 - `CloseOutPanel` (record, Enrollments tab) is the close-out's history: who, when and why, the standalone write-off, and the write-off list with **Reverse**.
-- **Student actions are one menu** (`common/ActionMenu`, a WAI-ARIA menu button), identical in the card and table views:
-  - Edit and Book lesson (every role that sees the list);
-  - Close out (owner/admin, when available);
-  - Delete (owner/admin).
-
-  It replaced the scattered per-row Edit, Book and Delete icons, and the card view gains Delete. The quick status buttons (mark contacted, mark complete, fees paid or waived) stay on the row. The card keeps its primary **Book** button.
-- **Menu behaviour:**
+- **Student actions are one menu.** What is in it, and how it looks and behaves, is §126 now. The menus on Payments still use `common/ActionMenu`. It replaced the scattered per-row Edit, Book and Delete icons, and the card view gains Delete. The quick status buttons (mark contacted, mark complete, fees paid or waived) stay on the row. The card keeps its primary **Book** button.
+- **Menu behaviour** (`common/ActionMenu`, on Payments):
   - Keyboard: Enter, Space or ↓ opens it on the first item; ↑ ↓ Home End move; Escape closes and returns focus; Tab closes.
   - Touch: a 40px trigger and 44px rows. The menu is clamped inside the viewport and flips above when there's no room below.
   - It's portaled, so table overflow never clips it.
@@ -4489,7 +4484,7 @@ Tests: TESTING.md §2.151.
 |---|---|
 | A name, card or row on Students, its search, the Call panel's "Open student", the search on Home, the permit warning on Home, Lessons "Open student", Payments "View student record" | `/students/:id` |
 | Old links with `state: { openStudentId }` | `StudentsPage` sends them on with `replace`, so Back doesn't land on the link again |
-| "Edit" in the "…" menu, and "Add" on a card | a panel for that part, or the form (§112) |
+| "Edit contact info" in the "…" menu, and "Add" on a card | a panel for that part, or the form (§112) |
 
 - The address holds only the id. Nothing about the student goes into the address or the browser's storage.
 - **Back** is one step back in the history, or `/students` when the page was opened by its address. Students, Lessons and Payments keep what was on them with `useSamePlace` (§104), in memory only: open "Quiet", the search, the day, the filters, the scroll position. The pages already loaded are still in the query cache (kept for an hour).
@@ -4511,7 +4506,7 @@ The student as above, and with `useStudentParts` (`components/students/page/useS
 
 | | |
 |---|---|
-| `components/students/overview/useStudentForms.tsx` | every form, dialog and the "…" menu of a student, one at a time |
+| `components/students/overview/useStudentForms.tsx` | every form and dialog of a student, one at a time, and what is in the "…" menu (`menuFor`; the menu itself is `StudentMenu`, §126) |
 | `hooks/useFollowUp.ts` | "Mark as contacted" and "Dismiss no-show follow-up", one request each |
 | `utils/studentCards.ts` | the ring, the balance, the reason, the days: the same words as on the cards. New: `whoWords`, `balanceWords`, `unpaidFeeWords`, `lessonToBook`. Counted hours have a line of their own (§122) |
 | `utils/balanceText.ts` | `creditCanBeRefunded`, `debtCanBeWrittenOff`, also used by the Balance box |
@@ -4536,12 +4531,12 @@ Tests: TESTING.md §2.152.
 
 | Opened by | Opens |
 |---|---|
-| "Edit" at Contact and address, "Edit" in the "…" menu (also on Students) | `ContactPanel`: name, phone, email, both addresses, both emergency contacts, guardians |
+| "Edit" at Contact and address, "Edit contact info" in the "…" menu (also on Students) | `ContactPanel`: name, phone, email, both addresses, both emergency contacts, guardians |
 | "Edit" at Permit and DMV, "Add" for a missing birth date | `PermitPanel`: birth date, permit number and dates, training hours |
 | "Edit" at Notes | `NotesPanel` |
 | "Add" for a missing guardian | `ContactPanel`, on "Add a parent or guardian" |
 | "Edit" at Programs, "Add" without a program | `StudentModal` on Enrollments, as before |
-| "Full form" in the "…" menu (owner, admin, staff) | `StudentModal` on Details |
+| "Full record" in the "…" menu (owner, admin, staff) | `StudentModal` on Details |
 
 `StudentModal` still creates students and does programs, turning 18, fees, archive and hold.
 
@@ -4566,7 +4561,7 @@ Editing someone who also belongs to another student names that student. The Save
 ### Also changed
 
 - **Ring:** a completed program is a full green ring with a check mark, read out as "Program completed", on the cards, in the list and on the page. "Completed" comes from the server's `progress` or `lifecycleStatus`, which send no lesson count. Dropped students keep theirs.
-- **Archived:** no "Book lesson" in the "…" menu, on both pages.
+- **Archived:** no "Book a lesson" in the "…" menu.
 - **Lesson window:** its buttons wrap, so "Cancel lesson" is on the screen at 320px.
 - **Order of the page:** laptop left Lessons, Notes, Payments, History; right Contact, Permit, Programs. Phone: Notes directly after Lessons, with the start of the note.
 
@@ -4576,14 +4571,14 @@ Tests: TESTING.md §2.153.
 
 ---
 
-## 113. The second emergency contact, and the full form saves only what changed (fix/second-emergency-contact)
+## 113. The second emergency contact, and the full record saves only what changed (fix/second-emergency-contact)
 
-**Before:** the second emergency contact was saved, but every read sent it as `emergencyContact_2FirstName`, `emergencyContact_2LastName` and `emergencyContact_2Phone`, because `snakeToCamel` skipped a "_" before a digit. No page knew those names, so none showed it. The full form (`StudentModal`) took it for empty and sent `''` for all three with every save, which erased it.
+**Before:** the second emergency contact was saved, but every read sent it as `emergencyContact_2FirstName`, `emergencyContact_2LastName` and `emergencyContact_2Phone`, because `snakeToCamel` skipped a "_" before a digit. No page knew those names, so none showed it. The full record (`StudentModal`) took it for empty and sent `''` for all three with every save, which erased it.
 
 **Now:**
 
 - **Names.** `snakeToCamel` converts "_" before a letter or a digit. Checked in the schema and in every query: only `students.emergency_contact_2_first_name`, `_last_name` and `_phone` have "_" before a digit, so no other answer changed. `camelToSnake` (which nothing calls) is its exact way back, also for `address_line1`. `caseConversion.test.ts` takes every column of every migration there and back.
-- **The full form sends only what was changed** when a student exists, with the helpers of the panels (§112): the comparison of `useEditForm` and the body of `changesOf`. Emptied is `null`. Nothing changed: it closes without a request. It compares with the student as the form opened, so it never puts back what a colleague changed meanwhile. Creating a student is unchanged.
+- **The full record sends only what was changed** when a student exists, with the helpers of the panels (§112): the comparison of `useEditForm` and the body of `changesOf`. Emptied is `null`. Nothing changed: it closes without a request. It compares with the student as the form opened, so it never puts back what a colleague changed meanwhile. Creating a student is unchanged.
 - **The form also shows a second contact when there is no first one.**
 
 ### An email another student has
@@ -4597,7 +4592,7 @@ Tests: TESTING.md §2.153.
 
 ### What was erased
 
-Nothing is restored or guessed. The app keeps no copy of the old values, so a contact that the full form erased cannot be brought back from it. A backup (§75) from before that save would still have it. A contact that was never overwritten shows again by itself.
+Nothing is restored or guessed. The app keeps no copy of the old values, so a contact that the full record erased cannot be brought back from it. A backup (§75) from before that save would still have it. A contact that was never overwritten shows again by itself.
 
 A browser tab that was opened before this version still runs the old form, and can still erase a contact until it is reloaded.
 
@@ -5064,9 +5059,9 @@ None is ever below 0. The minutes done are added up in one place (`done` there),
 | Way to complete behind the wheel | Warning |
 |---|---|
 | Finish on a card, in the list, in Side by side or on the student's page | in `FinishDialog`; only offered when the hours are reached, so it shows when a lesson was corrected meanwhile |
-| "Mark complete" in the three dots of the same places | the same dialog |
-| Full form, Enrollments, "Mark complete" (also reached from the button at the top of the form) | yes: this is where it can be done with too few hours |
-| Full form, Progress, "Mark program complete" for somebody who turned 18 | yes |
+| "Mark complete" in the green card of the three dots (§126), in the same places | the same dialog |
+| Full record, Enrollments, "Mark complete" (also reached from the button at the top of the form) | yes: this is where it can be done with too few hours |
+| Full record, Progress, "Mark program complete" for somebody who turned 18 | yes |
 
 Driver education has no driving hours and no warning: the Classroom page, the Enrollments tab, and "Complete & issue certificate" on Certificates.
 
@@ -5105,7 +5100,7 @@ Both lock the student and then the enrollment, as completing does, so there is n
 | Beside it | "1 lesson done here, 1 to go", "No lessons here yet, 2 to go"; without entries as in §122 |
 | Student's page, Lessons | each entry above our lessons, with a building instead of the check mark: "2 hours at another school", "Golden State Driving School, Nov 14", "Transcript on file". The last row is "Add hours from another school", only for students counted in hours |
 | Student's page, History | "Added 2 hours from Golden State Driving School today by ...", and the same for a removal |
-| Full form, Progress | the entries, read only |
+| Full record, Progress | the entries, read only |
 | Lesson invite | "Lesson: 1 of 2" counts what is left for us: the required hours less those from elsewhere |
 
 The form is `HoursElsewhereSheet`, the question before removing `RemoveHoursDialog`. The line "4 of 6 hours after this. 2 more to do." is a preview from the server's own `hoursCompleted` and `hoursToDo`.
@@ -5242,6 +5237,51 @@ The code of version 1 (`canonicalCertificateString`, `certificateFingerprint`) a
 **Not changed:** `certificates.completion_hash` (it has no hours), what is on a certificate, who may issue, the snapshots of requests (one that waited from before is approved as usual), voiding, reopening, every answer and every screen. No migration. `ledger_txid` stays empty.
 
 Tests: TESTING.md §2.167.
+
+## 126. The "…" menu of a student (feat/student-menu)
+
+**Before:** a narrow list of small words. On a phone it covered the student's name, it repeated buttons of the page, "Edit" and "Full form" didn't say how they differ, and Delete was offered for nearly everybody although the server refuses it (§66).
+
+**Now** `components/students/menu/StudentMenu.tsx`, the same in all four places: the student's page, Side by side, the Students cards and the Students list. `menuFor` in `useStudentForms.tsx` says what is in it. The menus on Payments stay `common/ActionMenu`.
+
+### What is in it
+
+A part with nothing in it isn't drawn.
+
+| Part | |
+|---|---|
+| The student | Below 1024px: the ring, the name, the ring's words (§122) and X. On a laptop only the name, and only on the cards and in the list (`named`) |
+| What needs doing | Green: a program that can be marked complete, one card each, by the rule and for the people of `finishItems` (§122). Amber: unpaid late or no-show fees, "Mark paid" (owner, admin, staff) and "Waive" (owner, admin). The kind comes from `outstandingFeeReasons` |
+| Call, Text, Email | `ContactPart.tsx`. The people open under the buttons, in the order of the Call panel: both use `useContacts` |
+| Actions | "Book a lesson" (cards and list, when no Book button is beside the dots, never archived), "Edit contact info" (§112), "Full record" (`StudentModal`), "No-show follow-up", "Archive or hold" (page and Side by side) |
+| Leaving | "Drop student" (§67), "Delete" (owner, admin, and `canDelete`) |
+
+- **Nothing is saved from the menu.** Every button opens the panel or dialog that existed. The menu gives the focus back to the dots first, so whatever opens next gives it back there too.
+- **"No-show follow-up"** opens the Call panel with "Dismiss no-show follow-up". It took the place of "Call, text or email" for that one thing. It is there for owner, admin and staff when there is a follow-up and Call isn't the next step; when it is, the button is in the Call panel and on the student's page.
+- **Calling** is `tel:`, `sms:` and `mailto:`, as in the Call panel. On a laptop the number is large and can be selected, with "Copy"; a refusal by the browser is said in words.
+- Guardians are asked for when the menu opens, by the student's id, so one student's menu can't show another's people. The student's own row doesn't wait for them.
+
+### Whether somebody can be deleted
+
+`backend/src/services/studentDeleteRule.ts` (`loadDeleteBlockers`) is the only place that says what blocks a delete. `deleteStudent` asks it inside its lock and refuses as before; `GET /students/overview` and `GET /students/:id/overview` ask it for `canDelete`.
+
+- `canDelete` is only in the answer for owner and admin.
+- One query for the whole page of students, never one each. With 200 students on one page it took 5.6 ms (median, local PostgreSQL); one at a time took 551 ms. Asking when the menu opens would cost a request per opening, and Delete would come in late.
+- The menu takes the answer when it opens and keeps it until it closes, so Delete never appears under a finger. It is a hint: `deleteStudent` checks everything again.
+- **A new table with a foreign key to students** must go into the rule. `studentCanDeleteRealDb.integration.test.ts` fails until it does.
+
+### How it behaves
+
+- It is a labelled `role="dialog"` with ordinary buttons and links. Tab and Shift+Tab work as anywhere, Up and Down go round it as an extra. The dots have `aria-haspopup="dialog"` and `aria-expanded`.
+- **Below 1024px** (`FloatingCard`): a card near the bottom over a blurred, darker page, with `FocusTrap` and a place in the history (§104). X, a tap beside it, Escape and Back close it. Too tall: it scrolls inside, under the student.
+- **From 1024px** (`Popover`): under the dots, or above them when there is no room below. The side is chosen once. It follows its button when the page scrolls and closes when the button leaves the screen. A press outside, Escape, or Tab past either end closes it. When the dots are in the left half of the window it opens to the right.
+- **A double tap** opens one dialog: `utils/secondTap.ts` swallows a second click at the same spot within 400ms, which would land on what has just opened.
+- **Look:** `.menu-glass`, `.menu-card`, `.menu-veil`, `.menu-sheet`, `.menu-in` in `index.css`. The glass is thicker than `.glass`, so that words keep 4.5:1 and icons 3:1 over any page and with any school color; `tokens.test.ts` works it out over black and over white. No blur (`@supports`) or less transparency asked for: a solid surface. Less motion asked for: no movement.
+- Delete is lit in light red and not in the school's color, on which red can't always be read.
+
+**Not changed:** who may do what, the dialogs, and what they save. No migration.
+
+Tests: TESTING.md §2.168.
 
 ---
 

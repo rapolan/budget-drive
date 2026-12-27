@@ -31,7 +31,7 @@ function parseDbUrl(url: string) {
   };
 }
 
-/** What the panel and the full form send, and what every answer must say. */
+/** What the panel and the full record send, and what every answer must say. */
 const SECOND = { emergencyContact2FirstName: 'Zebulon', emergencyContact2LastName: 'Quagmire', emergencyContact2Phone: '(555) 010-0299' };
 const FIRST = { emergencyContactFirstName: 'Wilhelmina', emergencyContactLastName: 'Xanthopoulos', emergencyContactPhone: '(555) 010-0188' };
 const TAKEN = 'Another student already has this email';
@@ -83,7 +83,7 @@ describe('real-Postgres: the second emergency contact (§113)', () => {
   const save = (id: string, body: object, role: Role = 'owner') => ask('put', `/students/${id}`, body, role);
   const newEmail = () => `${crypto.randomUUID()}@second.example.com`;
 
-  /** The full form's create (StudentModal): everything, empty text where nothing was typed. */
+  /** The full record's create (StudentModal): everything, empty text where nothing was typed. */
   const createBody = (over: object = {}) => ({
     fullName: 'Ada Adult', firstName: 'Ada', lastName: 'Adult', middleName: '', email: newEmail(), phone: '(555) 010-0001', dateOfBirth: '1990-05-05', address: '',
     addressLine1: '342 Test Ave', addressLine2: '', city: 'National City', state: 'CA', zipCode: '91950',
@@ -98,7 +98,7 @@ describe('real-Postgres: the second emergency contact (§113)', () => {
     return res.body.data.id;
   };
   /**
-   * The body the full form sent before §113, and an open tab still sends until
+   * The body the full record sent before §113, and an open tab still sends until
    * it is reloaded: every field of the answer it read, '' for what it didn't find.
    */
   const wholeForm = (s: Record<string, any>) => {
@@ -205,11 +205,11 @@ describe('real-Postgres: the second emergency contact (§113)', () => {
       expect(await onFile(id)).toEqual({ ...before, emergency_contact_2_phone: '(555) 010-0277' });
     });
 
-    it('two people: the notes from one, the address from the full form of the other; both are kept', async () => {
+    it('two people: the notes from one, the address from the full record of the other; both are kept', async () => {
       if (!TEST_DATABASE_URL) return;
       const id = await create(SECOND);
       const before = await onFile(id);
-      // The full form was open before the notes were saved, and sends its own change only.
+      // The full record was open before the notes were saved, and sends its own change only.
       expect((await save(id, { notes: 'Now prefers evenings.' }, 'staff')).status).toBe(200);
       expect((await save(id, { addressLine1: '9 New St', city: 'Chula Vista' }, 'owner')).status).toBe(200);
       expect(await onFile(id)).toEqual({ ...before, notes: 'Now prefers evenings.', address_line1: '9 New St', city: 'Chula Vista' });

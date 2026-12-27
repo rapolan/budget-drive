@@ -27,7 +27,7 @@ import jwt from 'jsonwebtoken';
  * Bodies are what the frontend sends: the worksheet entry from
  * frontend/src/api/certificateStock.ts newWorksheetEntry (every key, null
  * where empty, studentChanges null or only the changed keys), and the
- * student page's full form from StudentModal.tsx handleSubmit.
+ * student page's full record from StudentModal.tsx handleSubmit.
  *
  * Fake data only. Gated behind TEST_DATABASE_URL (early return per test).
  */

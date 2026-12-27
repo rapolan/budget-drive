@@ -90,6 +90,38 @@ describe.each(['light', 'dark'] as const)('tokens - %s', (mode) => {
     expect(contrastRatio(tokenHex('--border-strong-rgb'), tokenHex('--bg-surface-rgb'))).toBeGreaterThanOrEqual(3);
   });
 
+  it('the menu of a student (section 126) is readable on its glass, over a black page and a white one, for any color', () => {
+    const [r, g, b, alpha] = token('--menu-glass').match(/[\d.]+/g)!.map(Number);
+    const [cr, cg, cb, cardAlpha] = token('--menu-card').match(/[\d.]+/g)!.map(Number);
+    const hex = (...channels: number[]) => `#${channels.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+    const tints = [...plainCss().match(/\.menu-glass \{[^}]*\}/)![0].matchAll(/var\((--[\w-]+)\) \/ ([\d.]+)\)/g)];
+    expect(tints).toHaveLength(2);
+    for (const color of MANY_COLORS) {
+      applyAccent(color);
+      const [primary, soft] = [tokenHex('--color-primary-rgb'), tokenHex('--accent-soft-rgb')];
+      for (const page of ['#000000', '#ffffff']) {
+        for (const [, tint, strength] of tints) {
+          const glass = mixHex(tokenHex(tint), mixHex(hex(r, g, b), page, alpha), Number(strength));
+          const onCard = mixHex(hex(cr, cg, cb), glass, cardAlpha);
+          const where = `${color} over ${page}`;
+          // The student on top stands on the glass itself.
+          for (const text of ['--text-primary-rgb', '--text-secondary-rgb']) expect(contrastRatio(tokenHex(text), glass), `${text}, glass, ${where}`).toBeGreaterThanOrEqual(4.5);
+          for (const text of ['--text-primary-rgb', '--text-secondary-rgb', '--status-danger-text-rgb']) expect(contrastRatio(tokenHex(text), onCard), `${text}, card, ${where}`).toBeGreaterThanOrEqual(4.5);
+          // Icons, and the borders of Copy and Edit contact info (muted in dark).
+          for (const icon of [primary, tokenHex('--text-muted-rgb'), ...(mode === 'light' ? [tokenHex('--border-strong-rgb')] : [])]) expect(contrastRatio(icon, onCard), `icon ${icon}, ${where}`).toBeGreaterThanOrEqual(3);
+        }
+      }
+      // The lit row (Delete has the red tint of its own), and the pressed button.
+      expect(contrastRatio(tokenHex('--text-primary-rgb'), soft), `lit, ${color}`).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(primary, soft), `icon on a lit row, ${color}`).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(tokenHex('--text-secondary-rgb'), soft), `arrow on a lit row, ${color}`).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(tokenHex('--bg-surface-rgb'), primary), color).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrastRatio(tokenHex('--status-danger-text-rgb'), tokenHex('--status-danger-bg-rgb'))).toBeGreaterThanOrEqual(4.5);
+    // The amber card's white button.
+    expect(contrastRatio(tokenHex('--status-warning-bar-rgb'), tokenHex('--bg-surface-rgb'))).toBeGreaterThanOrEqual(3);
+  });
+
   it('the main button is the agreed near-black / near-white pair', () => {
     expect([tokenHex('--action-rgb'), tokenHex('--on-action-rgb')]).toEqual(
       mode === 'light' ? ['#0b1220', '#ffffff'] : ['#f8fafc', '#0b1220']

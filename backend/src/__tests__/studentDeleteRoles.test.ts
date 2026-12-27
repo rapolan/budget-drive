@@ -70,7 +70,10 @@ describe('DELETE /students/:id role gate and 409 shape', () => {
       .mockResolvedValueOnce(queryResult([])) // BEGIN
       .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID, archived_at: null, archive_hash: null, archive_held: false, archive_held_at: null }]))
       .mockResolvedValueOnce(queryResult([{ id: 'enr-1', completed: true }])) // enrollments FOR UPDATE
-      .mockResolvedValueOnce(queryResult([{ completed_enrollments: '1', lessons: '2', payments: '0' }])) // history counts
+      .mockResolvedValueOnce(queryResult([ // what must be kept, in any order
+        { student_id: STUDENT_ID, kind: 'lessons', n: '2' },
+        { student_id: STUDENT_ID, kind: 'completed_enrollments', n: '1' },
+      ]))
       .mockResolvedValueOnce(queryResult([])); // ROLLBACK
 
     const res = await request(app)
