@@ -490,6 +490,7 @@ test.describe('Month', () => {
             return line.right > cell.right || line.bottom > cell.bottom || e.getClientRects().length > 1;
           }).map((e) => e.closest('td')!.textContent));
           expect.soft(cut, `${size} ${name}: every line inside its day`).toEqual([]);
+          expect.soft(await barProblems(page), `${size} ${name} bars`).toEqual([]);
           if (size >= 1366) expect.soft(await scrolls(page), `${size} ${name}: fits without scrolling`).toBe(false);
           await page.screenshot({ path: `${OUT}/month-${size}-${name}-${scheme}.png`, fullPage: true });
         }
@@ -560,34 +561,151 @@ test.describe('Month', () => {
     }
   });
 
-  // The numbers of the two pictures, answered in place of the server's.
+  /** Lessons and open times of one's own, answered in place of the server's: `counts` from `first` on, `open` from `today` on. */
+  async function pretend(page: Page, size: Size, { first, today, counts, open: free, unmarked = {} }: { first: string; today: string; counts: number[]; open: number[]; unmarked?: Record<string, number> }) {
+    await toMonth(page, size);
+    const id = await page.locator('select[aria-label=Instructor] option').nth(1).getAttribute('value');
+    const dates = counts.map((_, i) => new Date(Date.parse(`${first}T00:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10));
+    const lessons = dates.flatMap((date, d) => Array.from({ length: counts[d] }, (_, n) => ({
+      id: `${date}-${n}`, studentId: 's', studentName: 'A B', instructorId: id, date, startTime: n % 2 && date === today ? '19:00:00' : '06:00:00', endTime: n % 2 && date === today ? '20:00:00' : '07:00:00',
+      status: date > today || (n % 2 && date === today) ? 'scheduled' : n / (date === today ? 2 : 1) < (unmarked[date] ?? 0) ? 'scheduled' : 'completed',
+    })));
+    const slots = free.flatMap((n, d) => Array.from({ length: n }, () => ({ instructorId: id, date: dates[dates.indexOf(today) + d], startTimeLocal: '15:00', endTimeLocal: '17:00' })));
+    await page.route('**/lessons/date-range*', (route) => route.fulfill({ json: { success: true, data: lessons } }));
+    await page.route('**/find-slots', (route) => route.fulfill({ json: { success: true, data: slots } }));
+    await page.context().route('**/tenant/settings', async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.data.onboardingCompletedAt ??= '2026-01-01T00:00:00.000Z';
+      Object.assign(body.data.tenantNow ?? body.tenantNow, { today, currentTime: '13:15' });
+      await route.fulfill({ response, json: body });
+    });
+    await page.reload();
+    await page.getByRole('table', { name: /^\w+ \d{4}$/ }).waitFor();
+    await page.locator('td [data-level]').first().waitFor();
+    await settle(page);
+  }
+  // The numbers of the approved picture.
+  const PICTURE = {
+    first: '2026-12-27', today: '2027-01-14', unmarked: { '2027-01-09': 1, '2027-01-14': 3 },
+    counts: [2, 16, 16, 14, 16, 0, 9, 3, 15, 15, 13, 18, 16, 8, 4, 17, 17, 17, 18, 17, 14, 4, 14, 20, 12, 17, 20, 5, 1, 12, 17, 12, 10, 9, 2, 0, 10, 8, 10, 8, 7, 1],
+    open: [2, 3, 0, 0, 6, 0, 8, 3, 0, 9, 3, 8, 3, 8, 10, 11, 12, 0, 10, 12, 10, 12, 13, 13],
+  };
+  const FOUR = { first: '2026-02-01', today: '2026-02-10', counts: PICTURE.counts.slice(7, 35), open: PICTURE.open.slice(0, 19) };
+  const FIVE = { first: '2027-02-28', today: '2027-03-10', counts: PICTURE.counts.slice(7), open: PICTURE.open };
+
+  /** The bars: at least 3:1 on their day, inside it, and only a full one without a gap. */
+  const barProblems = (page: Page) =>
+    page.evaluate(() => {
+      const read = (color: string) => { const [r, g, b, a = 1] = color.match(/[\d.]+/g)!.map(Number); return [r, g, b, a]; };
+      const over = (top: number[], under: number[]) => [0, 1, 2].map((i) => top[i] * top[3] + under[i] * (1 - top[3])).concat(1);
+      const behind = (el: Element): number[] => { const own = read(getComputedStyle(el).backgroundColor); return own[3] === 1 ? own : over(own, behind(el.parentElement!)); };
+      const light = (c: number[]) => { const [r, g, b] = c.slice(0, 3).map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+      const out: string[] = [];
+      let least = 99;
+      for (const track of document.querySelectorAll<HTMLElement>('td [data-level]')) {
+        const [cell, fill] = [track.closest('td')!, track.firstElementChild!];
+        const [t, f, c] = [track, fill, cell].map((e) => e.getBoundingClientRect());
+        const [x, y] = [light(behind(fill)), light(behind(cell))].sort((a, b) => b - a);
+        least = Math.min(least, (x + 0.05) / (y + 0.05));
+        const say = (what: string) => out.push(`${cell.textContent}: ${what}`);
+        if (t.left < c.left || t.right > c.right || t.bottom > c.bottom || t.height < 4) say('not inside its day');
+        if (f.width < 4) say(`only ${f.width}px of color`);
+        const gap = t.right - f.right;
+        if (track.dataset.level === 'full' ? gap > 0.5 : gap < 4) say(`${track.dataset.level} with a gap of ${gap}px`);
+      }
+      if (least < 3) out.push(`contrast ${least.toFixed(2)}`);
+      return out;
+    });
+  /** Nothing in a day over anything else in it, or over its edge. */
+  const crowded = (page: Page, over = 0.5) =>
+    page.locator('td').evaluateAll((cells, over) => cells.filter((cell) => {
+      const edge = cell.getBoundingClientRect();
+      const parts = [...cell.querySelectorAll('[data-line], [data-level]')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0);
+      return parts.some((r, i) => r.bottom > edge.bottom + over || r.right > edge.right + over || r.left < edge.left - over
+        || parts.slice(i + 1).some((o) => r.bottom > o.top + 1 && o.bottom > r.top + 1 && r.right > o.left + 1 && o.right > r.left + 1));
+    }).map((cell) => cell.textContent), over);
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`Month: how full, four to six weeks at every size, ${scheme}`, async ({ browser }) => {
+      test.setTimeout(240_000);
+      for (const size of [320, 375, 768, 1024, 1366, 1920] as const) {
+        for (const [weeks, month] of [[6, PICTURE], [5, FIVE], [4, FOUR]] as const) {
+          const { page } = await open(browser, 'owner', size, scheme);
+          await pretend(page, size, month);
+          const at = `${size}, ${weeks} weeks, ${scheme}`;
+          expect(await page.locator('tbody tr').count()).toBe(weeks);
+          expect.soft(await problems(page), at).toEqual([]);
+          expect.soft(await barProblems(page), at).toEqual([]);
+          expect.soft(await crowded(page), at).toEqual([]);
+          if (size >= 1366) expect.soft(await scrolls(page), `${at}: fits without scrolling`).toBe(false);
+          await page.screenshot({ path: `${OUT}/full-${size}-${weeks}-${scheme}.png`, fullPage: true });
+          if (weeks === 6) {
+            await page.addStyleTag({ content: 'html { filter: grayscale(1) }' });
+            await page.screenshot({ path: `${OUT}/full-${size}-gray-${scheme}.png`, fullPage: true });
+          }
+          await page.context().close();
+        }
+      }
+    });
+  }
+
+  test('Month: how full, with 200% text', async ({ browser }) => {
+    for (const size of [320, 375, 768, 1024, 1366, 1920] as const) {
+      const { page } = await open(browser, 'owner', size, 'light');
+      await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => { document.documentElement.style.fontSize = '200%'; }));
+      await pretend(page, size, PICTURE);
+      expect.soft(await barProblems(page), `${size}`).toEqual([]);
+      // "No lessons" alone is a few px wider than a day of a 1024px screen.
+      expect.soft(await crowded(page, 8), `${size}`).toEqual([]);
+      await page.screenshot({ path: `${OUT}/full-${size}-text200.png`, fullPage: true });
+      await page.context().close();
+    }
+  });
+
+  test("Month: the bars on today's tint of a very light, a strong and a very dark school color", async ({ browser }) => {
+    for (const color of ['#FDE047', '#DC2626', '#1E1B4B']) {
+      for (const scheme of ['light', 'dark'] as const) {
+        const { page } = await open(browser, 'owner', 1366, scheme, color);
+        await toMonth(page, 1366);
+        await page.locator('td [data-level]').first().waitFor();
+        expect.soft(await barProblems(page), `${color} ${scheme}`).toEqual([]);
+        await page.context().close();
+      }
+    }
+  });
+
+  test('Month: on a phone the calendar comes first, and no day moves when the bars come', async ({ browser }) => {
+    const { page, bad } = await open(browser, 'owner', 375, 'light');
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let asked = 0;
+    await page.route('**/find-slots', async (route) => {
+      asked += 1;
+      await held;
+      await route.continue();
+    });
+    await page.waitForTimeout(500);
+    expect(asked, 'the days ask for none').toBe(0);
+    await page.getByRole('button', { name: 'Search lessons' }).click();
+    await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Month', exact: true }).click();
+    await page.getByRole('table', { name: /^\w+ \d{4}$/ }).waitFor();
+    await page.waitForTimeout(300);
+    expect(await page.locator('[data-level]').count()).toBe(0);
+    const before = await places(page);
+    release();
+    await page.locator('td [data-level]').first().waitFor();
+    await settle(page);
+    expect(await places(page)).toEqual(before);
+    expect(asked).toBe(1);
+    expect(bad).toEqual([]);
+    await page.context().close();
+  });
+
   test('Month: the pictures', async ({ browser }) => {
-    const COUNTS = [2, 16, 16, 14, 16, 0, 9, 3, 15, 15, 13, 18, 16, 8, 4, 17, 17, 17, 18, 17, 9, 4, 14, 12, 12, 11, 11, 5, 1, 12, 9, 12, 10, 9, 2, 0, 10, 8, 10, 8, 7, 1];
-    const OPEN = [2, 3, 5, 0, 6, 8, 8, 9, 9, 9, 3, 8, 11, 8, 10, 11, 12, 0, 10, 12, 10, 12, 13, 13];
-    const dates = COUNTS.map((_, i) => new Date(Date.UTC(2026, 11, 27 + i)).toISOString().slice(0, 10));
-    const today = '2027-01-14';
-    const unmarked: Record<string, number> = { '2027-01-09': 1, [today]: 3 };
     for (const [size, scheme] of [[1366, 'light'], [390, 'light'], [1366, 'dark'], [390, 'dark']] as const) {
       const { page } = await open(browser, 'owner', size, scheme);
-      await toMonth(page, size);
-      const id = await page.locator('select[aria-label=Instructor] option').nth(1).getAttribute('value');
-      const lessons = dates.flatMap((date, d) => Array.from({ length: COUNTS[d] }, (_, n) => ({
-        id: `${date}-${n}`, studentId: 's', studentName: 'A B', instructorId: id, date, startTime: n % 2 && date === today ? '19:00:00' : '06:00:00', endTime: n % 2 && date === today ? '20:00:00' : '07:00:00',
-        status: date > today || (n % 2 && date === today) ? 'scheduled' : n / (date === today ? 2 : 1) < (unmarked[date] ?? 0) ? 'scheduled' : 'completed',
-      })));
-      const slots = OPEN.flatMap((n, d) => Array.from({ length: n }, () => ({ instructorId: id, date: dates[18 + d], startTimeLocal: '15:00', endTimeLocal: '17:00' })));
-      await page.route('**/lessons/date-range*', (route) => route.fulfill({ json: { success: true, data: lessons } }));
-      await page.route('**/find-slots', (route) => route.fulfill({ json: { success: true, data: slots } }));
-      await page.context().route('**/tenant/settings', async (route) => {
-        const response = await route.fetch();
-        const body = await response.json();
-        body.data.onboardingCompletedAt ??= '2026-01-01T00:00:00.000Z';
-        Object.assign(body.data.tenantNow ?? body.tenantNow, { today, currentTime: '13:15' });
-        await route.fulfill({ response, json: body });
-      });
-      await page.reload();
-      await page.getByRole('table', { name: 'January 2027' }).waitFor();
-      await settle(page);
+      await pretend(page, size, PICTURE);
       expect.soft(await problems(page), `${size} ${scheme}`).toEqual([]);
       await page.screenshot({ path: `${OUT}/render-month-${size}-${scheme}.png` });
       await page.context().close();

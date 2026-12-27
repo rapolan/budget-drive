@@ -21,21 +21,29 @@ interface OpenTimes {
  * time off is read too, for the instructors it named.
  * All or nothing: if any part fails there are no times, never doubtful ones.
  */
-export function useOpenTimes({ enabled, range, lessons, clock }: {
+export function useOpenTimes({ enabled, range, lessons, clock, keepFor = 0 }: {
   enabled: boolean;
   range: DateRange | null;
   /** The range's lessons, once they are here. */
   lessons: Lesson[] | undefined;
   clock: SchoolClock;
+  /**
+   * How long an answer is good for while the page stays open, in ms. Opening the
+   * page always asks: hours, time off, cars and settings are changed elsewhere.
+   */
+  keepFor?: number;
 }): OpenTimes {
   const { today } = clock;
   const from = range && today && range.start < today ? today : range?.start;
   const asking = Boolean(enabled && range && today && from && from <= range.end);
 
+  const fresh = { staleTime: keepFor, refetchOnMount: 'always' } as const;
+
   const settings = useQuery({
     queryKey: ['scheduling-settings'],
     queryFn: () => schedulingApi.getSchedulingSettings(),
     enabled: asking,
+    ...fresh,
   });
   const duration = Number(settings.data?.defaultLessonDuration) || 0;
 
@@ -45,6 +53,7 @@ export function useOpenTimes({ enabled, range, lessons, clock }: {
     queryFn: () => schedulingApi.findAvailableSlots({ startDate: `${from}T00:00:00Z`, endDate: `${range!.end}T23:59:59Z`, duration }),
     enabled: asking && duration > 0,
     placeholderData: keepPreviousData,
+    ...fresh,
   });
 
   const named = [...new Set((slots.data ?? []).map((s) => s.instructorId))].sort();
@@ -53,6 +62,7 @@ export function useOpenTimes({ enabled, range, lessons, clock }: {
       queryKey: ['time-off', id],
       queryFn: () => schedulingApi.getInstructorTimeOff(id),
       enabled: asking,
+      ...fresh,
     })),
   });
 

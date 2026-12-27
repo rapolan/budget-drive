@@ -6,7 +6,8 @@ import { studentsApi } from '@/api';
 import type { ArchiveReadyEntry, HeldStudentEntry, ArchivedStudentEntry } from '@/api/students';
 import { Button, EmptyState, LoadingSpinner, Tabs, PageHeader } from '@/components/common';
 import type { TabItem } from '@/components/common';
-import { formatShortDate } from '@/utils/timeFormat';
+import { DEFAULT_TENANT_TIMEZONE, formatShortDate, schoolDayOf } from '@/utils/timeFormat';
+import { useTenant } from '@/contexts/TenantContext';
 import { useSessionState } from '@/hooks/useSessionState';
 import { archiveReasonText } from '@/utils/archiveReasonText';
 import { apiErrorCode } from '@/utils/apiErrorMessage';
@@ -47,6 +48,7 @@ const PROGRAM_LABEL: Record<string, string> = {
  */
 export const ArchivePage: React.FC = () => {
   const queryClient = useQueryClient();
+  const timezone = useTenant().tenantNow?.timezone ?? DEFAULT_TENANT_TIMEZONE;
   const [activeTab, setActiveTab] = useSessionState<ArchiveTab>('archive-active-tab', 'worklist', isArchiveTab);
   const [holdingStudentId, setHoldingStudentId] = React.useState<string | null>(null);
   const [restoringStudentId, setRestoringStudentId] = React.useState<string | null>(null);
@@ -131,13 +133,15 @@ export const ArchivePage: React.FC = () => {
 
   // Grouped year -> month, newest first - grouping happens here (the
   // backend returns a flat, sorted list, matching Certificates.tsx's log
-  // convention of shipping flat data and letting the page bucket it).
+  // convention of shipping flat data and letting the page bucket it). By the
+  // school's own day: archivedAt is an instant, and in UTC a US evening is
+  // already the next day, month or year (ARCHITECTURE section 124).
   const groupedByYear = React.useMemo(() => {
     const years = new Map<number, Map<number, ArchivedStudentEntry[]>>();
     for (const entry of sealed) {
-      const date = new Date(entry.archivedAt);
-      const year = date.getUTCFullYear();
-      const month = date.getUTCMonth();
+      const day = schoolDayOf(entry.archivedAt, timezone);
+      const year = Number(day.slice(0, 4));
+      const month = Number(day.slice(5, 7)) - 1;
       if (!years.has(year)) years.set(year, new Map());
       const monthsMap = years.get(year)!;
       if (!monthsMap.has(month)) monthsMap.set(month, []);
@@ -149,7 +153,7 @@ export const ArchivePage: React.FC = () => {
         year,
         months: Array.from(monthsMap.entries()).sort((a, b) => b[0] - a[0]),
       }));
-  }, [sealed]);
+  }, [sealed, timezone]);
 
   const toggleYear = (year: number, currentlyExpanded: boolean) => {
     setYearOverrides((prev) => {
@@ -338,6 +342,7 @@ export const ArchivePage: React.FC = () => {
                                 <ArchivedStudentRow
                                   key={entry.studentId}
                                   entry={entry}
+                                  timezone={timezone}
                                   isRestoring={restoringStudentId === entry.studentId}
                                   onStartRestore={() => setRestoringStudentId(entry.studentId)}
                                   onCancelRestore={() => setRestoringStudentId(null)}
@@ -434,6 +439,7 @@ const ArchiveWorklistRow: React.FC<ArchiveWorklistRowProps> = ({
 
 interface ArchivedStudentRowProps {
   entry: ArchivedStudentEntry;
+  timezone: string;
   isRestoring: boolean;
   onStartRestore: () => void;
   onCancelRestore: () => void;
@@ -443,6 +449,7 @@ interface ArchivedStudentRowProps {
 
 const ArchivedStudentRow: React.FC<ArchivedStudentRowProps> = ({
   entry,
+  timezone,
   isRestoring,
   onStartRestore,
   onCancelRestore,
@@ -455,7 +462,7 @@ const ArchivedStudentRow: React.FC<ArchivedStudentRowProps> = ({
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-tx-primary truncate">{entry.studentName}</p>
           <p className="text-xs text-tx-muted truncate">
-            {entry.programTypes.map((p) => PROGRAM_LABEL[p] ?? p).join(', ')} - sealed {formatShortDate(entry.archivedAt.slice(0, 10))}
+            {entry.programTypes.map((p) => PROGRAM_LABEL[p] ?? p).join(', ')} - sealed {formatShortDate(schoolDayOf(entry.archivedAt, timezone))}
           </p>
           <p className="text-xs text-tx-muted mt-1">
             {entry.archiveLedgerTxid ? (

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { installSchool, lessonOn, quiet, removeSchool, renderLessons, school, schoolNow, sent, slot, THURSDAY } from '@/test/lessonsPage';
 import type { HomeRole } from '@/test/homePage';
 import { LessonsPage } from './Lessons';
@@ -515,6 +517,289 @@ describe('a browser in another time zone', () => {
   });
 });
 
+/** How full a day is drawn: which bar, and how far. null: no bar. */
+const bar = (date: string) => {
+  const drawn = day(date).querySelector<HTMLElement>('[data-level]');
+  return drawn && [drawn.dataset.level, drawn.querySelector<HTMLElement>('span')!.style.width];
+};
+const bars = () => document.querySelectorAll('td [data-level]').length;
+const key = () => [...(screen.queryByTestId('month-key')?.children ?? [])].map((item) => item.textContent);
+/** `count` lessons, or open times, one after another from 6 AM. */
+const at = (n: number) => [`${String(6 + (n % 16)).padStart(2, '0')}:00`, `${String(7 + (n % 16)).padStart(2, '0')}:00`] as const;
+const taken = (date: string, count: number, more: object = {}) => Array.from({ length: count }, (_, n) => lessonOn(date, `S ${n}`, ...at(n), { instructorId: 'i-dana', ...more }));
+const free = (date: string, count: number, instructorId = 'i-luis') => Array.from({ length: count }, (_, n) => slot(instructorId, date, ...at(n)));
+const everyDay = (instructorId: string) => [0, 1, 2, 3, 4, 5, 6].map((d) => works(instructorId, d));
+
+describe.each([['laptop', 1366], ['phone', 390]] as const)('how full a day is, on a %s', (_screen, width) => {
+  const isWide = width >= 1024;
+  /** What stands under the number of lessons on a laptop; a phone has no words. */
+  const word = (date: string) => lines(date).find((l) => /open|Full/.test(l!)) ?? null;
+  const expectNothing = (date: string) => {
+    expect(bar(date)).toBeNull();
+    expect(word(date)).toBeNull();
+    expect(day(date)).not.toHaveAccessibleName(/open time|full/i);
+  };
+  beforeEach(() => {
+    installSchool({ width });
+    school.scheduling.bufferTimeBetweenLessons = 0;
+    school.hours = [...everyDay('i-dana'), ...everyDay('i-luis')];
+  });
+
+  it.each([
+    // taken, open, color, width, word, for screen readers
+    [17, 3, 'nearly', '85%', '3 open', 'Nearly full, 3 open times'],
+    [14, 6, 'open', '70%', '6 open', '6 open times'],
+    [3, 1, 'nearly', '75%', '1 open', 'Nearly full, 1 open time'],
+    [2, 1, 'open', null, '1 open', '1 open time'],
+    [4, 0, 'full', '', 'Full', 'Full, no open times'],
+    [0, 12, 'open', '0%', '12 open', '12 open times'],
+  ])('%i taken and %i open: %s', async (lessons, open, level, drawn, words, spoken) => {
+    school.lessons = taken(FRIDAY, lessons);
+    school.slots = free(FRIDAY, open);
+    await month();
+    expect(bar('January 15, 2027')![0]).toBe(level);
+    if (drawn !== null) expect(bar('January 15, 2027')![1]).toBe(drawn);
+    expect(word('January 15, 2027')).toBe(isWide ? words : null);
+    const name = day('January 15, 2027').getAttribute('aria-label')!;
+    expect(name.split('. ')).toContain(spoken);
+    expect(name.includes('Nearly full')).toBe(level === 'nearly');
+    expect(bars()).toBe(1);
+  });
+
+  it('nothing taken and nothing open: nothing', async () => {
+    await month();
+    expect(bars()).toBe(0);
+    expectNothing('January 15, 2027');
+  });
+
+  it('screen readers get the words, never the bar', async () => {
+    school.lessons = taken(FRIDAY, 1);
+    school.slots = free(FRIDAY, 1);
+    await month();
+    for (const drawn of document.querySelectorAll('[data-level]')) expect(drawn).toHaveAttribute('aria-hidden', 'true');
+    expect(document.querySelectorAll('[data-level]').length).toBeGreaterThan(0);
+  });
+
+  it('cancelled and no-show lessons fill nothing, a completed one does', async () => {
+    school.lessons = [
+      ...taken(FRIDAY, 3, { status: 'cancelled' }), ...taken(FRIDAY, 3, { status: 'no_show' }), ...taken(FRIDAY, 1),
+      lessonOn(THURSDAY, 'This Morning', '08:00', '10:00', { status: 'completed' }), ...taken(THURSDAY, 5, { status: 'no_show' }),
+    ];
+    school.slots = [...free(FRIDAY, 1), slot('i-luis', THURSDAY, '15:00', '17:00')];
+    await month();
+    expect(bar('January 15, 2027')).toEqual(['open', '50%']);
+    expect(bar('January 14, 2027')).toEqual(['open', '50%']);
+  });
+
+  it('only a no-show, and nothing open: nothing was taken, so nothing is said', async () => {
+    school.lessons = [lessonOn(THURSDAY, 'Missed M', '08:00', '10:00', { status: 'no_show' })];
+    await month();
+    expectNothing('January 14, 2027');
+  });
+
+  it('a past day has nothing; today counts only the times still to come', async () => {
+    school.lessons = [...taken('2027-01-13', 2, { status: 'completed' }), ...taken(THURSDAY, 3, { status: 'completed' })];
+    school.slots = [...free('2027-01-13', 2), slot('i-luis', THURSDAY, '08:00', '10:00'), slot('i-luis', THURSDAY, '13:00', '15:00'), slot('i-luis', THURSDAY, '15:00', '17:00')];
+    await month();
+    expectNothing('January 13, 2027');
+    expect(bar('January 14, 2027')).toEqual(['nearly', '75%']);
+  });
+
+  it('the days of the month before and after that are on the sheet', async () => {
+    school.lessons = [...taken('2026-12-28', 2), ...taken('2027-02-01', 1), ...taken('2027-02-02', 2)];
+    school.slots = [...free('2026-12-28', 1), ...free('2027-02-01', 3)];
+    await month();
+    expectNothing('December 28, 2026');
+    expect(bar('February 1, 2027')).toEqual(['open', '25%']);
+    expect(bar('February 2, 2027')![0]).toBe('full');
+  });
+
+  it('a day nobody works, everybody off without lessons, and one of two off', async () => {
+    const off = (instructorId: string, date: string) => ({ instructorId, startDate: date, endDate: date, startTime: null, endTime: null, isApproved: true });
+    school.hours = [1, 2, 3, 4, 5].flatMap((d) => [works('i-dana', d), works('i-luis', d)]);
+    school.timeOff = [off('i-dana', '2027-01-18'), off('i-luis', '2027-01-18'), off('i-luis', '2027-01-19')];
+    school.lessons = taken('2027-01-17', 1); // a Sunday, by hand
+    school.slots = ['2027-01-18', '2027-01-19'].flatMap((date) => [...free(date, 2, 'i-dana'), ...free(date, 2, 'i-luis')]);
+    await month();
+    expectNothing('January 17, 2027');
+    expectNothing('January 18, 2027');
+    expect(day('January 19, 2027')).toHaveAccessibleName(/ 2 open times/);
+    expect(bar('January 19, 2027')).toEqual(['open', '0%']);
+  });
+
+  it('one instructor: their lessons and their times. Full for one, green for all', async () => {
+    school.lessons = [...taken(FRIDAY, 4), lessonOn(FRIDAY, 'Evening E', '20:00', '21:00', { instructorId: 'i-luis' })];
+    school.slots = free(FRIDAY, 5);
+    await month();
+    expect(bar('January 15, 2027')).toEqual(['open', '50%']);
+    filterBy('i-dana');
+    expect(bar('January 15, 2027')![0]).toBe('full');
+    filterBy('i-luis');
+    expect(bar('January 15, 2027')).toEqual(['open', expect.stringMatching(/^16\.6/)]);
+  });
+
+  it.each(['UTC', 'Pacific/Kiritimati', 'Pacific/Pago_Pago'])("the school's day counts, just around its midnight, with the browser in %s", async (zone) => {
+    const realTz = process.env.TZ;
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2031-07-05T23:59:00Z') });
+    try {
+      process.env.TZ = zone;
+      school.lessons = [...taken(THURSDAY, 1, { status: 'completed' }), ...taken(FRIDAY, 1)];
+      school.slots = [slot('i-luis', THURSDAY, '23:59', '23:59'), slot('i-luis', FRIDAY, '08:00', '10:00')];
+      await month(THURSDAY, 'January 2027', '23:58');
+      expect([bar('January 14, 2027'), bar('January 15, 2027')]).toEqual([['open', '50%'], ['open', '50%']]);
+      cleanup();
+      await month(FRIDAY, 'January 2027', '00:01');
+      expect([bar('January 14, 2027'), bar('January 15, 2027')]).toEqual([null, ['open', '50%']]);
+    } finally {
+      vi.useRealTimers();
+      process.env.TZ = realTz;
+    }
+  });
+
+  it('the calendar is there at once, and the bars come when they are ready', async () => {
+    const slow = held();
+    school.hold[FIND] = slow.until;
+    school.lessons = taken(FRIDAY, 1);
+    school.slots = free(FRIDAY, 1);
+    await month();
+    expect(sent(FIND)).toHaveLength(1);
+    expect(day('January 15, 2027')).toBeInTheDocument();
+    expect(bars()).toBe(0);
+    expect(key()).toEqual([]);
+    expectNothing('January 15, 2027');
+    await slow.release();
+    await waitFor(() => expect(bar('January 15, 2027')).toEqual(['open', '50%']));
+  });
+
+  it.each([FIND, 'GET /availability/settings', 'GET /availability/instructor/i-luis/time-off'])('%s failed: one line, no bar, no word, no key', async (call) => {
+    school.fail[call] = 500;
+    school.lessons = taken(FRIDAY, 1);
+    school.slots = free(FRIDAY, 1);
+    await month();
+    expect(await screen.findByText("Open times couldn't be loaded")).toBeInTheDocument();
+    expect(bars()).toBe(0);
+    expect(key()).toEqual([]);
+    expectNothing('January 15, 2027');
+  });
+
+  it('a viewer: no bar, no word, no key, and nothing asked', async () => {
+    school.role = 'viewer';
+    school.lessons = [...taken(FRIDAY, 1), ...taken('2027-01-09', 1)];
+    school.slots = free(FRIDAY, 1);
+    await month();
+    expect(bars()).toBe(0);
+    expect(key()).toEqual([]);
+    expectNothing('January 15, 2027');
+    expect(sent(FIND)).toEqual([]);
+  });
+
+  it('one request for the whole sheet, and none for a month left less than a minute ago', async () => {
+    school.lessons = taken(FRIDAY, 1);
+    school.slots = [...free(FRIDAY, 1), ...free('2027-02-12', 1)];
+    await month();
+    expect(sent(FIND).map((c) => c.body)).toEqual([{ startDate: '2027-01-14T00:00:00Z', endDate: '2027-02-06T23:59:59Z', duration: 120 }]);
+    press('Next month');
+    await table('February 2027');
+    await quiet();
+    const asked = school.calls.filter((c) => /availability/.test(c.call)).length;
+    press('Previous month');
+    await table('January 2027');
+    await quiet();
+    press('Next month');
+    await table('February 2027');
+    await quiet();
+    expect(sent(FIND)).toHaveLength(2);
+    expect(school.calls.filter((c) => /availability/.test(c.call))).toHaveLength(asked);
+    expect(bar('February 12, 2027')).toEqual(['open', '0%']);
+  });
+
+  it('coming back to the page asks again: hours and time off are changed on other pages', async () => {
+    school.lessons = taken(FRIDAY, 1);
+    school.slots = free(FRIDAY, 2);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const show = async () => {
+      sessionStorage.setItem('lessons-view-mode', 'month');
+      const { unmount } = render(<QueryClientProvider client={client}><MemoryRouter><LessonsPage /></MemoryRouter></QueryClientProvider>);
+      await table();
+      await quiet();
+      return unmount;
+    };
+    const leave = await show();
+    expect(bar('January 15, 2027')![0]).toBe('open');
+    leave();
+    school.timeOff = [{ instructorId: 'i-luis', startDate: FRIDAY, endDate: FRIDAY, startTime: null, endTime: null, isApproved: true }];
+    await show();
+    await waitFor(() => expect(bar('January 15, 2027')![0]).toBe('full'));
+    cleanup();
+    school.timeOff = [];
+    await show();
+    await waitFor(() => expect(bar('January 15, 2027')![0]).toBe('open'));
+  });
+
+  it('a lesson cancelled in its day: the month is not red any more', async () => {
+    const lesson = lessonOn(FRIDAY, 'Nora Hayes', '10:00', '12:00');
+    school.lessons = [lesson];
+    await month();
+    expect(bar('January 15, 2027')![0]).toBe('full');
+    fireEvent.click(day('January 15, 2027'));
+    fireEvent.click((await screen.findAllByRole('button', { name: /Nora Hayes/ }))[0]);
+    fireEvent.click(await screen.findByRole('button', { name: /^Cancel lesson/ }));
+    school.slots = [slot('i-dana', FRIDAY, '10:00', '12:00')];
+    const dialog = await screen.findByRole('dialog', { name: 'Cancel this lesson?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel lesson' }));
+    await waitFor(() => expect(sent(`POST /lessons/${lesson.id}/cancel`)).toHaveLength(1));
+    await quiet();
+    if (!isWide) press('Search lessons');
+    press('Month');
+    await table();
+    await waitFor(() => expect(bar('January 15, 2027')).toEqual(['open', '0%']));
+  });
+});
+
+describe('the bars follow a change, without a new visit', () => {
+  /** The open booking form, through to "booked", for a student found by name. */
+  const bookIt = async () => {
+    const form = await screen.findByRole('dialog', { name: 'Book a lesson' });
+    fireEvent.change(within(form).getByRole('textbox'), { target: { value: 'New' } });
+    fireEvent.click(await within(form).findByRole('button', { name: /^New Student/ }));
+    fireEvent.click(await within(form).findByRole('button', { name: 'Book lesson' }));
+    await waitFor(() => expect(sent('POST /lessons')).toHaveLength(1));
+  };
+
+  it('booking the last open time turns the day red', async () => {
+    school.hours = [works('i-luis', 5)];
+    school.slots = [slot('i-luis', FRIDAY, '14:45', '16:45')];
+    school.lessons = [lessonOn(FRIDAY, 'A B', '08:00', '10:00', { instructorId: 'i-luis' })];
+    await month();
+    expect(bar('January 15, 2027')).toEqual(['open', '50%']);
+    fireEvent.click(day('January 15, 2027'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open time, 2:45 PM to 4:45 PM, Luis Ortega. Book it' }));
+    await bookIt();
+    school.slots = [];
+    await quiet();
+    press('Month');
+    await table();
+    await waitFor(() => expect(bar('January 15, 2027')).toEqual(['full', '']));
+    expect(lines('January 15, 2027')).toEqual(['15', '2 lessons', 'Full']);
+  });
+
+  it("changing a lesson's car asks again: a car that is free can open a time", async () => {
+    school.lessons = [lessonOn(FRIDAY, 'Nora Hayes', '10:15', '12:15')];
+    await month();
+    fireEvent.click(day('January 15, 2027'));
+    fireEvent.click(await screen.findByRole('button', { name: /^Nora Hayes,/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(school.calls.filter((c) => c.call.startsWith('PUT /lessons/'))).toHaveLength(1));
+    await quiet();
+    const asked = sent(FIND).length;
+    press('Month');
+    await table();
+    await quiet();
+    expect(sent(FIND).length).toBe(asked + 1);
+  });
+});
+
 describe('on a phone', () => {
   beforeEach(() => installSchool({ width: 390 }));
 
@@ -529,20 +814,56 @@ describe('on a phone', () => {
     expect(lines('February 1, 2027')[0]).toBe('1');
     expect(within(day('January 9, 2027')).getByTestId('to-mark-dot')).toBeInTheDocument();
     expect(screen.getAllByTestId('to-mark-dot')).toHaveLength(2);
-    expect(screen.getByText('Has lessons to mark')).toBeInTheDocument();
+    expect(screen.getByText('To mark')).toBeInTheDocument();
     expect(day('January 9, 2027')).toHaveAccessibleName('Saturday, January 9, 2027, 2 lessons: 1 completed. 1 to mark. Open this day');
-    // No open counts, and none are asked for.
+    // No words in the day; how full it is stands in its bar (below).
     await quiet();
     expect(await table()).not.toHaveTextContent('open');
+  });
+
+  it('the key: three bars when there is one, and the dot when something is to mark', async () => {
+    school.slots = [slot('i-dana', FRIDAY, '08:00', '10:00')];
+    school.lessons = [lessonOn('2027-01-09', 'A B', '08:00', '10:00', { instructorId: 'i-luis' })];
+    await month();
+    expect(key()).toEqual(['Open', 'Nearly full', 'Full', 'To mark']);
+    expect([...screen.getByTestId('month-key').querySelectorAll<HTMLElement>('[data-level]')].map((b) => b.dataset.level)).toEqual(['open', 'nearly', 'full']);
+    filterBy('i-dana');
+    expect(key()).toEqual(['Open', 'Nearly full', 'Full']);
+    filterBy('i-luis');
+    expect(key()).toEqual(['To mark']);
+    press('Previous month');
+    await table('December 2026');
+    press('Previous month');
+    await table('November 2026');
+    expect(key()).toEqual([]);
+  });
+
+  it('asks for open times in the month, not in the days or the list', async () => {
+    school.slots = [slot('i-dana', FRIDAY, '08:00', '10:00')];
+    sessionStorage.setItem('lessons-view-mode', 'day');
+    renderLessons(<LessonsPage />);
+    await screen.findByRole('group', { name: 'Day' });
+    await quiet();
+    press('Search lessons');
+    await quiet();
     expect(sent(FIND)).toEqual([]);
+    press('Month');
+    await table();
+    await waitFor(() => expect(bars()).toBe(1));
+    expect(sent(FIND)).toHaveLength(1);
+    press('Days');
+    await screen.findByRole('group', { name: 'Day' });
+    press('Next week');
+    await quiet();
+    expect(sent(FIND)).toHaveLength(1);
   });
 
   it('no dot, no line about the dot', async () => {
     school.lessons = [lessonOn('2027-01-09', 'A B', '08:00', '10:00', { instructorId: 'i-luis' })];
     await month();
-    expect(screen.getByText('Has lessons to mark')).toBeInTheDocument();
+    expect(screen.getByText('To mark')).toBeInTheDocument();
     filterBy('i-dana');
-    expect(screen.queryByText('Has lessons to mark')).not.toBeInTheDocument();
+    expect(screen.queryByText('To mark')).not.toBeInTheDocument();
     expect(screen.queryByTestId('to-mark-dot')).not.toBeInTheDocument();
   });
 

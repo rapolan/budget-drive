@@ -55,6 +55,20 @@ describe.each(['light', 'dark'] as const)('tokens - %s', (mode) => {
     if (mode === 'light') expect([bg, words]).toEqual([tokenHex(`--status-${s}-text-rgb`), '#ffffff']);
   });
 
+  it("the bars of the month are at least 3:1 on a card, hovered, and on today's tint of any color", () => {
+    // MonthView (section 105): red has its brighter shade in dark mode.
+    const bars = ['--status-success-strong-rgb', '--status-warning-strong-rgb', mode === 'light' ? '--status-danger-solid-rgb' : '--status-danger-strong-rgb'];
+    const words = ['success', 'warning', 'danger'].map((s) => `--status-${s}-text-rgb`);
+    for (const color of MANY_COLORS) {
+      applyAccent(color);
+      const card = tokenHex('--bg-surface-rgb');
+      for (const ground of [card, tokenHex('--bg-surface-2-rgb'), mixHex(tokenHex('--accent-soft-rgb'), card, 0.4)]) {
+        for (const bar of bars) expect(contrastRatio(tokenHex(bar), ground), `${bar}, ${color}`).toBeGreaterThanOrEqual(3);
+        for (const text of words) expect(contrastRatio(tokenHex(text), ground), `${text}, ${color}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   it('control borders are at least 3:1 against a card', () => {
     expect(contrastRatio(tokenHex('--border-strong-rgb'), tokenHex('--bg-surface-rgb'))).toBeGreaterThanOrEqual(3);
   });

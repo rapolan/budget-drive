@@ -7,6 +7,9 @@ import { archiveReasonText } from '@/utils/archiveReasonText';
 import { studentsApi } from '@/api';
 import type { ArchiveReadyEntry, HeldStudentEntry, ArchivedStudentEntry } from '@/api/students';
 
+const tenant = vi.hoisted(() => ({ tenantNow: { timezone: 'America/Los_Angeles' } as { timezone: string } | null }));
+vi.mock('@/contexts/TenantContext', () => ({ useTenant: () => tenant }));
+
 vi.mock('@/api', async () => {
   const actual = await vi.importActual<typeof import('@/api')>('@/api');
   return {
@@ -236,6 +239,25 @@ describe('Archive - sealed archive tab', () => {
 
     await userEvent.click(screen.getByText('2020'));
     expect(await screen.findByText('Older 2020')).toBeInTheDocument();
+  });
+
+  it.each([
+    // 10 PM in Los Angeles on the last day of a month and of a year: the next day in UTC.
+    ['a month', '2026-04-01T05:00:00.000Z', 'America/Los_Angeles', '2026', 'March', 'Tue, Mar 31'],
+    ['a year', '2027-01-01T06:00:00.000Z', 'America/Los_Angeles', '2026', 'December', 'Thu, Dec 31'],
+    ['a year, at a school further east', '2027-01-01T06:00:00.000Z', 'America/New_York', '2027', 'January', 'Fri, Jan 1'],
+  ])("the school's own day at the end of %s", async (_end, archivedAt, timezone, year, monthName, sealed) => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    tenant.tenantNow = { timezone };
+    (studentsApi.getArchiveWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    (studentsApi.getArchived as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [archivedEntry({ archivedAt })] });
+
+    renderArchivePage();
+    await userEvent.click(screen.getByRole('tab', { name: /sealed archive/i }));
+
+    expect(await screen.findByText(year)).toBeInTheDocument();
+    expect(screen.getByText(monthName)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`sealed ${sealed}`))).toBeInTheDocument();
   });
 
   it('shows "hash recorded - not yet anchored" for a sealed record with no ledger txid', async () => {

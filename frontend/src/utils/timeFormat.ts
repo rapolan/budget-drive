@@ -157,6 +157,12 @@ export const formatInstantDateInTenantZone = (instant: Date | string, timezone: 
     day: 'numeric',
   }).format(typeof instant === 'string' ? new Date(instant) : instant);
 
+/** The same day as YYYY-MM-DD, to compare and to group by. */
+export const schoolDayOf = (instant: Date | string, timezone: string): string => {
+  const [month, date, year] = formatInstantDateInTenantZone(instant, timezone).split('/');
+  return `${year}-${month.padStart(2, '0')}-${date.padStart(2, '0')}`;
+};
+
 /**
  * A real INSTANT with its time, in the school's zone: "Jan 5, 2027, 12:00 PM".
  * The same rules as formatInstantDateInTenantZone above.

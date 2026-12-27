@@ -172,11 +172,13 @@ export const LessonsPage: React.FC = () => {
   const active = useMemo(() => (instructors ?? []).filter((i) => i.status === 'active'), [instructors]);
   const hours = useMemo(() => hoursQuery.data ?? [], [hoursQuery.data]);
   const openTimes = useOpenTimes({
-    enabled: canWrite && wide,
+    enabled: canWrite && (wide || view === 'month'),
     // Of the month on screen, so its open times stay while the next one loads.
     range: view === 'month' && shown ? monthSheet(shown) : range,
     lessons,
     clock,
+    // Another month and back is one request, not two.
+    keepFor: view === 'month' ? 60_000 : 0,
   });
   const freeTimes = openTimes.times.filter((t) => instructor === ALL || t.instructorId === instructor);
 
