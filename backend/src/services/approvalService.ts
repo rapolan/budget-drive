@@ -67,6 +67,7 @@ import {
 } from './certificateService';
 import { completeAndIssueDeCertificate } from './enrollmentService';
 import { insertCorrectedPaymentTx } from './paymentService';
+import { lockProgram } from './programRecords';
 
 const logger = createLogger('ApprovalService');
 
@@ -714,7 +715,9 @@ const certificateIssue: Handler = {
   },
   async snapshot(db, tenantId, n, lock) {
     if (lock) {
-      await db.query(`SELECT id FROM enrollments WHERE id = $1 AND tenant_id = $2 FOR UPDATE`, [n.subjectId, tenantId]);
+      // Completing locks the student too, and always before the program (lockProgram).
+      if (n.details.mode === 'complete_and_issue') await lockProgram(db, tenantId, n.subjectId);
+      else await db.query(`SELECT id FROM enrollments WHERE id = $1 AND tenant_id = $2 FOR UPDATE`, [n.subjectId, tenantId]);
     }
     // The hours from another school (§123) are only in it when there are, or
     // were, any: a request from before they existed must compare as unchanged.
@@ -768,15 +771,6 @@ const certificateIssue: Handler = {
       certificate = await recordCertificate(n.subjectId, tenantId, data, approver.userId, provenance);
       response = certificate;
     }
-    await auditOn(db, tenantId, approver.userId, 'certificate.issued', 'certificate', certificate.id, null, {
-      enrollmentId: n.subjectId,
-      serialNumber: certificate.serialNumber,
-      fingerprint: certificate.fingerprint,
-      preparedBy: requestedBy,
-      approvedBy: approver.userId,
-      samePerson: requestedBy === approver.userId,
-      approvalRequestId: requestId,
-    });
     return { response, result: { certificateId: certificate.id } };
   },
 };
@@ -891,18 +885,6 @@ const certificateVoid: Handler = {
       reissuedAsCertificateId: replacement?.id ?? null,
       approvalRequestId: requestId,
     });
-    if (replacement) {
-      await auditOn(db, tenantId, approver.userId, 'certificate.issued', 'certificate', replacement.id, null, {
-        enrollmentId: replacement.enrollmentId,
-        serialNumber: replacement.serialNumber,
-        fingerprint: replacement.fingerprint,
-        reissueOfCertificateId: n.subjectId,
-        preparedBy: requestedBy,
-        approvedBy: approver.userId,
-        samePerson: requestedBy === approver.userId,
-        approvalRequestId: requestId,
-      });
-    }
     return {
       response: { voided, replacement },
       result: { voidedCertificateId: voided.id, replacementCertificateId: replacement?.id ?? null },

@@ -31,8 +31,10 @@ describe('Constraint (Item 5) - enrollment completion is BSV-forward-compatible 
     // fine; only an assignment (a write) is disallowed.
   });
 
-  it('markEnrollmentCompleted computes completion_hash using only Node\'s built-in crypto module', () => {
-    expect(enrollmentServiceSource).toMatch(/^import crypto from ['"]crypto['"];?$/m);
+  it('completion_hash is computed with the canonical JSON helper, which uses only Node\'s built-in crypto module', () => {
+    const helper = readFileSync(resolve(__dirname, '../utils/canonicalJson.ts'), 'utf8');
+    expect(helper.match(/^import .*$/gm)).toEqual([expect.stringMatching(/ from 'crypto';$/)]);
+    expect(enrollmentServiceSource).toMatch(/snapshotHash\(/);
     expect(enrollmentServiceSource).toMatch(/completion_hash\s*=\s*\$/); // written via a parameterized UPDATE
   });
 });

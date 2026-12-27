@@ -33,6 +33,7 @@ export type AuditAction =
   | 'credit.refunded'
   | 'balance.written_off'
   | 'fee_flag.waived'
+  // With the version and the facts of its fingerprint (§125).
   | 'certificate.issued'
   | 'certificate.voided'
   | 'certificate.blank_voided'
@@ -49,6 +50,8 @@ export type AuditAction =
   | 'student.details_updated'
   // The archive (§124): the seal's hash, and the facts it was made from.
   | 'student.archived'
+  // A completed program (§125): its hash, the version and the facts.
+  | 'enrollment.completed'
   // Hours from another school (§123), with the whole entry.
   | 'other_school_hours.added'
   | 'other_school_hours.removed';
@@ -60,6 +63,7 @@ export type AuditSubjectType =
   | 'approval_request'
   | 'payment'
   | 'student'
+  | 'enrollment'
   | 'certificate'
   | 'tenant'
   | 'certificate_stock_batch'

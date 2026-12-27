@@ -76,6 +76,19 @@ export const resetMockClient = () => {
 };
 
 /**
+ * `query()` of the transaction that completes a program or issues a certificate
+ * (services/programRecords.ts, §125): BEGIN/COMMIT/ROLLBACK and the audit line
+ * answer themselves, no lesson was given here or at another school, and every
+ * other query takes the next answer queued on mockQuery.
+ */
+export const mockRecordQuery = async (sql: string, params?: unknown[]) =>
+  /^(BEGIN|COMMIT|ROLLBACK)$|INSERT INTO audit_log|^SELECT duration, lesson_type, status FROM lessons/.test(sql.trim())
+    ? queryResult([])
+    : mockQueryNoHoursElsewhere(sql, params);
+
+export const mockRecordGetClient = async () => ({ query: mockRecordQuery, release: () => undefined });
+
+/**
  * `getClient()` for the booking and marking transactions (services/bookingLocks.ts,
  * lessonService's markLesson), in tests that queue answers on mockQuery in call
  * order: BEGIN, savepoints, the locks and COMMIT/ROLLBACK answer themselves, the locked re-read of the lesson repeats

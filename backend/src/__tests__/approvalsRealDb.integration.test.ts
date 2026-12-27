@@ -84,7 +84,6 @@ describe('real-Postgres: approvals (feat/approvals, §73)', () => {
   let studentService: typeof import('../services/studentService');
   let feeFlagService: typeof import('../services/feeFlagService');
   let balanceService: typeof import('../services/balanceService');
-  let certificateService: typeof import('../services/certificateService');
   let canonical: typeof import('../utils/canonicalCertificate');
 
   const stamp = Date.now();
@@ -241,7 +240,6 @@ describe('real-Postgres: approvals (feat/approvals, §73)', () => {
     studentService = await import('../services/studentService');
     feeFlagService = await import('../services/feeFlagService');
     balanceService = await import('../services/balanceService');
-    certificateService = await import('../services/certificateService');
     canonical = await import('../utils/canonicalCertificate');
     pool = new Pool({ connectionString: TEST_DATABASE_URL });
     s = await makeSchool('a');
@@ -745,12 +743,14 @@ describe('real-Postgres: approvals (feat/approvals, §73)', () => {
       expect(originalRow.salt).toMatch(/^[0-9a-f]{64}$/);
       expect(originalRow.fingerprint).toMatch(/^[0-9a-f]{64}$/);
 
-      // The stored fingerprint = SHA-256(salt + canonical record), rebuilt
-      // from the database with every date resolved in tenant time - the
-      // same bytes under TZ=UTC and TZ=America/Los_Angeles (CI runs both).
-      const loaded = await certificateService.loadCanonicalCertificate(pool, s.tid, originalId);
-      expect(canonical.certificateFingerprint(loaded.salt, loaded.input)).toBe(originalRow.fingerprint);
-      expect(loaded.input).toMatchObject({ issueDate: '2026-11-21', completionDate: '2026-11-20', serialNumber: `ORIG-${stamp}` });
+      // The stored fingerprint = SHA-256(salt + the facts in the audit line),
+      // with every date resolved in tenant time - the same bytes under TZ=UTC
+      // and TZ=America/Los_Angeles (CI runs both).
+      const factsOf = async (id: string) =>
+        (await pool.query(`SELECT new_value->'facts' AS facts FROM audit_log WHERE subject_id = $1 AND action = 'certificate.issued'`, [id])).rows[0].facts;
+      const facts = await factsOf(originalId);
+      expect(canonical.factsFingerprint(originalRow.salt, facts)).toBe(originalRow.fingerprint);
+      expect(Object.fromEntries(facts)).toMatchObject({ issueDate: '2026-11-21', completionDate: '2026-11-20', serialNumber: `ORIG-${stamp}` });
 
       // Staff ask to void and reissue; nothing changes until the owner approves.
       const asked = await call('post', '/approvals', s.staff, 'staff', requestBody('certificate_void', originalId, {
@@ -775,9 +775,10 @@ describe('real-Postgres: approvals (feat/approvals, §73)', () => {
         status: 'issued', serial_number: `NEW-${stamp}`, reissue_of_certificate_id: originalId, prepared_by: s.staff, approved_by: s.owner,
       });
       expect(replacement.salt).not.toBe(originalRow.salt);
-      const again = await certificateService.loadCanonicalCertificate(pool, s.tid, replacement.id);
-      expect(canonical.certificateFingerprint(again.salt, again.input)).toBe(replacement.fingerprint);
-      expect(again.input.reissueOfCertificateId).toBe(originalId);
+      const again = await factsOf(replacement.id);
+      expect(canonical.factsFingerprint(replacement.salt, again)).toBe(replacement.fingerprint);
+      expect(Object.fromEntries(again).reissueOfCertificateId).toBe(originalId);
+      expect(canonical.factsFingerprint(originalRow.salt, await factsOf(originalId))).toBe(originalRow.fingerprint);
       expect(await auditActions(originalId)).toEqual(['certificate.issued', 'certificate.voided']);
       expect(await auditActions(replacement.id)).toEqual(['certificate.issued']);
 

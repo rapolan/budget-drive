@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { mockQuery, mockQueryNoHoursElsewhere, resetMockQuery, queryResult } from './mocks/database';
+import { mockQuery, mockQueryNoHoursElsewhere, mockRecordGetClient, resetMockQuery, queryResult } from './mocks/database';
 
-vi.mock('../config/database', () => ({ query: mockQueryNoHoursElsewhere }));
+vi.mock('../config/database', () => ({ query: mockQueryNoHoursElsewhere, getClient: mockRecordGetClient }));
 
 const TENANT_ID = 'tenant-abc-123';
 const STUDENT_ID = '44444444-4444-4444-4444-444444444444';
@@ -102,9 +102,10 @@ describe('needsGuardian attachment', () => {
     const enrollmentService = await import('../services/enrollmentService');
 
     mockQuery
-      .mockResolvedValueOnce(queryResult([{ id: ENROLLMENT_ID, student_id: STUDENT_ID, tenant_id: TENANT_ID, program_type: 'driver_training', status: 'active', hours_required: 6, completed: false }])) // getEnrollmentById
-      .mockResolvedValueOnce(queryResult([{ date_of_birth: minorDob.toISOString(), guardian_count: '0' }])) // person + guardian count join
-      .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])); // tenant settings for age calc
+      .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])) // tenant settings for age calc
+      .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID, date_of_birth: minorDob.toISOString() }])) // the student, locked
+      .mockResolvedValueOnce(queryResult([{ id: ENROLLMENT_ID, student_id: STUDENT_ID, tenant_id: TENANT_ID, program_type: 'driver_training', status: 'active', hours_required: 6, completed: false }])) // the program, locked
+      .mockResolvedValueOnce(queryResult([])); // guardians
 
     await expect(
       enrollmentService.markEnrollmentCompleted(ENROLLMENT_ID, TENANT_ID, {}, 'staff-1')
@@ -118,8 +119,9 @@ describe('needsGuardian attachment', () => {
     const enrollmentService = await import('../services/enrollmentService');
 
     mockQuery
-      .mockResolvedValueOnce(queryResult([{ id: ENROLLMENT_ID, student_id: STUDENT_ID, tenant_id: TENANT_ID, program_type: 'driver_training', status: 'active', hours_required: 6, completed: false }])) // getEnrollmentById
-      .mockResolvedValueOnce(queryResult([{ date_of_birth: null, guardian_count: '0' }])); // person + guardian count join - no DOB at all
+      .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])) // tenant settings for age calc
+      .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID, date_of_birth: null }])) // the student, locked
+      .mockResolvedValueOnce(queryResult([{ id: ENROLLMENT_ID, student_id: STUDENT_ID, tenant_id: TENANT_ID, program_type: 'driver_training', status: 'active', hours_required: 6, completed: false }])); // the program, locked
 
     await expect(
       enrollmentService.markEnrollmentCompleted(ENROLLMENT_ID, TENANT_ID, {}, 'staff-1')
@@ -130,9 +132,10 @@ describe('needsGuardian attachment', () => {
     const enrollmentService = await import('../services/enrollmentService');
 
     mockQuery
-      .mockResolvedValueOnce(queryResult([{ id: ENROLLMENT_ID, student_id: STUDENT_ID, tenant_id: TENANT_ID, program_type: 'driver_training', status: 'active', hours_required: 6, completed: false }])) // getEnrollmentById
-      .mockResolvedValueOnce(queryResult([{ date_of_birth: minorDob.toISOString(), guardian_count: '1' }])) // person + guardian count join - guardian linked
-      .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])) // tenant settings
+      .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])) // tenant settings for age calc
+      .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID, date_of_birth: minorDob.toISOString() }])) // the student, locked
+      .mockResolvedValueOnce(queryResult([{ id: ENROLLMENT_ID, student_id: STUDENT_ID, tenant_id: TENANT_ID, program_type: 'driver_training', status: 'active', hours_required: 6, completed: false }])) // the program, locked
+      .mockResolvedValueOnce(queryResult([{ exists: 1 }])) // guardians
       .mockResolvedValueOnce(queryResult([{ completed_at_iso: new Date().toISOString() }])) // SELECT to_char(now()...) (timezone-audit)
       .mockResolvedValueOnce(queryResult([{ id: ENROLLMENT_ID, student_id: STUDENT_ID, tenant_id: TENANT_ID, completed: true, status: 'completed' }])); // the UPDATE
 
@@ -145,9 +148,9 @@ describe('needsGuardian attachment', () => {
     const enrollmentService = await import('../services/enrollmentService');
 
     mockQuery
-      .mockResolvedValueOnce(queryResult([{ id: ENROLLMENT_ID, student_id: STUDENT_ID, tenant_id: TENANT_ID, program_type: 'driver_training', status: 'active', hours_required: 6, completed: false }])) // getEnrollmentById
-      .mockResolvedValueOnce(queryResult([{ date_of_birth: adultDob.toISOString(), guardian_count: '0' }])) // person + guardian count join - adult, gate doesn't apply
-      .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])) // tenant settings
+      .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])) // tenant settings for age calc
+      .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID, date_of_birth: adultDob.toISOString() }])) // the student, locked
+      .mockResolvedValueOnce(queryResult([{ id: ENROLLMENT_ID, student_id: STUDENT_ID, tenant_id: TENANT_ID, program_type: 'driver_training', status: 'active', hours_required: 6, completed: false }])) // the program, locked
       .mockResolvedValueOnce(queryResult([{ completed_at_iso: new Date().toISOString() }])) // SELECT to_char(now()...) (timezone-audit)
       .mockResolvedValueOnce(queryResult([{ id: ENROLLMENT_ID, student_id: STUDENT_ID, tenant_id: TENANT_ID, completed: true, status: 'completed' }])); // the UPDATE
 

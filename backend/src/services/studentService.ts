@@ -1146,7 +1146,7 @@ export const CERTIFICATE_HOURS_MESSAGE =
  * index); a finished or withdrawn program's hours are its record. Refused
  * (409, nothing written) when there is no active one, or when a certificate
  * (issued or void) is on file for it: hours_required is part of the
- * certificate's canonical record (certificateService.loadCanonicalCertificate).
+ * certificate's canonical record (utils/canonicalCertificate.ts).
  *
  * With no active enrollment, the number the edit form shows is accepted as
  * "unchanged": the program getStudentById displays (latest completed, else

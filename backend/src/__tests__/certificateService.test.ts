@@ -3,12 +3,14 @@ import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
 
 // recordVoid runs its own transaction since §73 (the void and its audit
 // line commit together): the client's statements go to the same mockQuery,
-// BEGIN/COMMIT/ROLLBACK aside, so call indexes below read straight through.
+// BEGIN/COMMIT/ROLLBACK and the hours of a program (§125: none) aside, so call indexes below read straight through.
 vi.mock('../config/database', () => ({
   query: mockQuery,
   getClient: async () => ({
     query: (sql: string, params?: unknown[]) =>
-      /^(BEGIN|COMMIT|ROLLBACK)$/.test(sql) ? Promise.resolve({ rows: [], rowCount: 0 }) : mockQuery(sql, params),
+      /^(BEGIN|COMMIT|ROLLBACK)$|^SELECT duration, lesson_type, status FROM lessons|FROM other_school_hours/.test(sql)
+        ? Promise.resolve({ rows: [], rowCount: 0 })
+        : mockQuery(sql, params),
     release: () => undefined,
   }),
 }));
@@ -318,7 +320,7 @@ describe('certificateService.recordCertificate', () => {
       .mockResolvedValueOnce(queryResult([{ instructor_id: INSTRUCTOR_ID }])) // default instructor lookup
       .mockResolvedValueOnce(queryResult([])) // §74: serial not in the school's stock (records as before)
       .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // §73: tenant zone for the canonical record
-      .mockResolvedValueOnce(queryResult([{ program_type: 'driver_training', completion_date: '2026-07-31', hours_completed: '6' }])) // §73: enrollment facts
+      .mockResolvedValueOnce(queryResult([{ program_type: 'driver_training', completion_date: '2026-07-31' }])) // §73: enrollment facts
       .mockResolvedValueOnce(queryResult([{ identity_id: null }])) // §73: preparer = approver identity (one lookup)
       .mockResolvedValueOnce(
         queryResult([{

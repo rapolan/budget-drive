@@ -416,9 +416,10 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: hours from another school', ()
       const client = await pool.connect();
       await client.query('BEGIN');
       await client.query(`UPDATE enrollments SET completed = true, status = 'completed', completed_at = now() WHERE id = $1`, [s.enrollmentId]);
+      const { pid } = (await client.query('SELECT pg_backend_pid() AS pid')).rows[0];
       const adding = post(school, url(s), form()).then((r) => r);
       await vi.waitFor(async () => {
-        const { rows } = await pool.query(`SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%track_override FROM enrollments%'`);
+        const { rows } = await pool.query('SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))', [pid]);
         expect(rows).toHaveLength(1);
       }, { timeout: 5000 });
       await client.query('COMMIT');

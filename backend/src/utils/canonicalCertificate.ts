@@ -21,11 +21,17 @@
  * SHA-256 over the per-certificate random salt (certificates.salt, never
  * returned by the API) and these bytes, so it can't be guessed back from the
  * public facts it covers.
+ *
+ * Two versions. Every certificate issued now is version 2: certificateFacts,
+ * then factsFingerprint. Version 1 says one figure for the hours, which for
+ * behind the wheel was the REQUIRED hours, whatever was driven. The app makes
+ * no version 1 record any more; its code stays, unchanged, because the
+ * certificates issued before can only be checked with it (§125).
  */
 
 import crypto from 'crypto';
 
-/** Bumped only by adding a new version; v1 bytes never change. */
+/** Version 1's bytes never change. */
 export const CANONICAL_CERTIFICATE_VERSION = 'bdp.certificate.v1';
 
 export interface CanonicalCertificateInput {
@@ -104,11 +110,20 @@ export function canonicalDecimal(value: number | string | null | undefined): str
 
 /** The canonical string (before UTF-8 encoding). */
 export function canonicalCertificateString(input: CanonicalCertificateInput): string {
+  const values: Record<(typeof CANONICAL_CERTIFICATE_FIELDS)[number], string> = {
+    ...commonValues(input),
+    v: CANONICAL_CERTIFICATE_VERSION,
+    hoursCompleted: canonicalDecimal(input.hoursCompleted),
+  };
+  return JSON.stringify(CANONICAL_CERTIFICATE_FIELDS.map((field) => [field, values[field]]));
+}
+
+/** What both versions say, in the same words. */
+function commonValues(input: Omit<CanonicalCertificateInput, 'hoursCompleted'>) {
   if (input.status !== 'issued' && input.status !== 'void') {
     throw new Error('canonical certificate: status must be issued or void');
   }
-  const values: Record<(typeof CANONICAL_CERTIFICATE_FIELDS)[number], string> = {
-    v: CANONICAL_CERTIFICATE_VERSION,
+  return {
     certificateId: id(input.certificateId, 'certificateId'),
     tenantId: id(input.tenantId, 'tenantId'),
     serialNumber: text(input.serialNumber).trim(),
@@ -118,14 +133,12 @@ export function canonicalCertificateString(input: CanonicalCertificateInput): st
     enrollmentId: id(input.enrollmentId, 'enrollmentId'),
     programType: text(input.programType),
     completionDate: date(input.completionDate, 'completionDate'),
-    hoursCompleted: canonicalDecimal(input.hoursCompleted),
     issuedByInstructorId: id(input.issuedByInstructorId, 'issuedByInstructorId'),
     preparedByIdentityId: id(input.preparedByIdentityId, 'preparedByIdentityId'),
     approvedByIdentityId: id(input.approvedByIdentityId, 'approvedByIdentityId'),
     reissueOfCertificateId: id(input.reissueOfCertificateId, 'reissueOfCertificateId'),
     voidedOn: date(input.voidedOn, 'voidedOn'),
   };
-  return JSON.stringify(CANONICAL_CERTIFICATE_FIELDS.map((field) => [field, values[field]]));
 }
 
 /** The canonical bytes: UTF-8 of canonicalCertificateString. */
@@ -138,11 +151,13 @@ export function canonicalCertificateSha256(input: CanonicalCertificateInput): st
   return crypto.createHash('sha256').update(canonicalCertificateBytes(input)).digest('hex');
 }
 
-/**
- * The fingerprint stored in certificates.fingerprint: SHA-256 (hex) over
- * the salt's UTF-8 bytes, one 0x0a byte, then the canonical bytes.
- */
+/** A version 1 fingerprint. */
 export function certificateFingerprint(salt: string, input: CanonicalCertificateInput): string {
+  return saltedSha256(salt, canonicalCertificateBytes(input));
+}
+
+/** SHA-256 (hex) over the salt's UTF-8 bytes, one 0x0a byte, then the record's bytes. */
+function saltedSha256(salt: string, bytes: Buffer): string {
   if (!salt) {
     throw new Error('canonical certificate: a salt is required');
   }
@@ -150,6 +165,62 @@ export function certificateFingerprint(salt: string, input: CanonicalCertificate
     .createHash('sha256')
     .update(Buffer.from(salt, 'utf8'))
     .update(Buffer.from('\n', 'utf8'))
-    .update(canonicalCertificateBytes(input))
+    .update(bytes)
     .digest('hex');
+}
+
+// ---- Version 2 (§125) -------------------------------------------------------
+
+export const CERTIFICATE_VERSION = 'bdp.certificate.v2';
+
+/** The hours of a program as its records say them: two decimals, "" for what the program doesn't have. */
+export interface ProgramHours {
+  hoursRequired: string;
+  hoursTaught: string;
+  hoursElsewhere: string;
+  hoursTotal: string;
+}
+
+/** Version 1's order, with four figures in the place of hoursCompleted. Never reorder or remove; a new field means a new version. */
+export const CERTIFICATE_FIELDS = [
+  'v',
+  'certificateId',
+  'tenantId',
+  'serialNumber',
+  'formType',
+  'status',
+  'issueDate',
+  'enrollmentId',
+  'programType',
+  'completionDate',
+  'hoursRequired',
+  'hoursTaught',
+  'hoursElsewhere',
+  'hoursTotal',
+  'issuedByInstructorId',
+  'preparedByIdentityId',
+  'approvedByIdentityId',
+  'reissueOfCertificateId',
+  'voidedOn',
+] as const;
+
+/** What is hashed, and kept as it is in the audit log: [name, value] in the fixed order. */
+export type CertificateFacts = [name: string, value: string][];
+
+export function certificateFacts(input: Omit<CanonicalCertificateInput, 'hoursCompleted'> & ProgramHours): CertificateFacts {
+  const { hoursRequired, hoursTaught, hoursElsewhere, hoursTotal } = input;
+  const values: Record<(typeof CERTIFICATE_FIELDS)[number], string> = {
+    ...commonValues(input),
+    v: CERTIFICATE_VERSION,
+    hoursRequired,
+    hoursTaught,
+    hoursElsewhere,
+    hoursTotal,
+  };
+  return CERTIFICATE_FIELDS.map((field) => [field, values[field]]);
+}
+
+/** The fingerprint stored in certificates.fingerprint, from the facts: when a certificate is issued, and when it is checked. */
+export function factsFingerprint(salt: string, facts: CertificateFacts): string {
+  return saltedSha256(salt, Buffer.from(JSON.stringify(facts), 'utf8'));
 }

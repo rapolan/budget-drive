@@ -30,7 +30,10 @@ import { loadOtherSchoolHours, minutesThatCount } from './otherSchoolHoursReads'
 import { getClassroomAttendanceSummaries, getClassroomAttendanceSummary } from './classroomAttendanceService';
 import { insertIssuedCertificateRow, CertificateProvenance } from './certificateService';
 import { Certificate } from '../types';
-import crypto from 'crypto';
+import { recordAudit } from './auditService';
+import { withTransaction } from './bookingLocks';
+import { loadProgramHours, lockProgram } from './programRecords';
+import { snapshotHash } from '../utils/canonicalJson';
 
 const logger = createLogger('EnrollmentService');
 
@@ -536,16 +539,10 @@ export interface CompleteAndIssueDeCertificateInput {
  * enrollment, or a certificate recorded against a still-incomplete one.
  *
  * Completion here is a REAL recorded event, not a side effect of entering
- * a serial - it sets completed/completed_at/completed_by/completion_hash
- * exactly as markEnrollmentCompleted does (same guardian-gate pre-check,
- * same hash inputs), just inlined against this transaction's own client
- * rather than calling that pool-bound function directly (no
- * client-injection pattern exists elsewhere in this codebase to share
- * between them - see enrollInBtw for the identical precedent of inlining
- * rather than composing). The certificate INSERT mirrors recordCertificate
- * exactly, including resolveFormType (imported from certificateService,
- * not re-derived) - recordCertificate itself is untouched and stays
- * completion-agnostic; this is a deliberate second write path for the one
+ * a serial - it is written by completeLockedProgram, as in
+ * markEnrollmentCompleted (same guardian-gate pre-check). The certificate is
+ * written by insertIssuedCertificateRow, as in recordCertificate, which
+ * stays completion-agnostic; this is a deliberate second write path for the one
  * case (classroom DE, at the moment of completion) that benefits from
  * combining the two steps, not a DE special-case bolted onto
  * recordCertificate.
@@ -644,63 +641,21 @@ export const completeAndIssueDeCertificate = async (
       ?? null;
   }
 
-  const outerDb = provenance.db;
-  const client: Queryable & { release?: () => void } = outerDb ?? (await getClient());
-  try {
-    if (!outerDb) await client.query('BEGIN');
-
+  const work = async (db: Queryable) => {
     // Re-checked under the lock: still not complete, no issued certificate.
-    const locked = await client.query(
-      `SELECT completed FROM enrollments WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
-      [enrollmentId, tenantId]
-    );
-    if (locked.rows[0]?.completed) {
+    const locked = await lockProgram(db, tenantId, enrollmentId);
+    if (!locked) {
+      throw new AppError('Enrollment not found', 404);
+    }
+    if (locked.enrollment.completed) {
       throw new AppError('This enrollment is already marked complete', 400);
     }
-
-    // timezone-audit: completed_at is no longer a JS `new Date()` passed
-    // as a bound parameter - same fix as adjustmentService.createAdjustment
-    // (payments-dates-and-cards). A `new Date()` instant is itself always
-    // correct, but pg's own write-serializer for a `timestamp without
-    // time zone` column uses the NODE PROCESS's local TZ to produce the
-    // wall-clock string it sends to Postgres - confirmed by direct probe
-    // to silently corrupt the stored value under a hostile process TZ.
-    // Postgres's own now() is read here as plain TEXT (never parsed back
-    // into a JS Date) and reinserted as that same string - same ISO-8601
-    // shape `.toISOString()` always produced, so the hash format is
-    // unchanged for existing rows.
-    const nowResult = await client.query(
-      `SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at_iso`
-    );
-    const completedAtIso: string = nowResult.rows[0].completed_at_iso;
-    const completionHash = crypto
-      .createHash('sha256')
-      .update(JSON.stringify({
-        enrollmentId: enrollment.id,
-        programType: enrollment.programType,
-        hoursCompleted: enrollment.manualCompletedHours,
-        completedAt: completedAtIso,
-      }))
-      .digest('hex');
-
-    const enrollmentResult = await client.query(
-      `UPDATE enrollments
-       SET completed = true,
-           completed_at = $1::timestamp,
-           completed_by = $2,
-           completion_reason = $3,
-           status = 'completed',
-           completion_hash = $4
-       WHERE id = $5 AND tenant_id = $6
-       RETURNING *`,
-      [completedAtIso, userId || null, 'All 4 curriculum days attended', completionHash, enrollmentId, tenantId]
-    );
-    const completedEnrollment = keysToCamel(enrollmentResult.rows[0]) as Enrollment;
+    const completed = await completeLockedProgram(db, tenantId, locked.enrollment, 'All 4 curriculum days attended', userId);
 
     // The same single certificate write as recordCertificate (salt,
     // fingerprint, who prepared/approved - §73), on this transaction.
-    const certificate = await insertIssuedCertificateRow(client, tenantId, {
-      enrollment,
+    const certificate = await insertIssuedCertificateRow(db, tenantId, {
+      enrollment: completed,
       serialNumber: data.serialNumber,
       issueDate: data.issueDate,
       issuedByInstructorId,
@@ -710,22 +665,19 @@ export const completeAndIssueDeCertificate = async (
       approvalRequestId: provenance.approvalRequestId ?? null,
       reissueOfCertificateId: provenance.reissueOfCertificateId ?? null,
     });
-
-    if (!outerDb) await client.query('COMMIT');
-
+    return { enrollment: completed, certificate };
+  };
+  try {
+    const result = await (provenance.db ? work(provenance.db) : withTransaction(work));
     logger.info('Successfully completed and issued DE certificate', {
       tenantId,
       enrollmentId,
-      certificateId: certificate.id,
+      certificateId: result.certificate.id,
     });
-
-    return { enrollment: completedEnrollment, certificate };
+    return result;
   } catch (error) {
-    if (!outerDb) await client.query('ROLLBACK');
     logger.error('Failed to complete and issue DE certificate', error as Error, { tenantId, enrollmentId });
     throw error;
-  } finally {
-    if (!outerDb) client.release?.();
   }
 };
 
@@ -839,17 +791,72 @@ function refuseUnlessActive(enrollment: Enrollment): void {
   );
 }
 
+/** How a completed program's facts are written and hashed (§125). A change to them, or to their form, is a new version. */
+const COMPLETION_VERSION = 'bdp.completion.v2';
+
+/**
+ * The one write that completes a program. The caller holds the lock
+ * (lockProgram), has made every check, and passes the row as locked. The hours,
+ * the completion and its audit line are one transaction.
+ *
+ * completion_hash is the SHA-256 of the facts as canonical JSON: ids, a time
+ * and the hours really done, nothing personal. The facts go into the audit log,
+ * so the hash can be checked later (docs/ARCHITECTURE.md §125). ledger_txid is
+ * never written.
+ */
+async function completeLockedProgram(
+  db: Queryable,
+  tenantId: string,
+  enrollment: Enrollment,
+  completionReason: string | null,
+  userId: string | undefined
+): Promise<Enrollment> {
+  const hours = await loadProgramHours(db, tenantId, enrollment);
+  // Postgres's own now(), as text, and written back as that text: a JS Date
+  // would be stored in the Node process's zone (timezone-audit).
+  const nowResult = await db.query(
+    `SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at_iso`
+  );
+  const completedAt: string = nowResult.rows[0].completed_at_iso;
+  const facts = { v: COMPLETION_VERSION, enrollmentId: enrollment.id, programType: enrollment.programType, completedAt, ...hours };
+  const completionHash = snapshotHash(facts);
+  const result = await db.query(
+    `UPDATE enrollments
+     SET completed = true,
+         completed_at = $1::timestamp,
+         completed_by = $2,
+         completion_reason = $3,
+         status = 'completed',
+         completion_hash = $4
+     WHERE id = $5 AND tenant_id = $6
+     RETURNING *`,
+    [completedAt, userId || null, completionReason, completionHash, enrollment.id, tenantId]
+  );
+  await recordAudit(
+    {
+      tenantId,
+      actorUserId: userId,
+      action: 'enrollment.completed',
+      subjectType: 'enrollment',
+      subjectId: enrollment.id,
+      oldValue: null,
+      newValue: { completionHash, version: COMPLETION_VERSION, facts },
+    },
+    db
+  );
+  return keysToCamel(result.rows[0]) as Enrollment;
+}
+
 /**
  * Mark an enrollment's program complete. Guardian gate resolves the PERSON
  * via this enrollment's student_id FK (Constraint C: guardians stay
  * person-scoped, so completion must check the person, not the enrollment).
- * Also computes and stores completion_hash (Item 5) - internal IDs and
- * non-PII scalars only, via Node's built-in crypto. ledger_txid is never
- * written here or anywhere this session.
  *
  * A completion is written once, because certificates use its date: if the
  * enrollment is already complete, nothing changes and the stored record comes
  * back with alreadyComplete true. Only a reopen makes a new completion possible.
+ * Of two requests at once, the second waits for the first one's lock and then
+ * finds the program complete.
  */
 export const markEnrollmentCompleted = async (
   id: string,
@@ -859,89 +866,36 @@ export const markEnrollmentCompleted = async (
 ): Promise<{ enrollment: Enrollment; alreadyComplete: boolean }> => {
   logger.info('Marking enrollment complete', { tenantId, enrollmentId: id });
 
-  const enrollment = await getEnrollmentById(id, tenantId);
-  if (!enrollment) {
-    throw new AppError('Enrollment not found', 404);
-  }
-  if (enrollment.completed) {
-    return { enrollment, alreadyComplete: true };
-  }
-  refuseUnlessActive(enrollment);
+  // Before the transaction: it must not ask the pool for a second connection.
+  const timezone = resolveTenantTimezone((await getTenantSettings(tenantId))?.timezone);
 
-  const guardianCheck = await query(
-    `SELECT
-       s.date_of_birth,
-       (SELECT COUNT(*) FROM student_guardians sg WHERE sg.student_id = s.id AND sg.tenant_id = $2) AS guardian_count
-     FROM students s WHERE s.id = $1 AND s.tenant_id = $2`,
-    [enrollment.studentId, tenantId]
-  );
-  if (guardianCheck.rows.length === 0) {
-    throw new AppError('Student not found', 404);
-  }
-  // student-dob-optional: completion is blocked without a known DOB -
-  // checked before the guardian gate below so the more fundamental
-  // problem surfaces first.
-  requireDateOfBirth(guardianCheck.rows[0].date_of_birth);
-  const tenantSettings = await getTenantSettings(tenantId);
-  const timezone = resolveTenantTimezone(tenantSettings?.timezone);
-  const age = calculateAge(guardianCheck.rows[0].date_of_birth, timezone);
-  const isMinor = age === null || age < 18;
-  const guardianCount = parseInt(guardianCheck.rows[0].guardian_count, 10);
-  if (isMinor && guardianCount === 0) {
-    throw new AppError('Cannot mark program complete: this minor student has no linked guardian', 400);
-  }
-
-  // timezone-audit: same fix as the other completed_at write above - read
-  // Postgres's own now() as text, never bind a JS Date into this column.
-  const nowResult = await query(
-    `SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at_iso`
-  );
-  const completedAtIso: string = nowResult.rows[0].completed_at_iso;
-  const hoursCompletedForHash = enrollment.programType === 'driver_education'
-    ? enrollment.manualCompletedHours
-    : enrollment.hoursRequired;
-  const completionHash = crypto
-    .createHash('sha256')
-    .update(JSON.stringify({
-      enrollmentId: enrollment.id,
-      programType: enrollment.programType,
-      hoursCompleted: hoursCompletedForHash,
-      completedAt: completedAtIso,
-    }))
-    .digest('hex');
-
-  // The conditions are what makes this safe, not the check above: of two
-  // requests at once, the second waits for the first one's row and then no
-  // longer matches it.
-  const result = await query(
-    `UPDATE enrollments
-     SET completed = true,
-         completed_at = $1::timestamp,
-         completed_by = $2,
-         completion_reason = $3,
-         status = 'completed',
-         completion_hash = $4
-     WHERE id = $5 AND tenant_id = $6
-       AND status = 'active' AND completed IS NOT TRUE
-     RETURNING *`,
-    [completedAtIso, userId || null, data.completionReason || null, completionHash, id, tenantId]
-  );
-
-  if (result.rows.length === 0) {
-    const now = await getEnrollmentById(id, tenantId);
-    if (!now) {
+  const result = await withTransaction(async (db) => {
+    const locked = await lockProgram(db, tenantId, id);
+    if (!locked) {
       throw new AppError('Enrollment not found', 404);
     }
-    if (now.completed) {
-      return { enrollment: now, alreadyComplete: true };
+    const { student, enrollment } = locked;
+    if (enrollment.completed) {
+      return { enrollment, alreadyComplete: true };
     }
-    refuseUnlessActive(now);
-    // Completed and reopened again in between.
-    throw new AppError('This program was just changed by someone else. Reload the page and try again.', 409);
-  }
+    refuseUnlessActive(enrollment);
 
-  logger.info('Successfully marked enrollment complete', { tenantId, enrollmentId: id });
-  return { enrollment: keysToCamel(result.rows[0]) as Enrollment, alreadyComplete: false };
+    // student-dob-optional: completion is blocked without a known DOB -
+    // checked before the guardian gate below so the more fundamental
+    // problem surfaces first.
+    requireDateOfBirth(student.dateOfBirth);
+    const age = calculateAge(student.dateOfBirth, timezone);
+    if (age === null || age < 18) {
+      const guardians = await db.query(`SELECT 1 FROM student_guardians WHERE student_id = $1 AND tenant_id = $2 LIMIT 1`, [student.id, tenantId]);
+      if (guardians.rows.length === 0) {
+        throw new AppError('Cannot mark program complete: this minor student has no linked guardian', 400);
+      }
+    }
+    return { enrollment: await completeLockedProgram(db, tenantId, enrollment, data.completionReason || null, userId), alreadyComplete: false };
+  });
+
+  if (!result.alreadyComplete) logger.info('Successfully marked enrollment complete', { tenantId, enrollmentId: id });
+  return result;
 };
 
 /**

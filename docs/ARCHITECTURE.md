@@ -266,7 +266,7 @@ Guardians are tenant-scoped records, independent of students, linked via a many-
 
 No blockchain code was written for this — this section documents groundwork only. An enrollment's **completion** is a point-in-time attestation, the fact a future certificate would rest on, and is the natural anchor unit per docs/MISSION.md's decision framework (it's a discrete, infrequent, high-value event — not a chokepoint, not a micro-fee action).
 
-- `enrollments.completion_hash` (nullable `text`) is computed and stored by ordinary application code the moment `markEnrollmentCompleted` runs, using Node's built-in `crypto` module (`sha256`) over a small canonical JSON object: `{enrollmentId, programType, hoursCompleted, completedAt}` — internal IDs and non-PII scalars only, never a student's name, email, phone, or address. Reopening an enrollment never clears `completion_hash` — it's a historical record that a completion occurred, not something a reopen erases.
+- `enrollments.completion_hash` (nullable `text`) is computed and stored by ordinary application code the moment a program is completed, using Node's built-in `crypto` module (`sha256`) over a small canonical JSON object: the enrollment, its program, the completion time and the hours required, taught, from elsewhere and in total (§125, also for hashes from before it) — internal IDs and non-PII scalars only, never a student's name, email, phone, or address. Reopening an enrollment never clears `completion_hash` — it's a historical record that a completion occurred, not something a reopen erases.
 - `enrollments.ledger_txid` (nullable `character varying(255)`, matching the existing `bsv_transaction_id` nullable-column convention elsewhere) is written **nowhere** in this codebase and stays permanently `NULL`. A future session will populate it once real anchoring is wired.
 - **No blockchain import anywhere in this path**: `enrollmentService.ts` never imports `walletService`, `treasuryService`, or the `Ledger` seam (`backend/src/services/Ledger/`) — enforced by a structural test (`backend/src/__tests__/enrollmentBsvForwardCompat.test.ts`), the same static-source-scan technique `feeFlags.test.ts` uses for revenue isolation.
 - **The `LedgerService` interface needs zero changes** to support a future anchor call: `LedgerActionType` already reserves `'BDP_PROGRESS'` ("student progress update", 2 sats) with zero current callers — the natural landing spot. The two real production `anchorAction`/`recordPayment` call sites today (`lessonService.ts`'s booking side effect, `paymentService.ts`'s payment side effect) already demonstrate the "internal IDs only, never PII" calling convention this would follow.
@@ -2873,7 +2873,7 @@ Write-off reversal, payment arrangements and undoing "Paid to instructor" stay d
 - A correction is VOID + REISSUE: the old row keeps its serial, reason and enrollment; the new row points back with `reissue_of_certificate_id`. The log shows "Replaces CS..." / "Replaced by CS...".
 - Serial inventory, DL 803 data and reconciliation: see §74.
 
-**Canonical certificate record (BSV-ready, nothing published).** `backend/src/utils/canonicalCertificate.ts`, version `bdp.certificate.v1`: a JSON array of `[name, value]` pairs in a fixed field order (version, certificate, school, serial, form type, status, issue date, enrollment, program, completion date, hours, issuing instructor, preparer and approver `identity_id`, reissue-of, voided-on). Every value is a string; dates are the school's calendar day, already resolved in SQL in the tenant's time zone (a non-`YYYY-MM-DD` value throws); hours are two-decimal strings; text is NFC, UTF-8. There is no field for a name, date of birth, address, licence number or free-text reason. `fingerprint = SHA-256(salt + "\n" + bytes)` is computed at issue and stored; the salt is never returned by the API (`publicCertificate`). Nothing here touches `LedgerService`.
+**Canonical certificate record (BSV-ready, nothing published).** `backend/src/utils/canonicalCertificate.ts`. Certificates issued now are version `bdp.certificate.v2`, with the hours really done and the facts kept in the audit log (§125). This is version `bdp.certificate.v1`, of the ones from before: a JSON array of `[name, value]` pairs in a fixed field order (version, certificate, school, serial, form type, status, issue date, enrollment, program, completion date, hours (behind the wheel: the required ones), issuing instructor, preparer and approver `identity_id`, reissue-of, voided-on). Every value is a string; dates are the school's calendar day, already resolved in SQL in the tenant's time zone (a non-`YYYY-MM-DD` value throws); hours are two-decimal strings; text is NFC, UTF-8. There is no field for a name, date of birth, address, licence number or free-text reason. `fingerprint = SHA-256(salt + "\n" + bytes)` is computed at issue and stored; the salt is never returned by the API (`publicCertificate`). Nothing here touches `LedgerService`.
 
 **API:**
 
@@ -3426,7 +3426,7 @@ Tests: TESTING.md §2.120.
 Three findings from #112.
 
 **1. Edit Student → Training Hours is saved.**
-- **What it is:** `enrollments.hours_required` on the student's **active** behind-the-wheel (`driver_training`) enrollment. A student has at most one (unique index `idx_enrollments_one_active_driver_training`). It's the same column create writes (`data.hoursRequired ?? tenant default ?? 6`). Progress, the instructor worksheet's "under required" warning and the certificate's hours (`certificateService.loadCanonicalCertificate`) all read it. `students` has no hours column.
+- **What it is:** `enrollments.hours_required` on the student's **active** behind-the-wheel (`driver_training`) enrollment. A student has at most one (unique index `idx_enrollments_one_active_driver_training`). It's the same column create writes (`data.hoursRequired ?? tenant default ?? 6`). Progress, the instructor worksheet's "under required" warning and the records of a certificate and a completed program (`hoursRequired`, §125) all read it. `students` has no hours column.
 - **Before:** `updateStudent` ignored `hoursRequired`. The box showed the new number and nothing changed.
 - **Now:**
   - `PUT /students/:id` with `hoursRequired` updates that enrollment, and `updated_by` is set to the caller.
@@ -4434,10 +4434,10 @@ Tests: TESTING.md §2.149.
 | suspended or inactive | 409, "This program is not active, so it can't be marked complete." |
 | of another school, or not there | 404, as before |
 
-- **Two requests at once.** The `UPDATE` itself has the condition: `status = 'active' AND completed IS NOT TRUE`. The second request waits for the first one's row, then matches nothing, reads the row again and answers with what the first one saved. The check before it only saves work. A withdrawal at the same moment is safe the same way.
+- **Two requests at once.** The student and then the enrollment are locked before anything is checked (`lockProgram`, §125). The second request waits for the first one, then finds the program complete and answers with what the first one saved. A withdrawal at the same moment is safe the same way.
 - **Only an active program.** No screen offers "Mark complete" for another status, and the seeds complete active ones only. So only a stale page could, and it left a row both withdrawn and completed.
 - **Reopen is unchanged.** It sets the enrollment active again, so the next completion is a new one with a new date and hash.
-- **Not changed:** roles, the hash format, and `completeAndIssueDeCertificate`, which refuses a second completion with a 400 under its own lock.
+- **Not changed:** roles, and `completeAndIssueDeCertificate`, which refuses a second completion with a 400 under its own lock.
 
 **One click, one request.** `frontend/src/hooks/useSendOnce.ts`: a ref, because both clicks of a fast double click can land before the page redraws, so `isPending` is too late. It is free again after a success or a failure. Used by every button that completes a program (`FinishDialog`, and the Progress and Enrollments tabs of `StudentModal`) and by both buttons of `CallPanel`. The two tabs of `StudentModal` now also show why a completion was refused; before, only a missing birth date was said.
 
@@ -4985,7 +4985,7 @@ Beside the kind of an older lesson: "Doesn't count toward driving hours" (`notCo
 
 ### A student who is short
 
-Nothing is refused that was allowed before. The worksheet warns (`underRequired`, never a block, §74), the student's page says "4 of 6 hours", the list offers Book instead of Finish. The owner or an admin can still mark the program complete under Enrollments, and a certificate can still be recorded. Completed programs stay completed; issued certificates keep the hours they were issued with (`hours_required`, never the sum of the lessons). A certificate request that was waiting for approval, for a student with an older lesson, is shown to the approver again, because the checklist it was made with has changed.
+Nothing is refused that was allowed before. The worksheet warns (`underRequired`, never a block, §74), the student's page says "4 of 6 hours", the list offers Book instead of Finish. The owner or an admin can still mark the program complete under Enrollments, and a certificate can still be recorded. Completed programs stay completed; issued certificates keep the hours they were issued with. Which hours a certificate records: §125. A certificate request that was waiting for approval, for a student with an older lesson, is shown to the approver again, because the checklist it was made with has changed.
 
 No migration, no saved data changed. The note in an event that is already in an instructor's Google Calendar changes the next time that lesson is synced; the calendar link (ICS) is right at once.
 
@@ -5110,7 +5110,7 @@ Both lock the student and then the enrollment, as completing does, so there is n
 
 The form is `HoursElsewhereSheet`, the question before removing `RemoveHoursDialog`. The line "4 of 6 hours after this. 2 more to do." is a preview from the server's own `hoursCompleted` and `hoursToDo`.
 
-**Certificates.** `getCertificateChecklist` returns three figures: `hoursCompleted` (our own, as always), `hoursElsewhere` and `hoursTotal`, and the entries. What is saved or printed on a certificate is as before.
+**Certificates.** `getCertificateChecklist` returns three figures: `hoursCompleted` (our own, as always), `hoursElsewhere` and `hoursTotal`, and the entries. What is printed on a certificate is as before; its record has all three and the required hours (§125).
 
 | Who asks | What it uses |
 |---|---|
@@ -5178,6 +5178,70 @@ The same hash means that the facts are the ones that were sealed. The last line'
 The Archive page shows and groups sealed records by the school's own day of `archivedAt` (`schoolDayOf` in `utils/timeFormat.ts`), not the day in UTC, which is already the next one in a US evening.
 
 Tests: TESTING.md §2.165.
+
+---
+
+## 125. A certificate and a completed program record the hours really done (fix/certificate-real-hours)
+
+Two fingerprints say what a student did: `certificates.fingerprint` (§73) and `enrollments.completion_hash` (§12). Until now both took `enrollments.hours_required` as the hours **completed** of a behind-the-wheel program. A program completed at 3 of 6 hours, after the warning (§122), went in as 6; hours from another school (§123) couldn't be seen; and the facts weren't kept, so nothing could be checked once a lesson had changed. **Version 2** has the real hours and keeps the facts, as the archive does (§124).
+
+**The four figures**, in both records (`loadProgramHours` in `programRecords.ts`). Every value is text with two decimals, `""` for what a program doesn't have.
+
+| | Behind the wheel | Driver education |
+|---|---|---|
+| `hoursRequired` | the required hours | the required hours |
+| `hoursTaught` | completed lessons of this program that count as driving (§121) | `""` |
+| `hoursElsewhere` | entries from other schools, not the removed ones (§123) | `""` |
+| `hoursTotal` | both together | what the office entered (`manual_completed_hours`), `""` when nothing was |
+
+Hours are added up in whole minutes and only then become hours, as in §122 and §124. So `hoursTotal` can differ by 0.01 from the two figures added.
+
+**The certificate, `bdp.certificate.v2`** (`utils/canonicalCertificate.ts`): `v`, `certificateId`, `tenantId`, `serialNumber`, `formType`, `status`, `issueDate`, `enrollmentId`, `programType`, `completionDate`, the four figures, `issuedByInstructorId`, `preparedByIdentityId`, `approvedByIdentityId`, `reissueOfCertificateId`, `voidedOn`. That is version 1 with four figures in the place of `hoursCompleted`; every other rule is as in §73. The fingerprint is SHA-256 over the salt, a line break and the JSON array of `[name, value]` pairs, without spaces. It says what was issued, so `status` is always `issued` and `voidedOn` empty, also after a void.
+
+**The completed program, `bdp.completion.v2`**: `v`, `enrollmentId`, `programType`, `completedAt`, and the four figures. The hash is SHA-256 over canonical JSON (keys sorted, `utils/canonicalJson.ts`), without a salt.
+
+A change to either, or to its form, is a new version.
+
+**The facts are kept in the audit log**, in the same transaction. If the line can't be written, nothing is saved: no certificate, no used stock number, no completion.
+- `certificate.issued`, on the certificate: as before, and `version` and `facts`, the list that was hashed. It is written in `insertIssuedCertificateRow`, the one place that writes an issued certificate: directly, after approval, complete and issue, a replacement, and from a worksheet (§74).
+- `enrollment.completed`, on the enrollment: `completionHash`, `version`, `facts`. It is written in `completeLockedProgram`, the one place that completes a program, used by `markEnrollmentCompleted` and `completeAndIssueDeCertificate`.
+
+Nothing personal is in either. The salt is in no line, no answer and no log. No page and no route reads the audit log, so nothing new is shown; a test looks for a new reader.
+
+**At the same moment.** Completing locks the student and then the enrollment (`lockProgram`), the order of adding hours from another school (§123), and reads the hours after that. A lesson is read as it is just before or just after a correction, never half. An approval of "complete and issue" locks in the same order.
+
+**Checking a certificate.** Read only, by someone who may read the database. The salt is a secret: it goes straight from the database into the check, and only the answer is printed.
+```
+cd backend && npm run build
+psql "<database>" -At -v school=<school> -v id=<certificate> <<'SQL' | node -e "const {factsFingerprint}=require('./dist/utils/canonicalCertificate'); const c=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(c.facts, factsFingerprint(c.salt,c.facts)===c.fingerprint ? 'the same' : 'NOT THE SAME')"
+SELECT json_build_object('salt', c.salt, 'fingerprint', c.fingerprint, 'facts', a.new_value->'facts')
+  FROM certificates c
+  JOIN audit_log a ON a.subject_id = c.id AND a.tenant_id = c.tenant_id AND a.action = 'certificate.issued'
+ WHERE c.tenant_id = :'school' AND c.id = :'id' AND a.new_value ? 'facts';
+SQL
+```
+
+**Checking a completed program.** One line for every completion; after a reopen, the last one belongs to `enrollments.completion_hash`.
+```
+psql "<database>" -At -v school=<school> -v id=<enrollment> <<'SQL' | node -e "const {snapshotHash}=require('./dist/utils/canonicalJson'); for (const c of JSON.parse(require('fs').readFileSync(0,'utf8'))) console.log(c.facts, snapshotHash(c.facts)===c.hash ? 'the same' : 'NOT THE SAME', c.hash===c.stored ? '(the one saved now)' : '(an earlier one)')"
+SELECT json_agg(json_build_object('hash', a.new_value->>'completionHash', 'facts', a.new_value->'facts', 'stored', e.completion_hash) ORDER BY a.created_at)
+  FROM enrollments e
+  JOIN audit_log a ON a.subject_id = e.id AND a.tenant_id = e.tenant_id AND a.action = 'enrollment.completed'
+ WHERE e.tenant_id = :'school' AND e.id = :'id';
+SQL
+```
+"The same" means that the facts are the ones that were recorded, whatever has changed since: a lesson corrected, hours added after a reopen, the certificate voided.
+
+**An old one** has no facts: a `certificate.issued` line without `facts`, or no `enrollment.completed` line. It isn't damage, and it stays as it is: nothing makes it again, changes it or clears it. What is wrong with it:
+- behind the wheel: `hoursCompleted` is the **required** hours, also when fewer were driven. It must not be used as proof of hours;
+- hours from another school aren't in it;
+- a completed program was hashed as plain `JSON.stringify` of `enrollmentId`, `programType`, `hoursCompleted`, `completedAt`, without a version.
+
+The code of version 1 (`canonicalCertificateString`, `certificateFingerprint`) and its byte-for-byte tests stay, though only tests use them now: without them nobody could say what an old fingerprint was made of. `loadCanonicalCertificate`, which read the facts from today's tables, is gone: only tests used it, and it can't give the facts of the day of issue. For an old certificate they can still be put together by hand from the certificate, the enrollment and the people's `identity_id`, with `status` `issued`, no `voidedOn`, and `hours_required` (driver education: `manual_completed_hours`) as `hoursCompleted`. It gives the saved fingerprint only as long as none of that has changed.
+
+**Not changed:** `certificates.completion_hash` (it has no hours), what is on a certificate, who may issue, the snapshots of requests (one that waited from before is approved as usual), voiding, reopening, every answer and every screen. No migration. `ledger_txid` stays empty.
+
+Tests: TESTING.md §2.167.
 
 ---
 
