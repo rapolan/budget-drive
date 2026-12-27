@@ -26,7 +26,7 @@ insert into lessons (tenant_id, instructor_id, enrollment_id, date, start_time, 
  select :'tenant', i.id, e.id, today - (cardinality(minutes) + 1 - g)::int, time '06:00' + n * interval '2 hours', time '08:00' + n * interval '2 hours', minutes[g], 'behind_wheel', 0, 'completed', g
  from f cross join d join students s on s.tenant_id=:'tenant' and s.full_name=name join enrollments e on e.student_id=s.id
  join instructors i on i.tenant_id=:'tenant' and i.full_name='Elle Where' cross join lateral generate_subscripts(minutes, 1) g;
-insert into other_school_hours (tenant_id, enrollment_id, school_name, minutes, proof_date, proof_kind, added_by)
- select :'tenant', e.id, h->>0, (h->>1)::int, today - 40, h->>2, (select user_id from user_tenant_memberships where tenant_id=:'tenant' and role='owner' limit 1)
- from f cross join d join students s on s.tenant_id=:'tenant' and s.full_name=name join enrollments e on e.student_id=s.id cross join lateral jsonb_array_elements(elsewhere) h;
+insert into other_school_hours (tenant_id, enrollment_id, school_name, minutes, proof_date, proof_kind, added_by, added_at)
+ select :'tenant', e.id, h->>0, (h->>1)::int, today - 40, h->>2, (select user_id from user_tenant_memberships where tenant_id=:'tenant' and role='owner' limit 1), now() - interval '1 minute' + nr * interval '1 second' -- one after the other, or their order is random
+ from f cross join d join students s on s.tenant_id=:'tenant' and s.full_name=name join enrollments e on e.student_id=s.id cross join lateral jsonb_array_elements(elsewhere) with ordinality x(h, nr);
 commit;

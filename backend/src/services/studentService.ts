@@ -4,7 +4,6 @@
  * CRITICAL: All queries filtered by tenant_id for multi-tenant security
  */
 
-import crypto from 'crypto';
 import { query, getClient } from '../config/database';
 import { Student, Lesson, Guardian, DeEnrollmentSummary } from '../types';
 import { AppError } from '../middleware/errorHandler';
@@ -12,8 +11,9 @@ import { keysToCamel } from '../utils/caseConversion';
 import { createLogger } from '../utils/logger';
 import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone, tenantToday, daysBetweenTenantDates, tenantLocalDateSql } from '../utils/tenantTime';
-import { computeStudentProgress, calculateAge } from './studentProgressService';
-import { loadMinutesElsewhere } from './otherSchoolHoursReads';
+import { computeStudentProgress, calculateAge, minutesIn } from './studentProgressService';
+import { loadMinutesElsewhere, loadOtherSchoolHours, minutesThatCount } from './otherSchoolHoursReads';
+import { recordAudit } from './auditService';
 import { countGuardiansForStudentsBatch, getGuardiansForStudentsBatch, getGuardiansForStudent, StudentGuardianLink } from './studentGuardianService';
 import { getOutstandingFlagsForStudentsBatch, getOutstandingFlagsForStudent } from './feeFlagService';
 import { findExactGuardianMatch, getGuardianById } from './guardianService';
@@ -32,6 +32,7 @@ import {
   StudentMoney,
   Queryable,
   poolQueryable,
+  round2,
   STUDENT_STILL_OWES_CODE,
   STUDENT_HAS_CREDIT_CODE,
 } from './balanceService';
@@ -46,6 +47,8 @@ import {
   CloseOutAvailabilityFacts,
 } from './closeOutRecords';
 import { StudentBalance, StudentLifecycleStatus } from '../types';
+import { countsAsDriving } from '../utils/drivingLessons';
+import { snapshotHash } from '../utils/canonicalJson';
 import { checkPermitDateOrder, checkStudentDateFormats } from '../utils/studentDateRules';
 
 const logger = createLogger('StudentService');
@@ -2031,26 +2034,14 @@ export const clearArchiveHold = async (studentId: string, tenantId: string): Pro
 };
 
 /**
- * Seals a student's record: computes a no-PII SHA-256 archive_hash over
- * every enrollment's provable facts and sets archived_at. One code path
- * for all three callers (the worklist's per-row Archive action, the bulk
- * "Archive all eligible" action, and the manual "Archive early" action) -
- * they differ only in how they arrive at `studentId`, never in what
- * sealing does.
+ * Archives one student: the seal, archived_at and the line in the audit log,
+ * all or nothing. The one way in for the worklist's row, "Archive all
+ * eligible" (one call per student), "Archive early" and the delete dialog's
+ * "Archive instead". Whether the worklist would list the student isn't
+ * checked: "Archive early" may come before that.
  *
- * Requires at least one completed enrollment (400 otherwise - nothing to
- * seal); does NOT re-check the eligibility trigger itself, since "Archive
- * early" is explicitly allowed to seal before the trigger would naturally
- * fire (this is intentional per the spec, not a missing guard).
- *
- * A restore (archived_at -> NULL) leaves archive_hash/archive_ledger_txid
- * untouched - "this was sealed once" is a historical fact, mirroring
- * reopenEnrollment's own "never clears completion_hash" precedent. If the
- * student is later re-archived (after re-completing something new), this
- * function OVERWRITES archive_hash with a fresh one and resets
- * archive_ledger_txid to NULL, since a new hash needs its own (future,
- * unbuilt) anchor - the row holds only the latest seal, an honest history
- * of the record's most recent final state.
+ * Restoring leaves archive_hash as it is. Archiving again makes a new seal in
+ * its place, and the old hash stays in the audit log.
  */
 export const archiveStudent = async (
   studentId: string,
@@ -2074,41 +2065,27 @@ export const archiveStudent = async (
 // Re-exported for existing importers; the rule lives in balanceService.
 export { STUDENT_STILL_OWES_CODE };
 
+/** The way of sealing (§124). A change to what is in the seal, or to its form, is a new number. */
+const SEAL_VERSION = 2;
+
+export const STUDENT_ALREADY_ARCHIVED = 'STUDENT_ALREADY_ARCHIVED';
+
 /**
- * The seal-and-archive write behind archiveStudent (worklist row, bulk
- * "Archive all eligible", "Archive early"). Runs entirely on the given
- * client; locks the student row first. Drop student never calls it - a
- * drop never archives.
+ * The write behind archiveStudent, entirely on the given client. Drop student
+ * never calls it: a drop never archives.
  *
- * Who can be archived:
- *  - a student with at least one completed enrollment (§16 - "Archive
- *    early" may precede the worklist trigger), or
- *  - a student whose enrollments are ALL completed or withdrawn, with at
- *    least one withdrawn (§67);
- *  - and, for EVERY student, only once the money is settled
- *    (balanceService.archiveMoneyBlocker): nothing owed, no credit held,
- *    and a balance that can be worked out. Otherwise 409 with the reason
- *    (STUDENT_STILL_OWES / STUDENT_HAS_CREDIT / BALANCE_UNKNOWN), so the
- *    student stays in the lists where the money is collected or refunded.
- *    Behavior change (feat/drop-student-balance-box): a completed student
- *    who owes can no longer be archived until settled.
+ * Who can be archived (§16, §67):
+ *  - a student with at least one completed enrollment, or one whose
+ *    enrollments are ALL completed or withdrawn, with at least one withdrawn;
+ *  - whose money is settled (balanceService.archiveMoneyBlocker), else 409
+ *    with the reason;
+ *  - who isn't archived already, else 409. The student's row is locked first,
+ *    so of two people at the same moment the second one gets that answer.
  *
- * The seal (archive_hash) is SHA-256 over IDs, dates, numbers and enums
- * only - never a name, email, phone, address or free-text note:
- *  - each completed enrollment exactly as before (§16) - so a student with
- *    no withdrawn enrollment, close-out or write-off seals byte-for-byte as
- *    it always did;
- *  - each withdrawn enrollment (§67): enrollmentId, programType,
- *    status 'withdrawn', withdrawnDate (school-local), withdrawalReasonCode
- *    (the close-out reason code, null for a plain Withdraw), closeOutId,
- *    lessonsTaught [{date, durationMinutes, instructorId}] (completed
- *    lessons only), hoursTaught, the DE cohort/attended days, and any
- *    certificate serials;
- *  - writeOffs per enrollment [{id, entryType, amount, reasonCode,
- *    reversesId, closeOutId}] when there are any;
- *  - closeOuts [{id, reasonCode, closedDate, lessonsCancelled,
- *    amountWrittenOff}] when there are any;
- *  - the school's license number and the archive date.
+ * The seal (archive_hash) is the SHA-256 of the facts from collectSealFacts as
+ * canonical JSON. The facts themselves go into the audit log, so the seal can
+ * be checked later: docs/ARCHITECTURE.md §124 says how, and what a hash
+ * without such a line is.
  */
 export async function sealAndArchiveStudent(
   db: Queryable,
@@ -2117,26 +2094,30 @@ export async function sealAndArchiveStudent(
   userId: string
 ): Promise<Student> {
   const studentResult = await db.query(
-    `SELECT id FROM students WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+    `SELECT archived_at, archive_hash FROM students WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
     [studentId, tenantId]
   );
   if (studentResult.rows.length === 0) {
     throw new AppError('Student not found', 404);
+  }
+  const { archived_at: archivedAt, archive_hash: previousHash } = studentResult.rows[0];
+  if (archivedAt !== null) {
+    throw new AppError('This student is already archived.', 409, undefined, STUDENT_ALREADY_ARCHIVED);
   }
 
   const tenantSettings = await getTenantSettings(tenantId);
   const timezone = resolveTenantTimezone(tenantSettings?.timezone);
 
   const enrollmentsResult = await db.query(
-    `SELECT *, ${tenantLocalDateSql('withdrawn_at', 3)} AS withdrawn_date_local
+    // completed_at is written as completion_hash has it, never through a JS Date.
+    `SELECT id, program_type, status, completed, hours_required, manual_completed_hours, close_out_id,
+            to_char(completed_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at_iso,
+            ${tenantLocalDateSql('withdrawn_at', 3)} AS withdrawn_date_local
      FROM enrollments WHERE student_id = $1 AND tenant_id = $2
-     ORDER BY created_at ASC`,
+     ORDER BY created_at ASC, id ASC`,
     [studentId, tenantId, timezone]
   );
-  const enrollments = enrollmentsResult.rows.map((row) => ({
-    ...(keysToCamel(row) as import('../types').Enrollment),
-    withdrawnDateLocal: row.withdrawn_date_local as string | null,
-  }));
+  const enrollments = enrollmentsResult.rows as SealEnrollmentRow[];
 
   const completedEnrollments = enrollments.filter((e) => e.completed);
   const withdrawnEnrollments = enrollments.filter((e) => !e.completed && e.status === 'withdrawn');
@@ -2153,11 +2134,76 @@ export async function sealAndArchiveStudent(
     throw new AppError(moneyBlocker.message, 409, undefined, moneyBlocker.code);
   }
 
+  const facts = await collectSealFacts(db, tenantId, studentId, [...completedEnrollments, ...withdrawnEnrollments], {
+    timezone,
+    licenseNumber: tenantSettings?.licenseNumber ?? null,
+  });
+  const archiveHash = snapshotHash(facts);
+
+  const result = await db.query(
+    `UPDATE students
+     SET archived_at = now(), archived_by = $1, archive_hash = $2, archive_ledger_txid = NULL
+     WHERE id = $3 AND tenant_id = $4
+     RETURNING *`,
+    [userId, archiveHash, studentId, tenantId]
+  );
+  await recordAudit(
+    {
+      tenantId,
+      actorUserId: userId,
+      action: 'student.archived',
+      subjectType: 'student',
+      subjectId: studentId,
+      oldValue: previousHash === null ? null : { archiveHash: previousHash },
+      newValue: { archiveHash, sealVersion: SEAL_VERSION, facts },
+    },
+    db
+  );
+
+  logger.info('Archived student', {
+    tenantId,
+    studentId,
+    completedEnrollments: completedEnrollments.length,
+    withdrawnEnrollments: withdrawnEnrollments.length,
+  });
+
+  return keysToCamel(result.rows[0]) as Student;
+}
+
+interface SealEnrollmentRow {
+  id: string;
+  program_type: 'driver_training' | 'driver_education';
+  status: string;
+  completed: boolean;
+  hours_required: string | number;
+  manual_completed_hours: string | number | null;
+  close_out_id: string | null;
+  completed_at_iso: string | null;
+  withdrawn_date_local: string | null;
+}
+
+/**
+ * What is sealed (docs/ARCHITECTURE.md §124 has the list): ids, dates, numbers
+ * and codes. Never a name, a contact, a birth date or anything somebody typed,
+ * because the facts stay in the audit log for good.
+ *
+ * Postgres numeric columns can arrive as text: every number goes through
+ * Number() here, so "6.00" and 6 are the same fact. Every date is read as text
+ * in SQL. Every list has a fixed order that ends in the id.
+ */
+async function collectSealFacts(
+  db: Queryable,
+  tenantId: string,
+  studentId: string,
+  enrollments: SealEnrollmentRow[],
+  school: { timezone: string; licenseNumber: string | null }
+): Promise<Record<string, unknown>> {
+  const enrollmentIds = enrollments.map((e) => e.id);
   const writeOffsResult = await db.query(
     `SELECT id, enrollment_id, entry_type, amount, reason_code, reverses_id, close_out_id
      FROM balance_write_offs WHERE tenant_id = $1 AND enrollment_id = ANY($2::uuid[])
      ORDER BY created_at ASC, id ASC`,
-    [tenantId, enrollments.map((e) => e.id)]
+    [tenantId, enrollmentIds]
   );
   const writeOffsByEnrollment = new Map<string, unknown[]>();
   for (const row of writeOffsResult.rows) {
@@ -2172,99 +2218,81 @@ export async function sealAndArchiveStudent(
     });
     writeOffsByEnrollment.set(row.enrollment_id, list);
   }
+  const elsewhereByEnrollment = await loadOtherSchoolHours(tenantId, enrollmentIds, db);
   const closeOutReasonById = new Map<string, string>();
   const closeOutsResult = await db.query(
     `SELECT id, reason_code, ${tenantLocalDateSql('created_at', 3)} AS closed_date,
             lessons_cancelled, amount_written_off
      FROM student_close_outs WHERE tenant_id = $1 AND student_id = $2
      ORDER BY created_at ASC, id ASC`,
-    [tenantId, studentId, timezone]
+    [tenantId, studentId, school.timezone]
   );
   for (const row of closeOutsResult.rows) closeOutReasonById.set(row.id, row.reason_code);
 
-  const enrollmentPayloads: Record<string, unknown>[] = [];
-  for (const enrollment of [...completedEnrollments, ...withdrawnEnrollments]) {
+  const sealed: Record<string, unknown>[] = [];
+  for (const enrollment of enrollments) {
     const certificatesResult = await db.query(
       `SELECT serial_number FROM certificates WHERE enrollment_id = $1 AND tenant_id = $2 ORDER BY serial_number`,
       [enrollment.id, tenantId]
     );
-    const certificateSerials = certificatesResult.rows.map((r) => r.serial_number);
-    const writeOffs = writeOffsByEnrollment.get(enrollment.id) ?? [];
-    let payload: Record<string, unknown>;
+    const lessonsResult = await db.query(
+      `SELECT date::text AS date, duration, lesson_type, instructor_id, status FROM lessons
+       WHERE enrollment_id = $1 AND tenant_id = $2 AND status = 'completed'
+       ORDER BY date, start_time, id`,
+      [enrollment.id, tenantId]
+    );
+    const lessons = lessonsResult.rows.map((row) => keysToCamel(row) as Pick<Lesson, 'date' | 'duration' | 'lessonType' | 'instructorId' | 'status'>);
+    const minutesTaught = minutesIn(lessons.filter((l) => countsAsDriving(l.lessonType)), 'completed');
+    const writeOffs = writeOffsByEnrollment.get(enrollment.id);
+
+    const payload: Record<string, unknown> = {
+      enrollmentId: enrollment.id,
+      programType: enrollment.program_type,
+      hoursRequired: Number(enrollment.hours_required),
+      lessonsTaught: lessons.map((l) => ({
+        date: l.date,
+        durationMinutes: Number(l.duration),
+        kind: l.lessonType,
+        instructorId: l.instructorId,
+      })),
+      hoursTaught: round2(minutesTaught / 60),
+      certificateSerials: certificatesResult.rows.map((r) => r.serial_number),
+    };
 
     if (enrollment.completed) {
-      // Unchanged from §16 so existing seals reproduce exactly.
-      if (enrollment.programType === 'driver_training') {
-        const lessonsResult = await db.query(
-          `SELECT date, duration, instructor_id FROM lessons
-           WHERE enrollment_id = $1 AND tenant_id = $2 AND status = 'completed'
-           ORDER BY date, start_time`,
-          [enrollment.id, tenantId]
-        );
-        payload = {
-          enrollmentId: enrollment.id,
-          programType: enrollment.programType,
-          totalHours: enrollment.hoursRequired,
-          completedAt: enrollment.completedAt,
-          lessons: lessonsResult.rows.map((r) => ({
-            date: r.date instanceof Date ? r.date.toISOString().split('T')[0] : r.date,
-            durationMinutes: Number(r.duration) * 60,
-            instructorId: r.instructor_id,
-          })),
-          certificateSerials,
-        };
-      } else {
-        payload = {
-          enrollmentId: enrollment.id,
-          programType: enrollment.programType,
-          totalHours: enrollment.manualCompletedHours ?? enrollment.hoursRequired,
-          completedAt: enrollment.completedAt,
-          cohort: await getCohortSealFacts(db, tenantId, enrollment.id),
-          certificateSerials,
-        };
-      }
+      payload.completedAt = enrollment.completed_at_iso;
     } else {
-      // Withdrawn (§67). Dates read as text in SQL, never via a JS Date.
-      const lessonsResult = await db.query(
-        `SELECT date::text AS date, duration, instructor_id FROM lessons
-         WHERE enrollment_id = $1 AND tenant_id = $2 AND status = 'completed'
-         ORDER BY date, start_time, id`,
-        [enrollment.id, tenantId]
-      );
-      const lessonsTaught = lessonsResult.rows.map((r) => ({
-        date: r.date as string,
-        durationMinutes: Math.round(Number(r.duration) * 60),
-        instructorId: r.instructor_id as string,
-      }));
-      const closeOutId = (enrollment as { closeOutId?: string | null }).closeOutId ?? null;
-      payload = {
-        enrollmentId: enrollment.id,
-        programType: enrollment.programType,
-        status: 'withdrawn',
-        withdrawnDate: enrollment.withdrawnDateLocal,
-        withdrawalReasonCode: closeOutId ? closeOutReasonById.get(closeOutId) ?? null : null,
-        closeOutId,
-        lessonsTaught,
-        hoursTaught: Math.round(lessonsTaught.reduce((sum, l) => sum + l.durationMinutes, 0) / 60 * 100) / 100,
-        cohort: enrollment.programType === 'driver_education'
-          ? await getCohortSealFacts(db, tenantId, enrollment.id)
-          : null,
-        certificateSerials,
-      };
+      payload.status = 'withdrawn';
+      payload.withdrawnDate = enrollment.withdrawn_date_local;
+      payload.withdrawalReasonCode = enrollment.close_out_id ? closeOutReasonById.get(enrollment.close_out_id) ?? null : null;
+      payload.closeOutId = enrollment.close_out_id;
     }
 
-    if (writeOffs.length > 0) payload.writeOffs = writeOffs;
-    enrollmentPayloads.push(payload);
+    if (enrollment.program_type === 'driver_training') {
+      const elsewhere = (elsewhereByEnrollment.get(enrollment.id) ?? []).filter((entry) => !entry.removedAt);
+      const minutesElsewhere = minutesThatCount(elsewhere);
+      payload.hoursElsewhere = round2(minutesElsewhere / 60);
+      payload.hoursElsewhereEntries = elsewhere.map(({ id, minutes, proofDate, proofKind }) => ({ id, minutes, proofDate, proofKind }));
+      payload.hoursTotal = round2((minutesTaught + minutesElsewhere) / 60);
+    } else {
+      const entered = enrollment.manual_completed_hours;
+      payload.hoursCompleted = entered === null ? null : Number(entered);
+      payload.cohort = await getCohortSealFacts(db, tenantId, enrollment.id);
+    }
+
+    if (writeOffs) payload.writeOffs = writeOffs;
+    sealed.push(payload);
   }
 
-  const hashPayload: Record<string, unknown> = {
+  const facts: Record<string, unknown> = {
+    sealVersion: SEAL_VERSION,
     studentId,
-    enrollments: enrollmentPayloads,
-    schoolLicenseNumber: tenantSettings?.licenseNumber ?? null,
-    archiveDate: tenantToday(timezone),
+    enrollments: sealed,
+    schoolLicenseNumber: school.licenseNumber,
+    archiveDate: tenantToday(school.timezone),
   };
   if (closeOutsResult.rows.length > 0) {
-    hashPayload.closeOuts = closeOutsResult.rows.map((row) => ({
+    facts.closeOuts = closeOutsResult.rows.map((row) => ({
       id: row.id,
       reasonCode: row.reason_code,
       closedDate: row.closed_date,
@@ -2272,25 +2300,7 @@ export async function sealAndArchiveStudent(
       amountWrittenOff: Number(row.amount_written_off),
     }));
   }
-
-  const archiveHash = crypto.createHash('sha256').update(JSON.stringify(hashPayload)).digest('hex');
-
-  const result = await db.query(
-    `UPDATE students
-     SET archived_at = now(), archived_by = $1, archive_hash = $2, archive_ledger_txid = NULL
-     WHERE id = $3 AND tenant_id = $4
-     RETURNING *`,
-    [userId, archiveHash, studentId, tenantId]
-  );
-
-  logger.info('Archived student', {
-    tenantId,
-    studentId,
-    completedEnrollments: completedEnrollments.length,
-    withdrawnEnrollments: withdrawnEnrollments.length,
-  });
-
-  return keysToCamel(result.rows[0]) as Student;
+  return facts;
 }
 
 /** DE classroom facts for the seal: cohort, teacher and attended days. */
@@ -2324,8 +2334,8 @@ async function getCohortSealFacts(db: Queryable, tenantId: string, enrollmentId:
  * leaves archive_hash/archive_ledger_txid in place - "this record was
  * sealed once" is a historical fact that survives a restore, exactly
  * mirroring reopenEnrollment's own "never clears completion_hash"
- * precedent. If the student is re-archived later, archiveStudent
- * overwrites both with a fresh seal.
+ * precedent. If the student is re-archived later, archiveStudent makes a
+ * fresh seal, and the old hash stays in the audit log (§124).
  */
 export const restoreStudent = async (studentId: string, tenantId: string): Promise<Student> => {
   const result = await query(

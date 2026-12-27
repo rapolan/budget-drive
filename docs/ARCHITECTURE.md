@@ -379,8 +379,8 @@ California DMV record-keeping requirements (with primary-source citations) are r
 - **Eligibility is live-computed on every read, never a background sweep.** `studentService.getArchiveReadyWorklist` follows the exact pattern `dashboardService.getInstructorsWithExpiringLicenses` already established: fetch tenant settings/timezone, compute `todayStr` via `tenantToday`, compare fresh on every call, zero persisted "pending" state. Given this app's own history with silent automatic behavior (the DE completion display bug), sealing itself is always an explicit admin action from a worklist row — the same record-then-confirm shape the certificate worklist uses (§13) — never a cron write. There is no scheduled job anywhere in this feature.
 - **BTW (`driver_training`) archives on permit expiration, falling back to inactivity.** `completed = true` is required first (an incomplete BTW enrollment past permit expiration is "stalled, may renew and return" — it stays in the active/needs-attention view, never surfaced here). If `students.learner_permit_expiration` (person-level, per §11/§14 — permit is never per-enrollment) is on file and has passed (`daysBetweenTenantDates(expiration, today) > 0`, the same primitive the license-expiry alert uses, just past-due instead of upcoming), the student is eligible. With no permit on file (e.g. an adult), the fallback is `tenant_settings.archive_inactivity_grace_days` (new column, `NOT NULL DEFAULT 90`, same `de_discount_amount`/`default_de_hours_required` tenant-configurable precedent, editable in `Settings.tsx`'s Training Defaults) days of no lesson activity since the enrollment's most recent lesson (a batched `MAX(date)` query across every completed candidate BTW enrollment at once, not N+1), or since `completed_at` if no lesson exists at all. New activity resets this automatically — the live query re-derives "most recent lesson" fresh every call, nothing to invalidate.
 - **DE (`driver_education`, either delivery mode) archives on pure calendar-year rollover**, not a rolling 365-day clock: eligible once `tenantToday`'s year is later than `completed_at`'s year. Chosen because the sealed archive itself is grouped year → month (below) — calendar-year eligibility means a whole year's completed DE cohort seals and lands in that year's section together, one predictable rule, rather than two same-year completers (January vs. December) becoming eligible a full year apart under an anniversary rule. No permit logic — DE students may have no permit yet, correctly.
-- **Manual overrides, all three explicit `students` UPDATEs**: "Archive early" (`POST /students/:id/archive`, `studentService.archiveStudent`) seals a completed record before the trigger fires — the same underlying function the worklist's per-row action and the bulk "Archive all eligible" action both call; it requires at least one completed enrollment (400 otherwise) but does **not** re-check the eligibility trigger itself (early archiving is allowed to precede the trigger by design). "Hold active" (`POST /students/:id/archive-hold`, requiring a `reason`) is a **permanent flag with no auto-expiry** — silently overriding deliberate admin knowledge on a timer is the same silent-automatic-behavior class this app has avoided elsewhere — kept visible via a dedicated `GET /students/archive-held` review list (the Archive page's "Held" tab) rather than a timed sweep. Clearing a hold (`POST /students/:id/archive-hold/clear`) only makes the student re-evaluable; it does not itself archive them. "Restore" (`POST /students/:id/restore`) flips `archived_at` back to `NULL`, confirm-guarded on the frontend, and deliberately leaves `archive_hash`/`archive_ledger_txid` in place — "this record was sealed once" is a historical fact that survives a restore, exactly mirroring `reopenEnrollment`'s own "never clears `completion_hash`" precedent (§6). If the student later re-completes and is re-archived, `archiveStudent` overwrites both with a fresh seal — the row holds only the latest state, an honest history of the record's most recent final form.
-- **The seal hash** (`archiveStudent`): for every completed enrollment, collects `driver_training`'s per-lesson `{date, durationMinutes, instructorId}` facts (per-lesson, so a multi-instructor record — a student completing across more than one instructor — proves correctly) or `driver_education` classroom's `{cohortId, teacherInstructorId, attendedCurriculumDays}` (from `de_cohort_enrollments`/`de_attendance`, already-existing Phase 3 tables) — plus every certificate serial issued against that enrollment, `tenant_settings.license_number` (Phase 1, exactly as `023_add_license_number.sql`'s own comment anticipated), and the archive date. Hashed via Node's `crypto` module (SHA-256) — no `@bsv/sdk`, no wallet, no network call, identical forward-compat posture to `enrollments.completion_hash`/`certificates.completion_hash` (§12/§13, `docs/BLOCKCHAIN.md`). **No PII ever enters the payload** — IDs, dates, numbers, and enums only; names resolve from the DB by ID at display time, never stored in or alongside the hash. `archive_ledger_txid` is written nowhere beyond `NULL`, matching those same two columns' status exactly; the Archive page shows a plain "Hash recorded · not yet anchored" line per sealed record today, intended to become a real chain-verify affordance once `BSV_ENABLED` flips on and `LedgerService` grows a call for it (out of scope this phase).
+- **Manual overrides, all three explicit `students` UPDATEs**: "Archive early" (`POST /students/:id/archive`, `studentService.archiveStudent`) seals a completed record before the trigger fires — the same underlying function the worklist's per-row action and the bulk "Archive all eligible" action both call; it requires at least one completed enrollment (400 otherwise) but does **not** re-check the eligibility trigger itself (early archiving is allowed to precede the trigger by design). "Hold active" (`POST /students/:id/archive-hold`, requiring a `reason`) is a **permanent flag with no auto-expiry** — silently overriding deliberate admin knowledge on a timer is the same silent-automatic-behavior class this app has avoided elsewhere — kept visible via a dedicated `GET /students/archive-held` review list (the Archive page's "Held" tab) rather than a timed sweep. Clearing a hold (`POST /students/:id/archive-hold/clear`) only makes the student re-evaluable; it does not itself archive them. "Restore" (`POST /students/:id/restore`) flips `archived_at` back to `NULL`, confirm-guarded on the frontend, and deliberately leaves `archive_hash`/`archive_ledger_txid` in place — "this record was sealed once" is a historical fact that survives a restore, exactly mirroring `reopenEnrollment`'s own "never clears `completion_hash`" precedent (§6). Archiving again makes a new seal; the row holds only the latest one, and the old hash stays in the audit log. A student who is already archived is refused with 409 (§124).
+- **The seal hash** (`archive_hash`) is a SHA-256 over the student's facts: ids, dates, numbers and codes, nothing personal. **What is in it, how to check one, and what older hashes are: §124.** Made with Node's `crypto`: no `@bsv/sdk`, no wallet, no network call. `archive_ledger_txid` is written nowhere beyond `NULL`; the Archive page shows "Hash recorded - not yet anchored" for each sealed record.
 - **Working-view exclusion is exactly one new predicate.** `studentService.getAllStudents` (`GET /students`) gained `AND archived_at IS NULL` on both its count and row queries — every downstream consumer (`attachProgress`, the Students page's `filteredAndSortedStudents`, its stat-card counts, its status-filter chips) already operates on whatever this function returns, so nothing else needed to change. `getStudentById`, `searchService.searchPeople`, `certificateService.getCertificateDetail`, and `transcriptService.generateWithdrawalTranscript` were confirmed (by direct inspection, not just intent) to already have **no** status filter of any kind on `students` — so an archived student's full record, certificate view/print, and transcript generation all continue to work completely unmodified. `searchPeople`'s result shape gained one additive field, `archivedAt`, purely so `UnifiedSearchResults.tsx` can render an "Archived" tag — the underlying query needed zero changes to keep finding them.
 - **The Archive page** (`frontend/src/pages/Archive.tsx`, `/archive`, a plain nav entry with no feature flag — retention is core compliance, not optional, unlike Certificates/Classroom): three views under one Notion-style `Tabs` bar (§15's `common/Tabs`). "Ready to Archive" mirrors `Certificates.tsx`'s `WorklistRow` shell — each row states its reason concretely (permit expiry date / days inactive / DE completion year) with per-row Archive and Hold-active actions, plus a header "Archive all N eligible" bulk-confirm action (still one explicit click, never automatic). "Held" lists every currently-held student with its reason, so a permanent hold can be periodically reviewed and cleared rather than silently accumulating. "Sealed Archive" groups records year → month, newest year expanded by default (a plain toggle-per-year disclosure, no new dependency), each row showing its seal state and a confirm-guarded "Restore to active" action that reuses the exact expand-to-confirm-with-reason shell `StudentModal.tsx`'s own enrollment-reopen flow established.
 - **Manual overrides also reachable from the student record itself**: `StudentModal.tsx`'s Progress tab gained an Archive section, visible once the student has at least one completed enrollment and hidden entirely once already archived — "Archive early" (confirm-guarded) and "Hold active" (required-reason prompt) when not held; "Clear hold" in place of both when already held. Both invalidate the `students` and `archive` query caches so the Archive page and Students list stay in sync with whatever was just done here.
@@ -2342,19 +2342,9 @@ Worklist (`getArchiveWorklist`):
 - **Owing students are never listed.** The response carries `waitingOnBalance.count`, and the Archive page shows "N students waiting on an unpaid balance", linked to Payments.
 - Completed students who owe are also kept off the worklist. ~~A manual archive of an owing *completed* student is still allowed~~ - **changed in feat/drop-student-balance-box:** a manual archive now returns 409 for *every* student whose money is not settled (see "Archive: money must be settled, for everyone" below).
 
-**Seal (no PII):** SHA-256 over IDs, dates, numbers and enums only. No name, email, phone, address or free-text note.
-- A student with no withdrawn enrollment, close-out or write-off seals **byte-for-byte as before** (§16).
-- Each withdrawn enrollment adds:
-  ```
-  { enrollmentId, programType, status: 'withdrawn', withdrawnDate (school-local),
-    withdrawalReasonCode (close-out reason code, or null for a plain Withdraw), closeOutId,
-    lessonsTaught: [{ date, durationMinutes, instructorId }] (completed lessons only),
-    hoursTaught, cohort (DE), certificateSerials }
-  ```
-- Per enrollment, when any: `writeOffs: [{ id, entryType, amount, reasonCode, reversesId, closeOutId }]`.
-- Top level, when any: `closeOuts: [{ id, reasonCode, closedDate, lessonsCancelled, amountWrittenOff }]`.
+**Seal (no PII):** withdrawn programs, write-offs and drops are in it. The list is in §124.
 
-Restore works as before. A re-archive recomputes the seal.
+Restore works as before. Archiving again makes a new seal.
 
 ### Notifications
 
@@ -2423,7 +2413,7 @@ Close-outs and write-offs count as history: a student with either can never be d
 **Known gaps (not in this PR):**
 - `archive`, `archive-hold` and `restore` routes still have no `requireRole`.
 - Who owes you counts unpaid *completed* lessons, so scheduled future lesson costs appear in a student's total but not in Who owes you (pre-existing).
-- Some archive worklist/seal dates for completed enrollments still go through `toISOString` (pre-existing, §16 path).
+- Some archive worklist dates for completed enrollments still go through `toISOString` (pre-existing, §16 path). The seal's dates don't any more (§124).
 
 **Tests:**
 - `closeOutRealDb.integration.test.ts` (34, real Postgres)
@@ -4963,7 +4953,7 @@ A lesson counts as driving when its `lesson_type` is `behind_wheel`. It stands o
 | What a student owes, lesson prices, instructors' hours and pay, reports, the dashboard's lesson counts | every lesson |
 | Cars, times, daily limits, reminders, quiet and follow-up (somebody was in touch), closing a student out | every lesson |
 | Finish and "Mark complete" wait while a lesson is on the calendar | every lesson, as before |
-| The archive's seal | every completed lesson, as before: another list would be another hash |
+| The archive's seal | every completed lesson with its kind, and `hoursTaught` from the driving lessons only (§124) |
 | Drivers ed: classroom days and online hours | no lessons at all, as before |
 
 ### What staff see
@@ -5107,9 +5097,62 @@ The form is `HoursElsewhereSheet`, the question before removing `RemoveHoursDial
 
 **The transcript** for a student who leaves keeps our lessons and "Total completed hours". Entries follow in a part of their own, "HOURS REPORTED FROM ANOTHER SCHOOL", with a line that this school did not give that training. Without entries the file is letter for letter what it was.
 
-**Keeping the records.** A student with entries, also removed ones, can't be deleted. Dropping and archiving keep the rows. The archive seal (`sealAndArchiveStudent`) doesn't have these hours in it yet.
+**Keeping the records.** A student with entries, also removed ones, can't be deleted. Dropping and archiving keep the rows. The archive seal has the hours and each entry that counts, without the school's name (§124).
 
 **None of ours:** prices, balances, payments, instructor hours and pay, cars and the calendar never see an entry. It isn't a lesson. The proof itself isn't uploaded: the school keeps the copy.
+
+---
+
+## 124. The archive seals what really happened (fix/archive-seal-real-hours)
+
+Archiving makes `students.archive_hash`, a SHA-256 over the student's facts. Until now some of those facts were wrong and they weren't kept, so no seal could be checked. **Version 2** has the real ones and keeps them.
+
+**What is sealed** (`collectSealFacts` in `studentService.ts`): ids, dates, numbers and codes. No name, email, phone, address, birth date or typed text, except the school's own license number and the certificate serials.
+
+| Where | Facts |
+|---|---|
+| The student | `sealVersion: 2`, `studentId`, `schoolLicenseNumber`, `archiveDate` (the school's day), `enrollments`, and `closeOuts` when there are any: `id`, `reasonCode`, `closedDate`, `lessonsCancelled`, `amountWrittenOff` |
+| Every completed or withdrawn program | `enrollmentId`, `programType`, `hoursRequired`, `lessonsTaught`, `hoursTaught`, `certificateSerials`, and `writeOffs` when there are any: `id`, `entryType`, `amount`, `reasonCode`, `reversesId`, `closeOutId` |
+| Completed | `completedAt` |
+| Withdrawn | `status: 'withdrawn'`, `withdrawnDate`, `withdrawalReasonCode` (the drop's code, null for a plain Withdraw), `closeOutId` |
+| Behind the wheel | `hoursElsewhere`, `hoursElsewhereEntries` (`id`, `minutes`, `proofDate`, `proofKind`; not the removed ones), `hoursTotal` |
+| Driver education | `hoursCompleted` as the office entered them, null when there are none; `cohort`: the class, its teacher and the days attended |
+
+- `lessonsTaught` has the completed lessons of every kind, in the order date, start time, id: `date`, `durationMinutes`, `kind`, `instructorId`. `hoursTaught` has only those that count as driving (§121).
+- Hours are added up in whole minutes, as in §122, and only then become hours with at most two decimals. `hoursTotal` comes from the minutes too, so it can differ by 0.01 from the two figures added.
+- Every number is a JSON number (`Number()`), so `"6.00"` from the database and 6 are the same fact. Every date is read as text in SQL. Every list has a fixed order.
+- The hash is made over canonical JSON: the keys of every object sorted, no spaces, UTF-8 (`utils/canonicalJson.ts`, the helper of the approval snapshots, §73). Its text may never change.
+- A program that is still active isn't in the seal of a student archived for another, completed one, as before.
+
+**A change to what is sealed, or to its form, is version 3**, with its own row here. Hashes that are saved are never made again, changed or cleared: no script, no backfill.
+
+**The line in the audit log** is written in the same transaction: action `student.archived`, the student, who and when. New value: `archiveHash`, `sealVersion` and `facts`. Old value: `{ archiveHash }` with the hash that was there before, or null. If the line can't be written, the student isn't archived.
+
+**Checking a seal.** Take the line's facts, make the hash again, compare. Read only:
+```sql
+SELECT created_at, actor_user_id, new_value->>'archiveHash' AS hash, new_value->'facts' AS facts
+  FROM audit_log
+ WHERE tenant_id = '<school>' AND subject_id = '<student>' AND action = 'student.archived'
+ ORDER BY created_at;
+```
+```
+cd backend && npm run build
+node -e "const {snapshotHash}=require('./dist/utils/canonicalJson'); console.log(snapshotHash(JSON.parse(require('fs').readFileSync(0,'utf8'))))" < facts.json
+```
+The same hash means that the facts are the ones that were sealed. The last line's hash is the one in `students.archive_hash`. `jsonb` keeps the keys in its own order; the sorting makes that no matter.
+
+**A hash without such a line was made the old way**, before this change. It isn't damage, and it can't be checked, because its facts weren't kept. They were:
+- each lesson's minutes times 60 (a 2-hour lesson as 7200), and for a withdrawn program `hoursTaught` 60 times too high;
+- for a completed program `totalHours`: the required hours, also when fewer were driven, and for driver education when none were entered;
+- no hours from another school, no kind of lesson, older classroom lessons counted as taught;
+- for a completed program, lessons at the same time in no fixed order;
+- plain `JSON.stringify` in the order the code wrote it, no version.
+
+**Archiving twice.** A student who is archived already is refused with 409, code `STUDENT_ALREADY_ARCHIVED`, "This student is already archived."; the hash, the date and the person stay. The student's row is locked first, so of two people at the same moment one gets the 409. Another school's student is still 404.
+
+"Archive all eligible" sends one request per student. It goes on past this one code and stops at any other refusal, as before. The list is loaded again in every case, also after a refused single "Archive".
+
+Tests: TESTING.md §2.165.
 
 ---
 

@@ -2090,7 +2090,7 @@ TZ=UTC TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwawa
 **Pass looks like:** 34 + 3 tests.
 
 Close-out:
-- **Full close-out:** every active enrollment is withdrawn with `close_out_id`. Future lessons are cancelled and past lessons are unchanged. Nothing is owed, so the student is archived.
+- **Full close-out:** every active enrollment is withdrawn with `close_out_id`. Future lessons are cancelled and past lessons are unchanged. The student is not archived, also when nothing is owed; archiving afterwards is a step of its own.
 - **Seal:** recomputing it gives the stored hash. The payload contains no name, email, phone or note.
 - **Future vs past at school-local midnight:** for a Los Angeles school and an Auckland school, a lesson a few minutes after "now" on the school clock is cancelled, and one a few minutes before is kept.
 
@@ -4482,6 +4482,19 @@ npx playwright test -c playwright.hours-elsewhere.config.ts --trace off
 5. Remove. **Pass looks like:** "Remove these 2 hours?" with "... then has 2 of 6 hours."; after "Remove" 2/6, and both lines in History.
 6. Sign in as a viewer. **Pass looks like:** the entry, without buttons.
 7. Certificates, Worksheet, for a completed student with an entry. **Pass looks like:** "4 hours here, 2 at Golden State Driving School", then "6 of 6", no warning.
+
+---
+
+### 2.165 The archive seals what really happened (fix/archive-seal-real-hours)
+
+**Automated, server** (`TEST_DATABASE_URL` set, a real database): `cd backend && npx vitest run archiveSeal studentArchive closeOutRealDb otherSchoolHours`. The seal is checked with a second, separate way of making the hash, written in the test. **Frontend:** `npx vitest run src/pages/Archive.test.tsx`.
+
+**By hand**, on the local copy (`npm run local-env`), with two students in Archive, Ready to Archive:
+1. Archive one. **Pass looks like:** the student is under Sealed Archive, and the audit log has one line `student.archived` with the real minutes and hours (the query is in ARCHITECTURE.md §124).
+2. Make the hash from that line again, as §124 says. **Pass looks like:** the same as in the line and in `students.archive_hash`.
+3. Restore, then archive again. **Pass looks like:** a second line; its old value is the first hash.
+4. Open Archive in two windows. Archive a student in one, then press "Archive all eligible" in the other. **Pass looks like:** all the others are archived too, the list is empty, and that student still has one line.
+5. The same with "Archive" on that one row. **Pass looks like:** the row goes away; still one line. The server's answer was 409, "This student is already archived."
 
 ---
 

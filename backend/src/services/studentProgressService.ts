@@ -90,7 +90,7 @@ export const lessonsForHours = (hours: number, standardLessonLengthMinutes: numb
  * lessons.duration is a Postgres numeric and can arrive as a string: coerced, or
  * `+` would put the texts together instead of adding.
  */
-const minutesIn = (drives: ProgressLessonInput[], status: Lesson['status']): number =>
+export const minutesIn = (drives: ProgressLessonInput[], status: Lesson['status']): number =>
   Math.floor(drives.filter(l => l.status === status).reduce((sum, l) => sum + Number(l.duration), 0));
 
 /**

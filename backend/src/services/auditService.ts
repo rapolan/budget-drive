@@ -47,6 +47,8 @@ export type AuditAction =
   // Student details filled or corrected from a certificate worksheet (§74):
   // which fields changed, never their values.
   | 'student.details_updated'
+  // The archive (§124): the seal's hash, and the facts it was made from.
+  | 'student.archived'
   // Hours from another school (§123), with the whole entry.
   | 'other_school_hours.added'
   | 'other_school_hours.removed';

@@ -436,7 +436,9 @@ describe('real-Postgres: Close out student (§67)', () => {
       )
     ).rows[0];
 
+    // §124: the lessons in this file last 1 minute (duration 1).
     const expectedPayload = {
+      sealVersion: 2,
       studentId,
       enrollments: [
         {
@@ -446,9 +448,12 @@ describe('real-Postgres: Close out student (§67)', () => {
           withdrawnDate: local.withdrawn_date,
           withdrawalReasonCode: 'dropped_out',
           closeOutId: record.id,
-          lessonsTaught: [{ date: '2026-10-01', durationMinutes: 60, instructorId }],
-          hoursTaught: 1,
-          cohort: null,
+          hoursRequired: 6,
+          lessonsTaught: [{ date: '2026-10-01', durationMinutes: 1, kind: 'behind_wheel', instructorId }],
+          hoursTaught: 0.02,
+          hoursElsewhere: 0,
+          hoursElsewhereEntries: [],
+          hoursTotal: 0.02,
           certificateSerials: [],
           writeOffs: [
             {
@@ -472,8 +477,8 @@ describe('real-Postgres: Close out student (§67)', () => {
     expect(json).not.toContain('Casey');
     expect(json).not.toContain('Secret family note');
     expect(json).not.toContain('@example.com');
-    const expectedHash = crypto.createHash('sha256').update(json).digest('hex');
-    expect((await studentRow(studentId)).archive_hash).toBe(expectedHash);
+    const { snapshotHash } = await import('../utils/canonicalJson');
+    expect((await studentRow(studentId)).archive_hash).toBe(snapshotHash(expectedPayload));
   });
 
   // ---------------------------------------------------------------------
