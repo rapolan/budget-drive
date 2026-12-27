@@ -4454,11 +4454,34 @@ npx playwright test -c playwright.finish-by-hours.config.ts --trace off
 
 **By hand**, with a minor at a school with 2-hour lessons:
 1. Three completed 1-hour drives. **Pass looks like:** 3/6 hours in the circle, "3 lessons done, 2 to go", Book, no Finish.
-2. Open the student. **Pass looks like:** the last row under Lessons is "Lesson 4", "3 more hours to do".
+2. Open the student. **Pass looks like:** the last row under Lessons is "Lesson 4", "3 more hours to book".
 3. Full form, Enrollments, "Mark complete". **Pass looks like:** first, in amber, "Mia has 3 of 6 driving hours." and "A minor can't get the DMV certificate before 6 hours."; the button says "Complete with 3 of 6 hours". Cancel.
 4. Book a lesson. **Pass looks like:** "2 lessons left, 3 hours" at the top; after a 2-hour lesson "1 lesson left to book, 1 hour".
 5. Give the student six hours. **Pass looks like:** a full green circle, "All hours done", Finish.
 6. An adult. **Pass looks like:** as before, with the small word "done" in the circle.
+
+---
+
+### 2.164 Hours from another school (feat/hours-from-another-school)
+
+**Automated, server** (`TEST_DATABASE_URL` set, a real database with migration 017): `cd backend && npx vitest run otherSchoolHours studentOverview computeStudentProgress`. **Frontend:** `npx vitest run Student.hoursElsewhere Student.test StudentProgressCard WorksheetSection certificateStock nextStepCases progressCalculation`.
+
+**In a real browser:** the page, the form, the question before removing and the worksheet at 375 and 1366px, light and dark; the same total everywhere; the keyboard alone; 200% text.
+```
+cd backend && RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env
+cd frontend
+psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/hours-elsewhere-fill.sql
+npx playwright test -c playwright.hours-elsewhere.config.ts --trace off
+```
+
+**By hand**, with a minor at a school with 2-hour lessons, one of them done:
+1. Student's page, Lessons, "Add hours from another school". **Pass looks like:** 2 hours, nothing chosen, nothing ticked, "4 of 6 hours after this. 2 more to do."
+2. "Add 2 hours" without filling in anything. **Pass looks like:** each box says what it needs; nothing is saved.
+3. Fill it in and save. **Pass looks like:** 4/6 in the circle, "1 lesson done here, 1 to go", the entry above the lessons, "Lesson 2" with "2 more hours to book", and the line in History.
+4. The same again. **Pass looks like:** "These hours are already here."
+5. Remove. **Pass looks like:** "Remove these 2 hours?" with "... then has 2 of 6 hours."; after "Remove" 2/6, and both lines in History.
+6. Sign in as a viewer. **Pass looks like:** the entry, without buttons.
+7. Certificates, Worksheet, for a completed student with an entry. **Pass looks like:** "4 hours here, 2 at Golden State Driving School", then "6 of 6", no warning.
 
 ---
 

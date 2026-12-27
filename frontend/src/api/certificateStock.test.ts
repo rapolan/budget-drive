@@ -115,14 +115,14 @@ describe('certificateStockApi', () => {
           dateOfBirth: '2004-11-01',
           permitNumber: null,
           enrollments: [
-            { enrollmentId: 'e1', completed: true, completionDate: '2026-12-10', hoursCompleted: '0.00', hoursRequired: '6.00', underRequired: true, lessonsCompleted: '0', hasIssuedCertificate: false },
-            { enrollmentId: 'e2', completed: false, completionDate: null, hoursCompleted: '2.50', hoursRequired: null, underRequired: false, lessonsCompleted: '1', hasIssuedCertificate: false },
+            { enrollmentId: 'e1', completed: true, completionDate: '2026-12-10', hoursCompleted: '0.00', hoursTotal: '1.75', otherSchools: [{ schoolName: 'Golden State', hours: '1.75' }], hoursRequired: '6.00', underRequired: true, lessonsCompleted: '0', hasIssuedCertificate: false },
+            { enrollmentId: 'e2', completed: false, completionDate: null, hoursCompleted: '2.50', hoursTotal: '2.50', otherSchools: [], hoursRequired: null, underRequired: false, lessonsCompleted: '1', hasIssuedCertificate: false },
           ],
         },
       },
     });
     const s = await certificateStockApi.studentBtw('s');
-    expect(s.enrollments[0]).toMatchObject({ hoursCompleted: 0, hoursRequired: 6, lessonsCompleted: 0 });
+    expect(s.enrollments[0]).toMatchObject({ hoursCompleted: 0, hoursTotal: 1.75, otherSchools: [{ schoolName: 'Golden State', hours: 1.75 }], hoursRequired: 6, lessonsCompleted: 0 });
     expect(s.enrollments[1]).toMatchObject({ hoursCompleted: 2.5, hoursRequired: null, lessonsCompleted: 1 });
     expect(`${s.enrollments[0].hoursCompleted} of ${s.enrollments[0].hoursRequired}`).toBe('0 of 6');
   });

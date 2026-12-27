@@ -205,6 +205,11 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
         assigned_instructor_id: s.instructorId,
       });
     }
+    if (facts.elsewhere) {
+      await insert('other_school_hours', {
+        tenant_id: s.tid, enrollment_id: btwId, school_name: 'Harbor Driving School', minutes: facts.elsewhere * 60, proof_date: '2026-01-01', proof_kind: 'letter', added_by: s.user.owner,
+      });
+    }
     let deId: string | null = null;
     if (facts.de || facts.unknown) {
       const de = facts.de ?? { status: 'completed', completed: true, mode: 'online', days: 0 };
@@ -301,6 +306,9 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+      await client.query("SET LOCAL session_replication_role = 'replica'");
+      await client.query('DELETE FROM other_school_hours WHERE tenant_id = $1', [tid]);
+      await client.query("SET LOCAL session_replication_role = 'origin'");
       // Append-only: its guard is off for this one teardown transaction only
       // (as in closeOutRealDb.integration.test.ts).
       await client.query('ALTER TABLE student_close_outs DISABLE TRIGGER USER');

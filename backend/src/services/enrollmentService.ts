@@ -26,6 +26,7 @@ import { resolveTenantTimezone, tenantLocalDateSql } from '../utils/tenantTime';
 import { computePaymentSummary, loadEnrollmentBalances, Queryable, poolQueryable } from './balanceService';
 import { requireDateOfBirth } from '../utils/dobRequired';
 import { computeStudentProgress, calculateAge } from './studentProgressService';
+import { loadOtherSchoolHours, minutesThatCount } from './otherSchoolHoursReads';
 import { getClassroomAttendanceSummaries, getClassroomAttendanceSummary } from './classroomAttendanceService';
 import { insertIssuedCertificateRow, CertificateProvenance } from './certificateService';
 import { Certificate } from '../types';
@@ -79,9 +80,11 @@ async function attachProgressAndPayments(
     .filter(e => e.programType === 'driver_education' && e.deDeliveryMode === 'classroom')
     .map(e => e.id);
   const attendanceByEnrollment = await getClassroomAttendanceSummaries(classroomEnrollmentIds, tenantId);
+  const otherSchoolHoursByEnrollment = await loadOtherSchoolHours(tenantId, enrollmentIds);
 
   return enrollments.map(enrollment => {
     const lessons = lessonsByEnrollment.get(enrollment.id) ?? [];
+    const otherSchoolHours = otherSchoolHoursByEnrollment.get(enrollment.id) ?? [];
 
     const progress = computeStudentProgress(
       {
@@ -91,6 +94,7 @@ async function attachProgressAndPayments(
         completedAt: enrollment.completedAt,
         completionReason: enrollment.completionReason,
         trackOverride: enrollment.trackOverride,
+        minutesElsewhere: minutesThatCount(otherSchoolHours),
       },
       lessons,
       standardLessonLengthMinutes,
@@ -115,7 +119,7 @@ async function attachProgressAndPayments(
 
     const classroomAttendance = attendanceByEnrollment.get(enrollment.id);
 
-    return { ...enrollment, progress, paymentSummary, wasMinorAtCompletion, classroomAttendance };
+    return { ...enrollment, progress, otherSchoolHours, paymentSummary, wasMinorAtCompletion, classroomAttendance };
   });
 }
 

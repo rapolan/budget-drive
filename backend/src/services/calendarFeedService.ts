@@ -14,6 +14,7 @@ import crypto from 'crypto';
 import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone, zonedWallClockToUtc } from '../utils/tenantTime';
 import { computeStudentProgress, calculateAge } from './studentProgressService';
+import { loadMinutesElsewhere } from './otherSchoolHoursReads';
 import { Lesson, StudentProgress } from '../types';
 
 /**
@@ -393,7 +394,7 @@ export const loadCalendarExtras = async (
   const enrollmentIds = [...new Set(rows.map(r => r.enrollment_id))];
   const lessonIds = rows.map(r => r.id);
 
-  const [guardianResult, enrollmentResult, lessonsResult, previousResult] = await Promise.all([
+  const [guardianResult, enrollmentResult, lessonsResult, previousResult, minutesElsewhere] = await Promise.all([
     query(
       `SELECT sg.student_id, g.first_name, g.last_name, g.phone
          FROM student_guardians sg
@@ -432,6 +433,7 @@ export const loadCalendarExtras = async (
         WHERE v.tenant_id = $1 AND v.id = ANY($2::uuid[])`,
       [tenantId, lessonIds]
     ),
+    loadMinutesElsewhere(tenantId, enrollmentIds),
   ]);
 
   const guardiansByStudent = new Map<string, CalendarGuardian[]>();
@@ -471,6 +473,7 @@ export const loadCalendarExtras = async (
             completedAt: enrollment.completed_at,
             completionReason: enrollment.completion_reason,
             trackOverride: enrollment.track_override,
+            minutesElsewhere: minutesElsewhere.get(row.enrollment_id) ?? 0,
           },
           lessonsByEnrollment.get(row.enrollment_id) ?? [],
           standardLessonLengthMinutes,

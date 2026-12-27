@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
+import { mockQuery, mockQueryNoHoursElsewhere, resetMockQuery, queryResult } from './mocks/database';
 
-vi.mock('../config/database', () => ({ query: mockQuery }));
+vi.mock('../config/database', () => ({ query: mockQueryNoHoursElsewhere }));
 
 const TENANT_ID = 'tenant-abc-123';
 const STUDENT_ID = '44444444-4444-4444-4444-444444444444';

@@ -22,12 +22,14 @@ import { WriteOffDialog } from '@/components/students/WriteOffDialog';
 import { useBackCloses } from '@/hooks/useBackCloses';
 import { useSchoolClock } from '@/hooks/useSchoolClock';
 import { useToast } from '@/hooks/useToast';
-import type { Guardian, Lesson, LinkedStudent, Student } from '@/types';
+import type { Guardian, Lesson, LinkedStudent, OtherSchoolHours, Student } from '@/types';
 import { shortHours } from '@/utils/drivingHours';
 import { focusedOnStart } from '@/utils/startOfPage';
 import { cardView, completable, studentName, type Viewer } from '@/utils/studentCards';
 import { CallPanel } from './CallPanel';
 import { FinishDialog } from './FinishDialog';
+import { HoursElsewhereSheet } from './HoursElsewhereSheet';
+import { RemoveHoursDialog } from './RemoveHoursDialog';
 
 export type RecordTab = 'details' | 'progress' | 'enrollments';
 
@@ -44,6 +46,8 @@ export type Panel =
   | { kind: 'call'; student: OverviewStudent; followUp: boolean }
   | { kind: 'pay' | 'fees' | 'drop' | 'delete' | 'payments' | 'refund' | 'writeOff'; student: Student }
   | { kind: 'finish'; student: Student; enrollmentId: string; program?: string }
+  | { kind: 'addHours'; student: OverviewStudent; enrollmentId: string }
+  | { kind: 'removeHours'; student: OverviewStudent; enrollmentId: string; entry: OtherSchoolHours }
   | { kind: 'book'; student: Student; from?: Prefill; moving?: Lesson }
   | { kind: 'lesson'; student: Student; lesson: Lesson }
   | { kind: 'mark'; student: Student; request: MarkRequest };
@@ -231,6 +235,10 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
   // ---- The dialogs -------------------------------------------------------------
 
   const mode = isManager ? 'direct' : 'request';
+  const done = (words: string) => {
+    success(words);
+    close();
+  };
   const finishing = panel?.kind === 'finish' ? (findNow(panel.student.id) ?? panel.student) : null;
   const dialogs = (
     <>
@@ -317,6 +325,12 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
             close();
           }}
         />
+      )}
+      {panel?.kind === 'addHours' && (
+        <HoursElsewhereSheet student={findNow(panel.student.id) ?? panel.student} enrollmentId={panel.enrollmentId} today={today ?? ''} fallbackRef={pageRef} onClose={close} onSaved={done} />
+      )}
+      {panel?.kind === 'removeHours' && (
+        <RemoveHoursDialog student={findNow(panel.student.id) ?? panel.student} enrollmentId={panel.enrollmentId} entry={panel.entry} fallbackRef={pageRef} onClose={close} onSaved={done} />
       )}
       {panel?.kind === 'book' && (
         <SmartBookingForm

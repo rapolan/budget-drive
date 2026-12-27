@@ -19,10 +19,13 @@ import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone, formatInTenantZone } from '../utils/tenantTime';
 import { requireDateOfBirth } from '../utils/dobRequired';
 import { countsAsDriving } from '../utils/drivingLessons';
-import type { Lesson } from '../types';
+import { loadOtherSchoolHours } from './otherSchoolHoursReads';
+import type { Lesson, ProofKind } from '../types';
 
 /** The kinds only older lessons have (§119): they stay in the list, but not in the total (§121). */
 const KIND_WORDS: Record<Exclude<Lesson['lessonType'], 'behind_wheel'>, string> = { classroom: 'Classroom', road_test_prep: 'Road test prep' };
+
+const PROOF_WORDS: Record<ProofKind, string> = { transcript: 'Transcript', letter: 'Letter', other: 'Other' };
 
 export interface WithdrawalTranscript {
   filename: string;
@@ -107,10 +110,22 @@ export const generateWithdrawalTranscript = async (
     }
   }
 
+  lines.push('', `Total completed hours: ${totalHours.toFixed(2)}`, '');
+
+  // A part of its own, after our total: this is a record of OUR training (§123).
+  const elsewhere = ((await loadOtherSchoolHours(tenantId, [enrollmentId])).get(enrollmentId) ?? []).filter((entry) => !entry.removedAt);
+  if (elsewhere.length > 0) {
+    lines.push(
+      'HOURS REPORTED FROM ANOTHER SCHOOL',
+      '',
+      ...elsewhere.map(({ schoolName, hours, proofDate, proofKind }) => `${schoolName}  ${hours.toFixed(2)} hours  Date on the proof: ${proofDate}  Proof: ${PROOF_WORDS[proofKind]}`),
+      '',
+      'This school did not give this training. It is not in the total above.',
+      ''
+    );
+  }
+
   lines.push(
-    '',
-    `Total completed hours: ${totalHours.toFixed(2)}`,
-    '',
     `Generated: ${formatInTenantZone(now, timezone, 'yyyy-MM-dd HH:mm')} (${timezone})`
   );
 

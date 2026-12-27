@@ -34,6 +34,10 @@ export const mockQueryWithCars = async (sql: string, params?: unknown[]) => {
   return mockQuery(sql, params);
 };
 
+/** `query()` for a school without any hours from another school (§123): those reads find nothing, the rest is queued on mockQuery. */
+export const mockQueryNoHoursElsewhere = async (sql: string, params?: unknown[]) =>
+  sql.includes('FROM other_school_hours') ? queryResult([]) : mockQuery(sql, params);
+
 export const queryResult = (rows: any[]) => ({
   rows,
   rowCount: rows.length,

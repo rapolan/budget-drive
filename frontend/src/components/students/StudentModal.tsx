@@ -31,6 +31,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { formatPhoneNumber } from '@/utils/phoneFormat';
 import { formatShortDate, parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
 import { calculateAge } from '@/utils/age';
+import { entriesOf } from '@/utils/hoursElsewhere';
 import { trainingHoursProblem } from '@/utils/trainingHours';
 import { needsTurning18Alert } from '@/utils/turning18';
 import { adultEmailProblem, defaultHoursOf, fullNameOf, hasRequiredContact as isReachable, hoursOnFile, isWholePhone } from '@/utils/studentRules';
@@ -2922,7 +2923,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
           {/* Progress Tab */}
           {activeTab === 'progress' && isEditing && student && (
             <div className="space-y-6">
-              <StudentProgressCard student={student} lessons={studentLessons} />
+              <StudentProgressCard student={student} lessons={studentLessons} elsewhere={entriesOf(student, enrollments)} today={tenantNow?.today ?? ''} />
 
               {/* Turning-18 admin actions - only shown when the student is
                   under-booked to finish on the hours track past 18 */}

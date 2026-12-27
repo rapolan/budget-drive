@@ -63,7 +63,7 @@ beforeEach(() => {
     permitIssueDate: null,
     permitExpiration: '2026-04-01',
     enrollments: [
-      { enrollmentId: 'enr-1', completed: true, completionDate: '2026-11-20', hoursCompleted: 4, hoursRequired: 6, underRequired: true, lessonsCompleted: 2, hasIssuedCertificate: false },
+      { enrollmentId: 'enr-1', completed: true, completionDate: '2026-11-20', hoursCompleted: 4, hoursTotal: 4, otherSchools: [], hoursRequired: 6, underRequired: true, lessonsCompleted: 2, hasIssuedCertificate: false },
     ],
   });
   vi.mocked(certificateStockApi.recordWorksheet).mockResolvedValue({ success: true, data: { results: [] } });
@@ -74,6 +74,23 @@ afterEach(() => {
 });
 
 describe('Record from worksheet (§74)', () => {
+  it.each([
+    [[], 4, true, '4 of 6'],
+    [[{ schoolName: 'Golden State Driving School', hours: 2 }], 6, false, '4 hours here, 2 at Golden State Driving School6 of 6'],
+    [[{ schoolName: 'Golden State', hours: 1.75 }, { schoolName: 'Bay Drive', hours: 0.25 }], 6, false, '4 hours here, 1.75 at Golden State, 0.25 at Bay Drive6 of 6'],
+    [[{ schoolName: 'Golden State', hours: 1 }], 5, true, '4 hours here, 1 at Golden State5 of 6'],
+  ])('hours from other schools %j: names each, and the total of the required hours (§123)', async (otherSchools, hoursTotal, underRequired, words) => {
+    const now = await vi.mocked(certificateStockApi.studentBtw)('ava');
+    vi.mocked(certificateStockApi.studentBtw).mockResolvedValue({ ...now, enrollments: [{ ...now.enrollments[0], otherSchools, hoursTotal, underRequired }] });
+    renderWorksheet();
+    await pickMaria();
+    fireEvent.click(screen.getAllByLabelText('Issued')[0]);
+    fireEvent.change(screen.getByLabelText('Student'), { target: { value: 'Ava' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Ava Torres' }));
+    expect((await screen.findByText('BTW hours')).nextElementSibling).toHaveTextContent(words);
+    expect(screen.queryAllByText(/under the 6 required/)).toHaveLength(underRequired ? 1 : 0);
+  });
+
   it('shows a disabled "Worksheet scan · coming soon" box with no upload', () => {
     const { container } = renderWorksheet();
     expect(screen.getByText('Worksheet scan · coming soon')).toBeInTheDocument();

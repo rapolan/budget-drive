@@ -16,7 +16,7 @@
 
 import { query, getClient } from '../config/database';
 import { recordAudit } from './auditService';
-import { Certificate, Enrollment } from '../types';
+import { Certificate, Enrollment, OtherSchoolHours } from '../types';
 import { AppError } from '../middleware/errorHandler';
 import { keysToCamel } from '../utils/caseConversion';
 import { createLogger } from '../utils/logger';
@@ -24,6 +24,7 @@ import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone, tenantLocalDateSql, tenantToday, zonedWallClockToUtc } from '../utils/tenantTime';
 import { countsAsDrivingSql } from '../utils/drivingLessons';
 import { getClassroomAttendanceSummaries } from './classroomAttendanceService';
+import { loadOtherSchoolHours, minutesThatCount } from './otherSchoolHoursReads';
 import { requireDateOfBirth } from '../utils/dobRequired';
 import { Queryable, poolQueryable } from './balanceService';
 import { CanonicalCertificateInput, certificateFingerprint } from '../utils/canonicalCertificate';
@@ -1032,7 +1033,10 @@ export interface CertificateChecklist {
   completed: boolean;
   completionDate: string | null;     // school day
   hoursRequired: string | null;
-  hoursCompleted: string;            // completed driving (BTW, §121) or manual hours (DE), 2 decimals
+  hoursCompleted: string;            // OUR hours: completed driving (BTW, §121) or manual hours (DE), 2 decimals
+  hoursElsewhere: string;            // hours from another school that count (§123), 2 decimals
+  hoursTotal: string;                // the two together: what is compared with hoursRequired
+  otherSchoolHours: OtherSchoolHours[]; // every entry, the removed ones too, oldest first
   lessonsCompleted: number;          // both: only lessons that count as driving
   lessonsStillScheduled: number;
   classroomDaysAttended: number | null;
@@ -1075,6 +1079,9 @@ export async function getCertificateChecklist(
     classroomDaysAttended = attendance ? attendance.attendedCurriculumDays.length : 0;
   }
   const decimal = (v: unknown) => (v === null || v === undefined ? null : (Math.round(Number(v) * 100) / 100).toFixed(2));
+  const otherSchoolHours = (await loadOtherSchoolHours(tenantId, [enrollmentId], db)).get(enrollmentId) ?? [];
+  const ours = isDe ? Number(row.manual_completed_hours ?? 0) : Number(row.completed_minutes) / 60;
+  const elsewhere = minutesThatCount(otherSchoolHours) / 60;
   return {
     enrollmentId: row.id,
     studentId: row.student_id,
@@ -1083,7 +1090,10 @@ export async function getCertificateChecklist(
     completed: row.completed === true,
     completionDate: row.completion_date ?? null,
     hoursRequired: decimal(row.hours_required),
-    hoursCompleted: isDe ? decimal(row.manual_completed_hours) ?? '0.00' : decimal(Number(row.completed_minutes) / 60)!,
+    hoursCompleted: decimal(ours)!,
+    hoursElsewhere: decimal(elsewhere)!,
+    hoursTotal: decimal(ours + elsewhere)!,
+    otherSchoolHours,
     lessonsCompleted: Number(row.lessons_completed),
     lessonsStillScheduled: Number(row.lessons_scheduled),
     classroomDaysAttended,

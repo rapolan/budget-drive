@@ -1,12 +1,13 @@
 import React from 'react';
-import { Check, X } from 'lucide-react';
+import { Building2, Check, Plus, X } from 'lucide-react';
 import type { OverviewStudent } from '@/api/students';
 import { Button } from '@/components/common/Button';
 import { formatDuration } from '@/components/lessons/lessonDuration';
 import type { SchoolClock } from '@/hooks/useSchoolClock';
-import type { Lesson } from '@/types';
+import type { Lesson, OtherSchoolHours } from '@/types';
 import { cancelReasonLabel } from '@/utils/cancelReasons';
 import { hoursWords } from '@/utils/drivingHours';
+import { entriesOf, proofOf, whereWords } from '@/utils/hoursElsewhere';
 import { notCounted, olderKind } from '@/utils/lessonKind';
 import { canReschedule } from '@/utils/lessonsCalendar';
 import { lessonToBook, whenWords } from '@/utils/studentCards';
@@ -26,6 +27,9 @@ interface LessonsPartProps {
   onReschedule: (lesson: Lesson) => void;
   onMark: (lesson: Lesson) => void;
   onBook: () => void;
+  /** Absent: hours from another school can't be added, or not by them. */
+  onAddHours?: () => void;
+  onRemoveHours?: (entry: OtherSchoolHours) => void;
 }
 
 const CIRCLE = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-semibold';
@@ -46,7 +50,7 @@ const Row: React.FC<{ mark: React.ReactNode; title: string; children: React.Reac
 );
 
 /** What was, what is booked, and which planned lesson isn't. */
-export const LessonsPart: React.FC<LessonsPartProps> = ({ student, parts, clock, canWrite, all, movedElsewhere, onReschedule, onMark, onBook }) => {
+export const LessonsPart: React.FC<LessonsPartProps> = ({ student, parts, clock, canWrite, all, movedElsewhere, onReschedule, onMark, onBook, onAddHours, onRemoveHours }) => {
   const { today } = clock;
   const isOver = (lesson: Lesson) => lesson.status === 'scheduled' && !canReschedule(lesson, clock);
 
@@ -84,34 +88,68 @@ export const LessonsPart: React.FC<LessonsPartProps> = ({ student, parts, clock,
     );
   };
 
+  // Hours they came with (§123). Not our lessons, and before them.
+  const entries = entriesOf(student, parts.enrollments.data);
+  const entryRow = (entry: OtherSchoolHours) => {
+    const hours = hoursWords(entry.hours);
+    return (
+      <Row
+        key={entry.id}
+        mark={<span className={`${CIRCLE} bg-accent-soft text-primary`}><Building2 className="h-4 w-4" aria-hidden="true" /></span>}
+        title={`${hours} at another school`}
+        button={onRemoveHours && <Button variant="ghost" className="-mr-2 !px-2" aria-label={`Remove ${hours}, ${whereWords(entry, today)}`} onClick={() => onRemoveHours(entry)}>Remove</Button>}
+      >
+        <p>{whereWords(entry, today)}</p>
+        <p>{proofOf(entry).onFile}</p>
+      </Row>
+    );
+  };
+  const addRow = onAddHours && (
+    <li className="py-1">
+      <Button variant="ghost" className="-ml-2 !gap-3 !px-2 !text-left !text-[15px] !text-primary" onClick={onAddHours}>
+        <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+        Add hours from another school
+      </Button>
+    </li>
+  );
+
   return (
-    <PartView part={parts.lessons} what="The lessons" lines={4}>
-      {(lessons) => {
-        const booked = lessons.filter((l) => l.status === 'scheduled');
-        // Only a drive is one of the planned lessons (§121).
-        const drives = booked.filter((l) => !notCounted(l));
-        const done = student.progress?.lessonsCompleted ?? 0;
-        const numberOf = (lesson: Lesson) => (student.progress && lesson.enrollmentId === student.activeEnrollment?.id && !notCounted(lesson) ? done + drives.indexOf(lesson) + 1 : null);
-        const last = lastDone(lessons);
-        const missing = lessonToBook(student);
-        if (all) return <ul className="divide-y divide-edge">{[...lessons].reverse().map((l) => row(l, numberOf(l)))}</ul>;
-        if (!last && booked.length === 0 && missing === null) return <Quiet>{lessons.length === 0 ? 'No lessons yet' : 'Nothing done or booked'}</Quiet>;
-        return (
-          <ul className="divide-y divide-edge">
-            {last && row(last, null)}
-            {booked.map((l) => row(l, numberOf(l)))}
-            {missing !== null && (
-              <Row
-                mark={<span className={`${CIRCLE} border border-dashed border-edge-strong text-tx-secondary`}>{missing.number}</span>}
-                title={`Lesson ${missing.number}`}
-                button={canWrite && <Button variant="soft" className={PILL} aria-label={`Book lesson ${missing.number}`} onClick={onBook}>Book</Button>}
-              >
-                {hoursWords(missing.hours).replace(' ', ' more ')} to do
-              </Row>
-            )}
-          </ul>
-        );
-      }}
-    </PartView>
+    <>
+      {/* The ring counts them: never silently absent here. */}
+      {Boolean(student.progress?.hoursElsewhere) && !parts.enrollments.data && <PartView part={parts.enrollments} what="The hours from another school">{() => null}</PartView>}
+      <PartView part={parts.lessons} what="The lessons" lines={4}>
+        {(lessons) => {
+          const booked = lessons.filter((l) => l.status === 'scheduled');
+          // Only a drive is one of the planned lessons (§121).
+          const drives = booked.filter((l) => !notCounted(l));
+          const done = student.progress?.lessonsCompleted ?? 0;
+          const numberOf = (lesson: Lesson) => (student.progress && lesson.enrollmentId === student.activeEnrollment?.id && !notCounted(lesson) ? done + drives.indexOf(lesson) + 1 : null);
+          const last = lastDone(lessons);
+          const missing = lessonToBook(student);
+          const nothing = all ? lessons.length === 0 : !last && booked.length === 0 && missing === null;
+          const quiet = nothing && entries.length === 0 && <Quiet>{lessons.length === 0 ? 'No lessons yet' : 'Nothing done or booked'}</Quiet>;
+          if (quiet && !addRow) return quiet;
+          if (all) return <ul className="divide-y divide-edge">{quiet && <li>{quiet}</li>}{entries.map(entryRow)}{[...lessons].reverse().map((l) => row(l, numberOf(l)))}{addRow}</ul>;
+          return (
+            <ul className="divide-y divide-edge">
+              {quiet && <li>{quiet}</li>}
+              {entries.map(entryRow)}
+              {last && row(last, null)}
+              {booked.map((l) => row(l, numberOf(l)))}
+              {missing !== null && (
+                <Row
+                  mark={<span className={`${CIRCLE} border border-dashed border-edge-strong text-tx-secondary`}>{missing.number}</span>}
+                  title={`Lesson ${missing.number}`}
+                  button={canWrite && <Button variant="soft" className={PILL} aria-label={`Book lesson ${missing.number}`} onClick={onBook}>Book</Button>}
+                >
+                  {hoursWords(missing.hours).replace(' ', ' more ')} to book
+                </Row>
+              )}
+              {addRow}
+            </ul>
+          );
+        }}
+      </PartView>
+    </>
   );
 };

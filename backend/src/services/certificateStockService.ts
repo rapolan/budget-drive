@@ -56,6 +56,8 @@ import {
 import * as approvalService from './approvalService';
 import * as studentService from './studentService';
 import { getCertificateChecklist, recordVoid } from './certificateService';
+import { sameSchool } from './otherSchoolHoursReads';
+import type { OtherSchoolHours } from '../types';
 import { UserRole } from '../types';
 
 const logger = createLogger('CertificateStockService');
@@ -1183,11 +1185,23 @@ export async function recordWorksheet(
   });
 }
 
+/** The hours that count, one line for each other school, in the order they were added (§123). */
+function hoursBySchool(entries: OtherSchoolHours[]): { schoolName: string; hours: number }[] {
+  const schools = new Map<string, { schoolName: string; hours: number }>();
+  for (const { schoolName, hours, removedAt } of entries) {
+    if (removedAt) continue;
+    const key = sameSchool(schoolName);
+    schools.set(key, { schoolName: schools.get(key)?.schoolName ?? schoolName, hours: (schools.get(key)?.hours ?? 0) + hours });
+  }
+  return [...schools.values()];
+}
+
 /**
  * What the worksheet screen shows for a student: DOB and permit number from
  * the student RECORD (read-only; the office ticks that they match the
- * worksheet), and each behind-the-wheel enrollment's completed hours
- * against its own hours_required - under is a warning, never a block.
+ * worksheet), and each behind-the-wheel enrollment's completed hours, ours
+ * and those from another school apart, against its own hours_required - under
+ * is a warning, never a block.
  */
 export async function getStudentBtwSummary(tenantId: string, studentId: string) {
   const db = poolQueryable;
@@ -1212,8 +1226,11 @@ export async function getStudentBtwSummary(tenantId: string, studentId: string) 
       completed: c.completed,
       completionDate: c.completionDate,
       hoursCompleted: c.hoursCompleted,
+      hoursElsewhere: c.hoursElsewhere,
+      hoursTotal: c.hoursTotal,
+      otherSchools: hoursBySchool(c.otherSchoolHours),
       hoursRequired: c.hoursRequired,
-      underRequired: c.hoursRequired !== null && Number(c.hoursCompleted) < Number(c.hoursRequired),
+      underRequired: c.hoursRequired !== null && Number(c.hoursTotal) < Number(c.hoursRequired),
       lessonsCompleted: c.lessonsCompleted,
       hasIssuedCertificate: c.issuedCertificateId !== null,
     });

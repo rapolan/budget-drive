@@ -13,6 +13,7 @@
 import type { Student, Lesson, ActiveEnrollmentSummary } from '@/types';
 import { formatLocalDate, parseLocalDate, toDateOnlyString, daysBetween } from './timeFormat';
 import { getCloseOutReasonLabel } from './closeOutReasons';
+import { hoursReached } from './drivingHours';
 
 export type ComputedStatus = 'scheduled' | 'ready_to_book' | 'needs_attention' | 'completed' | 'inactive';
 
@@ -313,8 +314,9 @@ export function studentNeedsFollowup(
     }
   }
 
-  // 2. New student with no lessons for 7+ days
+  // 2. New student with no lessons for 7+ days, unless every hour was at another school
   if (studentLessons.length === 0) {
+    if (student.progress && hoursReached(student.progress)) return false;
     return daysSinceDate(activeEnrollment.enrollmentDate, todayStr) > 7;
   }
 

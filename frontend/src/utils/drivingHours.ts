@@ -1,6 +1,6 @@
 /**
  * The words for a student whose required driving hours are counted
- * (docs/ARCHITECTURE.md §122). The server works out what is done and what is
+ * (docs/ARCHITECTURE.md §122, §123). The server works out what is done and what is
  * left; this only says it, the same way everywhere.
  */
 import type { Student, StudentProgress } from '@/types';
@@ -13,7 +13,11 @@ export const hoursWords = (hours: number | undefined): string => {
   return `${n} ${n === '1' ? 'hour' : 'hours'}`;
 };
 export const lessonsWords = (lessons: number): string => `${lessons} ${lessons === 1 ? 'lesson' : 'lessons'}`;
-export const lessonsDone = (done: number): string => (done === 0 ? 'No lessons yet' : `${lessonsWords(done)} done`);
+/** With hours from another school: "1 lesson done here", so the lessons don't have to add up to all the hours. */
+export const lessonsDone = (done: number, hoursElsewhere = 0): string => {
+  const here = hoursElsewhere > 0 ? ' here' : '';
+  return done === 0 ? `No lessons${here} yet` : `${lessonsWords(done)} done${here}`;
+};
 
 /** Every required hour is done. Without required hours: never. */
 export const hoursReached = (progress: StudentProgress): boolean => progress.track === 'hours' && progress.percentComplete >= 100;
@@ -32,9 +36,26 @@ export const hoursLine = (progress: StudentProgress, kind = ''): string => {
 
 /** "2 lessons done, 1 to go"; the last words stay together when the line breaks. */
 export const lessonsLine = (progress: StudentProgress): string => {
-  const done = lessonsDone(progress.lessonsCompleted ?? 0);
+  const done = lessonsDone(progress.lessonsCompleted ?? 0, progress.hoursElsewhere);
   if (!progress.hoursRequired) return `${done}, required hours not set`;
   return hoursReached(progress) ? done : `${done}, ${progress.lessonsToDo ?? 0}\u00a0to\u00a0go`;
+};
+
+/**
+ * What `more` hours from another school would lead to, before they are saved:
+ * "4 of 6 hours", also past the goal. Less than 0: what is left without an entry.
+ */
+export const hoursWith = (progress: StudentProgress, more: number): string => {
+  const after = formatHours((progress.hoursCompleted ?? 0) + more);
+  const count = progress.hoursRequired ? `${after} of ${formatHours(progress.hoursRequired)}` : after;
+  return `${count} ${unit(count)}`;
+};
+/** The line in the form: "4 of 6 hours after this. 2 more to do." */
+export const afterThisWords = (progress: StudentProgress, more: number): string => {
+  const said = `${hoursWith(progress, more)} after this.`;
+  if (!progress.hoursRequired) return said;
+  const left = (progress.hoursToDo ?? 0) - more;
+  return left > 0 ? `${said} ${formatHours(left)} more to do.` : `${said} All hours done.`;
 };
 
 /** For the booking form: "1 lesson left, 2 hours", or that there is nothing to book. null: nothing to say. */

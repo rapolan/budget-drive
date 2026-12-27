@@ -2967,7 +2967,7 @@ The school's stock of blank DMV certificate forms, one row per printed form, fro
 `GET /certificate-stock/students/:id/btw` returns:
 
 - the record's date of birth, permit number, permit issue date and permit expiration (`dateOfBirth`, `permitNumber`, `permitIssueDate`, `permitExpiration`; office roles only);
-- per BTW enrollment: completed driving hours (§121) against its own `hours_required` (`underRequired` is a warning, never a block).
+- per BTW enrollment: our completed driving hours (§121), those from other schools by school, and the total (§123) against its own `hours_required` (`underRequired`, by the total, is a warning, never a block).
 
 **Student details from the worksheet** (feat/worksheet-student-details). Students often enroll before the school has their date of birth or permit; the worksheet arrives with them.
 
@@ -4355,7 +4355,7 @@ Tests: TESTING.md §2.146.
 
 | | Step | When |
 |---|---|---|
-| 1 | call, attention | what `studentNeedsFollowup` finds (permit expired, no lesson 7 days after enrolling, a cancelled lesson or no-show in the last 14 days with nothing new, 14 to 60 days without a lesson; 7 days' grace after "contacted"), or a no-show follow-up nobody dismissed |
+| 1 | call, attention | what `studentNeedsFollowup` finds (permit expired, no lesson 7 days after enrolling (not once every hour was done at another school, §123), a cancelled lesson or no-show in the last 14 days with nothing new, 14 to 60 days without a lesson; 7 days' grace after "contacted"), or a no-show follow-up nobody dismissed |
 | 2 | pay, attention | an unpaid fee, or money owed with a lesson today or already taken |
 | 3 | book | active behind-the-wheel program, no upcoming driving lesson (§121) |
 | 4 | pay | money owed, only upcoming lessons |
@@ -4959,7 +4959,7 @@ A lesson counts as driving when its `lesson_type` is `behind_wheel`. It stands o
 | Certificate checklist and worksheet: hours, lessons done, lessons still scheduled, `underRequired` | driving |
 | Transcript | the total: driving. The list: every lesson, an older one with "Classroom, not counted as driving" |
 | Students, next step Book and "All hours done" (§108, §122); `scheduledDrivingLessons` | driving |
-| The number a new lesson gets, what is still to book, "Lesson 3, 2 more hours to do" (§122), "2 done, 1 booked" beside Lessons on a phone, the three boxes on the Progress tab | driving |
+| The number a new lesson gets, what is still to book, "Lesson 3, 2 more hours to book" (§122), "2 done, 1 booked" beside Lessons on a phone, the three boxes on the Progress tab | driving |
 | What a student owes, lesson prices, instructors' hours and pay, reports, the dashboard's lesson counts | every lesson |
 | Cars, times, daily limits, reminders, quiet and follow-up (somebody was in touch), closing a student out | every lesson |
 | Finish and "Mark complete" wait while a lesson is on the calendar | every lesson, as before |
@@ -5028,7 +5028,7 @@ A minor needs a number of driving hours, not of lessons. The app turned the hour
 | `hoursToBook` | required minus done minus scheduled |
 | `lessonsToDo`, `lessonsToBook` | those, divided by the school's standard lesson length, rounded up |
 
-None is ever below 0. The minutes done are added up in one place (`done` there): hours from another school go in there. `lessonsRequired` is no longer sent for these students, because how many lessons it takes isn't fixed; adults keep it (the bar for instructors and the lesson panel read it).
+None is ever below 0. The minutes done are added up in one place (`done` there), with the hours from another school (§123). `lessonsRequired` is no longer sent for these students, because how many lessons it takes isn't fixed; adults keep it (the bar for instructors and the lesson panel read it).
 
 **Required hours 0 or missing:** never done, 0%, the circle has only the hours done, and the words are "2 lessons done, required hours not set".
 
@@ -5041,7 +5041,7 @@ None is ever below 0. The minutes done are added up in one place (`done` there):
 | Circle (`ProgressRing`) | "4/6" over "hours", read out as "4 of 6 driving hours"; past the goal "7" over "hours". In Side by side's list it is too small for the word, so the line beside it starts with "4 of 6 hours". The text is drawn in the circle's own measure: what fits at one size fits at all |
 | Cards, the student's page | "2 lessons done, 1 to go", a line of its own above the one that was there. No "to go" for somebody who left |
 | List | "4 of 6 hours", the bar in hours, the lessons under it |
-| Lesson not booked yet | "Lesson 3", "2 more hours to do" (the hours still to book), while there are any |
+| Lesson not booked yet | "Lesson 3", "2 more hours to book", while there are any |
 | Booking form | "1 lesson left, 2 hours"; after booking "1 lesson left to book, 2 hours" or "all 6 hours are booked". From a fresh `GET /students/:id`; when that fails, nothing is said after booking |
 | Lesson panels | "Lesson 3" without "of 3", and the hours |
 | Record, Progress tab | the big words and the bar are hours, the lessons under them |
@@ -5059,7 +5059,57 @@ Driver education has no driving hours and no warning: the Classroom page, the En
 
 **The lesson invite** worked out its total as hours / 2. It uses the school's standard lesson length now ("Lesson: 2 of 6" with 1-hour lessons). With 2-hour lessons the text is the same.
 
-**Not included:** the worksheet, the certificate checklist and the transcript add up driving hours in their own queries (same lessons, same hours). Hours from another school have to be added there too.
+The worksheet, the certificate checklist and the transcript add up our driving hours in their own queries (same lessons, same hours). Hours from another school stand beside them there (§123).
+
+---
+
+## 123. Hours from another school (feat/hours-from-another-school)
+
+Some students start at another school and finish with us. The office adds the driving hours they bring, with proof, and those count toward the required hours. It stays clear which hours were ours, which weren't, and who added them.
+
+**The table** `other_school_hours` (migration `017_other_school_hours.sql`, the only schema change): tenant, enrollment, school name, whole minutes, the date on the proof, its kind (`transcript`, `letter`, `other`), added by and when, removed by and when.
+
+- An entry is never changed and never deleted, only marked removed, once. A trigger refuses anything else, `TRUNCATE` too. A wrong one is removed and added again.
+- Checks: minutes above 0, a school name that isn't blank, a known kind, and `removed_by` and `removed_at` both set or both empty.
+- The unique index `other_school_hours_no_copies` refuses an exact copy (same enrollment, school without regard to capitals and spaces, date, minutes, not removed), also when two people save at the same moment.
+- `enrollments` has no unique key on (id, tenant_id), so no foreign key can say that tenant and enrollment belong together. `otherSchoolHoursService` reads the enrollment by both, locks it, and writes that tenant.
+- The foreign key to `enrollments` has no `ON DELETE` action: an enrollment with entries can't be deleted.
+
+**Adding and removing** (`otherSchoolHoursService.ts`, owner, admin and staff):
+
+| Route | Body | Refused with |
+|---|---|---|
+| `POST /enrollments/:id/other-school-hours` | `schoolName` (120 characters at most), `hours` (quarter hours, above 0, at most `TRAINING_HOURS_MAX`), `proofDate`, `proofKind`, `proofSeen: true` | 400 for a box that is wrong, a date after the school's own today, or a driver education enrollment; 404 for an unknown enrollment or another school's; 409 for a program that isn't active, a completed program, an archived student, a student who isn't counted in hours, or a copy |
+| `POST /enrollments/:id/other-school-hours/:entryId/remove` | none | the same 400, 404 and 409, except that it is allowed for a student who isn't counted in hours any more; 409 when it was removed already |
+
+Both lock the student and then the enrollment, as completing does, so there is never an entry on a program that was completed first. Both write their line in the audit log (`other_school_hours.added`, `other_school_hours.removed`, on the student) in the same transaction, with the school, hours, date and kind of proof. Afterwards the student's calendar events are written again.
+
+**The hours.** `computeStudentProgress` has a required input `minutesElsewhere`, added to the one sum of minutes done, so a caller that forgets it doesn't compile. Its callers load the minutes in one query for all their students (`otherSchoolHoursReads.ts`). `progress.hoursElsewhere` says how many came from elsewhere. `lessonsCompleted` and lesson numbers stay ours. An adult on the lessons track is as before, also with entries. With every hour done elsewhere and no lesson here, the next step is Finish, not "Call: no lessons".
+
+| Where | What it says |
+|---|---|
+| Circle, list, Side by side, booking form, calendar note, warning before completing | the total, as in §122 |
+| Beside it | "1 lesson done here, 1 to go", "No lessons here yet, 2 to go"; without entries as in §122 |
+| Student's page, Lessons | each entry above our lessons, with a building instead of the check mark: "2 hours at another school", "Golden State Driving School, Nov 14", "Transcript on file". The last row is "Add hours from another school", only for students counted in hours |
+| Student's page, History | "Added 2 hours from Golden State Driving School today by ...", and the same for a removal |
+| Full form, Progress | the entries, read only |
+| Lesson invite | "Lesson: 1 of 2" counts what is left for us: the required hours less those from elsewhere |
+
+The form is `HoursElsewhereSheet`, the question before removing `RemoveHoursDialog`. The line "4 of 6 hours after this. 2 more to do." is a preview from the server's own `hoursCompleted` and `hoursToDo`.
+
+**Certificates.** `getCertificateChecklist` returns three figures: `hoursCompleted` (our own, as always), `hoursElsewhere` and `hoursTotal`, and the entries. What is saved or printed on a certificate is as before.
+
+| Who asks | What it uses |
+|---|---|
+| `approvalService`, checking a request | only whose enrollment it is |
+| `approvalService`, the snapshot of a request | our own hours as before. Only when the enrollment has entries, also removed ones: `hoursElsewhere`, `hoursTotal` and each entry in words. So a request from before this feature isn't "changed" by new fields, and one is changed once entries are added or removed after it |
+| `getStudentBtwSummary`, the worksheet | "4 hours here, 2 at Golden State Driving School", then "6 of 6"; `underRequired` by the total |
+
+**The transcript** for a student who leaves keeps our lessons and "Total completed hours". Entries follow in a part of their own, "HOURS REPORTED FROM ANOTHER SCHOOL", with a line that this school did not give that training. Without entries the file is letter for letter what it was.
+
+**Keeping the records.** A student with entries, also removed ones, can't be deleted. Dropping and archiving keep the rows. The archive seal (`sealAndArchiveStudent`) doesn't have these hours in it yet.
+
+**None of ours:** prices, balances, payments, instructor hours and pay, cars and the calendar never see an entry. It isn't a lesson. The proof itself isn't uploaded: the school keeps the copy.
 
 ---
 

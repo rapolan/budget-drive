@@ -18,9 +18,10 @@ import {
 import { Button, EmptyState, LoadingSpinner } from '@/components/common';
 import { apiErrorCode, apiErrorMessage, apiErrorMeta } from '@/utils/apiErrorMessage';
 import { formatCalendarDate } from '@/utils/timeFormat';
+import { hoursWords } from '@/utils/drivingHours';
 import { formatHours } from '@/utils/formatHours';
 import { StateChip } from './CertificateStockSection';
-import type { StockState } from '@/api/certificateStock';
+import type { StockState, StudentBtwEnrollment } from '@/api/certificateStock';
 
 /**
  * Record from worksheet (docs/ARCHITECTURE.md §74). The office picks the
@@ -41,6 +42,10 @@ import type { StockState } from '@/api/certificateStock';
  * A refused save names the form it came from (meta.serialNumber): the
  * error shows on that form, and everything typed stays.
  */
+
+/** "4 hours here, 2 at Golden State Driving School", for a student who came with hours (§123). */
+const hoursBySchool = ({ hoursCompleted, otherSchools }: StudentBtwEnrollment): string =>
+  [`${hoursWords(hoursCompleted)} here`, ...otherSchools.map((s) => `${formatHours(s.hours)} at ${s.schoolName}`)].join(', ');
 
 interface Row {
   ref: SerialRef;
@@ -391,7 +396,8 @@ const IssuedFields: React.FC<{ serial: string; entry: WorksheetEntry; onChange: 
             <div>
               <dt className="text-xs text-tx-muted">BTW hours</dt>
               <dd className="text-tx-primary">
-                {chosen ? `${formatHours(chosen.hoursCompleted)} of ${formatHours(chosen.hoursRequired, '?')}` : '—'}
+                {chosen && chosen.otherSchools.length > 0 && <span className="block break-words">{hoursBySchool(chosen)}</span>}
+                {chosen ? `${formatHours(chosen.hoursTotal)} of ${formatHours(chosen.hoursRequired, '?')}` : '—'}
               </dd>
             </div>
             <div>
@@ -424,7 +430,7 @@ const IssuedFields: React.FC<{ serial: string; entry: WorksheetEntry; onChange: 
                 <option value="">Choose...</option>
                 {open.map((e) => (
                   <option key={e.enrollmentId} value={e.enrollmentId}>
-                    Completed {e.completionDate ? formatCalendarDate(e.completionDate) : ''} · {formatHours(e.hoursCompleted)} h
+                    Completed {e.completionDate ? formatCalendarDate(e.completionDate) : ''} · {formatHours(e.hoursTotal)} h
                   </option>
                 ))}
               </select>

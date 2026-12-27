@@ -12,6 +12,7 @@ function minor(overrides: Partial<Parameters<typeof computeStudentProgress>[0]> 
     completedAt: null,
     completionReason: null,
     trackOverride: null,
+    minutesElsewhere: 0,
     ...overrides,
   };
 }
@@ -26,6 +27,7 @@ function adult(overrides: Partial<Parameters<typeof computeStudentProgress>[0]> 
     completedAt: null,
     completionReason: null,
     trackOverride: null,
+    minutesElsewhere: 0,
     ...overrides,
   };
 }
@@ -215,6 +217,38 @@ describe('computeStudentProgress', () => {
     it('an adult with zero booked lessons has lessonsRequired 0', () => {
       const progress = computeStudentProgress(adult(), []);
       expect(progress.lessonsRequired).toBe(0);
+    });
+  });
+
+  describe('hours from another school (§123)', () => {
+    const drive = (duration: number, status = 'completed') => ({ status, duration, lessonType: 'behind_wheel' });
+
+    it('adds them to the one sum, and keeps the lessons ours', () => {
+      const progress = computeStudentProgress(minor({ minutesElsewhere: 120 }), [drive(120)], 120);
+      expect(progress).toMatchObject({
+        hoursCompleted: 4, hoursElsewhere: 2, hoursToDo: 2, hoursToBook: 2, lessonsCompleted: 1, lessonsToDo: 1, percentComplete: 67,
+      });
+    });
+
+    it('a booked lesson is taken off what is still to book, not off what is still to do', () => {
+      const progress = computeStudentProgress(minor({ minutesElsewhere: 120 }), [drive(120), drive(120, 'scheduled')], 120);
+      expect(progress).toMatchObject({ hoursToDo: 2, hoursToBook: 0 });
+    });
+
+    it.each([
+      [105, 255, 100, 0],
+      [105, 254, 99, 1],
+      [360, 0, 100, 0],
+      [359, 0, 99, 1],
+      [420, 0, 100, 0],
+    ])('%i minutes there and %i here: %i%%, %i lessons to go', (minutesElsewhere, here, percentComplete, lessonsToDo) => {
+      const progress = computeStudentProgress(minor({ minutesElsewhere }), here ? [drive(here)] : [], 120);
+      expect(progress).toMatchObject({ percentComplete, lessonsToDo });
+    });
+
+    it('an adult on the lessons track is not counted in hours, also with entries from before', () => {
+      const without = computeStudentProgress(adult(), [drive(120)], 120);
+      expect(computeStudentProgress(adult({ minutesElsewhere: 120 }), [drive(120)], 120)).toEqual(without);
     });
   });
 

@@ -13,6 +13,7 @@ import { createLogger } from '../utils/logger';
 import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone, tenantToday, daysBetweenTenantDates, tenantLocalDateSql } from '../utils/tenantTime';
 import { computeStudentProgress, calculateAge } from './studentProgressService';
+import { loadMinutesElsewhere } from './otherSchoolHoursReads';
 import { countGuardiansForStudentsBatch, getGuardiansForStudentsBatch, getGuardiansForStudent, StudentGuardianLink } from './studentGuardianService';
 import { getOutstandingFlagsForStudentsBatch, getOutstandingFlagsForStudent } from './feeFlagService';
 import { findExactGuardianMatch, getGuardianById } from './guardianService';
@@ -156,6 +157,7 @@ async function attachProgress(students: Student[], tenantId: string): Promise<St
     list.push({ status: row.status, duration: parseFloat(row.duration), lessonType: row.lesson_type });
     lessonsByEnrollment.set(row.enrollment_id, list);
   }
+  const minutesElsewhere = await loadMinutesElsewhere(tenantId, enrollmentIds);
 
   // Balances from the ONE shared calculation (balanceService.ts), for
   // EVERY enrollment each student has - not just the display BTW/DE ones -
@@ -234,6 +236,7 @@ async function attachProgress(students: Student[], tenantId: string): Promise<St
             completedAt: enrollment.completedAt,
             completionReason: enrollment.completionReason,
             trackOverride: enrollment.trackOverride,
+            minutesElsewhere: minutesElsewhere.get(enrollment.id) ?? 0,
           },
           lessonsByEnrollment.get(enrollment.id) ?? [],
           standardLessonLengthMinutes,
@@ -1467,6 +1470,7 @@ const BLOCKER_LABELS: Record<string, [singular: string, plural: string]> = {
   recurring_patterns: ['a recurring lesson pattern', 'recurring lesson patterns'],
   converted_lead: ['a converted lead', 'converted leads'],
   close_outs: ['a drop record', 'drop records'],
+  other_school_hours: ['hours from another school', 'entries of hours from another school'],
   archive_history: ['archive history', 'archive history'],
 };
 
@@ -1500,7 +1504,8 @@ export const STUDENT_HAS_RECORDS_CANNOT_ARCHIVE = 'STUDENT_HAS_RECORDS_CANNOT_AR
  * withdrawn, no completion hash or ledger txid, no external-DE completion,
  * no manual hours, no payment arrangement) AND nothing hangs off it - no
  * lessons of any status, payments of any status, certificates, DE
- * attendance, cohort membership or fee flags. Student-level history also
+ * attendance, cohort membership, fee flags or hours from another school
+ * (removed ones too, §123). Student-level history also
  * blocks: invoices, payment plans, fee flags, lesson invites, follow-ups,
  * recurring lesson patterns, a converted lead, or any archive history.
  *
@@ -1580,6 +1585,8 @@ export const deleteStudent = async (
           WHERE e.student_id = $1 AND e.tenant_id = $2) AS attendance,
          (SELECT count(*) FROM de_cohort_enrollments ce JOIN enrollments e ON e.id = ce.enrollment_id
           WHERE e.student_id = $1 AND e.tenant_id = $2) AS cohort,
+         (SELECT count(*) FROM other_school_hours h JOIN enrollments e ON e.id = h.enrollment_id
+          WHERE e.student_id = $1 AND e.tenant_id = $2 AND h.tenant_id = $2) AS other_school_hours,
          (SELECT count(*) FROM fee_flags f
           WHERE f.tenant_id = $2
             AND (f.student_id = $1
