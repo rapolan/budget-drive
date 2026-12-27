@@ -11,6 +11,7 @@ import type { Student, CreateStudentInput, Guardian, GuardianCandidate, Guardian
 import { changesOf, pickupUnused, withOldAddress } from './edit/studentChanges';
 import { isChanged, same, type Values } from '@/utils/formChanges';
 import { StudentProgressCard } from './StudentProgressCard';
+import { ShortHoursWarning } from './ShortHoursWarning';
 import { LessonHistoryTimeline } from './LessonHistoryTimeline';
 import { GuardianSubPanel, type DisplayGuardian } from './GuardianSubPanel';
 import { EnrollmentSubPanel } from './EnrollmentSubPanel';
@@ -36,6 +37,7 @@ import { adultEmailProblem, defaultHoursOf, fullNameOf, hasRequiredContact as is
 import { RELATIONSHIPS } from '@/utils/people';
 import { useFormDialog } from '@/hooks/useFormDialog';
 import { useSendOnce } from '@/hooks/useSendOnce';
+import { shortHours } from '@/utils/drivingHours';
 import { isReadyToMarkComplete, MARK_COMPLETE_BUTTON_CLASSES } from '@/utils/studentActionEligibility';
 import { getNeedsAttentionReasons } from '@/utils/studentStatus';
 import { apiErrorCode, apiErrorMessage } from '@/utils/apiErrorMessage';
@@ -870,6 +872,16 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   // nothing is sent until the form's own "Add enrollment" button is clicked.
   const [isAddingProgramType, setIsAddingProgramType] = useState<ProgramType | null>(null);
   const [completingEnrollmentId, setCompletingEnrollmentId] = useState<string | null>(null);
+  // Too few driving hours: said before completing, never a refusal (ARCHITECTURE §122).
+  const shortOf = (enrollmentId: string | null | undefined) => {
+    if (!student || !enrollmentId) return null;
+    const enrollment = enrollments.find((e) => e.id === enrollmentId);
+    // activeEnrollment is behind the wheel, and student.progress is its progress.
+    const progress = enrollment?.progress ?? (student.activeEnrollment?.id === enrollmentId ? student.progress : undefined);
+    return enrollment?.programType === 'driver_education' ? null : shortHours(progress, student, tenantNow?.today);
+  };
+  const completingShort = shortOf(completingEnrollmentId);
+  const turned18Short = shortOf(student?.activeEnrollment?.id);
 
   // Reopen is a guarded write server-side (requires a reason, owner/admin
   // only) - the UI mirrors that: a confirm step naming the consequences up
@@ -2952,6 +2964,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           completion triggers certificates and is itself
                           audit-recorded. Reopen (below) is unchanged and
                           still requires a reason. */}
+                      {turned18Short && <ShortHoursWarning short={turned18Short} />}
                       <p className="text-sm text-status-warning-text">
                         Mark {student.fullName} complete?
                       </p>
@@ -2964,7 +2977,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         <button
                           type="button"
                           onClick={() => setShowCompletionPrompt(false)}
-                          className="px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
+                          className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
                         >
                           Cancel
                         </button>
@@ -2972,9 +2985,9 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           type="button"
                           onClick={() => leaveFor(() => sendCompleteOnce(() => completeMutation.mutateAsync()))}
                           disabled={completeMutation.isPending}
-                          className="px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
+                          className="min-h-[44px] px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                         >
-                          {completeMutation.isPending ? 'Saving...' : 'Confirm Complete'}
+                          {completeMutation.isPending ? 'Saving...' : (turned18Short?.button ?? 'Confirm Complete')}
                         </button>
                       </div>
                     </div>
@@ -3463,6 +3476,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   requires a reason. */}
               {completingEnrollmentId && (
                 <div className="bg-status-success-bg border border-status-success-border rounded-lg p-4 space-y-2">
+                  {completingShort && <ShortHoursWarning short={completingShort} />}
                   <p className="text-sm text-status-success-text">
                     Mark {student.fullName} complete?
                   </p>
@@ -3478,7 +3492,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     <button
                       type="button"
                       onClick={() => setCompletingEnrollmentId(null)}
-                      className="px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
+                      className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
                     >
                       Cancel
                     </button>
@@ -3486,9 +3500,9 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       type="button"
                       onClick={() => sendCompleteOnce(() => completeEnrollmentMutation.mutateAsync({ id: completingEnrollmentId }))}
                       disabled={completeEnrollmentMutation.isPending}
-                      className="px-3 py-2 text-sm font-medium bg-status-success-strong text-on-status-success-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
+                      className="min-h-[44px] px-3 py-2 text-sm font-medium bg-status-success-strong text-on-status-success-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                     >
-                      {completeEnrollmentMutation.isPending ? 'Saving...' : 'Confirm complete'}
+                      {completeEnrollmentMutation.isPending ? 'Saving...' : (completingShort?.button ?? 'Confirm complete')}
                     </button>
                   </div>
                 </div>

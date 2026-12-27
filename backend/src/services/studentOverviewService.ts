@@ -224,14 +224,14 @@ function percentComplete(student: Student): number {
 }
 
 /**
- * On the hours track, 18 by now, and not enough lessons booked to finish -
+ * On the hours track, 18 by now, and not enough hours booked to finish -
  * the rule of frontend/src/utils/turning18.ts, for Home's link.
  */
 function isTurning18(student: Student, timezone: string): boolean {
   const p = student.progress;
   if (!p || p.track !== 'hours' || p.needsDateOfBirth) return false;
   const age = calculateAge(student.dateOfBirth, timezone);
-  return age !== null && age >= 18 && (p.hoursCompleted ?? 0) + (p.hoursScheduled ?? 0) < (p.hoursRequired ?? 0);
+  return age !== null && age >= 18 && (p.hoursToBook ?? 0) > 0;
 }
 
 const text = (a: string, b: string) => a.localeCompare(b, 'en');

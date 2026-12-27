@@ -27,18 +27,37 @@ type Fits = { call?: boolean; pay?: boolean; book?: boolean };
 /** A row as the server holds it; `fits` and `only` are what its filters look at. */
 export type Row = OverviewStudent & { fits: Fits; only?: string[] };
 
-const progress = (done: number, planned: number, track: 'hours' | 'lessons' = 'hours') => ({
-  track,
-  hoursCompleted: done * 2,
-  hoursRequired: planned * 2,
-  lessonsCompleted: done,
-  lessonsRequired: planned,
-  displayLabel: `${done} of ${planned}`,
-  percentComplete: planned ? Math.min(100, Math.round((done / planned) * 100)) : 0,
-  needsDateOfBirth: false,
-});
-export const btw = (done: number, planned: number, track: 'hours' | 'lessons' = 'hours') => ({
-  progress: progress(done, planned, track),
+/** As the server sends it (computeStudentProgress), for lessons of 2 hours. `booked` lessons are taken off what is still to book. */
+export const progress = (done: number, planned: number, track: 'hours' | 'lessons' = 'hours', booked = 0) =>
+  track === 'lessons'
+    ? {
+        track, lessonsCompleted: done, lessonsBooked: planned, lessonsRequired: planned, displayLabel: `${done} of ${planned} lessons`,
+        percentComplete: planned ? Math.round((done / planned) * 100) : 0, needsDateOfBirth: false,
+      }
+    : {
+        track,
+        hoursCompleted: done * 2, hoursRequired: planned * 2, hoursScheduled: booked * 2,
+        hoursToDo: Math.max(0, planned - done) * 2, hoursToBook: Math.max(0, planned - done - booked) * 2,
+        lessonsCompleted: done, lessonsToDo: Math.max(0, planned - done), lessonsToBook: Math.max(0, planned - done - booked),
+        displayLabel: `${done * 2} / ${planned * 2} hrs`,
+        percentComplete: planned === 0 ? 0 : done >= planned ? 100 : Math.min(99, Math.round((done / planned) * 100)),
+        needsDateOfBirth: false,
+      };
+/** A student whose drives aren't all 2 hours: 3 of 6 hours in 3 lessons is hours(3, 6, 3). */
+export const hours = (did: number, required: number, lessons: number, over: { booked?: number; standard?: number } = {}) => {
+  const { booked = 0, standard = 2 } = over;
+  const [toDo, toBook] = [Math.max(0, required - did), Math.max(0, required - did - booked)];
+  return {
+    ...btw(0, 0),
+    progress: {
+      ...progress(0, 0), hoursCompleted: did, hoursRequired: required, hoursScheduled: booked, hoursToDo: toDo, hoursToBook: toBook,
+      lessonsCompleted: lessons, lessonsToDo: Math.ceil(toDo / standard), lessonsToBook: Math.ceil(toBook / standard),
+      percentComplete: required === 0 ? 0 : toDo === 0 ? 100 : Math.min(99, Math.round((did / required) * 100)),
+    },
+  };
+};
+export const btw = (done: number, planned: number, track: 'hours' | 'lessons' = 'hours', booked = 0) => ({
+  progress: progress(done, planned, track, booked),
   activeEnrollment: { id: 'btw-1', programType: 'driver_training', status: 'active', enrollmentDate: '2026-12-01', completed: false, completionReason: null, withdrawnReason: null },
 });
 export const classroom = (days: number) => ({

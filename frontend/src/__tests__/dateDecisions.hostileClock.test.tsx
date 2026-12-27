@@ -180,7 +180,7 @@ for (const zone of [
       it('the turning-18 alert does not fire on the eve, and does on the birthday', () => {
         const underBooked = student({
           dateOfBirth: DOB,
-          progress: { track: 'hours', hoursCompleted: 2, hoursScheduled: 0, hoursRequired: 6, needsDateOfBirth: false } as Student['progress'],
+          progress: { track: 'hours', hoursCompleted: 2, hoursScheduled: 0, hoursRequired: 6, hoursToBook: 4, needsDateOfBirth: false } as Student['progress'],
         });
         pinBrowserClock('2026-12-01');
         expect(needsTurning18Alert(underBooked, '2026-12-01')).toBe(false);

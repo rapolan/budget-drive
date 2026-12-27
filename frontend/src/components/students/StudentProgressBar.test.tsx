@@ -16,14 +16,20 @@ function progress(overrides: Partial<StudentProgress> = {}): StudentProgress {
 }
 
 describe('StudentProgressBar', () => {
-  it('renders "X / Y lessons" and the percent for a mid-progress minor', () => {
+  it('counted hours: the hours, their percent, and the lessons under it', () => {
     render(
       <StudentProgressBar
-        progress={progress({ track: 'hours', lessonsCompleted: 3, lessonsRequired: 6, percentComplete: 50 })}
+        progress={progress({ track: 'hours', hoursCompleted: 3, hoursRequired: 6, lessonsCompleted: 3, lessonsToDo: 2, percentComplete: 50 })}
       />
     );
-    expect(screen.getByText('3 / 6 lessons')).toBeInTheDocument();
+    expect(screen.getByText('3 of 6 hours')).toBeInTheDocument();
+    expect(screen.getByText('3 lessons done, 2 to go')).toBeInTheDocument();
     expect(screen.getByText('50%')).toBeInTheDocument();
+  });
+
+  it('an adult: "X / Y lessons" and nothing under it, as before', () => {
+    const { container } = render(<StudentProgressBar progress={progress({ track: 'lessons', lessonsCompleted: 3, lessonsRequired: 6, percentComplete: 50 })} />);
+    expect(container.textContent).toBe('3 / 6 lessons50%');
   });
 
   it('renders "No lessons booked" with no percent and a zero-width bar for an adult with zero bookings', () => {
@@ -68,14 +74,14 @@ describe('StudentProgressBar', () => {
   it('never renders a raw decimal in the label', () => {
     render(
       <StudentProgressBar
-        progress={progress({ track: 'hours', lessonsCompleted: 2, lessonsRequired: 3, percentComplete: 67 })}
+        progress={progress({ track: 'hours', hoursCompleted: '4.00' as unknown as number, hoursRequired: '6.00' as unknown as number, lessonsCompleted: 2, lessonsToDo: 1, percentComplete: 67 })}
       />
     );
     expect(screen.queryByText(/\d+\.\d+/)).not.toBeInTheDocument();
   });
 
   it('renders identical output for identical props regardless of caller (Constraint B)', () => {
-    const p = progress({ track: 'hours', lessonsCompleted: 2, lessonsRequired: 4, percentComplete: 50 });
+    const p = progress({ track: 'hours', hoursCompleted: 4, hoursRequired: 8, lessonsCompleted: 2, lessonsToDo: 2, percentComplete: 50 });
     const first = render(<StudentProgressBar progress={p} />);
     const firstHtml = first.container.innerHTML;
     cleanup();

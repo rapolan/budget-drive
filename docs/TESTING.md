@@ -206,9 +206,9 @@ Work through these in order — later steps assume earlier ones passed. Use the 
 
 **Do:** Open **Ivy Delgado**'s or **Leo Whitfield**'s detail record (both seeded minors) and check their Progress tab. Then open the Dashboard.
 
-**Pass looks like:** Their "Training Progress" figure at the top reads a lesson count, same as the list. Below it, a separate **"Required Hours"** box shows the underlying hours figure (e.g. `"0 / 6 hrs"` for Ivy, `"6 / 6 hrs"` for Leo) with a caption noting California requires that many behind-the-wheel hours for minors — this box only appears for minors, since it's the legally meaningful number the list's lesson count doesn't capture on its own. An adult student's Progress tab (e.g. **Jordan Vance**) instead shows only a lessons-style label (e.g. `"2 of 3 lessons (67%)"`), no hours box. Leo Whitfield having met his required hours while his enrollment is still `active` is exactly the state that should surface a "Mark complete" action (see §2.45).
+**Pass looks like:** "Training Progress" shows the hours ("0 of 6 hours" for Ivy, "6 of 6 hours" for Leo), the bar is the same hours, and under it is the number of lessons ("No lessons yet, 3 to go"). Below it a **"Required Hours"** box says what California requires; an adult has no such box. An adult (e.g. **Jordan Vance**) shows only lessons ("2 of 3 lessons (67%)"). Leo has his hours and is still `active`, so "Mark complete" is offered (see §2.45).
 
-**Also check — short-lesson mismatch:** Book a minor three lessons of 90 minutes each (shorter than the tenant's 120-minute standard length) and mark all three `completed`. Their required lesson count (`ceil(hoursRequired * 60 / 120)`) is now met, but their hours total (4.5 of a typical 6-hour requirement) is not. Opening that student's Progress tab should show a clear warning banner — *"Lesson count met, but only 4.5 of 6 required hours logged — do not mark this program complete yet."* — distinct from the "Required Hours" box above it. This is the intended behavior when lesson durations are shorter than standard, not a bug.
+**Also check, short lessons:** three 90-minute lessons for a minor, all `completed`: "4.5 of 6 hours", "3 lessons done, 1 to go", and no Finish (ARCHITECTURE.md §122).
 
 **Also check — no-show follow-up:** Mark a scheduled lesson as `no_show` (via its lesson actions). Home's "Needs you" should show a "No-show follow-up" row for that student, with a Dismiss button. Dismissing it removes the row. Separately, booking that student a new lesson should also clear the alert automatically (refresh the Dashboard to confirm) without needing to dismiss it manually.
 
@@ -4437,6 +4437,28 @@ UPDATE lessons SET lesson_type = 'classroom' WHERE id = '<a completed lesson of 
 3. Click the lesson in Lessons. **Pass looks like:** the same grey sentence beside its kind.
 4. Certificates, Record from worksheet, choose the student. **Pass looks like:** the hours without it, and "Completed hours are under the 6 required. Check before issuing.". The form can still be recorded.
 5. The student's balance. **Pass looks like:** the same as before the change: the lesson is still charged.
+
+---
+
+### 2.163 Done when the hours are done (fix/finish-goes-by-hours)
+
+**Automated, server** (`TEST_DATABASE_URL` set, a real database): `cd backend && npx vitest run finishByHours drivingHours computeStudentProgress lessonInvite`. **Frontend:** `npx vitest run studentCards Student.test Students.cards bookingForm LessonDetailsPanel StudentModal FinishDialog StudentProgress progressCalculation`.
+
+**In a real browser:** the words on the cards, the list, Side by side, the page and the record; the warning; a long name with money owed at 375px; and that the text stays inside the circle at every size, also with 200% text.
+```
+cd backend && RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env
+cd frontend
+psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/finish-by-hours-fill.sql
+npx playwright test -c playwright.finish-by-hours.config.ts --trace off
+```
+
+**By hand**, with a minor at a school with 2-hour lessons:
+1. Three completed 1-hour drives. **Pass looks like:** 3/6 hours in the circle, "3 lessons done, 2 to go", Book, no Finish.
+2. Open the student. **Pass looks like:** the last row under Lessons is "Lesson 4", "3 more hours to do".
+3. Full form, Enrollments, "Mark complete". **Pass looks like:** first, in amber, "Mia has 3 of 6 driving hours." and "A minor can't get the DMV certificate before 6 hours."; the button says "Complete with 3 of 6 hours". Cancel.
+4. Book a lesson. **Pass looks like:** "2 lessons left, 3 hours" at the top; after a 2-hour lesson "1 lesson left to book, 1 hour".
+5. Give the student six hours. **Pass looks like:** a full green circle, "All hours done", Finish.
+6. An adult. **Pass looks like:** as before, with the small word "done" in the circle.
 
 ---
 

@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url';
 // Constraint A: computeStudentProgress (backend/src/services/studentProgressService.ts)
 // must remain the ONLY place progress math happens. No frontend file may
 // recompute a percentage or derive a required-lesson count independently -
-// every display surface must read progress.lessonsRequired/percentComplete
-// as already-computed fields.
+// every display surface must read percentComplete, lessonsRequired (adults)
+// and the four "to do" / "to book" fields (§122) as already-computed.
 //
 // This mirrors the technique used by backend/src/__tests__/guardianMatching.test.ts
 // ("findGuardianCandidates never issues a write query" - spy on a mechanism,
@@ -37,6 +37,10 @@ const TARGET_FILES = [
   'src/components/students/overview/StudentCard.tsx',
   'src/components/students/overview/StudentTable.tsx',
   'src/utils/turning18.ts',
+  'src/utils/drivingHours.ts',
+  'src/components/lessons/LessonBesidePanel.tsx',
+  'src/components/lessons/LessonDetailsPanel.tsx',
+  'src/components/scheduling/SmartBookingForm/index.tsx',
 ];
 
 const testDir = dirname(fileURLToPath(import.meta.url));
@@ -61,7 +65,17 @@ describe('progress calculation ownership (Constraint A)', () => {
     }
   });
 
-  it('StudentProgressBar and the ring on a card read lessonsCompleted/lessonsRequired/displayLabel from the progress payload, not local arithmetic on hoursCompleted or duration', () => {
+  it('nobody works out what is left to do or to book: it is only ever read', () => {
+    const LEFT = 'hoursToDo|hoursToBook|lessonsToDo|lessonsToBook';
+    for (const file of TARGET_FILES) {
+      const source = readSource(file);
+      expect(source, `${file} must not assign it`).not.toMatch(new RegExp(`\\b(${LEFT})\\s*=[^=]`));
+      expect(source, `${file} must not subtract hours`).not.toMatch(/hours(Required|Completed)( \?\? 0)?\)? - |- \(?progress\.hours/);
+    }
+    expect(readSource('src/utils/drivingHours.ts')).toMatch(new RegExp(`progress\\.(${LEFT})`));
+  });
+
+  it('StudentProgressBar and the ring on a card read lessonsCompleted/lessonsRequired/displayLabel from the progress payload, not local arithmetic on duration', () => {
     const bar = readSource('src/components/students/StudentProgressBar.tsx');
     expect(bar).toMatch(/progress\.lessonsCompleted/);
     expect(bar).toMatch(/progress\.lessonsRequired/);
@@ -69,19 +83,17 @@ describe('progress calculation ownership (Constraint A)', () => {
 
     const cards = readSource('src/utils/studentCards.ts');
     expect(cards).toMatch(/progress\.lessonsCompleted/);
-    expect(cards).toMatch(/progress\.lessonsRequired/);
+    expect(cards).toMatch(/progress\?\.lessonsRequired/);
     expect(cards).toMatch(/progress\.percentComplete/);
-    expect(cards).not.toMatch(/\.duration\b|hoursCompleted/);
+    expect(cards).not.toMatch(/\.duration\b/);
     // No lesson-count math from raw lesson arrays.
     for (const file of ['src/pages/Students.tsx', 'src/utils/studentCards.ts'])
       expect(readSource(file)).not.toMatch(/lessons\.filter\([^)]*status[^)]*completed[^)]*\)\.length/);
   });
 
-  it('turning18.ts only reads hours fields already on the progress payload - it does not compute lessonsRequired or a percent', () => {
+  it('turning18.ts only reads the hours still to book already on the progress payload - it does not compute lessonsRequired or a percent', () => {
     const source = readSource('src/utils/turning18.ts');
-    expect(source).toMatch(/progress\.hoursCompleted/);
-    expect(source).toMatch(/progress\.hoursScheduled/);
-    expect(source).toMatch(/progress\.hoursRequired/);
+    expect(source).toMatch(/progress\.hoursToBook/);
     expect(source).not.toMatch(/lessonsRequired/);
     expect(source).not.toMatch(/percentComplete\s*[:=]/);
   });
@@ -89,6 +101,6 @@ describe('progress calculation ownership (Constraint A)', () => {
   it('the list renders progress through the shared StudentProgressBar, and every card through the one ring', () => {
     expect(readSource('src/components/students/overview/StudentTable.tsx').match(/<StudentProgressBar\s/g)).toHaveLength(1);
     expect(readSource('src/components/students/overview/StudentCard.tsx').match(/<ProgressRing\s/g)).toHaveLength(1);
-    expect(readSource('src/utils/studentCards.ts')).toMatch(/ring: ring\(student, program\)/);
+    expect(readSource('src/utils/studentCards.ts')).toMatch(/const shown = ring\(student, program\)/);
   });
 });

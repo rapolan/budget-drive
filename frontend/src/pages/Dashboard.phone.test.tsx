@@ -42,7 +42,7 @@ const aDay = () =>
   );
 
 const license = (instructorName: string, daysUntilExpiry: number) => ({ instructorId: instructorName, instructorName, expirationDate: '', daysUntilExpiry, severity: 'warning' });
-const underBooked = { progress: { track: 'hours', hoursCompleted: 1, hoursScheduled: 0, hoursRequired: 6, displayLabel: '', percentComplete: 17, needsDateOfBirth: false } };
+const underBooked = { progress: { track: 'hours', hoursCompleted: 1, hoursScheduled: 0, hoursRequired: 6, hoursToBook: 5, displayLabel: '', percentComplete: 17, needsDateOfBirth: false } };
 /** Everything Needs you can warn about, for staff: nine rows. */
 function everything() {
   home.role = 'staff';

@@ -154,7 +154,7 @@ export function nextStepFor(facts: NextStepFacts): NextStepResult {
   const call: Dated | null =
     followUp(facts) ??
     (facts.noShowFollowUp ? { reason: { code: 'no_show', date: facts.noShowFollowUp }, since: facts.noShowFollowUp } : null);
-  // Every lesson done and none left on the calendar: finish, not book (the
+  // Every hour done and no lesson left on the calendar: finish, not book (the
   // conditions of isReadyToMarkComplete, hours track).
   const lessonsDone = isActive(btw) && btw!.hoursDone && lessons.scheduled === 0;
   const classDone = isActive(de) && de!.allDaysAttended;

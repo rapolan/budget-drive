@@ -169,6 +169,9 @@ export interface OverviewQuery {
 // Postgres numeric can arrive as a string - coerce at the API boundary.
 const toNumber = (value: unknown): number => Number(value ?? 0);
 
+/** Only sent on the track they belong to. */
+const TRACK_NUMBERS = ['hoursCompleted', 'hoursRequired', 'hoursToDo', 'hoursToBook', 'lessonsToDo', 'lessonsToBook', 'lessonsRequired'] as const;
+
 function withNumbers(row: OverviewStudent): OverviewStudent {
   const { reason, balance, progress } = row;
   return {
@@ -178,10 +181,8 @@ function withNumbers(row: OverviewStudent): OverviewStudent {
     progress: progress && {
       ...progress,
       lessonsCompleted: toNumber(progress.lessonsCompleted),
-      lessonsRequired: toNumber(progress.lessonsRequired),
       percentComplete: toNumber(progress.percentComplete),
-      ...(progress.hoursCompleted !== undefined && { hoursCompleted: toNumber(progress.hoursCompleted) }),
-      ...(progress.hoursRequired !== undefined && { hoursRequired: toNumber(progress.hoursRequired) }),
+      ...Object.fromEntries(TRACK_NUMBERS.filter((field) => progress[field] !== undefined).map((field) => [field, toNumber(progress[field])])),
     },
     reason:
       reason?.code === 'owes'

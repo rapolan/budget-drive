@@ -3,6 +3,7 @@ import { Plus, CheckCircle, RotateCcw, LogOut, Award, Clock, FileText, Users, Do
 import type { Enrollment, ProgramType, Certificate } from '@/types';
 import type { DeCohort } from '@/api/classroom';
 import { useTenant } from '@/contexts/TenantContext';
+import { hoursLine } from '@/utils/drivingHours';
 import { formatHours } from '@/utils/formatHours';
 import { trainingHoursProblem } from '@/utils/trainingHours';
 import { Button } from '@/components/common/Button';
@@ -317,7 +318,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
 
             {isDriverTraining ? (
               <p className="text-sm text-tx-secondary">
-                {enrollment.progress?.displayLabel ?? 'Progress unavailable'}
+                {enrollment.progress?.track === 'hours' ? hoursLine(enrollment.progress) : (enrollment.progress?.displayLabel ?? 'Progress unavailable')}
               </p>
             ) : enrollment.deDeliveryMode === 'classroom' && enrollment.classroomAttendance ? (
               <p className="text-sm text-tx-secondary">

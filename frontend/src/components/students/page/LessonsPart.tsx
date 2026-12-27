@@ -6,6 +6,7 @@ import { formatDuration } from '@/components/lessons/lessonDuration';
 import type { SchoolClock } from '@/hooks/useSchoolClock';
 import type { Lesson } from '@/types';
 import { cancelReasonLabel } from '@/utils/cancelReasons';
+import { hoursWords } from '@/utils/drivingHours';
 import { notCounted, olderKind } from '@/utils/lessonKind';
 import { canReschedule } from '@/utils/lessonsCalendar';
 import { lessonToBook, whenWords } from '@/utils/studentCards';
@@ -101,11 +102,11 @@ export const LessonsPart: React.FC<LessonsPartProps> = ({ student, parts, clock,
             {booked.map((l) => row(l, numberOf(l)))}
             {missing !== null && (
               <Row
-                mark={<span className={`${CIRCLE} border border-dashed border-edge-strong text-tx-secondary`}>{missing}</span>}
-                title={`Lesson ${missing}`}
-                button={canWrite && <Button variant="soft" className={PILL} aria-label={`Book lesson ${missing}`} onClick={onBook}>Book</Button>}
+                mark={<span className={`${CIRCLE} border border-dashed border-edge-strong text-tx-secondary`}>{missing.number}</span>}
+                title={`Lesson ${missing.number}`}
+                button={canWrite && <Button variant="soft" className={PILL} aria-label={`Book lesson ${missing.number}`} onClick={onBook}>Book</Button>}
               >
-                Not booked yet
+                {hoursWords(missing.hours).replace(' ', ' more ')} to do
               </Row>
             )}
           </ul>

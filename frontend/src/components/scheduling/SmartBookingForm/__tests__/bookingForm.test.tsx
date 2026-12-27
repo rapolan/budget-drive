@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { at, cancelled, choose, details, done, INSTRUCTORS, mia, openForm, phoneBack, pick, press, searches, setOpen, settle, SLOTS, status, times, type } from '@/test/booking';
-import { btw, installSchool, lesson, money, removeSchool, row, school, sent, setWidth, TENANT_NOW, writes } from '@/test/studentsPage';
+import { btw, hours, installSchool, lesson, money, removeSchool, row, school, sent, setWidth, TENANT_NOW, writes } from '@/test/studentsPage';
 import type { Instructor, Lesson, Student } from '@/types';
 
 vi.mock('@/contexts/AuthContext', async () => (await import('@/test/studentsPage')).authContext);
@@ -132,8 +132,8 @@ describe('who the lesson is for', () => {
     await settle();
     expect(heading('Book Mia Minor')).toBeInTheDocument();
     expect(times()).toHaveLength(2);
-    // 250 students or 25: one for what was typed, and one for the student.
-    expect(school.calls.filter(({ call }) => /^GET \/(students|search)/.test(call) && !call.includes('fee-flags')).map((c) => c.call)).toEqual(['GET /search/people', 'GET /students/s-mia-minor']);
+    // 250 students or 25: one for what was typed, one for the student, and one for what is still to book.
+    expect(school.calls.filter(({ call }) => /^GET \/(students|search)/.test(call) && !call.includes('fee-flags')).map((c) => c.call)).toEqual(['GET /search/people', 'GET /students/s-mia-minor', 'GET /students/s-mia-minor']);
   });
 
   it('students only, and nobody who is archived; a phone number however it is typed', async () => {
@@ -737,15 +737,22 @@ describe('the server refuses a time', () => {
 });
 
 describe('booked', () => {
-  it('when, who and where, and how many are left when the app knows', async () => {
-    const student = mia({ ...btw(1, 6) });
-    school.lessons[student.id] = [lesson('2026-12-01', 'completed'), lesson('2027-01-20', 'scheduled')];
-    await openForm({ preselectedStudent: student });
-    expect(form()).toHaveTextContent('4 lessons left');
+  /** The server's answer once the lesson is booked. */
+  const bookThen = async (student: ReturnType<typeof mia>, after: ReturnType<typeof hours>) => {
     await toCheck();
+    school.rows = [{ ...student, ...after } as never];
     await act(async () => book().click());
     await settle();
-    expect(form()).toHaveTextContent('Mia Minor, 3 lessons left to book');
+  };
+
+  it('when, who and where, and what is still to book, as the server says it', async () => {
+    const student = mia(hours(3, 12, 3, { booked: 2 }));
+    school.rows = [student as never];
+    await openForm({ preselectedStudent: student });
+    await settle();
+    expect(form()).toHaveTextContent('4 lessons left, 7 hours');
+    await bookThen(student, hours(3, 12, 3, { booked: 4 }));
+    expect(form()).toHaveTextContent('Mia Minor, 3 lessons left to book, 5 hours');
     expect(form()).toHaveTextContent('WhenTue, Dec 29, 10:00 AMInstructorDana KimPickupHome');
     expect(screen.getByRole('heading', { name: 'Lesson booked' })).toHaveFocus();
     school.after = {};
@@ -754,18 +761,45 @@ describe('booked', () => {
     expect(question()).toBeNull();
   });
 
-  it('only driving is counted: an older classroom lesson is none of the planned ones, done or booked (§121)', async () => {
-    const student = mia({ ...btw(2, 3) });
+  it("the last one: all of the student's own hours are booked", async () => {
+    const student = mia(hours(4, 10, 2, { booked: 4 }));
+    school.rows = [student as never];
+    await openForm({ preselectedStudent: student });
+    await settle();
+    expect(form()).toHaveTextContent('1 lesson left, 2 hours');
+    await bookThen(student, hours(4, 10, 2, { booked: 6 }));
+    expect(form()).toHaveTextContent('Mia Minor, all 10 hours are booked');
+  });
+
+  it('the hours are the server\'s, not those of the page the form was opened from', async () => {
+    school.rows = [mia(hours(5, 6, 3)) as never];
+    await openForm({ preselectedStudent: mia(hours(3, 6, 3)) });
+    await settle();
+    expect(form()).toHaveTextContent('1 lesson left, 1 hour');
+  });
+
+  it('an older classroom lesson is none of the lessons a new one is numbered after (§121)', async () => {
+    const student = mia(hours(4, 6, 2));
     school.lessons[student.id] = [
       lesson('2026-12-01', 'completed'), lesson('2026-12-02', 'completed'), lesson('2026-12-03', 'completed', { lessonType: 'classroom' }), lesson('2027-01-20', 'scheduled', { lessonType: 'road_test_prep' }),
     ];
     await openForm({ preselectedStudent: student });
-    expect(form()).toHaveTextContent('1 lesson left');
     await toCheck();
     await act(async () => book().click());
     await settle();
-    expect(form()).toHaveTextContent('all planned lessons are booked');
     expect(booked()[0]).toMatchObject({ lessonNumber: 3 });
+  });
+
+  it('the server no longer answers: nothing is said about what is left', async () => {
+    const student = mia(hours(3, 6, 3));
+    school.rows = [student as never];
+    await openForm({ preselectedStudent: student });
+    await toCheck();
+    school.fail[`GET /students/${student.id}`] = 500;
+    await act(async () => book().click());
+    await settle();
+    expect(screen.getByRole('heading', { name: 'Lesson booked' })).toBeInTheDocument();
+    expect(form()).not.toHaveTextContent(/left|are booked/);
   });
 
   it('an adult has no fixed number: nothing is said', async () => {

@@ -51,6 +51,7 @@ function baseInviteData(overrides: Partial<LessonInviteData> = {}): LessonInvite
     duration: 120,
     lessonNumber: 2,
     hoursRequired: 6,
+    standardLessonLengthMinutes: 120,
     pickupAddress: '123 Main St',
     tenantName: 'Budget Driving School',
     timezone: 'America/Los_Angeles',
@@ -196,6 +197,7 @@ describe('lessonInviteService defensive numeric string handling', () => {
     const stringDurationInvite = baseInviteData({
       duration: '120.00' as unknown as number,
       hoursRequired: '6.00' as unknown as number,
+      standardLessonLengthMinutes: 120,
     });
     const numberDurationInvite = baseInviteData({ duration: 120, hoursRequired: 6 });
 

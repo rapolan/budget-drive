@@ -66,6 +66,7 @@ export const SideRows: React.FC<SideRowsProps> = ({ students, openId, stopId, on
           >
             <span className="min-w-0 flex-1">
               <span data-testid="name" className="block break-words text-[15px] font-semibold leading-5 text-tx-primary [overflow-wrap:anywhere]">{view.name}</span>
+              {view.hoursAndLessons && <span data-testid="lessons" className={`block break-words text-sm leading-[18px] ${onTint('text-tx-secondary', open)}`}>{view.hoursAndLessons}</span>}
               <span data-testid="line" className={`block break-words text-sm leading-[18px] ${onTint(lineClass(view), open)}`}>{view.line}</span>
             </span>
             {view.money && <span data-testid="money" className={`max-w-[42%] shrink-0 break-words text-right text-sm ${onTint(moneyClass(view), open)}`}>{view.money}</span>}

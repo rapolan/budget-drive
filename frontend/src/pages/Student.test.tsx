@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  add, asked, book, btw, call, classroom, enrollment, fee, feeFlag, finish, guardian, installSchool, lesson, lessonOn, minor, money, openAt, online, pay, payment, quiet,
+  add, asked, book, btw, hours, call, classroom, enrollment, fee, feeFlag, finish, guardian, installSchool, lesson, lessonOn, minor, money, openAt, online, pay, payment, quiet,
   removeSchool, row, school, sent, setWidth, writes, findCard, type Row,
 } from '@/test/studentsPage';
 import { StudentPage } from './Student';
@@ -81,29 +81,31 @@ afterEach(() => {
 });
 
 describe('who it is, in one line', () => {
-  it.each<[string, () => Row, string]>([
-    ['a minor on the hours track', () => mia(), 'Minor, 16. Behind the wheel, 2 lessons left'],
-    ['one lesson left', () => mia(btw(2, 3)), 'Minor, 16. Behind the wheel, 1 lesson left'],
-    ['all lessons done', () => mia({ ...btw(3, 3), nextLesson: null }), 'Minor, 16. Behind the wheel, all lessons done'],
+  it.each<[string, () => Row, string, string?]>([
+    ['a minor on the hours track', () => mia(), 'Minor, 16', '1 lesson done, 2 to go'],
+    ['nothing yet', () => mia(btw(0, 3)), 'Minor, 16', 'No lessons yet, 3 to go'],
+    ['short lessons', () => mia(hours(3, 6, 3)), 'Minor, 16', '3 lessons done, 2 to go'],
+    ['all hours done', () => mia({ ...btw(3, 3), nextLesson: null }), 'Minor, 16', '3 lessons done, all hours done'],
     ['an adult on the lessons track', () => nora(), 'Adult, 36. Behind the wheel, 2 lessons done'],
-    ['no birth date', () => mia({ dateOfBirth: null }), 'Birth date missing. Behind the wheel, 2 lessons left'],
+    ['no birth date', () => mia({ dateOfBirth: null }), 'Birth date missing', '1 lesson done, 2 to go'],
     ['driver education only', () => row('Dee Class', { ...minor, ...classroom(2) }), 'Minor, 16. Driver education, 2 of 4 class days'],
     ['driver education online', () => row('Olga Online', online('5.5')), 'Adult, 36. Driver education, 5.5 hours of online class'],
-    ['both programs', () => row('Bo Both', { ...minor, ...classroom(2), ...btw(1, 3) }), 'Minor, 16. Behind the wheel, 2 lessons left. Driver education, 2 of 4 class days'],
+    ['both programs', () => row('Bo Both', { ...minor, ...classroom(2), ...btw(1, 3) }), 'Minor, 16. Driver education, 2 of 4 class days'],
     ['no program', () => row('Newt New', { ...add('no_program'), progress: undefined, activeEnrollment: null }), 'Adult, 36. No program yet'],
     ['dropped', () => row('Dora Dropped', { lifecycleStatus: 'dropped', group: null, closeOut: { id: 'c', reasonCode: 'moved_away', note: null, closedOnDate: '2026-12-04', closedByName: 'Sam Owner' } }), 'Adult, 36. Dropped Dec 4, moved away'],
     ['completed', () => row('Cora Completed', { lifecycleStatus: 'completed', group: null }), 'Adult, 36. Completed'],
     ['archived', () => row('Arno Archived', { lifecycleStatus: 'archived', group: null, archivedAt: '2026-01-15T00:00:00.000Z' }), 'Adult, 36. Archived'],
-  ])('%s', async (_what, student, words) => {
+  ])('%s', async (_what, student, words, lessons) => {
     await open(student());
     expect(said()).toBe(words);
+    if (lessons) expect(screen.getByTestId('lessons')).toHaveTextContent(new RegExp(`^${lessons}$`));
   });
 
   it('one h1, the ring of the cards, and the focus on the name', async () => {
     await open(mia());
     await settled();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    expect(screen.getByRole('img', { name: '1 of 3 lessons' })).toHaveTextContent('1/3');
+    expect(screen.getByRole('img', { name: '2 of 6 driving hours' })).toHaveTextContent('2/6hours');
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
   });
 
@@ -292,13 +294,13 @@ describe('what needs attention', () => {
 
 describe('Lessons', () => {
   it('the last one done with its note, the booked one with Reschedule, and the one not booked with Book', async () => {
-    await open(mia());
+    await open(mia(btw(1, 3, 'hours', 1)));
     await settled();
     const rows = within(part('Lessons')).getAllByRole('listitem').map((li) => li.textContent);
     expect(rows).toHaveLength(3);
     expect(rows[0]).toMatch(/Sat, Dec 19, 9:00 AM.*Dana Kim, 2 hours.*Smooth stops. Practice left turns\./);
     expect(rows[1]).toMatch(/Sat, Dec 26, 9:00 AM.*Reschedule/);
-    expect(rows[2]).toMatch(/Lesson 3.*Not booked yet.*Book/);
+    expect(rows[2]).toMatch(/Lesson 3.*2 more hours to do.*Book/);
     await press(within(part('Lessons')).getByRole('button', { name: /^Reschedule/ }));
     expect(await screen.findByTestId('booking')).toHaveAttribute('data-lesson', 'l-2026-12-26');
     await press(button('Cancel booking'));
@@ -330,14 +332,14 @@ describe('Lessons', () => {
     expect(rows).toHaveLength(3);
     // No number in its circle.
     expect(rows[1]).toMatch(/^Sat, Dec 26, 9:00 AM/);
-    expect(rows[2]).toMatch(/^3Lesson 3Not booked yetBook$/);
+    expect(rows[2]).toMatch(/^3Lesson 32 more hours to doBook$/);
   });
 
-  it('nothing "not booked yet" on the lessons track, once all are booked, or after they left', async () => {
-    for (const student of [nora(), mia(btw(1, 2)), mia({ lifecycleStatus: 'dropped', group: null })]) {
+  it('no row for a lesson to book on the lessons track, once all are booked, or after they left', async () => {
+    for (const student of [nora(), mia(btw(1, 2, 'hours', 1)), mia({ lifecycleStatus: 'dropped', group: null })]) {
       await open(student);
       await settled();
-      expect(part('Lessons')).not.toHaveTextContent('Not booked yet');
+      expect(part('Lessons')).not.toHaveTextContent('to do');
       cleanup();
     }
   });

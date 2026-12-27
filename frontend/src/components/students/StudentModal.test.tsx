@@ -2178,6 +2178,7 @@ describe('StudentModal turning-18 admin actions - target the enrollment, not the
         hoursCompleted: 1,
         hoursRequired: 6,
         hoursScheduled: 0,
+        hoursToBook: 5,
         needsDateOfBirth: false,
         displayLabel: '1 / 6 hrs',
         percentComplete: 17,
@@ -2257,7 +2258,7 @@ describe('StudentModal turning-18 admin actions - target the enrollment, not the
     const markCompleteButton = await screen.findByRole('button', { name: /mark program complete/i });
     fireEvent.click(markCompleteButton);
 
-    fireEvent.click(screen.getByRole('button', { name: /confirm complete/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete with 1 of 6 hours' }));
 
     await waitFor(() =>
       expect(enrollmentsApi.complete).toHaveBeenCalledWith('enrollment-1')
@@ -2271,7 +2272,7 @@ describe('StudentModal turning-18 admin actions - target the enrollment, not the
   ])('%s tab: a double click on the confirm button sends one request; a refusal is said and it works again', async (_tab, tab, start) => {
     const complete = enrollmentsApi.complete as ReturnType<typeof vi.fn>;
     (enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [{ id: 'enrollment-1', programType: 'driver_training', status: 'active', completed: false, hoursRequired: 6 }],
+      data: [enrollmentFixture({ progress: turningEighteenStudent().progress })],
     });
     complete.mockReset();
     const words = "This program was withdrawn, so it can't be marked complete.";
@@ -2281,7 +2282,7 @@ describe('StudentModal turning-18 admin actions - target the enrollment, not the
     fireEvent.click(await screen.findByRole('button', { name: start }));
     const twice = () =>
       act(async () => {
-        const confirm = screen.getByRole('button', { name: /confirm complete/i });
+        const confirm = screen.getByRole('button', { name: 'Complete with 1 of 6 hours' });
         confirm.click();
         confirm.click();
       });
@@ -2289,7 +2290,7 @@ describe('StudentModal turning-18 admin actions - target the enrollment, not the
     await twice();
     expect(complete).toHaveBeenCalledTimes(1);
     expect(await screen.findByRole('alert')).toHaveTextContent(words);
-    await waitFor(() => expect(screen.getByRole('button', { name: /confirm complete/i })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Complete with 1 of 6 hours' })).toBeEnabled());
     await twice();
     expect(complete).toHaveBeenCalledTimes(2);
   });
@@ -2305,13 +2306,60 @@ describe('StudentModal turning-18 admin actions - target the enrollment, not the
     expect(screen.queryByPlaceholderText(/completion reason/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/reason \(optional\)/i)).not.toBeInTheDocument();
 
-    const confirmButton = await screen.findByRole('button', { name: /confirm complete/i });
+    const confirmButton = await screen.findByRole('button', { name: 'Complete with 1 of 6 hours' });
     expect(confirmButton).not.toBeDisabled();
     fireEvent.click(confirmButton);
 
     await waitFor(() =>
       expect(enrollmentsApi.complete).toHaveBeenCalledWith('enrollment-1')
     );
+  });
+
+  // Too few driving hours (§122): it says so first, and refuses nothing.
+  describe('completing with too few hours', () => {
+    const three = { track: 'hours', hoursCompleted: 3, hoursRequired: 6, hoursToBook: 3, percentComplete: 50, displayLabel: '3 / 6 hrs', needsDateOfBirth: false } as Student['progress'];
+    const born = (years: number) => new Date(`${new Date().getFullYear() - years}-01-01`);
+    const MINOR = "A minor can't get the DMV certificate before 6 hours.";
+    const openConfirm = async (over: Partial<Student>, progress = three, enrollment: Partial<Enrollment> = {}) => {
+      (enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [enrollmentFixture({ progress, ...enrollment })] });
+      renderModal(turningEighteenStudent({ firstName: 'Mia', fullName: 'Mia Minor', progress, ...over }));
+      fireEvent.click(screen.getByRole('button', { name: /^enrollments$/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /^mark complete$/i }));
+    };
+
+    it.each<[string, Partial<Student>, string[]]>([
+      ['a minor', { dateOfBirth: born(16) }, ['Mia has 3 of 6 driving hours.', MINOR]],
+      ['18 or older', { dateOfBirth: born(30) }, ['Mia has 3 of 6 driving hours.']],
+      ['no date of birth', { dateOfBirth: undefined }, ['Mia has 3 of 6 driving hours.', 'The date of birth is missing.']],
+    ])('%s: the hours first, in amber with an icon, and on the button; it still completes', async (_who, over, words) => {
+      await openConfirm(over);
+      const warning = screen.getByTestId('short-hours');
+      expect([...warning.querySelectorAll('p')].map((p) => p.textContent)).toEqual(words);
+      expect(warning.className).toContain('bg-status-warning-bg');
+      expect(warning.querySelector('svg')).toBeInTheDocument();
+      expect(warning.compareDocumentPosition(screen.getByText(/^Mark Mia Minor complete\?/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(screen.queryByRole('textbox', { name: /reason/i })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Complete with 3 of 6 hours' }));
+      await waitFor(() => expect(enrollmentsApi.complete).toHaveBeenCalledWith('enrollment-1'));
+    });
+
+    it.each<[string, Student['progress'], Partial<Enrollment>]>([
+      ['the hours are reached', { ...three!, hoursCompleted: 7, hoursToBook: 0, percentComplete: 100 }, {}],
+      ['an adult counted in lessons', { track: 'lessons', lessonsCompleted: 1, lessonsRequired: 2, percentComplete: 50, displayLabel: '1 of 2 lessons (50%)', needsDateOfBirth: false }, {}],
+      ['driver education', three, { programType: 'driver_education', deDeliveryMode: 'online' }],
+    ])('%s: no warning, "Confirm complete" as before', async (_what, progress, enrollment) => {
+      await openConfirm({}, progress, enrollment);
+      expect(screen.queryByTestId('short-hours')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Confirm complete' })).toBeInTheDocument();
+    });
+
+    it('also in the Progress tab, for somebody who turned 18', async () => {
+      renderModal(turningEighteenStudent({ firstName: 'Mia', progress: three }));
+      fireEvent.click(screen.getByRole('button', { name: /^progress$/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /mark program complete/i }));
+      expect(screen.getByTestId('short-hours')).toHaveTextContent(/^Mia has 3 of 6 driving hours\.$/);
+      expect(screen.getByRole('button', { name: 'Complete with 3 of 6 hours' })).toBeInTheDocument();
+    });
   });
 
   // Item 3: external driver_education prerequisite - display + edit on the
@@ -2949,6 +2997,7 @@ describe('StudentModal - persistent actions bar (Item 2)', () => {
         hoursCompleted: 6,
         hoursRequired: 6,
         hoursScheduled: 0,
+        hoursToBook: 0,
         needsDateOfBirth: false,
         displayLabel: '6 / 6 hrs',
         percentComplete: 100,
@@ -2985,6 +3034,7 @@ describe('StudentModal - persistent actions bar (Item 2)', () => {
         hoursCompleted: 2,
         hoursRequired: 6,
         hoursScheduled: 0,
+        hoursToBook: 4,
         needsDateOfBirth: false,
         displayLabel: '2 / 6 hrs',
         percentComplete: 33,

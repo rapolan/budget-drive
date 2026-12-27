@@ -10,8 +10,9 @@
  * source moved from student columns to an enrollment.
  *
  * Track selection: minors (under 18, derived live from date_of_birth,
- * never stored) progress against a configurable hours_required total.
- * Adults (18+) have no mandated hours and progress against lessons
+ * never stored) progress against a configurable hours_required total, and are
+ * done when those hours are done, whatever the number of lessons
+ * (docs/ARCHITECTURE.md §122). Adults (18+) have no mandated hours and progress against lessons
  * actually booked. A completed enrollment short-circuits both.
  *
  * Only lessons that count as driving are counted, in hours and in lessons, on
@@ -65,6 +66,23 @@ export function calculateAge(
   return age;
 }
 
+/** Hours as whole minutes: what is compared, so no rounding of hours can decide. */
+const minutesOf = (hours: number): number => Math.round(hours * 60);
+
+/** How many of the school's standard lessons it takes to drive this many minutes. */
+const lessonsFor = (minutes: number, standardLessonLengthMinutes: number): number => Math.ceil(minutes / standardLessonLengthMinutes);
+
+/** The number of standard lessons a whole program takes: for the lesson invite, which has no progress to go by. */
+export const lessonsForHours = (hours: number, standardLessonLengthMinutes: number): number => lessonsFor(minutesOf(hours), standardLessonLengthMinutes);
+
+/**
+ * The minutes of the driving lessons with this status, down to the whole minute.
+ * lessons.duration is a Postgres numeric and can arrive as a string: coerced, or
+ * `+` would put the texts together instead of adding.
+ */
+const minutesIn = (drives: ProgressLessonInput[], status: Lesson['status']): number =>
+  Math.floor(drives.filter(l => l.status === status).reduce((sum, l) => sum + Number(l.duration), 0));
+
 export function computeStudentProgress(
   student: ProgressStudentInput,
   allLessons: ProgressLessonInput[],
@@ -99,35 +117,29 @@ export function computeStudentProgress(
       : 'lessons';
 
   if (track === 'hours') {
-    // Postgres numeric columns (lessons.duration, enrollments.hours_required)
-    // arrive as strings over the API/DB driver boundary - coerce before any
-    // arithmetic, or `+` silently string-concatenates instead of adding.
-    const hoursCompleted = round2(
-      lessons.filter(l => l.status === 'completed').reduce((sum, l) => sum + Number(l.duration), 0) / 60
-    );
-    const hoursScheduled = round2(
-      lessons.filter(l => l.status === 'scheduled').reduce((sum, l) => sum + Number(l.duration), 0) / 60
-    );
-    const hoursRequired = Number(student.hoursRequired);
-
-    // Lesson-equivalent view: how many standard-length lessons it takes to
-    // reach hoursRequired, so the Students list can speak "lessons" for
-    // every student while the hours figures (still computed above, unchanged)
-    // remain the legally meaningful numbers surfaced on the student record.
-    const lessonsCompleted = lessons.filter(l => l.status === 'completed').length;
-    const lessonsRequired = Math.ceil((hoursRequired * 60) / standardLessonLengthMinutes);
-    const percentComplete =
-      lessonsRequired > 0 ? Math.min(100, Math.round((lessonsCompleted / lessonsRequired) * 100)) : 0;
+    // Every hour that counts as done is added up here, and only here.
+    const done = minutesIn(lessons, 'completed');
+    const scheduled = minutesIn(lessons, 'scheduled');
+    // A numeric column too. Missing or 0: nothing to reach, so never done by itself.
+    const hoursRequired = Number(student.hoursRequired) || 0;
+    const required = minutesOf(hoursRequired);
+    const toDo = Math.max(0, required - done);
+    const toBook = Math.max(0, toDo - scheduled);
+    const hoursCompleted = round2(done / 60);
 
     return {
       track: 'hours',
       hoursCompleted,
       hoursRequired,
-      hoursScheduled,
-      lessonsCompleted,
-      lessonsRequired,
-      displayLabel: `${hoursCompleted} / ${hoursRequired} hrs`,
-      percentComplete,
+      hoursScheduled: round2(scheduled / 60),
+      hoursToDo: round2(toDo / 60),
+      hoursToBook: round2(toBook / 60),
+      lessonsCompleted: lessons.filter(l => l.status === 'completed').length,
+      lessonsToDo: lessonsFor(toDo, standardLessonLengthMinutes),
+      lessonsToBook: lessonsFor(toBook, standardLessonLengthMinutes),
+      displayLabel: hoursRequired > 0 ? `${hoursCompleted} / ${hoursRequired} hrs` : `${hoursCompleted} hrs`,
+      // 100 only when nothing is left to do: 99.6 is still 99.
+      percentComplete: required === 0 ? 0 : toDo === 0 ? 100 : Math.min(99, Math.round((done / required) * 100)),
       needsDateOfBirth,
     };
   }

@@ -22,6 +22,7 @@ function baseInviteData(overrides: Partial<LessonInviteData> = {}): LessonInvite
     duration: 120,
     lessonNumber: 3,
     hoursRequired: 6,
+    standardLessonLengthMinutes: 120,
     pickupAddress: '123 Main St',
     tenantName: 'Budget Driving School',
     timezone: 'America/Los_Angeles',
@@ -85,7 +86,7 @@ describe('generateICSContent - UTC DTSTART/DTEND, no hardcoded Pacific VTIMEZONE
   });
 });
 
-// Regression: estimatedTotalLessons (Math.ceil(hoursRequired / 2)) is a
+// Regression: estimatedTotalLessons (the hours in lessons of the school's length) is a
 // rough estimate, not a hard cap - a reschedule or a student needing extra
 // lessons can legitimately push lessonNumber past it. Printing
 // "Lesson: N of M" when N > M reads as a nonsensical "Lesson: 4 of 3" in
@@ -102,5 +103,22 @@ describe('generateICSContent - "Lesson: N of M" description only when N <= M', (
     const ics = generateICSContent(baseInviteData({ lessonNumber: 4, hoursRequired: 6 }));
     expect(ics).toMatch(/Lesson: #4/);
     expect(ics).not.toMatch(/Lesson: 4 of/);
+  });
+
+  it.each([
+    [120, 6, 'Lesson: 3 of 3'],
+    [60, 6, 'Lesson: 3 of 6'],
+    [90, 6, 'Lesson: 3 of 4'],
+    [120, 10, 'Lesson: 3 of 5'],
+  ])("lessons of %i minutes and %i hours: the school's own total", (standardLessonLengthMinutes, hoursRequired, words) => {
+    expect(generateICSContent(baseInviteData({ lessonNumber: 3, hoursRequired, standardLessonLengthMinutes }))).toContain(words);
+  });
+
+  it('with 2-hour lessons every number of hours gives the total it gave before', () => {
+    for (let quarter = 1; quarter <= 800; quarter++) {
+      const hoursRequired = quarter / 4;
+      const total = /Lesson: 1 of (\d+)/.exec(generateICSContent(baseInviteData({ lessonNumber: 1, hoursRequired })))![1];
+      expect(Number(total)).toBe(Math.ceil(hoursRequired / 2));
+    }
   });
 });

@@ -13,6 +13,7 @@ import {
   formatWallClockTime12h as formatTime,
 } from '../utils/tenantTime';
 import { coerceFiniteNumber, coerceWholeMinutes } from '../utils/numericCoercion';
+import { lessonsForHours } from './studentProgressService';
 
 export interface LessonInviteData {
   lessonId: string;
@@ -27,6 +28,7 @@ export interface LessonInviteData {
   duration: number;   // in minutes
   lessonNumber?: number | null;
   hoursRequired?: number | null;
+  standardLessonLengthMinutes: number; // the school's setting
   pickupAddress?: string;
   notes?: string;
   tenantName?: string;
@@ -85,7 +87,7 @@ export function generateICSContent(data: LessonInviteData): string {
   const durationMinutes = coerceWholeMinutes(data.duration) ?? 0;
 
   if (lessonNumber && hoursRequired) {
-    const estimatedTotalLessons = Math.ceil(hoursRequired / 2);
+    const estimatedTotalLessons = lessonsForHours(hoursRequired, data.standardLessonLengthMinutes);
     descriptionParts.push(
       lessonNumber <= estimatedTotalLessons
         ? `Lesson: ${lessonNumber} of ${estimatedTotalLessons}`
@@ -416,6 +418,7 @@ export async function sendLessonInviteForLesson(
       duration: coerceWholeMinutes(lesson.duration) ?? 0,
       lessonNumber: coerceFiniteNumber(lesson.lesson_number) ?? null,
       hoursRequired: coerceFiniteNumber(lesson.hours_required) ?? null,
+      standardLessonLengthMinutes: tenantSettings?.standardLessonLengthMinutes ?? 120,
       pickupAddress: lesson.pickup_address ?? undefined,
       notes: lesson.notes ?? undefined,
       tenantName: lesson.tenant_name ?? undefined,

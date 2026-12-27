@@ -174,7 +174,9 @@ describe('the list', () => {
     await open();
     await isOpen('Jordan Vance');
     const jordan = rowOf('Jordan Vance');
-    expect(within(jordan).getByRole('img', { name: '1 of 3 lessons' })).toBeInTheDocument();
+    expect(within(jordan).getByRole('img', { name: '2 of 6 driving hours' })).toHaveTextContent(/^2\/6$/);
+    // No room for "hours" in the small ring: the row names them.
+    expect(within(jordan).getByTestId('lessons')).toHaveTextContent('2 of 6 hours, 1 lesson done, 2 to go');
     expect(within(jordan).getByTestId('line')).toHaveTextContent('No-show Dec 22');
     expect(within(jordan).getByTestId('line').className).toContain('status-warning-text');
     expect(within(jordan).getByTestId('money').className).not.toContain('warning');
