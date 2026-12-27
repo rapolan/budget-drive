@@ -168,12 +168,9 @@ export const enrollmentsApi = {
     return response.data;
   },
 
-  // Pre-submit, purely informational check (payment-reminder-only) -
-  // SmartBookingForm calls this before the user submits, to show the
-  // "Payment needed" reminder or the payment-arrangement note ahead of
-  // time. Never blocks booking. Owner/admin/staff/viewer (every office
-  // booking entry point needs it); instructors don't book and get 403
-  // (docs/ARCHITECTURE.md §71).
+  // The numbers of the booking form's payment part (docs/ARCHITECTURE.md §127),
+  // for a lesson of this price before any discount. Owner/admin/staff/viewer;
+  // instructors don't book and get 403 (§71).
   getPaymentStatus: async (id: string, lessonCost: number) => {
     const response = await apiClient.get<ApiResponse<PaymentStatus>>(
       `/enrollments/${id}/payment-status`,

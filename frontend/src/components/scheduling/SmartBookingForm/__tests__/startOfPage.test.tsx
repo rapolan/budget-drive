@@ -51,7 +51,7 @@ const open = async (props: Parameters<typeof openForm>[0] = {}) => {
 const book = async (time: RegExp) => {
   await pick(time);
   await press('Continue');
-  await press('Book lesson');
+  await press('Book without payment');
   await settle();
 };
 const escape = () => act(async () => void fireEvent.keyDown(document.activeElement!, { key: 'Escape' }));
@@ -94,7 +94,7 @@ describe('the form is closed', () => {
   it('after "Book another lesson" that is then given up: at the start, and nobody is told of a second one', async () => {
     await open();
     await book(/^10:00/);
-    await press('Book another lesson');
+    await press('Book another');
     await settle();
     expect(page.scrollTop).toBe(640);
     await escape();

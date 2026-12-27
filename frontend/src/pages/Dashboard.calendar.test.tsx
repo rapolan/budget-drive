@@ -377,7 +377,7 @@ describe('open times on Home', () => {
     expect(form).toHaveTextContent('Fri, Aug 21, 2:45 PM');
     expect(form).toHaveTextContent('2-hour drive');
     const before = asked('POST /availability/find-slots').length;
-    fireEvent.click(within(form).getByRole('button', { name: 'Book lesson' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Book the lesson' }));
     await waitFor(() => expect(asked('POST /lessons')).toHaveLength(1));
     expect(asked('POST /lessons')[0].body).toMatchObject({ instructorId: 'i2', date: FRI, startTime: '14:45:00', endTime: '16:45:00', duration: 120 });
     expect(await dayButton('Friday, August 21')).toHaveAccessibleName(/1 lesson$/);

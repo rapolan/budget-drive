@@ -77,6 +77,8 @@ export interface LessonPaymentNumbers extends PaymentStatusResult {
   owedAfter: number;
   /** The smaller of price and owedAfter. */
   dueForLesson: number;
+  /** What is paid above this stays as credit. More than owedAfter only after a write-off, which never makes credit (§67). */
+  creditAbove: number;
 }
 
 /**
@@ -163,7 +165,8 @@ export async function checkPaymentStatus(
   const credit = (totalCost === null && balance?.summary.creditBalance === null
     ? computeBalance({ totalCost: 0, totalPaid: netPaid, writtenOff }).creditBalance
     : balance?.summary.creditBalance) ?? 0;
-  const owedAfter = computePaymentSummary({ totalCost }, [...lessons, { status: 'scheduled', cost: price }], netPaid, writtenOff).outstandingBalance ?? 0;
+  const booked = [...lessons, { status: 'scheduled', cost: price }];
+  const owedAfter = computePaymentSummary({ totalCost }, booked, netPaid, writtenOff).outstandingBalance ?? 0;
 
   return {
     ...evaluatePaymentStatus({ totalCost, paymentArrangementSetAt: enrollmentRow.payment_arrangement_set_at }, lessons, netPaid, price, writtenOff),
@@ -172,5 +175,6 @@ export async function checkPaymentStatus(
     credit,
     owedAfter,
     dueForLesson: Math.min(price, owedAfter),
+    creditAbove: computePaymentSummary({ totalCost }, booked, netPaid, 0).outstandingBalance ?? 0,
   };
 }

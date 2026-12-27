@@ -437,7 +437,7 @@ describe('open times', () => {
     await forNewStudent(form);
     expect(sent('POST /availability/find-slots-ranked')).toEqual([]);
     const slotsBefore = sent('POST /availability/find-slots').length;
-    fireEvent.click(within(form).getByRole('button', { name: 'Book lesson' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Book the lesson' }));
     await waitFor(() => expect(sent('POST /lessons')).toHaveLength(1));
     expect(sent('POST /lessons')[0].body).toMatchObject({
       studentId: 's-New Student', instructorId: 'i-luis', date: THURSDAY, startTime: '14:45:00', endTime: '16:45:00', duration: 120,

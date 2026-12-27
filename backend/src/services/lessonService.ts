@@ -14,7 +14,7 @@ import { AppError } from '../middleware/errorHandler';
 import { ledger } from './Ledger';
 import lessonInviteService from './lessonInviteService';
 import { validateLessonBooking, findOverlaps } from './schedulingService';
-import { withBookingLocks, withTransaction, type BookingLockTarget } from './bookingLocks';
+import { COMMIT_UNKNOWN, withBookingLocks, withTransaction, type BookingLockTarget } from './bookingLocks';
 import { activeCars, pickCar } from './bookingCars';
 import { waiveLessonFees, type Actor } from './approvalService';
 import { bookingWindow, carsFor, holdsItsTime } from '../utils/bookingRules';
@@ -1107,6 +1107,11 @@ export const createLesson = async (
       studentId: data.studentId,
       instructorId: data.instructorId,
     });
+    // Every other error means that nothing was saved; this one doesn't, and the
+    // form must look before it lets anybody book or pay again (§127).
+    if ((error as { [COMMIT_UNKNOWN]?: boolean })[COMMIT_UNKNOWN]) {
+      throw new AppError('It may have been booked. Look at the lessons first.', 503);
+    }
     throw error;
   }
 };

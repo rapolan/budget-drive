@@ -215,7 +215,8 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: booking a lesson with its paym
         return client;
       }) as never);
       const res = await post(lesson(await school.student(), zelle()));
-      expect(res.status).toBe(500);
+      // Nobody can know whether a COMMIT without an answer was saved: not an ordinary failure.
+      expect(res.status).toBe(503);
       const called = Object.values(seen).map((spy) => spy.mock.calls);
       vi.restoreAllMocks();
       expect(await trace()).toEqual(NOTHING);
@@ -331,7 +332,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: booking a lesson with its paym
     it.each(['owner', 'admin', 'staff', 'viewer'] as const)('%s gets them, an instructor does not', async (role) => {
       const studentId = await school.student();
       expect((await status(studentId, 150, role)).body.data).toEqual({
-        covered: false, hasPaymentArrangement: false, price: 150, discount: 0, credit: 0, owedAfter: 150, dueForLesson: 150,
+        covered: false, hasPaymentArrangement: false, price: 150, discount: 0, credit: 0, owedAfter: 150, dueForLesson: 150, creditAbove: 150,
       });
       expect((await status(studentId, 150, 'instructor')).status).toBe(403);
     });
@@ -403,14 +404,21 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: booking a lesson with its paym
       const studentId = await school.student();
       await lessonBefore(studentId, 200);
       await pool.query(`INSERT INTO balance_write_offs (tenant_id, enrollment_id, entry_type, amount, reason_code) VALUES ($1, $2, 'write_off', 80, 'goodwill')`, [school.tenantId, await enrollmentOf(studentId)]);
-      expect(await numbers(studentId)).toMatchObject({ credit: 0, owedAfter: 270, dueForLesson: 150 });
+      expect(await numbers(studentId)).toMatchObject({ credit: 0, owedAfter: 270, dueForLesson: 150, creditAbove: 350 });
       expect((await post(lesson(studentId, zelle(150)))).body.data.balance).toEqual({ owed: 120, credit: 0 });
+    });
+
+    it('after a write-off, only what is paid above creditAbove becomes credit', async () => {
+      const studentId = await school.student();
+      await lessonBefore(studentId, 200);
+      await pool.query(`INSERT INTO balance_write_offs (tenant_id, enrollment_id, entry_type, amount, reason_code) VALUES ($1, $2, 'write_off', 80, 'goodwill')`, [school.tenantId, await enrollmentOf(studentId)]);
+      expect((await post(lesson(studentId, zelle(360)))).body.data.balance).toEqual({ owed: 0, credit: 10 });
     });
 
     it('a payment arrangement: covered, with the real numbers for "Take a payment"', async () => {
       const studentId = await school.student();
       await pool.query('UPDATE enrollments SET payment_arrangement_set_at = now() WHERE id = $1', [await enrollmentOf(studentId)]);
-      expect(await numbers(studentId)).toEqual({ covered: true, hasPaymentArrangement: true, price: 150, discount: 0, credit: 0, owedAfter: 150, dueForLesson: 150 });
+      expect(await numbers(studentId)).toEqual({ covered: true, hasPaymentArrangement: true, price: 150, discount: 0, credit: 0, owedAfter: 150, dueForLesson: 150, creditAbove: 150 });
     });
 
     it('owedAfter is what the student really owes once the lesson is booked without a payment', async () => {

@@ -7,6 +7,8 @@ import { ModalShell, Button, NumberInput, blankWhenZero } from '@/components/com
 import { useTenant } from '@/contexts/TenantContext';
 import { parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
 import { formatMoney } from '@/utils/moneyFormat';
+import { METHOD_CHOICES } from '@/utils/paymentMethods';
+import { refreshPaymentViews } from '@/utils/refreshPaymentViews';
 import { useFormDialog } from '@/hooks/useFormDialog';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import { isChanged } from '@/utils/formChanges';
@@ -19,24 +21,6 @@ interface PaymentModalProps {
   /** Gets the focus when the button that opened the form is gone. */
   fallbackRef?: React.RefObject<HTMLElement | null>;
 }
-
-// The visible chip row and its mapping onto the real payment_method CHECK
-// constraint (backend/database/migrations/001_baseline.sql, widened
-// additively by 030_widen_payment_method_check.sql to add venmo/zelle).
-// This is manual/ledger tracking only (no Stripe/Square processing, an
-// explicit FUTURE phase) - 'stripe_card' is deliberately NOT used for the
-// generic "Card" chip, since that value means an actually-processed
-// Stripe charge; 'credit' is the manual-entry-appropriate value for "an
-// admin recorded that a card was used," matching how debit/credit exist
-// specifically for hand-entered card tender.
-const METHOD_CHIPS: { value: PaymentMethod; label: string }[] = [
-  { value: 'cash', label: 'Cash' },
-  { value: 'check', label: 'Check' },
-  { value: 'credit', label: 'Card' },
-  { value: 'zelle', label: 'Zelle' },
-  { value: 'venmo', label: 'Venmo' },
-  { value: 'paypal', label: 'PayPal' },
-];
 
 // `today` must be the tenant's own school-local "today" (tenantNow.today -
 // the same source Payments.tsx uses for its month boundaries), never a
@@ -56,15 +40,10 @@ const EMPTY_FORM = (studentId: string, today: string): CreatePaymentInput => ({
 type ModalStep = 'form' | 'confirmation';
 
 /**
- * Record Payment form (payment-form-v2). Opened from 4 entry points - the
- * Payments page's own row action, the payment history modal, the "Who
- * owes you" list (all 3 funnel through Payments.tsx's one instance), and
- * SmartBookingForm's "Payment needed" banner (its own separate instance).
- * `onClose` keeps its EXACT prior contract: called once the modal is
- * dismissed, whether a payment was recorded or the user backed out -
- * PaymentNeededBanner's own onClose unconditionally re-runs its
- * payment-status check on every call, and that must keep working
- * unchanged (confirmed by reading its current code before writing this).
+ * Record Payment form (payment-form-v2). Booking a lesson takes its payment
+ * itself (docs/ARCHITECTURE.md §127) and doesn't open this one. `onClose` is
+ * called once the modal is dismissed, whether a payment was recorded or the
+ * user backed out.
  *
  * Two steps: the form itself, then (only after a successful save) a
  * confirmation step with Print receipt/Record another/Done - `onClose`
@@ -183,15 +162,8 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
 
       // Item 6: refresh every surface that shows a balance/payment-status
       // figure derived from payments - the Payments page's own lists, the
-      // history modal, who-owes-you, and any open "Payment needed"
-      // reminder banner (keyed by enrollment, so this invalidates every
-      // instance, not just the one that happened to open this modal).
-      queryClient.invalidateQueries({ queryKey: ['students'] });
-      queryClient.invalidateQueries({ queryKey: ['payments'] });
-      queryClient.invalidateQueries({ queryKey: ['who-owes-you'] });
-      queryClient.invalidateQueries({ queryKey: ['payment-status'] });
-      queryClient.invalidateQueries({ queryKey: ['payment-quick-amounts'] });
-      queryClient.invalidateQueries({ queryKey: ['payment-duplicate-check'] });
+      // history modal, who-owes-you and the booking form's numbers.
+      refreshPaymentViews(queryClient);
     },
     onError: (error: any) => {
       setErrors({
@@ -349,7 +321,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   const showDuplicateWarning = Boolean(duplicateMatch?.isDuplicate) && !duplicateDismissed;
 
   if (step === 'confirmation' && savedPayment) {
-    const methodLabel = METHOD_CHIPS.find((c) => c.value === savedPayment.paymentMethod)?.label
+    const methodLabel = METHOD_CHOICES.find((c) => c.value === savedPayment.paymentMethod)?.label
       ?? (savedPayment.paymentMethod === 'bsv' ? 'BSV' : savedPayment.paymentMethod === 'mnee' ? 'MNEE' : savedPayment.paymentMethod);
     return dialog(
       <ModalShell maxWidth="max-w-md">
@@ -492,7 +464,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
             Method <span className="text-status-danger-text">*</span>
           </span>
           <div role="group" aria-label="Payment method" className="flex flex-wrap gap-1.5">
-            {METHOD_CHIPS.map((chip) => {
+            {METHOD_CHOICES.map((chip) => {
               const selected = formData.paymentMethod === chip.value;
               return (
                 <button

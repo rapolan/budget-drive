@@ -202,7 +202,7 @@ describe('booking from the full record', () => {
     await press(/^Book Lesson/, record);
     await form('Book a lesson for Layla Cook');
     await pick(/10:00 AM/);
-    await press('Book lesson');
+    await press('Book without payment');
     await settle();
     expect(sent('POST /lessons')).toEqual([expect.objectContaining({ lessonType: 'behind_wheel', cost: 150, duration: 60, instructorId: 'i-dana', pickupAddress: '9 School Rd, San Diego, CA 92102' })]);
   });

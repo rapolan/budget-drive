@@ -2,6 +2,8 @@
 // payment_adjustments.refund_method takes the same values as
 // payments.payment_method).
 
+import type { PaymentMethod } from '@/types';
+
 const LABELS: Record<string, string> = {
   cash: 'Cash',
   credit: 'Card',
@@ -22,11 +24,18 @@ export function getPaymentMethodLabel(method: string | null | undefined): string
 
 // The everyday methods a school hands money back by (the Record Payment
 // chips). The original payment's own method is always offered too.
-const EVERYDAY_METHODS = ['cash', 'check', 'credit', 'zelle', 'venmo', 'paypal'];
+const EVERYDAY_METHODS: PaymentMethod[] = ['cash', 'check', 'credit', 'zelle', 'venmo', 'paypal'];
+
+/**
+ * What a payment can be recorded with by hand: the one list of Record Payment
+ * and of booking a lesson (docs/ARCHITECTURE.md §127). "Card" is `credit`, never
+ * `stripe_card`: that one means a charge Stripe really made.
+ */
+export const METHOD_CHOICES = EVERYDAY_METHODS.map((value) => ({ value, label: LABELS[value] }));
 
 export function refundMethodOptions(originalMethod?: string | null): { value: string; label: string }[] {
   const values =
-    originalMethod && !EVERYDAY_METHODS.includes(originalMethod) && LABELS[originalMethod]
+    originalMethod && !EVERYDAY_METHODS.some((method) => method === originalMethod) && LABELS[originalMethod]
       ? [originalMethod, ...EVERYDAY_METHODS]
       : EVERYDAY_METHODS;
   return values.map((value) => ({ value, label: getPaymentMethodLabel(value) }));

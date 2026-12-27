@@ -15,7 +15,12 @@ const heading = (name: string | RegExp) => screen.getByRole('heading', { name })
 const question = () => screen.queryByRole('dialog', { name: LEAVE });
 const booked = () => sent('POST /lessons');
 const form = () => screen.getByRole('dialog', { name: /a lesson/ });
-const book = () => screen.getByRole('button', { name: 'Book lesson' });
+const book = () => screen.getByRole('button', { name: 'Book without payment' });
+/** A link until somebody wants it, below the payment (§127). */
+const openNote = async () => {
+  if (!screen.queryByRole('textbox', { name: 'Note for the instructor' })) await press('Add a note for the instructor');
+  return screen.getByRole('textbox', { name: 'Note for the instructor' });
+};
 const change = () => press('Change the lesson details');
 const change2 = (wide: boolean) => (wide ? press(/^Lesson details/) : change());
 const showTimes = async () => { await press('Show times'); await settle(); };
@@ -304,7 +309,7 @@ describe('the instructor', () => {
     setOpen([at('2026-12-29', '10:00', 'cleo', { score: 85 }), at('2026-12-29', '10:00', 'dana', { score: 85 }), at('2026-12-29', '10:00', 'ben', { score: 50, outside: true })]);
     await openForm({ preselectedStudent: mia() });
     await toCheck();
-    expect(screen.getAllByRole('radio').map((r) => [r.closest('label')!.textContent, (r as HTMLInputElement).checked])).toEqual([
+    expect(within(screen.getByRole('group', { name: 'Instructor' })).getAllByRole('radio').map((r) => [r.closest('label')!.textContent, (r as HTMLInputElement).checked])).toEqual([
       ['Cleo ParkNearby', true], ['Dana KimNearby', false], ['Ben OrtizA bit further, outside usual area', false],
     ]);
     await choose(/^Ben Ortiz/);
@@ -315,7 +320,7 @@ describe('the instructor', () => {
   it('one: the name, and nothing to choose', async () => {
     await openForm({ preselectedStudent: mia() });
     await toCheck(/^1:30 PM/);
-    expect(screen.queryAllByRole('radio')).toEqual([]);
+    expect(within(screen.getByRole('group', { name: 'Instructor' })).queryAllByRole('radio')).toEqual([]);
     expect(screen.getByText('Ben Ortiz')).toBeInTheDocument();
   });
 });
@@ -463,23 +468,10 @@ describe('check and book', () => {
     expect(form()).not.toHaveTextContent(/permit/i);
   });
 
-  it('an unpaid fee and a lesson that is not paid are notes; the button has no price', async () => {
-    const student = mia({ hasOutstandingFee: true, outstandingFeeAmount: '50.00' });
-    school.rows = [student as never];
-    school.answers['GET /enrollments/btw-1/payment-status'] = { covered: false, hasPaymentArrangement: false };
-    await openForm({ preselectedStudent: student });
-    await toCheck();
-    expect(form()).toHaveTextContent('Unpaid fee, $50.00Collected separately. You can still book.');
-    expect(form()).toHaveTextContent('Not paid yetYou can still book it.');
-    expect(book()).toHaveTextContent(/^Book lesson$/);
-    await press('Take a payment');
-    expect(screen.getByRole('dialog', { name: /payment/i })).toBeInTheDocument();
-  });
-
   it('the note says where it is shown', async () => {
     await openForm({ preselectedStudent: mia() });
     await toCheck();
-    expect(screen.getByRole('textbox', { name: 'Note for the instructor' })).toHaveAccessibleDescription(/calendar/);
+    expect(await openNote()).toHaveAccessibleDescription(/calendar/);
   });
 
   it('a double tap books once; nothing closes it meanwhile', async () => {
@@ -522,7 +514,7 @@ describe('the server refuses a time', () => {
     school.failWith = { conflictType, error: 'Scheduling conflict: Vehicle is already assigned to another lesson' };
   };
   const accept = (call = 'POST /lessons') => { delete school.fail[call]; };
-  const send = async (name = 'Book lesson') => { await act(async () => screen.getByRole('button', { name }).click()); await settle(); await settle(); };
+  const send = async (name = 'Book without payment') => { await act(async () => screen.getByRole('button', { name }).click()); await settle(); await settle(); };
   /** From here on: every change of the live region. One that comes with its text already in it is not read out. */
   let listener: MutationObserver | undefined;
   const listen = () => {
@@ -555,9 +547,8 @@ describe('the server refuses a time', () => {
     await choose('1.5 hours');
     await showTimes();
     await pick(/10:00 AM/);
-    if (wide) await press('Add a note for the instructor');
-    else { await press('Continue'); await settle(); }
-    await type(screen.getByRole('textbox', { name: 'Note for the instructor' }), 'Gate code 12');
+    if (!wide) { await press('Continue'); await settle(); }
+    await type(await openNote(), 'Gate code 12');
     refuse();
     listen();
     await send();
@@ -812,16 +803,16 @@ describe('booked', () => {
     setOpen([...WEEK, at('2027-01-05', '08:00')]);
     await openForm({ preselectedStudent: mia(), prefilledDuration: 90, prefilledInstructorId: 'i-dana' });
     await toCheck();
-    await type(screen.getByRole('textbox', { name: 'Note for the instructor' }), 'Only this time');
+    await type(await openNote(), 'Only this time');
     await act(async () => book().click());
     await settle();
-    await press('Book another lesson');
+    await press('Book another');
     await settle();
     expect(searches()[1]).toMatchObject({ duration: 90, instructorId: 'i-dana', startDate: '2026-12-27' });
     // December 30 is the first one after December 29.
     expect(times()).toEqual(['5:00 PM, Dana Kim']);
     await toCheck(/^5:00/);
-    expect(screen.getByRole('textbox', { name: 'Note for the instructor' })).toHaveValue('');
+    expect(await openNote()).toHaveValue('');
     await act(async () => book().click());
     expect(booked()).toHaveLength(2);
   });
@@ -995,7 +986,7 @@ describe('nothing is lost', () => {
   it('Back: the details, then checking, then the times, then it asks', async () => {
     await openForm({ preselectedStudent: mia() });
     await toCheck();
-    await type(screen.getByRole('textbox', { name: 'Note for the instructor' }), 'Gate code 12');
+    await type(await openNote(), 'Gate code 12');
     await change();
     await settle();
     await phoneBack();

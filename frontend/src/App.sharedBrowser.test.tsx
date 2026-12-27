@@ -158,7 +158,7 @@ const forms = {
       // On a phone there is a step between.
       const next = screen.queryByRole('button', { name: 'Continue' });
       if (next) await click(next);
-      return screen.findByRole('button', { name: 'Book lesson' });
+      return screen.findByRole('button', { name: 'Book the lesson' });
     },
   },
   certificate: {

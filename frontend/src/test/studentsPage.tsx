@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-route
 import { AxiosError, type AxiosAdapter } from 'axios';
 import { apiClient } from '@/api/client';
 import type { OverviewStudent } from '@/api/students';
+import type { PaymentStatus } from '@/types';
 import type { HomeRole } from './homePage';
 
 /**
@@ -77,6 +78,11 @@ export const lessonOn = (date: string, startTime = '08:00:00') => ({ id: `l-${da
 export const money = (m: { owed?: number; credit?: number; unknown?: boolean; hasMoneyHistory?: boolean }) =>
   ({ owed: String(m.owed ?? 0), credit: String(m.credit ?? 0), unknown: m.unknown ?? false, hasMoneyHistory: m.hasMoneyHistory ?? true }) as unknown as OverviewStudent['balance'];
 
+/** GET /enrollments/:id/payment-status: what a lesson of this price costs and leaves owed. */
+export const lessonNumbers = (price: number, over: Partial<PaymentStatus> = {}): PaymentStatus => ({
+  covered: false, hasPaymentArrangement: false, price, discount: 0, credit: 0, owedAfter: price, dueForLesson: Math.min(price, over.owedAfter ?? price), creditAbove: over.owedAfter ?? price, ...over,
+});
+
 let made = 0;
 /** An adult on track, 1 of 3 lessons, paid; everything else is said. */
 export function row(fullName: string, over: Record<string, unknown> = {}): Row {
@@ -145,6 +151,8 @@ const start = () => ({
   failWith: {} as object,
   /** "GET /path" to any other answer than an empty list; a function is given what was asked. */
   answers: {} as Record<string, unknown>,
+  /** "METHOD /path" whose answer never comes back; the function is what the server did all the same. */
+  lost: {} as Record<string, (body: any) => void>,
   /** What stands beside `data` in such an answer. */
   beside: {} as Record<string, object>,
   /** Holds a request back until it settles. */
@@ -187,6 +195,10 @@ const adapter: AxiosAdapter = async (config) => {
   }
   const { rows } = school;
   await school.holdWhen(called, query);
+  if (school.lost[called]) {
+    school.lost[called](body);
+    throw new AxiosError('Network Error', 'ERR_NETWORK', config);
+  }
   if (school.fail[called]) throw fail(school.fail[called]);
 
   if (called === 'GET /students/overview') {
@@ -228,6 +240,9 @@ const adapter: AxiosAdapter = async (config) => {
     const answer = school.answers[called];
     return done(typeof answer === 'function' ? answer({ query, body }) : answer, school.beside[called]);
   }
+  // A program on which nothing else is owed or paid.
+  if (/^GET \/enrollments\/[^/]+\/payment-status$/.test(called)) return done(lessonNumbers(Number(query.lessonCost)));
+  if (/^GET \/payments\/student\/[^/]+\/duplicate-check$/.test(called)) return done({ isDuplicate: false, amount: null });
   const guardians = called.match(/^GET \/students\/([^/]+)\/guardians$/);
   if (guardians) return done(school.guardians[guardians[1]] ?? []);
   const fees = called.match(/^GET \/students\/([^/]+)\/fee-flags$/);

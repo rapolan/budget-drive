@@ -4,6 +4,7 @@ import type {
   Lesson,
   CreateLessonInput,
   ApiResponse,
+  BookedLesson,
   PaginatedResponse,
 } from '@/types';
 
@@ -44,7 +45,8 @@ export const lessonsApi = {
   },
 
   create: async (data: CreateLessonInput) => {
-    const response = await apiClient.post<ApiResponse<Lesson>>('/lessons', data);
+    // It gives up after a while: the booking form then looks whether it was saved (§127).
+    const response = await apiClient.post<ApiResponse<BookedLesson>>('/lessons', data, { timeout: 45_000 });
     return response.data;
   },
 

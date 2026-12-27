@@ -824,11 +824,24 @@ export interface PaymentArrangement {
   note: string | null;
 }
 
-// payment-reminder-only: result of GET /enrollments/:id/payment-status -
-// purely informational, never blocks booking.
+/**
+ * GET /enrollments/:id/payment-status for a lesson of a given price: the numbers
+ * the booking form shows (docs/ARCHITECTURE.md §127). It never blocks a booking.
+ */
 export interface PaymentStatus {
   covered: boolean;
   hasPaymentArrangement: boolean;
+  /** What the lesson will really cost, after the driver education discount. */
+  price: number;
+  discount: number;
+  /** Credit on the program now. */
+  credit: number;
+  /** What is owed on the program once the lesson is booked. */
+  owedAfter: number;
+  /** The smaller of price and owedAfter. */
+  dueForLesson: number;
+  /** What is paid above this stays as credit. More than owedAfter only after a write-off. */
+  creditAbove: number;
 }
 
 // =====================================================
@@ -1117,6 +1130,19 @@ export interface CreateVehicleInput {
   notes?: string;
 }
 
+/** Paid while booking (docs/ARCHITECTURE.md §127). */
+export interface LessonPaymentInput {
+  amount: number;
+  paymentMethod: PaymentMethod;
+  referenceNumber: string | null;
+}
+
+/** The answer to a new lesson: with a payment, what was saved and what is owed or left after it. */
+export type BookedLesson = Lesson & {
+  payment?: { id: string; amount: number; paymentMethod: PaymentMethod };
+  balance?: { owed: number; credit: number };
+};
+
 export interface CreateLessonInput {
   studentId: string;
   instructorId: string;
@@ -1130,6 +1156,8 @@ export interface CreateLessonInput {
   cost?: number;
   pickupAddress?: string | null;
   notes?: string;
+  /** Left out: booked without a payment. */
+  payment?: LessonPaymentInput;
 }
 
 export interface CreatePaymentInput {
