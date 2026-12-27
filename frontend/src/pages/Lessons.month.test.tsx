@@ -749,7 +749,6 @@ describe.each([['laptop', 1366], ['phone', 390]] as const)('how full a day is, o
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel lesson' }));
     await waitFor(() => expect(sent(`POST /lessons/${lesson.id}/cancel`)).toHaveLength(1));
     await quiet();
-    if (!isWide) press('Search lessons');
     press('Month');
     await table();
     await waitFor(() => expect(bar('January 15, 2027')).toEqual(['open', '0%']));
@@ -844,7 +843,7 @@ describe('on a phone', () => {
     renderLessons(<LessonsPage />);
     await screen.findByRole('group', { name: 'Day' });
     await quiet();
-    press('Search lessons');
+    press('List');
     await quiet();
     expect(sent(FIND)).toEqual([]);
     press('Month');
@@ -873,7 +872,6 @@ describe('on a phone', () => {
     await table('February 2027');
     fireEvent.click(day('March 2, 2027'));
     expect(await screen.findByRole('group', { name: 'Day' })).toBeInTheDocument();
-    press('Search lessons');
     press('Month');
     expect(await table('February 2027')).toBeInTheDocument();
     press('Today');

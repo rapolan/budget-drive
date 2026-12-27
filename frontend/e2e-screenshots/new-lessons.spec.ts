@@ -136,6 +136,7 @@ const problems = (page: Page) =>
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const firstThree = (texts: string[]) => texts.map((t) => t.trim().slice(0, 3));
 
+const viewButton = (page: Page, view: string) => page.getByRole('group', { name: 'View' }).getByRole('button', { name: view, exact: true });
 const lessonOn = (page: Page, name: string) => main(page).getByRole('button', { name: new RegExp(`^${name},`) });
 
 for (const scheme of ['light', 'dark'] as const) {
@@ -145,11 +146,7 @@ for (const scheme of ['light', 'dark'] as const) {
         const { page, bad } = await open(browser, role, size, scheme);
         const views = size < 1024 ? ['Days', 'Month', 'List'] : ['Week', 'Day', 'Month', 'List'];
         for (const view of views) {
-          if (view === 'Month' && size < 1024) {
-            await page.getByRole('button', { name: 'Search lessons' }).click();
-          }
-          if (view !== 'Days') await page.getByRole('group', { name: 'View' }).getByRole('button', { name: view, exact: true }).click();
-          else await page.getByRole('group', { name: 'Day' }).waitFor();
+          await viewButton(page, view).click();
           await settle(page);
           expect.soft(await problems(page), `${size} ${view}`).toEqual([]);
           await page.screenshot({ path: `${OUT}/${role}-${size}-${view.toLowerCase()}-${scheme}.png` });
@@ -351,9 +348,116 @@ test('phone: mark a lesson, reach next week and the list', async ({ browser }) =
   await page.context().close();
 });
 
+// Phone, the switch (docs/TESTING.md §2.166).
+const PHONES = [320, 375, 768] as const;
+/** Where the title, the switch and its buttons are on the screen, to a tenth of a pixel. */
+const switchPlace = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('main h1, main [aria-label=View], main [aria-label=View] button')].map((el) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return `${el.textContent}: ${[x, y, width, height].map((n) => n.toFixed(1)).join(' ')}`;
+    })
+  );
+const chosenView = (page: Page) => page.getByRole('group', { name: 'View' }).locator('[aria-pressed=true]');
+
+for (const scheme of ['light', 'dark'] as const) {
+  for (const text of [100, 200]) {
+    test(`phone switch: one place and the focus in every view, ${scheme}, ${text}% text`, async ({ browser }) => {
+      for (const size of PHONES) {
+        const { page, bad } = await open(browser, 'owner', size, scheme);
+        if (text === 200) {
+          await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => { document.documentElement.style.fontSize = '200%'; }));
+          await page.reload();
+        }
+        await expect(chosenView(page)).toHaveText('Days');
+        // The rightmost button first: 200% text makes the switch wider than a 320px screen, and the focus brings it in.
+        await viewButton(page, 'List').focus();
+        await settle(page);
+        const place = await switchPlace(page);
+        expect(place).toHaveLength(5);
+        const shown = (await page.getByRole('group', { name: 'View' }).boundingBox())!;
+        for (const button of await page.getByRole('group', { name: 'View' }).getByRole('button').all()) {
+          const { width, height } = (await button.boundingBox())!;
+          expect(Math.min(width, height), `${size} target`).toBeGreaterThanOrEqual(44);
+        }
+        expect(shown.y).toBeGreaterThan((await page.getByRole('heading', { level: 1 }).boundingBox())!.y);
+        expect(shown.y + shown.height).toBeLessThan((await page.getByTestId('shown-dates').boundingBox())!.y);
+        for (const view of ['Month', 'List', 'Days', 'List', 'Month', 'Days']) {
+          await viewButton(page, view).focus();
+          await page.keyboard.press('Enter');
+          await expect(chosenView(page)).toHaveText(view);
+          expect.soft(await switchPlace(page), `${size} ${view}, at once`).toEqual(place);
+          await settle(page);
+          expect.soft(await switchPlace(page), `${size} ${view}`).toEqual(place);
+          await expect.soft(viewButton(page, view), `${size} ${view}`).toBeFocused();
+          // At 200% the row of dates is wider than a phone, as it was before.
+          // Seven day buttons of 44px don't fit in 320px either; they are 62px high.
+          if (text === 100) expect.soft((await problems(page)).filter((p) => size > 320 || !/^small target: (Sun|Mon|Tue|Wed|Thu|Fri|Sat)\n/.test(p)), `${size} ${view}`).toEqual([]);
+          await page.screenshot({ path: `${OUT}/switch-${size}-${view.toLowerCase()}-${scheme}-${text}.png` });
+        }
+        expect(bad, `${size}`).toEqual([]);
+        await page.context().close();
+      }
+    });
+  }
+}
+
+test('phone switch: there while the lessons load, and when they could not be loaded', async ({ browser }) => {
+  for (const size of PHONES) {
+    const { page } = await open(browser, 'owner', size, 'light');
+    await settle(page);
+    const place = await switchPlace(page);
+    expect(place).toHaveLength(5);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/lessons/date-range*', async (route) => {
+      await held;
+      await route.fulfill({ status: 500, json: { success: false, message: 'no' } });
+    });
+    await page.reload();
+    await page.getByRole('status', { name: 'Loading lessons' }).waitFor();
+    expect(await switchPlace(page), `${size} loading`).toEqual(place);
+    release();
+    await page.getByRole('alert').filter({ hasText: "The lessons didn't load" }).waitFor();
+    expect(await switchPlace(page), `${size} failed`).toEqual(place);
+    await page.context().close();
+  }
+});
+
+test('phone switch: Month and back keeps the day, no open times in Days, and Back leaves Lessons', async ({ browser }) => {
+  const { page, bad } = await open(browser, 'owner', 375, 'light');
+  const asked: string[] = [];
+  page.on('request', (r) => /find-slots/.test(r.url()) && asked.push(r.url()));
+  // From Home, so that there is a page to go back to.
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Lessons', exact: true }).click();
+  const days = page.getByRole('group', { name: 'Day', exact: true });
+  await page.getByRole('button', { name: 'Next week' }).click();
+  await days.getByRole('button').nth(3).click();
+  const day = (await days.locator('[aria-pressed=true]').getAttribute('aria-label'))!;
+  await settle(page);
+  expect(asked, 'the days ask for none').toEqual([]);
+  await viewButton(page, 'Month').click();
+  await expect(page.getByTestId('shown-dates')).toHaveText(new RegExp(`^${day.match(/, (\w+) /)![1]} \\d{4}$`));
+  await settle(page);
+  expect(asked).toHaveLength(1);
+  await viewButton(page, 'List').click();
+  await settle(page);
+  await viewButton(page, 'Days').click();
+  await expect(days.locator('[aria-pressed=true]')).toHaveAttribute('aria-label', day);
+  await settle(page);
+  expect(asked).toHaveLength(1);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/$/);
+  await page.goForward();
+  await expect(chosenView(page)).toHaveText('Days');
+  expect(bad).toEqual([]);
+  await page.context().close();
+});
+
 const region = (page: Page) => page.getByRole('region', { name: 'Lessons', exact: true });
 const toList = async (page: Page) => {
-  await page.getByRole('button', { name: /^(List|Search lessons)$/ }).first().click();
+  await viewButton(page, 'List').click();
   await region(page).getByText('Today and later').waitFor();
   await settle(page);
 };
@@ -464,9 +568,8 @@ test('List: the phone picture', async ({ browser }) => {
 test.describe('Month', () => {
   test.beforeAll(() => fill('new-lessons-busy-week.sql', 'lessons-month-fill.sql'));
 
-  const toMonth = async (page: Page, size: Size) => {
-    if (size < 1024) await page.getByRole('button', { name: 'Search lessons' }).click();
-    await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Month', exact: true }).click();
+  const toMonth = async (page: Page) => {
+    await viewButton(page, 'Month').click();
     await page.getByRole('table', { name: /^\w+ \d{4}$/ }).waitFor();
     await settle(page);
   };
@@ -478,7 +581,7 @@ test.describe('Month', () => {
     test(`Month, ${scheme}, three months at every size`, async ({ browser }) => {
       for (const size of [320, 375, 768, 1024, 1366, 1920] as const) {
         const { page, bad } = await open(browser, 'owner', size, scheme);
-        await toMonth(page, size);
+        await toMonth(page);
         for (const [i, name] of ['this', 'next', 'last'].entries()) {
           if (i) {
             for (let n = 0; n < i; n += 1) await page.getByRole('button', { name: i === 1 ? 'Next month' : 'Previous month' }).click();
@@ -535,7 +638,7 @@ test.describe('Month', () => {
   test('Month: a day and back, the filter, and a lesson panel that is solid', async ({ browser }) => {
     for (const scheme of ['light', 'dark'] as const) {
       const { page, bad } = await open(browser, 'owner', 1366, scheme);
-      await toMonth(page, 1366);
+      await toMonth(page);
       const name = await page.getByTestId('shown-dates').innerText();
       await page.locator('td button').last().click();
       await expect(page.getByRole('button', { name: 'Day', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -562,8 +665,8 @@ test.describe('Month', () => {
   });
 
   /** Lessons and open times of one's own, answered in place of the server's: `counts` from `first` on, `open` from `today` on. */
-  async function pretend(page: Page, size: Size, { first, today, counts, open: free, unmarked = {} }: { first: string; today: string; counts: number[]; open: number[]; unmarked?: Record<string, number> }) {
-    await toMonth(page, size);
+  async function pretend(page: Page, { first, today, counts, open: free, unmarked = {} }: { first: string; today: string; counts: number[]; open: number[]; unmarked?: Record<string, number> }) {
+    await toMonth(page);
     const id = await page.locator('select[aria-label=Instructor] option').nth(1).getAttribute('value');
     const dates = counts.map((_, i) => new Date(Date.parse(`${first}T00:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10));
     const lessons = dates.flatMap((date, d) => Array.from({ length: counts[d] }, (_, n) => ({
@@ -632,7 +735,7 @@ test.describe('Month', () => {
       for (const size of [320, 375, 768, 1024, 1366, 1920] as const) {
         for (const [weeks, month] of [[6, PICTURE], [5, FIVE], [4, FOUR]] as const) {
           const { page } = await open(browser, 'owner', size, scheme);
-          await pretend(page, size, month);
+          await pretend(page, month);
           const at = `${size}, ${weeks} weeks, ${scheme}`;
           expect(await page.locator('tbody tr').count()).toBe(weeks);
           expect.soft(await problems(page), at).toEqual([]);
@@ -654,7 +757,7 @@ test.describe('Month', () => {
     for (const size of [320, 375, 768, 1024, 1366, 1920] as const) {
       const { page } = await open(browser, 'owner', size, 'light');
       await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => { document.documentElement.style.fontSize = '200%'; }));
-      await pretend(page, size, PICTURE);
+      await pretend(page, PICTURE);
       expect.soft(await barProblems(page), `${size}`).toEqual([]);
       // "No lessons" alone is a few px wider than a day of a 1024px screen.
       expect.soft(await crowded(page, 8), `${size}`).toEqual([]);
@@ -667,7 +770,7 @@ test.describe('Month', () => {
     for (const color of ['#FDE047', '#DC2626', '#1E1B4B']) {
       for (const scheme of ['light', 'dark'] as const) {
         const { page } = await open(browser, 'owner', 1366, scheme, color);
-        await toMonth(page, 1366);
+        await toMonth(page);
         await page.locator('td [data-level]').first().waitFor();
         expect.soft(await barProblems(page), `${color} ${scheme}`).toEqual([]);
         await page.context().close();
@@ -687,8 +790,7 @@ test.describe('Month', () => {
     });
     await page.waitForTimeout(500);
     expect(asked, 'the days ask for none').toBe(0);
-    await page.getByRole('button', { name: 'Search lessons' }).click();
-    await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Month', exact: true }).click();
+    await viewButton(page, 'Month').click();
     await page.getByRole('table', { name: /^\w+ \d{4}$/ }).waitFor();
     await page.waitForTimeout(300);
     expect(await page.locator('[data-level]').count()).toBe(0);
@@ -705,7 +807,7 @@ test.describe('Month', () => {
   test('Month: the pictures', async ({ browser }) => {
     for (const [size, scheme] of [[1366, 'light'], [390, 'light'], [1366, 'dark'], [390, 'dark']] as const) {
       const { page } = await open(browser, 'owner', size, scheme);
-      await pretend(page, size, PICTURE);
+      await pretend(page, PICTURE);
       expect.soft(await problems(page), `${size} ${scheme}`).toEqual([]);
       await page.screenshot({ path: `${OUT}/render-month-${size}-${scheme}.png` });
       await page.context().close();

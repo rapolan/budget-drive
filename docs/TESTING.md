@@ -4004,7 +4004,7 @@ The test itself runs `new-lessons-busy-week.sql` (5 instructors, 18 lessons toda
 
 - `Lessons.week.test.tsx`: saved views, Sunday-to-Saturday weeks over daylight-saving changes, a month end, New Year and a leap day in six browser time zones with a wrong browser date, 22 weeks in a row without a skipped or repeated day, the school's day against a wrong browser zone, past and future weeks with more than 50 lessons, inactive and unknown instructors, overlaps, 7 PM, Sunday (always first: with a lesson, with only hours, with neither, and when today is Sunday or Saturday), an empty week, loading and failure; open times (past, buffer, time off, no hours, failed call, viewer).
 - `Lessons.day.test.tsx`: the day grid, booking from an open time, and every action in the panel for owner, admin, staff and viewer: call, dialog, refresh, failure, double click.
-- `Lessons.more.test.tsx`: phone (seven day buttons), links, keys, Month (more in §2.147), and List's week and groups.
+- `Lessons.more.test.tsx`: phone (seven day buttons, the search button, the switch: §2.166), links, keys, Month (more in §2.147), and List's week and groups.
 - `Lessons.test.tsx`, `Lessons.hostileClock.test.tsx`: List's rows, and what the panel offers from them.
 - `lessonsCalendar.test.ts`: the week rule for every day of three years in five browser time zones, the pickup city and the rules for open times.
 
@@ -4497,6 +4497,27 @@ npx playwright test -c playwright.hours-elsewhere.config.ts --trace off
 4. Open Archive in two windows. Archive a student in one, then press "Archive all eligible" in the other. **Pass looks like:** all the others are archived too, the list is empty, and that student still has one line.
 5. The same with "Archive" on that one row. **Pass looks like:** the row goes away; still one line. The server's answer was 409, "This student is already archived."
 6. Archive a student in the evening, after 5 PM in California. **Pass looks like:** "sealed" has today's date, under this month and year
+
+---
+
+### 2.166 Lessons on a phone: Days, Month and List always at the top (fix/phone-lessons-switch)
+
+**Automated:** `cd frontend && npx vitest run src/pages/Lessons.more src/pages/Lessons.month` (also with `TZ=America/Los_Angeles`). `Lessons.more.test.tsx`, "the switch": there in Days with Days chosen, under the title and above the dates; Month and List with one tap; back to Days on the same day; no request for open times in Days; the focus stays on the same button; there while the lessons load and when they didn't. The month's phone tests go straight to Month; one test is left for the search button.
+
+**Click-through** (setup and warnings as in §2.143):
+
+```bash
+cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c playwright.new-lessons.config.ts --trace off --workers 1 --timeout 240000 --grep "phone switch"
+```
+
+**Pass looks like:** 6 passed. At 320, 375 and 768px, light and dark, with 100% and 200% text, the title, the switch and its three buttons are at the same place on the screen in every view, to a tenth of a pixel, with the focus on the button that was pressed; no sideways scroll at 100% text; the same place while loading and after a failed load; Back leaves Lessons as before. Pictures: `e2e-screenshots/__screenshots__/new-lessons/switch-*.png`.
+
+Known, and older than this: the seven day buttons are 37px wide at 320px (62px high), and with 200% text the row of dates is wider than a phone.
+
+**By hand**, on a phone:
+1. Open Lessons. **Pass looks like:** Days, Month and List under the title, Days chosen.
+2. Choose another day, press Month. **Pass looks like:** the month of that day, with its colors, and the switch where it was.
+3. Press Days. **Pass looks like:** the day you chose.
 
 ---
 
