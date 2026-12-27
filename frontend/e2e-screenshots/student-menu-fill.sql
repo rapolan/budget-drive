@@ -3,7 +3,7 @@
 -- overlaps. Made once; a second run does nothing.
 begin;
 create temp table f(n, name, age, done, fees, guardians, email) on commit drop as values
- (0, 'Mia Stone', 16, 1, array[]::text[], '[["Dana","Stone","mother"],["Bill","Stone","father"]]'::jsonb, 'mia.stone@example.com'),
+ (0, 'Mira Stone', 16, 1, array[]::text[], '[["Dana","Stone","mother"],["Bill","Stone","father"]]'::jsonb, 'mira.stone@example.com'),
  (1, 'Max Alldone', 16, 3, array[]::text[], '[["Rita","Alldone","mother"]]', 'max@example.com'),
  (2, 'Fay Owing', 16, 3, array['No-show'], '[["Lou","Owing","other"]]', 'fay@example.com'),
  (3, 'Tom Twofees', 17, 1, array['No-show','Late cancellation'], '[["Mia","Twofees","mother"]]', 'tom@example.com'),

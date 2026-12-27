@@ -27,7 +27,7 @@ test.beforeAll(async ({ request }) => {
   const headers = { Authorization: `Bearer ${session.token}`, 'X-Tenant-ID': session.tenantId };
   const rows = (await (await request.get(`${API}/students/overview?limit=100`, { headers })).json()).data as { id: string; fullName: string }[];
   ids = Object.fromEntries(rows.map((r) => [r.fullName, r.id]));
-  expect(ids).toHaveProperty(['Mia Stone']);
+  expect(ids).toHaveProperty(['Mira Stone']);
 });
 
 const LONG = 'Maximiliana-Alexandra Featherstonehaugh';
@@ -145,22 +145,22 @@ test('the last row of a long list: above its dots, and with them when the page s
 
 test('Back closes it, and the page stays', async ({ browser }) => {
   const page = await open(browser, '/students', { width: 375 });
-  await page.getByRole('button', { name: 'Mia Stone', exact: true }).first().click();
-  await expect(page).toHaveURL(new RegExp(ids['Mia Stone']));
+  await page.getByRole('button', { name: 'Mira Stone', exact: true }).first().click();
+  await expect(page).toHaveURL(new RegExp(ids['Mira Stone']));
   await page.waitForLoadState('networkidle');
-  await openMenu(page, 'Mia Stone');
+  await openMenu(page, 'Mira Stone');
   await page.goBack();
   await expect(menu(page)).toHaveCount(0);
-  await expect(page).toHaveURL(new RegExp(ids['Mia Stone']));
-  await expect(dots(page, 'Mia Stone')).toBeFocused();
+  await expect(page).toHaveURL(new RegExp(ids['Mira Stone']));
+  await expect(dots(page, 'Mira Stone')).toBeFocused();
   // And chosen with a finger: the panel opens, and Back closes only that.
-  await openMenu(page, 'Mia Stone');
+  await openMenu(page, 'Mira Stone');
   await press(page, 'Edit contact info');
   await expect(page.getByRole('dialog', { name: 'Edit contact and address' })).toBeVisible();
   await page.waitForTimeout(500);
   await page.goBack();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page).toHaveURL(new RegExp(ids['Mia Stone']));
+  await expect(page).toHaveURL(new RegExp(ids['Mira Stone']));
   await page.close();
 });
 
@@ -179,8 +179,8 @@ test('a double tap opens one panel and presses nothing in it', async ({ browser 
 });
 
 test('with the keyboard alone, on a laptop; the lit row has a ring', async ({ browser }) => {
-  const page = await open(browser, student('Mia Stone'), { width: 1366 });
-  await dots(page, 'Mia Stone').focus();
+  const page = await open(browser, student('Mira Stone'), { width: 1366 });
+  await dots(page, 'Mira Stone').focus();
   await page.keyboard.press('Enter');
   await expect(menu(page).getByRole('button', { name: 'Call' })).toBeFocused();
   for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
@@ -193,14 +193,14 @@ test('with the keyboard alone, on a laptop; the lit row has a ring', async ({ br
   await expect(page.getByRole('dialog', { name: 'Edit contact and address' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(dots(page, 'Mia Stone')).toBeFocused();
+  await expect(dots(page, 'Mira Stone')).toBeFocused();
   await page.close();
 });
 
 test('Copy puts the number on the clipboard; refused, it says so', async ({ browser }) => {
-  const page = await open(browser, student('Mia Stone'), { width: 1366 });
+  const page = await open(browser, student('Mira Stone'), { width: 1366 });
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await openMenu(page, 'Mia Stone');
+  await openMenu(page, 'Mira Stone');
   await press(page, 'Call');
   await menu(page).getByRole('button', { name: /^Copy/ }).first().click();
   await expect(menu(page).getByRole('status').first()).toHaveText(/^Copied/);
@@ -213,8 +213,8 @@ test('Copy puts the number on the clipboard; refused, it says so', async ({ brow
 
 test('less motion: no movement', async ({ browser }) => {
   for (const calm of [true, false]) {
-    const page = await open(browser, student('Mia Stone'), { width: 375, calm });
-    await dots(page, 'Mia Stone').click();
+    const page = await open(browser, student('Mira Stone'), { width: 375, calm });
+    await dots(page, 'Mira Stone').click();
     expect(await page.evaluate(() => document.querySelector('.menu-in')!.getAnimations().filter((a) => (a as CSSAnimation).animationName).length)).toBe(calm ? 0 : 1);
     await page.close();
   }
@@ -225,8 +225,8 @@ for (const scheme of ['light', 'dark'] as const)
   for (const width of [390, 1366])
     test(`pictures: ${width}px, ${scheme}`, async ({ browser }) => {
       test.skip(!SHOTS, 'Only with E2E_SHOTS.');
-      const page = await open(browser, student('Mia Stone'), { width, height: width === 390 ? 844 : 800, scheme });
-      await openMenu(page, 'Mia Stone');
+      const page = await open(browser, student('Mira Stone'), { width, height: width === 390 ? 844 : 800, scheme });
+      await openMenu(page, 'Mira Stone');
       await shot(page, `state1-${width}-${scheme}`);
       await press(page, 'Call');
       await expect(menu(page).getByRole('link', { name: 'Call Dana Stone' })).toBeVisible();
