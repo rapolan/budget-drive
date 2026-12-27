@@ -11,6 +11,7 @@ import { asyncHandler, AppError } from '../middleware/errorHandler';
 import * as enrollmentService from '../services/enrollmentService';
 import * as studentService from '../services/studentService';
 import * as transcriptService from '../services/transcriptService';
+import * as otherSchoolHoursService from '../services/otherSchoolHoursService';
 import * as adjustmentService from '../services/adjustmentService';
 import { checkPaymentStatus } from '../services/paymentStatusService';
 import { getTenantId } from '../middleware/tenantContext';
@@ -215,4 +216,25 @@ export const getPaymentStatus = asyncHandler(async (req: Request, res: Response)
     success: true,
     data: paymentStatus,
   });
+});
+
+/**
+ * @route   POST /api/v1/enrollments/:id/other-school-hours
+ * @desc    Add driving hours a student did at another school
+ * @access  Private (Owner/Admin/Staff)
+ */
+export const addOtherSchoolHours = asyncHandler(async (req: Request, res: Response) => {
+  const { schoolName, hours, proofDate, proofKind } = req.body;
+  const entry = await otherSchoolHoursService.addOtherSchoolHours(getTenantId(req), req.params.id, { schoolName, hours, proofDate, proofKind }, req.user!.userId);
+  res.status(201).json({ success: true, data: entry, message: 'Hours from another school added' });
+});
+
+/**
+ * @route   POST /api/v1/enrollments/:id/other-school-hours/:entryId/remove
+ * @desc    Mark hours from another school removed. The entry itself is kept.
+ * @access  Private (Owner/Admin/Staff)
+ */
+export const removeOtherSchoolHours = asyncHandler(async (req: Request, res: Response) => {
+  const entry = await otherSchoolHoursService.removeOtherSchoolHours(getTenantId(req), req.params.id, req.params.entryId, req.user!.userId);
+  res.json({ success: true, data: entry, message: 'Hours from another school removed' });
 });

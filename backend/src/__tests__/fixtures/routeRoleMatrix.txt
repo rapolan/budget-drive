@@ -137,6 +137,8 @@ O A S - -  POST /api/v1/dashboard/review-queue/:date/complete-all
 O A S - -  POST /api/v1/enrollments/:enrollmentId/certificate
 O A S - -  POST /api/v1/enrollments/:enrollmentId/complete-and-issue-de-certificate
 O A - - -  POST /api/v1/enrollments/:id/complete
+O A S - -  POST /api/v1/enrollments/:id/other-school-hours
+O A S - -  POST /api/v1/enrollments/:id/other-school-hours/:entryId/remove
 O A - - -  POST /api/v1/enrollments/:id/payment-arrangement
 O A - - -  POST /api/v1/enrollments/:id/reopen
 O A - - -  POST /api/v1/enrollments/:id/withdraw

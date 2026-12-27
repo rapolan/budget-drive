@@ -297,10 +297,11 @@ describe('Lessons', () => {
     await open(mia(btw(1, 3, 'hours', 1)));
     await settled();
     const rows = within(part('Lessons')).getAllByRole('listitem').map((li) => li.textContent);
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(4);
+    expect(rows[3]).toBe('Add hours from another school');
     expect(rows[0]).toMatch(/Sat, Dec 19, 9:00 AM.*Dana Kim, 2 hours.*Smooth stops. Practice left turns\./);
     expect(rows[1]).toMatch(/Sat, Dec 26, 9:00 AM.*Reschedule/);
-    expect(rows[2]).toMatch(/Lesson 3.*2 more hours to do.*Book/);
+    expect(rows[2]).toMatch(/Lesson 3.*2 more hours to book.*Book/);
     await press(within(part('Lessons')).getByRole('button', { name: /^Reschedule/ }));
     expect(await screen.findByTestId('booking')).toHaveAttribute('data-lesson', 'l-2026-12-26');
     await press(button('Cancel booking'));
@@ -329,17 +330,17 @@ describe('Lessons', () => {
     await open(mia({ ...btw(2, 3), ...book(), scheduledLessons: 1, scheduledDrivingLessons: 0, nextLesson: lessonOn('2026-12-26') }));
     await settled();
     const rows = within(part('Lessons')).getAllByRole('listitem').map((li) => li.textContent);
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(4);
     // No number in its circle.
     expect(rows[1]).toMatch(/^Sat, Dec 26, 9:00 AM/);
-    expect(rows[2]).toMatch(/^3Lesson 32 more hours to doBook$/);
+    expect(rows[2]).toMatch(/^3Lesson 32 more hours to bookBook$/);
   });
 
   it('no row for a lesson to book on the lessons track, once all are booked, or after they left', async () => {
     for (const student of [nora(), mia(btw(1, 2, 'hours', 1)), mia({ lifecycleStatus: 'dropped', group: null })]) {
       await open(student);
       await settled();
-      expect(part('Lessons')).not.toHaveTextContent('to do');
+      expect(part('Lessons')).not.toHaveTextContent('to book');
       cleanup();
     }
   });

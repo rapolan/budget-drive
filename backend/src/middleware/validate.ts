@@ -5,6 +5,7 @@
 
 import { Request, Response, NextFunction } from 'express';
 import { AppError } from './errorHandler';
+import type { ProofKind } from '../types';
 import { isCalendarDate } from '../utils/studentDateRules';
 
 // UUID validation
@@ -386,6 +387,32 @@ export const validateTrainingHours = (field: string = 'hoursRequired', nestedIn?
     if (raw !== undefined && raw !== null) holder[field] = Number(raw);
     next();
   };
+};
+
+// The form "Hours from another school" (docs/ARCHITECTURE.md section 123).
+// Every box is required. Whether the date is in the future depends on the
+// school's clock: otherSchoolHoursService checks that.
+export const PROOF_KINDS: readonly ProofKind[] = ['transcript', 'letter', 'other'];
+export const OTHER_SCHOOL_NAME_MAX = 120;
+
+const otherSchoolHoursProblem = ({ schoolName, hours, proofDate, proofKind, proofSeen }: Record<string, unknown>): string | null => {
+  if (typeof schoolName !== 'string' || !schoolName.trim()) return "Enter the school's name.";
+  if (schoolName.includes('\u0000')) return "The school's name has a character that can't be saved.";
+  if (schoolName.trim().length > OTHER_SCHOOL_NAME_MAX) return `The school's name can be at most ${OTHER_SCHOOL_NAME_MAX} characters.`;
+  if (typeof hours !== 'number' || !Number.isFinite(hours)) return 'Enter the driving hours as a number.';
+  if (hours <= 0) return 'The driving hours must be more than 0.';
+  if (hours > TRAINING_HOURS_MAX) return `The driving hours can be at most ${TRAINING_HOURS_MAX}.`;
+  if (!Number.isInteger(hours * 4)) return 'Enter the driving hours in quarter hours, for example 1.75.';
+  if (typeof proofDate !== 'string' || !isCalendarDate(proofDate)) return 'Enter the date on the proof as a real date.';
+  if (!PROOF_KINDS.some((kind) => kind === proofKind)) return 'Choose the proof: Transcript, Letter or Other.';
+  if (proofSeen !== true) return 'Tick the box when you have seen the proof and a copy is in your files.';
+  return null;
+};
+
+export const validateOtherSchoolHours = (req: Request, _res: Response, next: NextFunction) => {
+  const problem = otherSchoolHoursProblem(req.body ?? {});
+  if (problem) throw new AppError(problem, 400);
+  next();
 };
 
 // Time-of-day values (instructor hours, schedules, time off). A wall-clock

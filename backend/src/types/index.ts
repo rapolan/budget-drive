@@ -323,7 +323,10 @@ export type ProgressTrack = 'hours' | 'lessons' | 'completed';
 
 export interface StudentProgress {
   track: ProgressTrack;
+  // Hours track only: with the hours from another school (§123), and how many
+  // of them those are.
   hoursCompleted?: number;
+  hoursElsewhere?: number;
   hoursRequired?: number;
   hoursScheduled?: number;
   // Hours track only (docs/ARCHITECTURE.md §122), never below 0. The lessons are
@@ -652,6 +655,22 @@ export interface DeEnrollmentSummary {
   awaitingCertificate: boolean;
 }
 
+export type ProofKind = 'transcript' | 'letter' | 'other';
+
+/** Hours a student drove at another school (§123). Counts only while removedAt is null. */
+export interface OtherSchoolHours {
+  id: string;
+  schoolName: string;
+  minutes: number;
+  hours: number;
+  proofDate: string; // YYYY-MM-DD
+  proofKind: ProofKind;
+  addedAt: Date;
+  addedByName: string | null;
+  removedAt: Date | null;
+  removedByName: string | null;
+}
+
 export interface Enrollment {
   id: string;
   tenantId: string;
@@ -711,6 +730,7 @@ export interface Enrollment {
   paymentArrangementNote: string | null;
 
   progress?: StudentProgress; // Attached by enrollment read paths
+  otherSchoolHours?: OtherSchoolHours[]; // The same; the removed ones too, oldest first
   paymentSummary?: EnrollmentPaymentSummary; // Derived from payments, attached by enrollment read paths
   certificateExists?: boolean; // Attached only on the reopen response - enrollment-scoped (certificates.enrollment_id)
   // classroom driver_education only: which curriculum days (1-4) have a

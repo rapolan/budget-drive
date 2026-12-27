@@ -43,7 +43,7 @@ import { query, getClient } from '../config/database';
 import { AppError } from '../middleware/errorHandler';
 import { createLogger } from '../utils/logger';
 import { keysToCamel } from '../utils/caseConversion';
-import { UserRole } from '../types';
+import { OtherSchoolHours, UserRole } from '../types';
 import { Queryable, poolQueryable, loadEnrollmentBalances, round2, totalOutstanding } from './balanceService';
 import { recordAudit, AuditAction, AuditSubjectType } from './auditService';
 import { getTenantSettings } from './tenantService';
@@ -698,6 +698,10 @@ const feeWaiver: Handler = {
 
 // ---- certificates -----------------------------------------------------------
 
+/** "2 hours at Golden State Driving School, transcript of 2026-11-14". For the snapshot: never reworded, or old requests look changed. */
+const entryWords = ({ hours, schoolName, proofKind, proofDate, removedAt }: OtherSchoolHours): string =>
+  `${hours} ${hours === 1 ? 'hour' : 'hours'} at ${schoolName}, ${proofKind === 'other' ? 'other proof' : proofKind} of ${proofDate}${removedAt ? ', removed' : ''}`;
+
 /**
  * Staff PREPARE: the checklist (completion, dates, hours, lessons, DOB) plus
  * the serial, date and instructor they filled in. mode 'complete_and_issue'
@@ -733,12 +737,17 @@ const certificateIssue: Handler = {
     if (lock) {
       await db.query(`SELECT id FROM enrollments WHERE id = $1 AND tenant_id = $2 FOR UPDATE`, [n.subjectId, tenantId]);
     }
-    const checklist = await getCertificateChecklist(db, tenantId, n.subjectId);
+    // The hours from another school (§123) are only in it when there are, or
+    // were, any: a request from before they existed must compare as unchanged.
+    // Every entry is in it, a removed one too, so that any that was added or
+    // removed since shows, also when the total is the same again.
+    const { hoursElsewhere, hoursTotal, otherSchoolHours, ...checklist } = await getCertificateChecklist(db, tenantId, n.subjectId);
+    const elsewhere = otherSchoolHours.length > 0 && { hoursElsewhere, hoursTotal, hoursFromOtherSchools: otherSchoolHours.map(entryWords) };
     const serialInUse = await db.query(
       `SELECT 1 FROM certificates WHERE tenant_id = $1 AND serial_number = $2`,
       [tenantId, n.details.serialNumber]
     );
-    return { ...checklist, serialAlreadyRecorded: serialInUse.rows.length > 0 };
+    return { ...checklist, ...elsewhere, serialAlreadyRecorded: serialInUse.rows.length > 0 };
   },
   checkRequestable(snapshot, n) {
     if (snapshot.issuedCertificateId) {

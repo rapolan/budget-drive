@@ -46,7 +46,10 @@ export type AuditAction =
   | 'certificate_stock.lost_stolen'
   // Student details filled or corrected from a certificate worksheet (§74):
   // which fields changed, never their values.
-  | 'student.details_updated';
+  | 'student.details_updated'
+  // Hours from another school (§123), with the whole entry.
+  | 'other_school_hours.added'
+  | 'other_school_hours.removed';
 
 export type AuditSubjectType =
   | 'user'

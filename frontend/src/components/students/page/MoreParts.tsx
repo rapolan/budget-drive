@@ -6,7 +6,9 @@ import { SettledFees } from '@/components/fees/StudentFeeHistory';
 import type { Certificate, Enrollment, Payment } from '@/types';
 import { getCloseOutReasonLabel } from '@/utils/closeOutReasons';
 import { feeKindLabel } from '@/utils/feeFlagLabels';
+import { hoursWords } from '@/utils/drivingHours';
 import { formatHours } from '@/utils/formatHours';
+import { proofOf } from '@/utils/hoursElsewhere';
 import { getPaymentMethodLabel } from '@/utils/paymentMethods';
 import { digits, guardianName, primaryFirst, relation } from '@/utils/people';
 import { dayWords, dollars, studentName } from '@/utils/studentCards';
@@ -267,9 +269,16 @@ export const HistoryPart: React.FC<PartProps & { timezone: string; canSeeMoney: 
     student.archivedAt && `Archived ${agoWords(student.archivedAt, today, timezone)}`,
     student.archiveHeld && `Kept off the archive list${student.archiveHoldReason ? `: ${student.archiveHoldReason}` : ''}`,
   ].filter((line): line is string => Boolean(line));
+  // Every entry there ever was, the removed ones too (§123).
+  for (const entry of (parts.enrollments.data ?? []).flatMap((e) => e.otherSchoolHours ?? [])) {
+    const what = `${hoursWords(entry.hours)} from ${entry.schoolName}`;
+    const proof = `${proofOf(entry).word}, ${dayWords(entry.proofDate, today)}`;
+    lines.push(`Added ${what} ${agoWords(entry.addedAt, today, timezone)}${by(entry.addedByName)}. ${proof}`);
+    if (entry.removedAt) lines.push(`Removed ${what} ${agoWords(entry.removedAt, today, timezone)}${by(entry.removedByName)}. ${proof}`);
+  }
   return (
     <>
-      <ul>{lines.map((line) => <li key={line} className="break-words py-1 text-[15px] leading-5 text-tx-primary [overflow-wrap:anywhere]">{line}</li>)}</ul>
+      <ul>{lines.map((line, i) => <li key={i} className="break-words py-1 text-[15px] leading-5 text-tx-primary [overflow-wrap:anywhere]">{line}</li>)}</ul>
       {canSeeMoney && (
         <PartView part={parts.fees} what="The fees" lines={1}>
           {(fees) => {

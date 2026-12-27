@@ -170,7 +170,7 @@ export interface OverviewQuery {
 const toNumber = (value: unknown): number => Number(value ?? 0);
 
 /** Only sent on the track they belong to. */
-const TRACK_NUMBERS = ['hoursCompleted', 'hoursRequired', 'hoursToDo', 'hoursToBook', 'lessonsToDo', 'lessonsToBook', 'lessonsRequired'] as const;
+const TRACK_NUMBERS = ['hoursCompleted', 'hoursRequired', 'hoursElsewhere', 'hoursToDo', 'hoursToBook', 'lessonsToDo', 'lessonsToBook', 'lessonsRequired'] as const;
 
 function withNumbers(row: OverviewStudent): OverviewStudent {
   const { reason, balance, progress } = row;

@@ -179,6 +179,8 @@ export interface StudentProgress {
   hoursCompleted?: number;
   hoursRequired?: number;
   hoursScheduled?: number;
+  // How many of hoursCompleted came from another school (§123). Hours track only.
+  hoursElsewhere?: number;
   // Hours track only (docs/ARCHITECTURE.md §122), never below 0. The lessons are
   // the hours in lessons of the school's standard length, rounded up.
   hoursToDo?: number;
@@ -438,6 +440,23 @@ export interface DeEnrollmentSummary {
   awaitingCertificate: boolean;
 }
 
+/** What the office has seen as proof of hours at another school (§123). */
+export type ProofKind = 'transcript' | 'letter' | 'other';
+
+/** Driving hours a student did at another school. Never changed, only marked removed. */
+export interface OtherSchoolHours {
+  id: string;
+  schoolName: string;
+  hours: number;
+  /** YYYY-MM-DD, as written on the proof. */
+  proofDate: string;
+  proofKind: ProofKind;
+  addedAt: string;
+  addedByName: string | null;
+  removedAt: string | null;
+  removedByName: string | null;
+}
+
 export interface Enrollment {
   id: string;
   tenantId: string;
@@ -469,6 +488,9 @@ export interface Enrollment {
   externalDeProvider: string | null;
 
   manualCompletedHours: number | null;
+
+  // Hours from another school, the removed ones too, in the order they were added (§123).
+  otherSchoolHours?: OtherSchoolHours[];
 
   // driver_education only: which DMV form this enrollment resolves to.
   // Null on driver_training rows and on driver_education rows created

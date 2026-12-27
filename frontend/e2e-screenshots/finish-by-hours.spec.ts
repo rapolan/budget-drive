@@ -133,7 +133,7 @@ for (const look of looks) {
     await shot(page, `student-${look.width}-${look.scheme}`);
     await lessons(page);
     const row = page.getByRole('listitem').filter({ hasText: 'Lesson 3' });
-    await expect(row).toContainText('2 more hours to do');
+    await expect(row).toContainText('2 more hours to book');
     await expect(row.getByRole('button', { name: 'Book lesson 3' })).toBeVisible();
     if (look.width === 375) await shot(page, `student-lessons-${look.width}-${look.scheme}`);
     await row.getByRole('button', { name: 'Book lesson 3' }).click();
@@ -144,7 +144,7 @@ for (const look of looks) {
     const ava = await open(browser, student('Ava Reed'), look);
     await expect(ava.getByTestId('lessons')).toHaveText('1 lesson done, 3 to go');
     await lessons(ava);
-    await expect(ava.getByRole('listitem').filter({ hasText: 'Lesson 3' })).toContainText('2.5 more hours to do');
+    await expect(ava.getByRole('listitem').filter({ hasText: 'Lesson 3' })).toContainText('2.5 more hours to book');
     await ava.close();
   });
 
@@ -176,7 +176,10 @@ for (const scheme of ['light', 'dark'] as const) {
     const row = list.getByRole('row').filter({ hasText: 'Leo Park' });
     await expect(row).toContainText('4 of 6 hours');
     await expect(row).toContainText('2 lessons done, 1 to go');
-    await expect(list.getByRole('row').filter({ hasText: 'Dana Cole' })).not.toContainText('hour');
+    // Only the progress: the row can also say "Created about 8 hours ago".
+    const columns = await list.getByRole('columnheader').allTextContents();
+    const progress = list.getByRole('row').filter({ hasText: 'Dana Cole' }).getByRole('cell').nth(columns.indexOf('Progress'));
+    await expect(progress).toHaveText('2 lessons done');
     expect(await sideways(list)).toBeLessThanOrEqual(0);
     await shot(list, `list-1366-${scheme}`);
     await list.close();

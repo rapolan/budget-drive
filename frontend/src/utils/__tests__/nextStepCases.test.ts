@@ -18,6 +18,8 @@ interface Case {
   contactedDaysAgo: number | null;
   btw: { status: string; completed: boolean; enrolledDay: number } | null;
   de: { status: string; completed: boolean; mode: 'classroom' | 'online'; days: number } | null;
+  /** Hours at another school (§123). */
+  elsewhere?: number;
   lessons: { day: number; status: Lesson['status'] }[];
   noShowAlert: boolean;
   status: string;
@@ -28,7 +30,7 @@ const CASES: Case[] = JSON.parse(readFileSync(resolve(__dirname, '../../../../ba
 const TODAY = '2027-01-14';
 const NOW = parseLocalDate(TODAY);
 const day = (n: number) => `${addCalendarDays(TODAY, n)}T00:00:00.000Z`;
-const LESSONS_FOR_ALL_HOURS = 3; // 6 hours, two at a time
+const REQUIRED = 6; // hours; each lesson is 2
 
 function build(c: Case) {
   const lessons = c.lessons.map((l, i) => ({ id: `l${i}`, studentId: 's', date: day(l.day), startTime: '09:00:00', status: l.status }) as unknown as Lesson);
@@ -47,7 +49,7 @@ function build(c: Case) {
     lastContactedAt: c.contactedDaysAgo === null ? null : new Date(NOW.getTime() - c.contactedDaysAgo * 24 * 60 * 60 * 1000),
     progress: activeEnrollment && {
       track: adult ? 'lessons' : 'hours', lessonsCompleted: done,
-      percentComplete: adult ? 100 : Math.min(100, Math.round((done / LESSONS_FOR_ALL_HOURS) * 100)),
+      percentComplete: adult ? 100 : Math.min(100, Math.round(((done * 2 + (c.elsewhere ?? 0)) / REQUIRED) * 100)),
     },
   } as unknown as Student;
   return { student, lessons };

@@ -1,17 +1,21 @@
 import React from 'react';
 import { Clock, AlertCircle } from 'lucide-react';
-import type { Student, Lesson } from '@/types';
+import type { Student, Lesson, OtherSchoolHours } from '@/types';
 import { AchievementBadges } from './AchievementBadges';
-import { hoursLine, lessonsLine } from '@/utils/drivingHours';
+import { hoursLine, hoursWords, lessonsLine } from '@/utils/drivingHours';
 import { formatHours } from '@/utils/formatHours';
+import { proofOf, whereWords } from '@/utils/hoursElsewhere';
 import { notCounted } from '@/utils/lessonKind';
 
 interface StudentProgressCardProps {
   student: Student;
   lessons: Lesson[];
+  /** Hours from another school (§123): read only here, so that the hours add up. */
+  elsewhere: OtherSchoolHours[];
+  today: string;
 }
 
-export const StudentProgressCard: React.FC<StudentProgressCardProps> = ({ student, lessons }) => {
+export const StudentProgressCard: React.FC<StudentProgressCardProps> = ({ student, lessons, elsewhere, today }) => {
   const progress = student.progress;
 
   // Lesson-count stats (Completed/Scheduled/Total) are a plain count of the
@@ -86,6 +90,19 @@ export const StudentProgressCard: React.FC<StudentProgressCardProps> = ({ studen
           <p className="mt-1 text-xs text-tx-muted">
             California requires {formatHours(progress.hoursRequired)} behind-the-wheel hours for minors - this is the legally required figure.
           </p>
+        </div>
+      )}
+
+      {elsewhere.length > 0 && (
+        <div>
+          <h3 className="text-sm font-medium text-tx-secondary">Hours at another school</h3>
+          <ul className="mt-1 space-y-1">
+            {elsewhere.map((entry) => (
+              <li key={entry.id} className="break-words text-sm text-tx-primary [overflow-wrap:anywhere]">
+                {hoursWords(entry.hours)}, {whereWords(entry, today)}. {proofOf(entry).onFile}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

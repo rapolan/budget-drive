@@ -145,8 +145,8 @@ describe('generateICSFeed - no "Lesson #N of M" estimate', () => {
 
     await generateICSFeed(INSTRUCTOR_ID, TENANT_ID);
 
-    // instructor, settings, lessons, then guardians/enrollments/lessons/previous note: 7, not 3 + 4 per lesson.
-    expect(mockQuery).toHaveBeenCalledTimes(7);
+    // instructor, settings, lessons, then guardians/enrollments/lessons/hours from another school/previous note: 8, not 3 + 5 per lesson.
+    expect(mockQuery).toHaveBeenCalledTimes(8);
     for (const [, params] of mockQuery.mock.calls.slice(3)) {
       expect(params[0]).toBe(TENANT_ID);
     }

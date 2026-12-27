@@ -219,7 +219,11 @@ export interface StudentBtwEnrollment {
   enrollmentId: string;
   completed: boolean;
   completionDate: string | null;
+  /** Our own hours. */
   hoursCompleted: number;
+  /** Ours and those from elsewhere together (§123); `underRequired` goes by it. */
+  hoursTotal: number;
+  otherSchools: { schoolName: string; hours: number }[];
   hoursRequired: number | null;
   underRequired: boolean;
   lessonsCompleted: number;
@@ -345,6 +349,8 @@ export const certificateStockApi = {
       enrollments: data.enrollments.map((e) => ({
         ...e,
         hoursCompleted: num(e.hoursCompleted),
+        hoursTotal: num(e.hoursTotal),
+        otherSchools: e.otherSchools.map((s) => ({ ...s, hours: num(s.hours) })),
         hoursRequired: e.hoursRequired === null ? null : num(e.hoursRequired),
         lessonsCompleted: num(e.lessonsCompleted),
       })),

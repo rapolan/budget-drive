@@ -13,7 +13,7 @@ import {
   formatWallClockTime12h as formatTime,
 } from '../utils/tenantTime';
 import { coerceFiniteNumber, coerceWholeMinutes } from '../utils/numericCoercion';
-import { lessonsForHours } from './studentProgressService';
+import { lessonsForHours, progressTrackOf } from './studentProgressService';
 
 export interface LessonInviteData {
   lessonId: string;
@@ -28,6 +28,7 @@ export interface LessonInviteData {
   duration: number;   // in minutes
   lessonNumber?: number | null;
   hoursRequired?: number | null;
+  minutesElsewhere?: number; // of those hours, driven at another school (§123)
   standardLessonLengthMinutes: number; // the school's setting
   pickupAddress?: string;
   notes?: string;
@@ -74,7 +75,8 @@ export function generateICSContent(data: LessonInviteData): string {
   // Add lesson number info if available - this is an *estimate* for the
   // invite email's numbering copy, not the student's real progress. See
   // studentProgressService.computeStudentProgress for the single source of
-  // truth on actual progress.
+  // truth on actual progress. Hours from another school are taken off: the
+  // lessons are numbered and counted here.
   //
   // estimatedTotalLessons is a rough estimate, not a hard cap - a
   // reschedule or a student needing extra lessons can legitimately push
@@ -87,7 +89,7 @@ export function generateICSContent(data: LessonInviteData): string {
   const durationMinutes = coerceWholeMinutes(data.duration) ?? 0;
 
   if (lessonNumber && hoursRequired) {
-    const estimatedTotalLessons = lessonsForHours(hoursRequired, data.standardLessonLengthMinutes);
+    const estimatedTotalLessons = lessonsForHours(hoursRequired, data.standardLessonLengthMinutes, data.minutesElsewhere);
     descriptionParts.push(
       lessonNumber <= estimatedTotalLessons
         ? `Lesson: ${lessonNumber} of ${estimatedTotalLessons}`
@@ -344,6 +346,9 @@ interface LessonInviteRow {
   student_name: string;
   student_phone: string | null;
   hours_required: string | number | null;
+  date_of_birth: Date | null;
+  track_override: 'hours' | 'lessons' | null;
+  minutes_elsewhere: string | number;
   instructor_name: string;
   instructor_email: string;
   tenant_name: string | null;
@@ -377,6 +382,10 @@ export async function sendLessonInviteForLesson(
         s.full_name as student_name,
         s.phone as student_phone,
         e.hours_required,
+        s.date_of_birth,
+        e.track_override,
+        (SELECT COALESCE(SUM(h.minutes), 0) FROM other_school_hours h
+          WHERE h.enrollment_id = e.id AND h.tenant_id = l.tenant_id AND h.removed_at IS NULL) AS minutes_elsewhere,
         i.full_name as instructor_name,
         i.email as instructor_email,
         t.name as tenant_name
@@ -398,6 +407,7 @@ export async function sendLessonInviteForLesson(
 
     const tenantSettings = await getTenantSettings(tenantId);
     const timezone = resolveTenantTimezone(tenantSettings?.timezone);
+    const countsHours = progressTrackOf({ dateOfBirth: lesson.date_of_birth, trackOverride: lesson.track_override }, timezone) === 'hours';
 
     // Build invite data. lesson_date is read as text in SQL (`date::text`),
     // never as a pg Date - pg parses a `date` column at midnight in the Node
@@ -418,6 +428,7 @@ export async function sendLessonInviteForLesson(
       duration: coerceWholeMinutes(lesson.duration) ?? 0,
       lessonNumber: coerceFiniteNumber(lesson.lesson_number) ?? null,
       hoursRequired: coerceFiniteNumber(lesson.hours_required) ?? null,
+      minutesElsewhere: countsHours ? coerceFiniteNumber(lesson.minutes_elsewhere) ?? 0 : 0,
       standardLessonLengthMinutes: tenantSettings?.standardLessonLengthMinutes ?? 120,
       pickupAddress: lesson.pickup_address ?? undefined,
       notes: lesson.notes ?? undefined,

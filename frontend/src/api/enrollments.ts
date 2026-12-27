@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import type { Enrollment, ApiResponse, ProgramType, Student, PaymentArrangement, PaymentStatus } from '@/types';
+import type { Enrollment, ApiResponse, ProgramType, Student, PaymentArrangement, PaymentStatus, ProofKind } from '@/types';
 
 export interface CreateEnrollmentInput {
   programType: ProgramType;
@@ -38,6 +38,16 @@ export interface EnrollInBtwInput {
     date?: string;
     provider?: string;
   };
+}
+
+/** Driving hours a student did at another school, as the form sends them (§123). */
+export interface OtherSchoolHoursInput {
+  schoolName: string;
+  hours: number;
+  proofDate: string;
+  proofKind: ProofKind;
+  /** "I have seen the proof and a copy is in our files": refused without it. */
+  proofSeen: boolean;
 }
 
 export const enrollmentsApi = {
@@ -131,6 +141,15 @@ export const enrollmentsApi = {
       }
       throw err;
     }
+  },
+
+  // Hours from another school (§123): added, or marked removed, never changed.
+  addOtherSchoolHours: async (id: string, data: OtherSchoolHoursInput) => {
+    await apiClient.post(`/enrollments/${id}/other-school-hours`, data);
+  },
+
+  removeOtherSchoolHours: async (id: string, entryId: string) => {
+    await apiClient.post(`/enrollments/${id}/other-school-hours/${entryId}/remove`);
   },
 
   // Payment arrangement marker (payments-adjustments) - owner/admin only

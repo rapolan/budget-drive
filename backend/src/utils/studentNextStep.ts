@@ -110,6 +110,8 @@ function followUp(facts: NextStepFacts): Dated | null {
     if (ms < CONTACT_GRACE_DAYS * 24 * 60 * 60 * 1000) return null;
   }
   if (lessons.total === 0) {
+    // Every hour at another school (§123): nothing to book, so nothing to call about.
+    if (btw.hoursDone) return null;
     const days = daysBetweenTenantDates(btw.enrollmentDate, today);
     return days > NEW_STUDENT_DAYS
       ? { reason: { code: 'no_lessons', date: btw.enrollmentDate, days }, since: btw.enrollmentDate }

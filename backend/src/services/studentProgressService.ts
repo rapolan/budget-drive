@@ -16,7 +16,8 @@
  * actually booked. A completed enrollment short-circuits both.
  *
  * Only lessons that count as driving are counted, in hours and in lessons, on
- * both tracks (utils/drivingLessons.ts, docs/ARCHITECTURE.md §121).
+ * both tracks (utils/drivingLessons.ts, docs/ARCHITECTURE.md §121). Hours from
+ * another school (§123) count as hours done and never as lessons.
  */
 
 import { Student, Enrollment, Lesson, StudentProgress } from '../types';
@@ -29,6 +30,11 @@ export type { ProgressTrack, StudentProgress } from '../types';
 // enrollment's program fields, not read from the enrollment itself.
 type ProgressStudentInput = Pick<Student, 'dateOfBirth'> &
   Pick<Enrollment, 'hoursRequired' | 'completed' | 'completedAt' | 'completionReason' | 'trackOverride'>;
+
+/** The minutes driven at another school that count (§123). Required: a caller that doesn't load them doesn't compile. */
+interface ElsewhereInput {
+  minutesElsewhere: number;
+}
 
 // The kind is required: a caller that doesn't read it doesn't compile.
 type ProgressLessonInput = Pick<Lesson, 'status' | 'duration' | 'lessonType'>;
@@ -72,8 +78,12 @@ const minutesOf = (hours: number): number => Math.round(hours * 60);
 /** How many of the school's standard lessons it takes to drive this many minutes. */
 const lessonsFor = (minutes: number, standardLessonLengthMinutes: number): number => Math.ceil(minutes / standardLessonLengthMinutes);
 
-/** The number of standard lessons a whole program takes: for the lesson invite, which has no progress to go by. */
-export const lessonsForHours = (hours: number, standardLessonLengthMinutes: number): number => lessonsFor(minutesOf(hours), standardLessonLengthMinutes);
+/**
+ * The number of standard lessons a whole program takes here, without what was
+ * driven at another school: for the lesson invite, which has no progress to go by.
+ */
+export const lessonsForHours = (hours: number, standardLessonLengthMinutes: number, minutesElsewhere = 0): number =>
+  lessonsFor(Math.max(0, minutesOf(hours) - minutesElsewhere), standardLessonLengthMinutes);
 
 /**
  * The minutes of the driving lessons with this status, down to the whole minute.
@@ -83,8 +93,22 @@ export const lessonsForHours = (hours: number, standardLessonLengthMinutes: numb
 const minutesIn = (drives: ProgressLessonInput[], status: Lesson['status']): number =>
   Math.floor(drives.filter(l => l.status === status).reduce((sum, l) => sum + Number(l.duration), 0));
 
+/**
+ * What a program that isn't completed is counted in. A persisted track override
+ * pins it regardless of age. Otherwise it comes live from the age; a missing
+ * date of birth means hours.
+ */
+export function progressTrackOf(
+  student: Pick<Student, 'dateOfBirth'> & Pick<Enrollment, 'trackOverride'>,
+  timezone: string = DEFAULT_TENANT_TIMEZONE
+): 'hours' | 'lessons' {
+  if (student.trackOverride === 'hours' || student.trackOverride === 'lessons') return student.trackOverride;
+  const age = calculateAge(student.dateOfBirth, timezone);
+  return age === null || age < 18 ? 'hours' : 'lessons';
+}
+
 export function computeStudentProgress(
-  student: ProgressStudentInput,
+  student: ProgressStudentInput & ElsewhereInput,
   allLessons: ProgressLessonInput[],
   standardLessonLengthMinutes: number = 120,
   timezone: string = DEFAULT_TENANT_TIMEZONE
@@ -105,20 +129,10 @@ export function computeStudentProgress(
 
   const lessons = allLessons.filter(l => countsAsDriving(l.lessonType));
 
-  // 2. A persisted track override pins the track regardless of age.
-  // 3. Otherwise derive live from age; missing DOB defaults to HOURS track.
-  const age = calculateAge(student.dateOfBirth, timezone);
-  const isMinor = age === null || age < 18;
-  const track: 'hours' | 'lessons' =
-    student.trackOverride === 'hours' || student.trackOverride === 'lessons'
-      ? student.trackOverride
-      : isMinor
-      ? 'hours'
-      : 'lessons';
-
-  if (track === 'hours') {
-    // Every hour that counts as done is added up here, and only here.
-    const done = minutesIn(lessons, 'completed');
+  if (progressTrackOf(student, timezone) === 'hours') {
+    // Every hour that counts as done is added up here, and only here: our own
+    // lessons, and what was driven at another school.
+    const done = minutesIn(lessons, 'completed') + student.minutesElsewhere;
     const scheduled = minutesIn(lessons, 'scheduled');
     // A numeric column too. Missing or 0: nothing to reach, so never done by itself.
     const hoursRequired = Number(student.hoursRequired) || 0;
@@ -130,6 +144,7 @@ export function computeStudentProgress(
     return {
       track: 'hours',
       hoursCompleted,
+      hoursElsewhere: round2(student.minutesElsewhere / 60),
       hoursRequired,
       hoursScheduled: round2(scheduled / 60),
       hoursToDo: round2(toDo / 60),

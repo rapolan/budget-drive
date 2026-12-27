@@ -245,7 +245,7 @@ const Loaded: React.FC<Pick<StudentRecordProps, 'back' | 'beside' | 'onDeleted'>
     pageRef, today, viewer, findNow,
     // Whatever was saved in there, this page and the Students list both read it again.
     onClosed: () => {
-      for (const key of ['students', 'lessons', 'payments', 'fee-flags', 'guardians', 'dashboard']) void queryClient.invalidateQueries({ queryKey: [key] });
+      for (const key of ['students', 'lessons', 'payments', 'fee-flags', 'guardians', 'dashboard', 'certificate-stock', 'approvals']) void queryClient.invalidateQueries({ queryKey: [key] });
     },
     onDeleted: () => {
       markDeleted(queryClient, student.id);
@@ -273,6 +273,7 @@ const Loaded: React.FC<Pick<StudentRecordProps, 'back' | 'beside' | 'onDeleted'>
   // Archived: the record is closed, and restored first (the Balance box's rule, §67).
   const mayPay = canWrite && canSeeMoney && !archived;
   const mayBook = canWrite && !archived;
+  const running = !archived && student.activeEnrollment?.status === 'active' && !student.activeEnrollment.completed ? student.activeEnrollment : undefined;
 
   const mark = (lesson: Lesson, how: Omit<MarkRequest, 'lesson'>) =>
     show({ kind: 'mark', student, request: { ...how, lesson: { ...lesson, student: name, instructor: parts.instructorName(lesson) ?? '' } } });
@@ -291,7 +292,11 @@ const Loaded: React.FC<Pick<StudentRecordProps, 'back' | 'beside' | 'onDeleted'>
   const common = { student, parts, today };
   const bodies: Record<PartName, React.ReactNode> = {
     Lessons: (
-      <LessonsPart {...common} clock={clock} canWrite={canWrite} all={allLessons} movedElsewhere={nextToMove?.id} onReschedule={(lesson) => forms.moveLesson(student, lesson)} onMark={(lesson) => mark(lesson, {})} onBook={book} />
+      <LessonsPart {...common} clock={clock} canWrite={canWrite} all={allLessons} movedElsewhere={nextToMove?.id} onReschedule={(lesson) => forms.moveLesson(student, lesson)} onMark={(lesson) => mark(lesson, {})} onBook={book}
+        // Only for whom hours are counted, and while the program runs (§123).
+        onAddHours={canWrite && running && student.progress?.track === 'hours' ? () => show({ kind: 'addHours', student, enrollmentId: running.id }) : undefined}
+        onRemoveHours={canWrite && running ? (entry) => show({ kind: 'removeHours', student, enrollmentId: running.id, entry }) : undefined}
+      />
     ),
     Payments: (
       <PaymentsPart

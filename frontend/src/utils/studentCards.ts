@@ -217,7 +217,7 @@ export function cardView(student: OverviewStudent, today: string, viewer: Viewer
   const lessons =
     shown.unit !== 'hours' ? null
     : lifecycleStatus === 'active' ? lessonsLine(student.progress!)
-    : lessonsDone(student.progress!.lessonsCompleted ?? 0);
+    : lessonsDone(student.progress!.lessonsCompleted ?? 0, student.progress!.hoursElsewhere);
   return {
     name: studentName(student),
     ring: shown,
