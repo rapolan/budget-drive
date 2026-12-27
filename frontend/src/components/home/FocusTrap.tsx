@@ -40,6 +40,9 @@ export const FocusTrap: React.FC<FocusTrapProps> = ({ label, onEscape, fallbackR
       // Once React has taken this, and any row that was just dealt with, away.
       setTimeout(() => {
         if (dialog?.isConnected || focusedOnStart()) return;
+        // Another dialog opened in its place, and has the focus already.
+        const next = document.activeElement?.closest('[role="dialog"]');
+        if (next && !next.contains(opener)) return;
         if (opener?.isConnected && opener !== document.body) opener.focus({ preventScroll: still });
         else if (document.activeElement === document.body) fallbackRef.current?.focus({ preventScroll: true });
       });

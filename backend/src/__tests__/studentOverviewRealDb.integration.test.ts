@@ -658,7 +658,7 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
     const rows = await everyPage(big, '', 100);
     expect(rows).toHaveLength(byId.size);
     for (const row of rows) {
-      const { nextStep: _1, attention: _2, reason: _3, nextLesson: _4, group: _5, noShowAlert: _6, scheduledLessons: _7, scheduledDrivingLessons: _8, ...rest } = row;
+      const { nextStep: _1, attention: _2, reason: _3, nextLesson: _4, group: _5, noShowAlert: _6, scheduledLessons: _7, scheduledDrivingLessons: _8, canDelete: _9, ...rest } = row;
       expect(rest).toEqual(byId.get(row.id));
     }
   });
@@ -775,9 +775,11 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
     it.each(['owner', 'admin', 'staff', 'viewer'] as const)('%s reads it, as in GET /students', async (role) => {
       if (!TEST_DATABASE_URL) return;
       const [row] = tableRows.values();
+      const { canDelete, ...everyones } = row;
       const res = await one(table, row.id, role);
       expect(res.status).toBe(200);
-      expect(res.body.data).toEqual(row);
+      // Who can be deleted is for the owner and the admins (§126).
+      expect(res.body.data).toEqual(role === 'owner' || role === 'admin' ? { ...everyones, canDelete } : everyones);
     });
 
     it('another school’s student, an unknown id and a deleted one are the same 404, and change nothing', async () => {

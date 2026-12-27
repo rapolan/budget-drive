@@ -112,6 +112,12 @@ export const getAllStudents = asyncHandler(async (req: Request, res: Response) =
   });
 });
 
+/** Who asks for the overview: only owner and admin hear who can be deleted. */
+const overviewViewer = ({ user }: Request) =>
+  user?.role === 'instructor'
+    ? { instructor: { instructorId: user.instructorId } }
+    : { mayDelete: user?.role === 'owner' || user?.role === 'admin' };
+
 /**
  * @route   GET /api/v1/students/overview
  * @desc    The Students page (docs/ARCHITECTURE.md §108): one page of rows,
@@ -140,7 +146,7 @@ export const getStudentOverview = asyncHandler(async (req: Request, res: Respons
   const { rows, total, counts } = await studentOverviewService.getStudentOverview(
     tenantId,
     { status, step, program, only, group, sort, page, limit },
-    isInstructor ? { instructor: { instructorId: req.user?.instructorId } } : {}
+    overviewViewer(req)
   );
   const students = rows.map((r) => r.student);
   const shown = isInstructor ? await studentsForInstructor(tenantId, students) : students;
@@ -166,7 +172,7 @@ export const getOverviewOfStudent = asyncHandler(async (req: Request, res: Respo
   const row = await studentOverviewService.getOverviewOfStudent(
     tenantId,
     req.params.id,
-    isInstructor ? { instructor: { instructorId: req.user?.instructorId } } : {}
+    overviewViewer(req)
   );
   if (!row) {
     throw new AppError('Student not found', 404);

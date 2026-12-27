@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  asked, book, btw, call, change, fee, feeFlag, guardian, installSchool, lesson, lessonOn, minor, money, openAt, pay, quiet, removeSchool, row, school, sent, setWidth, writes,
+  asked, book, btw, call, change, fee, feeFlag, guardian, installSchool, lesson, lessonOn, menuButton, menuButtons, minor, money, openAt, pay, quiet, removeSchool, row, school, sent, setWidth, writes,
   type Row,
 } from '@/test/studentsPage';
 import type { HomeRole } from '@/test/homePage';
@@ -95,7 +95,7 @@ const open = async (at: Parameters<typeof openAt>[1] = '/students') => {
 beforeEach(() => {
   installSchool();
   setWidth(1366);
-  school.rows = cast();
+  school.rows = cast().map((r) => ({ ...r, canDelete: true }));
   school.guardians[idOf('Priya Anand')] = [guardian('Asha', '(555) 010-0009', { isPrimary: true })];
   school.fees[idOf('Priya Anand')] = [feeFlag(50)];
   school.lessons[idOf('Priya Anand')] = [lesson('2026-12-26', 'scheduled'), lesson('2026-12-19', 'completed')];
@@ -439,17 +439,17 @@ describe('the student, beside the list', () => {
   });
 
   it.each<[HomeRole, string[], string[]]>([
-    ['owner', ['Take a payment', 'Book a lesson', 'Edit notes', 'Refund credit'], ['Delete', 'Waive fees', 'Mark fees paid', 'Edit']],
-    ['admin', ['Take a payment', 'Book a lesson', 'Edit notes', 'Refund credit'], ['Delete', 'Waive fees', 'Mark fees paid', 'Edit']],
-    ['staff', ['Take a payment', 'Book a lesson', 'Edit notes', 'Request credit refund'], ['Mark fees paid', 'Edit']],
+    ['owner', ['Take a payment', 'Book a lesson', 'Edit notes', 'Refund credit'], ['Waive', 'Mark paid', 'Edit contact info']],
+    ['admin', ['Take a payment', 'Book a lesson', 'Edit notes', 'Refund credit'], ['Waive', 'Mark paid', 'Edit contact info']],
+    ['staff', ['Take a payment', 'Book a lesson', 'Edit notes', 'Request credit refund'], ['Mark paid', 'Edit contact info']],
   ])('%s sees what they may do', async (role, buttons, menu) => {
     school.role = role;
     await pick('Priya Anand');
     for (const name of buttons) expect(within(right()).getByRole('button', { name })).toBeInTheDocument();
     await press(within(right()).getByRole('button', { name: 'More actions for Priya Anand' }));
-    const items = screen.getAllByRole('menuitem').map((i) => i.textContent);
+    const items = menuButtons();
     expect(items).toEqual(expect.arrayContaining(menu));
-    if (role === 'staff') for (const no of ['Delete', 'Waive fees', 'Drop student']) expect(items).not.toContain(no);
+    if (role === 'staff') for (const no of ['Delete', 'Waive', 'Drop student']) expect(items).not.toContain(no);
     expect(school.refused).toEqual([]);
   });
 
@@ -565,7 +565,7 @@ describe('who stays open', () => {
   const remove = async (name: string) => {
     school.after[`DELETE /students/${idOf(name)}`] = () => { school.rows = school.rows.filter((r) => r.fullName !== name); };
     await press(button(`More actions for ${name}`));
-    await press(screen.getByRole('menuitem', { name: 'Delete' }));
+    await press(menuButton('Delete'));
     await press(await screen.findByRole('button', { name: /^Delete/ }));
   };
 

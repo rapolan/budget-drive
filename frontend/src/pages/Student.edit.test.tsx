@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  add, btw, change, findCard, guardian, installSchool, lesson, minor, openAt, removeSchool, row, school, sent, setWidth, writes, type Row,
+  add, btw, change, findCard, guardian, installSchool, lesson, menuButton, menuButtons, minor, openAt, removeSchool, row, school, sent, setWidth, writes, type Row,
 } from '@/test/studentsPage';
 import { StudentPage } from './Student';
 import { StudentsPage } from './Students';
@@ -240,7 +240,7 @@ describe('a save sends what changed, and no more', () => {
     openAt(pages, '/students');
     await findCard('Mia Minor');
     await press(button('More actions for Mia Minor'));
-    await press(screen.getByRole('menuitem', { name: 'Edit' }));
+    await press(menuButton('Edit contact info'));
     type(box('First name', 'Student'), 'Maya');
     await save();
     await findCard('Maya Minor');
@@ -652,14 +652,14 @@ describe('what opens a panel', () => {
     expect(box('Birth date')).toHaveValue('');
   });
 
-  it('Edit in the menu: contact; Full form: the form', async () => {
+  it('Edit contact info in the menu: contact; Full record: the form', async () => {
     await open();
     await press(button('More actions for Mia Minor'));
-    await press(screen.getByRole('menuitem', { name: 'Edit' }));
+    await press(menuButton('Edit contact info'));
     expect(panel('Contact and address')).toBeInTheDocument();
     await press(button('Close'));
     await press(button('More actions for Mia Minor'));
-    await press(screen.getByRole('menuitem', { name: 'Full form' }));
+    await press(menuButton('Full record'));
     expect(screen.getByTestId('record')).toHaveAttribute('data-tab', 'details');
   });
 
@@ -679,7 +679,7 @@ describe('what opens a panel', () => {
     await open(mia({ dateOfBirth: null, ...add('no_birth_date') }));
     expect(screen.queryByRole('button', { name: /^(Edit|Add)/ })).toBeNull();
     await press(button('More actions for Mia Minor'));
-    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Call, text or email']);
+    expect(menuButtons()).toEqual(['Call', 'Text', 'Email']);
   });
 });
 
@@ -696,17 +696,17 @@ describe('the small fixes on the page', () => {
     if (n > 0) expect(document.body).not.toHaveTextContent('No lessons yet');
   });
 
-  it('Book lesson is not in the menu of an archived student, on both pages', async () => {
+  it('Book a lesson is not in the menu of an archived student, on both pages', async () => {
     const archived = ada({ lifecycleStatus: 'archived', group: null, archivedAt: '2026-01-15T00:00:00.000Z' });
     await open(archived);
     await press(button('More actions for Ada Adult'));
-    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).not.toContain('Book lesson');
+    expect(menuButtons()).not.toContain('Book a lesson');
     cleanup();
     sessionStorage.setItem('students-filters', JSON.stringify({ status: 'archived' }));
     openAt(pages, '/students');
     await findCard('Ada Adult');
     await press(button('More actions for Ada Adult'));
-    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).not.toContain('Book lesson');
+    expect(menuButtons()).not.toContain('Book a lesson');
   });
 
   it('on a laptop: Lessons, Notes, Payments and History on the left', async () => {

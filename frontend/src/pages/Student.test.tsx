@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  add, asked, book, btw, hours, call, classroom, enrollment, fee, feeFlag, finish, guardian, installSchool, lesson, lessonOn, minor, money, openAt, online, pay, payment, quiet,
+  add, asked, book, btw, hours, call, classroom, enrollment, fee, feeFlag, finish, guardian, installSchool, lesson, lessonOn, menuButton, menuButtons, minor, money, openAt, online, pay, payment, quiet,
   removeSchool, row, school, sent, setWidth, writes, findCard, type Row,
 } from '@/test/studentsPage';
 import { StudentPage } from './Student';
@@ -494,16 +494,16 @@ describe('the rest of it', () => {
 });
 
 describe('who sees what', () => {
-  const everything = () => mia({ ...fee(50), balance: money({ credit: 300 }), noShowAlert: { notificationId: 'n-1', date: '2026-12-14' }, ...btw(3, 3), scheduledLessons: 0, nextLesson: null });
+  const everything = () => mia({ ...fee(50), balance: money({ credit: 300 }), noShowAlert: { notificationId: 'n-1', date: '2026-12-14' }, ...btw(3, 3), scheduledLessons: 0, nextLesson: null, canDelete: true });
   const menu = async () => {
     await press(button('More actions for Mia Minor'));
-    return screen.getAllByRole('menuitem').map((i) => i.textContent);
+    return menuButtons();
   };
   it.each([
-    ['owner', ['Edit', 'Book lesson', 'Call, text or email', 'Mark complete', 'Mark fees paid', 'Waive fees', 'Full form', 'Drop student', 'Delete']],
-    ['admin', ['Edit', 'Book lesson', 'Call, text or email', 'Mark complete', 'Mark fees paid', 'Waive fees', 'Full form', 'Drop student', 'Delete']],
-    ['staff', ['Edit', 'Book lesson', 'Call, text or email', 'Mark fees paid', 'Full form']],
-    ['viewer', ['Call, text or email']],
+    ['owner', ['Mark complete', 'Waive', 'Mark paid', 'Call', 'Text', 'Email', 'Edit contact info', 'Full record', 'No-show follow-up', 'Drop student', 'Delete']],
+    ['admin', ['Mark complete', 'Waive', 'Mark paid', 'Call', 'Text', 'Email', 'Edit contact info', 'Full record', 'No-show follow-up', 'Drop student', 'Delete']],
+    ['staff', ['Mark paid', 'Call', 'Text', 'Email', 'Edit contact info', 'Full record', 'No-show follow-up']],
+    ['viewer', ['Call', 'Text', 'Email']],
   ] as const)('%s: the menu of the list', async (role, items) => {
     school.role = role;
     await open(everything());
@@ -515,7 +515,7 @@ describe('who sees what', () => {
     await open(mia());
     await settled();
     await press(button('More actions for Mia Minor'));
-    await press(screen.getByRole('menuitem', { name: 'Archive or hold' }));
+    await press(menuButton('Archive or hold'));
     expect(screen.getByTestId('record')).toHaveAttribute('data-tab', 'progress');
   });
 
@@ -646,9 +646,9 @@ describe('a double click sends one request', () => {
   });
 
   it('Delete', async () => {
-    await open(nora());
+    await open(nora({ canDelete: true }));
     await press(button('More actions for Nora Hayes'));
-    await press(screen.getByRole('menuitem', { name: 'Delete' }));
+    await press(menuButton('Delete'));
     expect(await twice(() => button('Delete permanently'))).toEqual(['DELETE /students/s-nora-hayes']);
   });
 });
@@ -667,12 +667,12 @@ describe('what refreshes', () => {
   });
 
   it('after Delete the person is back at the students', async () => {
-    await open(nora());
+    await open(nora({ canDelete: true }));
     school.after['DELETE /students/s-nora-hayes'] = () => {
       school.rows = [];
     };
     await press(button('More actions for Nora Hayes'));
-    await press(screen.getByRole('menuitem', { name: 'Delete' }));
+    await press(menuButton('Delete'));
     await press(within(document.querySelector<HTMLElement>('[data-modal]')!).getByRole('button', { name: /^Delete/ }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Students' })).toBeInTheDocument();
   });

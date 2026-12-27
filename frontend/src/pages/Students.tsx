@@ -186,7 +186,10 @@ const StudentList: React.FC = () => {
   // ---- What each student shows -----------------------------------------------
 
   const program = filters.program === 'all' ? undefined : filters.program;
-  const shown = (student: OverviewStudent): ShownStudent => ({ student, view: cardView(student, today ?? '', viewer, program), menu: menuFor(student) });
+  const shown = (student: OverviewStudent): ShownStudent => {
+    const view = cardView(student, today ?? '', viewer, program);
+    return { student, view, menu: menuFor(student, view) };
+  };
   const actions: ListActions = { onOpen: canWrite ? (student) => openStudent(student.id) : undefined, onStep: step };
   const cards = (students: OverviewStudent[]) => (
     <ul className={GRID}>{students.map((s) => <StudentCard key={s.id} {...shown(s)} {...actions} />)}</ul>

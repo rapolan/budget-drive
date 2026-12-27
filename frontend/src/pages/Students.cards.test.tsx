@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  TODAY, add, asked, book, btw, call, card, change, classroom, fee, findCard, finish, hours, guardian, inSection, installSchool, lastAsked, lessonOn, minor, money,
+  TODAY, add, asked, book, btw, call, card, change, classroom, fee, findCard, finish, hours, guardian, inSection, installSchool, lastAsked, lessonOn, menuButton, menuButtons, minor, money,
   nameButton, online, openStudents, pay, quiet, removeSchool, row, school, section, sent, setWidth, writes, type Row,
 } from '@/test/studentsPage';
 import { StudentsPage } from './Students';
@@ -38,11 +38,11 @@ const step = (word: string, name: string) => within(card(name)).getByRole('butto
 const menu = async (name: string) => {
   await findCard(name);
   await press(button(`More actions for ${name}`));
-  return screen.getAllByRole('menuitem').map((i) => i.textContent);
+  return menuButtons();
 };
 const choose = async (name: string, item: string) => {
   await menu(name);
-  await press(screen.getByRole('menuitem', { name: item }));
+  await press(menuButton(item));
 };
 /** The student's own page (§111) took the place of the list. */
 const theirPage = (name: string) => expect(screen.getByTestId('student-page')).toHaveTextContent(`Page of ${name}`);
@@ -458,9 +458,9 @@ describe('the filters', () => {
     expect(card(name).outerHTML).not.toMatch(/status-warning/);
     expect(within(card(name)).getAllByRole('button')).toHaveLength(2);
     const items = await menu(name);
-    expect(items).toEqual(expect.arrayContaining(['Edit', 'Full form', 'Delete']));
+    expect(items).toEqual(expect.arrayContaining(['Edit contact info', 'Full record']));
     // Archived: restored first (§112).
-    expect(items.includes('Book lesson')).toBe(word !== 'Archived');
+    expect(items.includes('Book a lesson')).toBe(word !== 'Archived');
     // The button says what is chosen, in words and with a mark.
     await user().keyboard('{Escape}');
     expect(button(`Filters: ${word}`)).toContainElement(screen.getByTestId('filter-mark'));
@@ -896,7 +896,7 @@ describe('a double click sends one request (fix/complete-once)', () => {
 });
 
 describe('every action the two old views had is still there', () => {
-  const everything = () => row('Ada Adult', { ...fee(40), ...btw(2, 2, 'lessons') });
+  const everything = () => row('Ada Adult', { ...fee(40), ...btw(2, 2, 'lessons'), canDelete: true });
 
   it.each(['Cards', 'List'])('%s: owner and admin', async (view) => {
     for (const role of ['owner', 'admin'] as const) {
@@ -905,7 +905,7 @@ describe('every action the two old views had is still there', () => {
       localStorage.setItem('students_view', view.toLowerCase());
       school.rows = [everything()];
       open();
-      expect(await menu('Ada Adult')).toEqual(['Edit', 'Book lesson', 'Call, text or email', 'Mark complete', 'Mark fees paid', 'Waive fees', 'Full form', 'Drop student', 'Delete']);
+      expect(await menu('Ada Adult')).toEqual(['Mark complete', 'Waive', 'Mark paid', 'Call', 'Text', 'Email', 'Book a lesson', 'Edit contact info', 'Full record', 'Drop student', 'Delete']);
       cleanup();
     }
   });
@@ -915,7 +915,7 @@ describe('every action the two old views had is still there', () => {
     localStorage.setItem('students_view', view.toLowerCase());
     school.rows = [everything(), row('Owen Diaz', finish(minor))];
     open();
-    expect(await menu('Ada Adult')).toEqual(['Edit', 'Book lesson', 'Call, text or email', 'Mark fees paid', 'Full form']);
+    expect(await menu('Ada Adult')).toEqual(['Mark paid', 'Call', 'Text', 'Email', 'Book a lesson', 'Edit contact info', 'Full record']);
     // Completing is the owner's and the admins': said, but no button.
     expect(card('Owen Diaz')).toHaveTextContent('All hours done');
     expect(within(card('Owen Diaz')).queryByRole('button', { name: /finish/i })).toBeNull();
@@ -939,8 +939,8 @@ describe('every action the two old views had is still there', () => {
   it('a student in both programs can be marked complete in each', async () => {
     school.rows = [row('Bo Both', { ...online(12), ...btw(2, 2, 'lessons') })];
     open();
-    expect(await menu('Bo Both')).toEqual(expect.arrayContaining(['Mark behind the wheel complete', 'Mark driver education complete']));
-    await press(screen.getByRole('menuitem', { name: 'Mark driver education complete' }));
+    expect(await menu('Bo Both')).toEqual(expect.arrayContaining(['Mark complete, behind the wheel', 'Mark complete, driver education']));
+    await press(menuButton('Mark complete, driver education'));
     await press(within(await dialog('Mark Bo Both complete?')).getByRole('button', { name: 'Confirm complete' }));
     await waitFor(() => expect(writes()).toEqual(['POST /enrollments/de-1/complete']));
   });
@@ -948,30 +948,26 @@ describe('every action the two old views had is still there', () => {
   it('each one opens what it opened before', async () => {
     school.rows = [everything()];
     open();
-    await choose('Ada Adult', 'Full form');
+    await choose('Ada Adult', 'Full record');
     expect(screen.getByTestId('record')).toHaveAttribute('data-tab', 'details');
     await press(button('Close record'));
-    await waitFor(() => expect(nameButton('Ada Adult')).toHaveFocus());
-    await choose('Ada Adult', 'Book lesson');
+    await waitFor(() => expect(button('More actions for Ada Adult')).toHaveFocus());
+    await choose('Ada Adult', 'Book a lesson');
     expect(screen.getByText('Booking for Ada Adult')).toBeInTheDocument();
     await press(button('Cancel booking'));
-    await choose('Ada Adult', 'Waive fees');
+    await choose('Ada Adult', 'Waive');
     expect(screen.getByTestId('record')).toHaveAttribute('data-tab', 'progress');
     await press(button('Close record'));
-    await choose('Ada Adult', 'Mark fees paid');
+    await choose('Ada Adult', 'Mark paid');
     expect(await screen.findByRole('heading', { name: 'Mark fees paid' })).toBeInTheDocument();
     await press(button('Not yet'));
-    await choose('Ada Adult', 'Call, text or email');
-    const panel = await dialog('Contact Ada Adult');
-    expect(within(panel).getAllByRole('link')).toHaveLength(3);
-    expect(within(panel).queryByRole('button', { name: 'Mark as contacted' })).toBeNull();
     expect(writes()).toEqual([]);
   });
 
   it('no Drop student where the server says it does not apply', async () => {
     school.rows = [row('Ada Adult', { closeOutAvailable: false })];
     open();
-    expect(await menu('Ada Adult')).toEqual(['Edit', 'Book lesson', 'Call, text or email', 'Mark complete', 'Full form', 'Delete'].filter((i) => i !== 'Mark complete'));
+    expect(await menu('Ada Adult')).toEqual(['Call', 'Text', 'Email', 'Book a lesson', 'Edit contact info', 'Full record']);
   });
 
   it('the More button and the step are each at least 44px', async () => {
@@ -1111,7 +1107,7 @@ describe('who sees what', () => {
     school.rows = everyKind();
     open();
     expect(await findCard('Eli Foster')).toHaveTextContent('Owes $150');
-    await choose('Eli Foster', 'Full form');
+    await choose('Eli Foster', 'Full record');
     expect(screen.getByTestId('record')).toHaveAttribute('data-money', 'true');
     expect(screen.getByTestId('record')).toHaveAttribute('data-close-out', String(role !== 'staff'));
   });
@@ -1131,7 +1127,7 @@ describe('who sees what', () => {
     expect(within(panel).getByRole('link', { name: 'Call Zoe Adams' })).toBeInTheDocument();
     expect(within(panel).queryByRole('button', { name: /contacted|dismiss/i })).toBeNull();
     await user().keyboard('{Escape}');
-    expect(await menu('Layla Cook')).toEqual(['Call, text or email']);
+    expect(await menu('Layla Cook')).toEqual(['Call', 'Text', 'Email']);
     expect(school.refused).toEqual([]);
     expect(writes()).toEqual([]);
   });

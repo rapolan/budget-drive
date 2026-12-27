@@ -5,7 +5,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { book, btw, card, fee, findCard, inSection, installSchool, minor, openStudents, removeSchool, row, school, sent, writes } from '@/test/studentsPage';
+import { book, btw, card, fee, findCard, inSection, installSchool, menuButton, minor, openStudents, removeSchool, row, school, sent, writes } from '@/test/studentsPage';
 import { StudentsPage } from './Students';
 
 vi.mock('@/contexts/AuthContext', async () => (await import('@/test/studentsPage')).authContext);
@@ -29,7 +29,7 @@ const JANE = { id: 'guardian-1', tenantId: 't', firstName: 'Jane', lastName: 'Do
 
 beforeEach(() => {
   installSchool();
-  school.rows = [row('Jessica Park')];
+  school.rows = [row('Jessica Park', { canDelete: true })];
   school.answers['GET /guardians'] = [JANE];
   school.answers['GET /guardians/guardian-1'] = JANE;
 });
@@ -138,7 +138,7 @@ describe('the record', () => {
     open();
     await findCard('Jessica Park');
     await press(button('More actions for Jessica Park'));
-    await press(screen.getByRole('menuitem', { name: 'Full form' }));
+    await press(menuButton('Full record'));
     const record = (await screen.findByLabelText('Close modal')).closest('div')!.parentElement!;
     await waitFor(() => expect(sent('GET /lessons/student/s-jessica-park/most-recent')).toHaveLength(1));
     await press(await within(record).findByRole('button', { name: /book lesson/i }));
@@ -151,13 +151,13 @@ describe('the record', () => {
     ['dropped', 'Dropped', 'text-status-warning-text'],
     ['completed', 'Completed', 'text-status-success-text'],
     ['archived', 'Archived', 'text-primary'],
-  ])('Full form on a student (%s) opens the record with that status in its header', async (status, label, tone) => {
+  ])('Full record on a student (%s) opens the record with that status in its header', async (status, label, tone) => {
     school.rows = [row('Chip Student', { lifecycleStatus: status })];
     sessionStorage.setItem('students-filters', JSON.stringify({ status }));
     open();
     await findCard('Chip Student');
     await press(button('More actions for Chip Student'));
-    await press(screen.getByRole('menuitem', { name: 'Full form' }));
+    await press(menuButton('Full record'));
     const chip = await screen.findByTestId('lifecycle-status-chip');
     expect(chip).toHaveTextContent(label);
     expect(chip.className).toContain(tone);
@@ -188,7 +188,7 @@ describe.each(['list', 'cards'] as const)('the "More" menu (%s)', (view) => {
     open();
     await findCard(name);
     await press(trigger(name));
-    return screen.findByRole('menu', { name: `More actions for ${name}` });
+    return screen.findByRole('dialog', { name: `More actions for ${name}` });
   };
 
   it('there is exactly one per student', async () => {
@@ -201,7 +201,7 @@ describe.each(['list', 'cards'] as const)('the "More" menu (%s)', (view) => {
 
   it('Delete asks for confirmation, and nothing is sent until then', async () => {
     const menu = await openMenu();
-    await press(within(menu).getByRole('menuitem', { name: 'Delete' }));
+    await press(within(menu).getByRole('button', { name: 'Delete' }));
     expect(await screen.findByText(/permanently delete this student\? this can't be undone\./i)).toBeInTheDocument();
     expect(writes()).toEqual([]);
   });
@@ -210,7 +210,7 @@ describe.each(['list', 'cards'] as const)('the "More" menu (%s)', (view) => {
     school.fail['DELETE /students/s-jessica-park'] = 409;
     school.failWith = { error: "This student has 2 lessons, which must be kept, so they can't be deleted.", code: 'STUDENT_HAS_RECORDS_CANNOT_ARCHIVE' };
     const menu = await openMenu();
-    await press(within(menu).getByRole('menuitem', { name: 'Delete' }));
+    await press(within(menu).getByRole('button', { name: 'Delete' }));
     await press(await screen.findByRole('button', { name: /delete permanently/i }));
     expect(await screen.findByText(/which must be kept/i)).toBeInTheDocument();
     expect(writes()).toEqual(['DELETE /students/s-jessica-park']);
@@ -219,50 +219,9 @@ describe.each(['list', 'cards'] as const)('the "More" menu (%s)', (view) => {
   it('Drop student opens the drop dialog for that student', async () => {
     school.holdWhen = (called) => (called.includes('close-out') ? new Promise(() => undefined) : undefined);
     const menu = await openMenu();
-    await press(within(menu).getByRole('menuitem', { name: 'Drop student' }));
+    await press(within(menu).getByRole('button', { name: 'Drop student' }));
     expect(await screen.findByRole('heading', { name: 'Drop Jessica Park' })).toBeInTheDocument();
     expect(school.calls.map((c) => c.call).filter((c) => c.includes('close-out'))).toEqual([expect.stringContaining('/students/s-jessica-park/')]);
-  });
-
-  it('keyboard: Enter opens on the first item, the arrows move, Escape closes and gives the focus back', async () => {
-    localStorage.setItem('students_view', view);
-    open();
-    await findCard('Jessica Park');
-    const keys = user();
-    trigger('Jessica Park').focus();
-    await keys.keyboard('{Enter}');
-    const menu = await screen.findByRole('menu');
-    const item = (name: string) => within(menu).getByRole('menuitem', { name });
-    expect(trigger('Jessica Park')).toHaveAttribute('aria-expanded', 'true');
-    expect(item('Edit')).toHaveFocus();
-    await keys.keyboard('{ArrowDown}');
-    expect(item('Book lesson')).toHaveFocus();
-    await keys.keyboard('{End}');
-    expect(item('Delete')).toHaveFocus();
-    await keys.keyboard('{ArrowDown}');
-    expect(item('Edit')).toHaveFocus();
-    await keys.keyboard('{Escape}');
-    expect(screen.queryByRole('menu')).toBeNull();
-    expect(trigger('Jessica Park')).toHaveFocus();
-  });
-
-  it('on a narrow screen the menu stays inside it, and each item is 44px', async () => {
-    const width = window.innerWidth;
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
-    try {
-      localStorage.setItem('students_view', view);
-      open();
-      await findCard('Jessica Park');
-      trigger('Jessica Park').getBoundingClientRect = () => ({ left: 16, right: 60, top: 200, bottom: 244, width: 44, height: 44, x: 16, y: 200, toJSON: () => ({}) });
-      await press(trigger('Jessica Park'));
-      const menu = await screen.findByRole('menu');
-      const left = parseFloat(menu.style.left);
-      expect(left).toBeGreaterThanOrEqual(8);
-      expect(left + 192).toBeLessThanOrEqual(375 - 8);
-      for (const item of within(menu).getAllByRole('menuitem')) expect(item.className).toMatch(/min-h-\[44px\]/);
-    } finally {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
-    }
   });
 });
 

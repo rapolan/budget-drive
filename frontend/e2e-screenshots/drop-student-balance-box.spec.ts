@@ -172,7 +172,7 @@ test('desktop / owner: refund the credit, write off the debt, drop an active stu
   // Drop an active student from the list menu: the dialog has the money line and no write-off / archive choice.
   await page.goto('/students');
   await page.getByRole('button', { name: 'More actions for Ava Mitchell' }).first().click();
-  await page.getByRole('menuitem', { name: 'Drop student' }).click();
+  await page.getByRole('button', { name: 'Drop student' }).click();
   await expect(page.getByRole('heading', { name: 'Drop Ava Mitchell' })).toBeVisible();
   await expect(page.getByText('Settle it any time from the Balance box.')).toBeVisible();
   await expect(page.getByText(/write off/i)).toHaveCount(0);

@@ -96,6 +96,8 @@ export function row(fullName: string, over: Record<string, unknown> = {}): Row {
     needsGuardian: false,
     hasOutstandingFee: false,
     outstandingFeeAmount: '0',
+    outstandingFeeReasons: [],
+    canDelete: false,
     balance: money({}),
     deEnrollment: null,
     ...btw(1, 3),
@@ -110,9 +112,10 @@ export const call = (reason: object, over: object = {}) => ({ nextStep: 'call', 
 export const pay = (owed: number, attention: boolean, over: object = {}) => ({
   nextStep: 'pay', attention, reason: { code: 'owes', amount: String(owed) }, group: 'next', balance: money({ owed }), fits: { pay: true }, ...over,
 });
-export const fee = (amount: number, over: object = {}) => ({
+/** `reasons`: one per unpaid fee. */
+export const fee = (amount: number, over: object = {}, reasons = ['no_show']) => ({
   nextStep: 'pay', attention: true, reason: { code: 'fee', feeAmount: String(amount) }, group: 'next',
-  hasOutstandingFee: true, outstandingFeeAmount: String(amount), fits: { pay: true }, ...over,
+  hasOutstandingFee: true, outstandingFeeAmount: String(amount), outstandingFeeReasons: reasons, fits: { pay: true }, ...over,
 });
 export const book = (over: Record<string, unknown> = {}) => ({ nextStep: 'book', reason: { code: 'no_lesson_booked' }, group: 'next', fits: { book: true }, ...over });
 export const add = (code: string, over: object = {}) => ({ nextStep: 'add', reason: { code }, group: 'next', ...over });
@@ -165,6 +168,9 @@ export const tenantContext = { useTenant: () => school };
 const VIEWER_REFUSED = /^(?!GET )|^GET \/(payments|approvals|availability\/all|students\/[^/]+\/close-out)/;
 const STAFF_REFUSED = /^POST \/enrollments\/[^/]+\/(complete|withdraw|reopen)$|^DELETE \/students\/[^/]+$|\/close-out$|\/waive$/;
 
+/** What GET /students/overview sends of a row: whether they can be deleted only to who may delete. */
+const sentRow = ({ fits: _f, only: _o, canDelete, ...row }: Row) => (['owner', 'admin'].includes(school.role) ? { ...row, canDelete } : row);
+
 const adapter: AxiosAdapter = async (config) => {
   const [path, search = ''] = (config.url ?? '').split('?');
   const called = `${(config.method ?? 'get').toUpperCase()} ${path}`;
@@ -198,7 +204,7 @@ const adapter: AxiosAdapter = async (config) => {
     if (sort === 'name') found = [...found].sort((a, b) => a.fullName.localeCompare(b.fullName));
     const size = (test: (r: Row) => unknown) => active.filter(test).length;
     const lifecycle = (s: string) => inProgram.filter((r) => r.lifecycleStatus === s).length;
-    return done(found.slice((page - 1) * limit, page * limit).map(({ fits: _f, only: _o, ...r }) => r), {
+    return done(found.slice((page - 1) * limit, page * limit).map(sentRow), {
       pagination: { page, limit, total: found.length, totalPages: Math.ceil(found.length / limit) },
       counts: {
         lifecycle: { active: lifecycle('active'), dropped: lifecycle('dropped'), completed: lifecycle('completed'), archived: lifecycle('archived') },
@@ -247,8 +253,7 @@ const adapter: AxiosAdapter = async (config) => {
     if (what === '/overview') {
       const found = rows.find((r) => r.id === id);
       if (!found) throw fail(404);
-      const { fits: _f, only: _o, ...sent } = found;
-      return done(sent);
+      return done(sentRow(found));
     }
   }
   if (called === 'GET /certificates/for-enrollments') return done(school.certificates);
@@ -371,3 +376,11 @@ export function openAt(pages: Record<string, React.ComponentType>, at: string | 
     </QueryClientProvider>
   );
 }
+
+// ---- The "…" menu (§126) ------------------------------------------------------
+
+export const menuPanel = () => screen.getByRole('dialog', { name: /^More actions for/ });
+/** A button of the menu that is open. */
+export const menuButton = (name: string) => within(menuPanel()).getByRole('button', { name });
+/** What is in it, from top to bottom; without the X. */
+export const menuButtons = () => within(menuPanel()).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent).filter((name) => name !== 'Close');

@@ -151,7 +151,7 @@ for (const look of looks) {
   test(`the record: hours in Progress, and the warning before completing ${look.width} ${look.scheme}`, async ({ browser }) => {
     const page = await open(browser, student('Mia Stone'), look);
     await page.getByRole('button', { name: 'More actions for Mia Stone' }).click();
-    await page.getByRole('menuitem', { name: 'Full form' }).click();
+    await page.getByRole('button', { name: 'Full record' }).click();
     const tab = (name: string) => page.getByRole('button', { name, exact: true }).last().click();
     await tab('Progress');
     await expect(page.getByText('3 lessons done, 2 to go').last()).toBeVisible();

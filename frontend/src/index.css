@@ -105,6 +105,9 @@
   --glass-bg-solid: rgba(255, 255, 255, 0.97);
   --glass-border:   rgba(255, 255, 255, 0.95);
   --glass-shadow:   0 12px 32px rgba(11, 18, 32, 0.14);
+  /* The "..." menu of a student: its own glass, thicker, and the cards on it. */
+  --menu-glass:     rgba(255, 255, 255, 0.88);
+  --menu-card:      rgb(var(--bg-surface-rgb) / 0.86);
   /* Cards that sit straight on the page (.page-card). */
   --card-shadow:    0 1px 2px rgba(11, 18, 32, 0.05);
 
@@ -242,6 +245,8 @@
     --glass-bg-solid: rgba(24, 32, 48, 0.97);
     --glass-border:   rgba(255, 255, 255, 0.14);
     --glass-shadow:   0 12px 32px rgba(0, 0, 0, 0.45);
+    --menu-glass:     rgba(24, 32, 48, 0.92);
+    --menu-card:      rgb(var(--bg-surface-3-rgb) / 0.5);
 
     /* Status/intent tokens - dark-mode backgrounds are a deep muted tone, not
        a pastel -50/-100 tint, so callouts read as "a colored box on a dark
@@ -367,6 +372,49 @@ body {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
+}
+
+/* The "..." menu of a student (ARCHITECTURE section 126): the glass with a
+   breath of the school's color, near-white cards on it, and on a phone the page
+   behind it soft and darker. The menu and the veil are never inside each other. */
+.menu-glass {
+  --glass-bg: var(--menu-glass);
+  background-image: linear-gradient(150deg, rgb(var(--accent-raw-rgb) / 0.09), rgb(var(--glow-far-rgb) / 0.13));
+}
+.menu-card { background-color: var(--menu-card); }
+.menu-veil { background-color: rgba(11, 18, 32, 0.45); }
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .menu-veil {
+    background-color: rgba(11, 18, 32, 0.32);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .menu-veil {
+    background-color: rgba(11, 18, 32, 0.45);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+.menu-sheet {
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  left: max(10px, env(safe-area-inset-left, 0px));
+  right: max(10px, env(safe-area-inset-right, 0px));
+  max-height: calc(100vh - 20px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+}
+@supports (height: 100dvh) {
+  .menu-sheet { max-height: calc(100dvh - 20px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes menu-in {
+    from { opacity: 0; transform: translateY(var(--menu-from, 12px)); }
+  }
+  @keyframes veil-in {
+    from { opacity: 0; }
+  }
+  .menu-in { animation: menu-in 180ms ease-out; }
+  .menu-veil { animation: veil-in 180ms ease-out; }
 }
 
 /* Two glows: the accent at the top left, its neighbor further right. Each

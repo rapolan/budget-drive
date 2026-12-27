@@ -5,7 +5,7 @@ import { useDebounce } from '@/hooks/useDebounce';
 import type { Guardian, GuardianCandidate, GuardianRelationship } from '@/types';
 
 /**
- * Adding a guardian, for the full form (StudentModal) and the panel on the
+ * Adding a guardian, for the full record (StudentModal) and the panel on the
  * student's own page (docs/ARCHITECTURE.md §112). The server does all the
  * matching and nothing here links by itself: it finds, and a person decides.
  */

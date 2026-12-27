@@ -174,7 +174,7 @@ test('the same total on the cards, the list, side by side, the record, the booki
   await page.close();
   const full = await open(browser, student('Rosa Lind'), { width: 1366 });
   await full.getByRole('button', { name: 'More actions for Rosa Lind' }).click();
-  await full.getByRole('menuitem', { name: 'Full form' }).click();
+  await full.getByRole('button', { name: 'Full record' }).click();
   await full.getByRole('button', { name: 'Progress', exact: true }).last().click();
   await expect(full.getByText(/^2 hours, Golden State Driving School, .*\. Transcript on file$/)).toBeVisible();
   await expect(full.getByText('4 of 6 hours').last()).toBeVisible();

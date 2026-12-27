@@ -73,7 +73,7 @@ const FORMS: Record<string, Form> = {
   },
   'The full student form': {
     form: (close) => <StudentModal student={mia} onClose={close} />,
-    name: 'Full form of Mia Minor', field: named('student_notes_input'), typed: 'Prefers evenings.', empty: 'Prefers mornings.', save: 'Save Changes', request: 'PUT /students/s-mia-minor', cancel: true,
+    name: 'Full record of Mia Minor', field: named('student_notes_input'), typed: 'Prefers evenings.', empty: 'Prefers mornings.', save: 'Save Changes', request: 'PUT /students/s-mia-minor', cancel: true,
   },
   'Take a payment': {
     form: (close) => <PaymentModal isOpen student={mia} onClose={close} />,
@@ -428,7 +428,7 @@ describe('dialogs inside the full student form', () => {
     await answer('Leave');
     await settle();
     expect(screen.queryByRole('dialog', { name: /^Take a payment/ })).toBeNull();
-    expect(screen.getByRole('dialog', { name: 'Full form of Mia Minor' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Full record of Mia Minor' })).toBeInTheDocument();
     expect(closed).not.toHaveBeenCalled();
     await phoneBack();
     await onThePage();

@@ -1,23 +1,14 @@
 import React from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { Mail, MessageSquare, Phone } from 'lucide-react';
-import { guardiansApi } from '@/api';
 import type { OverviewStudent } from '@/api/students';
 import { Button } from '@/components/common/Button';
 import { LoadError } from '@/components/home/ListCard';
 import { useFollowUp } from '@/hooks/useFollowUp';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
-import { contactedWords, isMinor, mayHaveGuardians, type CardView } from '@/utils/studentCards';
-import { digits, guardianName, primaryFirst, relation } from '@/utils/people';
+import { contactedWords, type CardView } from '@/utils/studentCards';
+import { digits } from '@/utils/people';
 import { Sheet } from './Sheet';
-
-interface Person {
-  key: string;
-  name: string;
-  who: string;
-  phone?: string | null;
-  email?: string | null;
-}
+import { useContacts, type Person } from './useContacts';
 
 const LINK =
   'inline-flex h-11 min-w-[44px] items-center justify-center gap-2 rounded-full bg-accent-soft px-4 text-sm font-semibold text-primary hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface';
@@ -54,7 +45,7 @@ interface CallPanelProps {
   student: OverviewStudent;
   view: CardView;
   today: string;
-  /** false: only the numbers ("Call, text or email" in the menu). */
+  /** false: only the numbers, and a no-show follow-up to dismiss ("No-show follow-up" in the menu). */
   followUp: boolean;
   canWrite: boolean;
   fallbackRef: React.RefObject<HTMLElement | null>;
@@ -67,25 +58,9 @@ interface CallPanelProps {
 /** Whom to call and why, and what to note down after it. For a minor the guardians come first. */
 export const CallPanel: React.FC<CallPanelProps> = ({ student, view, today, followUp, canWrite, fallbackRef, onClose, onSaved, onOpenStudent }) => {
   const { name } = view;
-  const askGuardians = mayHaveGuardians(student, today);
-  const guardians = useQuery({
-    queryKey: ['students', student.id, 'guardians'],
-    queryFn: () => guardiansApi.getForStudent(student.id),
-    enabled: askGuardians,
-  });
-
+  const { people, asks, loading, failed: guardiansFailed, known, retry } = useContacts(student, today);
   const { contacted, contact, dismiss, busy, failed } = useFollowUp(student, name, onSaved);
 
-  const self: Person = { key: 'student', name, who: 'Student', phone: student.phone, email: student.email };
-  const theirs: Person[] = primaryFirst(guardians.data?.data ?? []).map((g) => ({
-    key: g.id,
-    name: guardianName(g),
-    who: relation(g.relationship),
-    phone: g.phone,
-    email: g.email,
-  }));
-  const people = isMinor(student, today) ? [...theirs, self] : [self, ...theirs];
-  const known = !askGuardians || guardians.isSuccess;
   const nobody = known && people.every((p) => !p.phone);
 
   const close = () => {
@@ -94,9 +69,9 @@ export const CallPanel: React.FC<CallPanelProps> = ({ student, view, today, foll
   return (
     <Sheet title={`${followUp ? 'Call' : 'Contact'} ${name}`} onClose={close} fallbackRef={fallbackRef}>
       {followUp && <p className={`text-[15px] ${view.bold === 'line' ? 'font-semibold text-status-warning-text' : 'text-tx-secondary'}`}>{view.line}</p>}
-      {askGuardians && guardians.isPending && <p role="status" className="py-3 text-sm text-tx-secondary">Loading the guardians</p>}
-      {guardians.isError && <LoadError what="The guardians" onRetry={() => guardians.refetch()} inCard />}
-      {nobody && <p className="py-3 text-[15px] text-tx-primary">There is no phone number for {name}{askGuardians ? ' or a guardian' : ''}.</p>}
+      {loading && <p role="status" className="py-3 text-sm text-tx-secondary">Loading the guardians</p>}
+      {guardiansFailed && <LoadError what="The guardians" onRetry={retry} inCard />}
+      {nobody && <p className="py-3 text-[15px] text-tx-primary">There is no phone number for {name}{asks ? ' or a guardian' : ''}.</p>}
       <ul className="divide-y divide-edge">
         {people.filter((p) => !nobody || p.email).map((p) => <PersonRow key={p.key} person={p} />)}
       </ul>

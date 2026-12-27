@@ -41,7 +41,7 @@ const openAt = async (page: Page, at: string) => {
 };
 const more = async (page: Page, item: string) => {
   await button(page.locator('main'), /^(More|Actions)/).click();
-  await page.getByRole('menuitem', { name: item }).click();
+  await page.getByRole('dialog', { name: /^More actions/ }).getByRole('button', { name: item }).click();
 };
 const onStudent = async (page: Page) => {
   await page.locator('main [data-student]').first().click();
@@ -78,12 +78,11 @@ const CASES: Case[] = [
   { form: 'Book, Side by side', at: '/students', dialog: /^Book a lesson for/, only: 'wide', open: async (p) => {
     await button(p, 'Side by side').click();
     await expect(p.getByTestId('side-student').getByTestId('who')).toBeVisible();
-    await p.getByTestId('side-student').getByRole('button', { name: /^(More|Actions)/ }).first().click();
-    await p.getByRole('menuitem', { name: 'Book lesson' }).click();
+    await p.getByTestId('side-student').getByRole('button', { name: 'Book a lesson' }).click();
   }, booking: true, field: pickup },
   { form: 'Edit a guardian', at: '/students', dialog: /^Edit guardian$/, open: async (p) => { if (await button(p, 'Guardians').isVisible()) await button(p, 'Guardians').click(); await p.locator('main tbody tr').first().click(); }, field: (d) => d.getByPlaceholder('First') },
   { form: 'Add a student', at: '/students', dialog: /^Add a student$/, open: (p) => button(p, /^Add a student$|^Add student$/).click(), field: (d) => d.getByPlaceholder('First').first() },
-  { form: 'The full form', at: '/students', dialog: /^Full form of/, open: (p) => more(p, 'Full form'), field: (d) => d.locator('[name="student_notes_input"]') },
+  { form: 'The full record', at: '/students', dialog: /^Full record of/, open: (p) => more(p, 'Full record'), field: (d) => d.locator('[name="student_notes_input"]') },
   { form: 'Take a payment, Home', at: '/', dialog: /^Take a payment/, only: 'wide', open: (p) => button(p, 'Take a payment').click(), field: payNote },
   { form: 'Take a payment, Payments', at: '/payments', dialog: /^Take a payment/, open: (p) => button(p, 'Record Payment').click(), field: payNote },
   { form: 'Add a guardian', at: '/students', dialog: /^Add a guardian$/, open: async (p) => { if (await button(p, 'Guardians').isVisible()) await button(p, 'Guardians').click(); await button(p, 'Add a guardian').click(); }, field: (d) => d.getByPlaceholder('First') },
@@ -253,8 +252,13 @@ for (const [width, height] of [[375, 812], [1366, 768]] as const)
         await calm(page);
         // The four runs are at the same time: each its own student and instructor or time.
         const run = (wide ? 2 : 0) + (role === 'staff' ? 1 : 0);
-        await button(page, `More actions for ${['Owen Castillo', 'Henry Coleman', 'Layla Cook', 'Ivy Delgado'][run]}`).click();
-        await page.getByRole('menuitem', { name: 'Book lesson' }).click();
+        const name = ['Owen Castillo', 'Henry Coleman', 'Layla Cook', 'Ivy Delgado'][run];
+        // Book is on the card, or else in the menu.
+        if (await button(page, `Book ${name}`).isVisible()) await button(page, `Book ${name}`).click();
+        else {
+          await button(page, `More actions for ${name}`).click();
+          await button(page, 'Book a lesson').click();
+        }
         const dialog = page.getByRole('dialog', { name: /^Book a lesson for/ });
         const times = dialog.locator('[data-time]');
         await times.first().waitFor();

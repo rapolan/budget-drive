@@ -147,6 +147,8 @@ export interface OverviewStudent extends Student {
   /** Of those, the ones that count as driving (§121). */
   scheduledDrivingLessons: number;
   noShowAlert: { notificationId: string; date: string } | null;
+  /** The server would delete them (§126). Only the owner and the admins are told. */
+  canDelete?: boolean;
 }
 
 export interface OverviewCounts {

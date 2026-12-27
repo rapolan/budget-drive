@@ -130,7 +130,7 @@ See `docs/ARCHITECTURE.md` §67 for the schema, balance rules and seal contents.
 
 ### Students: What to Do Next
 
-The Students page puts first whoever needs something, out of the whole school. Each card says it in plain words and has one button: **Call**, **Pay**, **Book**, **Add** or **Finish**. An adult has no set number of lessons, so after their last booked lesson the owner and admins see **Finish** and **Book** side by side and decide. Amber means it can't wait. Everyone else is under **On track**, and students without a lesson for over 60 days under **Quiet**. **To book**, **To pay** and **Follow up** show how many there are and list exactly those. Everything else you can do with a student is behind the "..." on the card. A list view is one click away on a computer.
+The Students page puts first whoever needs something, out of the whole school. Each card says it in plain words and has one button: **Call**, **Pay**, **Book**, **Add** or **Finish**. An adult has no set number of lessons, so after their last booked lesson the owner and admins see **Finish** and **Book** side by side and decide. Amber means it can't wait. Everyone else is under **On track**, and students without a lesson for over 60 days under **Quiet**. **To book**, **To pay** and **Follow up** show how many there are and list exactly those. Everything else is behind the "..." on the card: what needs doing now, Call, Text and Email with everybody's number, booking, editing, the full record, and dropping. Delete is there only for a student without any records. A list view is one click away on a computer.
 
 **Side by side** is for going through several students in a row. On a wide screen (1200px and up) the list stays on the left and the open student is on the right, with everything their page has: book, take a payment, call, edit. Click a student or use the Up and Down keys. A student who was just booked leaves "To book" but stays open until someone chooses another. The arrows button opens the student's full page, and Back returns to the same student and the same place in the list.
 
@@ -367,7 +367,7 @@ Clicking a student used to open a form with four tabs, although the office mostl
 
 On a phone each part is a row with a short answer that opens over the whole screen, and the two buttons used most stay at the bottom. Back always returns to the same place in the list.
 
-"Edit" opens a small panel with only that part: contact and address with the guardians, permit and DMV, or the notes. Saving sends only what was changed, so two people can work on the same student without undoing each other's changes. If something can't be saved, the reason is shown next to it and nothing typed is lost, and closing with unsaved changes asks first. The complete form is still there as "Full form" in the "…" menu.
+"Edit" opens a small panel with only that part: contact and address with the guardians, permit and DMV, or the notes. Saving sends only what was changed, so two people can work on the same student without undoing each other's changes. If something can't be saved, the reason is shown next to it and nothing typed is lost, and closing with unsaved changes asks first. Everything about the student in one form is "Full record" in the "…" menu.
 
 See `docs/ARCHITECTURE.md` §111 and §112.
 
