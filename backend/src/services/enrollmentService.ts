@@ -57,13 +57,13 @@ async function attachProgressAndPayments(
   const enrollmentIds = enrollments.map(e => e.id);
 
   const lessonsResult = await query(
-    `SELECT enrollment_id, status, duration, cost FROM lessons WHERE tenant_id = $1 AND enrollment_id = ANY($2::uuid[])`,
+    `SELECT enrollment_id, status, duration, cost, lesson_type FROM lessons WHERE tenant_id = $1 AND enrollment_id = ANY($2::uuid[])`,
     [tenantId, enrollmentIds]
   );
-  const lessonsByEnrollment = new Map<string, { status: Lesson['status']; duration: number; cost: number }[]>();
+  const lessonsByEnrollment = new Map<string, (Pick<Lesson, 'status' | 'duration' | 'lessonType'> & { cost: number })[]>();
   for (const row of lessonsResult.rows) {
     const list = lessonsByEnrollment.get(row.enrollment_id) ?? [];
-    list.push({ status: row.status, duration: parseFloat(row.duration), cost: parseFloat(row.cost) });
+    list.push({ status: row.status, duration: parseFloat(row.duration), cost: parseFloat(row.cost), lessonType: row.lesson_type });
     lessonsByEnrollment.set(row.enrollment_id, list);
   }
 
@@ -92,7 +92,7 @@ async function attachProgressAndPayments(
         completionReason: enrollment.completionReason,
         trackOverride: enrollment.trackOverride,
       },
-      lessons.map(l => ({ status: l.status, duration: l.duration })),
+      lessons,
       standardLessonLengthMinutes,
       timezone
     );

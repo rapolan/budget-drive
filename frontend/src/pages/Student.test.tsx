@@ -315,8 +315,22 @@ describe('Lessons', () => {
     await settled();
     const rows = within(part('Lessons')).getAllByRole('listitem').map((li) => li.textContent);
     expect(rows[0]).toMatch(/Dana Kim, 2 hours(?!, )/);
-    expect(rows[1]).toContain('Dana Kim, 2 hours, classroom');
-    expect(rows[2]).toContain('Dana Kim, 2 hours, road test prep');
+    expect(rows[0]).not.toMatch(/count/);
+    expect(rows[1]).toContain("Dana Kim, 2 hours, classroomDoesn't count toward driving hours");
+    expect(rows[2]).toContain("Dana Kim, 2 hours, road test prepDoesn't count toward driving hours");
+  });
+
+  it('an older lesson of another kind that is booked is not one of the planned ones: Lesson 3 is still to book (§121)', async () => {
+    school.lessons['s-mia-minor'] = [
+      lesson('2026-12-26', 'scheduled', { lessonType: 'classroom' }), lesson('2026-12-19', 'completed'), lesson('2026-12-12', 'completed'), lesson('2026-12-05', 'completed', { lessonType: 'classroom' }),
+    ];
+    await open(mia({ ...btw(2, 3), ...book(), scheduledLessons: 1, scheduledDrivingLessons: 0, nextLesson: lessonOn('2026-12-26') }));
+    await settled();
+    const rows = within(part('Lessons')).getAllByRole('listitem').map((li) => li.textContent);
+    expect(rows).toHaveLength(3);
+    // No number in its circle.
+    expect(rows[1]).toMatch(/^Sat, Dec 26, 9:00 AM/);
+    expect(rows[2]).toMatch(/^3Lesson 3Not booked yetBook$/);
   });
 
   it('nothing "not booked yet" on the lessons track, once all are booked, or after they left', async () => {
@@ -737,6 +751,13 @@ describe('on a phone', () => {
       'ProgramsBehind the wheel',
       'HistoryEdited yesterday',
     ]);
+  });
+
+  it('the Lessons row counts drives, like the ring (§121)', async () => {
+    school.lessons['s-mia-minor'].push(lesson('2026-12-12', 'completed', { lessonType: 'classroom' }), lesson('2026-12-28', 'scheduled', { lessonType: 'classroom' }));
+    await open(mia());
+    await settled();
+    expect(rowOf('Lessons')).toHaveTextContent('1 done, 1 booked');
   });
 
   it('a tap opens the part over the whole screen, and Back closes it and nothing else', async () => {

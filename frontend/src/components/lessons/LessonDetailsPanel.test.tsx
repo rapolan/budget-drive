@@ -345,14 +345,24 @@ describe('LessonDetailsPanel - the kind of lesson (§119)', () => {
     [false, 'classroom', 'Classroom'], [true, 'classroom', 'classroom'],
     [false, 'road_test_prep', 'Road test prep'], [true, 'road_test_prep', 'road test prep'],
   ] as const)('beside the calendar: %s. %s is said, can not be changed, and is not sent', async (beside, lessonType, words) => {
-    renderPanel({ beside, lesson: { ...LESSON, lessonType } });
+    renderPanel({ beside, lesson: { ...LESSON, lessonType, countsAsDriving: false, lessonNumber: 3 } });
     await waitForLoaded();
-    expect(screen.getByText(words)).toBeInTheDocument();
+    expect(screen.getByText(words, { exact: false })).toHaveTextContent(words);
+    expect(screen.getByText("Doesn't count toward driving hours")).toBeInTheDocument();
+    // It is none of the planned ones.
+    expect(document.body).not.toHaveTextContent(/3 of 10/);
     await openEdit(beside);
     expect(screen.getAllByRole('combobox')).toEqual([screen.getByTitle('Select Vehicle')]);
     fireEvent.submit(screen.getByRole('button', { name: /save changes/i }).closest('form')!);
     await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
-    expect(updateMock.mock.calls[0][1]).toEqual({ cost: 50, pickupAddress: '123 Main St', vehicleId: 'vehicle-1', notes: 'Some notes', lessonNumber: null });
+    expect(updateMock.mock.calls[0][1]).toEqual({ cost: 50, pickupAddress: '123 Main St', vehicleId: 'vehicle-1', notes: 'Some notes', lessonNumber: 3 });
+  });
+
+  it.each([false, true])('beside the calendar: %s. a normal lesson says nothing about counting', async (beside) => {
+    const { container } = renderPanel({ beside, lesson: { ...LESSON, countsAsDriving: true, lessonNumber: 3 } });
+    await waitForLoaded();
+    expect(container).toHaveTextContent(/3 of 10/);
+    expect(container).not.toHaveTextContent(/count toward/);
   });
 });
 

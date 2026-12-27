@@ -13,10 +13,14 @@
  * never stored) progress against a configurable hours_required total.
  * Adults (18+) have no mandated hours and progress against lessons
  * actually booked. A completed enrollment short-circuits both.
+ *
+ * Only lessons that count as driving are counted, in hours and in lessons, on
+ * both tracks (utils/drivingLessons.ts, docs/ARCHITECTURE.md §121).
  */
 
 import { Student, Enrollment, Lesson, StudentProgress } from '../types';
 import { DEFAULT_TENANT_TIMEZONE, tenantToday, parseTenantDateOnly } from '../utils/tenantTime';
+import { countsAsDriving } from '../utils/drivingLessons';
 
 export type { ProgressTrack, StudentProgress } from '../types';
 
@@ -25,7 +29,8 @@ export type { ProgressTrack, StudentProgress } from '../types';
 type ProgressStudentInput = Pick<Student, 'dateOfBirth'> &
   Pick<Enrollment, 'hoursRequired' | 'completed' | 'completedAt' | 'completionReason' | 'trackOverride'>;
 
-type ProgressLessonInput = Pick<Lesson, 'status' | 'duration'>;
+// The kind is required: a caller that doesn't read it doesn't compile.
+type ProgressLessonInput = Pick<Lesson, 'status' | 'duration' | 'lessonType'>;
 
 /**
  * Calculate age in whole years from a date of birth, live against "today"
@@ -62,7 +67,7 @@ export function calculateAge(
 
 export function computeStudentProgress(
   student: ProgressStudentInput,
-  lessons: ProgressLessonInput[],
+  allLessons: ProgressLessonInput[],
   standardLessonLengthMinutes: number = 120,
   timezone: string = DEFAULT_TENANT_TIMEZONE
 ): StudentProgress {
@@ -79,6 +84,8 @@ export function computeStudentProgress(
       needsDateOfBirth: false,
     };
   }
+
+  const lessons = allLessons.filter(l => countsAsDriving(l.lessonType));
 
   // 2. A persisted track override pins the track regardless of age.
   // 3. Otherwise derive live from age; missing DOB defaults to HOURS track.

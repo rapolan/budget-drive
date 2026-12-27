@@ -116,7 +116,7 @@ A `student` is a **person** — identity, address, date of birth, guardians, per
 
 Progress is derived live, never stored as a running total. `enrollments` has no hours-completed column at all — carrying one forward from the old `students.total_hours_completed` (a dead legacy column that nothing wrote to) would have recreated the exact stale-cache trap this design avoids.
 
-- **Track derivation** (`backend/src/services/studentProgressService.ts`, `computeStudentProgress`): unchanged in algorithm, changed in input — it takes an enrollment's `hoursRequired`/`completed`/`completedAt`/`completionReason`/`trackOverride` plus the person's `dateOfBirth` (passed separately, since identity stays on the student). A student's age is computed live from `date_of_birth` (never persisted). Minors (under 18, or `date_of_birth` null) progress on an **hours track** against the enrollment's `hours_required`, defaulted at creation from the tenant's `tenant_settings.default_hours_required`. Adults (18+) progress on a **lessons track** — booked-lesson count vs. completed-lesson count, since adults have no mandated hour minimum. `enrollments.track_override` (`'hours' | 'lessons' | null`) lets an admin pin a track regardless of age (used at the turning-18 boundary), scoped to the specific enrollment.
+- **Track derivation** (`backend/src/services/studentProgressService.ts`, `computeStudentProgress`; counts only behind-the-wheel lessons since §121): unchanged in algorithm, changed in input — it takes an enrollment's `hoursRequired`/`completed`/`completedAt`/`completionReason`/`trackOverride` plus the person's `dateOfBirth` (passed separately, since identity stays on the student). A student's age is computed live from `date_of_birth` (never persisted). Minors (under 18, or `date_of_birth` null) progress on an **hours track** against the enrollment's `hours_required`, defaulted at creation from the tenant's `tenant_settings.default_hours_required`. Adults (18+) progress on a **lessons track** — booked-lesson count vs. completed-lesson count, since adults have no mandated hour minimum. `enrollments.track_override` (`'hours' | 'lessons' | null`) lets an admin pin a track regardless of age (used at the turning-18 boundary), scoped to the specific enrollment.
 - **Lesson-equivalent view** (`tenant_settings.standard_lesson_length_minutes`, integer, default 120): `computeStudentProgress` uses it to derive `lessonsRequired = ceil(hoursRequired * 60 / standardLessonLengthMinutes)` for minors, attached to the `StudentProgress` payload alongside the existing hours fields. Adults' `lessonsRequired` is simply an alias for their existing `lessonsBooked`. `percentComplete` is derived from the lesson-count view on both tracks.
 - **Completion**: `enrollments.completed`/`completed_at`/`completed_by`/`completion_reason` are the sole source of truth for program completion on that enrollment — not an hours-threshold auto-derivation. `POST /api/v1/enrollments/:id/complete` sets these columns and computes `completion_hash` (see §12). The minor-needs-guardian gate (§8) still evaluates against the **person**, resolved from the enrollment's `student_id`.
 - **Reopen is a guarded write**, not a plain undo: `POST /api/v1/enrollments/:id/reopen` requires a non-empty `reason` in the body and is restricted to `owner`/`admin` roles (`requireRole`). It records `reopened_at`/`reopened_by`/`reopened_reason` — a new event, not an erasure — and deliberately never clears `completion_hash`, since the historical fact "a completion occurred" must survive a later reopen. It returns `certificateExists: boolean` (a lookup against `certificates.student_id` — see the TODO in §11 on why this is person-scoped, not yet enrollment-scoped) so the caller can warn the user; the endpoint itself does not touch the certificate row.
@@ -288,7 +288,7 @@ California driving schools issue DMV certificates of completion (DL 400D for beh
 - **Void** (`POST /certificates/void`, `certificateService.recordVoid`): a spoiled, lost, or stolen certificate that never reached a student — the §340.27/DL 803 accounting. `enrollment_id = NULL`, `issued_by_instructor_id = NULL`, requires a non-empty `void_reason`. Appears in the same `certificates` table and the page's Void count tile, never mixed into the awaiting-certificate worklist.
 - **BSV forward-compatibility, matching §12's enrollment-completion pattern exactly**: `completion_hash` (nullable `text`) is computed by ordinary application code at record time, via Node's `crypto` module, over `{certificateId, serialNumber, enrollmentId, issueDate}` — internal IDs and non-PII scalars only, computed the same way for a void row (`enrollmentId` simply absent from the payload). `ledger_txid` exists as a column but is written nowhere and stays permanently `NULL`. No blockchain imports anywhere in `certificateService.ts`/`transcriptService.ts`.
 - **Enrollment withdrawal**, added in the same migration since the transcript feature needs it: see §11's `withdrawn` status entry.
-- **Withdrawal training-received transcript** (`GET /enrollments/:id/withdrawal-transcript`, `transcriptService.generateWithdrawalTranscript`): a hand-rolled plain-text document (student, program, enrollment date, withdrawal date/reason when withdrawn, every lesson with date/duration/instructor/status, total completed hours) — the same hand-rolled-string-building precedent `calendarFeedService.generateICSFeed` already established, since this repo has zero PDF-generation dependencies. **No age check, and not restricted to withdrawn enrollments specifically** — available for any `driver_training` enrollment that isn't `completed` (`active`, `withdrawn`, `inactive`, or `suspended`), since a training-received record is always safe to produce on request. The route is **authenticated** (unlike the public, token-based `.ics` calendar feed) — this document is PII-bearing, so it stays behind normal auth and is mounted the ordinary router way, not `app.ts`'s direct-registration exception.
+- **Withdrawal training-received transcript** (`GET /enrollments/:id/withdrawal-transcript`, `transcriptService.generateWithdrawalTranscript`): a hand-rolled plain-text document (student, program, enrollment date, withdrawal date/reason when withdrawn, every lesson with date/duration/instructor/status, total completed driving hours — an older lesson of another kind is listed but not in the total, §121) — the same hand-rolled-string-building precedent `calendarFeedService.generateICSFeed` already established, since this repo has zero PDF-generation dependencies. **No age check, and not restricted to withdrawn enrollments specifically** — available for any `driver_training` enrollment that isn't `completed` (`active`, `withdrawn`, `inactive`, or `suspended`), since a training-received record is always safe to produce on request. The route is **authenticated** (unlike the public, token-based `.ics` calendar feed) — this document is PII-bearing, so it stays behind normal auth and is mounted the ordinary router way, not `app.ts`'s direct-registration exception.
   - **A real bug was found and fixed via manual smoke testing**: the downloaded file's suggested filename fell back to a generic `transcript.txt` instead of the server-computed one, because `Content-Disposition` wasn't in `app.ts`'s CORS `exposedHeaders` list — the header was genuinely present on the wire but invisible to frontend JS (CORS hides every response header from JS except ones explicitly exposed). Fixed by adding `Content-Disposition` to `exposedHeaders`; covered by a regression test that exercises the real Express app rather than a mocked header check, so a future regression in either the route or the CORS config is caught by the suite.
 - **New endpoints**: `GET /certificates/worklist`, `GET /certificates/counts`, `GET /certificates/for-enrollments` (batched lookup for the student record, not N+1 per enrollment), `GET /certificates/:id` (digital certificate view, see below), `POST /enrollments/:id/certificate`, `POST /certificates/void`, `GET /enrollments/:id/withdrawal-transcript`.
 - **Frontend**: `frontend/src/pages/Certificates.tsx` — the nav entry, `enableCertificates` feature flag, and `/certificates` route were already wired from an earlier session (scaffolded in anticipation, never built); this swaps a real page into the pre-existing "Coming soon" stub. Issued/Void count tiles (`status-success`/`status-warning` token families, no new color token), a flat worklist mirroring `ReviewQueue.tsx`'s conventions (one `useQuery`, per-row expand-to-record inline form, shared `invalidate()` helper), and a page-header "Record void" action. `EnrollmentSubPanel.tsx` gained the matching student-record actions (§11).
@@ -2967,7 +2967,7 @@ The school's stock of blank DMV certificate forms, one row per printed form, fro
 `GET /certificate-stock/students/:id/btw` returns:
 
 - the record's date of birth, permit number, permit issue date and permit expiration (`dateOfBirth`, `permitNumber`, `permitIssueDate`, `permitExpiration`; office roles only);
-- per BTW enrollment: completed hours against its own `hours_required` (`underRequired` is a warning, never a block).
+- per BTW enrollment: completed driving hours (§121) against its own `hours_required` (`underRequired` is a warning, never a block).
 
 **Student details from the worksheet** (feat/worksheet-student-details). Students often enroll before the school has their date of birth or permit; the worksheet arrives with them.
 
@@ -4357,7 +4357,7 @@ Tests: TESTING.md §2.146.
 |---|---|---|
 | 1 | call, attention | what `studentNeedsFollowup` finds (permit expired, no lesson 7 days after enrolling, a cancelled lesson or no-show in the last 14 days with nothing new, 14 to 60 days without a lesson; 7 days' grace after "contacted"), or a no-show follow-up nobody dismissed |
 | 2 | pay, attention | an unpaid fee, or money owed with a lesson today or already taken |
-| 3 | book | active behind-the-wheel program, no upcoming lesson |
+| 3 | book | active behind-the-wheel program, no upcoming driving lesson (§121) |
 | 4 | pay | money owed, only upcoming lessons |
 | 5 | add | no birth date, a minor without a guardian, no program |
 | 6 | finish | hours track at 100% with nothing scheduled, or every classroom day attended |
@@ -4386,7 +4386,7 @@ Read-only. Same roles as `GET /students`, which is unchanged. An instructor gets
 
 Anything else is a 400, as is `step` or `group` with a status other than active. `step=pay` from a role that sees no money is a 403.
 
-A row is the row of `GET /students` plus `nextStep`, `attention`, `reason`, `nextLesson`, `group`, `noShowAlert` and `scheduledLessons`. `counts` has the lifecycle, `toBook`, `toPay` (`null` without money), `followUp` and the group sizes. They count the whole school, not the page; all but the group sizes follow only `program`, the group sizes follow every filter.
+A row is the row of `GET /students` plus `nextStep`, `attention`, `reason`, `nextLesson`, `group`, `noShowAlert`, `scheduledLessons` and `scheduledDrivingLessons` (of those, the ones that count as driving, §121). `counts` has the lifecycle, `toBook`, `toPay` (`null` without money), `followUp` and the group sizes. They count the whole school, not the page; all but the group sizes follow only `program`, the group sizes follow every filter.
 
 Order: call then pay with attention, each by the oldest reason; then book, pay, add, finish; On track by next lesson; Quiet by name. Always the id last, so no student is skipped or repeated between pages. "Today" comes from `tenantTime.ts`.
 
@@ -4880,7 +4880,7 @@ Road tests are the DMV's, observation isn't needed, and drivers ed has its own C
 - The 400 says "Lessons are behind the wheel. Drivers ed is booked in Classroom." The rule is `assertKind` in `lessonService.ts`, not in the route, because an update has to know the kind the lesson has.
 - `updateLesson` never writes `lesson_type`. The app sends no kind on a move or a details save.
 - **Lessons saved as `classroom` or `road_test_prep` stay as they are**, and the constraint still allows them. Where they are shown, plain text says so ("Classroom", "Road test prep"; `utils/lessonKind.ts`). For a normal lesson nothing is said that wasn't before.
-- How driving hours are counted is unchanged.
+- They no longer count toward the driving hours (§121).
 
 ### Prices that earlier moves changed
 
@@ -4939,6 +4939,77 @@ No answer from the server ("it may have been saved") doesn't count as booked: th
 No migration, no new dependency, no backend change.
 
 Tests: TESTING.md §2.161.
+
+---
+
+## 121. Only behind-the-wheel lessons count as driving (fix/only-driving-counts-as-driving)
+
+**Before:** every completed lesson of the driving program counted toward the required hours, whatever its kind. New lessons can only be `behind_wheel` (§119), but an older one saved as `classroom` or `road_test_prep` made a student look finished too early, and the certificate worksheet could miss its warning.
+
+### The rule
+
+A lesson counts as driving when its `lesson_type` is `behind_wheel`. It stands once, in `backend/src/utils/drivingLessons.ts`: `countsAsDriving(kind)` for code and `countsAsDrivingSql(alias)` for a query.
+
+- `computeStudentProgress` leaves other lessons out before it counts anything: hours, lessons, percent and label, on both tracks. `lessonType` is a required part of its input, so a caller that doesn't read the kind doesn't compile.
+- The app never looks at the kind to decide this. Every lesson the server sends says so itself: `countsAsDriving`.
+
+| Place | Counts |
+|---|---|
+| Progress everywhere (list, student's page, record, lesson panels, calendar note) | driving |
+| Certificate checklist and worksheet: hours, lessons done, lessons still scheduled, `underRequired` | driving |
+| Transcript | the total: driving. The list: every lesson, an older one with "Classroom, not counted as driving" |
+| Students, next step Book and "All lessons done" (§108); `scheduledDrivingLessons` | driving |
+| The number a new lesson gets, "lessons left", "Lesson 3, Not booked yet", "2 done, 1 booked" beside Lessons on a phone, the three boxes on the Progress tab | driving |
+| What a student owes, lesson prices, instructors' hours and pay, reports, the dashboard's lesson counts | every lesson |
+| Cars, times, daily limits, reminders, quiet and follow-up (somebody was in touch), closing a student out | every lesson |
+| Finish and "Mark complete" wait while a lesson is on the calendar | every lesson, as before |
+| The archive's seal | every completed lesson, as before: another list would be another hash |
+| Drivers ed: classroom days and online hours | no lessons at all, as before |
+
+### What staff see
+
+Beside the kind of an older lesson: "Doesn't count toward driving hours" (`notCounted` in `utils/lessonKind.ts`), on the student's page, in both lesson panels and in the History tab. In the panels its own number stands alone ("Lesson 3", not "3 of 3"). A normal lesson says nothing new. When only such a lesson is on the calendar, the card offers Book and says "No driving lesson booked".
+
+### A student who is short
+
+Nothing is refused that was allowed before. The worksheet warns (`underRequired`, never a block, §74), the student's page says "4 of 6 hours", the list offers Book instead of Finish. The owner or an admin can still mark the program complete under Enrollments, and a certificate can still be recorded. Completed programs stay completed; issued certificates keep the hours they were issued with (`hours_required`, never the sum of the lessons). A certificate request that was waiting for approval, for a student with an older lesson, is shown to the approver again, because the checklist it was made with has changed.
+
+No migration, no saved data changed. The note in an event that is already in an instructor's Google Calendar changes the next time that lesson is synced; the calendar link (ICS) is right at once.
+
+### A list for the office
+
+Driving students who are completed, or have an issued DL 400D, with fewer driving hours than required. It only reads. No names, phone numbers or permit numbers. Rows where the count changed come first in each school; the others were short before as well. Adults are in it too, although they have no required hours by law.
+
+```sql
+WITH hours AS (
+  SELECT e.tenant_id, e.id, e.student_id, e.completed, e.completed_at, e.hours_required,
+         COALESCE(SUM(l.duration), 0) / 60 AS before,
+         COALESCE(SUM(l.duration) FILTER (WHERE l.lesson_type = 'behind_wheel'), 0) / 60 AS now
+  FROM enrollments e
+  LEFT JOIN lessons l ON l.enrollment_id = e.id AND l.tenant_id = e.tenant_id AND l.status = 'completed'
+  WHERE e.program_type = 'driver_training'
+  GROUP BY e.id
+)
+SELECT t.name AS school, h.student_id,
+       ROUND(h.before, 2) AS hours_counted_before,
+       ROUND(h.now, 2) AS hours_counted_now,
+       h.hours_required,
+       (h.completed_at AT TIME ZONE 'UTC' AT TIME ZONE COALESCE(ts.timezone, 'America/Los_Angeles'))::date::text AS completed_date,
+       c.status AS certificate_status
+FROM hours h
+JOIN tenants t ON t.id = h.tenant_id
+LEFT JOIN tenant_settings ts ON ts.tenant_id = h.tenant_id
+LEFT JOIN LATERAL (
+  SELECT status FROM certificates
+  WHERE enrollment_id = h.id AND tenant_id = h.tenant_id AND form_type = 'DL_400D'
+  ORDER BY (status = 'issued') DESC, created_at DESC
+  LIMIT 1
+) c ON true
+WHERE (h.completed OR c.status = 'issued') AND h.now < h.hours_required
+ORDER BY t.name, (h.before > h.now) DESC, h.completed_at, h.student_id;
+```
+
+Tests: TESTING.md §2.162.
 
 ---
 

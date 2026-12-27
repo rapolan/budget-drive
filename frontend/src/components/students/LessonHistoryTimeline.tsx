@@ -4,6 +4,7 @@ import type { Lesson, Instructor } from '@/types';
 import { format12Hour, formatShortDate } from '@/utils/timeFormat';
 import { Button } from '@/components/common';
 import { cancelReasonLabel } from '@/utils/cancelReasons';
+import { notCounted } from '@/utils/lessonKind';
 
 const COLLAPSED_COUNT = 3;
 
@@ -131,6 +132,7 @@ export const LessonHistoryTimeline: React.FC<LessonHistoryTimelineProps> = ({
                   <span className="text-sm text-tx-secondary capitalize">
                     {lesson.lessonType.replace(/_/g, ' ')}
                   </span>
+                  {notCounted(lesson) && <p className="text-sm text-tx-muted">{notCounted(lesson)}</p>}
                 </div>
 
                 {/* Why it was cancelled (§71), when a reason was given */}

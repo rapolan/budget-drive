@@ -8,3 +8,10 @@ const OLDER: Partial<Record<Lesson['lessonType'], string>> = { classroom: 'Class
 
 /** "Classroom", "Road test prep"; null for a normal lesson. */
 export const olderKind = (kind: Lesson['lessonType']): string | null => OLDER[kind] ?? null;
+
+/**
+ * What to say beside that kind, or null. Which lessons count is the server's
+ * rule (§121): every lesson it sends carries the answer.
+ */
+export const notCounted = ({ countsAsDriving }: Pick<Lesson, 'countsAsDriving'>): string | null =>
+  countsAsDriving === false ? "Doesn't count toward driving hours" : null;

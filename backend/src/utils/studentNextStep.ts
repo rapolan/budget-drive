@@ -26,6 +26,9 @@ export interface LessonFacts {
   scheduled: number;
   /** Still 'scheduled', today or later. */
   upcoming: number;
+  /** The same two, of the lessons that count as driving (§121). */
+  drivingScheduled: number;
+  drivingUpcoming: number;
   /** Latest completed, cancelled or missed lesson. */
   lastPast: string | null;
   lastCompleted: string | null;
@@ -39,6 +42,8 @@ export const NO_LESSONS: LessonFacts = {
   total: 0,
   scheduled: 0,
   upcoming: 0,
+  drivingScheduled: 0,
+  drivingUpcoming: 0,
   lastPast: null,
   lastCompleted: null,
   lastMissed: null,
@@ -153,7 +158,10 @@ export function nextStepFor(facts: NextStepFacts): NextStepResult {
   // conditions of isReadyToMarkComplete, hours track).
   const lessonsDone = isActive(btw) && btw!.hoursDone && lessons.scheduled === 0;
   const classDone = isActive(de) && de!.allDaysAttended;
-  const book = isActive(btw) && lessons.upcoming === 0 && !lessonsDone;
+  // Only a drive brings the hours closer: another kind of lesson on the calendar
+  // is not the one to book. It does keep Finish waiting, like any booked lesson.
+  const drivingDone = isActive(btw) && btw!.hoursDone && lessons.drivingScheduled === 0;
+  const book = isActive(btw) && lessons.drivingUpcoming === 0 && !drivingDone;
 
   const fits = { call: call !== null, pay: owes, book };
   const next = (nextStep: StudentNextStep, reason: StudentNextStepReason, attention = false, since: string | null = null) => ({

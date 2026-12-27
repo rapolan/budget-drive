@@ -33,7 +33,7 @@ function adult(overrides: Partial<Parameters<typeof computeStudentProgress>[0]> 
 describe('computeStudentProgress', () => {
   it('minor at 4.5 of 6 hours - HOURS track', () => {
     const progress = computeStudentProgress(minor(), [
-      { status: 'completed', duration: 270 }, // 4.5 hrs
+      { status: 'completed', duration: 270, lessonType: 'behind_wheel' }, // 4.5 hrs
     ]);
 
     expect(progress.track).toBe('hours');
@@ -44,10 +44,10 @@ describe('computeStudentProgress', () => {
 
   it('adult at 2 of 3 lessons (one cancelled excluded from denominator) - LESSONS track', () => {
     const progress = computeStudentProgress(adult(), [
-      { status: 'completed', duration: 60 },
-      { status: 'completed', duration: 60 },
-      { status: 'scheduled', duration: 60 },
-      { status: 'cancelled', duration: 60 },
+      { status: 'completed', duration: 60, lessonType: 'behind_wheel' },
+      { status: 'completed', duration: 60, lessonType: 'behind_wheel' },
+      { status: 'scheduled', duration: 60, lessonType: 'behind_wheel' },
+      { status: 'cancelled', duration: 60, lessonType: 'behind_wheel' },
     ]);
 
     expect(progress.track).toBe('lessons');
@@ -59,8 +59,8 @@ describe('computeStudentProgress', () => {
 
   it('adult with a no_show lesson: counted in the denominator, not the numerator', () => {
     const progress = computeStudentProgress(adult(), [
-      { status: 'completed', duration: 60 },
-      { status: 'no_show', duration: 60 },
+      { status: 'completed', duration: 60, lessonType: 'behind_wheel' },
+      { status: 'no_show', duration: 60, lessonType: 'behind_wheel' },
     ]);
 
     expect(progress.lessonsCompleted).toBe(1);
@@ -77,7 +77,7 @@ describe('computeStudentProgress', () => {
 
   it('a cancelled-only lesson list is also treated as zero booked lessons', () => {
     const progress = computeStudentProgress(adult(), [
-      { status: 'cancelled', duration: 60 },
+      { status: 'cancelled', duration: 60, lessonType: 'behind_wheel' },
     ]);
 
     expect(progress.displayLabel).toBe('No lessons booked');
@@ -86,7 +86,7 @@ describe('computeStudentProgress', () => {
   it('completed program short-circuits regardless of lesson data', () => {
     const progress = computeStudentProgress(
       minor({ completed: true, completedAt: new Date('2026-01-01'), completionReason: 'Finished early' }),
-      [{ status: 'no_show', duration: 60 }] // would otherwise indicate a very incomplete minor
+      [{ status: 'no_show', duration: 60, lessonType: 'behind_wheel' }] // would otherwise indicate a very incomplete minor
     );
 
     expect(progress.track).toBe('completed');
@@ -109,14 +109,14 @@ describe('computeStudentProgress', () => {
 
   it('trackOverride pins the track regardless of age (adult forced to hours)', () => {
     const progress = computeStudentProgress(adult({ trackOverride: 'hours' }), [
-      { status: 'completed', duration: 60 },
+      { status: 'completed', duration: 60, lessonType: 'behind_wheel' },
     ]);
     expect(progress.track).toBe('hours');
   });
 
   it('trackOverride pins the track regardless of age (minor forced to lessons)', () => {
     const progress = computeStudentProgress(minor({ trackOverride: 'lessons' }), [
-      { status: 'completed', duration: 60 },
+      { status: 'completed', duration: 60, lessonType: 'behind_wheel' },
     ]);
     expect(progress.track).toBe('lessons');
   });
@@ -166,9 +166,9 @@ describe('computeStudentProgress', () => {
 
     it("a minor's lessonsCompleted counts completed lessons, independent of duration", () => {
       const progress = computeStudentProgress(minor({ hoursRequired: 6 }), [
-        { status: 'completed', duration: 90 },
-        { status: 'completed', duration: 90 },
-        { status: 'scheduled', duration: 90 },
+        { status: 'completed', duration: 90, lessonType: 'behind_wheel' },
+        { status: 'completed', duration: 90, lessonType: 'behind_wheel' },
+        { status: 'scheduled', duration: 90, lessonType: 'behind_wheel' },
       ], 120);
       expect(progress.lessonsCompleted).toBe(2);
     });
@@ -178,7 +178,7 @@ describe('computeStudentProgress', () => {
       // lesson's duration (90 min = 1.5 hrs) is a different fraction of the
       // 6-hour requirement (25%) - proves percentComplete tracks lessons.
       const progress = computeStudentProgress(minor({ hoursRequired: 6 }), [
-        { status: 'completed', duration: 90 },
+        { status: 'completed', duration: 90, lessonType: 'behind_wheel' },
       ], 120);
       expect(progress.lessonsRequired).toBe(3);
       expect(progress.percentComplete).toBe(33);
@@ -186,8 +186,8 @@ describe('computeStudentProgress', () => {
 
     it("an adult's lessonsRequired equals their booked-lesson count, unaffected by standardLessonLengthMinutes", () => {
       const progress = computeStudentProgress(adult(), [
-        { status: 'completed', duration: 60 },
-        { status: 'scheduled', duration: 60 },
+        { status: 'completed', duration: 60, lessonType: 'behind_wheel' },
+        { status: 'scheduled', duration: 60, lessonType: 'behind_wheel' },
       ], 90);
       expect(progress.track).toBe('lessons');
       expect(progress.lessonsRequired).toBe(2);
@@ -209,7 +209,7 @@ describe('computeStudentProgress', () => {
   describe('numeric-string inputs (Postgres numeric-column shape)', () => {
     it('coerces string-typed lesson durations before summing hoursCompleted', () => {
       const progress = computeStudentProgress(minor(), [
-        { status: 'completed', duration: '270.00' as unknown as number }, // 4.5 hrs
+        { status: 'completed', duration: '270.00' as unknown as number, lessonType: 'behind_wheel' }, // 4.5 hrs
       ]);
       expect(progress.hoursCompleted).toBe(4.5);
     });
@@ -217,7 +217,7 @@ describe('computeStudentProgress', () => {
     it('coerces a string-typed hoursRequired', () => {
       const progress = computeStudentProgress(
         minor({ hoursRequired: '6.00' as unknown as number }),
-        [{ status: 'completed', duration: 270 }]
+        [{ status: 'completed', duration: 270, lessonType: 'behind_wheel' }]
       );
       expect(progress.hoursRequired).toBe(6);
       expect(progress.displayLabel).toBe('4.5 / 6 hrs');

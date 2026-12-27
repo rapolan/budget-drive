@@ -22,6 +22,7 @@ import { keysToCamel } from '../utils/caseConversion';
 import { createLogger } from '../utils/logger';
 import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone, tenantLocalDateSql, tenantToday, zonedWallClockToUtc } from '../utils/tenantTime';
+import { countsAsDrivingSql } from '../utils/drivingLessons';
 import { getClassroomAttendanceSummaries } from './classroomAttendanceService';
 import { requireDateOfBirth } from '../utils/dobRequired';
 import { Queryable, poolQueryable } from './balanceService';
@@ -1031,8 +1032,8 @@ export interface CertificateChecklist {
   completed: boolean;
   completionDate: string | null;     // school day
   hoursRequired: string | null;
-  hoursCompleted: string;            // completed lessons (BTW) or manual hours (DE), 2 decimals
-  lessonsCompleted: number;
+  hoursCompleted: string;            // completed driving (BTW, §121) or manual hours (DE), 2 decimals
+  lessonsCompleted: number;          // both: only lessons that count as driving
   lessonsStillScheduled: number;
   classroomDaysAttended: number | null;
   dobOnFile: boolean;
@@ -1050,11 +1051,11 @@ export async function getCertificateChecklist(
             CASE WHEN e.completed_at IS NULL THEN NULL ELSE ${tenantLocalDateSql('e.completed_at', 3)} END AS completion_date,
             e.hours_required, e.manual_completed_hours,
             (SELECT COALESCE(SUM(l.duration), 0) FROM lessons l
-              WHERE l.enrollment_id = e.id AND l.tenant_id = e.tenant_id AND l.status = 'completed') AS completed_minutes,
+              WHERE l.enrollment_id = e.id AND l.tenant_id = e.tenant_id AND l.status = 'completed' AND ${countsAsDrivingSql('l')}) AS completed_minutes,
             (SELECT count(*) FROM lessons l
-              WHERE l.enrollment_id = e.id AND l.tenant_id = e.tenant_id AND l.status = 'completed') AS lessons_completed,
+              WHERE l.enrollment_id = e.id AND l.tenant_id = e.tenant_id AND l.status = 'completed' AND ${countsAsDrivingSql('l')}) AS lessons_completed,
             (SELECT count(*) FROM lessons l
-              WHERE l.enrollment_id = e.id AND l.tenant_id = e.tenant_id AND l.status = 'scheduled') AS lessons_scheduled,
+              WHERE l.enrollment_id = e.id AND l.tenant_id = e.tenant_id AND l.status = 'scheduled' AND ${countsAsDrivingSql('l')}) AS lessons_scheduled,
             (SELECT s.date_of_birth IS NOT NULL FROM students s
               WHERE s.id = e.student_id AND s.tenant_id = e.tenant_id) AS dob_on_file,
             (SELECT c.id FROM certificates c

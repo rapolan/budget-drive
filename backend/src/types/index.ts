@@ -552,6 +552,8 @@ export interface StudentStepFields {
   // Lessons still 'scheduled', also one in the past nobody marked: a program
   // with one can't be marked complete yet (isReadyToMarkComplete).
   scheduledLessons: number;
+  // Of those, the ones that count as driving (§121): which lesson to book next.
+  scheduledDrivingLessons: number;
   // The no-show follow-up nobody dismissed (POST /dashboard/alerts/:id/dismiss).
   noShowAlert: { notificationId: string; date: string } | null;
 }
@@ -1046,6 +1048,8 @@ export interface Lesson {
   // when a reason was given (always, for an instructor's cancel).
   cancelReason?: 'student_requested' | 'instructor_or_school' | null;
   lessonType: 'behind_wheel' | 'classroom' | 'road_test_prep';
+  // Set by every read of lessons (§121): false on an older lesson of another kind.
+  countsAsDriving?: boolean;
   pickupAddress: string | null;
   skillsPracticed: string[] | null;
 

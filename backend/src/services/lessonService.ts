@@ -20,6 +20,7 @@ import { waiveLessonFees, type Actor } from './approvalService';
 import { bookingWindow, carsFor, holdsItsTime } from '../utils/bookingRules';
 import { getTenantSettings } from './tenantService';
 import { keysToCamel } from '../utils/caseConversion';
+import { countsAsDriving } from '../utils/drivingLessons';
 import { type CancelReason, cancelReasonWaivesFee } from '../utils/cancelReasons';
 import { createLogger } from '../utils/logger';
 import * as notificationService from './notificationService';
@@ -96,6 +97,12 @@ const triggerStudentCalendarResync = (tenantId: string, studentId: string | null
   }
 };
 
+/** A row of lessons as the app gets it, saying whether it counts as driving (§121). */
+const toLesson = <T extends Lesson = Lesson>(row: Record<string, unknown>): T => {
+  const lesson = keysToCamel(row) as T;
+  return { ...lesson, countsAsDriving: countsAsDriving(lesson.lessonType) };
+};
+
 /** "13:00", "13:00:00" -> "13:00" (start/end times are stored to the minute). */
 const toHourMinute = (value: unknown): string => (typeof value === 'string' ? value.slice(0, 5) : '');
 
@@ -168,7 +175,7 @@ export const getAllLessons = async (
     });
 
     return {
-      lessons: result.rows.map(keysToCamel) as Lesson[],
+      lessons: result.rows.map((row) => toLesson(row)),
       total,
       page,
       totalPages,
@@ -253,7 +260,7 @@ export const searchLessons = async (
   const counts = { comingUp: counted.rows[0].coming_up as number, past: counted.rows[0].past as number };
   const total = counts.comingUp + counts.past;
   return {
-    lessons: rows.rows.map(keysToCamel),
+    lessons: rows.rows.map((row) => toLesson<Lesson & { instructorName: string }>(row)),
     pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     counts,
   };
@@ -280,7 +287,7 @@ export const getLessonById = async (
     return null;
   }
 
-  return keysToCamel(result.rows[0]) as Lesson;
+  return toLesson(result.rows[0]);
 };
 
 export const getLessonsByStudent = async (
@@ -306,7 +313,7 @@ export const getLessonsByStudent = async (
     count: result.rows.length,
   });
 
-  return result.rows.map(keysToCamel) as Lesson[];
+  return result.rows.map((row) => toLesson(row));
 };
 
 /**
@@ -334,7 +341,7 @@ export const getMostRecentLessonForStudent = async (
     return null;
   }
 
-  return keysToCamel(result.rows[0]) as Lesson;
+  return toLesson(result.rows[0]);
 };
 
 /** How long after completing a lesson its instructor may write or edit the after-lesson note. */
@@ -539,7 +546,7 @@ export const getLessonsByInstructor = async (
     count: result.rows.length,
   });
 
-  return result.rows.map(keysToCamel) as Lesson[];
+  return result.rows.map((row) => toLesson(row));
 };
 
 export const getLessonsByStatus = async (
@@ -564,7 +571,7 @@ export const getLessonsByStatus = async (
     count: result.rows.length,
   });
 
-  return result.rows.map(keysToCamel) as Lesson[];
+  return result.rows.map((row) => toLesson(row));
 };
 
 /** A calendar day as plain text; a Date is read as the UTC day it was made from. */
@@ -601,7 +608,7 @@ export const getLessonsByDateRange = async (
     count: result.rows.length,
   });
 
-  return result.rows.map(keysToCamel) as Lesson[];
+  return result.rows.map((row) => toLesson(row));
 };
 
 /** pickCar for these two instants. */
@@ -856,7 +863,7 @@ export const createLesson = async (
         ]
       );
 
-      return keysToCamel(result.rows[0]) as Lesson;
+      return toLesson(result.rows[0]);
     });
     logger.info('Lesson created successfully', {
       tenantId,
@@ -1440,7 +1447,7 @@ export const updateLesson = async (
       updatedFields: Object.keys(data),
     });
 
-    const updatedLesson = keysToCamel(result.rows[0]) as Lesson;
+    const updatedLesson = toLesson(result.rows[0]);
 
     // A reassignment (instructorId changed) must also remove the lesson
     // from the PREVIOUS instructor's Google Calendar - otherwise they'd
@@ -1609,7 +1616,7 @@ export const completeLesson = async (
          RETURNING *, (SELECT e.student_id FROM enrollments e WHERE e.id = lessons.enrollment_id) AS student_id`,
         [id, tenantId, userId || null]
       );
-      return result.rows.length > 0 ? (keysToCamel(result.rows[0]) as Lesson) : undefined;
+      return result.rows.length > 0 ? toLesson(result.rows[0]) : undefined;
     });
     if (!changed) return lesson;
 
@@ -1648,7 +1655,7 @@ export const noShowLesson = async (
         [id, tenantId, userId || null]
       );
       if (result.rows.length === 0) return undefined;
-      const marked = keysToCamel(result.rows[0]) as Lesson;
+      const marked = toLesson(result.rows[0]);
 
       // Set an outstanding fee flag for this student, unless the lesson
       // already has a fee (createFeeFlag). A $0 Cancellation / No-Show Fee
@@ -1724,7 +1731,7 @@ export async function markLessonsCancelled(
      RETURNING *, (SELECT e.student_id FROM enrollments e WHERE e.id = lessons.enrollment_id) AS student_id`,
     [lessonIds, tenantId, audit.userId, audit.closeOutId, audit.cancelReason ?? null]
   );
-  return result.rows.map(keysToCamel) as Lesson[];
+  return result.rows.map((row) => toLesson(row));
 }
 
 /**

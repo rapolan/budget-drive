@@ -144,6 +144,8 @@ export interface OverviewStudent extends Student {
   /** null for a student who isn't active. */
   group: StudentGroup | null;
   scheduledLessons: number;
+  /** Of those, the ones that count as driving (§121). */
+  scheduledDrivingLessons: number;
   noShowAlert: { notificationId: string; date: string } | null;
 }
 

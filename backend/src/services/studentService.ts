@@ -145,15 +145,15 @@ async function attachProgress(students: Student[], tenantId: string): Promise<St
 
   const lessonsResult = enrollmentIds.length > 0
     ? await query(
-        `SELECT enrollment_id, status, duration, cost FROM lessons WHERE tenant_id = $1 AND enrollment_id = ANY($2::uuid[])`,
+        `SELECT enrollment_id, status, duration, lesson_type FROM lessons WHERE tenant_id = $1 AND enrollment_id = ANY($2::uuid[])`,
         [tenantId, enrollmentIds]
       )
     : { rows: [] as any[] };
 
-  const lessonsByEnrollment = new Map<string, { status: Lesson['status']; duration: number; cost: number }[]>();
+  const lessonsByEnrollment = new Map<string, Pick<Lesson, 'status' | 'duration' | 'lessonType'>[]>();
   for (const row of lessonsResult.rows) {
     const list = lessonsByEnrollment.get(row.enrollment_id) ?? [];
-    list.push({ status: row.status as Lesson['status'], duration: parseFloat(row.duration), cost: parseFloat(row.cost) });
+    list.push({ status: row.status, duration: parseFloat(row.duration), lessonType: row.lesson_type });
     lessonsByEnrollment.set(row.enrollment_id, list);
   }
 

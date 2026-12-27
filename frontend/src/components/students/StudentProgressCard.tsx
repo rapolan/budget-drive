@@ -3,6 +3,7 @@ import { Clock, AlertCircle } from 'lucide-react';
 import type { Student, Lesson } from '@/types';
 import { AchievementBadges } from './AchievementBadges';
 import { formatHours } from '@/utils/formatHours';
+import { notCounted } from '@/utils/lessonKind';
 
 interface StudentProgressCardProps {
   student: Student;
@@ -12,9 +13,11 @@ interface StudentProgressCardProps {
 export const StudentProgressCard: React.FC<StudentProgressCardProps> = ({ student, lessons }) => {
   const progress = student.progress;
 
-  // Lesson-count stats (Completed/Scheduled/Total) are an unconditional
-  // all-lesson-types count, not track-gated progress math - kept local.
-  const studentLessons = lessons.filter(l => l.studentId === student.id);
+  // Lesson-count stats (Completed/Scheduled/Total) are a plain count of the
+  // driving lessons, not track-gated progress math - kept local. Older lessons
+  // that aren't drives (§121) are in the History tab, not here: the boxes must
+  // not say 3 under "2 / 3 lessons".
+  const studentLessons = lessons.filter(l => l.studentId === student.id && !notCounted(l));
   const completedLessons = studentLessons.filter(l => l.status === 'completed').length;
   const totalLessons = studentLessons.length;
   const scheduledLessons = studentLessons.filter(l => l.status === 'scheduled').length;

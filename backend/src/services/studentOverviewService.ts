@@ -21,6 +21,7 @@ import type {
 } from '../types';
 import { createLogger } from '../utils/logger';
 import { resolveTenantTimezone, tenantLocalDateSql, tenantToday, zonedWallClockToUtc } from '../utils/tenantTime';
+import { countsAsDrivingSql } from '../utils/drivingLessons';
 import { dateOnly } from '../utils/instructorStudentView';
 import { LessonFacts, NextStepResult, nextStepFor, NO_LESSONS } from '../utils/studentNextStep';
 import { studentLifecycleSql } from './closeOutRecords';
@@ -84,6 +85,8 @@ async function loadLessonFacts(tenantId: string, today: string, studentId?: stri
             COUNT(*)::int AS total,
             (COUNT(*) FILTER (WHERE l.status = 'scheduled'))::int AS scheduled,
             (COUNT(*) FILTER (WHERE l.status = 'scheduled' AND l.date >= $2::date))::int AS upcoming,
+            (COUNT(*) FILTER (WHERE l.status = 'scheduled' AND ${countsAsDrivingSql('l')}))::int AS driving_scheduled,
+            (COUNT(*) FILTER (WHERE l.status = 'scheduled' AND ${countsAsDrivingSql('l')} AND l.date >= $2::date))::int AS driving_upcoming,
             (MAX(l.date) FILTER (WHERE l.status IN ('completed', 'cancelled', 'no_show')))::text AS last_past,
             (MAX(l.date) FILTER (WHERE l.status = 'completed'))::text AS last_completed,
             (MAX(l.date) FILTER (WHERE l.status = 'cancelled'))::text AS last_cancelled,
@@ -108,6 +111,8 @@ async function loadLessonFacts(tenantId: string, today: string, studentId?: stri
         total: r.total,
         scheduled: r.scheduled,
         upcoming: r.upcoming,
+        drivingScheduled: r.driving_scheduled,
+        drivingUpcoming: r.driving_upcoming,
         lastPast: r.last_past,
         lastCompleted: r.last_completed,
         lastMissed,
@@ -341,6 +346,7 @@ async function loadStepFacts(tenantId: string, { instructor }: OverviewViewer, s
     nextLesson: nextLessonOf(id),
     group: step?.group ?? null,
     scheduledLessons: lessonFacts.get(id)?.scheduled ?? 0,
+    scheduledDrivingLessons: lessonFacts.get(id)?.drivingScheduled ?? 0,
     noShowAlert: alertOf.get(id) ?? null,
   });
 

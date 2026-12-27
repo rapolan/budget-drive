@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { StudentProgressCard } from './StudentProgressCard';
-import type { Student, StudentProgress } from '@/types';
+import type { Lesson, Student, StudentProgress } from '@/types';
 
 afterEach(cleanup);
 
@@ -236,4 +236,16 @@ describe('StudentProgressCard', () => {
 
     expect(screen.getByText(/add a date of birth/i)).toBeInTheDocument();
   });
+});
+
+it('counts only driving in its boxes, like the progress above them (§121)', () => {
+  const lesson = (id: string, status: string, countsAsDriving: boolean) => ({ id, studentId: 'student-1', status, countsAsDriving }) as unknown as Lesson;
+  const { container } = render(
+    <StudentProgressCard
+      student={makeStudent({ track: 'hours', hoursCompleted: 4, hoursRequired: 6, hoursScheduled: 0, lessonsCompleted: 2, lessonsRequired: 3, displayLabel: '4 / 6 hrs', percentComplete: 67, needsDateOfBirth: false })}
+      lessons={[lesson('a', 'completed', true), lesson('b', 'completed', true), lesson('c', 'completed', false), lesson('d', 'scheduled', false)]}
+    />
+  );
+  expect(container).toHaveTextContent('2 / 3 lessons');
+  expect(container).toHaveTextContent('2Completed0Scheduled2Total');
 });
