@@ -17,6 +17,7 @@ import type { Queryable } from './balanceService';
 import { withTransaction } from './bookingLocks';
 import { queueStudentCalendarResync } from './googleCalendarSyncService';
 import { loadOtherSchoolHours } from './otherSchoolHoursReads';
+import { lockProgram } from './programRecords';
 import { progressTrackOf } from './studentProgressService';
 import { getTenantSettings } from './tenantService';
 
@@ -25,42 +26,20 @@ const logger = createLogger('OtherSchoolHoursService');
 const isUniqueViolation = (err: unknown): boolean =>
   (err as { code?: string }).code === '23505' && (err as { constraint?: string }).constraint === 'other_school_hours_no_copies';
 
-interface LockedProgram {
-  studentId: string;
-  dateOfBirth: Date | null;
-  trackOverride: 'hours' | 'lessons' | null;
-}
-
-/**
- * Holds the student and the program for the rest of the transaction, so that
- * nobody completes, drops, archives or deletes them in between, and refuses
- * when these hours can't change any more. Student first, then enrollment: the
- * order of studentService and closeOutService.
- */
-async function lockActiveProgram(db: Queryable, tenantId: string, enrollmentId: string): Promise<LockedProgram> {
-  const student = await db.query(
-    `SELECT s.id, s.date_of_birth, s.archived_at
-       FROM students s
-      WHERE s.tenant_id = $2
-        AND s.id = (SELECT e.student_id FROM enrollments e WHERE e.id = $1 AND e.tenant_id = $2)
-        FOR SHARE`,
-    [enrollmentId, tenantId]
-  );
-  const enrollment = await db.query(
-    `SELECT program_type, status, completed, track_override FROM enrollments WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
-    [enrollmentId, tenantId]
-  );
-  if (student.rows.length === 0 || enrollment.rows.length === 0) throw new AppError('Enrollment not found', 404);
-  const program = enrollment.rows[0];
-  if (program.program_type !== 'driver_training') {
+/** Locks the program (lockProgram) and refuses when these hours can't change any more. */
+async function lockActiveProgram(db: Queryable, tenantId: string, enrollmentId: string) {
+  const locked = await lockProgram(db, tenantId, enrollmentId);
+  if (!locked) throw new AppError('Enrollment not found', 404);
+  const { student, enrollment } = locked;
+  if (enrollment.programType !== 'driver_training') {
     throw new AppError('Hours from another school are only for a behind-the-wheel program.', 400);
   }
-  if (student.rows[0].archived_at !== null) throw new AppError("This student is archived. Their hours can't change any more.", 409);
-  if (program.completed || program.status === 'completed') {
+  if (student.archivedAt !== null) throw new AppError("This student is archived. Their hours can't change any more.", 409);
+  if (enrollment.completed || enrollment.status === 'completed') {
     throw new AppError("This program is completed. Its hours can't change unless it is reopened first.", 409);
   }
-  if (program.status !== 'active') throw new AppError("This program isn't active. Its hours can't change.", 409);
-  return { studentId: student.rows[0].id, dateOfBirth: student.rows[0].date_of_birth, trackOverride: program.track_override };
+  if (enrollment.status !== 'active') throw new AppError("This program isn't active. Its hours can't change.", 409);
+  return { studentId: student.id, dateOfBirth: student.dateOfBirth, trackOverride: enrollment.trackOverride };
 }
 
 /** What the audit log keeps of an entry. */

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Pool, PoolClient } from 'pg';
-import crypto from 'crypto';
+import { snapshotHash } from '../utils/canonicalJson';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
 
@@ -224,12 +224,12 @@ describe('real-Postgres: a program is completed once (fix/complete-once)', () =>
     expect(row).toMatchObject({ completed: true, status: 'completed', completed_by: users.admin });
     expect(new Date(again.body.data.completedAt).getTime()).toBeGreaterThan(since - 5000);
     expect(row.completion_hash).not.toBe(old.completion_hash);
-    // The hash is still of the four agreed fields, with the date that was saved.
+    // The hash is of the agreed fields (§125), with the date that was saved.
     expect(row.completion_hash).toBe(
-      crypto
-        .createHash('sha256')
-        .update(JSON.stringify({ enrollmentId: id, programType: 'driver_training', hoursCompleted: row.hours_required, completedAt: again.body.data.completedAt }))
-        .digest('hex')
+      snapshotHash({
+        v: 'bdp.completion.v2', enrollmentId: id, programType: 'driver_training', completedAt: again.body.data.completedAt,
+        hoursRequired: '6.00', hoursTaught: '0.00', hoursElsewhere: '0.00', hoursTotal: '0.00',
+      })
     );
   });
 

@@ -189,13 +189,15 @@ describe('enrollmentService.completeAndIssueDeCertificate', () => {
 
     mockClientQuery
       .mockResolvedValueOnce(queryResult([])) // BEGIN
-      .mockResolvedValueOnce(queryResult([{ completed: false }])) // §73: enrollment re-checked under lock
+      .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID }])) // §125: the student, locked
+      .mockResolvedValueOnce(queryResult([classroomEnrollmentRow()])) // §73: enrollment re-checked under lock
       // timezone-audit: completed_at is now read as Postgres's own now(),
       // via its own dedicated query, never a JS Date bound as a parameter.
       .mockResolvedValueOnce(queryResult([{ completed_at_iso: '2026-08-15T00:00:00.000Z' }])) // SELECT to_char(now()...)
       .mockResolvedValueOnce(
         queryResult([{ ...classroomEnrollmentRow({ completed: true }), completed_at: '2026-08-15T00:00:00.000Z' }])
       ) // UPDATE enrollments
+      .mockResolvedValueOnce(queryResult([])) // §125: audit line of the completion
       .mockResolvedValueOnce(queryResult([])) // §73: serial re-checked inside the transaction
       .mockResolvedValueOnce(queryResult([])) // §74: serial not in the school's stock (records as before)
       .mockResolvedValueOnce(queryResult([])) // §73: enrollment facts
@@ -214,6 +216,7 @@ describe('enrollmentService.completeAndIssueDeCertificate', () => {
           completion_hash: 'abc123',
         }])
       ) // INSERT certificates
+      .mockResolvedValueOnce(queryResult([])) // §125: audit line of the certificate
       .mockResolvedValueOnce(queryResult([])); // COMMIT
 
     const result = await completeAndIssueDeCertificate(
@@ -229,11 +232,14 @@ describe('enrollmentService.completeAndIssueDeCertificate', () => {
 
     const clientCalls = mockClientQuery.mock.calls.map(([sql]) => sql);
     expect(clientCalls[0]).toBe('BEGIN');
-    expect(clientCalls[1]).toMatch(/FOR UPDATE/);
-    expect(clientCalls[2]).toMatch(/to_char\(now\(\)/);
-    expect(clientCalls[3]).toMatch(/UPDATE enrollments/);
-    expect(clientCalls[3]).toMatch(/completed = true/);
-    expect(clientCalls[8]).toMatch(/INSERT INTO certificates/);
+    expect(clientCalls[1]).toMatch(/FROM students[\s\S]*FOR SHARE/);
+    expect(clientCalls[2]).toMatch(/FROM enrollments[\s\S]*FOR UPDATE/);
+    expect(clientCalls[3]).toMatch(/to_char\(now\(\)/);
+    expect(clientCalls[4]).toMatch(/UPDATE enrollments/);
+    expect(clientCalls[4]).toMatch(/completed = true/);
+    expect(clientCalls[5]).toMatch(/INSERT INTO audit_log/);
+    expect(clientCalls[10]).toMatch(/INSERT INTO certificates/);
+    expect(clientCalls[11]).toMatch(/INSERT INTO audit_log/);
     expect(clientCalls[clientCalls.length - 1]).toBe('COMMIT');
   });
 
@@ -258,11 +264,13 @@ describe('enrollmentService.completeAndIssueDeCertificate', () => {
 
     mockClientQuery
       .mockResolvedValueOnce(queryResult([])) // BEGIN
-      .mockResolvedValueOnce(queryResult([{ completed: false }])) // §73: re-checked under lock
+      .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID }])) // §125: the student, locked
+      .mockResolvedValueOnce(queryResult([classroomEnrollmentRow()])) // §73: enrollment re-checked under lock
       .mockResolvedValueOnce(queryResult([{ completed_at_iso: '2026-08-15T00:00:00.000Z' }])) // SELECT to_char(now()...)
       .mockResolvedValueOnce(
         queryResult([{ ...classroomEnrollmentRow({ completed: true }), completed_at: '2026-08-15T00:00:00.000Z' }])
       ) // UPDATE enrollments succeeds
+      .mockResolvedValueOnce(queryResult([])) // §125: audit line of the completion
       .mockResolvedValueOnce(queryResult([])) // §73: serial re-check
       .mockResolvedValueOnce(queryResult([])) // §74: serial not in stock
       .mockResolvedValueOnce(queryResult([])) // §73: enrollment facts

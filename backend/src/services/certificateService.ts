@@ -26,8 +26,10 @@ import { countsAsDrivingSql } from '../utils/drivingLessons';
 import { getClassroomAttendanceSummaries } from './classroomAttendanceService';
 import { loadOtherSchoolHours, minutesThatCount } from './otherSchoolHoursReads';
 import { requireDateOfBirth } from '../utils/dobRequired';
-import { Queryable, poolQueryable } from './balanceService';
-import { CanonicalCertificateInput, certificateFingerprint } from '../utils/canonicalCertificate';
+import { Queryable } from './balanceService';
+import { withTransaction } from './bookingLocks';
+import { loadProgramHours } from './programRecords';
+import { CERTIFICATE_VERSION, certificateFacts, factsFingerprint } from '../utils/canonicalCertificate';
 import {
   BlankVoidStockDetails,
   checkStockBeforeBlankVoid,
@@ -63,64 +65,9 @@ async function identityIdFor(db: Queryable, userId: string | null | undefined): 
   return result.rows[0]?.identity_id ?? null;
 }
 
-/**
- * The canonical record (utils/canonicalCertificate.ts) for one certificate
- * as it stands in the database, every date resolved in SQL in the tenant's
- * time zone - so the bytes never depend on the server's own clock or zone.
- * Used to compute the fingerprint at issue time, and by tests to prove it
- * is stable.
- */
-export async function loadCanonicalCertificate(
-  db: Queryable,
-  tenantId: string,
-  certificateId: string
-): Promise<{ salt: string; fingerprint: string | null; input: CanonicalCertificateInput }> {
-  const timezone = resolveTenantTimezone((await getTenantSettings(tenantId))?.timezone);
-  const result = await db.query(
-    `SELECT c.id, c.tenant_id, c.serial_number, c.form_type, c.status, c.issue_date::text AS issue_date,
-            c.enrollment_id, c.issued_by_instructor_id, c.reissue_of_certificate_id, c.salt, c.fingerprint,
-            e.program_type,
-            CASE WHEN e.completed_at IS NULL THEN NULL ELSE ${tenantLocalDateSql('e.completed_at', 3)} END AS completion_date,
-            CASE WHEN e.program_type = 'driver_education' THEN e.manual_completed_hours ELSE e.hours_required END AS hours_completed,
-            CASE WHEN c.voided_at IS NULL THEN NULL ELSE (c.voided_at AT TIME ZONE $3)::date::text END AS voided_on,
-            pu.identity_id AS prepared_identity_id,
-            au.identity_id AS approved_identity_id
-       FROM certificates c
-       LEFT JOIN enrollments e ON e.id = c.enrollment_id AND e.tenant_id = c.tenant_id
-       LEFT JOIN users pu ON pu.id = c.prepared_by
-       LEFT JOIN users au ON au.id = c.approved_by
-      WHERE c.id = $1 AND c.tenant_id = $2`,
-    [certificateId, tenantId, timezone]
-  );
-  if (result.rows.length === 0) {
-    throw new AppError('Certificate not found', 404);
-  }
-  const row = result.rows[0];
-  return {
-    salt: row.salt,
-    fingerprint: row.fingerprint,
-    input: {
-      certificateId: row.id,
-      tenantId: row.tenant_id,
-      serialNumber: row.serial_number,
-      formType: row.form_type,
-      status: row.status,
-      issueDate: row.issue_date,
-      enrollmentId: row.enrollment_id,
-      programType: row.program_type ?? null,
-      completionDate: row.completion_date ?? null,
-      hoursCompleted: row.hours_completed ?? null,
-      issuedByInstructorId: row.issued_by_instructor_id,
-      preparedByIdentityId: row.prepared_identity_id ?? null,
-      approvedByIdentityId: row.approved_identity_id ?? null,
-      reissueOfCertificateId: row.reissue_of_certificate_id,
-      voidedOn: row.voided_on ?? null,
-    },
-  };
-}
-
 export interface InsertIssuedCertificateInput {
-  enrollment: Pick<Enrollment, 'id' | 'programType' | 'deDeliveryMode'>;
+  // The row as the caller locked it, so its hours are the current ones.
+  enrollment: Pick<Enrollment, 'id' | 'programType' | 'deDeliveryMode' | 'hoursRequired' | 'manualCompletedHours'>;
   serialNumber: string;
   issueDate: string;
   issuedByInstructorId: string | null;
@@ -145,10 +92,14 @@ async function assertSerialUnused(db: Queryable, tenantId: string, serialNumber:
 
 /**
  * Writes ONE issued certificate row on the caller's transaction, with a
- * fresh salt and its fingerprint, in a single INSERT. The caller has checked
- * that the enrollment is completed and has no issued certificate; the
- * partial unique index (one issued per enrollment) and the serial's unique
- * index are the database's own backstop.
+ * fresh salt and its fingerprint, in a single INSERT. The caller has locked
+ * the enrollment and checked that it is completed and has no issued
+ * certificate; the partial unique index (one issued per enrollment) and the
+ * serial's unique index are the database's own backstop.
+ *
+ * Every certificate is issued here, so its line in the audit log is written
+ * here too, with the facts that were hashed: with them and the salt the
+ * fingerprint can be made again later, whatever has changed since (§125).
  */
 export async function insertIssuedCertificateRow(
   db: Queryable,
@@ -189,16 +140,16 @@ export async function insertIssuedCertificateRow(
   const timezone = resolveTenantTimezone((await getTenantSettings(tenantId))?.timezone);
   const enrollmentFacts = await db.query(
     `SELECT e.program_type,
-            CASE WHEN e.completed_at IS NULL THEN NULL ELSE ${tenantLocalDateSql('e.completed_at', 3)} END AS completion_date,
-            CASE WHEN e.program_type = 'driver_education' THEN e.manual_completed_hours ELSE e.hours_required END AS hours_completed
+            CASE WHEN e.completed_at IS NULL THEN NULL ELSE ${tenantLocalDateSql('e.completed_at', 3)} END AS completion_date
        FROM enrollments e WHERE e.id = $1 AND e.tenant_id = $2`,
     [data.enrollment.id, tenantId, timezone]
   );
-  const facts = enrollmentFacts.rows[0] ?? {};
+  const program = enrollmentFacts.rows[0] ?? {};
+  const hours = await loadProgramHours(db, tenantId, data.enrollment);
   const preparedByIdentityId = await identityIdFor(db, data.preparedBy);
   const approvedByIdentityId =
     data.approvedBy === data.preparedBy ? preparedByIdentityId : await identityIdFor(db, data.approvedBy);
-  const fingerprint = certificateFingerprint(salt, {
+  const facts = certificateFacts({
     certificateId,
     tenantId,
     serialNumber,
@@ -206,15 +157,16 @@ export async function insertIssuedCertificateRow(
     status: 'issued',
     issueDate: data.issueDate,
     enrollmentId: data.enrollment.id,
-    programType: facts.program_type ?? data.enrollment.programType ?? null,
-    completionDate: facts.completion_date ?? null,
-    hoursCompleted: facts.hours_completed ?? null,
+    programType: program.program_type ?? data.enrollment.programType ?? null,
+    completionDate: program.completion_date ?? null,
+    ...hours,
     issuedByInstructorId: data.issuedByInstructorId,
     preparedByIdentityId,
     approvedByIdentityId,
     reissueOfCertificateId: data.reissueOfCertificateId,
     voidedOn: null,
   });
+  const fingerprint = factsFingerprint(salt, facts);
 
   const result = await db.query(
     `INSERT INTO certificates (
@@ -249,6 +201,29 @@ export async function insertIssuedCertificateRow(
       data.recordedBy
     );
   }
+  await recordAudit(
+    {
+      tenantId,
+      actorUserId: data.recordedBy,
+      action: 'certificate.issued',
+      subjectType: 'certificate',
+      subjectId: certificateId,
+      oldValue: null,
+      newValue: {
+        enrollmentId: data.enrollment.id,
+        serialNumber,
+        fingerprint,
+        ...(data.reissueOfCertificateId && { reissueOfCertificateId: data.reissueOfCertificateId }),
+        preparedBy: data.preparedBy,
+        approvedBy: data.approvedBy,
+        samePerson: data.preparedBy === data.approvedBy,
+        approvalRequestId: data.approvalRequestId,
+        version: CERTIFICATE_VERSION,
+        facts,
+      },
+    },
+    db
+  );
   return publicCertificate(result.rows[0]);
 }
 
@@ -834,7 +809,7 @@ export const getCertificateDetail = async (
 async function resolveDefaultIssuingInstructor(
   enrollment: Enrollment,
   tenantId: string,
-  db: Queryable = poolQueryable
+  db: Queryable
 ): Promise<string | null> {
   const lessonResult = await db.query(
     `SELECT instructor_id FROM lessons
@@ -894,8 +869,12 @@ export const recordCertificate = async (
   userId?: string,
   provenance: CertificateProvenance = {}
 ): Promise<Certificate> => {
+  const { db } = provenance;
+  // Always in one transaction: the certificate, its stock serial and its audit line are saved together or not at all.
+  if (!db) {
+    return withTransaction((client) => recordCertificate(enrollmentId, tenantId, data, userId, { ...provenance, db: client }));
+  }
   logger.info('Recording certificate', { tenantId, enrollmentId, serialNumber: data.serialNumber });
-  const db = provenance.db ?? poolQueryable;
   if (typeof data?.serialNumber !== 'string' || !data.serialNumber.trim()) {
     throw new AppError('Enter the certificate serial number', 400);
   }

@@ -2718,7 +2718,7 @@ See `docs/ARCHITECTURE.md` §73. Backend real-database tests use `TEST_DATABASE_
   - certificates: setting off -> staff can't issue (403) but can prepare; setting on -> staff issue, logged; only the owner can change the setting (admin -> 403);
   - void + reissue keeps both records, the void keeps its serial and reason, the fingerprint is reproducible from salt + canonical bytes, and the database guards refuse delete, edit and a second void.
   - Teardown clears the guarded tables with `SET LOCAL session_replication_role = 'replica'` (no table lock) in the same order the older teardowns lock them, and retries on 40P01. The first version used `ALTER TABLE ... DISABLE TRIGGER` and deadlocked about 1 run in 3 in the full suite.
-- `canonicalCertificate.test.ts` (new): a pinned canonical string, SHA-256 and salted fingerprint; the same record gives the same bytes in any field-building order; repeat calls are identical; any covered field change changes the hash; NFC; a non-`YYYY-MM-DD` date throws; no field could hold personal data. Passes under `TZ=UTC` and `TZ=America/Los_Angeles`.
+- `canonicalCertificate.test.ts` (new): a pinned canonical string of version 1, SHA-256 and salted fingerprint; the same record gives the same bytes in any field-building order; repeat calls are identical; any covered field change changes the hash; NFC; a non-`YYYY-MM-DD` date throws; no field could hold personal data. Passes under `TZ=UTC` and `TZ=America/Los_Angeles`.
 - `apiRoutePermissions.test.ts` and `fixtures/routeRoleMatrix.txt`: the 6 approvals routes (O A S), certificate issue (O A S, staff gated in the service), `void-issued` and `correct` (O A).
 - `certificateService.test.ts`, `enrollmentCompleteAndIssueDeCertificate.test.ts`, `paymentAdjustmentRoutes.test.ts`, `rolesModelRealDb`, `studentDeleteRealDb`: updated for the new query order, the guarded certificates table and the direct-action path; responses and error wording unchanged.
 
@@ -4518,6 +4518,19 @@ Known, and older than this: the seven day buttons are 37px wide at 320px (62px h
 1. Open Lessons. **Pass looks like:** Days, Month and List under the title, Days chosen.
 2. Choose another day, press Month. **Pass looks like:** the month of that day, with its colors, and the switch where it was.
 3. Press Days. **Pass looks like:** the day you chose.
+
+---
+
+### 2.167 A certificate and a completed program record the hours really done (fix/certificate-real-hours)
+
+**Automated, server** (`TEST_DATABASE_URL` set, a real database): `cd backend && npx vitest run certificateRealHours canonicalCertificate completeOnce approvalsRealDb otherSchoolHours`. Every fingerprint is checked with a second, separate way of making it, written in the test, from the line read back from the database. The tests "at the same moment" run twenty rounds each. `canonicalCertificate.test.ts` (version 1, byte for byte) may never change.
+
+**By hand**, on the local copy (`npm run local-env`), as the owner, with the checks of ARCHITECTURE.md §125:
+1. A student with 3 of 6 hours: Full form, Enrollments, Mark complete, and confirm the warning. Check the completed program. **Pass looks like:** required 6.00, taught 3.00, elsewhere 0.00, total 3.00, "the same".
+2. A student with 4 hours here and 2 from another school: Mark complete. **Pass looks like:** 6.00, 4.00, 2.00, 6.00.
+3. Certificates: record one for each and check them. **Pass looks like:** the same figures, "the same".
+4. Void the first one with a replacement. **Pass looks like:** both certificates still check, each with its own line; the replacement names the first in `reissueOfCertificateId`.
+5. Look at both students, their History, Certificates and Approvals. **Pass looks like:** nothing that wasn't there before.
 
 ---
 

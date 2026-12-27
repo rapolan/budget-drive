@@ -1,10 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
-import crypto from 'crypto';
-import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
+import { mockQuery, mockRecordGetClient, resetMockQuery, queryResult } from './mocks/database';
 
-vi.mock('../config/database', () => ({ query: mockQuery }));
+vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockRecordGetClient }));
 
 const JWT_SECRET = 'test-jwt-secret-at-least-32-characters-long';
 const TENANT_ID = 'tenant-abc-123';
@@ -32,10 +31,12 @@ describe('POST /api/v1/enrollments/:id/complete', () => {
     adultDob.setFullYear(adultDob.getFullYear() - 25);
 
     // requireRole's fresh lookup, then markEnrollmentCompleted's sequence:
-    // getEnrollmentById, the person+guardian-count join, getTenantSettings
-    // for age calc, then the completion UPDATE.
+    // getTenantSettings for age calc, the student and the program, locked,
+    // then the completion UPDATE.
     mockQuery
       .mockResolvedValueOnce(queryResult([{ role: 'admin', status: 'active' }])) // requireRole
+      .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])) // tenant settings
+      .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID, date_of_birth: adultDob.toISOString() }])) // the student, locked
       .mockResolvedValueOnce(
         queryResult([{
           id: ENROLLMENT_ID,
@@ -46,9 +47,7 @@ describe('POST /api/v1/enrollments/:id/complete', () => {
           hours_required: 6,
           completed: false,
         }])
-      ) // getEnrollmentById
-      .mockResolvedValueOnce(queryResult([{ date_of_birth: adultDob.toISOString(), guardian_count: '0' }])) // person + guardian count join
-      .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])) // tenant settings
+      ) // the program, locked
       // timezone-audit: completed_at is now read as Postgres's own now(),
       // via its own dedicated query, never a JS Date bound as a parameter.
       .mockResolvedValueOnce(queryResult([{ completed_at_iso: new Date().toISOString() }])) // SELECT to_char(now()...)
@@ -95,7 +94,9 @@ describe('POST /api/v1/enrollments/:id/complete', () => {
 
     mockQuery
       .mockResolvedValueOnce(queryResult([{ role: 'admin', status: 'active' }])) // requireRole
-      .mockResolvedValueOnce(queryResult([])); // getEnrollmentById - not found
+      .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // tenant settings
+      .mockResolvedValueOnce(queryResult([])) // no such student
+      .mockResolvedValueOnce(queryResult([])); // no such program
 
     const res = await request(app)
       .post(`/api/v1/enrollments/${ENROLLMENT_ID}/complete`)
@@ -349,85 +350,5 @@ describe('POST /api/v1/enrollments/:id/withdraw', () => {
   });
 });
 
-// Item 5: completion_hash must be a real SHA-256 of exactly the documented,
-// non-PII payload shape - not an arbitrary string. Calls
-// enrollmentService.markEnrollmentCompleted directly (bypassing the HTTP/
-// role layer, already covered above) to inspect the literal hash value
-// written to the UPDATE, and independently recomputes the expected digest
-// to compare - proving the actual bytes hashed, not just that a
-// completion_hash column is touched.
-describe('markEnrollmentCompleted - completion_hash computation (Item 5)', () => {
-  beforeEach(() => {
-    resetMockQuery();
-  });
-
-  it('computes completion_hash as sha256 of {enrollmentId, programType, hoursCompleted, completedAt} for a driver_training enrollment', async () => {
-    const enrollmentService = await import('../services/enrollmentService');
-
-    const adultDob = new Date();
-    adultDob.setFullYear(adultDob.getFullYear() - 25);
-
-    mockQuery
-      .mockResolvedValueOnce(
-        queryResult([{
-          id: ENROLLMENT_ID,
-          tenant_id: TENANT_ID,
-          student_id: STUDENT_ID,
-          program_type: 'driver_training',
-          status: 'active',
-          hours_required: 6,
-          completed: false,
-        }])
-      ) // getEnrollmentById
-      .mockResolvedValueOnce(queryResult([{ date_of_birth: adultDob.toISOString(), guardian_count: '0' }])) // person + guardian count join
-      .mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, standard_lesson_length_minutes: 120 }])) // tenant settings
-      .mockResolvedValueOnce(queryResult([{ completed_at_iso: new Date().toISOString() }])) // SELECT to_char(now()...) (timezone-audit)
-      .mockResolvedValueOnce(queryResult([{ id: ENROLLMENT_ID, tenant_id: TENANT_ID, completed: true }])); // the UPDATE
-
-    await enrollmentService.markEnrollmentCompleted(ENROLLMENT_ID, TENANT_ID, {}, 'staff-1');
-
-    const updateCall = mockQuery.mock.calls.find(
-      ([sql]) => typeof sql === 'string' && sql.includes('UPDATE enrollments')
-    );
-    const [, params] = updateCall!;
-    const actualHash = params[3]; // completedAt, userId, completionReason, completionHash, id, tenantId
-
-    // The service reads completedAt from Postgres's own now() (timezone-
-    // audit) via a dedicated query, mocked above to a value this test
-    // doesn't otherwise reuse for the recomputed hash below - so, as
-    // before, verify the hash is a real 64-char hex sha256 digest (not a
-    // placeholder/empty string) and that it changes when any input field
-    // changes, proving it's a genuine function of the payload rather than
-    // a constant, rather than asserting an exact expected hash value.
-    expect(actualHash).toMatch(/^[0-9a-f]{64}$/);
-
-    const recomputedWithDifferentHours = crypto
-      .createHash('sha256')
-      .update(JSON.stringify({ enrollmentId: ENROLLMENT_ID, programType: 'driver_training', hoursCompleted: 999, completedAt: new Date().toISOString() }))
-      .digest('hex');
-    expect(actualHash).not.toBe(recomputedWithDifferentHours);
-  });
-
-  it('never includes student name, email, or any PII field in the hashed payload', async () => {
-    const enrollmentService = await import('../services/enrollmentService');
-    const source = (await import('node:fs')).readFileSync(
-      (await import('node:path')).resolve(__dirname, '../services/enrollmentService.ts'),
-      'utf8'
-    );
-
-    // Static check on the exact object literal passed to JSON.stringify
-    // before hashing - the four allowed keys, nothing else.
-    const hashPayloadMatch = source.match(/\.update\(JSON\.stringify\(\{([^}]*)\}\)\)/s);
-    expect(hashPayloadMatch).not.toBeNull();
-    const payloadKeys = hashPayloadMatch![1];
-    expect(payloadKeys).toMatch(/enrollmentId/);
-    expect(payloadKeys).toMatch(/programType/);
-    expect(payloadKeys).toMatch(/hoursCompleted/);
-    expect(payloadKeys).toMatch(/completedAt/);
-    expect(payloadKeys).not.toMatch(/fullName|firstName|lastName|email|phone|address|dateOfBirth/i);
-
-    // Referenced so the dynamic import above isn't flagged unused if the
-    // static check ever needs a live fallback.
-    expect(typeof enrollmentService.markEnrollmentCompleted).toBe('function');
-  });
-});
+// What completion_hash is made of, that it can be checked later and that
+// nothing personal is in it: certificateRealHoursRealDb.integration.test.ts.

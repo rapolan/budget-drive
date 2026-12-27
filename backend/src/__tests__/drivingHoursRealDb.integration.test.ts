@@ -271,12 +271,10 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: only driving counts as driving
       expect(await stored(s)).toEqual(before);
     });
 
-    it('an issued certificate keeps its hours', async () => {
+    it('an issued certificate stays as it is', async () => {
       const s = await seed([...DRIVES, ['classroom', 120]], { enrollment: done });
-      const id = await certified(s);
+      await certified(s);
       const before = await stored(s);
-      const { loadCanonicalCertificate } = await import('../services/certificateService');
-      expect((await loadCanonicalCertificate(pool, s.school.tid, id)).input).toMatchObject({ hoursCompleted: '6.00', status: 'issued' });
       expect(await worksheet(s)).toMatchObject({ hasIssuedCertificate: true });
       expect(await stored(s)).toEqual(before);
     });
