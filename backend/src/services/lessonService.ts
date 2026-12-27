@@ -7,7 +7,7 @@
  */
 
 import { query, getClient } from '../config/database';
-import { Queryable, poolQueryable } from './balanceService';
+import { loadEnrollmentBalances, Queryable, poolQueryable } from './balanceService';
 import { recordAudit } from './auditService';
 import { Lesson, SchedulingConflict } from '../types';
 import { AppError } from '../middleware/errorHandler';
@@ -25,7 +25,9 @@ import { type CancelReason, cancelReasonWaivesFee } from '../utils/cancelReasons
 import { createLogger } from '../utils/logger';
 import * as notificationService from './notificationService';
 import * as feeFlagService from './feeFlagService';
-import { getActiveDriverTrainingEnrollment, hasCompletedInternalDriverEducation } from './enrollmentService';
+import { getActiveDriverTrainingEnrollment } from './enrollmentService';
+import { priceOfNewLesson } from './lessonPrice';
+import { createPayment } from './paymentService';
 import {
   resolveTenantTimezone,
   tenantToday,
@@ -641,11 +643,18 @@ const assertKind = (kind: unknown, has: Lesson['lessonType']): void => {
   throw new AppError('Lessons are behind the wheel. Drivers ed is booked in Classroom.', 400);
 };
 
+/** A new lesson; with a payment (§127), what was saved and what is owed or left after it. */
+export type BookedLesson = Lesson & {
+  payment?: { id: string; amount: number; paymentMethod: string };
+  balance?: { owed: number; credit: number };
+};
+
+/** `data.payment` is checked by validateLessonPayment at the route. */
 export const createLesson = async (
   tenantId: string,
   data: any,
   userId?: string
-): Promise<Lesson> => {
+): Promise<BookedLesson> => {
   const startTime = Date.now();
   logger.info('Creating new lesson', {
     tenantId,
@@ -788,7 +797,8 @@ export const createLesson = async (
       studentId: data.studentId,
       vehicleIds: data.vehicleId ? [data.vehicleId] : carsToPickFrom,
     };
-    const lesson = await withBookingLocks(tenantId, lockTarget, async (db) => {
+    const afterCommit: Array<() => Promise<void>> = [];
+    const lesson = await withBookingLocks(tenantId, lockTarget, async (db): Promise<BookedLesson> => {
       if (!data.vehicleId) {
         data.vehicleId = await findCar(tenantId, carsToPickFrom, { startDate, endDate, timezone }, undefined, db);
         if (data.vehicleId === undefined) throw noCarIsFree(tenantId, data.instructorId, startDate);
@@ -811,28 +821,10 @@ export const createLesson = async (
         throw new AppError('Scheduling conflict: ' + conflicts.map((c: any) => c.message).join('; '), 409, conflicts);
       }
 
-      // BTW discount: authoritative, not advisory - recomputed and applied
-      // server-side against whatever cost the client sent (the booking
-      // wizard's defaultLessonCost is only ever a UI prefill, never
-      // enforced - see enrollmentService.ts's computePaymentSummary comment).
-      // "Internal" DE is structural (see hasCompletedInternalDriverEducation)
-      // - an externally-completed DE never creates a driver_education
-      // enrollment row, so it's automatically excluded, no flag to check.
-      // Deliberately checked here, right before the INSERT, rather than
-      // earlier alongside the other validations - every early-exit path
-      // above (student/instructor/vehicle not found, scheduling conflict)
-      // must stay unaffected by this feature.
-      let deDiscountApplied: number | null = null;
-      const requestedCost = data.cost || 0;
-      const hasInternalDe = await hasCompletedInternalDriverEducation(data.studentId, tenantId, db);
-      if (hasInternalDe) {
-        const tenantSettingsForCreate = await getTenantSettings(tenantId, db);
-        const discountAmount = Number(tenantSettingsForCreate?.deDiscountAmount) || 0;
-        if (discountAmount > 0) {
-          deDiscountApplied = Math.min(discountAmount, requestedCost);
-        }
-      }
-      const finalCost = deDiscountApplied ? requestedCost - deDiscountApplied : requestedCost;
+      // BTW discount: authoritative, not advisory - the server takes it off
+      // whatever price the client sent (lessonPrice.ts, §127). Only here, right
+      // before the INSERT: a booking that is refused above never gets to it.
+      const { price: finalCost, discount: deDiscountApplied } = await priceOfNewLesson(tenantId, data.studentId, data.cost || 0, db);
 
       // Booking is never blocked by payment (paymentStatusService.ts).
       logger.debug('Inserting lesson into database', { tenantId, deDiscountApplied });
@@ -863,8 +855,33 @@ export const createLesson = async (
         ]
       );
 
-      return toLesson(result.rows[0]);
+      const booked = toLesson(result.rows[0]);
+      if (!data.payment) return booked;
+
+      // Paid while booking (§127): the lesson and the payment are saved
+      // together, or neither is.
+      const payment = await createPayment(
+        tenantId,
+        {
+          studentId: data.studentId,
+          amount: data.payment.amount,
+          paymentMethod: data.payment.paymentMethod,
+          referenceNumber: data.payment.referenceNumber,
+          paymentType: 'lesson_payment',
+          status: 'confirmed',
+        },
+        userId,
+        db.query.bind(db) as unknown as typeof query,
+        { enrollmentId: activeEnrollment.id, afterCommit: (work) => afterCommit.push(work) }
+      );
+      const summary = (await loadEnrollmentBalances(tenantId, { enrollmentIds: [activeEnrollment.id] }, db)).get(activeEnrollment.id)!.summary;
+      return {
+        ...booked,
+        payment: { id: payment.id, amount: Number(payment.amount), paymentMethod: payment.paymentMethod },
+        balance: { owed: summary.outstandingBalance ?? 0, credit: summary.creditBalance ?? 0 },
+      };
     });
+    for (const work of afterCommit) await work();
     logger.info('Lesson created successfully', {
       tenantId,
       lessonId: lesson.id,

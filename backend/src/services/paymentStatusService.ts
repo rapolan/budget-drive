@@ -4,9 +4,9 @@
  * Booking a lesson is NEVER blocked by payment (the owner's real
  * workflow: payment is collected around the first lesson and recorded
  * afterward). This file is purely informational - it answers "do this
- * enrollment's payments currently cover a lesson of this cost?" so
- * SmartBookingForm can show a "Payment needed" reminder with a Record
- * payment button before submit. Nothing here can refuse a booking; there
+ * enrollment's payments currently cover a lesson of this cost?" and what
+ * the lesson costs and leaves owed, so SmartBookingForm can take the payment
+ * while booking (§127). Nothing here can refuse a booking; there
  * is no row lock, no transaction, and no 409 anywhere in this file.
  *
  * This replaces the former "require payment before booking" BLOCKING
@@ -25,7 +25,8 @@
  *           minus the cost of the enrollment's STUDENT-COST-COUNTED
  *           lessons (see utils/lessonCostFilter.ts - excludes both
  *           'cancelled' and 'no_show')
- *           >= the lesson's own cost.
+ *           >= the lesson's own price, after the driver education discount
+ *           (§127; it was compared with the price before it).
  *
  * Deliberately reuses enrollmentService.ts's exported computePaymentSummary
  * (same totalPaid-minus-totalCost math that already drives the "Credit on
@@ -49,7 +50,8 @@
  */
 
 import { query } from '../config/database';
-import { computePaymentSummary, loadEnrollmentBalances } from './balanceService';
+import { computeBalance, computePaymentSummary, loadEnrollmentBalances, poolQueryable, round2 } from './balanceService';
+import { priceOfNewLesson } from './lessonPrice';
 
 export interface PaymentStatusResult {
   // Whether the enrollment's current credit covers a lesson of the given
@@ -61,6 +63,20 @@ export interface PaymentStatusResult {
   // note instead of a "Payment needed" reminder, even when covered is
   // false.
   hasPaymentArrangement: boolean;
+}
+
+/** What the booking form shows (docs/ARCHITECTURE.md §127). It never works out a number itself. */
+export interface LessonPaymentNumbers extends PaymentStatusResult {
+  /** What the lesson will really cost, after the driver education discount. */
+  price: number;
+  /** The discount taken off; 0 for none. */
+  discount: number;
+  /** Credit on this program now. */
+  credit: number;
+  /** What is owed on this program once the lesson is booked. */
+  owedAfter: number;
+  /** The smaller of price and owedAfter. */
+  dueForLesson: number;
 }
 
 /**
@@ -106,16 +122,17 @@ export function evaluatePaymentStatus(
 
 /**
  * Fetches the enrollment + its existing lessons + net paid, then runs
- * evaluatePaymentStatus. Read-only, informational - used by the GET
- * payment-status endpoint (SmartBookingForm's pre-submit reminder banner).
+ * evaluatePaymentStatus with the price the lesson will really have, and the
+ * same balance formula with this lesson added. Read-only, informational -
+ * used by the GET payment-status endpoint (SmartBookingForm's payment part).
  */
 export async function checkPaymentStatus(
   tenantId: string,
   enrollmentId: string,
   lessonCost: number
-): Promise<PaymentStatusResult> {
+): Promise<LessonPaymentNumbers> {
   const enrollmentResult = await query(
-    `SELECT total_cost, payment_arrangement_set_at FROM enrollments WHERE id = $1 AND tenant_id = $2`,
+    `SELECT student_id, total_cost, payment_arrangement_set_at FROM enrollments WHERE id = $1 AND tenant_id = $2`,
     [enrollmentId, tenantId]
   );
   if (enrollmentResult.rows.length === 0) {
@@ -138,11 +155,22 @@ export async function checkPaymentStatus(
   const netPaid = balance?.summary.totalPaid ?? 0;
   const writtenOff = balance?.summary.writtenOff ?? 0;
 
-  return evaluatePaymentStatus(
-    { totalCost: enrollmentRow.total_cost === null ? null : parseFloat(enrollmentRow.total_cost), paymentArrangementSetAt: enrollmentRow.payment_arrangement_set_at },
-    lessons,
-    netPaid,
-    lessonCost,
-    writtenOff
-  );
+  const lessonPrice = await priceOfNewLesson(tenantId, enrollmentRow.student_id, lessonCost, poolQueryable);
+  const price = round2(lessonPrice.price);
+  const totalCost = enrollmentRow.total_cost === null ? null : parseFloat(enrollmentRow.total_cost);
+  // Nothing booked yet and no total price: the cost is unknown, so until this
+  // lesson is booked everything paid is credit.
+  const credit = (totalCost === null && balance?.summary.creditBalance === null
+    ? computeBalance({ totalCost: 0, totalPaid: netPaid, writtenOff }).creditBalance
+    : balance?.summary.creditBalance) ?? 0;
+  const owedAfter = computePaymentSummary({ totalCost }, [...lessons, { status: 'scheduled', cost: price }], netPaid, writtenOff).outstandingBalance ?? 0;
+
+  return {
+    ...evaluatePaymentStatus({ totalCost, paymentArrangementSetAt: enrollmentRow.payment_arrangement_set_at }, lessons, netPaid, price, writtenOff),
+    price,
+    discount: round2(lessonPrice.discount ?? 0),
+    credit,
+    owedAfter,
+    dueForLesson: Math.min(price, owedAfter),
+  };
 }

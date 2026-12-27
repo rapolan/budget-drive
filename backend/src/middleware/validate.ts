@@ -719,3 +719,43 @@ export const sanitizeBody = (
   }
   next();
 };
+
+/** The ways to pay that a payment can be recorded with today (PaymentModal and the booking form). */
+export const EVERYDAY_PAYMENT_METHODS: readonly string[] = ['cash', 'credit', 'zelle', 'venmo', 'check', 'paypal'];
+/** payments.amount is numeric(12,2). */
+const PAYMENT_AMOUNT_MAX = 9_999_999_999.99;
+const PAYMENT_REFERENCE_MAX = 100;
+const LESSON_PAYMENT_FIELDS = ['amount', 'paymentMethod', 'referenceNumber'];
+
+const lessonPaymentProblem = (payment: unknown): string | null => {
+  if (typeof payment !== 'object' || payment === null || Array.isArray(payment)) return 'The payment must be an object with an amount and a method.';
+  const unsupported = Object.keys(payment).filter((key) => !LESSON_PAYMENT_FIELDS.includes(key));
+  if (unsupported.length > 0) return `Unsupported field(s) in the payment: ${unsupported.join(', ')}`;
+  const { amount, paymentMethod, referenceNumber } = payment as Record<string, unknown>;
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) return 'The payment amount must be a number above 0.';
+  if (amount > PAYMENT_AMOUNT_MAX) return 'The payment amount is too large.';
+  // The number as it was written: 0.29 is money, although 0.29 * 100 is not a whole number here.
+  if (Number(amount.toFixed(2)) !== amount) return 'The payment amount can have at most 2 decimals.';
+  if (typeof paymentMethod !== 'string' || !EVERYDAY_PAYMENT_METHODS.includes(paymentMethod)) return `The payment method must be one of: ${EVERYDAY_PAYMENT_METHODS.join(', ')}`;
+  if (referenceNumber === undefined || referenceNumber === null) return null;
+  if (typeof referenceNumber !== 'string' || referenceNumber.includes('\0')) return 'The reference number must be text.';
+  if (referenceNumber.trim().length > PAYMENT_REFERENCE_MAX) return `The reference number must be ${PAYMENT_REFERENCE_MAX} characters or fewer.`;
+  return null;
+};
+
+/**
+ * The optional `payment` of POST /lessons (docs/ARCHITECTURE.md §127). Absent or
+ * null: booked without one. Anything but its three fields is refused, so a
+ * request can't choose the payment's status, date, kind, program or school.
+ */
+export const validateLessonPayment = (req: Request, _res: Response, next: NextFunction) => {
+  const payment = req.body?.payment;
+  if (payment === null) delete req.body.payment;
+  else if (payment !== undefined) {
+    const problem = lessonPaymentProblem(payment);
+    if (problem) throw new AppError(problem, 400);
+    const { amount, paymentMethod, referenceNumber } = payment;
+    req.body.payment = { amount, paymentMethod, referenceNumber: referenceNumber?.trim() || null };
+  }
+  next();
+};

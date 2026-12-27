@@ -189,9 +189,10 @@ export const getEnrollmentByIdWithProgress = async (
  */
 export const getActiveDriverTrainingEnrollment = async (
   studentId: string,
-  tenantId: string
+  tenantId: string,
+  db: Queryable = poolQueryable
 ): Promise<Enrollment | null> => {
-  const result = await query(
+  const result = await db.query(
     `SELECT * FROM enrollments
      WHERE student_id = $1 AND tenant_id = $2 AND program_type = 'driver_training' AND status = 'active'`,
     [studentId, tenantId]
