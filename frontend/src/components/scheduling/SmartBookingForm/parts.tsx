@@ -15,7 +15,7 @@ export const Choice: React.FC<{ name: string; checked: boolean; onChoose: () => 
     <input type="radio" name={name} checked={checked} onChange={onChoose} className="h-[22px] w-[22px] shrink-0 accent-primary focus:outline-none" />
     <span className={WRAP}>
       <span className="block text-[15px] font-semibold leading-5 text-tx-primary">{title}</span>
-      {text && <span className="block text-sm leading-[19px] text-tx-secondary">{text}</span>}
+      {text && <span className="block text-sm leading-[1.1875rem] text-tx-secondary">{text}</span>}
     </span>
   </label>
 );

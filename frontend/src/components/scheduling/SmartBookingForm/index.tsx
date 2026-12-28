@@ -306,7 +306,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   // A ref, not state: the second click of a fast double click comes before the
   // button is drawn as disabled. After a success it stays taken.
   const sent = useRef(false);
-  // Also when "Book another lesson" is then given up. Here, so that it is the same
+  // Also when "Book another" is then given up. Here, so that it is the same
   // wherever the form was opened, and however it is closed (§120).
   const saved = useRef(false);
   useLayoutEffect(() => () => void (saved.current && startPageOver()), []);
@@ -382,6 +382,8 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
       if (!moving && (step === 'looking' || (step === 'sent' && mayBeSaved(err)))) {
         // Still taken: only "Check now" gives it free.
         setUnanswered(step === 'looking' ? notFound.current : [...notFound.current, attempt]);
+        // Should somebody close the form instead of checking, the pages show what is there.
+        refresh();
         return;
       }
       sent.current = false;
@@ -445,6 +447,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     setDetails(null);
   };
   const chooseMenu = (id: string) => {
+    if (unanswered) return;
     setInstructorId(id);
     setNotice(null);
     if (picked) times.goTo(picked.date);
@@ -651,12 +654,12 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     </>
   );
   const weekNav = target && !missing && (
-    <WeekNav title={title} busy={times.busy} canGoBack={times.canGoBack} spread={!wide} onStep={(by) => { setNotice(null); times.step(by); }} />
+    <WeekNav title={title} busy={times.busy} canGoBack={times.canGoBack} spread={!wide} onStep={(by) => { if (unanswered) return; setNotice(null); times.step(by); }} />
   );
 
   const noteBox = (folded?: boolean) => <NoteForInstructor value={notes} onChange={setNotes} folded={folded} />;
   const priceChange = moving && cost !== ownPrice && (
-    <p className={`text-sm leading-[19px] text-tx-secondary ${WRAP}`}>
+    <p className={`text-sm leading-[1.1875rem] text-tx-secondary ${WRAP}`}>
       The price will be {formatMoney(cost)}. It is {formatMoney(ownPrice)} now.{' '}
       <button type="button" className={`${LINK} !text-sm`} onClick={() => openDetails(true)}>Change the price</button>
     </p>
@@ -717,9 +720,9 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   );
   const movingFrom = existingLesson && (
     <div className={`page-card px-4 py-3 ${WRAP}`}>
-      <p className="text-sm leading-[19px] text-tx-secondary">Now booked</p>
-      <p className="text-base font-semibold leading-[22px] text-tx-primary">{when({ date: toDateOnlyString(existingLesson.date), start: existingLesson.startTime })}</p>
-      <p className="text-sm leading-[19px] text-tx-secondary">
+      <p className="text-sm leading-[1.1875rem] text-tx-secondary">Now booked</p>
+      <p className="text-base font-semibold leading-[1.375rem] text-tx-primary">{when({ date: toDateOnlyString(existingLesson.date), start: existingLesson.startTime })}</p>
+      <p className="text-sm leading-[1.1875rem] text-tx-secondary">
         {[existingLesson.instructorName ?? everyone?.find((i) => i.id === existingLesson.instructorId)?.fullName, starting?.place === 'home' ? 'home' : existingLesson.pickupAddress && shortAddress(existingLesson.pickupAddress)].filter(Boolean).join(', ')}
       </p>
     </div>
@@ -774,10 +777,12 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
                 {weekNav || <span />}
                 <div className="flex min-w-0 gap-2">
                   {menu}
-                  <Button variant="secondary" className={PILL} aria-haspopup="dialog" aria-label={`Lesson details: ${lengthWords(duration)}, ${what.split(', ')[1]}`} onClick={() => openDetails()}>
-                    {lengthWords(duration)}, {!address ? 'no address' : atHome ? 'home' : at?.place === 'saved' ? 'usual place' : 'another address'}
-                    <ChevronDown className="h-4 w-4" aria-hidden="true" />
-                  </Button>
+                  {!unanswered && (
+                    <Button variant="secondary" className={PILL} aria-haspopup="dialog" aria-label={`Lesson details: ${lengthWords(duration)}, ${what.split(', ')[1]}`} onClick={() => openDetails()}>
+                      {lengthWords(duration)}, {!address ? 'no address' : atHome ? 'home' : at?.place === 'saved' ? 'usual place' : 'another address'}
+                      <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  )}
                 </div>
                 {detailsPanel}
               </div>
@@ -791,7 +796,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
                 <div className={WRAP}>
                   <h3 className="text-xl font-semibold leading-7 text-tx-primary">{picked ? when(picked) : 'Pick a time'}</h3>
                   <p className="text-[15px] leading-5 text-tx-secondary">{what}</p>
-                  {!atHome && address && <p className="text-sm leading-[19px] text-tx-secondary">{shortAddress(address)}</p>}
+                  {!atHome && address && <p className="text-sm leading-[1.1875rem] text-tx-secondary">{shortAddress(address)}</p>}
                 </div>
                 {checks}
               </div>
@@ -814,7 +819,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     : view === 'check' ? <>{problemLine}{sendButton}</>
     : view === 'times' && picked ? (
       <>
-        <p className={`px-1.5 text-base leading-[22px] text-tx-secondary ${WRAP}`}>
+        <p className={`px-1.5 text-base leading-[1.375rem] text-tx-secondary ${WRAP}`}>
           <strong className="font-semibold text-tx-primary">{when(picked)}</strong>{(!moving || picked.options.length === 1) && ` with ${chosenName}`}
         </p>
         {moving ? (
@@ -842,11 +847,11 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   const summary = (first: string, second: string | null) => (
     <div className="page-card flex items-center justify-between gap-3 py-2.5 pl-4 pr-3">
       <div className={WRAP}>
-        <p className="text-base font-semibold leading-[22px] text-tx-primary">{first}</p>
-        {second && <p className="text-sm leading-[19px] text-tx-secondary">{second}</p>}
-        {view === 'check' && !atHome && address && <p className="text-sm leading-[19px] text-tx-secondary">{shortAddress(address)}</p>}
+        <p className="text-base font-semibold leading-[1.375rem] text-tx-primary">{first}</p>
+        {second && <p className="text-sm leading-[1.1875rem] text-tx-secondary">{second}</p>}
+        {view === 'check' && !atHome && address && <p className="text-sm leading-[1.1875rem] text-tx-secondary">{shortAddress(address)}</p>}
       </div>
-      <button type="button" className={LINK} aria-label="Change the lesson details" onClick={() => openDetails()}>Change</button>
+      {!unanswered && <button type="button" className={LINK} aria-label="Change the lesson details" onClick={() => openDetails()}>Change</button>}
     </div>
   );
 

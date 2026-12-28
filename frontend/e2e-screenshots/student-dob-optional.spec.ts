@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
  * still unknown.
  *
  * Creates its own self-contained fixture in beforeAll (direct API call,
- * same pattern as payment-reminder-only.spec.ts): one student with no
+ * same pattern as payment-history-layout.spec.ts): one student with no
  * dateOfBirth at all. Leaves it behind in the dev DB by design, matching
  * this repo's other one-shot fixture-creating specs.
  *

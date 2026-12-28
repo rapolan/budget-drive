@@ -95,7 +95,7 @@ const Time: React.FC<{ time: StartTime; picked: boolean; onPick: () => void; key
       } ${picked ? 'border-action bg-action text-on-action' : 'border-edge-strong bg-surface text-tx-primary hover:bg-surface2'}`}
     >
       <span className={`block text-[15px] font-semibold leading-5 ${picked && !wide ? 'pr-7' : ''}`}>{format12Hour(time.start)}</span>
-      <span className={`block hyphens-auto text-sm leading-[18px] ${picked ? '' : 'text-tx-secondary'}`}>{wide && time.options.length === 1 ? shortName(who) : who}</span>
+      <span className={`block hyphens-auto text-sm leading-[1.125rem] ${picked ? '' : 'text-tx-secondary'}`}>{wide && time.options.length === 1 ? shortName(who) : who}</span>
       {picked && !wide && (
         <span aria-hidden="true" className="absolute right-2.5 top-2.5 flex h-6 w-6 items-center justify-center rounded-full bg-on-action text-action">
           <Check className="h-3.5 w-3.5" strokeWidth={3} />
@@ -127,12 +127,12 @@ export const DayTimes: React.FC<TimesProps & { day: string; onDay: (date: string
               aria-pressed={chosen}
               aria-label={spokenDay(date, open)}
               onClick={() => onDay(date)}
-              className={`flex min-h-[72px] min-w-fit flex-1 basis-0 flex-col items-center justify-center rounded-[20px] text-sm leading-[18px] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+              className={`flex min-h-[72px] min-w-fit flex-1 basis-0 flex-col items-center justify-center rounded-[20px] text-sm leading-[1.125rem] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                 chosen ? 'bg-action text-on-action' : open === 0 ? 'text-tx-secondary' : 'border border-edge-strong bg-surface text-tx-primary hover:bg-surface2'
               }`}
             >
               <span>{shortWeekday(date)}</span>
-              <span className="text-lg font-semibold leading-[22px]">{dayNumber(date)}</span>
+              <span className="text-lg font-semibold leading-[1.375rem]">{dayNumber(date)}</span>
               <span>{open || 'none'}</span>
             </button>
           );

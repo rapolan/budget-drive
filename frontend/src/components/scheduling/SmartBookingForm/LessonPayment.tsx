@@ -22,7 +22,7 @@ export const UnpaidFeeNote: React.FC<{ studentId: string }> = ({ studentId }) =>
   if (flags.length === 0) return null;
   const total = flags.reduce((sum, f) => sum + Number(f.amount), 0);
   return (
-    <div className={`page-card px-4 py-3 text-sm leading-[19px] text-tx-secondary ${WRAP}`}>
+    <div className={`page-card px-4 py-3 text-sm leading-[1.1875rem] text-tx-secondary ${WRAP}`}>
       <p className="text-[15px] font-semibold leading-5 text-tx-primary">
         {flags.length === 1 ? 'Unpaid fee' : `${flags.length} unpaid fees`}, {formatMoney(total)}
       </p>
@@ -68,7 +68,7 @@ export const LessonPayment: React.FC<{ payment: LessonPaymentState }> = ({ payme
       }}
     >
       <span className="text-base font-semibold leading-5 tabular-nums">{words}</span>
-      <span className={`text-sm leading-[19px] ${chosen.amount === value ? '' : 'text-tx-secondary'}`}>{under}</span>
+      <span className={`text-sm leading-[1.1875rem] ${chosen.amount === value ? '' : 'text-tx-secondary'}`}>{under}</span>
     </Box>
   );
   const over = numbers && amount > numbers.owedAfter ? Math.round((amount - numbers.creditAbove) * 100) / 100 : null;
@@ -78,7 +78,7 @@ export const LessonPayment: React.FC<{ payment: LessonPaymentState }> = ({ payme
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3">
         <h3 id={`${id}-heading`} className="text-[17px] font-semibold leading-6 text-tx-primary">Payment</h3>
         {numbers && (
-          <p className={`text-sm leading-[19px] text-tx-secondary ${WRAP}`}>
+          <p className={`text-sm leading-[1.1875rem] text-tx-secondary ${WRAP}`}>
             {[`Lesson price ${dollars(numbers.price)}`, numbers.discount > 0 && `${dollars(numbers.discount)} discount`, numbers.credit > 0 && `${dollars(numbers.credit)} credit`].filter(Boolean).join(', ')}
           </p>
         )}
@@ -92,13 +92,13 @@ export const LessonPayment: React.FC<{ payment: LessonPaymentState }> = ({ payme
         </div>
       )}
       {stage === 'nothing-due' && numbers && (
-        <div className={`page-card px-4 py-3 text-sm leading-[19px] text-tx-secondary ${WRAP}`}>
+        <div className={`page-card px-4 py-3 text-sm leading-[1.1875rem] text-tx-secondary ${WRAP}`}>
           <p className="text-[15px] font-semibold leading-5 text-tx-primary">{numbers.price > 0 ? 'Paid from credit' : 'Nothing to pay'}</p>
           {numbers.owedAfter > 0 && <p>{dollars(numbers.owedAfter)} is still owed for earlier lessons.</p>}
         </div>
       )}
       {stage === 'arranged' && numbers && (
-        <div className={`page-card px-4 py-3 text-sm leading-[19px] text-tx-secondary ${WRAP}`}>
+        <div className={`page-card px-4 py-3 text-sm leading-[1.1875rem] text-tx-secondary ${WRAP}`}>
           <p className="text-[15px] font-semibold leading-5 text-tx-primary">Payment arrangement on file</p>
           <p>No payment is needed to book.</p>
           {numbers.dueForLesson > 0 && (

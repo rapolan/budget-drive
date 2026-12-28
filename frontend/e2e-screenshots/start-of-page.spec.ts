@@ -120,7 +120,7 @@ async function book(page: Page, who: Made) {
   for (let tries = 0; tries < 5; tries += 1) {
     await chooseTime(page);
     if (await button(page, 'Continue').isVisible()) await button(page, 'Continue').click();
-    await button(page, 'Book lesson').click();
+    await button(page, 'Book without payment').click();
     await expect(booked.or(refused).first()).toBeVisible();
     if (await booked.isVisible()) break;
   }
@@ -442,7 +442,7 @@ for (const width of [PHONE, 1366])
       const { page, before } = await start(browser, width, PAGES[width][0], who);
       await bookALesson(page);
       await book(page, who);
-      await button(page, 'Book another lesson').click();
+      await button(page, 'Book another').click();
       if (second === 'booked') {
         await book(page, who);
         await watch(page);

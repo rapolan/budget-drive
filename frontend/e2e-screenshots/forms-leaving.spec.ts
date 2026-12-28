@@ -69,8 +69,8 @@ const CASES: Case[] = [
   { form: 'Book, in the bar', at: '/payments', dialog: /^Book a lesson$/, only: 'phone', open: (p) => button(p, 'Book').click(), field: search },
   { form: 'Book, Home', at: '/', dialog: /^Book a lesson$/, open: (p, wide) => button(p, wide ? 'Book a lesson' : 'Book').click(), field: search },
   { form: 'Book, Lessons', at: '/lessons', dialog: /^Book a lesson$/, open: (p) => button(p, /^Book( a lesson)?$/).click(), field: search },
-  { form: 'Book, Students', at: '/students', dialog: /^Book a lesson for/, open: (p) => more(p, 'Book lesson'), booking: true, field: pickup },
-  { form: 'Book, the student’s page', at: '/students', dialog: /^Book a lesson for/, open: async (p) => { await onStudent(p); await more(p, 'Book lesson').catch(() => button(p, /^Book/).click()); }, booking: true, field: pickup },
+  { form: 'Book, Students', at: '/students', dialog: /^Book a lesson for/, open: (p) => more(p, 'Book a lesson'), booking: true, field: pickup },
+  { form: 'Book, the student’s page', at: '/students', dialog: /^Book a lesson for/, open: async (p) => { await onStudent(p); await button(p, /^Book/).click(); }, booking: true, field: pickup },
   { form: 'Add a vehicle', at: '/vehicles', dialog: /^Add a vehicle$/, open: (p) => button(p, 'Add Vehicle').click(), field: (d) => d.locator('[name="make"]') },
   { form: 'Edit a vehicle', at: '/vehicles', dialog: /^Edit vehicle$/, open: (p) => button(p, 'Edit').click(), field: (d) => d.locator('[name="make"]') },
   { form: 'Add an instructor', at: '/instructors', dialog: /^Add an instructor$/, owner: true, open: (p) => button(p, 'Add Instructor').click(), field: (d) => d.getByPlaceholder('First') },
@@ -135,7 +135,7 @@ for (const [width, height] of [[375, 812], [1366, 768]] as const)
           expect(page.url()).toBe(here);
 
           const again = async () => {
-            if (/^Book, the student/.test(form)) await more(page, 'Book lesson').catch(() => button(page, /^Book/).click());
+            if (/^Book, the student/.test(form)) await button(page, /^Book/).click();
             else if (form === 'Add a guardian') await button(page, 'Add a guardian').click();
             else await open(page, wide);
             await expect(input).toBeVisible();
@@ -210,7 +210,7 @@ for (const [width, height] of [[375, 812], [1366, 768]] as const)
           await expect(dialog).toHaveCount(0);
           expect(page.url()).toBe(here);
 
-          if (/student’s page/.test(form)) await more(page, 'Book lesson').catch(() => button(page, /^Book/).click());
+          if (/student’s page/.test(form)) await button(page, /^Book/).click();
           else await open(page, wide);
           await expect(dialog.locator('[data-time]').first()).toBeVisible();
           await button(dialog, /lesson details/i).click();
@@ -273,7 +273,7 @@ for (const [width, height] of [[375, 812], [1366, 768]] as const)
           await times.first().click();
           await button(dialog, 'Continue').click();
         }
-        if (wide) await button(dialog, 'Add a note for the instructor').click();
+        await button(dialog, 'Add a note for the instructor').click();
         const note = dialog.getByRole('textbox', { name: 'Note for the instructor' });
         await note.fill('Gate code 12');
         await page.waitForTimeout(150);
@@ -289,8 +289,8 @@ for (const [width, height] of [[375, 812], [1366, 768]] as const)
         await expect(note).toHaveValue('Gate code 12');
         let booked = 0;
         page.on('request', (r) => (booked += Number(r.method() === 'POST' && r.url().endsWith('/lessons'))));
-        await button(dialog, 'Book lesson').dblclick();
-        await expect(button(dialog, 'Book another lesson')).toBeVisible();
+        await button(dialog, /^Book (without payment|the lesson)$/).dblclick();
+        await expect(button(dialog, 'Book another')).toBeVisible();
         await page.goBack();
         await expect(page.getByRole('dialog')).toHaveCount(0);
         expect(booked).toBe(1);

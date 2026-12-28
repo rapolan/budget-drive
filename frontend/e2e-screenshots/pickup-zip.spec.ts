@@ -85,7 +85,7 @@ for (const [label, viewport] of [
     const next = page.getByRole('button', { name: 'Continue' });
     if (await next.isVisible()) await next.click();
     await expect(page.getByText('12345 Poway Rd, Poway').first()).toBeVisible();
-    await page.getByRole('button', { name: 'Book lesson', exact: true }).click();
+    await page.getByRole('button', { name: 'Book without payment', exact: true }).click();
     await page.getByRole('heading', { name: 'Lesson booked' }).waitFor();
     await page.screenshot({ path: `${OUT}-3-booked-${label}.png` });
 

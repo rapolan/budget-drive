@@ -28,7 +28,7 @@ export const InstructorChoice: React.FC<{ options: RankedTimeSlot[]; chosen: str
         {options.length === 1 ? (
           <div className={`px-4 py-3 ${WRAP}`}>
             <p className="text-[15px] font-semibold leading-5 text-tx-primary">{options[0].instructorName}</p>
-            {words(options[0]) && <p className="text-sm leading-[19px] text-tx-secondary">{words(options[0])}</p>}
+            {words(options[0]) && <p className="text-sm leading-[1.1875rem] text-tx-secondary">{words(options[0])}</p>}
           </div>
         ) : (
           options.map((slot) => (

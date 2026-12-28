@@ -468,6 +468,18 @@ describe('when something goes wrong', () => {
       expect(booked()).toHaveLength(1);
     });
 
+    it('the time, the instructor and the details stay as they were sent, so "Check now" stays too', async () => {
+      await lose();
+      if (!wide) await press('Back');
+      fireEvent.change(screen.getByRole('combobox', { name: 'Instructor' }), { target: { value: 'i-ben' } });
+      await settle();
+      expect(screen.getByRole('combobox', { name: 'Instructor' })).toHaveValue('');
+      expect(screen.queryByRole('button', { name: wide ? /^Lesson details/ : 'Change the lesson details' })).toBeNull();
+      if (!wide) { await press('Continue'); await settle(); }
+      expect(screen.queryByRole('button', { name: 'Change the lesson details' })).toBeNull();
+      expect(buttons()).toEqual(['Check now']);
+    });
+
     it('both are there: booked, with the payment and the real balance', async () => {
       school.payments['s-mia-minor'] = [payment('p-old')];
       await lose(() => { school.lessons['s-mia-minor'] = [mine()]; school.payments['s-mia-minor'] = [payment('p-old'), payment('p-new')]; });

@@ -100,7 +100,7 @@ for (const [width, height, weeks] of [[375, 812, 1], [1366, 768, 3]] as const)
       await showTimes();
       const first = await pick('first');
       if (!wide) await button(page, 'Continue').click();
-      await button(page, 'Book lesson').click();
+      await button(page, 'Book without payment').click();
       await button(page, 'Done').click();
       const one = await saved();
       expect(one).toEqual({ cost: '70.00', lessonType: 'behind_wheel', at: first, minutes: 120, pickupAddress: '1 Test St, Los Angeles, CA, 90001', notes: null, deDiscountApplied: null, instructorId: expect.any(String) });
