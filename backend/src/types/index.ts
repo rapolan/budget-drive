@@ -335,6 +335,8 @@ export interface StudentProgress {
   hoursToBook?: number;
   lessonsToDo?: number;
   lessonsToBook?: number;
+  // The same in lessons of the length that was asked for (§128); only then.
+  lessonsToBookOfLength?: number;
   lessonsCompleted?: number;
   // Lessons track only: what happens to be booked, twice.
   lessonsBooked?: number;

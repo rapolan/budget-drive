@@ -567,6 +567,36 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: booking several lessons with o
     });
   });
 
+  describe('how many lessons of the chosen length are left to book', () => {
+    const ask = (id: string, query: object = {}, role: Role = 'staff', s = school) => request(app).get(`/api/v1/students/${id}`).query(query).set('Authorization', as(role, s));
+    /** Under 18, with 6 hours required, and one lesson of 2 hours booked. */
+    const minor = async () => {
+      const id = await school.student();
+      await pool.query(`UPDATE students SET date_of_birth = '2012-01-01' WHERE id = $1`, [id]);
+      await pool.query(`UPDATE enrollments SET hours_required = 6, track_override = 'hours' WHERE student_id = $1`, [id]);
+      await lessonBefore(id, 150);
+      return id;
+    };
+
+    it.each([[60, 4], [90, 3], [120, 2], [75, 4], [300, 1]])('of %i minutes: %i', async (lessonMinutes, left) => {
+      const id = await minor();
+      const plain = await ask(id);
+      const res = await ask(id, { lessonMinutes });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(res.body.data.progress).toEqual({ ...plain.body.data.progress, lessonsToBookOfLength: left });
+      expect(plain.body.data.progress).not.toHaveProperty('lessonsToBookOfLength');
+      expect({ ...res.body.data, progress: 0 }).toEqual({ ...plain.body.data, progress: 0 });
+    });
+
+    it('an adult has no such number, and a wrong length is refused', async () => {
+      const id = await school.student();
+      await pool.query(`UPDATE enrollments SET track_override = 'lessons' WHERE student_id = $1`, [id]);
+      expect((await ask(id, { lessonMinutes: 120 })).body.data.progress).not.toHaveProperty('lessonsToBookOfLength');
+      for (const lessonMinutes of ['0', '-60', '1.5', 'x', '', '1441']) expect((await ask(id, { lessonMinutes })).status, lessonMinutes).toBe(400);
+      expect((await ask(id, { lessonMinutes: 120 }, 'staff', other)).status).toBe(404);
+    });
+  });
+
   describe('the search with times that are picked', () => {
     const search = async (s: BookingSchool, studentId: string, more: object = {}) => {
       const res = await request(app).post('/api/v1/availability/find-slots-ranked').set('Authorization', as('staff', s))

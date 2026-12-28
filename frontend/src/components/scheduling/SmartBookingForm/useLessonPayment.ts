@@ -5,28 +5,30 @@ import { useDebounce } from '@/hooks/useDebounce';
 import type { LessonPaymentInput, PaymentMethod } from '@/types';
 
 /** What somebody chose. The numbers themselves are the server's (docs/ARCHITECTURE.md §127). */
-const NOTHING = { amount: 'lesson' as 'lesson' | 'all' | 'other', typed: 0, method: null as PaymentMethod | null, checkNumber: '', despiteArrangement: false };
+const NOTHING = { amount: 'lesson' as 'lesson' | 'first' | 'all' | 'other', typed: 0, method: null as PaymentMethod | null, checkNumber: '', despiteArrangement: false };
 
 interface For {
   studentId: string;
   /** Without a program there is nothing to pay on, and the server refuses the booking. */
   enrollmentId: string | undefined;
-  /** The lesson's price before any discount. */
+  /** Of one lesson, before any discount. */
   cost: number;
+  /** How many lessons are booked at once (§128). */
+  count: number;
   duration: number;
   instructorId: string;
   enabled: boolean;
 }
 
 /** The payment part of "Check and book": what is owed, what was chosen, and what would be sent. */
-export function useLessonPayment({ studentId, enrollmentId, cost, duration, instructorId, enabled }: For) {
+export function useLessonPayment({ studentId, enrollmentId, cost, count, duration, instructorId, enabled }: For) {
   const [chosen, setChosen] = useState(NOTHING);
   const [asked, setAsked] = useState(false);
   // Every lesson asks for its own numbers: the last one's must not be shown for the next.
   const [round, setRound] = useState(0);
   const query = useQuery({
-    queryKey: ['payment-status', enrollmentId, cost, duration, instructorId, round],
-    queryFn: () => enrollmentsApi.getPaymentStatus(enrollmentId!, cost),
+    queryKey: ['payment-status', enrollmentId, cost, count, duration, instructorId, round],
+    queryFn: () => enrollmentsApi.getPaymentStatus(enrollmentId!, cost, count > 1 ? count : undefined),
     enabled: enabled && Boolean(enrollmentId),
     gcTime: 0,
   });
@@ -41,8 +43,11 @@ export function useLessonPayment({ studentId, enrollmentId, cost, duration, inst
     : 'open' as const;
 
   const allOwed = numbers && numbers.owedAfter > numbers.dueForLesson ? numbers.owedAfter : null;
-  const choice = chosen.amount === 'all' && allOwed === null ? 'lesson' : chosen.amount;
-  const amount = stage !== 'open' || !numbers ? 0 : choice === 'other' ? chosen.typed : choice === 'all' ? numbers.owedAfter : numbers.dueForLesson;
+  const dueForFirst = (count > 1 && numbers?.dueForFirst) || 0;
+  const first = numbers && dueForFirst > 0 && dueForFirst !== numbers.dueForLesson ? dueForFirst : null;
+  const choice = (chosen.amount === 'all' && allOwed === null) || (chosen.amount === 'first' && first === null) ? 'lesson' : chosen.amount;
+  const amount =
+    stage !== 'open' || !numbers ? 0 : choice === 'other' ? chosen.typed : choice === 'all' ? numbers.owedAfter : choice === 'first' ? dueForFirst : numbers.dueForLesson;
   const missing = stage !== 'open' ? null : !chosen.method ? 'method' as const : amount <= 0 ? 'amount' as const : null;
   const payment: LessonPaymentInput | null =
     stage === 'open' && chosen.method && amount > 0
@@ -63,7 +68,7 @@ export function useLessonPayment({ studentId, enrollmentId, cost, duration, inst
     setAsked(false);
   };
   return {
-    stage, numbers, allOwed, chosen: { ...chosen, amount: choice }, amount, missing, payment, alreadyRecorded, choose,
+    stage, numbers, count, first, allOwed, chosen: { ...chosen, amount: choice }, amount, missing, payment, alreadyRecorded, choose,
     /** Somebody pressed the button before it could be sent. */
     asked, ask: () => setAsked(true),
     again: () => void query.refetch(),

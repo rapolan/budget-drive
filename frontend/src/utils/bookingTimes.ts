@@ -71,12 +71,12 @@ export function distanceWords(slot: RankedTimeSlot, options: RankedTimeSlot[]): 
 }
 
 /** Plain days: one that expires on the day of the lesson is still good for it. */
-export function permitWarning(expires: Date | string | null | undefined, lessonDate: string, today: string): { bold: string; rest: string } | null {
+export function permitWarning(expires: Date | string | null | undefined, lessonDate: string, today: string, lesson = 'this lesson'): { bold: string; rest: string } | null {
   if (!expires) return null;
   const day = toDateOnlyString(expires);
   if (day >= lessonDate) return null;
   const words = monthDay(day) + (day.slice(0, 4) === today.slice(0, 4) ? '' : `, ${day.slice(0, 4)}`);
-  return day < today ? { bold: `Permit expired ${words}`, rest: '' } : { bold: `Permit expires ${words}`, rest: ', before this lesson' };
+  return day < today ? { bold: `Permit expired ${words}`, rest: '' } : { bold: `Permit expires ${words}`, rest: `, before ${lesson}` };
 }
 
 export const LENGTHS = [60, 90, 120];
@@ -90,6 +90,9 @@ export function lessonWords(minutes: number, kind: Lesson['lessonType']): string
   const long = isHalfHours(minutes) ? `${minutes / 60}-hour` : `${minutes}-minute`;
   return `${long} ${kind === 'classroom' ? 'classroom lesson' : olderKind(kind)?.toLowerCase() ?? 'drive'}`;
 }
+
+/** "Tue and Thu", "Tue, Wed and Thu" */
+export const listed = (words: string[]) => [words.slice(0, -1).join(', '), ...words.slice(-1)].filter(Boolean).join(' and ');
 
 /** "342 Test Ave, National City": enough to know the place by. */
 export const shortAddress = (address: string): string => address.replace(/,\s*(?:[A-Z]{2}|California),?\s*\d{5}(?:-\d{4})?\s*$/, '');

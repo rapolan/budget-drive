@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronLeft, Loader2, X } from 'lucide-react';
 import { enrollmentsApi, instructorsApi, lessonsApi, studentsApi } from '@/api';
@@ -9,25 +9,27 @@ import { useFormDialog } from '@/hooks/useFormDialog';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useSchoolClock } from '@/hooks/useSchoolClock';
 import { useVisibleArea } from '@/hooks/useVisibleArea';
-import type { Instructor, Lesson, LessonPaymentInput, RankedTimeSlot, Student } from '@/types';
-import { apiErrorMessage } from '@/utils/apiErrorMessage';
-import { distanceWords, lengthWords, lessonWords, permitWarning, shortAddress, slotKey, type StartTime } from '@/utils/bookingTimes';
-import { refusedTimeMessage } from '@/utils/conflictMessages';
+import type { Instructor, Lesson, LessonPaymentInput, Student } from '@/types';
+import { apiErrorCode, apiErrorMessage, apiErrorMeta } from '@/utils/apiErrorMessage';
+import { distanceWords, lengthWords, lessonWords, listed, permitWarning, shortAddress, slotKey, type StartTime } from '@/utils/bookingTimes';
+import { refusedTimeMessage, refusedTimesMessage } from '@/utils/conflictMessages';
 import { notCounted } from '@/utils/lessonKind';
-import { covers, datesOf, dayTitle, weekdayAndDay, weekTitle } from '@/utils/lessonsCalendar';
+import { covers, datesOf, dayNumber, dayTitle, monthDay, shortWeekday, weekdayAndDay, weekOf, weekTitle } from '@/utils/lessonsCalendar';
 import { formatMoney } from '@/utils/moneyFormat';
-import { toBookWords } from '@/utils/drivingHours';
+import { lessonsLeft, lessonsWords, toBookWords } from '@/utils/drivingHours';
 import { getPaymentMethodLabel } from '@/utils/paymentMethods';
 import { refreshPaymentViews } from '@/utils/refreshPaymentViews';
 import { dollars, studentName } from '@/utils/studentCards';
 import { startPageOver } from '@/utils/startOfPage';
 import { homeAddress, ownPickupAddress, resolvePickupZip, startingPickup, type Pickup } from '@/utils/studentPickupAddress';
 import { format12Hour, formatLocalDate, toDateOnlyString } from '@/utils/timeFormat';
-import { BIG, Booked, BookedButtons, InstructorChoice, NoteForInstructor, PermitWarning } from './Check';
-import { findSaved, paymentsOf, type Attempt, type Saved } from './attempts';
+import { BIG, Booked, BookedButtons, InstructorChoice, LessonRows, NotBooked, NoteForInstructor, PermitWarning } from './Check';
+import { findSaved, lessonsOf, paymentsOf, type Attempt, type Saved } from './attempts';
+import { LessonChange } from './LessonChange';
 import { LessonDetails } from './LessonDetails';
 import { LessonPayment, LessonPaymentButtons, UnpaidFeeNote } from './LessonPayment';
 import { InstructorMenu, LINK, WRAP } from './parts';
+import { byDate, idOf, sameOptions, slotOf, usePickedDays, type Picked } from './picks';
 import { DayTimes, WeekNav, WeekTimes } from './Times';
 import { useBookingTimes, type Search } from './useBookingTimes';
 import { useLessonPayment } from './useLessonPayment';
@@ -50,18 +52,6 @@ interface SmartBookingFormProps {
   onCancel?: () => void;
   /** Gets the focus when the button that opened the form is gone. */
   fallbackRef?: React.RefObject<HTMLElement | null>;
-}
-
-/** The time that is picked, and everyone who is free then. */
-interface Picked {
-  date: string;
-  start: string;
-  options: RankedTimeSlot[];
-  instructorId: string;
-  /** Somebody chose this instructor, rather than the form. */
-  byHand: boolean;
-  /** The details it was found with; null for a time that was clicked on a calendar. */
-  foundWith: string | null;
 }
 
 /** The server refused a time. It is said until another one is picked (§118). */
@@ -89,6 +79,13 @@ const clickedTime = (instructor: Instructor, date: string, { start, end }: { sta
   foundWith: null,
 });
 
+/** The server takes this many at once (MOST_LESSONS_AT_ONCE)... */
+const MOST = 10;
+/** ...and this many are offered when nobody knows how many are left (§128). */
+const MOST_UNKNOWN = 6;
+/** "home", "Bayview High": the row of one of several has little room, and its "Change" has the whole address. */
+const placeWords = ({ place, address }: Pickup) => (!address ? 'no address' : place === 'home' ? 'home' : address.split(',')[0].trim());
+
 const PLACE = { home: 'at home', saved: 'at the usual place', last: 'at another address', other: 'at another address' } as const;
 /** Said when neither the lesson nor its payment was saved (§127). */
 const NEITHER = 'Nothing was booked and no payment was recorded.';
@@ -102,7 +99,8 @@ const PILL = '!px-4 !text-sm !font-semibold !text-tx-primary';
 /**
  * Books a lesson, or moves one, straight from the open times (docs/ARCHITECTURE.md
  * §117). On a laptop everything is in one wide window; with less room "Check and
- * book" is a step of its own.
+ * book" is a step of its own. With two or more times picked it books them all at
+ * once (§128); with one, everything is as it was.
  */
 export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   preselectedStudent, preselectedInstructor, preselectedDate, preselectedTime, prefilledInstructorId, prefilledDuration, prefilledPickupAddress,
@@ -130,6 +128,17 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   const [duration, setDuration] = useState(ownLength);
   const [instructorId, setInstructorId] = useState(prefilledInstructorId ?? preselectedInstructor?.id ?? '');
   const [notes, setNotes] = useState('');
+  const clickedOn = preselectedDate && formatLocalDate(preselectedDate);
+  /** In the order they were pressed. */
+  const [picks, setPicks] = useState<Picked[]>(() =>
+    preselectedInstructor && clickedOn && preselectedTime ? [clickedTime(preselectedInstructor, clickedOn, preselectedTime)] : []
+  );
+  /** Lesson 1, 2, 3. */
+  const ordered = useMemo(() => [...picks].sort(byDate), [picks]);
+  const several = picks.length > 1;
+  /** The one that is picked, when it is one. */
+  const picked = picks.length === 1 ? picks[0] : null;
+  const isClicked = picked !== null && picked.foundWith === null;
   // Until somebody types one: a moved lesson keeps its own price, a new one follows the school's (§119).
   const ownPrice = existingLesson ? Number(existingLesson.cost) : Number(settings?.defaultLessonCost) || 50;
   const [typedPrice, setTypedPrice] = useState<number | null>(null);
@@ -150,7 +159,10 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
 
   // What it starts with follows the student when they are loaded again; what somebody chose doesn't.
   const starting = student && startingPickup(student, prefilledPickupAddress);
-  const at = pickup ?? starting;
+  /** Of every lesson that has no place of its own. */
+  const common = pickup ?? starting;
+  // One that is left of several keeps its own.
+  const at = picked?.pickup ?? common;
   const latest = counted?.filter((l) => l.pickupAddress?.trim()).sort((a, b) => (toDateOnlyString(b.date) + b.startTime).localeCompare(toDateOnlyString(a.date) + a.startTime))[0];
   const lastAddress =
     [at?.place === 'last' && at.address, starting?.place === 'last' && starting.address, !moving && latest?.pickupAddress].find(
@@ -165,10 +177,10 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     : address ? 'The pickup address has no ZIP code. Type it with one, so we can find who is close.'
     : 'There is no pickup address yet. Type one with a ZIP code, so we can find who is close.';
 
-  // What is still to book is the server's to say (§122): as it is now, and once more after each booking.
+  // What is still to book is the server's to say (§122): as it is now, in lessons of this length, and once more after each booking.
   const live = useQuery({
-    queryKey: ['students', student?.id, 'to-book'],
-    queryFn: () => studentsApi.getById(student!.id),
+    queryKey: ['students', student?.id, 'to-book', duration],
+    queryFn: () => studentsApi.getById(student!.id, duration),
     enabled: student?.progress?.track === 'hours' && !moving,
   });
   const upToDate = live.isSuccess && !live.isFetching;
@@ -183,15 +195,14 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
 
   // ---- Where in the form ------------------------------------------------------
 
-  const clickedOn = preselectedDate && formatLocalDate(preselectedDate);
-  const [picked, setPicked] = useState<Picked | null>(() =>
-    preselectedInstructor && clickedOn && preselectedTime ? clickedTime(preselectedInstructor, clickedOn, preselectedTime) : null
-  );
-  const isClicked = picked !== null && picked.foundWith === null;
   const [step, setStep] = useState<'who' | 'times' | 'check' | 'booked'>(!student ? 'who' : isClicked ? 'check' : 'times');
   const [details, setDetails] = useState<{ before: string; more: boolean } | null>(null);
   const [day, setDay] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** Why the last press added nothing. */
+  const [full, setFull] = useState<string | null>(null);
+  /** The one of several whose "Change" is open. */
+  const [changing, setChanging] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   // Not offered again in this form, until the lesson is another one: a different student, pickup or length.
@@ -209,12 +220,22 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
 
   const search: Search = { studentId: student?.id ?? '', pickupZip, duration, instructorId: askFor };
   const searchKey = JSON.stringify(search);
+  const placeOf = (pick: Picked) => pick.pickup ?? common;
+  const zipOf = (pick: Picked) => (pick.pickup && student ? resolvePickupZip(pick.pickup.address, student) : null) ?? commonZip;
+  const commonZip = student && common && !(common.place === 'other' && !common.address.trim()) ? resolvePickupZip(common.address, student) : null;
+  // The instructor menu only changes what is shown: a pick doesn't depend on it. Moving is one time, for whoever is chosen there.
+  const keyWith = (zip: string | null) => JSON.stringify([student?.id, zip, duration]);
+  const keyOf = (pick: Picked) => (moving ? searchKey : keyWith(zipOf(pick)));
+  /** As the server counts them; null when it has no such number. */
+  const left = moving ? null : lessonsLeft(progress);
+  const most = moving ? 1 : Math.min(left ?? MOST_UNKNOWN, MOST);
+  const mostWords = left !== null && left <= MOST ? `Only ${lessonsWords(left)} ${left === 1 ? 'is' : 'are'} left to book` : `${most} lessons are the most at once`;
 
   const paying = moving ? null : student;
   const paymentPart = useLessonPayment({
-    studentId: student?.id ?? '', enrollmentId: paying?.activeEnrollment?.id, cost, duration, instructorId: askFor,
+    studentId: student?.id ?? '', enrollmentId: paying?.activeEnrollment?.id, cost, count: Math.max(1, picks.length), duration, instructorId: askFor,
     // On a laptop it stands beside the times. Not while the details are open: it asks once, when they are done.
-    enabled: picked !== null && !details && !booked && !unanswered && (view === 'check' || wide),
+    enabled: picks.length > 0 && !details && !booked && !unanswered && (view === 'check' || wide),
   });
   // Booked without a payment, or looked up: the balance is asked for, never worked out here.
   const balanceQuery = useQuery({
@@ -239,40 +260,96 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     else refreshPaymentViews(queryClient);
   };
 
+  // Not while the details are open: they are searched for once, when they are done.
+  const looksUp = (view === 'times' || step === 'check') && !isClicked && !details && !save.isPending && !save.isSuccess && !unanswered;
   const times = useBookingTimes({
     search,
     refused,
     excludeLessonId: existingLesson?.id,
     clock,
     startOn: clickedOn,
-    // Not while the details are open: they are searched for once, when they are done.
-    enabled: (view === 'times' || step === 'check') && !isClicked && !details && !save.isPending && !save.isSuccess && !unanswered && (!instructorId || !instructorsQuery.isPending),
+    enabled: looksUp && (!instructorId || !instructorsQuery.isPending),
   });
   const { shown } = times;
+  // One pick is held against the times on the screen, unless those are only somebody else's.
+  const onScreen = moving || (picked !== null && !picked.pickup && (!askFor || askFor === picked.instructorId));
+  const together = !moving && picks.length > 0 && !isClicked && (most > 1 || !onScreen);
+  const days = usePickedDays({
+    picks: together ? picks : [], studentId: student?.id ?? '', zip: commonZip, zipOf, addressOf: (p) => placeOf(p)?.address || null, duration, refused, clock, enabled: looksUp,
+  });
 
-  const slot = picked?.options.find((o) => o.instructorId === picked.instructorId);
+  const slot = picked ? slotOf(picked) : undefined;
   const when = (time: { date: string; start: string }) => `${dayTitle(time.date, today ?? time.date)}, ${format12Hour(time.start)}`;
-  /** It was open with exactly these details. */
-  const ready = picked !== null && (isClicked || picked.foundWith === searchKey);
+  /** Every one was open with exactly these details. */
+  const ready = picks.length > 0 && (isClicked || picks.every((p) => p.foundWith === keyOf(p)));
+  const tell = (words: string) => setNotice((before) => (before?.includes(words) ? before : [before, words].filter(Boolean).join(' ')));
+  const isnFree = (pick: Picked, now: Picked['options']) => `${slotOf(pick)?.instructorName} isn't free then any more. ${now[0].instructorName} is.`;
 
   // Every new answer is held against the time that is picked.
   useEffect(() => {
-    if (!picked || isClicked || !times.answered || !shown || !covers(shown.range, { start: picked.date, end: picked.date })) return;
-    const now = shown.times.find((t) => t.date === picked.date && t.start === picked.start);
+    if (!picked || !onScreen || isClicked || !times.answered || !shown || !covers(shown.range, { start: picked.date, end: picked.date })) return;
+    const now = shown.times.find((t) => idOf(t) === idOf(picked));
     if (!now) {
-      setPicked(null);
+      setPicks([]);
       setStep('times');
       // What was said about the booking goes with it: the button it stood at is gone.
       setNotice([problem, `${when(picked)} isn't open any more. Pick another time.`].filter(Boolean).join(' '));
       setProblem(null);
       return;
     }
-    if (now.options === picked.options && picked.foundWith === searchKey) return;
+    if (now.options === picked.options && picked.foundWith === keyOf(picked)) return;
     const kept = picked.byHand && now.options.some((o) => o.instructorId === picked.instructorId);
-    if (picked.byHand && !kept) setNotice(`${slot?.instructorName} isn't free then any more. ${now.options[0].instructorName} is.`);
-    setPicked({ ...picked, options: now.options, instructorId: kept ? picked.instructorId : now.options[0].instructorId, byHand: kept, foundWith: searchKey });
+    if (picked.byHand && !kept) setNotice(isnFree(picked, now.options));
+    setPicks([{ ...picked, options: now.options, instructorId: kept ? picked.instructorId : now.options[0].instructorId, byHand: kept, foundWith: keyOf(picked) }]);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new answer, or other details, can change it
-  }, [shown, times.answered, searchKey, picked]);
+  }, [shown, times.answered, searchKey, picked, onScreen]);
+
+  // The same for several, a day at a time: each is judged by the server next to the others.
+  useEffect(() => {
+    if (!together || !looksUp || onScreen) return;
+    let next = picks;
+    for (const date of new Set(picks.map((p) => p.date))) {
+      const gone: Picked[] = [];
+      for (const pick of picks.filter((p) => p.date === date)) {
+        const [shared, own] = [days.ofDay(date), days.from(date, zipOf(pick))];
+        if (!shared.answered || !own.answered) continue;
+        const same = (t: { date: string; start: string }) => idOf(t) === idOf(pick);
+        const [near, all] = [own.times?.find(same)?.options ?? [], shared.times?.find(same)?.options ?? []];
+        // Another place changes who is close, not who is free: nobody is lost by it.
+        const options = [...near, ...all.filter((o) => !near.some((n) => n.instructorId === o.instructorId))];
+        if (options.length === 0) {
+          gone.push(pick);
+          continue;
+        }
+        const right = keyOf(pick);
+        if (pick.foundWith === right && sameOptions(options, pick.options)) continue;
+        const kept = options.some((o) => o.instructorId === pick.instructorId) && (pick.byHand || pick.pickup !== undefined || pick.foundWith === right);
+        if ((pick.byHand || pick.foundWith === right) && !kept) tell(isnFree(pick, options));
+        next = next.map((p) => (p === pick ? { ...pick, options, instructorId: kept ? pick.instructorId : options[0].instructorId, byHand: kept && pick.byHand, foundWith: right } : p));
+      }
+      // Two that are in each other's way are both gone: without the last one, the other may be fine.
+      const last = gone[gone.length - 1];
+      if (last) {
+        next = next.filter((p) => idOf(p) !== idOf(last));
+        tell(`${when(last)} isn't open any more${next.length > 0 ? ', so it was taken off.' : '. Pick another time.'}`);
+        if (next.length === 0) {
+          setStep('times');
+          setProblem(null);
+        }
+      }
+    }
+    if (next !== picks) setPicks(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new answer, or other details, can change it
+  }, [days.version, picks, looksUp, together, onScreen]);
+
+  // Fewer are left to book, as with a longer length: the last ones go.
+  useEffect(() => {
+    if (picks.length <= most || moving || booked || !looksUp || !upToDate) return;
+    const over = ordered.slice(most);
+    setPicks(picks.filter((p) => !over.includes(p)));
+    tell(`${mostWords}${left !== null && left <= MOST ? ' with this length' : ''}. ${listed(over.map(when))} ${over.length === 1 ? 'was' : 'were'} taken off.`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the words belong to the moment it happens
+  }, [picks, most, looksUp, booked, moving, upToDate]);
 
   // The day of a refused time, or the next one that is open: once the new times are here.
   useEffect(() => {
@@ -296,12 +373,24 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
 
   const pick = ({ date, start, options }: StartTime) => {
     if (unanswered) return;
-    setPicked({ date, start, options, instructorId: options[0].instructorId, byHand: false, foundWith: searchKey });
+    const time: Picked = { date, start, options, instructorId: options[0].instructorId, byHand: false, foundWith: moving ? searchKey : keyWith(pickupZip) };
+    if (moving) setPicks([time]);
+    else if (picks.some((p) => idOf(p) === idOf(time))) {
+      setPicks(picks.filter((p) => idOf(p) !== idOf(time)));
+      setDay(date);
+    } else if (picks.length >= most) return setFull(`${mostWords}.`);
+    else {
+      // Found with one instructor chosen in the menu: then it is with them.
+      setPicks([...picks, { ...time, byHand: askFor !== '' }]);
+      setDay(date);
+    }
+    setFull(null);
     setNotice(null);
     setProblem(null);
     setRefusal(null);
   };
-  const chooseInstructor = (id: string) => setPicked((now) => now && { ...now, instructorId: id, byHand: true });
+  const chooseInstructor = (id: string) => setPicks((now) => now.map((p) => ({ ...p, instructorId: id, byHand: true })));
+  const changeOne = (id: string, more: Partial<Picked>) => setPicks((now) => now.map((p) => (idOf(p) === id ? { ...p, ...more } : p)));
 
   // A ref, not state: the second click of a fast double click comes before the
   // button is drawn as disabled. After a success it stays taken.
@@ -323,28 +412,33 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   };
   /** `payment` is what the button said when it was pressed; null books without one. */
   const send = async (payment: LessonPaymentInput | null) => {
-    if (!picked || !slot || !ready || sent.current) return;
+    const slots = ordered.map(slotOf);
+    if (!ready || sent.current || !slots.every((s) => s !== undefined)) return;
     sent.current = true;
     setProblem(null);
     setSending({ payment });
-    // The server's own date and wall-clock times, never worked out here (§7, §30).
-    const fields = {
-      instructorId: slot.instructorId,
-      date: slot.date,
-      startTime: `${slot.startTimeLocal}:00`,
-      endTime: `${slot.endTimeLocal}:00`,
-      duration,
-      pickupAddress: address || null,
-      notes: notes || undefined,
-    };
+    // The server's own dates and wall-clock times, never worked out here (§7, §30).
+    const lessons = slots.map((s, i) => ({
+      instructorId: s.instructorId,
+      date: s.date,
+      startTime: `${s.startTimeLocal}:00`,
+      endTime: `${s.endTimeLocal}:00`,
+      pickupAddress: placeOf(ordered[i])?.address || null,
+    }));
+    const fields = { ...lessons[0], duration, notes: notes || undefined };
     const attempt: Attempt = {
-      studentId: student!.id, date: slot.date, start: slot.startTimeLocal, instructorId: slot.instructorId, payment, paymentsBefore: [],
-      rows: [
-        { name: 'When', value: when(picked) },
-        { name: 'Instructor', value: slot.instructorName },
-        { name: 'Pickup', value: at?.place === 'home' && address ? 'Home' : address ? shortAddress(address) : 'No address' },
-      ],
+      studentId: student!.id, payment, paymentsBefore: [], lessonsBefore: [],
+      lessons: slots.map((s, i) => {
+        const to = placeOf(ordered[i]);
+        return {
+          date: s.date, start: s.startTimeLocal, instructorId: s.instructorId, when: when(ordered[i]), instructor: s.instructorName,
+          pickup: !to?.address ? 'No address' : to.place === 'home' ? 'Home' : shortAddress(to.address), place: to ? placeWords(to) : '',
+        };
+      }),
     };
+    /** What the server answered, held against what was sent. */
+    const answered = (id: string | undefined, more: Partial<Saved> = {}): Saved =>
+      ({ attempt, lessonId: id || '', booked: attempt.lessons, leftOut: [], payment: null, balance: null, keptAsCredit: 0, ...more });
     let step = 'looking' as 'looking' | 'reading' | 'sent';
     try {
       // Moving sends no student, no number, no kind and no car: the lesson keeps its
@@ -356,13 +450,28 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
         const already = earlier.length > 0 && (await findSaved(earlier));
         if (already) return already;
         step = 'reading';
-        if (payment) attempt.paymentsBefore = (await paymentsOf(attempt.studentId)).map((p) => p.id);
+        const idsOf = async (list: Promise<{ id: string }[]>) => (await list).map(({ id }) => id);
+        // For several an older lesson could be at one of the times: it must not be taken for one of these.
+        [attempt.paymentsBefore, attempt.lessonsBefore] = await Promise.all([
+          payment ? idsOf(paymentsOf(attempt.studentId)) : [], several ? idsOf(lessonsOf(attempt.studentId)) : [],
+        ]);
         step = 'sent';
         try {
+          if (several) {
+            const { data } = await lessonsApi.createSeveral({ studentId: attempt.studentId, duration, cost, notes: notes || null, lessons, ...(payment && { payment }) });
+            const leftOut = (data?.leftOut ?? []).flatMap(({ date, startTime, conflictType }) => {
+              const lesson = attempt.lessons.find((l) => l.date === toDateOnlyString(date) && l.start === startTime.slice(0, 5));
+              return lesson ? [{ lesson, conflictType }] : [];
+            });
+            return answered(data?.lessons[0]?.id, {
+              leftOut, booked: attempt.lessons.filter((l) => !leftOut.some((o) => o.lesson === l)),
+              payment: data?.payment ?? null, balance: data?.balance ?? null, keptAsCredit: Number(data?.keptAsCredit) || 0,
+            });
+          }
           const { data } = await lessonsApi.create({
             ...fields, lessonType: 'behind_wheel', cost, studentId: attempt.studentId, vehicleId: null, lessonNumber: number || null, ...(payment && { payment }),
           });
-          return { attempt, lessonId: data?.id || '', payment: data?.payment ?? null, balance: data?.balance ?? null };
+          return answered(data?.id, { payment: data?.payment ?? null, balance: data?.balance ?? null });
         } catch (err) {
           // Refused because of the earlier one, which was saved in the meantime.
           const late = !mayBeSaved(err) && earlier.length > 0 && (await findSaved(earlier).catch(() => null));
@@ -391,12 +500,18 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
       if (step === 'reading') return setProblem(`${nothing} Try again.`);
       const conflict = response?.data?.conflictType;
       const said = apiErrorMessage(err, response?.data?.message ?? '');
-      if (conflict) {
-        times.goTo(picked.date);
-        setRefused((before) => [...before, slotKey(picked.date, picked.start, slot.instructorId)]);
-        setRefusal({ words: `${moving ? 'The lesson was not moved.' : nothing} ${refusedTimeMessage(conflict, said)}`, date: picked.date });
-        setPicked(null);
-        setDay(picked.date);
+      if (apiErrorCode(err) === 'ALREADY_BOOKED') {
+        // Somebody else, or another window, booked one of them for this student: the times are looked up again.
+        setProblem(`${nothing} ${said}`);
+        refresh();
+      } else if (conflict) {
+        const [{ date }] = ordered;
+        const reasons = apiErrorMeta<{ leftOut?: { conflictType: string }[] }>(err)?.leftOut?.map((l) => l.conflictType) ?? [conflict];
+        times.goTo(date);
+        setRefused((before) => [...before, ...ordered.map((p) => slotKey(p.date, p.start, p.instructorId))]);
+        setRefusal({ words: `${moving ? 'The lesson was not moved.' : nothing} ${several ? refusedTimesMessage(reasons, said) : refusedTimeMessage(conflict, said)}`, date });
+        setPicks([]);
+        setDay(date);
         setStep('times');
         setNotice(null);
         queryClient.invalidateQueries({ queryKey: ['availability'] });
@@ -438,10 +553,10 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
 
   const openDetails = (more = false) => setDetails({ before: searchKey, more });
   const closeDetails = () => {
-    if (details && details.before !== searchKey && picked) {
-      times.goTo(picked.date);
+    if (details && details.before !== searchKey && picks.length > 0) {
+      times.goTo(several ? (times.target?.start ?? ordered[0].date) : picks[0].date);
       // A clicked time is looked up like any other from here on.
-      if (isClicked) setPicked({ ...picked, foundWith: '' });
+      if (picked && isClicked) setPicks([{ ...picked, foundWith: '' }]);
     }
     if (details && details.before !== searchKey) setNotice(null);
     setDetails(null);
@@ -450,23 +565,45 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     if (unanswered) return;
     setInstructorId(id);
     setNotice(null);
-    if (picked) times.goTo(picked.date);
+    if (several) times.goTo(times.target?.start ?? ordered[0].date);
+    else if (picked) times.goTo(picked.date);
   };
-  const chooseStudent = (next: Student) => {
+  const goOnWith = (next: Student) => {
     if (next.id !== found?.id) {
       setRefused([]);
       notFound.current = [];
       paymentPart.clear();
       setPickup(null);
-      if (!isClicked) setPicked(null);
+      setFull(null);
+      if (!isClicked) setPicks([]);
     }
     setFound(next);
     setStep(isClicked ? 'check' : 'times');
   };
+  // Another student clears everything: several picks aren't lost without asking.
+  const chooseStudent = (next: Student) => (several && next.id !== found?.id ? leaveFor(() => goOnWith(next)) : goOnWith(next));
   const findAnother = () => {
     if (picked) setDay(picked.date);
-    setPicked(null);
+    setPicks([]);
     setStep('times');
+  };
+  const finishChange = (one: Picked, id: string, where: Pickup) => {
+    setChanging(null);
+    const blank = where.place === 'other' && !where.address.trim();
+    const own = blank ? one.pickup : where.place === common?.place && where.address === common.address ? undefined : where;
+    // The time stays: another place only asks again who is close.
+    changeOne(idOf(one), { pickup: own, ...(id !== one.instructorId && { instructorId: id, byHand: true }) });
+  };
+  /** What gets the focus once a row is gone: the row after it, or the heading. */
+  const focusNext = useRef<string | null>(null);
+  const removeOne = (one: Picked) => {
+    const rest = ordered.filter((p) => p !== one);
+    const next = rest[Math.min(ordered.indexOf(one), rest.length - 1)];
+    focusNext.current = rest.length > 1 ? idOf(next) : 'heading';
+    setChanging(null);
+    setNotice(null);
+    setProblem(null);
+    setPicks(picks.filter((p) => p !== one));
   };
 
   // Lands on the times without a ZIP: that is asked for first, and nothing is searched.
@@ -478,34 +615,51 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   }, [step, student, missing, searchKey]);
 
   // What it opened with, or kept for another lesson: only something else is unsaved (§116).
-  const now = { studentId: student?.id ?? '', address, duration, instructorId };
+  const now = { studentId: student?.id ?? '', address: common?.address ?? '', duration, instructorId, notes: notes.trim(), cost };
   const [kept, setKept] = useState<typeof now | null>(null);
   const opened = kept ?? {
-    studentId: preselectedStudent?.id ?? '', address: starting?.address ?? '', duration: ownLength, instructorId: prefilledInstructorId ?? preselectedInstructor?.id ?? '',
+    studentId: preselectedStudent?.id ?? '', address: starting?.address ?? '', duration: ownLength, instructorId: prefilledInstructorId ?? preselectedInstructor?.id ?? '', notes: '', cost: ownPrice,
   };
   const changed =
     (Object.keys(now) as (keyof typeof now)[]).some((key) => now[key] !== opened[key]) ||
     (!student && who.trim() !== '') ||
-    notes.trim() !== '' ||
     paymentPart.touched ||
-    cost !== ownPrice ||
     (typedNumber !== null && typedNumber.value !== nextNumber);
 
-  const another = () => {
-    if (!booked) return;
+  const startOver = () => {
     sent.current = false;
     save.reset();
-    setPicked(null);
-    setNotes('');
-    setTypedPrice(null);
+    setPicks([]);
     setTypedNumber(null);
     setNotice(null);
+    setFull(null);
     setDay(null);
-    setKept(now);
     paymentPart.clear();
-    times.startAfter(booked.attempt.date);
     setBooked(null);
     setStep('times');
+  };
+  const another = () => {
+    if (!booked) return;
+    startOver();
+    setNotes('');
+    setTypedPrice(null);
+    setKept({ ...now, notes: '', cost: ownPrice });
+    times.startAfter(booked.booked[booked.booked.length - 1].date);
+  };
+  /** For the ones that were not free: on their day, with the same length, price and note, and new numbers for the payment. */
+  const retry = () => {
+    if (!booked) return;
+    const out = booked.leftOut.map((o) => o.lesson);
+    const places = out.map((l) => picks.find((p) => idOf(p) === idOf(l))?.pickup);
+    startOver();
+    // Its own place goes with it.
+    const own = places.every((p) => p?.address === places[0]?.address) ? places[0] : undefined;
+    if (own) setPickup(own);
+    setKept({ ...now, address: own?.address ?? now.address });
+    setRefused((before) => [...before, ...out.map((l) => slotKey(l.date, l.start, l.instructorId))]);
+    setRefusal({ words: out.length === 1 ? `${out[0].when} was not free. Pick another time.` : `${listed(out.map((l) => l.when))} were not free. Pick other times.`, date: out[0].date });
+    setDay(out[0].date);
+    times.goTo(out[0].date);
   };
 
   // Not to another student while it isn't known whether this one is booked.
@@ -516,10 +670,10 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     setStep(view === 'check' && !isClicked ? 'times' : 'who');
   };
   const name = student ? studentName(student) : '';
-  const { close, dialog } = useFormDialog({
+  const { close, leaveFor, dialog } = useFormDialog({
     label: `${moving ? 'Move' : 'Book'} a lesson${name && ` for ${name}`}`,
     // Booked: there is nothing left to lose.
-    dirty: !booked && (changed || (picked !== null && !isClicked)),
+    dirty: !booked && (changed || (picks.length > 0 && !isClicked)),
     saving: save.isPending || looking,
     onClose: booked ? () => onBookingComplete?.(booked.lessonId) : () => onCancel?.(),
     step: { before, onBack: goBack },
@@ -542,6 +696,18 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     if (problemSaid) problemRef.current?.focus();
   }, [problemSaid]);
 
+  const panelHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const id = focusNext.current;
+    if (!id) return;
+    focusNext.current = null;
+    // After "Change" has given the focus back to what opened it, which may be gone.
+    setTimeout(() => {
+      if (id === 'heading') (wide ? panelHeading : heading).current?.focus({ preventScroll: true });
+      else document.querySelector<HTMLElement>(`[data-change="${id}"]`)?.focus();
+    });
+  }, [picks, wide]);
+
   // Also when the button that was pressed is far below it.
   const refusalRef = useRef<HTMLParagraphElement>(null);
   const refusalWords = refusal?.words;
@@ -552,7 +718,9 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   // The bar grows with what it says: what is picked, or has the focus, stays above it.
   const scroller = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
-  const pickedId = picked && `${picked.date} ${picked.start} ${picked.instructorId}`;
+  const newest = picks[picks.length - 1];
+  const pickedId = newest && `${idOf(newest)} ${several ? '' : newest.instructorId}`;
+  const howMany = useRef(picks.length);
   useLayoutEffect(() => {
     if (scroller.current) scroller.current.style.scrollPaddingBottom = `${(barRef.current?.offsetHeight ?? 0) + 8}px`;
   });
@@ -562,22 +730,48 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     if (free && typing && typing.matches('input, textarea') && scroller.current?.contains(typing)) typing.scrollIntoView({ block: 'nearest' });
   }, [free]);
   useEffect(() => {
-    if (!scroller.current) return;
-    if (pickedId) scroller.current.querySelector('[data-picked]')?.scrollIntoView({ block: 'nearest' });
+    const takenOff = picks.length < howMany.current;
+    howMany.current = picks.length;
+    if (!scroller.current || !pickedId || takenOff) return;
+    scroller.current.querySelector(`[data-picked="${pickedId.slice(0, 16)}"]`)?.scrollIntoView({ block: 'nearest' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new pick, not one less
   }, [pickedId, view, wide]);
 
   // ---- What is said ------------------------------------------------------------------
 
   const what = `${lessonWords(duration, existingLesson?.lessonType ?? 'behind_wheel')}, ${address ? `pickup ${PLACE[at!.place]}` : 'no pickup address'}`;
   const atHome = at?.place === 'home';
-  const warning = picked && today && student ? permitWarning(student.learnerPermitExpiration, picked.date, today) : null;
+  const warning = today && student
+    ? ordered.map((p, i) => permitWarning(student.learnerPermitExpiration, p.date, today, several ? `lesson ${i + 1}` : undefined)).find((w) => w !== null) ?? null
+    : null;
   const withWhom = askFor ? ` with ${active.find((i) => i.id === askFor)?.fullName ?? 'this instructor'}` : '';
   const target = times.target;
   const title = target && today ? weekTitle(target.start, target.end, today) : '';
-  const weekTimes = shown?.week ? shown.times.filter((t) => t.date >= shown.week!.start && t.date <= shown.week!.end) : [];
+  const inWeek = (t: { date: string }) => Boolean(shown?.week && t.date >= shown.week.start && t.date <= shown.week.end);
+  const openInWeek = shown?.times.filter(inWeek) ?? [];
+  // On a day with a pick, only what goes together with it (§128); the picks themselves always, whoever the menu shows.
+  const nextToPicks = (all: StartTime[]): StartTime[] => {
+    if (!together) return all;
+    let list = all;
+    for (const date of new Set(picks.filter(inWeek).map((p) => p.date))) {
+      const checked = days.ofDay(date).times;
+      if (!checked || most === 1) continue;
+      const shownOf = (t: StartTime) => ({ ...t, options: t.options.filter((o) => !askFor || o.instructorId === askFor) });
+      list = [...list.filter((t) => t.date !== date), ...checked.map(shownOf).filter((t) => t.options.length > 0)];
+    }
+    for (const p of picks.filter(inWeek)) {
+      const there = list.find((t) => idOf(t) === idOf(p));
+      if (!there?.options.some((o) => o.instructorId === p.instructorId)) list = [...list.filter((t) => t !== there), { date: p.date, start: p.start, options: p.options }];
+    }
+    return list.sort(byDate);
+  };
+  const weekTimes = nextToPicks(openInWeek);
+  /** Until the server has said what goes together with a pick, nothing else on its day can be picked. */
+  const shut = together && most > 1 && looksUp ? [...new Set(picks.map((p) => p.date))].filter((date) => !days.ofDay(date).answered) : [];
+  const fewer = [...new Set(openInWeek.filter((t) => !weekTimes.some((w) => idOf(w) === idOf(t))).map((t) => t.date))];
   const shownTitle = shown && today ? (shown.week ? weekTitle(shown.week.start, shown.week.end, today) : weekTitle(shown.range.start, shown.range.end, today)) : '';
   const shownDay =
-    [day, picked?.date, shown?.opensOn].find((d) => d && weekTimes.some((t) => t.date === d)) ?? weekTimes[0]?.date ?? '';
+    [day, newest?.date, shown?.opensOn].find((d) => d && weekTimes.some((t) => t.date === d)) ?? weekTimes[0]?.date ?? '';
 
   const said =
     view !== 'times' && ready ? ''
@@ -591,6 +785,12 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     <div role="alert" className="page-card mt-4 flex flex-wrap items-center justify-between gap-3 px-4 py-3">
       <p className="text-[15px] text-status-danger-text">The open times didn&apos;t load.</p>
       <Button variant="secondary" onClick={times.tryAgain}>Try again</Button>
+    </div>
+  );
+  const daysFailed = days.failed && !times.failedToLoad && (
+    <div role="alert" className="page-card mt-4 flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <p className={`text-[15px] text-status-danger-text ${WRAP}`}>Couldn&apos;t check which times go together with what is picked.</p>
+      <Button variant="secondary" onClick={days.tryAgain}>Try again</Button>
     </div>
   );
   const toldMissing = missing && !details && (
@@ -637,6 +837,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
           Couldn&apos;t check {shown.failed} {shown.failed === 1 ? 'instructor' : 'instructors'}. These are the times of everyone else.
         </p>
       )}
+      {daysFailed}
       {weekTimes.length === 0 ? (
         <div className={`mt-4 ${times.busy ? 'opacity-50' : ''}`} aria-busy={times.busy}>
           {!wide && <div className="mb-4 flex justify-end">{menu}</div>}
@@ -647,17 +848,22 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
           </div>
         </div>
       ) : wide ? (
-        <WeekTimes dates={datesOf(shown.week!)} times={weekTimes} picked={picked} onPick={pick} busy={times.busy} today={today} />
+        <WeekTimes dates={datesOf(shown.week!)} times={weekTimes} picked={ordered} shut={shut} onPick={pick} busy={times.busy} today={today} />
       ) : (
-        <DayTimes key={shown.week!.start} dates={datesOf(shown.week!)} times={weekTimes} picked={picked} onPick={pick} busy={times.busy} day={shownDay} onDay={setDay} menu={menu} />
+        <DayTimes key={shown.week!.start} dates={datesOf(shown.week!)} times={weekTimes} picked={ordered} shut={shut} onPick={pick} busy={times.busy} day={shownDay} onDay={setDay} menu={menu} />
+      )}
+      {(wide ? fewer.length > 0 : fewer.includes(shownDay)) && (
+        <p className={`mt-3 text-[15px] leading-5 text-tx-secondary ${WRAP}`} data-testid="booking-fewer">
+          Some times{wide && ` on ${listed(fewer.map((d) => `${shortWeekday(d)} ${dayNumber(d)}`))}`} are not shown: they don&apos;t go together with what is picked.
+        </p>
       )}
     </>
   );
   const weekNav = target && !missing && (
-    <WeekNav title={title} busy={times.busy} canGoBack={times.canGoBack} spread={!wide} onStep={(by) => { if (unanswered) return; setNotice(null); times.step(by); }} />
+    <WeekNav title={title} busy={times.busy} canGoBack={times.canGoBack} spread={!wide} onStep={(by) => { if (unanswered) return; setNotice(null); setFull(null); times.step(by); }} />
   );
 
-  const noteBox = (folded?: boolean) => <NoteForInstructor value={notes} onChange={setNotes} folded={folded} />;
+  const noteBox = (folded?: boolean) => <NoteForInstructor value={notes} onChange={setNotes} folded={folded} several={several} />;
   const priceChange = moving && cost !== ownPrice && (
     <p className={`text-sm leading-[1.1875rem] text-tx-secondary ${WRAP}`}>
       The price will be {formatMoney(cost)}. It is {formatMoney(ownPrice)} now.{' '}
@@ -671,13 +877,13 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     <Button className={BIG} loading={save.isPending} disabled={!ready} onClick={() => send(null)}>Move the lesson</Button>
   ) : unanswered ? (
     <Button className={BIG} loading={looking} onClick={checkNow}>Check now</Button>
-  ) : picked ? (
+  ) : picks.length > 0 ? (
     <LessonPaymentButtons payment={paymentPart} ready={ready} sending={sending} onBook={send} />
   ) : (
     <Button className={BIG} disabled>Book the lesson</Button>
   );
-  const stillLooking = picked && !ready && !missing && !times.failedToLoad && (
-    <p className="text-[15px] text-tx-secondary">Checking that this time is still open.</p>
+  const stillLooking = picks.length > 0 && !ready && !missing && !times.failedToLoad && !days.failed && (
+    <p className="text-[15px] text-tx-secondary">Checking that {several ? 'these times are' : 'this time is'} still open.</p>
   );
   const checks = unanswered ? null : (
     <>
@@ -685,12 +891,33 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
       <PermitWarning warning={warning} />
       {picked && <InstructorChoice options={picked.options} chosen={picked.instructorId} onChoose={chooseInstructor} />}
       {paying && <UnpaidFeeNote studentId={paying.id} />}
-      {paying && picked && <LessonPayment payment={paymentPart} />}
+      {paying && picks.length > 0 && <LessonPayment payment={paymentPart} />}
       {priceChange}
       {noteBox(true)}
     </>
   );
 
+  const rows = several && (
+    <LessonRows
+      rows={ordered.map((p) => ({ id: idOf(p), when: when(p), text: [slotOf(p)?.instructorName, common && placeWords(placeOf(p) ?? common)].filter(Boolean).join(', ') }))}
+      onChange={unanswered || save.isPending ? undefined : setChanging}
+    />
+  );
+  const one = several ? ordered.find((p) => idOf(p) === changing) : undefined;
+  const changePanel = one && student && common && !unanswered && (
+    <LessonChange
+      title={`Lesson ${ordered.indexOf(one) + 1}`}
+      when={when(one)}
+      student={student}
+      wide={wide}
+      options={one.options}
+      instructorId={one.instructorId}
+      pickup={one.pickup ?? common}
+      lastAddress={lastAddress}
+      onDone={(id, where) => finishChange(one, id, where)}
+      onRemove={() => removeOne(one)}
+    />
+  );
   const detailsPanel = details && student && at && (
     <LessonDetails
       student={student}
@@ -700,7 +927,8 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
       lastAddress={lastAddress}
       onPickup={(next) => {
         if (next.address !== address) setRefused([]);
-        setPickup(next);
+        if (picked?.pickup) changeOne(idOf(picked), { pickup: next });
+        else setPickup(next);
       }}
       missing={missing}
       duration={duration}
@@ -712,7 +940,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
       price={cost}
       emptyPrice={moving ? ownPrice : 0}
       onPrice={setTypedPrice}
-      number={moving ? undefined : { value: number, onChange: (value) => setTypedNumber({ value }) }}
+      number={moving || several ? undefined : { value: number, onChange: (value) => setTypedNumber({ value }) }}
       note={moving && !wide ? noteBox() : undefined}
       startWithMore={details.more}
       onClose={closeDetails}
@@ -728,11 +956,13 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     </div>
   );
 
-  const stillToBook = upToDate ? toBookWords(progress, 'left to book') : null;
+  const bookedSeveral = booked !== null && booked.attempt.lessons.length > 1;
+  const stillToBook = upToDate ? toBookWords(progress, 'left to book', !bookedSeveral) : null;
+  const pickWords = most > 1 && !unanswered ? `${left !== null ? `${lessonsWords(left)} left. ` : toBookWords(progress) ? `${toBookWords(progress)}. ` : ''}Pick one time or more.` : (toBookWords(progress) ?? '');
   const heads: Record<typeof view, [string, string]> = {
     who: ['Book a lesson', 'Who is the lesson for?'],
-    times: moving ? ['Move a lesson', name] : [`Book ${name}`, toBookWords(progress) ?? ''],
-    check: ['Check and book', name],
+    times: moving ? ['Move a lesson', name] : [`Book ${name}`, pickWords],
+    check: ['Check and book', several ? `${name}, ${lessonsWords(picks.length)}` : name],
     booked: ['', ''],
   };
   const [head, under] = heads[view];
@@ -749,7 +979,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   );
   const status = (
     <>
-      <p role="status" className="sr-only">{[notice, said].filter(Boolean).join(' ')}</p>
+      <p role="status" className="sr-only">{[notice, full, said].filter(Boolean).join(' ')}</p>
       {/* Of its own: it is read out once, not again with every search. */}
       <p role="status" className="sr-only" data-testid="booking-refusal-said">{refusal?.settled ? refusalSaid : ''}</p>
     </>
@@ -786,24 +1016,33 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
                 </div>
                 {detailsPanel}
               </div>
-              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2 pr-1">
+              {full && <p className={`mb-2 rounded-[18px] bg-accent-soft px-4 py-3 text-[15px] leading-5 text-primary ${WRAP}`} data-testid="booking-full">{full}</p>}
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2 pr-2">
                 {told}
                 {openTimes}
               </div>
             </div>
-            <section aria-label={moving ? 'Check and move' : 'Check and book'} className="flex w-[360px] shrink-0 flex-col rounded-[26px] bg-appbg">
+            <section aria-label={moving ? 'Check and move' : 'Check and book'} className="relative flex w-[360px] shrink-0 flex-col rounded-[26px] bg-appbg">
               <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain p-4">
-                <div className={WRAP}>
-                  <h3 className="text-xl font-semibold leading-7 text-tx-primary">{picked ? when(picked) : 'Pick a time'}</h3>
-                  <p className="text-[15px] leading-5 text-tx-secondary">{what}</p>
-                  {!atHome && address && <p className="text-sm leading-[1.1875rem] text-tx-secondary">{shortAddress(address)}</p>}
+                <div className={several ? 'flex flex-wrap items-baseline justify-between gap-x-3' : WRAP}>
+                  <h3 ref={panelHeading} tabIndex={-1} className="text-xl font-semibold leading-7 text-tx-primary focus:outline-none">{several ? lessonsWords(picks.length) : picked ? when(picked) : 'Pick a time'}</h3>
+                  {several ? (
+                    left !== null && left > picks.length && <p className="text-sm leading-[1.1875rem] text-tx-secondary">{left - picks.length} more to book</p>
+                  ) : (
+                    <>
+                      <p className="text-[15px] leading-5 text-tx-secondary">{what}</p>
+                      {!atHome && address && <p className="text-sm leading-[1.1875rem] text-tx-secondary">{shortAddress(address)}</p>}
+                    </>
+                  )}
                 </div>
+                {rows}
                 {checks}
               </div>
               <div className="space-y-3 p-4 pt-2">
                 {problemLine}
                 {sendButton}
               </div>
+              {changePanel}
             </section>
           </div>
         </div>
@@ -814,9 +1053,23 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   // ---- A phone or a tablet: one thing at a time --------------------------------------------
 
   const chosenName = slot?.instructorName;
+  const pickedDates = [...new Set(ordered.map((p) => p.date))];
+  const oneWeek = pickedDates.every((d) => weekOf(d).start === weekOf(pickedDates[0]).start);
+  const pickedDays = pickedDates.map((d) => (oneWeek ? shortWeekday(d) : monthDay(d)));
+  const fullLine = full && <p className={`px-1.5 text-[15px] leading-5 text-primary ${WRAP}`} data-testid="booking-full">{full}</p>;
   const bar =
-    view === 'booked' ? <BookedButtons onDone={close} onAnother={another} onReceipt={booked?.payment ? () => window.open(`/payments/${booked.payment!.id}/receipt`, '_blank', 'noopener') : undefined} />
+    view === 'booked' ? <BookedButtons onDone={close} onAnother={another} onRetry={booked && booked.leftOut.length > 0 ? retry : undefined} onReceipt={booked?.payment ? () => window.open(`/payments/${booked.payment!.id}/receipt`, '_blank', 'noopener') : undefined} />
     : view === 'check' ? <>{problemLine}{sendButton}</>
+    : view === 'times' && several ? (
+      <>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 px-1.5 text-base leading-[1.375rem]">
+          <p className="font-semibold text-tx-primary">{lessonsWords(picks.length)} picked</p>
+          <p className={`text-tx-secondary ${WRAP}`}>{listed(pickedDays)}</p>
+        </div>
+        {fullLine}
+        <Button className={BIG} onClick={() => setStep('check')}>Continue</Button>
+      </>
+    )
     : view === 'times' && picked ? (
       <>
         <p className={`px-1.5 text-base leading-[1.375rem] text-tx-secondary ${WRAP}`}>
@@ -839,7 +1092,10 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
             {sendButton}
           </>
         ) : (
-          <Button className={BIG} onClick={() => setStep('check')}>Continue</Button>
+          <>
+            {fullLine}
+            <Button className={BIG} onClick={() => setStep('check')}>Continue</Button>
+          </>
         )}
       </>
     ) : null;
@@ -866,7 +1122,10 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
             <Booked
               headingRef={heading}
               who={[name, stillToBook && `${stillToBook[0].toLowerCase()}${stillToBook.slice(1)}`].filter(Boolean).join(', ')}
-              rows={booked.attempt.rows}
+              title={!bookedSeveral ? 'Lesson booked' : booked.leftOut.length > 0 ? `${booked.booked.length} of ${booked.attempt.lessons.length} lessons booked` : `${booked.booked.length} lessons booked`}
+              notBooked={booked.leftOut.length > 0 && <NotBooked leftOut={booked.leftOut} keptAsCredit={booked.keptAsCredit} />}
+              lessons={bookedSeveral ? booked.booked.map((l) => ({ id: idOf(l), when: l.when, text: [l.instructor, l.place].filter(Boolean).join(', ') })) : undefined}
+              rows={booked.booked.slice(0, 1).flatMap((l) => [{ name: 'When', value: l.when }, { name: 'Instructor', value: l.instructor }, { name: 'Pickup', value: l.pickup }])}
               money={[
                 ...(booked.payment ? [{ name: 'Paid today', value: `${dollars(booked.payment.amount)}, ${getPaymentMethodLabel(booked.payment.paymentMethod)}` }] : []),
                 ...(balance ? [{ name: 'Balance', value: balance.owed > 0 ? `${dollars(balance.owed)} owed` : balance.credit > 0 ? `${dollars(balance.credit)} credit` : 'Paid' }] : []),
@@ -894,13 +1153,14 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
                   {openTimes}
                 </>
               )}
-              {view === 'check' && picked && (
+              {view === 'check' && picks.length > 0 && (
                 <div className="space-y-4">
-                  {summary(when(picked), what)}
+                  {rows || (picked && summary(when(picked), what))}
                   {isClicked && <button type="button" className={`${LINK} !mt-2`} onClick={findAnother}>Find another time</button>}
                   {told}
                   {toldMissing}
                   {failedToLoad}
+                  {!ready && daysFailed}
                   {checks}
                 </div>
               )}
@@ -914,6 +1174,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
           )}
         </div>
         {detailsPanel}
+        {changePanel}
       </div>
     </div>
   );

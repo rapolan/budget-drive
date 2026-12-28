@@ -37,6 +37,7 @@ const METHODS = [...METHOD_CHOICES].sort((a, b) => ORDER.indexOf(a.value) - ORDE
 
 // Three beside each other, and fewer when large text doesn't fit in a third.
 const THREE = 'grid gap-2 grid-cols-[repeat(auto-fit,minmax(min(100%,max(5.25rem,calc((100%-17px)/3))),1fr))]';
+const TWO = 'grid gap-2 grid-cols-[repeat(auto-fit,minmax(min(100%,max(5.25rem,calc((100%-9px)/2))),1fr))]';
 /** A real radio button, drawn as a box. */
 const Box: React.FC<{ name: string; checked: boolean; onChoose: () => void; className: string; children: React.ReactNode }> = ({ name, checked, onChoose, className, children }) => (
   <label
@@ -49,7 +50,7 @@ const Box: React.FC<{ name: string; checked: boolean; onChoose: () => void; clas
   </label>
 );
 
-export const LessonPayment: React.FC<{ payment: LessonPaymentState }> = ({ payment: { stage, numbers, allOwed, chosen, amount, missing, alreadyRecorded, choose, asked, again, loadingAgain } }) => {
+export const LessonPayment: React.FC<{ payment: LessonPaymentState }> = ({ payment: { stage, numbers, count, first, allOwed, chosen, amount, missing, alreadyRecorded, choose, asked, again, loadingAgain } }) => {
   const id = useId();
   const part = useRef<HTMLElement>(null);
   // Only when somebody presses for it, not when the step is opened again.
@@ -71,6 +72,7 @@ export const LessonPayment: React.FC<{ payment: LessonPaymentState }> = ({ payme
       <span className={`text-sm leading-[1.1875rem] ${chosen.amount === value ? '' : 'text-tx-secondary'}`}>{under}</span>
     </Box>
   );
+  const each = count > 1 ? ' each' : '';
   const over = numbers && amount > numbers.owedAfter ? Math.round((amount - numbers.creditAbove) * 100) / 100 : null;
 
   return (
@@ -79,7 +81,7 @@ export const LessonPayment: React.FC<{ payment: LessonPaymentState }> = ({ payme
         <h3 id={`${id}-heading`} className="text-[17px] font-semibold leading-6 text-tx-primary">Payment</h3>
         {numbers && (
           <p className={`text-sm leading-[1.1875rem] text-tx-secondary ${WRAP}`}>
-            {[`Lesson price ${dollars(numbers.price)}`, numbers.discount > 0 && `${dollars(numbers.discount)} discount`, numbers.credit > 0 && `${dollars(numbers.credit)} credit`].filter(Boolean).join(', ')}
+            {[count > 1 ? `${count} lessons, ${dollars(numbers.price)} each` : `Lesson price ${dollars(numbers.price)}`, numbers.discount > 0 && `${dollars(numbers.discount)} discount${each}`, numbers.credit > 0 && `${dollars(numbers.credit)} credit`].filter(Boolean).join(', ')}
           </p>
         )}
       </div>
@@ -108,8 +110,9 @@ export const LessonPayment: React.FC<{ payment: LessonPaymentState }> = ({ payme
       )}
       {stage === 'open' && numbers && (
         <div className="space-y-2.5">
-          <div role="radiogroup" aria-label="Amount" className={THREE}>
-            {amountBox('lesson', dollars(numbers.dueForLesson), 'This lesson')}
+          <div role="radiogroup" aria-label="Amount" className={first !== null && allOwed !== null ? TWO : THREE}>
+            {amountBox('lesson', dollars(numbers.dueForLesson), count === 1 ? 'This lesson' : count === 2 ? 'Both lessons' : `All ${count} lessons`)}
+            {first !== null && amountBox('first', dollars(first), 'First lesson')}
             {allOwed !== null && amountBox('all', dollars(allOwed), 'All owed')}
             {amountBox('other', 'Other', 'Type it')}
           </div>
@@ -174,11 +177,11 @@ interface ButtonsProps {
   sending: { payment: LessonPaymentInput | null } | null;
   onBook: (payment: LessonPaymentInput | null) => void;
 }
-export const LessonPaymentButtons: React.FC<ButtonsProps> = ({ payment: { stage, payment, missing, ask }, ready, sending, onBook }) => {
+export const LessonPaymentButtons: React.FC<ButtonsProps> = ({ payment: { stage, payment, count, missing, ask }, ready, sending, onBook }) => {
   const without = (words: string, variant: 'primary' | 'secondary') => (
     <Button variant={variant} className={`${BIG} ${variant === 'secondary' ? '!text-tx-primary' : ''}`} disabled={!ready || sending !== null} loading={sending !== null && !sending.payment} onClick={() => onBook(null)}>{words}</Button>
   );
-  if (stage === 'none' || stage === 'nothing-due' || stage === 'arranged') return without('Book the lesson', 'primary');
+  if (stage === 'none' || stage === 'nothing-due' || stage === 'arranged') return without(count > 1 ? `Book ${count} lessons` : 'Book the lesson', 'primary');
   if (stage === 'failed') return without('Book without payment', 'secondary');
   // Pressed: it keeps saying what is being sent, also when the numbers change meanwhile.
   const shown = sending?.payment ?? payment;
@@ -191,7 +194,7 @@ export const LessonPaymentButtons: React.FC<ButtonsProps> = ({ payment: { stage,
   return (
     <div className="space-y-2.5">
       {shown ? (
-        <Button className={`${BIG} ${WRAP}`} disabled={!ready || sending !== null} loading={Boolean(sending?.payment)} onClick={() => payment && onBook(payment)}>Record {dollars(shown.amount)} and book</Button>
+        <Button className={`${BIG} ${WRAP}`} disabled={!ready || sending !== null} loading={Boolean(sending?.payment)} onClick={() => payment && onBook(payment)}>Record {dollars(shown.amount)} and book{count > 1 ? ` ${count} lessons` : ''}</Button>
       ) : (
         <Button aria-disabled="true" className={`${BIG} cursor-not-allowed !bg-surface3 !text-tx-secondary hover:!opacity-100`} onClick={tooEarly}>
           {stage === 'loading' ? 'Getting the price' : missing === 'amount' ? 'Type the amount' : 'Choose how they paid'}

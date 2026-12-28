@@ -18,6 +18,7 @@ import { getTenantSettings } from '../services/tenantService';
 import { getTenantId } from '../middleware/tenantContext';
 import { AppError } from '../middleware/errorHandler';
 import { resolveTenantTimezone } from '../utils/tenantTime';
+import { withLessonsOfLength } from '../services/studentProgressService';
 import {
   studentForInstructor,
   enrollmentForInstructor,
@@ -184,12 +185,17 @@ export const getOverviewOfStudent = asyncHandler(async (req: Request, res: Respo
 
 /**
  * @route   GET /api/v1/students/:id
- * @desc    Get student by ID
+ * @desc    Get student by ID. ?lessonMinutes=: with what is still to book in
+ *          lessons of that length (docs/ARCHITECTURE.md §128)
  * @access  Private
  */
 export const getStudent = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = getTenantId(req);
   const { id } = req.params;
+  const { lessonMinutes } = req.query;
+  if (lessonMinutes !== undefined && !(typeof lessonMinutes === 'string' && /^\d{1,4}$/.test(lessonMinutes) && Number(lessonMinutes) >= 1 && Number(lessonMinutes) <= 24 * 60)) {
+    throw new AppError('lessonMinutes must be a whole number of minutes', 400);
+  }
 
   const student = await studentService.getStudentById(id, tenantId);
 
@@ -224,7 +230,7 @@ export const getStudent = asyncHandler(async (req: Request, res: Response) => {
 
   res.json({
     success: true,
-    data: student,
+    data: lessonMinutes !== undefined && student.progress ? { ...student, progress: withLessonsOfLength(student.progress, Number(lessonMinutes)) } : student,
   });
 });
 

@@ -24,11 +24,21 @@ const later = (start: string, minutes: number) => {
   return `${String(Math.floor(all / 60)).padStart(2, '0')}:${String(all % 60).padStart(2, '0')}`;
 };
 
-/** What the server finds: these, in this order, within the days and for the instructor that were asked for. */
-export function setOpen(open: Open[]) {
-  school.answers[SLOTS] = ({ body }: { body: { startDate: string; endDate: string; duration: number; instructorId?: string } }) =>
+interface Asked { startDate: string; endDate: string; duration: number; instructorId?: string; picked?: { date: string; startTime: string; endTime: string; instructorId: string }[] }
+/**
+ * What the server finds: these, in this order, within the days and for the
+ * instructor that were asked for. What is picked counts as booked (§128): no
+ * second lesson at that time, and not more than `perDay` on one day. The time of
+ * a pick itself is judged by the other picks.
+ */
+export function setOpen(open: Open[], perDay = 9) {
+  school.answers[SLOTS] = ({ body }: { body: Asked }) =>
     open
       .filter((o) => o.date >= body.startDate && o.date <= body.endDate && (!body.instructorId || `i-${o.who}` === body.instructorId))
+      .filter(({ date, start }) => {
+        const others = (body.picked ?? []).filter((p) => p.date === date && p.startTime.slice(0, 5) !== start);
+        return others.length < perDay && !others.some((p) => p.startTime.slice(0, 5) < later(start, body.duration) && start < p.endTime.slice(0, 5));
+      })
       .map(({ date, start, who = 'dana', score = who === 'dana' ? 100 : 70, outside = false, zip = '92101' }) => ({
         // The instants are UTC and another hour: only the local ones are the school's.
         date, startTime: `${date}T${start}:00.000Z`, endTime: `${date}T${later(start, body.duration)}:00.000Z`,
@@ -82,7 +92,9 @@ export const pick = async (name: string | RegExp) => {
   await press(name);
   await settle();
 };
-export const searches = () => sent(SLOTS);
+export const searches = () => sent(SLOTS).filter((s) => !s.picked);
+/** The searches of one day that know what is picked (§128). */
+export const daySearches = () => sent(SLOTS).filter((s) => s.picked);
 export const details = () => screen.getByRole('dialog', { name: 'Lesson details' });
 /** What a screen reader is told: loading, results, a notice. */
 export const status = () => screen.getAllByRole('status', { hidden: true }).map((el) => el.textContent).join(' ').trim();

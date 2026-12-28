@@ -78,6 +78,11 @@ export const lessonOn = (date: string, startTime = '08:00:00') => ({ id: `l-${da
 export const money = (m: { owed?: number; credit?: number; unknown?: boolean; hasMoneyHistory?: boolean }) =>
   ({ owed: String(m.owed ?? 0), credit: String(m.credit ?? 0), unknown: m.unknown ?? false, hasMoneyHistory: m.hasMoneyHistory ?? true }) as unknown as OverviewStudent['balance'];
 
+/** The same for several lessons at once (§128): `price` is of one, the others are for all of them. */
+export const numbersForSeveral = (price: number, count: number, over: Partial<PaymentStatus> = {}): PaymentStatus => {
+  const owedAfter = over.owedAfter ?? price * count;
+  return { ...lessonNumbers(price), count, owedAfter, dueForLesson: Math.min(price * count, owedAfter), dueForFirst: price, creditAbove: owedAfter, ...over };
+};
 /** GET /enrollments/:id/payment-status: what a lesson of this price costs and leaves owed. */
 export const lessonNumbers = (price: number, over: Partial<PaymentStatus> = {}): PaymentStatus => ({
   covered: false, hasPaymentArrangement: false, price, discount: 0, credit: 0, owedAfter: price, dueForLesson: Math.min(price, over.owedAfter ?? price), creditAbove: over.owedAfter ?? price, ...over,
@@ -241,7 +246,7 @@ const adapter: AxiosAdapter = async (config) => {
     return done(typeof answer === 'function' ? answer({ query, body }) : answer, school.beside[called]);
   }
   // A program on which nothing else is owed or paid.
-  if (/^GET \/enrollments\/[^/]+\/payment-status$/.test(called)) return done(lessonNumbers(Number(query.lessonCost)));
+  if (/^GET \/enrollments\/[^/]+\/payment-status$/.test(called)) return done(query.count ? numbersForSeveral(Number(query.lessonCost), Number(query.count)) : lessonNumbers(Number(query.lessonCost)));
   if (/^GET \/payments\/student\/[^/]+\/duplicate-check$/.test(called)) return done({ isDuplicate: false, amount: null });
   const guardians = called.match(/^GET \/students\/([^/]+)\/guardians$/);
   if (guardians) return done(school.guardians[guardians[1]] ?? []);
@@ -254,7 +259,9 @@ const adapter: AxiosAdapter = async (config) => {
   if (person) {
     const found = rows.find((r) => r.id === person[1]);
     if (!found) throw fail(404);
-    return done(found);
+    const { progress: p } = found;
+    const minutes = Number(query.lessonMinutes);
+    return done(minutes && p?.hoursToBook !== undefined ? { ...found, progress: { ...p, lessonsToBookOfLength: Math.ceil((p.hoursToBook * 60) / minutes) } } : found);
   }
   if (called === 'GET /search/people') return done(school.people);
   const own = called.match(/^GET \/(?:students|lessons\/student|payments\/student|guardians)\/([^/]+)(\/.+)?$/);

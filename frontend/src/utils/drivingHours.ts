@@ -59,13 +59,21 @@ export const afterThisWords = (progress: StudentProgress, more: number): string 
 };
 
 /** For the booking form: "1 lesson left, 2 hours", or that there is nothing to book. null: nothing to say. */
-export const toBookWords = (progress: StudentProgress | undefined, left = 'left'): string | null => {
+export const toBookWords = (progress: StudentProgress | undefined, left = 'left', withHours = true): string | null => {
   if (progress?.track !== 'hours' || !progress.hoursRequired) return null;
-  if (progress.hoursToBook) return `${lessonsWords(progress.lessonsToBook ?? 0)} ${left}, ${hoursWords(progress.hoursToBook)}`;
+  if (progress.hoursToBook) return `${lessonsWords(progress.lessonsToBook ?? 0)} ${left}${withHours ? `, ${hoursWords(progress.hoursToBook)}` : ''}`;
   if (hoursReached(progress)) return 'All hours done';
   const all = hoursWords(progress.hoursRequired);
   return `All ${all} ${all === '1 hour' ? 'is' : 'are'} booked`;
 };
+
+/**
+ * How many lessons of the chosen length are left to book, as the server says it
+ * (§128); until it has, in lessons of the standard length. null when it has no
+ * such number: an adult, or every hour is booked or done.
+ */
+export const lessonsLeft = (progress: StudentProgress | undefined): number | null =>
+  progress?.track === 'hours' && progress.hoursRequired && progress.hoursToBook ? (progress.lessonsToBookOfLength ?? progress.lessonsToBook ?? null) : null;
 
 /** What to say before a program is completed with too few hours, and on its button. */
 export interface ShortHours {

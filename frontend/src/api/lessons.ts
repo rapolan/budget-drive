@@ -5,6 +5,8 @@ import type {
   CreateLessonInput,
   ApiResponse,
   BookedLesson,
+  BookedSeveral,
+  CreateSeveralLessonsInput,
   PaginatedResponse,
 } from '@/types';
 
@@ -47,6 +49,12 @@ export const lessonsApi = {
   create: async (data: CreateLessonInput) => {
     // It gives up after a while: the booking form then looks whether it was saved (§127).
     const response = await apiClient.post<ApiResponse<BookedLesson>>('/lessons', data, { timeout: 45_000 });
+    return response.data;
+  },
+
+  // Two or more at once, with one payment (§128). It gives up like `create`.
+  createSeveral: async (data: CreateSeveralLessonsInput) => {
+    const response = await apiClient.post<ApiResponse<BookedSeveral>>('/lessons/several', data, { timeout: 45_000 });
     return response.data;
   },
 
