@@ -4753,6 +4753,7 @@ Everything is in `components/scheduling/SmartBookingForm/`.
 | `LessonDetails.tsx` | "Change": pickup and length; under "More" the price and the lesson number, or when moving the price and, on a phone, the note (§119). |
 | `Check.tsx` | The permit, the instructor, the note; and "Lesson booked". |
 | `LessonPayment.tsx`, `useLessonPayment.ts`, `attempts.ts` | The payment, its buttons, and the look-up when no answer came back (§127). |
+| `picks.ts`, `LessonChange.tsx` | Several times at once: what goes together with them, and "Change" for one of them (§128). |
 | `utils/bookingTimes.ts` | The rules, with no React: weeks and limits, one entry for each start time, the words for a distance, the permit. |
 
 ### The layout
@@ -5337,6 +5338,51 @@ No answer, a 502, 503 or 504, or 45 seconds: it may have been saved. The form th
 **Not changed:** who may do what, how a price, a discount, credit or a balance is worked out, fees, Record Payment, moving a lesson. No migration.
 
 Tests: TESTING.md §2.169.
+
+## 128. Several lessons at once, with one payment (feat/booking-several)
+
+**Before:** a family that books all its lessons in one call took one trip through the form for each lesson.
+
+**Now** more than one open time can be picked in `SmartBookingForm`, checked in one list, and paid once. Only new behind-the-wheel lessons of one student. One picked time is what it was: `POST /lessons`, the same body, the same screen. Moving a lesson takes one time.
+
+### Which times can be picked together
+
+- The server decides, never the app. `POST /availability/find-slots-ranked` takes an optional `picked` (at most 10: date, start, end, instructor, pickup address). They count like booked lessons for everybody: the student's own time and daily maximum, the buffer, the instructor's daily maximum, the cars. A time that would take the place of a pick isn't given either. Without `picked` the answer is what it was.
+- The form asks once more for each day that has a pick (`usePickedDays` in `picks.ts`). Until the answer is there, no other time of that day can be pressed. A line says when some times of a day are not shown.
+- **How many:** what is left to book in lessons of the chosen length, 10 at most (`MOST_LESSONS_AT_ONCE`), and 6 when there is no such number. `GET /students/:id?lessonMinutes=` adds `progress.lessonsToBookOfLength`; `studentProgressService` works it out (§122), and the answer is unchanged without the parameter.
+- Picks are numbered by date and time. A new search takes off only the ones that are no longer open, and says which.
+
+### The numbers of the payment
+
+`GET /enrollments/:id/payment-status?lessonCost=&count=` (`count`: 1 to 10, optional). `price` and `discount` stay those of one lesson. `owedAfter`, `dueForLesson`, `creditAbove` and `covered` are for all of them, and `dueForFirst` is what is due when only the first is booked. The discount comes off each lesson (`priceOfNewLesson`).
+
+### `POST /lessons/several`
+
+`{ studentId, duration, cost, notes, lessons: [{ date, startTime, endTime, instructorId, pickupAddress }], payment? }`. Owner, admin and staff. 2 to 10 lessons. Unknown fields, the same time twice, and lessons that overlap are a 400. `payment` goes through `validateLessonPayment` (§127).
+
+- `createSeveralLessons` and `createLesson` share every step: `prepareLesson`, `saveLesson`, `payWhileBooking`, `afterBooking`.
+- **One transaction on one connection.** All locks of all lessons are taken first, in one sorted list without doubles (`bookingLockKeys`), so two of these can't wait for each other. Then each lesson is checked, with the ones before it counted, and saved.
+- **A time that isn't free any more is left out, and the others are booked.** Only a booking conflict does that; it comes before anything of that lesson is written. Any other error undoes everything.
+- **The payment is recorded in full**, also when a time was left out: the family has paid it. The rest is credit by the rules of §67.
+- **None is free:** 409 as for one lesson, and nothing is saved, no payment either.
+- **A lesson that this student already has** at that time refuses everything (409, `ALREADY_BOOKED`). It means that the same request came twice, and leaving it out would record its payment twice.
+- Emails, calendars, treasury and ledger come after the commit, for each lesson that was saved.
+- The answer: `lessons`, `leftOut` (with `conflictType` and `conflicts`), `payment`, `balance`, and `keptAsCredit`: how much is credit only because something was left out.
+- 503 means what it means in §127.
+
+### The screen
+
+- "Check and book" has a row for each lesson. "Change" (`LessonChange.tsx`) is for that lesson alone: instructor, pickup, "Remove this lesson". Length and price are the same for all of them. A new pickup keeps the time and the instructor.
+- The lesson numbers are given by the server, from the next free one on. One typed by hand is only possible with one lesson.
+- One or more left out: which and why (`leftOutReason`), and "Pick another time" on that day. The payment part starts fresh, so the credit is used.
+
+### When no answer comes back
+
+`attempts.ts` (§127) takes a list of lessons. Before several are sent, the student's lessons are read too, and one that was there before is never taken for one of these. All of them, some of them or none are found; the lessons and the payment are saved at one moment, so when one lesson is there, everything that was saved is. Why one is missing can't be looked up, so the screen says only that it wasn't free any more.
+
+**Not changed:** who may do what, when a time is free, how prices, discounts, credit and balances are worked out, fees, moving a lesson, Record Payment. No migration, no new dependency.
+
+Tests: TESTING.md §2.170.
 
 ---
 

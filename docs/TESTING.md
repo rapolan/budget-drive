@@ -4570,6 +4570,27 @@ npx playwright test -c playwright.booking-payment.config.ts --trace off
 4. In the browser's tools switch the network off, then "Record $150 and book". **Pass looks like:** "Nothing was booked and no payment was recorded."; on, and off again only while it is being sent: "No answer came back. It may have been booked." and only "Check now".
 5. On a phone choose "Other". **Pass looks like:** the number keyboard, and the field and both buttons above it.
 
+### 2.170 Several lessons at once, with one payment (feat/booking-several)
+
+**Automated, server** (`TEST_DATABASE_URL` set, a real database): `cd backend && npx vitest run bookingSeveral bookingLockKeys`. Three booked and paid together; one, some or all of them taken; the payment, the last lesson or the commit fails; overlapping sets in opposite order at the same moment; a double send; one car; the buffer and the daily maximum; the hour change; the discount, credit, older debt and a program with its own price; another school; every role; a pool of one connection; and one lesson as it was before.
+
+**Automated, app:** `cd frontend && npx vitest run bookingSeveral bookingForm bookingPayment requestBodies`, in both time zones (`TZ=UTC`, `TZ=America/Los_Angeles`).
+
+**In a real browser**, on a fresh local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`):
+```
+cd frontend
+psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/booking-several-fill.sql
+npx playwright test -c playwright.booking-several.config.ts --trace off
+```
+320 to 1920px with six lessons, 100% and 200% text, light and dark; booked and paid as owner, admin and staff; one taken, both taken, the answer lost; the keyboard alone. It books for real, so start the local copy again before a second run. `E2E_SHOTS=<folder>` saves pictures.
+
+**By hand**, as the owner, with Mia Reyes (from the fill above):
+1. "Book a lesson", the week after, and press a time on Thursday and then one on Tuesday. **Pass looks like:** Tuesday is 1 and Thursday is 2, on the times and, on a phone, on the days. Press one again and it is off.
+2. Pick three, then press a fourth. **Pass looks like:** nothing is added, and one line says why.
+3. "Change" at lesson 2, another place, "Done". **Pass looks like:** only lesson 2 has the new place, and its time is the same. "Remove this lesson" down to one gives the screen for one lesson.
+4. With two lessons choose "Zelle", then "Record $300 and book 2 lessons". **Pass looks like:** "2 lessons booked", "1 lesson left to book", "Paid today $300, Zelle", "Balance Paid", and one payment on the student's page.
+5. Pick two times. In a second window book one of them for somebody else with the same instructor, then press the button in the first. **Pass looks like:** "1 of 2 lessons booked", the reason, and "Balance $150 credit". "Pick another time" opens that day, and the next lesson is paid from the credit.
+
 ---
 
 ## 3. Known issues to route around
