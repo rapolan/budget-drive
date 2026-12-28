@@ -6,6 +6,9 @@
 
 import { formatInTenantZone } from './tenantTime';
 
+/** The most lessons one student can be booked at once (docs/ARCHITECTURE.md §128). */
+export const MOST_LESSONS_AT_ONCE = 10;
+
 /** SQL: a lesson that holds its time. */
 export const HOLDS_ITS_TIME_SQL = `status NOT IN ('cancelled', 'no_show')`;
 

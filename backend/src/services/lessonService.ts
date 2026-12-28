@@ -7,7 +7,7 @@
  */
 
 import { query, getClient } from '../config/database';
-import { loadEnrollmentBalances, Queryable, poolQueryable } from './balanceService';
+import { computeBalance, loadEnrollmentBalances, round2, Queryable, poolQueryable } from './balanceService';
 import { recordAudit } from './auditService';
 import { Lesson, SchedulingConflict } from '../types';
 import { AppError } from '../middleware/errorHandler';
@@ -17,10 +17,10 @@ import { validateLessonBooking, findOverlaps } from './schedulingService';
 import { COMMIT_UNKNOWN, withBookingLocks, withTransaction, type BookingLockTarget } from './bookingLocks';
 import { activeCars, pickCar } from './bookingCars';
 import { waiveLessonFees, type Actor } from './approvalService';
-import { bookingWindow, carsFor, holdsItsTime } from '../utils/bookingRules';
+import { HOLDS_ITS_TIME_SQL, bookingWindow, carsFor, holdsItsTime } from '../utils/bookingRules';
 import { getTenantSettings } from './tenantService';
 import { keysToCamel } from '../utils/caseConversion';
-import { countsAsDriving } from '../utils/drivingLessons';
+import { countsAsDriving, countsAsDrivingSql } from '../utils/drivingLessons';
 import { type CancelReason, cancelReasonWaivesFee } from '../utils/cancelReasons';
 import { createLogger } from '../utils/logger';
 import * as notificationService from './notificationService';
@@ -649,10 +649,471 @@ export type BookedLesson = Lesson & {
   balance?: { owed: number; credit: number };
 };
 
+/** What POST /lessons and each lesson of POST /lessons/several come in as. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the route's body, as createLesson has always taken it
+type LessonRequest = any;
+
+/** The student's active program, which a new lesson belongs to. */
+const programToBookOn = async (tenantId: string, studentId: string) => {
+  // Student, instructor and vehicle must belong to this school
+  const studentCheck = await query(
+    'SELECT id FROM students WHERE id = $1 AND tenant_id = $2',
+    [studentId, tenantId]
+  );
+  if (studentCheck.rows.length === 0) {
+    logger.error('Student not found', undefined, { tenantId, studentId });
+    throw new AppError('Student not found or does not belong to this organization', 404);
+  }
+  logger.debug('Student validated', { tenantId, studentId });
+
+  // Lessons attach to the student's ACTIVE driver_training enrollment
+  // (Constraint A/D - at most one exists, enforced by a partial unique
+  // index). A student whose enrollment completed and hasn't started a new
+  // one has none - creation fails cleanly here instead of an opaque
+  // NOT NULL constraint violation on the INSERT below.
+  const activeEnrollment = await getActiveDriverTrainingEnrollment(studentId, tenantId);
+  if (!activeEnrollment) {
+    throw new AppError('Student has no active driver_training enrollment', 400);
+  }
+  return activeEnrollment;
+};
+
+/** One new lesson with everything that is known before the locks: when it is, and which cars it may get. */
+const prepareLesson = async (tenantId: string, data: LessonRequest) => {
+  const instructorCheck = await query(
+    'SELECT id FROM instructors WHERE id = $1 AND tenant_id = $2',
+    [data.instructorId, tenantId]
+  );
+  if (instructorCheck.rows.length === 0) {
+    logger.error('Instructor not found', undefined, { tenantId, instructorId: data.instructorId });
+    throw new AppError('Instructor not found or does not belong to this organization', 404);
+  }
+  logger.debug('Instructor validated', { tenantId, instructorId: data.instructorId });
+
+  // Extract date and time from scheduledStart/scheduledEnd if provided (ISO format)
+  // Otherwise use separate date/startTime/endTime fields
+  let lessonDate, lessonStartTime, endTime, duration, startDate, endDate;
+
+  const timezone = await resolveTimezone(tenantId);
+
+  if (data.scheduledStart && data.scheduledEnd) {
+    // scheduledStart/scheduledEnd are real UTC instants - both the DATE
+    // and the wall-clock TIME stored for this lesson must be read back in
+    // the tenant's timezone, not the UTC date (toISOString().split) mixed
+    // with the server's local time-of-day (toTimeString) as before. That
+    // mismatch was the most severe bug in this feature: for a tenant
+    // outside the server's own zone, it could store a lesson on the wrong
+    // calendar day AND at the wrong wall-clock hour.
+    const rawStartDate = new Date(data.scheduledStart);
+    const rawEndDate = new Date(data.scheduledEnd);
+
+    lessonDate = formatInTenantZone(rawStartDate, timezone, 'yyyy-MM-dd');
+    lessonStartTime = formatInTenantZone(rawStartDate, timezone, 'HH:mm:ss');
+    endTime = formatInTenantZone(rawEndDate, timezone, 'HH:mm:ss');
+
+    // Calculate duration in minutes
+    duration = Math.round((rawEndDate.getTime() - rawStartDate.getTime()) / (1000 * 60));
+
+    // startDate/endDate (used below for the scheduling-conflict check)
+    // must be the SAME instants the caller sent - re-derive them from the
+    // tenant-wall-clock strings just computed so every downstream
+    // consumer of startDate/endDate agrees with lessonDate/
+    // lessonStartTime/endTime, rather than keeping the raw parse (which
+    // is equivalent here, but re-deriving via the helper keeps this
+    // block's only source of truth for "what instant is this" in one
+    // place instead of two).
+    startDate = zonedWallClockToUtc(lessonDate, lessonStartTime, timezone);
+    endDate = zonedWallClockToUtc(lessonDate, endTime, timezone);
+
+    logger.debug('Parsed lesson schedule from timestamps', {
+      tenantId,
+      lessonDate,
+      startTime: lessonStartTime,
+      endTime,
+      duration,
+    });
+  } else {
+    lessonDate = data.date;
+    lessonStartTime = data.startTime;
+    endTime = data.endTime;
+    duration = data.duration;
+    // The provided date/startTime/endTime are already tenant wall-clock
+    // strings - zonedWallClockToUtc converts them to the correct UTC
+    // instant for the scheduling-conflict check below, replacing the old
+    // new Date(`${lessonDate}T${lessonStartTime}`) naive parse (which was
+    // interpreted in the PROCESS's local timezone, not the tenant's).
+    startDate = zonedWallClockToUtc(lessonDate, lessonStartTime, timezone);
+    endDate = zonedWallClockToUtc(lessonDate, endTime, timezone);
+
+    logger.debug('Using provided lesson schedule', {
+      tenantId,
+      lessonDate,
+      startTime: lessonStartTime,
+      endTime,
+      duration,
+    });
+  }
+
+  // The car: the one that was named, else the server picks one (§118).
+  // Which of them is free is only decided under the locks below, so every
+  // car it may pick is locked.
+  let carsToPickFrom: string[] = [];
+  if (data.vehicleId) {
+    const vehicleCheck = await query(
+      'SELECT id FROM vehicles WHERE id = $1 AND tenant_id = $2',
+      [data.vehicleId, tenantId]
+    );
+    if (vehicleCheck.rows.length === 0) {
+      logger.error('Vehicle not found', undefined, { tenantId, vehicleId: data.vehicleId });
+      throw new AppError('Vehicle not found or does not belong to this organization', 404);
+    }
+    logger.debug('Vehicle validated', { tenantId, vehicleId: data.vehicleId });
+  } else {
+    carsToPickFrom = carsFor(await activeCars(tenantId), data.instructorId);
+    if (carsToPickFrom.length === 0) {
+      logger.warn('No vehicle available to auto-assign - instructor will assign later', { tenantId });
+    }
+  }
+
+  return {
+    data, timezone, startDate, endDate, lessonDate, lessonStartTime, endTime, duration, carsToPickFrom,
+    lockTarget: {
+      date: formatInTenantZone(startDate, timezone, 'yyyy-MM-dd'),
+      instructorId: data.instructorId,
+      studentId: data.studentId,
+      vehicleIds: data.vehicleId ? [data.vehicleId] : carsToPickFrom,
+    } as BookingLockTarget,
+  };
+};
+type PreparedLesson = Awaited<ReturnType<typeof prepareLesson>>;
+
+/**
+ * Checks and saves one lesson. Under the booking locks, and only through `db`:
+ * what was saved before it in the same transaction counts like any other lesson.
+ * Throws a 409 with `conflicts`, before anything is written, when the time isn't free.
+ */
+const saveLesson = async (
+  tenantId: string,
+  { data, timezone, startDate, endDate, lessonDate, lessonStartTime, endTime, duration, carsToPickFrom }: PreparedLesson,
+  enrollmentId: string,
+  userId: string | undefined,
+  db: Queryable
+): Promise<Lesson> => {
+  if (!data.vehicleId) {
+    data.vehicleId = await findCar(tenantId, carsToPickFrom, { startDate, endDate, timezone }, undefined, db);
+    if (data.vehicleId === undefined) throw noCarIsFree(tenantId, data.instructorId, startDate);
+    logger.debug('Auto-assigned vehicle', { tenantId, instructorId: data.instructorId, vehicleId: data.vehicleId });
+  }
+
+  // Check for scheduling conflicts before booking
+  const { valid, conflicts } = await validateLessonBooking(
+    tenantId,
+    data.instructorId,
+    data.studentId,
+    data.vehicleId || null,
+    startDate,
+    endDate,
+    undefined,
+    db
+  );
+  if (!valid) {
+    logger.warn('Scheduling conflict detected', { tenantId, conflicts });
+    throw new AppError('Scheduling conflict: ' + conflicts.map((c: any) => c.message).join('; '), 409, conflicts);
+  }
+
+  // BTW discount: authoritative, not advisory - the server takes it off
+  // whatever price the client sent (lessonPrice.ts, §127). Only here, right
+  // before the INSERT: a booking that is refused above never gets to it.
+  const { price: finalCost, discount: deDiscountApplied } = await priceOfNewLesson(tenantId, data.studentId, data.cost || 0, db);
+
+  // Booking is never blocked by payment (paymentStatusService.ts).
+  logger.debug('Inserting lesson into database', { tenantId, deDiscountApplied });
+  const result = await db.query(
+    `INSERT INTO lessons (
+      tenant_id, enrollment_id, instructor_id, vehicle_id, date, start_time, end_time,
+      duration, lesson_number, lesson_type, cost, de_discount_applied, status, pickup_address, notes,
+      created_by, updated_by
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'scheduled', $13, $14, $15, $15)
+    RETURNING *, $16 AS student_id`,
+    [
+      tenantId,
+      enrollmentId,
+      data.instructorId,
+      data.vehicleId,
+      lessonDate,
+      lessonStartTime,
+      endTime,
+      duration,
+      data.lessonNumber || null,
+      LESSON_KIND,
+      finalCost,
+      deDiscountApplied,
+      data.pickupAddress || null,
+      data.notes || null,
+      userId || null,
+      data.studentId,
+    ]
+  );
+
+  return toLesson(result.rows[0]);
+};
+
+/** Paid while booking (§127), in the transaction of the lessons: they are saved together, or neither is. */
+const payWhileBooking = async (
+  tenantId: string,
+  { studentId, payment: asked }: LessonRequest,
+  enrollmentId: string,
+  userId: string | undefined,
+  db: Queryable,
+  afterCommit: Array<() => Promise<void>>
+): Promise<NonNullable<BookedLesson['payment']>> => {
+  const payment = await createPayment(
+    tenantId,
+    {
+      studentId,
+      amount: asked.amount,
+      paymentMethod: asked.paymentMethod,
+      referenceNumber: asked.referenceNumber,
+      paymentType: 'lesson_payment',
+      status: 'confirmed',
+    },
+    userId,
+    db.query.bind(db) as unknown as typeof query,
+    { enrollmentId, afterCommit: (work) => afterCommit.push(work) }
+  );
+  return { id: payment.id, amount: Number(payment.amount), paymentMethod: payment.paymentMethod };
+};
+
+/** The ledger's part of a saved lesson. Never fails the booking. */
+const recordLessonInLedger = async (tenantId: string, lesson: Lesson, { data }: PreparedLesson): Promise<void> => {
+  // BDP Phase 1: Record 1% treasury split on lesson booking (Patent Claim #2)
+  // - routed through the ledger seam (recordTreasurySplit), never
+  // treasuryService directly, matching this file's own correct
+  // ledger.anchorAction call two lines below and LedgerService.ts's
+  // header rule ("never import walletService or treasuryService
+  // directly outside this folder"). Structural fix only - both ledger
+  // implementations delegate straight to treasuryService.createTransaction,
+  // which already contains its own BSV_ENABLED branch internally, so this
+  // produces byte-for-byte the same behavior as the direct call it replaces.
+  if (lesson.cost && lesson.cost > 0) {
+    try {
+      logger.debug('Recording treasury split for lesson booking', {
+        tenantId,
+        lessonId: lesson.id,
+        cost: lesson.cost,
+      });
+
+      await ledger.recordTreasurySplit({
+        tenantId,
+        sourceType: 'lesson_booking',
+        sourceId: lesson.id,
+        grossAmount: lesson.cost,
+        description: `Treasury split from lesson booking (${LESSON_KIND})`,
+        metadata: {
+          student_id: data.studentId,
+          instructor_id: data.instructorId,
+          vehicle_id: data.vehicleId,
+          lesson_date: data.date,
+          lesson_type: LESSON_KIND,
+        },
+      });
+
+      // Anchor BDP_BOOK action through the ledger seam (noop unless BSV_ENABLED)
+      await ledger.anchorAction({
+        tenantId,
+        action: 'BDP_BOOK',
+        payload: {
+          lessonId: lesson.id,
+          instructorId: data.instructorId,
+          date: data.date,
+          startTime: data.startTime,
+          cost: lesson.cost,
+        },
+      });
+
+      logger.info('Treasury split recorded successfully', {
+        tenantId,
+        lessonId: lesson.id,
+      });
+    } catch (error) {
+      logger.warn('Treasury split recording failed (non-blocking)', {
+        tenantId,
+        lessonId: lesson.id,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      });
+      // Don't fail the lesson creation if treasury split fails
+    }
+  }
+};
+
+/** The mail about a saved lesson. Never fails the booking. */
+const sendLessonMail = async (tenantId: string, lesson: Lesson, { data, lessonDate, lessonStartTime, timezone }: PreparedLesson): Promise<void> => {
+  // BDP Phase 2A: Queue email notifications (1 sat per notification)
+  try {
+    logger.debug('Queueing email notifications for lesson', {
+      tenantId,
+      lessonId: lesson.id,
+    });
+
+    // Get student and instructor emails
+    const studentResult = await query(
+      'SELECT email, full_name FROM students WHERE id = $1 AND tenant_id = $2',
+      [data.studentId, tenantId]
+    );
+    const instructorResult = await query(
+      'SELECT email FROM instructors WHERE id = $1 AND tenant_id = $2',
+      [data.instructorId, tenantId]
+    );
+
+    const studentEmail = studentResult.rows[0]?.email;
+    const instructorEmail = instructorResult.rows[0]?.email;
+
+    // Calculate notification times - lessonDate/lessonStartTime are
+    // tenant wall-clock strings, so the actual instant the lesson starts
+    // (what reminder offsets are computed against) must go through the
+    // tenant timezone, not a naive process-local parse. scheduled_send_time
+    // is a UTC wall-clock `timestamp without time zone`, so each instant is
+    // bound as an ISO string through utcTimestampParamSql (never as a Date,
+    // which pg would serialize in the process's own zone).
+    const twentyFourHoursBefore = instantBeforeTenantWallClock(lessonDate, lessonStartTime, timezone, 24);
+    const oneHourBefore = instantBeforeTenantWallClock(lessonDate, lessonStartTime, timezone, 1);
+
+  // Queue booking confirmation (send immediately) for student
+  if (studentEmail) {
+    await query(
+      `INSERT INTO notification_queue (
+        tenant_id, lesson_id, notification_type, recipient_email, recipient_type,
+        scheduled_send_time, status, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, NOW(), 'pending', NOW(), NOW())`,
+      [tenantId, lesson.id, 'booking_confirmation', studentEmail, 'student']
+    );
+  }
+
+  // Queue 24-hour reminder for student
+  if (studentEmail && twentyFourHoursBefore > new Date()) {
+    await query(
+      `INSERT INTO notification_queue (
+        tenant_id, lesson_id, notification_type, recipient_email, recipient_type,
+        scheduled_send_time, status, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, ${utcTimestampParamSql(6)}, 'pending', NOW(), NOW())`,
+      [tenantId, lesson.id, 'reminder_24h', studentEmail, 'student', twentyFourHoursBefore.toISOString()]
+    );
+  }
+
+  // Queue 1-hour reminder for student
+  if (studentEmail && oneHourBefore > new Date()) {
+    await query(
+      `INSERT INTO notification_queue (
+        tenant_id, lesson_id, notification_type, recipient_email, recipient_type,
+        scheduled_send_time, status, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, ${utcTimestampParamSql(6)}, 'pending', NOW(), NOW())`,
+      [tenantId, lesson.id, 'reminder_1h', studentEmail, 'student', oneHourBefore.toISOString()]
+    );
+  }
+
+  // Queue instructor booking confirmation
+  if (instructorEmail) {
+    await query(
+      `INSERT INTO notification_queue (
+        tenant_id, lesson_id, notification_type, recipient_email, recipient_type,
+        scheduled_send_time, status, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, NOW(), 'pending', NOW(), NOW())`,
+      [tenantId, lesson.id, 'booking_confirmation', instructorEmail, 'instructor']
+    );
+
+    // Queue 24-hour reminder for instructor
+    if (twentyFourHoursBefore > new Date()) {
+      await query(
+        `INSERT INTO notification_queue (
+          tenant_id, lesson_id, notification_type, recipient_email, recipient_type,
+          scheduled_send_time, status, created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, ${utcTimestampParamSql(6)}, 'pending', NOW(), NOW())`,
+        [tenantId, lesson.id, 'reminder_24h', instructorEmail, 'instructor', twentyFourHoursBefore.toISOString()]
+      );
+    }
+  }
+
+    logger.info('Notifications queued successfully', {
+      tenantId,
+      lessonId: lesson.id,
+      studentEmail,
+      instructorEmail,
+    });
+  } catch (error) {
+    logger.warn('Notification queueing failed (non-blocking)', {
+      tenantId,
+      lessonId: lesson.id,
+      error: error instanceof Error ? error.message : 'Unknown error',
+    });
+    // Don't fail the lesson creation if notification queueing fails
+  }
+
+  // Send calendar invite email to instructor
+  try {
+    logger.debug('Sending calendar invite email to instructor', {
+      tenantId,
+      lessonId: lesson.id,
+      instructorId: data.instructorId,
+    });
+
+    const emailSent = await lessonInviteService.sendLessonInviteForLesson(lesson.id, tenantId);
+    
+    if (emailSent) {
+      logger.info('Calendar invite email sent to instructor', {
+        tenantId,
+        lessonId: lesson.id,
+      });
+    } else {
+      logger.debug('Calendar invite email not sent (email not configured)', {
+        tenantId,
+        lessonId: lesson.id,
+      });
+    }
+  } catch (error) {
+    logger.warn('Calendar invite email failed (non-blocking)', {
+      tenantId,
+      lessonId: lesson.id,
+      error: error instanceof Error ? error.message : 'Unknown error',
+    });
+    // Don't fail the lesson creation if email fails
+  }
+};
+
+/**
+ * Everything that waits for the commit, for each saved lesson. The mails go out
+ * together: ten lessons should not take ten times as long to answer (§128).
+ */
+const afterBooking = async (tenantId: string, studentId: string, saved: { lesson: Lesson; from: PreparedLesson }[]): Promise<void> => {
+  for (const { lesson, from } of saved) await recordLessonInLedger(tenantId, lesson, from);
+  await Promise.all(saved.map(({ lesson, from }) => sendLessonMail(tenantId, lesson, from)));
+  // Clear any active no-show follow-up notification for this student -
+  // a new booking is the alert's clearing signal (non-blocking).
+  try {
+    await notificationService.dismissNoShowNotificationsForStudent(tenantId, studentId);
+  } catch (notifError) {
+    logger.warn('No-show notification dismissal failed (non-blocking)', {
+      tenantId,
+      studentId,
+      error: notifError instanceof Error ? notifError.message : 'Unknown error',
+    });
+  }
+  for (const { lesson } of saved) triggerGoogleCalendarSync(lesson.id, lesson.instructorId, tenantId);
+};
+
+/** What a failed booking is answered with. */
+const bookingError = (error: unknown): unknown => {
+  // Every other error means that nothing was saved; this one doesn't, and the
+  // form must look before it lets anybody book or pay again (§127).
+  if ((error as { [COMMIT_UNKNOWN]?: boolean })[COMMIT_UNKNOWN]) {
+    return new AppError('It may have been booked. Look at the lessons first.', 503);
+  }
+  return error;
+};
+
 /** `data.payment` is checked by validateLessonPayment at the route. */
 export const createLesson = async (
   tenantId: string,
-  data: any,
+  data: LessonRequest,
   userId?: string
 ): Promise<BookedLesson> => {
   const startTime = Date.now();
@@ -668,438 +1129,33 @@ export const createLesson = async (
     pickupAddress: data.pickupAddress,
   });
 
-
   try {
     assertKind(data.lessonType, LESSON_KIND);
-
-    // Validate that student, instructor, and vehicle belong to the same tenant
-    const studentCheck = await query(
-      'SELECT id FROM students WHERE id = $1 AND tenant_id = $2',
-      [data.studentId, tenantId]
-    );
-    if (studentCheck.rows.length === 0) {
-      logger.error('Student not found', undefined, { tenantId, studentId: data.studentId });
-      throw new AppError('Student not found or does not belong to this organization', 404);
-    }
-    logger.debug('Student validated', { tenantId, studentId: data.studentId });
-
-    // Lessons attach to the student's ACTIVE driver_training enrollment
-    // (Constraint A/D - at most one exists, enforced by a partial unique
-    // index). A student whose enrollment completed and hasn't started a new
-    // one has none - creation fails cleanly here instead of an opaque
-    // NOT NULL constraint violation on the INSERT below.
-    const activeEnrollment = await getActiveDriverTrainingEnrollment(data.studentId, tenantId);
-    if (!activeEnrollment) {
-      throw new AppError('Student has no active driver_training enrollment', 400);
-    }
-
-    const instructorCheck = await query(
-      'SELECT id FROM instructors WHERE id = $1 AND tenant_id = $2',
-      [data.instructorId, tenantId]
-    );
-    if (instructorCheck.rows.length === 0) {
-      logger.error('Instructor not found', undefined, { tenantId, instructorId: data.instructorId });
-      throw new AppError('Instructor not found or does not belong to this organization', 404);
-    }
-    logger.debug('Instructor validated', { tenantId, instructorId: data.instructorId });
-
-    // Extract date and time from scheduledStart/scheduledEnd if provided (ISO format)
-    // Otherwise use separate date/startTime/endTime fields
-    let lessonDate, lessonStartTime, endTime, duration, startDate, endDate;
-
-    const timezone = await resolveTimezone(tenantId);
-
-    if (data.scheduledStart && data.scheduledEnd) {
-      // scheduledStart/scheduledEnd are real UTC instants - both the DATE
-      // and the wall-clock TIME stored for this lesson must be read back in
-      // the tenant's timezone, not the UTC date (toISOString().split) mixed
-      // with the server's local time-of-day (toTimeString) as before. That
-      // mismatch was the most severe bug in this feature: for a tenant
-      // outside the server's own zone, it could store a lesson on the wrong
-      // calendar day AND at the wrong wall-clock hour.
-      const rawStartDate = new Date(data.scheduledStart);
-      const rawEndDate = new Date(data.scheduledEnd);
-
-      lessonDate = formatInTenantZone(rawStartDate, timezone, 'yyyy-MM-dd');
-      lessonStartTime = formatInTenantZone(rawStartDate, timezone, 'HH:mm:ss');
-      endTime = formatInTenantZone(rawEndDate, timezone, 'HH:mm:ss');
-
-      // Calculate duration in minutes
-      duration = Math.round((rawEndDate.getTime() - rawStartDate.getTime()) / (1000 * 60));
-
-      // startDate/endDate (used below for the scheduling-conflict check)
-      // must be the SAME instants the caller sent - re-derive them from the
-      // tenant-wall-clock strings just computed so every downstream
-      // consumer of startDate/endDate agrees with lessonDate/
-      // lessonStartTime/endTime, rather than keeping the raw parse (which
-      // is equivalent here, but re-deriving via the helper keeps this
-      // block's only source of truth for "what instant is this" in one
-      // place instead of two).
-      startDate = zonedWallClockToUtc(lessonDate, lessonStartTime, timezone);
-      endDate = zonedWallClockToUtc(lessonDate, endTime, timezone);
-
-      logger.debug('Parsed lesson schedule from timestamps', {
-        tenantId,
-        lessonDate,
-        startTime: lessonStartTime,
-        endTime,
-        duration,
-      });
-    } else {
-      lessonDate = data.date;
-      lessonStartTime = data.startTime;
-      endTime = data.endTime;
-      duration = data.duration;
-      // The provided date/startTime/endTime are already tenant wall-clock
-      // strings - zonedWallClockToUtc converts them to the correct UTC
-      // instant for the scheduling-conflict check below, replacing the old
-      // new Date(`${lessonDate}T${lessonStartTime}`) naive parse (which was
-      // interpreted in the PROCESS's local timezone, not the tenant's).
-      startDate = zonedWallClockToUtc(lessonDate, lessonStartTime, timezone);
-      endDate = zonedWallClockToUtc(lessonDate, endTime, timezone);
-
-      logger.debug('Using provided lesson schedule', {
-        tenantId,
-        lessonDate,
-        startTime: lessonStartTime,
-        endTime,
-        duration,
-      });
-    }
-
-    // The car: the one that was named, else the server picks one (§118).
-    // Which of them is free is only decided under the locks below, so every
-    // car it may pick is locked.
-    let carsToPickFrom: string[] = [];
-    if (data.vehicleId) {
-      const vehicleCheck = await query(
-        'SELECT id FROM vehicles WHERE id = $1 AND tenant_id = $2',
-        [data.vehicleId, tenantId]
-      );
-      if (vehicleCheck.rows.length === 0) {
-        logger.error('Vehicle not found', undefined, { tenantId, vehicleId: data.vehicleId });
-        throw new AppError('Vehicle not found or does not belong to this organization', 404);
-      }
-      logger.debug('Vehicle validated', { tenantId, vehicleId: data.vehicleId });
-    } else {
-      carsToPickFrom = carsFor(await activeCars(tenantId), data.instructorId);
-      if (carsToPickFrom.length === 0) {
-        logger.warn('No vehicle available to auto-assign - instructor will assign later', { tenantId });
-      }
-    }
+    const { id: enrollmentId } = await programToBookOn(tenantId, data.studentId);
+    const prepared = await prepareLesson(tenantId, data);
 
     // From here to the commit nobody else can book this instructor, this
     // student or these cars on this day (docs/ARCHITECTURE.md §106). Only
     // `db` inside; email and calendar wait until after the commit.
-    const lockTarget = {
-      date: formatInTenantZone(startDate, timezone, 'yyyy-MM-dd'),
-      instructorId: data.instructorId,
-      studentId: data.studentId,
-      vehicleIds: data.vehicleId ? [data.vehicleId] : carsToPickFrom,
-    };
     const afterCommit: Array<() => Promise<void>> = [];
-    const lesson = await withBookingLocks(tenantId, lockTarget, async (db): Promise<BookedLesson> => {
-      if (!data.vehicleId) {
-        data.vehicleId = await findCar(tenantId, carsToPickFrom, { startDate, endDate, timezone }, undefined, db);
-        if (data.vehicleId === undefined) throw noCarIsFree(tenantId, data.instructorId, startDate);
-        logger.debug('Auto-assigned vehicle', { tenantId, instructorId: data.instructorId, vehicleId: data.vehicleId });
-      }
-
-      // Check for scheduling conflicts before booking
-      const { valid, conflicts } = await validateLessonBooking(
-        tenantId,
-        data.instructorId,
-        data.studentId,
-        data.vehicleId || null,
-        startDate,
-        endDate,
-        undefined,
-        db
-      );
-      if (!valid) {
-        logger.warn('Scheduling conflict detected', { tenantId, conflicts });
-        throw new AppError('Scheduling conflict: ' + conflicts.map((c: any) => c.message).join('; '), 409, conflicts);
-      }
-
-      // BTW discount: authoritative, not advisory - the server takes it off
-      // whatever price the client sent (lessonPrice.ts, §127). Only here, right
-      // before the INSERT: a booking that is refused above never gets to it.
-      const { price: finalCost, discount: deDiscountApplied } = await priceOfNewLesson(tenantId, data.studentId, data.cost || 0, db);
-
-      // Booking is never blocked by payment (paymentStatusService.ts).
-      logger.debug('Inserting lesson into database', { tenantId, deDiscountApplied });
-      const result = await db.query(
-        `INSERT INTO lessons (
-          tenant_id, enrollment_id, instructor_id, vehicle_id, date, start_time, end_time,
-          duration, lesson_number, lesson_type, cost, de_discount_applied, status, pickup_address, notes,
-          created_by, updated_by
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'scheduled', $13, $14, $15, $15)
-        RETURNING *, $16 AS student_id`,
-        [
-          tenantId,
-          activeEnrollment.id,
-          data.instructorId,
-          data.vehicleId,
-          lessonDate,
-          lessonStartTime,
-          endTime,
-          duration,
-          data.lessonNumber || null,
-          LESSON_KIND,
-          finalCost,
-          deDiscountApplied,
-          data.pickupAddress || null,
-          data.notes || null,
-          userId || null,
-          data.studentId,
-        ]
-      );
-
-      const booked = toLesson(result.rows[0]);
+    const lesson = await withBookingLocks(tenantId, prepared.lockTarget, async (db): Promise<BookedLesson> => {
+      const booked = await saveLesson(tenantId, prepared, enrollmentId, userId, db);
       if (!data.payment) return booked;
-
-      // Paid while booking (§127): the lesson and the payment are saved
-      // together, or neither is.
-      const payment = await createPayment(
-        tenantId,
-        {
-          studentId: data.studentId,
-          amount: data.payment.amount,
-          paymentMethod: data.payment.paymentMethod,
-          referenceNumber: data.payment.referenceNumber,
-          paymentType: 'lesson_payment',
-          status: 'confirmed',
-        },
-        userId,
-        db.query.bind(db) as unknown as typeof query,
-        { enrollmentId: activeEnrollment.id, afterCommit: (work) => afterCommit.push(work) }
-      );
-      const summary = (await loadEnrollmentBalances(tenantId, { enrollmentIds: [activeEnrollment.id] }, db)).get(activeEnrollment.id)!.summary;
-      return {
-        ...booked,
-        payment: { id: payment.id, amount: Number(payment.amount), paymentMethod: payment.paymentMethod },
-        balance: { owed: summary.outstandingBalance ?? 0, credit: summary.creditBalance ?? 0 },
-      };
+      const payment = await payWhileBooking(tenantId, data, enrollmentId, userId, db, afterCommit);
+      const { summary } = (await loadEnrollmentBalances(tenantId, { enrollmentIds: [enrollmentId] }, db)).get(enrollmentId)!;
+      return { ...booked, payment, balance: { owed: summary.outstandingBalance ?? 0, credit: summary.creditBalance ?? 0 } };
     });
     for (const work of afterCommit) await work();
-    logger.info('Lesson created successfully', {
+    await afterBooking(tenantId, data.studentId, [{ lesson, from: prepared }]);
+
+    logger.info('Lesson created', {
       tenantId,
       lessonId: lesson.id,
       date: lesson.date,
       status: lesson.status,
       pickupAddress: lesson.pickupAddress,
+      duration: `${Date.now() - startTime}ms`,
     });
-
-    // BDP Phase 1: Record 1% treasury split on lesson booking (Patent Claim #2)
-    // - routed through the ledger seam (recordTreasurySplit), never
-    // treasuryService directly, matching this file's own correct
-    // ledger.anchorAction call two lines below and LedgerService.ts's
-    // header rule ("never import walletService or treasuryService
-    // directly outside this folder"). Structural fix only - both ledger
-    // implementations delegate straight to treasuryService.createTransaction,
-    // which already contains its own BSV_ENABLED branch internally, so this
-    // produces byte-for-byte the same behavior as the direct call it replaces.
-    if (lesson.cost && lesson.cost > 0) {
-      try {
-        logger.debug('Recording treasury split for lesson booking', {
-          tenantId,
-          lessonId: lesson.id,
-          cost: lesson.cost,
-        });
-
-        await ledger.recordTreasurySplit({
-          tenantId,
-          sourceType: 'lesson_booking',
-          sourceId: lesson.id,
-          grossAmount: lesson.cost,
-          description: `Treasury split from lesson booking (${LESSON_KIND})`,
-          metadata: {
-            student_id: data.studentId,
-            instructor_id: data.instructorId,
-            vehicle_id: data.vehicleId,
-            lesson_date: data.date,
-            lesson_type: LESSON_KIND,
-          },
-        });
-
-        // Anchor BDP_BOOK action through the ledger seam (noop unless BSV_ENABLED)
-        await ledger.anchorAction({
-          tenantId,
-          action: 'BDP_BOOK',
-          payload: {
-            lessonId: lesson.id,
-            instructorId: data.instructorId,
-            date: data.date,
-            startTime: data.startTime,
-            cost: lesson.cost,
-          },
-        });
-
-        logger.info('Treasury split recorded successfully', {
-          tenantId,
-          lessonId: lesson.id,
-        });
-      } catch (error) {
-        logger.warn('Treasury split recording failed (non-blocking)', {
-          tenantId,
-          lessonId: lesson.id,
-          error: error instanceof Error ? error.message : 'Unknown error',
-        });
-        // Don't fail the lesson creation if treasury split fails
-      }
-    }
-
-    // BDP Phase 2A: Queue email notifications (1 sat per notification)
-    try {
-      logger.debug('Queueing email notifications for lesson', {
-        tenantId,
-        lessonId: lesson.id,
-      });
-
-      // Get student and instructor emails
-      const studentResult = await query(
-        'SELECT email, full_name FROM students WHERE id = $1 AND tenant_id = $2',
-        [data.studentId, tenantId]
-      );
-      const instructorResult = await query(
-        'SELECT email FROM instructors WHERE id = $1 AND tenant_id = $2',
-        [data.instructorId, tenantId]
-      );
-
-      const studentEmail = studentResult.rows[0]?.email;
-      const instructorEmail = instructorResult.rows[0]?.email;
-
-      // Calculate notification times - lessonDate/lessonStartTime are
-      // tenant wall-clock strings, so the actual instant the lesson starts
-      // (what reminder offsets are computed against) must go through the
-      // tenant timezone, not a naive process-local parse. scheduled_send_time
-      // is a UTC wall-clock `timestamp without time zone`, so each instant is
-      // bound as an ISO string through utcTimestampParamSql (never as a Date,
-      // which pg would serialize in the process's own zone).
-      const twentyFourHoursBefore = instantBeforeTenantWallClock(lessonDate, lessonStartTime, timezone, 24);
-      const oneHourBefore = instantBeforeTenantWallClock(lessonDate, lessonStartTime, timezone, 1);
-
-    // Queue booking confirmation (send immediately) for student
-    if (studentEmail) {
-      await query(
-        `INSERT INTO notification_queue (
-          tenant_id, lesson_id, notification_type, recipient_email, recipient_type,
-          scheduled_send_time, status, created_at, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, NOW(), 'pending', NOW(), NOW())`,
-        [tenantId, lesson.id, 'booking_confirmation', studentEmail, 'student']
-      );
-    }
-
-    // Queue 24-hour reminder for student
-    if (studentEmail && twentyFourHoursBefore > new Date()) {
-      await query(
-        `INSERT INTO notification_queue (
-          tenant_id, lesson_id, notification_type, recipient_email, recipient_type,
-          scheduled_send_time, status, created_at, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, ${utcTimestampParamSql(6)}, 'pending', NOW(), NOW())`,
-        [tenantId, lesson.id, 'reminder_24h', studentEmail, 'student', twentyFourHoursBefore.toISOString()]
-      );
-    }
-
-    // Queue 1-hour reminder for student
-    if (studentEmail && oneHourBefore > new Date()) {
-      await query(
-        `INSERT INTO notification_queue (
-          tenant_id, lesson_id, notification_type, recipient_email, recipient_type,
-          scheduled_send_time, status, created_at, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, ${utcTimestampParamSql(6)}, 'pending', NOW(), NOW())`,
-        [tenantId, lesson.id, 'reminder_1h', studentEmail, 'student', oneHourBefore.toISOString()]
-      );
-    }
-
-    // Queue instructor booking confirmation
-    if (instructorEmail) {
-      await query(
-        `INSERT INTO notification_queue (
-          tenant_id, lesson_id, notification_type, recipient_email, recipient_type,
-          scheduled_send_time, status, created_at, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, NOW(), 'pending', NOW(), NOW())`,
-        [tenantId, lesson.id, 'booking_confirmation', instructorEmail, 'instructor']
-      );
-
-      // Queue 24-hour reminder for instructor
-      if (twentyFourHoursBefore > new Date()) {
-        await query(
-          `INSERT INTO notification_queue (
-            tenant_id, lesson_id, notification_type, recipient_email, recipient_type,
-            scheduled_send_time, status, created_at, updated_at
-          ) VALUES ($1, $2, $3, $4, $5, ${utcTimestampParamSql(6)}, 'pending', NOW(), NOW())`,
-          [tenantId, lesson.id, 'reminder_24h', instructorEmail, 'instructor', twentyFourHoursBefore.toISOString()]
-        );
-      }
-    }
-
-      logger.info('Notifications queued successfully', {
-        tenantId,
-        lessonId: lesson.id,
-        studentEmail,
-        instructorEmail,
-      });
-    } catch (error) {
-      logger.warn('Notification queueing failed (non-blocking)', {
-        tenantId,
-        lessonId: lesson.id,
-        error: error instanceof Error ? error.message : 'Unknown error',
-      });
-      // Don't fail the lesson creation if notification queueing fails
-    }
-
-    // Send calendar invite email to instructor
-    try {
-      logger.debug('Sending calendar invite email to instructor', {
-        tenantId,
-        lessonId: lesson.id,
-        instructorId: data.instructorId,
-      });
-
-      const emailSent = await lessonInviteService.sendLessonInviteForLesson(lesson.id, tenantId);
-      
-      if (emailSent) {
-        logger.info('Calendar invite email sent to instructor', {
-          tenantId,
-          lessonId: lesson.id,
-        });
-      } else {
-        logger.debug('Calendar invite email not sent (email not configured)', {
-          tenantId,
-          lessonId: lesson.id,
-        });
-      }
-    } catch (error) {
-      logger.warn('Calendar invite email failed (non-blocking)', {
-        tenantId,
-        lessonId: lesson.id,
-        error: error instanceof Error ? error.message : 'Unknown error',
-      });
-      // Don't fail the lesson creation if email fails
-    }
-
-    // Clear any active no-show follow-up notification for this student -
-    // a new booking is the alert's clearing signal (non-blocking).
-    try {
-      await notificationService.dismissNoShowNotificationsForStudent(tenantId, data.studentId);
-    } catch (notifError) {
-      logger.warn('No-show notification dismissal failed (non-blocking)', {
-        tenantId,
-        studentId: data.studentId,
-        error: notifError instanceof Error ? notifError.message : 'Unknown error',
-      });
-    }
-
-    const totalDuration = Date.now() - startTime;
-    logger.info('Lesson creation completed', {
-      tenantId,
-      lessonId: lesson.id,
-      duration: `${totalDuration}ms`,
-    });
-
-    triggerGoogleCalendarSync(lesson.id, lesson.instructorId, tenantId);
-
     return lesson;
   } catch (error) {
     logger.error('Failed to create lesson', error as Error, {
@@ -1107,12 +1163,127 @@ export const createLesson = async (
       studentId: data.studentId,
       instructorId: data.instructorId,
     });
-    // Every other error means that nothing was saved; this one doesn't, and the
-    // form must look before it lets anybody book or pay again (§127).
-    if ((error as { [COMMIT_UNKNOWN]?: boolean })[COMMIT_UNKNOWN]) {
-      throw new AppError('It may have been booked. Look at the lessons first.', 503);
-    }
-    throw error;
+    throw bookingError(error);
+  }
+};
+
+/** One of several lessons, as validateSeveralLessons lets it through. */
+export interface LessonTimeRequest {
+  /** The school's calendar day, YYYY-MM-DD, and its wall-clock times. */
+  date: string;
+  startTime: string;
+  endTime: string;
+  instructorId: string;
+  pickupAddress: string | null;
+}
+export interface SeveralLessonsRequest {
+  studentId: string;
+  /** Minutes, and the price before any discount, of each lesson. */
+  duration: number;
+  cost: number;
+  /** For every one of them. */
+  notes?: string | null;
+  lessons: LessonTimeRequest[];
+  payment?: { amount: number; paymentMethod: string; referenceNumber: string | null };
+}
+/** A lesson that was not booked because its time isn't free any more. */
+export interface LeftOutLesson {
+  date: string;
+  startTime: string;
+  instructorId: string;
+  conflictType: SchedulingConflict['type'];
+  conflicts: SchedulingConflict[];
+}
+export interface SeveralLessonsBooked {
+  lessons: Lesson[];
+  leftOut: LeftOutLesson[];
+  payment: BookedLesson['payment'] | null;
+  /** On the program, after all of it. */
+  balance: { owed: number; credit: number };
+  /** How much of the credit is there only because of the lessons that were left out. */
+  keptAsCredit: number;
+}
+
+/** The next planned lesson: only drives are counted, done or booked (§121). */
+const nextLessonNumber = async (tenantId: string, studentId: string, db: Queryable): Promise<number> => {
+  const { rows } = await db.query(
+    `SELECT COUNT(*) AS counted FROM lessons l JOIN enrollments e ON e.id = l.enrollment_id AND e.tenant_id = l.tenant_id
+     WHERE l.tenant_id = $1 AND e.student_id = $2 AND l.status IN ('completed', 'scheduled') AND ${countsAsDrivingSql('l')}`,
+    [tenantId, studentId]
+  );
+  return Number(rows[0].counted) + 1;
+};
+
+/** The student has exactly this lesson already: it was sent before. */
+const isBookedAlready = async (tenantId: string, studentId: string, lesson: LessonTimeRequest, db: Queryable): Promise<boolean> =>
+  (await db.query(
+    `SELECT 1 FROM lessons l JOIN enrollments e ON e.id = l.enrollment_id AND e.tenant_id = l.tenant_id
+     WHERE l.tenant_id = $1 AND e.student_id = $2 AND l.instructor_id = $3 AND l.date = $4 AND l.start_time = $5 AND l.${HOLDS_ITS_TIME_SQL} LIMIT 1`,
+    [tenantId, studentId, lesson.instructorId, lesson.date, lesson.startTime]
+  )).rows.length > 0;
+
+/**
+ * Several lessons of one student with one payment (docs/ARCHITECTURE.md §128).
+ * A time that isn't free any more is left out; when none is free, or anything
+ * else goes wrong with any of it, nothing is saved. The request is checked by
+ * validateSeveralLessons and validateLessonPayment at the route.
+ */
+export const createSeveralLessons = async (
+  tenantId: string,
+  { studentId, duration, cost, notes, lessons: asked, payment: toPay }: SeveralLessonsRequest,
+  userId?: string
+): Promise<SeveralLessonsBooked> => {
+  logger.info('Creating several lessons', { tenantId, studentId, lessons: asked.length, cost });
+  try {
+    const enrollment = await programToBookOn(tenantId, studentId);
+    // By date: that is how they are numbered, and which ones count for the next.
+    const inOrder = [...asked].sort((a, b) => `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`));
+    const prepared: PreparedLesson[] = [];
+    for (const lesson of inOrder) prepared.push(await prepareLesson(tenantId, { ...lesson, studentId, duration, cost, notes }));
+
+    const afterCommit: Array<() => Promise<void>> = [];
+    const saved: { lesson: Lesson; from: PreparedLesson }[] = [];
+    const leftOut: LeftOutLesson[] = [];
+    // Every lock of every lesson is held before the first one is looked at (§106).
+    const money = await withBookingLocks(tenantId, prepared.map((p) => p.lockTarget), async (db) => {
+      const firstNumber = await nextLessonNumber(tenantId, studentId, db);
+      for (const [i, from] of prepared.entries()) {
+        from.data.lessonNumber = firstNumber + saved.length;
+        try {
+          saved.push({ lesson: await saveLesson(tenantId, from, enrollment.id, userId, db), from });
+        } catch (error) {
+          // Only "not free", which comes before anything is written. The rest undoes everything.
+          if (!(error instanceof AppError && error.statusCode === 409 && error.conflicts?.length)) throw error;
+          const { date, startTime, instructorId } = inOrder[i];
+          leftOut.push({ date, startTime, instructorId, conflictType: error.conflicts[0].type, conflicts: error.conflicts });
+          if (await isBookedAlready(tenantId, studentId, inOrder[i], db)) {
+            // The same booking again, whole or in part: its payment is recorded already (§128).
+            throw new AppError('Some of these lessons are booked already. Look at the lessons first.', 409, error.conflicts, 'ALREADY_BOOKED', { leftOut });
+          }
+        }
+      }
+      if (saved.length === 0) {
+        const conflicts = leftOut.flatMap((l) => l.conflicts);
+        throw new AppError('Scheduling conflict: ' + conflicts.map((c) => c.message).join('; '), 409, conflicts, undefined, { leftOut });
+      }
+
+      const payment = toPay ? await payWhileBooking(tenantId, { studentId, payment: toPay }, enrollment.id, userId, db, afterCommit) : null;
+      const { totalCost, summary } = (await loadEnrollmentBalances(tenantId, { enrollmentIds: [enrollment.id] }, db)).get(enrollment.id)!;
+      const credit = summary.creditBalance ?? 0;
+      // The same formula, had the others been booked too. A program with its own total price costs the same either way.
+      const { price } = await priceOfNewLesson(tenantId, studentId, cost, db);
+      const costOfAll = (totalCost ?? 0) + (enrollment.totalCost === null ? price * leftOut.length : 0);
+      const creditWithAll = computeBalance({ totalCost: costOfAll, totalPaid: summary.totalPaid, writtenOff: summary.writtenOff }).creditBalance ?? 0;
+      return { payment, balance: { owed: summary.outstandingBalance ?? 0, credit }, keptAsCredit: round2(credit - creditWithAll) };
+    });
+    for (const work of afterCommit) await work();
+    await afterBooking(tenantId, studentId, saved);
+
+    logger.info('Several lessons created', { tenantId, studentId, lessonIds: saved.map((s) => s.lesson.id), leftOut: leftOut.length });
+    return { lessons: saved.map((s) => s.lesson), leftOut, ...money };
+  } catch (error) {
+    logger.error('Failed to create several lessons', error as Error, { tenantId, studentId });
+    throw bookingError(error);
   }
 };
 

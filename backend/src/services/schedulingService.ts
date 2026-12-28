@@ -68,7 +68,7 @@ const formatDate = (date: Date, timezone: string): string =>
 export const findAvailableSlots = async (
   request: AvailabilityRequest
 ): Promise<TimeSlot[]> => {
-  const { tenantId, instructorId, vehicleId, startDate, endDate, studentId, excludeLessonId } = request;
+  const { tenantId, instructorId, vehicleId, startDate, endDate, studentId, excludeLessonId, picked = [] } = request;
 
   // Coerced once, here, rather than at every downstream use - duration is a
   // number in the type system but Postgres numeric columns (and any caller
@@ -249,6 +249,9 @@ export const findAvailableSlots = async (
 
       const instructorLessons = lessonsByInstructorDate.get(`${instId}|${dateStr}`) || [];
       const studentLessonsToday = studentLessonsByDate.get(dateStr) || [];
+      const pickedToday = picked
+        .filter((p) => p.date === dateStr)
+        .map((p) => ({ instructor_id: p.instructorId, start_time: p.startTime, end_time: p.endTime }));
 
       // Student daily limit: once the student already has as many lessons
       // this day as the tenant allows, skip the whole day for them -
@@ -258,11 +261,6 @@ export const findAvailableSlots = async (
       if (studentLessonsToday.length >= maxLessonsPerStudentPerDay) {
         continue;
       }
-
-      // Combine instructor's lessons with the student's own lessons that day
-      // (Student dimension) - a slot overlapping ANY entry in this list is
-      // never offered, regardless of whose lesson it is
-      const existingLessons = [...instructorLessons, ...studentLessonsToday];
 
       for (const block of blocksForDay) {
         const blockStart = timeToMinutes(block.start_time);
@@ -282,11 +280,22 @@ export const findAvailableSlots = async (
 
           if (hasStarted(slotStart)) continue;
           const window = bookingWindow(slotStart, slotEnd, bufferTime, timezone);
-          if (existingLessons.some((l) => window.start < l.end_time && window.end > l.start_time)) continue;
-          if (lessonInsideBuffer(instructorLessons, window, settings.allowBackToBackLessons)) continue;
+          // The other times that are picked count like booked lessons (§128). The
+          // one that starts now doesn't: this is the same lesson, with whoever is
+          // free for it. They need no look at the cars: one student's lessons are
+          // never at the same time, and only that would take a car away.
+          const besides = pickedToday.filter((p) => p.start_time !== window.start);
+          const pickedWithThem = besides.filter((p) => p.instructor_id === instId);
+          const theirLessons = [...instructorLessons, ...pickedWithThem];
+          const studentLessons = [...studentLessonsToday, ...besides];
+          if (studentLessons.length >= maxLessonsPerStudentPerDay) continue;
+          if ([...theirLessons, ...studentLessons].some((l) => window.start < l.end_time && window.end > l.start_time)) continue;
+          if (lessonInsideBuffer(theirLessons, window, settings.allowBackToBackLessons)) continue;
           if (blockingTimeOff(timeOffToday, window)) continue;
-          const blocksAroundSlot = blocksForDay.filter((b) => b.start_time <= window.start && b.end_time >= window.end);
-          if (instructorLessons.length >= dailyMaximum(blocksAroundSlot, settings.defaultMaxStudentsPerDay)) continue;
+          // Also for the ones that are picked: this lesson may not take their place.
+          const isFull = ({ start, end }: { start: string; end: string }) =>
+            theirLessons.length >= dailyMaximum(blocksForDay.filter((b) => b.start_time <= start && b.end_time >= end), settings.defaultMaxStudentsPerDay);
+          if (isFull(window) || pickedWithThem.some((p) => isFull({ start: p.start_time, end: p.end_time }))) continue;
           if (!hasCar(instId, dateStr, window)) continue;
 
           availableSlots.push({
@@ -663,7 +672,7 @@ export const MAX_DATE_RANGE_DAYS = 180;
 export const findRankedAvailableSlots = async (
   request: RankedAvailabilityRequest
 ): Promise<RankedAvailabilityResult> => {
-  const { tenantId, studentId, pickupZip, duration, startDate: requestedStart, endDate: requestedEnd, timePreference, instructorId, excludeLessonId } = request;
+  const { tenantId, studentId, pickupZip, duration, startDate: requestedStart, endDate: requestedEnd, timePreference, instructorId, excludeLessonId, picked = [] } = request;
 
   const timezone = await resolveTimezone(tenantId);
 
@@ -740,7 +749,8 @@ export const findRankedAvailableSlots = async (
       : [candidateIds, tenantId, startDateStr, endDateStr]
   );
   const lessonsByInstructorDate = new Map<string, any[]>();
-  for (const row of lessonsResult.rows) {
+  const pickedRows = picked.map((p) => ({ instructor_id: p.instructorId, date: p.date, end_time: p.endTime, pickup_address: p.pickupAddress }));
+  for (const row of [...lessonsResult.rows, ...pickedRows]) {
     const dateKey: string = row.date;
     const key = `${row.instructor_id}|${dateKey}`;
     const existing = lessonsByInstructorDate.get(key) || [];
@@ -825,6 +835,7 @@ export const findRankedAvailableSlots = async (
         timezone,
         excludeLessonId,
         hasCar,
+        picked,
       });
 
       const filteredSlots = filterByTimePreference(slots);

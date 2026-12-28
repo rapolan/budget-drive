@@ -7,6 +7,7 @@ import { Request, Response, NextFunction } from 'express';
 import { AppError } from './errorHandler';
 import type { ProofKind } from '../types';
 import { isCalendarDate } from '../utils/studentDateRules';
+import { MOST_LESSONS_AT_ONCE, timeToMinutes } from '../utils/bookingRules';
 
 // UUID validation
 export const isValidUUID = (uuid: string): boolean => {
@@ -757,5 +758,75 @@ export const validateLessonPayment = (req: Request, _res: Response, next: NextFu
     const { amount, paymentMethod, referenceNumber } = payment;
     req.body.payment = { amount, paymentMethod, referenceNumber: referenceNumber?.trim() || null };
   }
+  next();
+};
+
+const LESSON_TIME_FIELDS = ['date', 'startTime', 'endTime', 'instructorId', 'pickupAddress'];
+type LessonTimeFields = { date: string; startTime: string; endTime: string; instructorId: string; pickupAddress?: string | null };
+const isOptionalText = (value: unknown): boolean => value === undefined || value === null || (typeof value === 'string' && !value.includes('\0'));
+
+/** What is wrong with a list of lesson times of one student, or null. */
+const lessonTimesProblem = (lessons: unknown, least: number): string | null => {
+  if (!Array.isArray(lessons)) return 'The lessons must be a list.';
+  if (lessons.length < least || lessons.length > MOST_LESSONS_AT_ONCE) return `There can be ${least} to ${MOST_LESSONS_AT_ONCE} lessons.`;
+  for (const lesson of lessons) {
+    if (typeof lesson !== 'object' || lesson === null || Array.isArray(lesson)) return 'Each lesson must be an object with a date, times and an instructor.';
+    const unsupported = Object.keys(lesson).filter((key) => !LESSON_TIME_FIELDS.includes(key));
+    if (unsupported.length > 0) return `Unsupported field(s) in a lesson: ${unsupported.join(', ')}`;
+    const { date, startTime, endTime, instructorId, pickupAddress } = lesson;
+    if (typeof date !== 'string' || !isCalendarDate(date)) return 'The date of each lesson must be a real date (YYYY-MM-DD).';
+    if (!isValidTimeOfDay(startTime) || !isValidTimeOfDay(endTime)) return 'Each lesson needs a start and an end time, 24-hour HH:MM.';
+    if (timeToMinutes(endTime) <= timeToMinutes(startTime)) return 'A lesson must end after it starts.';
+    if (typeof instructorId !== 'string' || !isValidUUID(instructorId)) return 'Each lesson needs an instructor.';
+    if (!isOptionalText(pickupAddress)) return 'The pickup address must be text.';
+  }
+  const inOrder = (lessons as LessonTimeFields[])
+    .map(({ date, startTime, endTime }) => ({ date, from: timeToMinutes(startTime), to: timeToMinutes(endTime) }))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.from - b.from);
+  const overlaps = inOrder.some((lesson, i) => i > 0 && inOrder[i - 1].date === lesson.date && lesson.from < inOrder[i - 1].to);
+  return overlaps ? 'Two of these lessons are at the same time.' : null;
+};
+
+/** Always HH:MM:SS, as they are compared with the times the database prints. */
+const withSeconds = (lesson: LessonTimeFields): LessonTimeFields => ({
+  ...lesson,
+  startTime: `${lesson.startTime}:00`.slice(0, 8),
+  endTime: `${lesson.endTime}:00`.slice(0, 8),
+});
+
+/**
+ * The body of POST /lessons/several (docs/ARCHITECTURE.md §128), but for its
+ * payment, which validateLessonPayment checks as for one lesson.
+ */
+export const validateSeveralLessons = [
+  rejectUnknownBodyFields(['studentId', 'duration', 'cost', 'notes', 'lessons', 'payment']),
+  (req: Request, _res: Response, next: NextFunction) => {
+    const { studentId, duration, cost, notes, lessons } = req.body;
+    const problem =
+      typeof studentId !== 'string' || !isValidUUID(studentId) ? 'A student is needed.'
+      : typeof cost !== 'number' || !Number.isFinite(cost) || cost < 0 ? 'The price must be a number, 0 or more.'
+      : typeof duration !== 'number' || !Number.isInteger(duration) || duration <= 0 ? 'The length must be a whole number of minutes.'
+      : !isOptionalText(notes) ? 'The note must be text.'
+      : lessonTimesProblem(lessons, 2);
+    if (problem) throw new AppError(problem, 400);
+    if (lessons.some((l: LessonTimeFields) => timeToMinutes(l.endTime) - timeToMinutes(l.startTime) !== duration)) {
+      throw new AppError('Each lesson must be as long as the length says.', 400);
+    }
+    req.body.lessons = lessons.map(withSeconds);
+    next();
+  },
+];
+
+/** The optional `picked` of a search: times the same student is about to book. Absent or null: none. */
+export const validatePickedTimes = (req: Request, _res: Response, next: NextFunction) => {
+  const picked = req.body?.picked;
+  if (picked === undefined || picked === null) {
+    if (req.body) delete req.body.picked;
+    next();
+    return;
+  }
+  const problem = lessonTimesProblem(picked, 0);
+  if (problem) throw new AppError(problem, 400);
+  req.body.picked = picked.map(withSeconds);
   next();
 };

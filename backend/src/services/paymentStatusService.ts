@@ -82,6 +82,16 @@ export interface LessonPaymentNumbers extends PaymentStatusResult {
 }
 
 /**
+ * For several lessons booked at once (§128). `price` and `discount` stay those of
+ * one lesson; owedAfter, dueForLesson, creditAbove and covered are for all of them.
+ */
+export interface SeveralPaymentNumbers extends LessonPaymentNumbers {
+  count: number;
+  /** What would be due if only the first of them were booked. */
+  dueForFirst: number;
+}
+
+/**
  * The actual credit computation, given an enrollment row and the lessons
  * already booked against it. Pure (no I/O) so it can be unit tested
  * directly against constructed fixtures.
@@ -131,8 +141,9 @@ export function evaluatePaymentStatus(
 export async function checkPaymentStatus(
   tenantId: string,
   enrollmentId: string,
-  lessonCost: number
-): Promise<LessonPaymentNumbers> {
+  lessonCost: number,
+  count?: number
+): Promise<LessonPaymentNumbers | SeveralPaymentNumbers> {
   const enrollmentResult = await query(
     `SELECT student_id, total_cost, payment_arrangement_set_at FROM enrollments WHERE id = $1 AND tenant_id = $2`,
     [enrollmentId, tenantId]
@@ -165,16 +176,21 @@ export async function checkPaymentStatus(
   const credit = (totalCost === null && balance?.summary.creditBalance === null
     ? computeBalance({ totalCost: 0, totalPaid: netPaid, writtenOff }).creditBalance
     : balance?.summary.creditBalance) ?? 0;
-  const booked = [...lessons, { status: 'scheduled', cost: price }];
-  const owedAfter = computePaymentSummary({ totalCost }, booked, netPaid, writtenOff).outstandingBalance ?? 0;
+  const these = Array.from({ length: count ?? 1 }, () => ({ status: 'scheduled', cost: price }));
+  const booked = [...lessons, ...these];
+  const owedWith = (all: typeof booked) => computePaymentSummary({ totalCost }, all, netPaid, writtenOff).outstandingBalance ?? 0;
+  const owedAfter = owedWith(booked);
+  // Rounded to cents, like every other balance.
+  const priceOfThese = round2(price * these.length);
 
   return {
-    ...evaluatePaymentStatus({ totalCost, paymentArrangementSetAt: enrollmentRow.payment_arrangement_set_at }, lessons, netPaid, price, writtenOff),
+    ...evaluatePaymentStatus({ totalCost, paymentArrangementSetAt: enrollmentRow.payment_arrangement_set_at }, lessons, netPaid, priceOfThese, writtenOff),
     price,
     discount: round2(lessonPrice.discount ?? 0),
     credit,
     owedAfter,
-    dueForLesson: Math.min(price, owedAfter),
+    dueForLesson: Math.min(priceOfThese, owedAfter),
     creditAbove: computePaymentSummary({ totalCost }, booked, netPaid, 0).outstandingBalance ?? 0,
+    ...(count !== undefined && { count, dueForFirst: Math.min(price, owedWith([...lessons, these[0]])) }),
   };
 }
