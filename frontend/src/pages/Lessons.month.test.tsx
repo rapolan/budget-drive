@@ -759,7 +759,7 @@ describe('the bars follow a change, without a new visit', () => {
   /** The open booking form, through to "booked", for a student found by name. */
   const bookIt = async () => {
     const form = await screen.findByRole('dialog', { name: 'Book a lesson' });
-    fireEvent.change(within(form).getByRole('textbox'), { target: { value: 'New' } });
+    fireEvent.change(within(form).getByRole('searchbox'), { target: { value: 'New' } });
     fireEvent.click(await within(form).findByRole('button', { name: /^New Student/ }));
     fireEvent.click(await within(form).findByRole('button', { name: 'Book the lesson' }));
     await waitFor(() => expect(sent('POST /lessons')).toHaveLength(1));

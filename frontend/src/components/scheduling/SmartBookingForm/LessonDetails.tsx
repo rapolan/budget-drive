@@ -4,11 +4,10 @@ import { Button } from '@/components/common';
 import { NumberInput } from '@/components/common/NumberInput';
 import { FocusTrap } from '@/components/home/FocusTrap';
 import { useFormPart } from '@/hooks/useFormDialog';
-import { useVisibleArea } from '@/hooks/useVisibleArea';
 import type { Student } from '@/types';
 import { LENGTHS, lengthWords } from '@/utils/bookingTimes';
 import type { Pickup } from '@/utils/studentPickupAddress';
-import { FIELD, LABEL } from './parts';
+import { FIELD, LABEL, PhoneSheet, SHEET } from './parts';
 import { PickupChoice } from './PickupChoice';
 
 interface LessonDetailsProps {
@@ -71,7 +70,6 @@ export const LessonDetails: React.FC<LessonDetailsProps> = ({
   // The phone's Back closes this first. What was typed is in the form already.
   useFormPart({ dirty: false, onClose });
   const nowhere = useRef<HTMLElement>(null);
-  const free = useVisibleArea();
   const [more, setMore] = useState(startWithMore);
   const lengths = [...new Set([...LENGTHS, ownLength])].sort((a, b) => a - b);
 
@@ -83,7 +81,7 @@ export const LessonDetails: React.FC<LessonDetailsProps> = ({
       className={
         wide
           ? 'absolute right-0 top-[calc(100%+8px)] z-20 max-h-[min(calc(100dvh-210px),640px)] w-[400px] overflow-y-auto overscroll-contain rounded-[26px] border border-edge bg-surface p-5 shadow-[0_12px_48px_rgba(11,18,32,0.28)]'
-          : 'frame-sheet relative max-h-[92%] w-full max-w-[600px] overflow-y-auto overscroll-contain rounded-t-[26px] bg-surface px-[18px] pt-[18px]'
+          : SHEET
       }
     >
       <div className="flex items-center justify-between gap-2">
@@ -167,9 +165,6 @@ export const LessonDetails: React.FC<LessonDetailsProps> = ({
       {content}
     </>
   ) : (
-    <div className="fixed inset-0 z-20 flex items-end justify-center" style={free && { top: free.top, bottom: free.bottom }}>
-      <div className="absolute inset-0 bg-black/40" data-testid="details-backdrop" onMouseDown={(e) => e.preventDefault()} onClick={onClose} />
-      {content}
-    </div>
+    <PhoneSheet backdrop="details-backdrop" onOutside={onClose}>{content}</PhoneSheet>
   );
 };

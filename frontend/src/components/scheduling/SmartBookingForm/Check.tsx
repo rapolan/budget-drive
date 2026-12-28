@@ -12,9 +12,9 @@ import { Choice, FIELD, LINK, WRAP } from './parts';
 /** What is looked at before a lesson is booked or moved, and what is said after (§117). */
 
 /** It only says so. Nothing is stopped by it. */
-export const PermitWarning: React.FC<{ warning: { bold: string; rest: string } | null }> = ({ warning }) =>
+export const PermitWarning: React.FC<{ warning: { bold: string; rest: string } | null; testId?: string }> = ({ warning, testId }) =>
   warning && (
-    <p className={`rounded-[18px] bg-status-warning-bg px-4 py-3 text-[15px] leading-5 text-status-warning-text ${WRAP}`}>
+    <p data-testid={testId} className={`rounded-[18px] bg-status-warning-bg px-4 py-3 text-[15px] leading-5 text-status-warning-text ${WRAP}`}>
       <strong className="font-semibold">{warning.bold}</strong>{warning.rest}
     </p>
   );
@@ -86,11 +86,11 @@ export interface LessonRow {
   /** "Dana Kim, home" */
   text: string;
 }
-/** One row for each of several lessons, by date and time (§128). */
+/** One row for each lesson, by date and time (§128, §129). */
 export const LessonRows: React.FC<{ rows: LessonRow[]; onChange?: (id: string) => void; className?: string }> = ({ rows, onChange, className = '' }) => (
   <ul aria-label="Lessons" className={`page-card ${className}`}>
     {rows.map(({ id, when, text }, i) => (
-      <li key={id} className="flex min-h-[64px] flex-wrap items-center gap-x-3 border-t border-edge py-2 pl-3.5 pr-2.5 first:border-t-0">
+      <li key={id} className="flex min-h-[60px] flex-wrap items-center gap-x-3 border-t border-edge py-1.5 pl-3.5 pr-2.5 first:border-t-0 [@media(max-height:600px)]:min-h-[52px]">
         <span className="flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full bg-accent-soft px-1 text-sm font-semibold text-primary">{i + 1}</span>
         <span className={`flex-[1_1_5rem] ${WRAP}`}>
           <span className="block text-base font-semibold leading-[1.375rem] text-tx-primary">
@@ -132,7 +132,7 @@ export const Booked: React.FC<{ title: string; notBooked?: React.ReactNode; less
   </div>
 );
 
-export const BIG = 'w-full !min-h-[52px] !text-base !font-semibold';
+export const BIG = 'w-full !min-h-[52px] [@media(max-height:600px)]:!min-h-[46px] !text-base !font-semibold';
 /** `onRetry`: one or more of several were not booked, and that comes first. */
 export const BookedButtons: React.FC<{ onDone: () => void; onAnother: () => void; onRetry?: () => void; onReceipt?: () => void }> = ({ onDone, onAnother, onRetry, onReceipt }) => (
   <div className="space-y-2.5">

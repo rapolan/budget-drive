@@ -3484,7 +3484,7 @@ A second Railway environment, `staging`, runs the same code from `main` against 
 
 **TEST banner (frontend)**
 - `components/common/EnvironmentBanner.tsx`, mounted once at the top of `App`, so it's on every route including `/login`. It renders nothing unless `VITE_APP_ENV=staging`.
-- In staging: a fixed amber bar ("TEST ENVIRONMENT — practice data only", `role="status"`, above every overlay, z-index 100). It sets `--env-banner-h: 1.75rem` on `<html>`. The body's top padding and the fixed app shells (`AppLayout`, `InstructorLayout`: `top-[var(--env-banner-h,0px)]`) use that variable to start below the bar, and with them the rail and the avatar (§103). Without the bar the variable is unset, so everything falls back to `0px`, which is why production's layout is unchanged.
+- In staging: a fixed amber bar ("TEST ENVIRONMENT — practice data only", `role="status"`, above every overlay, z-index 100). It sets `--env-banner-h` on `<html>`: `1.75rem` and the room of the phone's clock (§129). The body's top padding and the fixed app shells (`AppLayout`, `InstructorLayout`: `top-[var(--env-banner-h,0px)]`) use that variable to start below the bar, and with them the rail and the avatar (§103). Without the bar the variable is unset, so everything falls back to `0px`, which is why production's layout is unchanged.
 - Tab title: `[TEST] ` is prefixed by the banner at mount and by `TenantContext` when it sets `<school> - Management System`. `withEnvTitle` never adds the prefix twice.
 
 **Email.** Unchanged: with no `SMTP_HOST`/`SMTP_USER`/`SMTP_PASS`, email is off (§65). Staging never sets them, so the startup log says `Email: OFF`.
@@ -4567,7 +4567,7 @@ Editing someone who also belongs to another student names that student. The Save
 - **Lesson window:** its buttons wrap, so "Cancel lesson" is on the screen at 320px.
 - **Order of the page:** laptop left Lessons, Notes, Payments, History; right Contact, Permit, Programs. Phone: Notes directly after Lessons, with the start of the note.
 
-`useVisibleArea` keeps Save above the phone's keyboard. No migration, no new dependency, and nothing about the server changed. `StudentModal` has saved only what was changed since §113.
+`useVisibleArea` keeps Save above the phone's keyboard, and since §129 the panel's background goes on behind it. No migration, no new dependency, and nothing about the server changed. `StudentModal` has saved only what was changed since §113.
 
 Tests: TESTING.md §2.153.
 
@@ -4748,7 +4748,7 @@ Everything is in `components/scheduling/SmartBookingForm/`.
 |---|---|
 | `index.tsx` | What the lesson is, where in the form it is, and what is sent. Draws its own shell: no `ModalShell` around it. |
 | `useBookingTimes.ts` | The open times, a week at a time: what is asked for, and what stays on the screen meanwhile. |
-| `WhoStep.tsx` | "Who is the lesson for?", when no student is given. |
+| `WhoStep.tsx`, `ReadyToBook.tsx` | "Who is the lesson for?", when no student is given, and who is ready to book (§129). |
 | `Times.tsx` | The week, the days and the start times, for a phone and for a laptop. |
 | `LessonDetails.tsx` | "Change": pickup and length; under "More" the price and the lesson number, or when moving the price and, on a phone, the note (§119). |
 | `Check.tsx` | The permit, the instructor, the note; and "Lesson booked". |
@@ -5348,8 +5348,8 @@ Tests: TESTING.md §2.169.
 ### Which times can be picked together
 
 - The server decides, never the app. `POST /availability/find-slots-ranked` takes an optional `picked` (at most 10: date, start, end, instructor, pickup address). They count like booked lessons for everybody: the student's own time and daily maximum, the buffer, the instructor's daily maximum, the cars. A time that would take the place of a pick isn't given either. Without `picked` the answer is what it was.
-- The form asks once more for each day that has a pick (`usePickedDays` in `picks.ts`). Until the answer is there, no other time of that day can be pressed. A line says when some times of a day are not shown.
-- **How many:** what is left to book in lessons of the chosen length, 10 at most (`MOST_LESSONS_AT_ONCE`), and 6 when there is no such number. `GET /students/:id?lessonMinutes=` adds `progress.lessonsToBookOfLength`; `studentProgressService` works it out (§122), and the answer is unchanged without the parameter.
+- The form asks once more for each day that has a pick (`usePickedDays` in `picks.ts`). Until the answer is there, no other time of that day can be pressed. A line says when some times of a day are not shown and others can still be picked (§129).
+- **How many:** three (`MOST_AT_ONCE` in `picks.ts`), whatever is left to book (§129; it was what is left, 10 at most). The server's own limit is still 10 (`MOST_LESSONS_AT_ONCE`). `GET /students/:id?lessonMinutes=` adds `progress.lessonsToBookOfLength`; `studentProgressService` works it out (§122), and the answer is unchanged without the parameter.
 - Picks are numbered by date and time. A new search takes off only the ones that are no longer open, and says which.
 
 ### The numbers of the payment
@@ -5383,6 +5383,57 @@ Tests: TESTING.md §2.169.
 **Not changed:** who may do what, when a time is free, how prices, discounts, credit and balances are worked out, fees, moving a lesson, Record Payment. No migration, no new dependency.
 
 Tests: TESTING.md §2.170.
+
+## 129. Booking on a phone (fix/booking-on-a-phone)
+
+**Before:** with the keyboard open the page behind showed under the booking form. On an iPhone that opened BDP from its home screen the words of the TEST bar were under the clock, with a gap below the bar. The form began with an empty search field, and the most that could be picked was hard to guess.
+
+### The keyboard, the clock and the TEST bar
+
+- **Cause of the first:** `useVisibleArea` gave the outer element the `top` and `bottom` of what is visible. So the element itself ended at the keyboard, and behind the keyboard, which lets things show through, was the page.
+- **Now** an outer element always has the size of the screen. `roomFor(useVisibleArea())` gives it `--free-top` and `--free-bottom`, and only what is **in** it uses them, as padding. Never put them on `top`, `bottom` or `height`.
+- The booking form's background also goes half a screen past every edge, because iOS moves a fixed element while the keyboard slides.
+- `useStillPage` holds `<main>` while the form is open and gives it back as it was. When the keyboard closes and iOS left the window scrolled, it is put back to 0.
+
+| Who uses it | What was found |
+|---|---|
+| `SmartBookingForm` | The whole layer stopped at the keyboard, its background too. |
+| `LessonDetails`, `LessonChange` | The same: the dark layer and the sheet stopped there. Both are now `PhoneSheet` in `parts.tsx`. |
+| `students/edit/PanelShell` | The dark layer was right. The panel stopped at the keyboard, so the dimmed page showed through under it. |
+
+- **Cause of the second:** with `viewport-fit=cover` the page starts under the clock. The bar was 28px from the very top, so its words were behind the clock; and every page kept clear of the clock **and** of the bar, one below the other. That is the gap. The keyboard moving the page up hides the bar as well.
+- **Now** the bar is 28px **and** the strip of the clock (`--env-banner-h`), with its words below the clock, and it goes along when the page is moved. Two variables in `index.css` are the one place for the top:
+
+| Variable | Without the bar | With it |
+|---|---|---|
+| `--page-safe-top` | `env(safe-area-inset-top)` | `0px`: it is part of the bar |
+| `--page-top` | the larger of 24px and 12px under the clock | `14px` under the bar |
+
+Use them, with `--env-banner-h`, instead of `env(safe-area-inset-top)`.
+
+### "Who is the lesson for?"
+
+- Below 1024px the heading gets the focus, so the keyboard stays shut. On a laptop the field has it, as before.
+- **"Ready to book"** is `GET /students/overview?status=active&step=book`, the same students and the same number as "To book" on the Students page (§108). The app has no rule of its own. The first 20, in the server's order. `toBookLine` makes the one line out of what that answer has.
+- While somebody types the title gives its place to the field. It stays the same `<input>`, or the keyboard would close.
+- **Search results show the phone number, not what is left to book.** `GET /search/people` doesn't say it, and it would take a request for each student. The email address is gone from them.
+- `SEARCH_FIELD` (`utils/searchField.ts`) is what makes a field a search that nobody fills in: `type="search"`, no name, label or placeholder with "email" or "phone" in it, and the attributes password managers look for. All three student searches use it.
+
+### Up to three lessons
+
+- `MOST_AT_ONCE = 3`. More than what is left to book is only said (`extraWords` in `drivingHours.ts`), and only when the server gives `lessonsToBookOfLength`. A longer length takes nothing off any more.
+- **"Add lesson 2"** goes to the first day after the last pick that has open times (`nextAfter` in `useBookingTimes.ts`). When there is none in what was searched it looks ahead once, as "Look further ahead" does. It picks nothing.
+- From the first pick on, a phone shows length and pickup as one small line.
+
+### "Check and book" on a phone
+
+- Below 1280px one lesson is a row like several. Who is free, in the server's order, is in "Change", with a way on to length, price and lesson number. A pickup changed there is that of all lessons, as in the lesson details, so the times are looked up for it.
+- The bar at the bottom floats, unless it would leave less than 120px above it (large text on a small phone): then it stands at the end.
+- With 1, 2 or 3 lessons all amounts, methods and buttons fit on 390x664 without scrolling.
+
+**Not changed:** prices, payments, credit, balances, what is sent and saved, roles, when a time is free, moving a lesson. No migration, no new dependency, nothing on the server.
+
+Tests: TESTING.md §2.171.
 
 ---
 

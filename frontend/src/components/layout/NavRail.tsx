@@ -23,7 +23,7 @@ export const NavRail: React.FC<{ nav: FrameNav; waiting: Waiting }> = ({ nav, wa
   return (
     // The glass is a layer of its own: a blurred element can't hold the panels
     // that open beside it (they would be placed and blurred inside it).
-    <div className="absolute bottom-4 left-4 top-4 z-30 w-[104px] print:hidden">
+    <div className="absolute bottom-4 left-4 top-[calc(16px+var(--page-safe-top,0px))] z-30 w-[104px] print:hidden">
       <div className="glass absolute inset-0 rounded-[26px]" aria-hidden="true" />
       <div className="relative flex h-full flex-col items-center gap-2 px-[9px] py-[11px]">
         {/* Only this list scrolls on a short screen; the avatar stays. */}

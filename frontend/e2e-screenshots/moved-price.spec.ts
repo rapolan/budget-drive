@@ -70,8 +70,8 @@ for (const [width, height, weeks] of [[375, 812, 1], [1366, 768, 3]] as const)
           await expect(page.getByTestId('times-busy')).toHaveCount(0);
         }
         await times(page)[which]().click();
-        await expect(page.locator('[data-time][aria-label$="picked"]')).toHaveCount(1);
-        return (await page.locator('[data-time][aria-label$="picked"]').getAttribute('data-time'))!;
+        await expect(page.locator('[data-time][aria-label*=", picked"]')).toHaveCount(1);
+        return (await page.locator('[data-time][aria-label*=", picked"]').getAttribute('data-time'))!;
       };
       const openLesson = async () => {
         // A form that closes steps back in the browser's history, which can cut this off.

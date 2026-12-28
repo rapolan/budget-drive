@@ -4582,14 +4582,39 @@ cd frontend
 psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/booking-several-fill.sql
 npx playwright test -c playwright.booking-several.config.ts --trace off
 ```
-320 to 1920px with six lessons, 100% and 200% text, light and dark; booked and paid as owner, admin and staff; one taken, both taken, the answer lost; the keyboard alone. It books for real, so start the local copy again before a second run. `E2E_SHOTS=<folder>` saves pictures.
+320 to 1920px with three lessons, 100% and 200% text, light and dark; booked and paid as owner, admin and staff; one taken, both taken, the answer lost; the keyboard alone. It books for real, so start the local copy again before a second run. `E2E_SHOTS=<folder>` saves pictures.
 
 **By hand**, as the owner, with Mia Reyes (from the fill above):
 1. "Book a lesson", the week after, and press a time on Thursday and then one on Tuesday. **Pass looks like:** Tuesday is 1 and Thursday is 2, on the times and, on a phone, on the days. Press one again and it is off.
-2. Pick three, then press a fourth. **Pass looks like:** nothing is added, and one line says why.
-3. "Change" at lesson 2, another place, "Done". **Pass looks like:** only lesson 2 has the new place, and its time is the same. "Remove this lesson" down to one gives the screen for one lesson.
+2. Pick three, then press a fourth. **Pass looks like:** nothing is added, and "Three lessons at once. Book these first, then tap Book another." (§129).
+3. "Change" at lesson 2, another place, "Done". **Pass looks like:** only lesson 2 has the new place, and its time is the same. "Remove this lesson" down to one gives the screen for one lesson (on a phone still a row, §129).
 4. With two lessons choose "Zelle", then "Record $300 and book 2 lessons". **Pass looks like:** "2 lessons booked", "1 lesson left to book", "Paid today $300, Zelle", "Balance Paid", and one payment on the student's page.
 5. Pick two times. In a second window book one of them for somebody else with the same instructor, then press the button in the first. **Pass looks like:** "1 of 2 lessons booked", the reason, and "Balance $150 credit". "Pick another time" opens that day, and the next lesson is paid from the credit.
+
+### 2.171 Booking on a phone (fix/booking-on-a-phone)
+
+**Automated, app:** `cd frontend && npx vitest run bookingPhone bookingForm bookingSeveral bookingPayment requestBodies EnvironmentBanner`, in both time zones (`TZ=UTC`, `TZ=America/Los_Angeles`). `requestBodies` still holds what is sent for one lesson against the requests from before.
+
+**In a real browser**, on a fresh local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`):
+```
+cd frontend
+psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/booking-phone-fill.sql
+npx playwright test -c playwright.booking-phone.config.ts --trace off
+```
+390x664, 375x553 and 320x568, each with and without the TEST bar, with and without a clock over the page, 100% and 200% text, light and dark; "Check and book" with 1, 2 and 3 lessons; the page behind; the student's edit panel; the keyboard alone; and 1, 2 and 3 lessons booked and paid as owner and staff at 390 and 1366px, compared with what was saved. It books for real, so start the local copy again before a second run. `E2E_SHOTS=<folder>` saves pictures.
+
+**No iPhone runs in it.** Imitated are: the keyboard (only `visualViewport` gets smaller, and moves), the strip of the clock (Chromium's override of `env(safe-area-inset-top)`), and the staging build (`isStagingBuild` answers yes). How iOS slides the keyboard, what it offers above it and what shows through it can only be seen on a phone.
+
+**By hand, on an iPhone**, with BDP opened from the home screen, on staging:
+1. Look at Home. **Pass looks like:** the words "TEST ENVIRONMENT" stand below the clock, and the page starts close under the yellow bar.
+2. Press the black "Book" button. **Pass looks like:** no keyboard, and "Ready to book" with the students.
+3. Tap "Find a student" and type two letters. **Pass looks like:** the field is beside the back button, at least four names (three on an iPhone SE) are above the keyboard, nothing of the page behind shows under or through the keyboard, and the phone doesn't offer your own email address.
+4. Scroll the names, then close the keyboard. **Pass looks like:** everything is back in place, and the page behind hasn't moved.
+5. Choose a student, a time, then "Add lesson 2". **Pass looks like:** the next day with open times is there, and nothing is picked on it yet.
+6. "Change" at the length and pickup, "Another place", and type. **Pass looks like:** the sheet stays above the keyboard and nothing shows under it.
+7. "Continue". **Pass looks like:** the amounts, six ways to pay and both buttons, without scrolling on an iPhone that isn't a small one.
+8. A student's page, "Edit" at Contact, and tap a field. **Pass looks like:** Save is above the keyboard, and white or black behind it, not the page.
+9. Steps 1 to 4 once more in Safari, and after a release in production, where there is no yellow bar.
 
 ---
 

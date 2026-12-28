@@ -8,7 +8,7 @@ import { useTenant } from '@/contexts/TenantContext';
 import { useFormDialog } from '@/hooks/useFormDialog';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useSchoolClock } from '@/hooks/useSchoolClock';
-import { useVisibleArea } from '@/hooks/useVisibleArea';
+import { roomFor, useStillPage, useVisibleArea } from '@/hooks/useVisibleArea';
 import type { Instructor, Lesson, LessonPaymentInput, Student } from '@/types';
 import { apiErrorCode, apiErrorMessage, apiErrorMeta } from '@/utils/apiErrorMessage';
 import { distanceWords, lengthWords, lessonWords, listed, permitWarning, shortAddress, slotKey, type StartTime } from '@/utils/bookingTimes';
@@ -16,7 +16,7 @@ import { refusedTimeMessage, refusedTimesMessage } from '@/utils/conflictMessage
 import { notCounted } from '@/utils/lessonKind';
 import { covers, datesOf, dayNumber, dayTitle, monthDay, shortWeekday, weekdayAndDay, weekOf, weekTitle } from '@/utils/lessonsCalendar';
 import { formatMoney } from '@/utils/moneyFormat';
-import { lessonsLeft, lessonsWords, toBookWords } from '@/utils/drivingHours';
+import { extraWords, lessonsLeft, lessonsWords, toBookWords } from '@/utils/drivingHours';
 import { getPaymentMethodLabel } from '@/utils/paymentMethods';
 import { refreshPaymentViews } from '@/utils/refreshPaymentViews';
 import { dollars, studentName } from '@/utils/studentCards';
@@ -29,7 +29,7 @@ import { LessonChange } from './LessonChange';
 import { LessonDetails } from './LessonDetails';
 import { LessonPayment, LessonPaymentButtons, UnpaidFeeNote } from './LessonPayment';
 import { InstructorMenu, LINK, WRAP } from './parts';
-import { byDate, idOf, sameOptions, slotOf, usePickedDays, type Picked } from './picks';
+import { byDate, idOf, MOST_AT_ONCE, sameOptions, slotOf, usePickedDays, type Picked } from './picks';
 import { DayTimes, WeekNav, WeekTimes } from './Times';
 import { useBookingTimes, type Search } from './useBookingTimes';
 import { useLessonPayment } from './useLessonPayment';
@@ -79,13 +79,11 @@ const clickedTime = (instructor: Instructor, date: string, { start, end }: { sta
   foundWith: null,
 });
 
-/** The server takes this many at once (MOST_LESSONS_AT_ONCE)... */
-const MOST = 10;
-/** ...and this many are offered when nobody knows how many are left (§128). */
-const MOST_UNKNOWN = 6;
 /** "home", "Bayview High": the row of one of several has little room, and its "Change" has the whole address. */
 const placeWords = ({ place, address }: Pickup) => (!address ? 'no address' : place === 'home' ? 'home' : address.split(',')[0].trim());
 
+/** Why the last press added nothing. */
+const FULL = 'Three lessons at once. Book these first, then tap Book another.';
 const PLACE = { home: 'at home', saved: 'at the usual place', last: 'at another address', other: 'at another address' } as const;
 /** Said when neither the lesson nor its payment was saved (§127). */
 const NEITHER = 'Nothing was booked and no payment was recorded.';
@@ -99,8 +97,8 @@ const PILL = '!px-4 !text-sm !font-semibold !text-tx-primary';
 /**
  * Books a lesson, or moves one, straight from the open times (docs/ARCHITECTURE.md
  * §117). On a laptop everything is in one wide window; with less room "Check and
- * book" is a step of its own. With two or more times picked it books them all at
- * once (§128); with one, everything is as it was.
+ * book" is a step of its own. Up to three times can be picked; two or three are
+ * booked together (§128, §129).
  */
 export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   preselectedStudent, preselectedInstructor, preselectedDate, preselectedTime, prefilledInstructorId, prefilledDuration, prefilledPickupAddress,
@@ -114,7 +112,11 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   const roomForWeek = useMediaQuery('(min-width: 1280px)');
   // Below that it fills the screen, and the round button of the header closes it.
   const isWindow = useMediaQuery('(min-width: 768px)');
+  // Below it the keyboard only opens when somebody taps the field.
+  const laptop = useMediaQuery('(min-width: 1024px)');
   const free = useVisibleArea();
+  const shell = useRef<HTMLDivElement>(null);
+  useStillPage(shell);
 
   // ---- What the lesson is ----------------------------------------------------
 
@@ -199,9 +201,11 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   const [details, setDetails] = useState<{ before: string; more: boolean } | null>(null);
   const [day, setDay] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  /** Why the last press added nothing. */
-  const [full, setFull] = useState<string | null>(null);
-  /** The one of several whose "Change" is open. */
+  /** A fourth time was pressed. */
+  const [full, setFull] = useState(false);
+  /** "Add lesson": on its way to the next open day after this one. */
+  const [adding, setAdding] = useState<{ after: string; lookedAhead: boolean } | null>(null);
+  /** The one whose "Change" is open. */
   const [changing, setChanging] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
@@ -228,8 +232,6 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   const keyOf = (pick: Picked) => (moving ? searchKey : keyWith(zipOf(pick)));
   /** As the server counts them; null when it has no such number. */
   const left = moving ? null : lessonsLeft(progress);
-  const most = moving ? 1 : Math.min(left ?? MOST_UNKNOWN, MOST);
-  const mostWords = left !== null && left <= MOST ? `Only ${lessonsWords(left)} ${left === 1 ? 'is' : 'are'} left to book` : `${most} lessons are the most at once`;
 
   const paying = moving ? null : student;
   const paymentPart = useLessonPayment({
@@ -273,13 +275,15 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   const { shown } = times;
   // One pick is held against the times on the screen, unless those are only somebody else's.
   const onScreen = moving || (picked !== null && !picked.pickup && (!askFor || askFor === picked.instructorId));
-  const together = !moving && picks.length > 0 && !isClicked && (most > 1 || !onScreen);
+  const together = !moving && picks.length > 0 && !isClicked;
   const days = usePickedDays({
     picks: together ? picks : [], studentId: student?.id ?? '', zip: commonZip, zipOf, addressOf: (p) => placeOf(p)?.address || null, duration, refused, clock, enabled: looksUp,
   });
 
   const slot = picked ? slotOf(picked) : undefined;
   const when = (time: { date: string; start: string }) => `${dayTitle(time.date, today ?? time.date)}, ${format12Hour(time.start)}`;
+  /** Below 1280px one lesson looks like several: a row, with who and where in its "Change" (§129). */
+  const oneRow = !roomForWeek && !moving;
   /** Every one was open with exactly these details. */
   const ready = picks.length > 0 && (isClicked || picks.every((p) => p.foundWith === keyOf(p)));
   const tell = (words: string) => setNotice((before) => (before?.includes(words) ? before : [before, words].filter(Boolean).join(' ')));
@@ -342,15 +346,6 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new answer, or other details, can change it
   }, [days.version, picks, looksUp, together, onScreen]);
 
-  // Fewer are left to book, as with a longer length: the last ones go.
-  useEffect(() => {
-    if (picks.length <= most || moving || booked || !looksUp || !upToDate) return;
-    const over = ordered.slice(most);
-    setPicks(picks.filter((p) => !over.includes(p)));
-    tell(`${mostWords}${left !== null && left <= MOST ? ' with this length' : ''}. ${listed(over.map(when))} ${over.length === 1 ? 'was' : 'were'} taken off.`);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the words belong to the moment it happens
-  }, [picks, most, looksUp, booked, moving, upToDate]);
-
   // The day of a refused time, or the next one that is open: once the new times are here.
   useEffect(() => {
     if (!refusal || refusal.settled || step !== 'times') return;
@@ -371,20 +366,48 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     setRefusal({ ...refusal, nextDay: next, settled: true });
   }, [refusal, step, missing, times, shown]);
 
+  // "Add lesson": the first open day after the last pick, once it is known. Nothing is picked by it.
+  const [toDay, setToDay] = useState<string | null>(null);
+  useEffect(() => {
+    if (!adding || step !== 'times') return;
+    // What went wrong is said by the times themselves, and after "Try again" it goes on from here.
+    if (missing || !times.answered || !shown || shown.range.end <= adding.after) return;
+    if (!shown.week && !adding.lookedAhead) {
+      setAdding({ ...adding, lookedAhead: true });
+      times.lookAhead();
+      return;
+    }
+    setAdding(null);
+    // Nowhere: what is on the screen says so, and how far it looked.
+    if (shown.opensOn) {
+      setDay(shown.opensOn);
+      setToDay(shown.opensOn);
+    }
+  }, [adding, step, missing, times, shown]);
+  const addLesson = () => {
+    const { date } = ordered[ordered.length - 1];
+    setFull(false);
+    setNotice(null);
+    setRefusal(null);
+    setAdding({ after: date, lookedAhead: false });
+    times.nextAfter(date);
+  };
+
   const pick = ({ date, start, options }: StartTime) => {
     if (unanswered) return;
+    setAdding(null);
     const time: Picked = { date, start, options, instructorId: options[0].instructorId, byHand: false, foundWith: moving ? searchKey : keyWith(pickupZip) };
     if (moving) setPicks([time]);
     else if (picks.some((p) => idOf(p) === idOf(time))) {
       setPicks(picks.filter((p) => idOf(p) !== idOf(time)));
       setDay(date);
-    } else if (picks.length >= most) return setFull(`${mostWords}.`);
+    } else if (picks.length >= MOST_AT_ONCE) return setFull(true);
     else {
       // Found with one instructor chosen in the menu: then it is with them.
       setPicks([...picks, { ...time, byHand: askFor !== '' }]);
       setDay(date);
     }
-    setFull(null);
+    setFull(false);
     setNotice(null);
     setProblem(null);
     setRefusal(null);
@@ -574,7 +597,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
       notFound.current = [];
       paymentPart.clear();
       setPickup(null);
-      setFull(null);
+      setFull(false);
       if (!isClicked) setPicks([]);
     }
     setFound(next);
@@ -590,6 +613,19 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   const finishChange = (one: Picked, id: string, where: Pickup) => {
     setChanging(null);
     const blank = where.place === 'other' && !where.address.trim();
+    if (!several && !one.pickup) {
+      // The only one: its place is the place of all lessons, as in the lesson details, so the next one that is added has it too.
+      if (id !== one.instructorId) chooseInstructor(id);
+      if (blank || (where.place === at?.place && where.address === address)) return;
+      if (where.address !== address) setRefused([]);
+      setPickup(where);
+      if (student && resolvePickupZip(where.address, student) === pickupZip) return;
+      setNotice(null);
+      times.goTo(one.date);
+      // A clicked time is looked up like any other from here on.
+      if (isClicked) changeOne(idOf(one), { foundWith: '' });
+      return;
+    }
     const own = blank ? one.pickup : where.place === common?.place && where.address === common.address ? undefined : where;
     // The time stays: another place only asks again who is close.
     changeOne(idOf(one), { pickup: own, ...(id !== one.instructorId && { instructorId: id, byHand: true }) });
@@ -599,7 +635,8 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   const removeOne = (one: Picked) => {
     const rest = ordered.filter((p) => p !== one);
     const next = rest[Math.min(ordered.indexOf(one), rest.length - 1)];
-    focusNext.current = rest.length > 1 ? idOf(next) : 'heading';
+    if (!next) setStep('times');
+    focusNext.current = next && (rest.length > 1 || oneRow) ? idOf(next) : 'heading';
     setChanging(null);
     setNotice(null);
     setProblem(null);
@@ -632,7 +669,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     setPicks([]);
     setTypedNumber(null);
     setNotice(null);
-    setFull(null);
+    setFull(false);
     setDay(null);
     paymentPart.clear();
     setBooked(null);
@@ -688,8 +725,14 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   useEffect(() => {
     if (seen.current === view) return;
     seen.current = view;
-    if (view !== 'who') heading.current?.focus({ preventScroll: true });
+    if (view !== 'who' || !laptop) heading.current?.focus({ preventScroll: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only another step, not a tablet that is turned
   }, [view]);
+  // It opens with "Who is the lesson for?": the dialog has taken the focus, and here the field doesn't get it.
+  useEffect(() => {
+    if (view === 'who' && !laptop) setTimeout(() => heading.current?.focus({ preventScroll: true }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once
+  }, []);
   const problemRef = useRef<HTMLParagraphElement>(null);
   const problemSaid = problem ?? (unanswered && !looking ? 'No answer came back. It may have been booked.' : null);
   useEffect(() => {
@@ -708,6 +751,17 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     });
   }, [picks, wide]);
 
+  // The day that "Add lesson" went to, with the first of its times.
+  useEffect(() => {
+    if (!toDay) return;
+    const there = scroller.current?.querySelector<HTMLElement>(`[data-day-heading="${toDay}"]`);
+    if (!there) return;
+    setToDay(null);
+    there.focus({ preventScroll: true });
+    scroller.current?.querySelector('[data-time]')?.scrollIntoView({ block: 'nearest' });
+    there.scrollIntoView({ block: 'nearest' });
+  }, [toDay, shown]);
+
   // Also when the button that was pressed is far below it.
   const refusalRef = useRef<HTMLParagraphElement>(null);
   const refusalWords = refusal?.words;
@@ -722,7 +776,13 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   const pickedId = newest && `${idOf(newest)} ${several ? '' : newest.instructorId}`;
   const howMany = useRef(picks.length);
   useLayoutEffect(() => {
-    if (scroller.current) scroller.current.style.scrollPaddingBottom = `${(barRef.current?.offsetHeight ?? 0) + 8}px`;
+    if (!scroller.current) return;
+    const height = barRef.current?.offsetHeight ?? 0;
+    // Large text on a small phone: with less than 120px left above it, it stands at the end instead (§129).
+    const { paddingTop } = getComputedStyle(scroller.current);
+    const floats = height === 0 || scroller.current.clientHeight - (parseFloat(paddingTop) || 0) - height >= 120;
+    if (barRef.current) barRef.current.style.position = floats ? '' : 'static';
+    scroller.current.style.scrollPaddingBottom = `${(floats ? height : 0) + 8}px`;
   });
   // The keyboard came up: what is being typed in stays between it and the bar.
   useEffect(() => {
@@ -741,6 +801,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
 
   const what = `${lessonWords(duration, existingLesson?.lessonType ?? 'behind_wheel')}, ${address ? `pickup ${PLACE[at!.place]}` : 'no pickup address'}`;
   const atHome = at?.place === 'home';
+  const shortWhat = `${lengthWords(duration)}, ${!address ? 'no address' : atHome ? 'home' : at?.place === 'saved' ? 'usual place' : 'another address'}`;
   const warning = today && student
     ? ordered.map((p, i) => permitWarning(student.learnerPermitExpiration, p.date, today, several ? `lesson ${i + 1}` : undefined)).find((w) => w !== null) ?? null
     : null;
@@ -755,7 +816,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     let list = all;
     for (const date of new Set(picks.filter(inWeek).map((p) => p.date))) {
       const checked = days.ofDay(date).times;
-      if (!checked || most === 1) continue;
+      if (!checked) continue;
       const shownOf = (t: StartTime) => ({ ...t, options: t.options.filter((o) => !askFor || o.instructorId === askFor) });
       list = [...list.filter((t) => t.date !== date), ...checked.map(shownOf).filter((t) => t.options.length > 0)];
     }
@@ -767,11 +828,17 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   };
   const weekTimes = nextToPicks(openInWeek);
   /** Until the server has said what goes together with a pick, nothing else on its day can be picked. */
-  const shut = together && most > 1 && looksUp ? [...new Set(picks.map((p) => p.date))].filter((date) => !days.ofDay(date).answered) : [];
-  const fewer = [...new Set(openInWeek.filter((t) => !weekTimes.some((w) => idOf(w) === idOf(t))).map((t) => t.date))];
+  const shut = together && looksUp ? [...new Set(picks.map((p) => p.date))].filter((date) => !days.ofDay(date).answered) : [];
+  // Only where something of that day can still be picked: else "Tap another day" says enough (§129).
+  const fewer = picks.length >= MOST_AT_ONCE ? [] : [...new Set(openInWeek.filter((t) => !weekTimes.some((w) => idOf(w) === idOf(t))).map((t) => t.date))]
+    .filter((date) => weekTimes.some((t) => t.date === date && !picks.some((p) => idOf(p) === idOf(t))));
   const shownTitle = shown && today ? (shown.week ? weekTitle(shown.week.start, shown.week.end, today) : weekTitle(shown.range.start, shown.range.end, today)) : '';
   const shownDay =
     [day, newest?.date, shown?.opensOn].find((d) => d && weekTimes.some((t) => t.date === d)) ?? weekTimes[0]?.date ?? '';
+
+  /** What can be picked next: "lesson 2". */
+  const next = !moving && picks.length > 0 && picks.length < MOST_AT_ONCE && !unanswered ? `lesson ${picks.length + 1}` : null;
+  const extra = moving || !upToDate ? null : extraWords(progress, picks.length, student?.firstName || name);
 
   const said =
     view !== 'times' && ready ? ''
@@ -819,6 +886,14 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     />
   );
 
+  const extraBox = <PermitWarning warning={extra && { bold: extra.bold, rest: ` ${extra.rest}` }} testId="booking-extra" />;
+  // Under the times: on a phone those of a day that has a pick.
+  const nextLine = next && weekTimes.length > 0 && (wide || picks.some((p) => p.date === shownDay)) && (
+    <p className={`mt-3 rounded-[18px] bg-accent-soft px-4 py-3 text-[15px] font-semibold leading-5 text-primary ${WRAP}`}>
+      {wide ? 'Pick another time' : 'Tap another day'} for {next}.
+    </p>
+  );
+
   const openTimes = !today ? (
     settingsError ? (
       <div role="alert" className="page-card mt-4 flex flex-wrap items-center justify-between gap-3 px-4 py-3">
@@ -848,10 +923,11 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
           </div>
         </div>
       ) : wide ? (
-        <WeekTimes dates={datesOf(shown.week!)} times={weekTimes} picked={ordered} shut={shut} onPick={pick} busy={times.busy} today={today} />
+        <WeekTimes dates={datesOf(shown.week!)} times={weekTimes} picked={ordered} numbered={!moving} shut={shut} onPick={pick} busy={times.busy} today={today} />
       ) : (
-        <DayTimes key={shown.week!.start} dates={datesOf(shown.week!)} times={weekTimes} picked={ordered} shut={shut} onPick={pick} busy={times.busy} day={shownDay} onDay={setDay} menu={menu} />
+        <DayTimes key={shown.week!.start} dates={datesOf(shown.week!)} times={weekTimes} picked={ordered} numbered={!moving} shut={shut} onPick={pick} busy={times.busy} day={shownDay} onDay={setDay} menu={menu} />
       )}
+      {nextLine}
       {(wide ? fewer.length > 0 : fewer.includes(shownDay)) && (
         <p className={`mt-3 text-[15px] leading-5 text-tx-secondary ${WRAP}`} data-testid="booking-fewer">
           Some times{wide && ` on ${listed(fewer.map((d) => `${shortWeekday(d)} ${dayNumber(d)}`))}`} are not shown: they don&apos;t go together with what is picked.
@@ -860,7 +936,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     </>
   );
   const weekNav = target && !missing && (
-    <WeekNav title={title} busy={times.busy} canGoBack={times.canGoBack} spread={!wide} onStep={(by) => { if (unanswered) return; setNotice(null); setFull(null); times.step(by); }} />
+    <WeekNav title={title} busy={times.busy} canGoBack={times.canGoBack} spread={!wide} onStep={(by) => { if (unanswered) return; setNotice(null); setFull(false); setAdding(null); times.step(by); }} />
   );
 
   const noteBox = (folded?: boolean) => <NoteForInstructor value={notes} onChange={setNotes} folded={folded} several={several} />;
@@ -889,7 +965,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     <>
       {stillLooking}
       <PermitWarning warning={warning} />
-      {picked && <InstructorChoice options={picked.options} chosen={picked.instructorId} onChoose={chooseInstructor} />}
+      {picked && !oneRow && <InstructorChoice options={picked.options} chosen={picked.instructorId} onChoose={chooseInstructor} />}
       {paying && <UnpaidFeeNote studentId={paying.id} />}
       {paying && picks.length > 0 && <LessonPayment payment={paymentPart} />}
       {priceChange}
@@ -897,13 +973,13 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     </>
   );
 
-  const rows = several && (
+  const rows = (several || (picked && oneRow)) && (
     <LessonRows
       rows={ordered.map((p) => ({ id: idOf(p), when: when(p), text: [slotOf(p)?.instructorName, common && placeWords(placeOf(p) ?? common)].filter(Boolean).join(', ') }))}
       onChange={unanswered || save.isPending ? undefined : setChanging}
     />
   );
-  const one = several ? ordered.find((p) => idOf(p) === changing) : undefined;
+  const one = ordered.find((p) => idOf(p) === changing);
   const changePanel = one && student && common && !unanswered && (
     <LessonChange
       title={`Lesson ${ordered.indexOf(one) + 1}`}
@@ -916,6 +992,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
       lastAddress={lastAddress}
       onDone={(id, where) => finishChange(one, id, where)}
       onRemove={() => removeOne(one)}
+      onMore={several ? undefined : (id, where) => { finishChange(one, id, where); openDetails(true); }}
     />
   );
   const detailsPanel = details && student && at && (
@@ -958,7 +1035,14 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
 
   const bookedSeveral = booked !== null && booked.attempt.lessons.length > 1;
   const stillToBook = upToDate ? toBookWords(progress, 'left to book', !bookedSeveral) : null;
-  const pickWords = most > 1 && !unanswered ? `${left !== null ? `${lessonsWords(left)} left. ` : toBookWords(progress) ? `${toBookWords(progress)}. ` : ''}Pick one time or more.` : (toBookWords(progress) ?? '');
+  const pickWords =
+    unanswered || moving ? (toBookWords(progress) ?? '')
+    : picks.length > 0 && !wide ? (
+      left === null || picks.length > left ? `${lessonsWords(picks.length)} picked`
+      : picks.length === 1 ? `Lesson 1 of ${left} picked`
+      : `${picks.length} of ${left} lessons picked`
+    )
+    : `${left !== null ? `${lessonsWords(left)} left. ` : toBookWords(progress) ? `${toBookWords(progress)}. ` : ''}Pick one time or more.`;
   const heads: Record<typeof view, [string, string]> = {
     who: ['Book a lesson', 'Who is the lesson for?'],
     times: moving ? ['Move a lesson', name] : [`Book ${name}`, pickWords],
@@ -979,7 +1063,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   );
   const status = (
     <>
-      <p role="status" className="sr-only">{[notice, full, said].filter(Boolean).join(' ')}</p>
+      <p role="status" className="sr-only">{[notice, full && FULL, view === 'times' && extra && `${extra.bold} ${extra.rest}`, said].filter(Boolean).join(' ')}</p>
       {/* Of its own: it is read out once, not again with every search. */}
       <p role="status" className="sr-only" data-testid="booking-refusal-said">{refusal?.settled ? refusalSaid : ''}</p>
     </>
@@ -989,7 +1073,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
 
   if (wide) {
     return dialog(
-      <div data-modal className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div ref={shell} data-modal className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
         <div className="flex h-[min(calc(100dvh-48px),860px)] w-full max-w-[1300px] flex-col overflow-hidden rounded-[30px] bg-surface p-4 pl-6 shadow-[0_12px_48px_rgba(11,18,32,0.28)]">
           {status}
           <div className="flex items-start justify-between gap-4">
@@ -1009,14 +1093,14 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
                   {menu}
                   {!unanswered && (
                     <Button variant="secondary" className={PILL} aria-haspopup="dialog" aria-label={`Lesson details: ${lengthWords(duration)}, ${what.split(', ')[1]}`} onClick={() => openDetails()}>
-                      {lengthWords(duration)}, {!address ? 'no address' : atHome ? 'home' : at?.place === 'saved' ? 'usual place' : 'another address'}
+                      {shortWhat}
                       <ChevronDown className="h-4 w-4" aria-hidden="true" />
                     </Button>
                   )}
                 </div>
                 {detailsPanel}
               </div>
-              {full && <p className={`mb-2 rounded-[18px] bg-accent-soft px-4 py-3 text-[15px] leading-5 text-primary ${WRAP}`} data-testid="booking-full">{full}</p>}
+              {full && <p className={`mb-2 rounded-[18px] bg-accent-soft px-4 py-3 text-[15px] leading-5 text-primary ${WRAP}`} data-testid="booking-full">{FULL}</p>}
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2 pr-2">
                 {told}
                 {openTimes}
@@ -1036,6 +1120,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
                   )}
                 </div>
                 {rows}
+                {extraBox}
                 {checks}
               </div>
               <div className="space-y-3 p-4 pt-2">
@@ -1056,7 +1141,13 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   const pickedDates = [...new Set(ordered.map((p) => p.date))];
   const oneWeek = pickedDates.every((d) => weekOf(d).start === weekOf(pickedDates[0]).start);
   const pickedDays = pickedDates.map((d) => (oneWeek ? shortWeekday(d) : monthDay(d)));
-  const fullLine = full && <p className={`px-1.5 text-[15px] leading-5 text-primary ${WRAP}`} data-testid="booking-full">{full}</p>;
+  const fullLine = full && <p className={`px-1.5 text-[15px] leading-5 text-primary ${WRAP}`} data-testid="booking-full">{FULL}</p>;
+  const goOn = (
+    <div className="flex flex-wrap gap-2">
+      {next && !missing && <Button variant="secondary" className={`${BIG} !w-auto flex-1 !text-tx-primary`} loading={adding !== null && times.busy} onClick={addLesson}>Add {next}</Button>}
+      <Button className={`${BIG} !w-auto flex-1`} onClick={() => setStep('check')}>Continue</Button>
+    </div>
+  );
   const bar =
     view === 'booked' ? <BookedButtons onDone={close} onAnother={another} onRetry={booked && booked.leftOut.length > 0 ? retry : undefined} onReceipt={booked?.payment ? () => window.open(`/payments/${booked.payment!.id}/receipt`, '_blank', 'noopener') : undefined} />
     : view === 'check' ? <>{problemLine}{sendButton}</>
@@ -1067,16 +1158,16 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
           <p className={`text-tx-secondary ${WRAP}`}>{listed(pickedDays)}</p>
         </div>
         {fullLine}
-        <Button className={BIG} onClick={() => setStep('check')}>Continue</Button>
+        {goOn}
       </>
     )
     : view === 'times' && picked ? (
       <>
-        <p className={`px-1.5 text-base leading-[1.375rem] text-tx-secondary ${WRAP}`}>
-          <strong className="font-semibold text-tx-primary">{when(picked)}</strong>{(!moving || picked.options.length === 1) && ` with ${chosenName}`}
-        </p>
         {moving ? (
           <>
+            <p className={`px-1.5 text-base leading-[1.375rem] text-tx-secondary ${WRAP}`}>
+              <strong className="font-semibold text-tx-primary">{when(picked)}</strong>{picked.options.length === 1 && ` with ${chosenName}`}
+            </p>
             {slot && picked.options.length > 1 && (
               <InstructorMenu
                 className="w-full"
@@ -1093,8 +1184,11 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
           </>
         ) : (
           <>
-            {fullLine}
-            <Button className={BIG} onClick={() => setStep('check')}>Continue</Button>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 px-1.5 text-base leading-[1.375rem]">
+              <p className={`font-semibold text-tx-primary ${WRAP}`}>{when(picked)}</p>
+              <p className={`text-tx-secondary ${WRAP}`}>with {chosenName?.split(' ')[0]}</p>
+            </div>
+            {goOn}
           </>
         )}
       </>
@@ -1111,13 +1205,34 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     </div>
   );
 
+  // Something is picked: the times stay in sight, also on a small phone.
+  const smallSummary = (
+    <div className="-mb-2.5 -mt-3 flex items-center justify-between gap-3 px-0.5" data-testid="booking-what">
+      <p className={`text-[15px] leading-5 text-tx-secondary ${WRAP}`}>{shortWhat}</p>
+      <button type="button" className={LINK} aria-label="Change the lesson details" onClick={() => openDetails()}>Change</button>
+    </div>
+  );
+  const backButton = (before > 0 || !isWindow) && (
+    <Button variant="secondary" aria-label={before > 0 ? 'Back' : 'Close'} onClick={before > 0 ? goBack : close} className="!w-11 shrink-0 !px-0 !text-tx-primary">
+      <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+    </Button>
+  );
+
   return dialog(
-    <div data-modal className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 md:p-4" style={free && { top: free.top, bottom: free.bottom }}>
-      <div className="relative isolate flex h-full max-h-full w-full flex-col overflow-hidden bg-appbg md:h-[min(calc(100dvh-48px),860px)] md:max-w-[600px] md:rounded-[30px] md:shadow-[0_12px_48px_rgba(11,18,32,0.28)]">
+    // Its background fills the screen, and goes on past its edges: the keyboard lets it show through, and
+    // iOS moves it. Only what is in it keeps clear of the keyboard (§129).
+    <div
+      ref={shell}
+      data-modal
+      style={roomFor(free)}
+      className="fixed inset-0 z-50 flex touch-pinch-zoom items-center justify-center bg-black/40 md:px-4 md:pb-[calc(16px+var(--free-bottom,0px))] md:pt-[calc(16px+var(--env-banner-h,0px)+var(--page-safe-top,0px)+var(--free-top,0px))]"
+    >
+      <div aria-hidden="true" className="absolute inset-x-0 -bottom-[50vh] -top-[50vh] bg-appbg md:hidden" />
+      <div className="relative isolate flex h-full max-h-full w-full flex-col overflow-hidden bg-appbg max-md:pb-[var(--free-bottom,0px)] max-md:pt-[var(--free-top,0px)] md:h-[min(calc(100dvh-48px),860px)] md:max-w-[600px] md:rounded-[30px] md:shadow-[0_12px_48px_rgba(11,18,32,0.28)]">
         <PageGlow />
         {status}
         {view === 'booked' && isWindow && <div className="absolute right-[18px] top-6 z-[1]">{closeButton}</div>}
-        <div key={view} ref={scroller} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain [&>*]:shrink-0 pl-[max(18px,env(safe-area-inset-left,0px))] pr-[max(18px,env(safe-area-inset-right,0px))] pt-[calc(24px+env(safe-area-inset-top,0px)+var(--env-banner-h,0px))] md:pt-6">
+        <div key={view} ref={scroller} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain scroll-pt-[calc(8px+var(--env-banner-h,0px)+var(--page-safe-top,0px))] [&>*]:shrink-0 md:scroll-pt-2 pl-[max(18px,env(safe-area-inset-left,0px))] pr-[max(18px,env(safe-area-inset-right,0px))] pt-[calc(var(--page-top,24px)+var(--env-banner-h,0px))] md:pt-6 max-md:[@media(max-height:600px)]:pt-[calc(max(12px,10px+var(--page-safe-top,0px))+var(--env-banner-h,0px))]">
           {view === 'booked' && booked ? (
             <Booked
               headingRef={heading}
@@ -1133,28 +1248,32 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
             />
           ) : (
             <>
-              <div className="mb-5 flex items-center gap-3">
-                {(before > 0 || !isWindow) && (
-                  <Button variant="secondary" aria-label={before > 0 ? 'Back' : 'Close'} onClick={before > 0 ? goBack : close} className="!w-11 shrink-0 !px-0 !text-tx-primary">
-                    <ChevronLeft className="h-5 w-5" aria-hidden="true" />
-                  </Button>
-                )}
-                {headWords}
-                {isWindow && <div className="ml-auto shrink-0">{closeButton}</div>}
-              </div>
+              {view !== 'who' && (
+                <div className="mb-4 flex items-center gap-3 max-md:[@media(max-height:600px)]:mb-2">
+                  {backButton}
+                  {headWords}
+                  {isWindow && <div className="ml-auto shrink-0">{closeButton}</div>}
+                </div>
+              )}
               {refusalBox && <div className="mb-3">{refusalBox}</div>}
-              {view === 'who' && <WhoStep text={who} onText={setWho} onChoose={chooseStudent} />}
+              {view === 'who' && (
+                <WhoStep
+                  text={who} onText={setWho} onChoose={chooseStudent} phone={!laptop} back={backButton} title={headWords} close={isWindow && closeButton}
+                  today={today} waiting={!today && !settingsError}
+                />
+              )}
               {view === 'times' && (
                 <>
                   {movingFrom}
-                  <div className={moving ? 'mt-3' : ''}>{summary(what, shortAddress(address) || null)}</div>
+                  {!moving && picks.length > 0 && !unanswered ? smallSummary : <div className={moving ? 'mt-3' : ''}>{summary(what, shortAddress(address) || null)}</div>}
                   {told}
                   <div className="mt-3">{weekNav}</div>
                   {openTimes}
+                  {extra && <div className="mt-3">{extraBox}</div>}
                 </>
               )}
               {view === 'check' && picks.length > 0 && (
-                <div className="space-y-4">
+                <div className="space-y-3 [@media(max-height:600px)]:space-y-2">
                   {rows || (picked && summary(when(picked), what))}
                   {isClicked && <button type="button" className={`${LINK} !mt-2`} onClick={findAnother}>Find another time</button>}
                   {told}
@@ -1168,8 +1287,8 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
           )}
           {/* In the flow after everything else, so at the end it covers nothing. */}
           {bar && (
-            <div ref={barRef} className="sticky bottom-0 -mx-1 mt-auto pb-[calc(14px+env(safe-area-inset-bottom,0px))] pt-5" data-testid="booking-bar">
-              <div className="glass max-h-[75dvh] space-y-3 overflow-y-auto overscroll-contain rounded-[26px] p-3.5">{bar}</div>
+            <div ref={barRef} className="sticky bottom-0 -mx-1 mt-auto pb-[calc(14px+env(safe-area-inset-bottom,0px))] pt-5 [@media(max-height:600px)]:pb-[calc(8px+env(safe-area-inset-bottom,0px))]" data-testid="booking-bar">
+              <div className="glass max-h-[75dvh] space-y-3 overflow-y-auto overscroll-contain rounded-[26px] p-3 [@media(max-height:600px)]:p-2.5">{bar}</div>
             </div>
           )}
         </div>

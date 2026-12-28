@@ -23,7 +23,7 @@ export const AccountButton: React.FC<{ nav: FrameNav; waiting: Waiting }> = ({ n
         ref={buttonRef}
         type="button"
         onClick={() => setOpen(true)}
-        className="frame-avatar glass absolute top-6 z-[1] flex h-[46px] w-[46px] items-center justify-center rounded-full text-sm font-semibold text-tx-primary !shadow-[var(--card-shadow)] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary print:hidden"
+        className="frame-avatar glass absolute z-[1] flex h-[46px] w-[46px] items-center justify-center rounded-full text-sm font-semibold text-tx-primary !shadow-[var(--card-shadow)] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary print:hidden"
         aria-label={waiting.count ? `Account menu, ${waiting.count} ${waiting.label}` : 'Account menu'}
         title={getDisplayName(user)}
         aria-haspopup="dialog"

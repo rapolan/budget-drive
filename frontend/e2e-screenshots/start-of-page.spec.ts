@@ -108,7 +108,7 @@ async function chooseTime(page: Page) {
   await times(page).last().click();
 }
 async function book(page: Page, who: Made) {
-  const search = page.getByRole('textbox', { name: "Student's name, phone or email" });
+  const search = page.getByRole('searchbox', { name: 'Find a student' });
   await expect(search.or(times(page).first())).toBeVisible();
   if (await search.isVisible()) {
     await search.fill(who.fullName);

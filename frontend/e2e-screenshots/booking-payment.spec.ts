@@ -64,7 +64,7 @@ async function pick(page: Page, weeks = 0, n = 0) {
     await expect(page.getByTestId('times-busy')).toHaveCount(0);
   }
   await times(page).nth(n).click();
-  const at = (await page.locator('[data-time][aria-label$="picked"]').getAttribute('data-time'))!;
+  const at = (await page.locator('[data-time][aria-label*=", picked"]').getAttribute('data-time'))!;
   const next = button(page, 'Continue');
   if (await next.isVisible()) await next.click();
   await expect(page.getByTestId('lesson-payment')).toBeVisible();

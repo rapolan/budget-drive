@@ -63,7 +63,7 @@ interface Case {
 }
 /** Where another pickup place is typed, inside "Lesson details". */
 const pickup = (d: Locator) => d.getByRole('textbox', { name: 'Address of the other place' });
-const search = (d: Locator) => d.getByRole('textbox', { name: "Student's name, phone or email" });
+const search = (d: Locator) => d.getByRole('searchbox', { name: 'Find a student' });
 const payNote = (d: Locator) => d.locator('[name="notes"]');
 const CASES: Case[] = [
   { form: 'Book, in the bar', at: '/payments', dialog: /^Book a lesson$/, only: 'phone', open: (p) => button(p, 'Book').click(), field: search },

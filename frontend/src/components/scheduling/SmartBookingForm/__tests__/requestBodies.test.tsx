@@ -1,6 +1,6 @@
 import { act, cleanup, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { at, choose, details, INSTRUCTORS, mia, openForm, pick, press, searches, setOpen, settle, type } from '@/test/booking';
+import { at, choose, details, INSTRUCTORS, mia, openForm, pick, press, searches, setOpen, settle, type, chooseInstructor } from '@/test/booking';
 import { installSchool, lesson, removeSchool, school, sent, setWidth } from '@/test/studentsPage';
 import type { Instructor, Lesson } from '@/types';
 
@@ -98,7 +98,7 @@ const WAYS: Record<keyof typeof BEFORE, () => Promise<void>> = {
     await openForm({ preselectedStudent: student() });
     await time();
     await goOn();
-    await choose(/^Ben Ortiz/);
+    await chooseInstructor(/^Ben Ortiz/);
   },
   everything: async () => {
     await openForm({ preselectedStudent: student() });
@@ -131,7 +131,7 @@ const WAYS: Record<keyof typeof BEFORE, () => Promise<void>> = {
   clicked: () => openForm({ preselectedStudent: student(), ...clicked }),
   'clicked, no student': async () => {
     await openForm(clicked);
-    await type(screen.getByRole('textbox'), 'mia');
+    await type(screen.getByRole('searchbox'), 'mia');
     await settle(450);
     await settle();
     await press(/^Mia Minor/);

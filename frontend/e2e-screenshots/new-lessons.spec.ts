@@ -265,7 +265,7 @@ test('book from an open time, mark, reschedule and cancel: the calendar follows'
   const [, instructor] = label.match(/for (.+?) on /)!;
   await openTimes.last().click();
   const form = page.getByRole('dialog', { name: 'Book a lesson' });
-  await form.getByRole('textbox', { name: "Student's name, phone or email" }).fill('Joy');
+  await form.getByRole('searchbox', { name: 'Find a student' }).fill('Joy');
   await shot('2-book-form');
   await form.getByRole('button', { name: /^Joy Lane/ }).click();
   const check = page.getByRole('dialog', { name: 'Book a lesson for Joy Lane' });

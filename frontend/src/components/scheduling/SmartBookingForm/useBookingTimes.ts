@@ -130,6 +130,13 @@ export function useBookingTimes({ search, refused, excludeLessonId, clock, start
       if (later) goTo(weekOf(later.date).start);
       else look(addCalendarDays(end, 1), nextLook(end > shown.range.end ? end : shown.range.end));
     },
+    /** The first open time after a day, wherever that is: in what was searched already, or in two weeks from there. */
+    nextAfter: (date: string) => {
+      const from = addCalendarDays(date, 1);
+      const known = [...(first.current ? [first.current.range] : []), ...looks].find((to) => covers(to, { start: from, end: from }));
+      if (known) setAt({ from, range: known });
+      else look(from, firstLook(from, today ?? from));
+    },
     /** From the day after a lesson that was just booked. */
     startAfter: (date: string) => {
       const from = addCalendarDays(date, 1);

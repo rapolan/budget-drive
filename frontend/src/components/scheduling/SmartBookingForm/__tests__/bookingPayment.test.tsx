@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { at, choose, details, INSTRUCTORS, mia, openForm, phoneBack, pick, press, setOpen, settle, type } from '@/test/booking';
+import { at, choose, details, INSTRUCTORS, mia, openForm, phoneBack, pick, press, setOpen, settle, type, openDetails } from '@/test/booking';
 import { installSchool, lesson, lessonNumbers, removeSchool, row, school, sent, setWidth, writes } from '@/test/studentsPage';
 import type { Lesson } from '@/types';
 
@@ -41,7 +41,7 @@ const saves = (over: object = {}) => {
   });
 };
 const change = async (what: () => Promise<void>) => {
-  await press(wide ? /^Lesson details/ : 'Change the lesson details');
+  await openDetails();
   await what();
   await press('Show times');
   await settle();
@@ -286,7 +286,7 @@ describe('the numbers', () => {
     await toCheck();
     await choose('Zelle');
     const before = count(NUMBERS);
-    await change(async () => { await press(/^More/, details()); await type(screen.getByRole('spinbutton', { name: 'Price ($)' }), '99.5'); });
+    await change(async () => { if (wide) await press(/^More/, details()); await type(screen.getByRole('spinbutton', { name: 'Price ($)' }), '99.5'); });
     if (wide) expect(form()).toHaveTextContent('Lesson price $99.50');
     expect(lastAsked()).toMatchObject({ lessonCost: 99.5 });
     expect(button('Record $99.50 and book')).toBeInTheDocument();
@@ -301,7 +301,7 @@ describe('the numbers', () => {
     school.rows = [mia() as never, row('Leo Long', { ...mia(), id: 's-leo-long', fullName: 'Leo Long', firstName: 'Leo', lastName: 'Long' })];
     school.people = ['Mia Minor', 'Leo Long'].map((name) => ({ type: 'student', id: `s-${name.toLowerCase().replace(' ', '-')}`, name, phone: null, email: null, status: 'active', archivedAt: null }));
     const find = async (name: string) => {
-      await type(screen.getByRole('textbox'), name);
+      await type(screen.getByRole('searchbox'), name);
       await settle(450);
       await settle();
       await press(new RegExp(`^${name}`));

@@ -1077,7 +1077,7 @@ describe('loading, empty and failed', () => {
   it('a failed search says so too', async () => {
     school.fail['GET /search/people'] = 500;
     open();
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Search students and guardians' }), { target: { value: 'zoe' } });
+    fireEvent.change(await screen.findByRole('searchbox', { name: 'Search students and guardians' }), { target: { value: 'zoe' } });
     expect(await screen.findByRole('alert')).toHaveTextContent("The search didn't load");
     expect(screen.queryByText(/no matches/i)).toBeNull();
   });
