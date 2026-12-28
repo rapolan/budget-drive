@@ -187,21 +187,18 @@ export const clearPaymentArrangement = asyncHandler(async (req: Request, res: Re
 /**
  * @route   GET /api/v1/enrollments/:id/payment-status?lessonCost=...
  * @desc    Pre-submit, purely informational check (payment-reminder-only)
- *          - SmartBookingForm calls this before the user clicks "Book
- *          lesson" to show a "Payment needed" reminder or the payment-
- *          arrangement note ahead of time. Never blocks a booking -
- *          "Book lesson" stays enabled regardless of this result.
- * @access  Private - any authenticated tenant user (matches
- *          getWithdrawalTranscript's own no-extra-role-gate precedent;
- *          this is a read, not a write, and every booking entry point
- *          needs to call it, including instructor-initiated bookings).
+ *          - SmartBookingForm calls this for the numbers of its payment
+ *          part: the price after the discount, the credit, and what is owed
+ *          once the lesson is booked (docs/ARCHITECTURE.md §127). Never
+ *          blocks a booking.
+ * @access  Private (Owner/Admin/Staff/Viewer)
  */
 export const getPaymentStatus = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = getTenantId(req);
   const { id } = req.params;
   const lessonCost = Number(req.query.lessonCost);
 
-  if (req.query.lessonCost === undefined || Number.isNaN(lessonCost) || lessonCost < 0) {
+  if (req.query.lessonCost === undefined || !Number.isFinite(lessonCost) || lessonCost < 0) {
     throw new AppError('lessonCost query parameter is required and must be a non-negative number', 400);
   }
 

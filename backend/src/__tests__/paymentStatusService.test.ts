@@ -181,6 +181,8 @@ describe('evaluatePaymentStatus - credit math (pure function, payment-reminder-o
 describe('checkPaymentStatus - net-paid SQL and tenant isolation (purely informational, never blocks)', () => {
   beforeEach(() => {
     resetMockQuery();
+    // After the three below: no completed drivers ed, so no discount (lessonPrice.ts).
+    mockQuery.mockResolvedValue(queryResult([]));
   });
 
   it('the net-paid SQL subtracts payment_adjustments.amount - a refunded payment nets lower than its raw amount', async () => {

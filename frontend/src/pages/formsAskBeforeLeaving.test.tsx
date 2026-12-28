@@ -464,12 +464,17 @@ describe('booking a lesson, step by step', () => {
   };
   const last = () => screen.queryByRole('heading', { name: 'Check and book' });
   const note = () => screen.getByRole('textbox', { name: 'Note for the instructor' });
-  const book = () => screen.getByRole('button', { name: 'Book lesson' });
+  /** A link until somebody wants it, below the payment (docs/ARCHITECTURE.md §127). */
+  const writeNote = async (text: string) => {
+    await press('Add a note for the instructor');
+    type(note(), text);
+  };
+  const book = () => screen.getByRole('button', { name: 'Book without payment' });
 
   it('Back goes a step back each time and keeps what was chosen; on the first step it asks', async () => {
     await begin();
     await choose();
-    type(note(), 'Gate code 12');
+    await writeNote('Gate code 12');
     await phoneBack();
     expect(question()).toBeNull();
     expect(last()).toBeNull();
@@ -555,7 +560,7 @@ describe('booking a lesson, step by step', () => {
   it.each(['the X', 'Escape', 'Back'])('booked: %s just closes, and nothing is left behind', async (way) => {
     await begin();
     await choose();
-    type(note(), 'Gate code 12');
+    await writeNote('Gate code 12');
     await act(async () => book().click());
     await screen.findByRole('button', { name: /Book another/i });
     await settle();
@@ -581,7 +586,7 @@ describe('booking a lesson, step by step', () => {
     school.fail['POST /lessons'] = 500;
     await begin();
     await choose();
-    type(note(), 'Gate code 12');
+    await writeNote('Gate code 12');
     await act(async () => book().click());
     await settle();
     expect(note()).toHaveValue('Gate code 12');

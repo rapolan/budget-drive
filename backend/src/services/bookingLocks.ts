@@ -31,6 +31,12 @@ export function bookingLockKeys(tenantId: string, { date, instructorId, studentI
   return [...new Set(keys)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
+/**
+ * Set on an error that came from COMMIT itself: the connection was lost while
+ * the database was saving, so nobody can say whether it was saved (§127).
+ */
+export const COMMIT_UNKNOWN = 'commitUnknown';
+
 /** Runs `work` in one transaction, on one connection. */
 export async function withTransaction<T>(work: (db: Queryable) => Promise<T>): Promise<T> {
   const client = await getClient();
@@ -38,7 +44,12 @@ export async function withTransaction<T>(work: (db: Queryable) => Promise<T>): P
   try {
     await client.query('BEGIN');
     const result = await work(client);
-    await client.query('COMMIT');
+    await client.query('COMMIT').catch((error: Error & { code?: string }) => {
+      // An error of the database's own (five characters) says that nothing was
+      // saved, except when it was shutting down (57) or lost the connection (08).
+      const refused = /^(?!57|08)[0-9A-Z]{5}$/.test(error.code ?? '');
+      throw refused ? error : Object.assign(error, { [COMMIT_UNKNOWN]: true });
+    });
     return result;
   } catch (error) {
     // If even the rollback fails, the connection is closed, which frees its locks.

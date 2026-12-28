@@ -102,8 +102,8 @@ export const WhoStep: React.FC<{ text: string; onText: (text: string) => void; o
                 className="flex min-h-[60px] w-full items-center justify-between gap-3 px-4 py-2 text-left hover:bg-surface2 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
               >
                 <span className={WRAP}>
-                  <span className="block text-base font-semibold leading-[22px] text-tx-primary">{p.name}</span>
-                  <span className="block text-sm leading-[19px] text-tx-secondary">{[p.phone, p.email].filter(Boolean).join(', ') || 'No phone or email'}</span>
+                  <span className="block text-base font-semibold leading-[1.375rem] text-tx-primary">{p.name}</span>
+                  <span className="block text-sm leading-[1.1875rem] text-tx-secondary">{[p.phone, p.email].filter(Boolean).join(', ') || 'No phone or email'}</span>
                 </span>
                 {chosen.isPending && chosen.variables === p.id && <Loader2 className="h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />}
               </button>

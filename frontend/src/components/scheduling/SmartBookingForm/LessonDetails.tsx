@@ -158,7 +158,7 @@ export const LessonDetails: React.FC<LessonDetailsProps> = ({
         >
           <span className="min-w-0 break-words">
             <span className="block text-[15px] font-semibold leading-5 text-tx-primary">More</span>
-            <span className="block text-sm leading-[19px] text-tx-secondary">{['Price', number && 'lesson number', note && 'note'].filter(Boolean).join(', ')}</span>
+            <span className="block text-sm leading-[1.1875rem] text-tx-secondary">{['Price', number && 'lesson number', note && 'note'].filter(Boolean).join(', ')}</span>
           </span>
           <ChevronDown aria-hidden="true" className={`h-5 w-5 shrink-0 ${more ? 'rotate-180' : ''}`} />
         </button>

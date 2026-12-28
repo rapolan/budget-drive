@@ -1217,7 +1217,7 @@ All three fixes are covered by new tests. `PaymentHistoryModal.test.tsx` asserts
 
 ## 43. Payment status reminder: informational-only credit check on lesson booking (payment-reminder-only)
 
-**Booking a lesson is never blocked by payment.** An earlier version of this feature (a per-tenant setting, `tenant_settings.require_payment_before_booking`) actually blocked lesson creation with a `409 PAYMENT_REQUIRED` when a student's credit didn't cover the lesson. The owner replaced that with a reminder-only design: staff always see a "Payment needed" note with a Record Payment shortcut when payments don't cover the lesson, but "Book lesson" is never disabled by it, for any booking, including a student's very first lesson. There is no setting and no preview list any more.
+**Booking a lesson is never blocked by payment.** An earlier version of this feature (a per-tenant setting, `tenant_settings.require_payment_before_booking`) actually blocked lesson creation with a `409 PAYMENT_REQUIRED` when a student's credit didn't cover the lesson. The owner replaced that with a reminder-only design: the form shows what is owed and can take the payment (§127), but a lesson can always be booked without one, for any booking, including a student's very first lesson. There is no setting and no preview list any more.
 
 `tenant_settings.require_payment_before_booking` (migration 008, `NOT NULL DEFAULT false`) **still exists in the schema and is now permanently unused** - append-only migrations mean it is never dropped or renamed. No code reads or writes it: `tenantService.ts`'s `updateTenantSettings` no longer accepts `requirePaymentBeforeBooking`, and the frontend `TenantSettings` type no longer has the field. A row's stored value (true or false, from before this change) has zero effect on anything.
 
@@ -1229,6 +1229,8 @@ credit = net paid on the enrollment
            (excludes 'cancelled' AND 'no_show' - see utils/lessonCostFilter.ts)
 covered = credit >= the lesson's own cost
 ```
+
+Since §127 "the lesson's own cost" is the price after the driver education discount.
 
 Implemented in `backend/src/services/paymentStatusService.ts` (renamed from `bookingEligibilityService.ts`) as `evaluatePaymentStatus` - a pure function (no I/O), unit-testable against constructed fixtures without a database. It does NOT reinvent "net paid" or "total cost" - it calls `enrollmentService.ts`'s existing exported `computePaymentSummary` (the exact function every other paid/outstanding/credit figure in this app already goes through). This reuse is unchanged from the original feature - only the consequence of `covered: false` changed (a reminder, not a block).
 
@@ -1246,14 +1248,14 @@ The original feature wrapped `lessonService.ts`'s `createLesson` INSERT in an ex
 
 ### Endpoints
 
-- `GET /enrollments/:id/payment-status?lessonCost=...` (renamed from `/enrollments/:id/booking-eligibility`) - read-only, any authenticated tenant user. Returns `{ covered, hasPaymentArrangement }`. Purely informational - never blocks a booking. Calls `checkPaymentStatus` (renamed from `checkBookingEligibility`).
+- `GET /enrollments/:id/payment-status?lessonCost=...` (renamed from `/enrollments/:id/booking-eligibility`) - read-only, owner, admin, staff and viewer (§71). Returns `{ covered, hasPaymentArrangement }` and, since §127, the numbers of the payment part. Purely informational - never blocks a booking. Calls `checkPaymentStatus` (renamed from `checkBookingEligibility`).
 - `GET /tenant/booking-eligibility-preview` - **removed**. The Settings-page safety report it powered no longer exists; there is nothing to "preview" since nothing is ever blocked.
 - `PUT /tenant/settings` - no longer accepts `requirePaymentBeforeBooking` at all (the column stays in the DB row, untouched and unread).
 - The `409 PAYMENT_REQUIRED` response, and the `code` field on `AppError` that carried it, are gone - `createLesson` can no longer refuse a booking for payment reasons.
 
 ### Frontend
 
-- **`SmartBookingForm`** (since §117 the words are "Not paid yet", "You can still book it." and "Take a payment"; the rules here are unchanged) - `PaymentNeededBanner` (`SmartBookingForm/PaymentNeededBanner.tsx`) is now gated only by `!isReschedule` - there is no setting to additionally gate on, so it shows for every non-reschedule booking where payments don't cover the lesson, including a student's very first lesson. Title "Payment needed." Body: "No payment recorded yet for this lesson. You can still book it." Button: "Record payment," opens the existing `PaymentModal`; on close, the banner re-checks `GET /enrollments/:id/payment-status` (keyed `['payment-status', enrollmentId, lessonCost]`) and clears itself if now covered. "Book lesson" was never disabled by this banner, before or after this change - the amber note has always been advisory only, and removing the server-side 409 just means there's no longer a stricter enforcement layer behind it.
+- **`SmartBookingForm`** shows the payment part (§127) for every new lesson, first ones too, and nothing about payment while a lesson is moved. It took the place of `PaymentNeededBanner`, the reminder that opened Record Payment as a second window.
 - The blue "Payment arrangement on file. No payment is needed to book." note is unchanged - still checked first, before credit, matching `evaluatePaymentStatus`'s own precedence.
 - **Settings page** - the "Payments and Booking" tab, its toggle, and its safety-report preview table are all removed entirely (`PaymentsBookingSettings` deleted from `Settings.tsx`).
 
@@ -1278,7 +1280,7 @@ Shortly after this feature first shipped, the owner made an explicit call: a `'n
 
 ## 44. Record Payment form redesign: quick-amount chips, no default method, duplicate/overpay notes, confirmation step (payment-form-v2)
 
-`PaymentModal.tsx` rewritten for speed and clarity, reached from the same four places as before (Payments page toolbar/card/row, payment history modal, Who Owes You row, and `PaymentNeededBanner`) - its prop interface (`isOpen`/`onClose`/`student`) is unchanged, so none of those callers needed any code change.
+`PaymentModal.tsx` rewritten for speed and clarity, reached from the same four places as before (Payments page toolbar/card/row, payment history modal, Who Owes You row, and, until §127, the booking form's reminder) - its prop interface (`isOpen`/`onClose`/`student`) is unchanged, so none of those callers needed any code change.
 
 ### Payment method: no default
 
@@ -1309,7 +1311,7 @@ Computed client-side from the same `outstandingBalance - formData.amount` figure
 
 ### Confirmation step
 
-A `'form' | 'confirmation'` step state inside `PaymentModal` itself (not a separate component) - on a successful `paymentsApi.create`, the modal shows "Payment recorded" with the amount/method and three actions: **Print receipt** (opens `/payments/:id/receipt`, same pattern `PaymentHistoryModal.tsx` already uses), **Record another** (resets the form to `'form'` for the same student, without closing the modal or calling `onClose`), and **Done** (calls `onClose`). This preserves `PaymentNeededBanner`'s existing contract exactly: its own `onClose` unconditionally re-runs the booking-eligibility check, and that must keep firing once per dismissal whether the user actually recorded a payment or just cancelled - `onClose` is now called only from "Done" (or the header's close button), never automatically right after save, so a user who clicks "Record another" doesn't trigger a redundant early recheck mid-flow. On save, query invalidation covers `students`, `payments`, `who-owes-you`, `booking-eligibility`, `booking-eligibility-preview`, `payment-quick-amounts`, and `payment-duplicate-check` - broader than before this rewrite, since the new quick-amount/duplicate-check queries also need to reflect the just-recorded payment if the user records another one back-to-back.
+A `'form' | 'confirmation'` step state inside `PaymentModal` itself (not a separate component) - on a successful `paymentsApi.create`, the modal shows "Payment recorded" with the amount/method and three actions: **Print receipt** (opens `/payments/:id/receipt`, same pattern `PaymentHistoryModal.tsx` already uses), **Record another** (resets the form to `'form'` for the same student, without closing the modal or calling `onClose`), and **Done** (calls `onClose`). This kept the contract of the booking form's reminder of that time (`PaymentNeededBanner`, gone since §127) exactly: its own `onClose` unconditionally re-runs the booking-eligibility check, and that must keep firing once per dismissal whether the user actually recorded a payment or just cancelled - `onClose` is now called only from "Done" (or the header's close button), never automatically right after save, so a user who clicks "Record another" doesn't trigger a redundant early recheck mid-flow. On save, query invalidation covers `students`, `payments`, `who-owes-you`, `booking-eligibility`, `booking-eligibility-preview`, `payment-quick-amounts`, and `payment-duplicate-check` - broader than before this rewrite, since the new quick-amount/duplicate-check queries also need to reflect the just-recorded payment if the user records another one back-to-back.
 
 ### Default date: tenant-local "today," never the browser/UTC clock
 
@@ -1477,7 +1479,7 @@ Refund/void rules, payment immutability, the Record Payment form, the payment-be
 
 ## 49. Payment reminder only: removing the booking block, and a Payments-page status/balance disagreement (payment-reminder-only)
 
-The payment-before-booking feature (§43's original version) is replaced entirely by an always-informational reminder - see the rewritten §43 above for the full current design (`paymentStatusService.ts`, the renamed `/payment-status` endpoint, the reworded `PaymentNeededBanner`, and the removal of the create-path transaction/row-lock and the Settings "Payments and Booking" tab). This section covers the one additional bug found and fixed while doing that work.
+The payment-before-booking feature (§43's original version) is replaced entirely by an always-informational reminder - see the rewritten §43 above for the full current design (`paymentStatusService.ts`, the renamed `/payment-status` endpoint, the reworded reminder (since §127 the payment part), and the removal of the create-path transaction/row-lock and the Settings "Payments and Booking" tab). This section covers the one additional bug found and fixed while doing that work.
 
 ### Payments page: Balance $0.00 but Status "Unpaid"
 
@@ -4298,7 +4300,7 @@ Found on the way and fixed, because the rules above depend on them:
 - The booking check looked at only one approved time off per day. With two on one day, the second was ignored.
 - Two first-ever reads of a school's scheduling settings could collide on creating the row.
 
-**The final button.** `SmartBookingForm` sets a ref before it sends, so a second click or Enter in the same instant is ignored. It is freed after a failure, and by "Book another lesson".
+**The final button.** `SmartBookingForm` sets a ref before it sends, so a second click or Enter in the same instant is ignored. It is freed after a refusal, and by "Book another". When no answer came back it stays taken until "Check now" has looked (§127).
 
 Tests: TESTING.md §2.144.
 
@@ -4749,7 +4751,8 @@ Everything is in `components/scheduling/SmartBookingForm/`.
 | `WhoStep.tsx` | "Who is the lesson for?", when no student is given. |
 | `Times.tsx` | The week, the days and the start times, for a phone and for a laptop. |
 | `LessonDetails.tsx` | "Change": pickup and length; under "More" the price and the lesson number, or when moving the price and, on a phone, the note (§119). |
-| `Check.tsx`, `PaymentNeededBanner.tsx` | The permit, the instructor, the note, what is owed; and "Lesson booked". |
+| `Check.tsx` | The permit, the instructor, the note; and "Lesson booked". |
+| `LessonPayment.tsx`, `useLessonPayment.ts`, `attempts.ts` | The payment, its buttons, and the look-up when no answer came back (§127). |
 | `utils/bookingTimes.ts` | The rules, with no React: weeks and limits, one entry for each start time, the words for a distance, the permit. |
 
 ### The layout
@@ -4872,7 +4875,7 @@ Tests: TESTING.md §2.159.
 - An emptied box counts as not changed and shows the old price again when it is left (`common/NumberInput`). A typed 0 is a price of $0.
 - The length, the pickup and the instructor don't touch the price.
 - `cost` already has the drivers ed discount taken off, and `de_discount_applied` says how much it was. Only `createLesson` works it out. A move doesn't take it off again or put it back, also when a new price is typed.
-- A new lesson, "Book again" and "Book another lesson" start at the school's default price, as before.
+- A new lesson, "Book again" and "Book another" start at the school's default price, as before.
 
 ### One kind of lesson
 
@@ -4919,7 +4922,7 @@ Tests: TESTING.md §2.160.
 |---|---|---|
 | after a lesson was booked, with Done, X, Escape or Back | at its start | the page's heading |
 | after a lesson was moved | at its start | the page's heading |
-| after "Book another lesson" that is then given up | at its start: one was booked | the page's heading |
+| after "Book another" that is then given up | at its start: one was booked | the page's heading |
 | without booking or moving | where it was, to the pixel | what opened the form |
 
 The address, the view, the day, the filters and the search stay. Nothing is loaded again that wasn't before.
@@ -5282,6 +5285,58 @@ A part with nothing in it isn't drawn.
 **Not changed:** who may do what, the dialogs, and what they save. No migration.
 
 Tests: TESTING.md §2.168.
+
+## 127. The payment is taken while booking (feat/booking-payment)
+
+**Before:** "Check and book" said "Not paid yet" and opened Record Payment as a second window, and it compared with the price before the driver education discount.
+
+**Now** the payment is a part of "Check and book", for ONE new lesson. The lesson and its payment are saved together or not at all. Moving a lesson shows no payment. A lesson can always be booked without one (§43).
+
+### The numbers
+
+`GET /enrollments/:id/payment-status?lessonCost=` (`paymentStatusService.checkPaymentStatus`; `lessonCost` is the price before the discount). The app shows them and works nothing out.
+
+| | |
+|---|---|
+| `price`, `discount` | what the lesson will cost, and what was taken off |
+| `credit` | credit on the program now |
+| `owedAfter` | owed on the program once the lesson is booked: `computePaymentSummary` (§67) with the lesson added. A program with its own total price doesn't go up; write-offs count as everywhere |
+| `dueForLesson` | the smaller of `price` and `owedAfter` |
+| `creditAbove` | what is paid above this stays as credit. It is `owedAfter` without the write-offs, as a write-off never makes credit |
+| `covered`, `hasPaymentArrangement` | as before (§43), `covered` with the price after the discount |
+
+`services/lessonPrice.ts` (`priceOfNewLesson`) is the only place that takes the discount off. `createLesson` saves what it says, and this endpoint shows it.
+
+### `POST /lessons` with `payment`
+
+- `payment: { amount, paymentMethod, referenceNumber? }`, checked by `validateLessonPayment`: a real number above 0, at most 2 decimals, at most 9,999,999,999.99 (`numeric(12,2)`); cash, credit, zelle, venmo, check or paypal; a reference of at most 100 characters. Any other field in it is a 400. Without `payment` the request, the answer and what is saved are what they were.
+- Owner, admin and staff, who could already book and record payments.
+- `createLesson` makes the lesson and then calls `paymentService.createPayment` with the transaction's client: confirmed, `lesson_payment`, the school's own today, the same program. The answer also has `payment` (id, amount, method) and `balance` (owed, credit).
+- **Inside the transaction only its client is used.** `createPayment` and its helpers take one. A second connection there can wait for ever when the pool is full; the tests run with a pool of one.
+- **The ledger, the email and the calendars are told after the commit** (`afterCommit`), so what was rolled back leaves no trace.
+- **503** means that COMMIT itself got no answer: nobody can say whether it was saved (`COMMIT_UNKNOWN` in `bookingLocks.ts`). Every other error means that nothing was.
+
+### The screen
+
+`LessonPayment.tsx` (the part and its buttons) and `useLessonPayment.ts` (what is owed, what was chosen, what would be sent). `METHOD_CHOICES` in `utils/paymentMethods.ts` is the one list of methods, also for Record Payment, and `refreshPaymentViews` the one list of what to load again after a payment.
+
+- Nothing says how they paid until somebody does. What is sent is what the button said when it was pressed.
+- Credit covers it, it is free, or there is an arrangement: one button, "Book the lesson". With an arrangement "Take a payment" opens the amounts.
+- The numbers belong to one price, length and instructor, and to one lesson: anything else asks again, and old numbers are never shown meanwhile.
+- The same amount and method in the last 24 hours, more than is owed, and an unpaid fee are said, and stop nobody. A fee is in no amount.
+
+### When no answer comes back
+
+No answer, a 502, 503 or 504, or 45 seconds: it may have been saved. The form then has only "Check now" (`attempts.ts`), and nothing can be sent, not at another time either.
+
+1. Before a payment is sent, the student's payments are read. When that fails, nothing is sent.
+2. "Check now" reads the lessons and then the payments. The lesson is the one at that date and time with that instructor, not cancelled. The payment is a confirmed one with that amount and method that **wasn't there before**: an older one just like it isn't taken for it.
+3. Both, or only the lesson: "Lesson booked", with the balance from the server. Neither: "You can try again."
+4. A slow one can still arrive after that. So the next press looks for it once more before it sends, and so does a refusal.
+
+**Not changed:** who may do what, how a price, a discount, credit or a balance is worked out, fees, Record Payment, moving a lesson. No migration.
+
+Tests: TESTING.md §2.169.
 
 ---
 

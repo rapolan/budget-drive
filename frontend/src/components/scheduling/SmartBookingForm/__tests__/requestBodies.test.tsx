@@ -63,11 +63,12 @@ const more = () => press(/^More/, details());
 const shut = async () => { await press('Show times'); await settle(); };
 const time = () => pick(/10:00 AM/);
 const note = async (text: string) => {
-  if (wide) await press('Add a note for the instructor');
+  // Folded where the payment is (§127), and beside the times.
+  if (!screen.queryByRole('textbox', { name: 'Note for the instructor' })) await press('Add a note for the instructor');
   await type(screen.getByRole('textbox', { name: 'Note for the instructor' }), text);
 };
 const goOn = async () => { if (!wide) { await press('Continue'); await settle(); } };
-const send = async () => { await act(async () => screen.getByRole('button', { name: /^(Book|Move the) lesson$/ }).click()); await settle(); };
+const send = async () => { await act(async () => screen.getByRole('button', { name: /^(Book without payment|Book the lesson|Move the lesson)$/ }).click()); await settle(); };
 const typeAddress = async (address: string) => {
   await choose(/^Another place/);
   await type(screen.getByRole('textbox', { name: 'Address of the other place' }), address);

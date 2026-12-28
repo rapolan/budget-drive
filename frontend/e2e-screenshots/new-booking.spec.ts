@@ -174,14 +174,14 @@ for (const [width, height] of [[375, 812], [1366, 768]] as const)
     await page.keyboard.press('Enter');
     const first = (await page.locator('[data-time][aria-label$="picked"]').getAttribute('data-time'))!;
     await go();
-    if (wide) await button(page, 'Add a note for the instructor').click();
+    await button(page, 'Add a note for the instructor').click();
     await page.getByRole('textbox', { name: 'Note for the instructor' }).fill('Gate code 12');
-    await button(page, 'Book lesson').dblclick();
+    await button(page, 'Book without payment').dblclick();
     await expect(page.getByRole('heading', { name: 'Lesson booked' })).toBeFocused();
     const at = (l: { date: string; startTime: string }) => `${l.date.slice(0, 10)} ${l.startTime.slice(0, 5)}`;
     expect((await saved()).map((l) => [at(l), l.lessonNumber, l.lessonType, l.notes, l.pickupAddress, l.status])).toEqual([[first, 1, 'behind_wheel', 'Gate code 12', '1 Test St, Los Angeles, CA, 90001', 'scheduled']]);
 
-    await button(page, 'Book another lesson').click();
+    await button(page, 'Book another').click();
     await expect(page.getByTestId('times-busy')).toHaveCount(0);
     await times(page).first().waitFor();
     const next = times(page).last();
@@ -189,7 +189,7 @@ for (const [width, height] of [[375, 812], [1366, 768]] as const)
     expect(second > first).toBe(true);
     await next.click();
     await go();
-    await button(page, 'Book lesson').click();
+    await button(page, 'Book without payment').click();
     await button(page, 'Done').click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect((await saved()).map((l) => [at(l), l.lessonNumber, l.notes])).toEqual([[first, 1, 'Gate code 12'], [second, 2, null]]);

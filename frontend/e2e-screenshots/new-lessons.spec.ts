@@ -272,7 +272,7 @@ test('book from an open time, mark, reschedule and cancel: the calendar follows'
   await expect(check).toContainText(instructor);
   await settle(page);
   await shot('3-book-confirm');
-  await check.getByRole('button', { name: 'Book lesson' }).dblclick();
+  await check.getByRole('button', { name: 'Book without payment' }).dblclick();
   await expect(check.getByRole('heading', { name: 'Lesson booked' })).toBeVisible();
   await check.getByRole('button', { name: 'Done' }).click();
   await expect(check).toHaveCount(0);

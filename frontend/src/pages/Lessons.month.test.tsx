@@ -761,7 +761,7 @@ describe('the bars follow a change, without a new visit', () => {
     const form = await screen.findByRole('dialog', { name: 'Book a lesson' });
     fireEvent.change(within(form).getByRole('textbox'), { target: { value: 'New' } });
     fireEvent.click(await within(form).findByRole('button', { name: /^New Student/ }));
-    fireEvent.click(await within(form).findByRole('button', { name: 'Book lesson' }));
+    fireEvent.click(await within(form).findByRole('button', { name: 'Book the lesson' }));
     await waitFor(() => expect(sent('POST /lessons')).toHaveLength(1));
   };
 

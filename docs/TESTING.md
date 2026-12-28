@@ -430,9 +430,9 @@ curl http://localhost:4000/api/v1/treasury/status \
 
 ### 2.20 Booking three lessons for one student in a single session
 
-**Do:** Book a lesson for a student, then press **Book another lesson**. Do it once more, then press **Done**.
+**Do:** Book a lesson for a student, then press **Book another**. Do it once more, then press **Done**.
 
-**Pass looks like:** after each booking the form says when, who and where. "Book another lesson" keeps the student and the details and opens on times after the lesson just booked. All three lessons are on the student's page, each checked like any other booking.
+**Pass looks like:** after each booking the form says when, who and where. "Book another" keeps the student and the details and opens on times after the lesson just booked. All three lessons are on the student's page, each checked like any other booking.
 
 ### 2.21 Rebooking a returning student with prefilled preferences
 
@@ -1152,18 +1152,12 @@ TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/driving_school n
 **Frontend (mocked, jsdom):**
 ```bash
 cd frontend
-npx vitest run src/components/scheduling/SmartBookingForm/__tests__/PaymentNeededBanner.test.tsx src/components/scheduling/SmartBookingForm/__tests__/bookingForm.test.tsx src/pages/Settings.test.tsx
+npx vitest run src/components/scheduling/SmartBookingForm/__tests__/bookingPayment.test.tsx src/components/scheduling/SmartBookingForm/__tests__/bookingForm.test.tsx src/pages/Settings.test.tsx
 ```
 
-**Pass looks like:** `PaymentNeededBanner.test.tsx` — the "Not paid yet" reminder ("You can still book it.") renders whenever `covered: false`, including a new explicit test that it renders identically for a student's FIRST lesson (no special-cased exemption any more — purely informational either way); the blue payment-arrangement note still renders instead, checked first; "Take a payment" opens `PaymentModal` and re-checks on close. `bookingForm.test.tsx` — the banner renders for any non-reschedule booking (no setting to gate on any more, down from 3 tests to 2 — the old "never renders when the tenant setting is off" test was removed since there's no setting); never renders in reschedule mode. `Settings.test.tsx` — the entire "Payments and booking" tab describe block (toggle, preview table) was removed; the tab itself no longer exists.
+**Pass looks like:** the payment part (§2.169) took the place of the reminder; a lesson can always be booked without a payment. `Settings.test.tsx` — the entire "Payments and booking" tab describe block (toggle, preview table) was removed; the tab itself no longer exists.
 
-**Playwright screenshots (light + dark; reminder, arrangement note, phone width — force-add with `git add -f`, confirm with `git ls-tree`):**
-```bash
-cd frontend
-npx playwright test e2e-screenshots/payment-reminder-only.spec.ts
-```
-
-**Pass looks like:** the "Not paid yet" reminder renders in "Check and book" in both themes and at phone width, with "Book lesson" visibly enabled; the blue "Payment arrangement on file" note renders instead for the arrangement student. Verify by looking at the actual screenshots, not just a green exit code.
+In a real browser: §2.169.
 
 ---
 
@@ -1216,10 +1210,10 @@ npx vitest run src/__tests__/paymentQuickAmounts.test.ts src/__tests__/paymentQu
 **Frontend (mocked, jsdom):**
 ```bash
 cd frontend
-npx vitest run src/components/payments/PaymentModal.test.tsx src/pages/Payments.test.tsx src/components/scheduling/SmartBookingForm/__tests__/PaymentNeededBanner.test.tsx
+npx vitest run src/components/payments/PaymentModal.test.tsx src/pages/Payments.test.tsx src/components/scheduling/SmartBookingForm/__tests__/bookingPayment.test.tsx
 ```
 
-**Pass looks like:** `PaymentModal.test.tsx` (24 tests) - no payment method is selected by default and all 6 method chips, now Cash/Check/Card/Zelle/Venmo/**PayPal** (plus BSV/MNEE when enabled), render with `aria-pressed="false"` on open; submitting with no method shows "Please choose a payment method" and never calls `paymentsApi.create`; BSV/MNEE chips are absent from the DOM entirely (not just disabled) when `enableBlockchainPayments` is false, and selectable when true; the date field defaults to a mocked `tenantNow.today` even with the system clock faked to a different UTC date (and "Record another" resets to that same tenant-local date, not the browser clock) - the direct regression test for the UTC-date bug; quick-amount chips render each bucket's real amount/label from the mocked `getQuickAmounts` response, de-duplicating two chips that happen to share the same amount, covering a $0-lessons student (no chips), a fully-covered/credit student (no chips), and a response reflecting a `no_show` exclusion; the duplicate-payment warning shows and is dismissible without disabling submit; the overpay note shows the correct credit amount and is absent when the amount is within balance; the confirmation step shows "Payment recorded" with the right amount/method and does NOT call `onClose` until "Done" is clicked, "Record another" resets the form for the same student without closing, "Print receipt" opens `/payments/:id/receipt` in a new tab; the double-submission guard still disables the submit button mid-mutation; the student-selector dropdown (the one entry point with no preselected student, the Payments page's header "Record Payment" button) requires an explicit selection and is absent when a student IS preselected. `Payments.test.tsx` and `PaymentNeededBanner.test.tsx` re-run unchanged and pass with zero new failures, confirming every other entry point and the banner's `onClose`-triggers-a-recheck contract survived the rewrite untouched.
+**Pass looks like:** `PaymentModal.test.tsx` (24 tests) - no payment method is selected by default and all 6 method chips, now Cash/Check/Card/Zelle/Venmo/**PayPal** (plus BSV/MNEE when enabled), render with `aria-pressed="false"` on open; submitting with no method shows "Please choose a payment method" and never calls `paymentsApi.create`; BSV/MNEE chips are absent from the DOM entirely (not just disabled) when `enableBlockchainPayments` is false, and selectable when true; the date field defaults to a mocked `tenantNow.today` even with the system clock faked to a different UTC date (and "Record another" resets to that same tenant-local date, not the browser clock) - the direct regression test for the UTC-date bug; quick-amount chips render each bucket's real amount/label from the mocked `getQuickAmounts` response, de-duplicating two chips that happen to share the same amount, covering a $0-lessons student (no chips), a fully-covered/credit student (no chips), and a response reflecting a `no_show` exclusion; the duplicate-payment warning shows and is dismissible without disabling submit; the overpay note shows the correct credit amount and is absent when the amount is within balance; the confirmation step shows "Payment recorded" with the right amount/method and does NOT call `onClose` until "Done" is clicked, "Record another" resets the form for the same student without closing, "Print receipt" opens `/payments/:id/receipt` in a new tab; the double-submission guard still disables the submit button mid-mutation; the student-selector dropdown (the one entry point with no preselected student, the Payments page's header "Record Payment" button) requires an explicit selection and is absent when a student IS preselected. `Payments.test.tsx` and the reminder's own tests (gone since §127) re-run unchanged and pass with zero new failures, confirming every other entry point and the banner's `onClose`-triggers-a-recheck contract survived the rewrite untouched.
 
 **Playwright screenshots (light + dark; chips, validation error, duplicate warning, overpay note, confirmation, phone width — force-add with `git add -f`, confirm with `git ls-tree`):**
 ```bash
@@ -4350,10 +4344,10 @@ cd frontend && npx playwright test -c playwright.new-booking.config.ts new-booki
 
 **By hand on a real iPhone (Safari) and a real Android phone (Chrome):**
 1. A student, "Book a lesson". **Pass looks like:** open times at once. Scroll to the end: the bar covers no time.
-2. Pick a time, Continue, tap the note. **Pass looks like:** the keyboard doesn't hide what you type, and "Book lesson" can be reached.
+2. Pick a time, Continue, tap the note. **Pass looks like:** the keyboard doesn't hide what you type, and "Book without payment" can be reached.
 3. Back. **Pass looks like:** the times, with yours still picked. Change, then Back: only the details close.
-4. Tap "Book lesson" twice, fast. **Pass looks like:** "Lesson booked", and one lesson on the student's page.
-5. "Book another lesson". **Pass looks like:** the same student, days after the first one.
+4. Tap "Book without payment" twice, fast. **Pass looks like:** "Lesson booked", and one lesson on the student's page.
+5. "Book another". **Pass looks like:** the same student, days after the first one.
 6. Move a lesson. **Pass looks like:** what is booked now at the top, and the instructor above the button before you press it.
 7. Text at its largest in the phone's settings. **Pass looks like:** nothing slides sideways.
 8. The Book button, and type a phone number. **Pass looks like:** the student, however the number is typed.
@@ -4371,7 +4365,7 @@ cd frontend && npx playwright test -c playwright.new-booking.config.ts new-booki
 **Automated**, the form: `cd frontend && npx vitest run src/components/scheduling/SmartBookingForm` (also with `TZ=America/Los_Angeles`). "the server refuses a time" in `bookingForm.test.tsx`: the words, seen and read out once, the refused time gone, others at that time stay, the next open day, the note kept, a clicked time. `requestBodies.test.tsx`: moving sends no `vehicleId`.
 
 **By hand**, with the practice school (`cd backend && RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`) and two windows:
-1. Window 1: book a student, pick a time, type a note, stop before "Book lesson". Window 2: book other lessons at that time until both cars are in use. Window 1: "Book lesson". **Pass looks like:** amber under the header, "Nothing was booked. No car is free at that time. Pick another time." That time is gone and the note is still there.
+1. Window 1: book a student, pick a time, type a note, stop before "Book without payment". Window 2: book other lessons at that time until both cars are in use. Window 1: "Book without payment". **Pass looks like:** amber under the header, "Nothing was booked. No car is free at that time. Pick another time." That time is gone and the note is still there.
 2. Pick another time and book. **Pass looks like:** the message is gone, "Lesson booked", and the lesson has a car.
 3. Move a lesson that has a car. **Pass looks like:** it still has one in its details.
 4. In a lesson's details, take the car off and save. **Pass looks like:** no car.
@@ -4418,7 +4412,7 @@ cd frontend && npx playwright test -c playwright.start-of-page.config.ts --proje
 3. Students, scroll far down, Book in the bar, book, Done. **Pass looks like:** the start of Students, also a few seconds later.
 4. Lessons, another week or month, scroll down, book, Done. **Pass looks like:** the start of Lessons, with the same week or month.
 5. Scroll down, open the form, and close it without booking. **Pass looks like:** nothing has moved.
-6. Book, "Book another lesson", then close. **Pass looks like:** the start of the page.
+6. Book, "Book another", then close. **Pass looks like:** the start of the page.
 7. A student, Lessons, Reschedule, move it, then close Lessons. **Pass looks like:** Lessons stays open where it was, and the student's page under it is at its start.
 8. Done, and scroll down at once with your finger. **Pass looks like:** the page stays with your finger.
 9. With VoiceOver or TalkBack: book, Done. **Pass looks like:** the page's title is read, and swiping right goes on from there.
@@ -4554,6 +4548,27 @@ npx playwright test -c playwright.student-menu.config.ts --trace off
 3. On a laptop, Call and then "Copy". **Pass looks like:** the button says "Copied", and the number can be pasted.
 4. Open "…" of a student with a lesson or payment. **Pass looks like:** no Delete. Add a student, with nothing else: Delete is there, in red, and works.
 5. Sign in as `staff@example.com`: no "Mark complete", "Waive", "Drop student" or "Delete". As `viewer@example.com`: only Call, Text and Email, and no money.
+
+### 2.169 The payment is taken while booking (feat/booking-payment)
+
+**Automated, server** (`TEST_DATABASE_URL` set, a real database): `cd backend && npx vitest run bookingPayment`. Both saved or neither, also when the payment, the lesson or the last step fails; two people and one time, each with a payment; a double send; the numbers with a discount, credit, older debt, a program with its own price, a write-off and an arrangement; the school's own date late in the evening; every role; another school; a pool of one connection; and a booking without `payment`, as it was before.
+
+**Automated, app:** `cd frontend && npx vitest run bookingPayment`, in both time zones (`TZ=UTC`, `TZ=America/Los_Angeles`). What each button says and sends, every kind of student, unsaved work, "Lesson booked", and every way it can go wrong.
+
+**In a real browser**, on the local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`):
+```
+cd frontend
+psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/booking-payment-fill.sql
+npx playwright test -c playwright.booking-payment.config.ts --trace off
+```
+320 to 1920px, 100% and 200% text, light and dark, an open keyboard; booked and paid as owner, admin and staff; the answer lost; the time taken. `E2E_SHOTS=<folder>` saves pictures.
+
+**By hand**, as the owner:
+1. Book a lesson for Olga Older (from the fill above). **Pass looks like:** "$150 This lesson" chosen, "$300 All owed" beside it, no method chosen, and a grey "Choose how they paid" that goes to the methods when it is tapped.
+2. "All owed", "Zelle", "Record $300 and book". **Pass looks like:** "Paid today $300, Zelle", "Balance Paid". "Receipt" opens the receipt, and her page has the lesson and one payment.
+3. "Book another", choose "Cash", then "Book without payment". **Pass looks like:** no payment was made, and "Balance $150 owed".
+4. In the browser's tools switch the network off, then "Record $150 and book". **Pass looks like:** "Nothing was booked and no payment was recorded."; on, and off again only while it is being sent: "No answer came back. It may have been booked." and only "Check now".
+5. On a phone choose "Other". **Pass looks like:** the number keyboard, and the field and both buttons above it.
 
 ---
 

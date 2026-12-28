@@ -249,7 +249,7 @@ describe('real-Postgres: payment-reminder-only - a booking is never refused for 
     expect(second.status).toBe('scheduled');
 
     const status = await paymentStatusService.checkPaymentStatus(realTenantId, enrollmentId, 100);
-    expect(status).toEqual({ covered: true, hasPaymentArrangement: true });
+    expect(status).toMatchObject({ covered: true, hasPaymentArrangement: true });
   });
 
   it('reschedule (updateLesson) never touches payment status at all - it succeeds with $0 credit', async () => {

@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronLeft, Loader2, X } from 'lucide-react';
-import { instructorsApi, lessonsApi, studentsApi } from '@/api';
+import { enrollmentsApi, instructorsApi, lessonsApi, studentsApi } from '@/api';
 import { Button } from '@/components/common';
 import { PageGlow } from '@/components/layout/PageGlow';
 import { useTenant } from '@/contexts/TenantContext';
@@ -9,7 +9,7 @@ import { useFormDialog } from '@/hooks/useFormDialog';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useSchoolClock } from '@/hooks/useSchoolClock';
 import { useVisibleArea } from '@/hooks/useVisibleArea';
-import type { CreateLessonInput, Instructor, Lesson, RankedTimeSlot, Student } from '@/types';
+import type { Instructor, Lesson, LessonPaymentInput, RankedTimeSlot, Student } from '@/types';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { distanceWords, lengthWords, lessonWords, permitWarning, shortAddress, slotKey, type StartTime } from '@/utils/bookingTimes';
 import { refusedTimeMessage } from '@/utils/conflictMessages';
@@ -17,16 +17,20 @@ import { notCounted } from '@/utils/lessonKind';
 import { covers, datesOf, dayTitle, weekdayAndDay, weekTitle } from '@/utils/lessonsCalendar';
 import { formatMoney } from '@/utils/moneyFormat';
 import { toBookWords } from '@/utils/drivingHours';
-import { studentName } from '@/utils/studentCards';
+import { getPaymentMethodLabel } from '@/utils/paymentMethods';
+import { refreshPaymentViews } from '@/utils/refreshPaymentViews';
+import { dollars, studentName } from '@/utils/studentCards';
 import { startPageOver } from '@/utils/startOfPage';
 import { homeAddress, ownPickupAddress, resolvePickupZip, startingPickup, type Pickup } from '@/utils/studentPickupAddress';
 import { format12Hour, formatLocalDate, toDateOnlyString } from '@/utils/timeFormat';
 import { BIG, Booked, BookedButtons, InstructorChoice, NoteForInstructor, PermitWarning } from './Check';
+import { findSaved, paymentsOf, type Attempt, type Saved } from './attempts';
 import { LessonDetails } from './LessonDetails';
+import { LessonPayment, LessonPaymentButtons, UnpaidFeeNote } from './LessonPayment';
 import { InstructorMenu, LINK, WRAP } from './parts';
-import { PaymentNeededBanner, UnpaidFeeNote } from './PaymentNeededBanner';
 import { DayTimes, WeekNav, WeekTimes } from './Times';
 import { useBookingTimes, type Search } from './useBookingTimes';
+import { useLessonPayment } from './useLessonPayment';
 import { WhoStep } from './WhoStep';
 
 interface SmartBookingFormProps {
@@ -86,6 +90,13 @@ const clickedTime = (instructor: Instructor, date: string, { start, end }: { sta
 });
 
 const PLACE = { home: 'at home', saved: 'at the usual place', last: 'at another address', other: 'at another address' } as const;
+/** Said when neither the lesson nor its payment was saved (§127). */
+const NEITHER = 'Nothing was booked and no payment was recorded.';
+/** No answer, or one from something in between, or the server that couldn't tell itself: it may have been saved. */
+const mayBeSaved = (err: unknown) => {
+  const status = (err as { response?: { status?: number } }).response?.status;
+  return status === undefined || (status >= 502 && status <= 504);
+};
 const PILL = '!px-4 !text-sm !font-semibold !text-tx-primary';
 
 /**
@@ -185,7 +196,12 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   // Not offered again in this form, until the lesson is another one: a different student, pickup or length.
   const [refused, setRefused] = useState<string[]>([]);
-  const [booked, setBooked] = useState<{ id: string; time: Picked } | null>(null);
+  const [booked, setBooked] = useState<Saved | null>(null);
+  // Sent, and no answer came back: until it is looked up nothing else can be sent (§127).
+  const [unanswered, setUnanswered] = useState<Attempt[] | null>(null);
+  const [looking, setLooking] = useState(false);
+  // Looked up and not found. One that is slow can still arrive, so it is looked up once more before the next one is sent.
+  const notFound = useRef<Attempt[]>([]);
 
   // Beside the times there is room for "Check and book"; a clicked time needs no times beside it.
   const wide = roomForWeek && (step === 'times' || (step === 'check' && !isClicked));
@@ -194,17 +210,33 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   const search: Search = { studentId: student?.id ?? '', pickupZip, duration, instructorId: askFor };
   const searchKey = JSON.stringify(search);
 
+  const paying = moving ? null : student;
+  const paymentPart = useLessonPayment({
+    studentId: student?.id ?? '', enrollmentId: paying?.activeEnrollment?.id, cost, duration, instructorId: askFor,
+    // On a laptop it stands beside the times. Not while the details are open: it asks once, when they are done.
+    enabled: picked !== null && !details && !booked && !unanswered && (view === 'check' || wide),
+  });
+  // Booked without a payment, or looked up: the balance is asked for, never worked out here.
+  const balanceQuery = useQuery({
+    queryKey: ['payment-status', paying?.activeEnrollment?.id, 'booked', booked?.lessonId],
+    queryFn: () => enrollmentsApi.getPaymentStatus(paying!.activeEnrollment!.id, 0),
+    enabled: booked !== null && !booked.balance && Boolean(paying?.activeEnrollment),
+  });
+  const after = balanceQuery.isError ? undefined : balanceQuery.data?.data;
+  const balance = booked?.balance ?? (after && { owed: after.owedAfter, credit: after.credit });
+
   // ---- Saving ---------------------------------------------------------------
 
   const save = useMutation({
-    mutationFn: (lesson: CreateLessonInput | Partial<CreateLessonInput>) =>
-      existingLesson ? lessonsApi.update(existingLesson.id, lesson) : lessonsApi.create(lesson as CreateLessonInput),
+    mutationFn: (work: () => Promise<Saved | void>) => work(),
   });
   const refresh = () => {
     // The week views' lessons, and what a student's progress is counted from.
     queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] === 'lessons' || queryKey[0] === 'instructor-lessons' });
     queryClient.invalidateQueries({ queryKey: ['availability'] });
-    queryClient.invalidateQueries({ queryKey: ['students'] });
+    // A lesson that is moved keeps its price and its payments.
+    if (moving) queryClient.invalidateQueries({ queryKey: ['students'] });
+    else refreshPaymentViews(queryClient);
   };
 
   const times = useBookingTimes({
@@ -214,7 +246,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     clock,
     startOn: clickedOn,
     // Not while the details are open: they are searched for once, when they are done.
-    enabled: (view === 'times' || step === 'check') && !isClicked && !details && !save.isPending && !save.isSuccess && (!instructorId || !instructorsQuery.isPending),
+    enabled: (view === 'times' || step === 'check') && !isClicked && !details && !save.isPending && !save.isSuccess && !unanswered && (!instructorId || !instructorsQuery.isPending),
   });
   const { shown } = times;
 
@@ -230,7 +262,9 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     if (!now) {
       setPicked(null);
       setStep('times');
-      setNotice(`${when(picked)} isn't open any more. Pick another time.`);
+      // What was said about the booking goes with it: the button it stood at is gone.
+      setNotice([problem, `${when(picked)} isn't open any more. Pick another time.`].filter(Boolean).join(' '));
+      setProblem(null);
       return;
     }
     if (now.options === picked.options && picked.foundWith === searchKey) return;
@@ -261,6 +295,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   }, [refusal, step, missing, times, shown]);
 
   const pick = ({ date, start, options }: StartTime) => {
+    if (unanswered) return;
     setPicked({ date, start, options, instructorId: options[0].instructorId, byHand: false, foundWith: searchKey });
     setNotice(null);
     setProblem(null);
@@ -271,14 +306,27 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   // A ref, not state: the second click of a fast double click comes before the
   // button is drawn as disabled. After a success it stays taken.
   const sent = useRef(false);
-  // Also when "Book another lesson" is then given up. Here, so that it is the same
+  // Also when "Book another" is then given up. Here, so that it is the same
   // wherever the form was opened, and however it is closed (§120).
   const saved = useRef(false);
   useLayoutEffect(() => () => void (saved.current && startPageOver()), []);
-  const send = async () => {
+  const [sending, setSending] = useState<{ payment: LessonPaymentInput | null } | null>(null);
+  const arrive = (there: Saved) => {
+    sent.current = true;
+    saved.current = true;
+    notFound.current = [];
+    setUnanswered(null);
+    setProblem(null);
+    refresh();
+    setBooked(there);
+    setStep('booked');
+  };
+  /** `payment` is what the button said when it was pressed; null books without one. */
+  const send = async (payment: LessonPaymentInput | null) => {
     if (!picked || !slot || !ready || sent.current) return;
     sent.current = true;
     setProblem(null);
+    setSending({ payment });
     // The server's own date and wall-clock times, never worked out here (§7, §30).
     const fields = {
       instructorId: slot.instructorId,
@@ -289,44 +337,100 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
       pickupAddress: address || null,
       notes: notes || undefined,
     };
+    const attempt: Attempt = {
+      studentId: student!.id, date: slot.date, start: slot.startTimeLocal, instructorId: slot.instructorId, payment, paymentsBefore: [],
+      rows: [
+        { name: 'When', value: when(picked) },
+        { name: 'Instructor', value: slot.instructorName },
+        { name: 'Pickup', value: at?.place === 'home' && address ? 'Home' : address ? shortAddress(address) : 'No address' },
+      ],
+    };
+    let step = 'looking' as 'looking' | 'reading' | 'sent';
     try {
       // Moving sends no student, no number, no kind and no car: the lesson keeps its
       // own, or the server finds another car. For a new one it finds the car too.
       // A price is only sent when somebody changed it (§119).
-      const { data } = await save.mutateAsync(
-        existingLesson
-          ? { ...fields, ...(cost !== ownPrice && { cost }) }
-          : { ...fields, lessonType: 'behind_wheel', cost, studentId: student!.id, vehicleId: null, lessonNumber: number || null }
-      );
-      saved.current = true;
-      refresh();
-      if (moving) onBookingComplete?.(data?.id || '');
+      const there = await save.mutateAsync(async () => {
+        if (existingLesson) return void (await lessonsApi.update(existingLesson.id, { ...fields, ...(cost !== ownPrice && { cost }) }));
+        const earlier = notFound.current;
+        const already = earlier.length > 0 && (await findSaved(earlier));
+        if (already) return already;
+        step = 'reading';
+        if (payment) attempt.paymentsBefore = (await paymentsOf(attempt.studentId)).map((p) => p.id);
+        step = 'sent';
+        try {
+          const { data } = await lessonsApi.create({
+            ...fields, lessonType: 'behind_wheel', cost, studentId: attempt.studentId, vehicleId: null, lessonNumber: number || null, ...(payment && { payment }),
+          });
+          return { attempt, lessonId: data?.id || '', payment: data?.payment ?? null, balance: data?.balance ?? null };
+        } catch (err) {
+          // Refused because of the earlier one, which was saved in the meantime.
+          const late = !mayBeSaved(err) && earlier.length > 0 && (await findSaved(earlier).catch(() => null));
+          if (late) return late;
+          throw err;
+        }
+      });
+      if (there) arrive(there);
       else {
-        setBooked({ id: data?.id || '', time: picked });
-        setStep('booked');
+        saved.current = true;
+        refresh();
+        onBookingComplete?.(existingLesson?.id || '');
       }
     } catch (err) {
-      sent.current = false;
+      console.error(moving ? 'Error moving a lesson:' : 'Error booking a lesson:', err);
       const { response } = err as { response?: { status?: number; data?: { conflictType?: string; message?: string } } };
+      if (!moving && (step === 'looking' || (step === 'sent' && mayBeSaved(err)))) {
+        // Still taken: only "Check now" gives it free.
+        setUnanswered(step === 'looking' ? notFound.current : [...notFound.current, attempt]);
+        // Should somebody close the form instead of checking, the pages show what is there.
+        refresh();
+        return;
+      }
+      sent.current = false;
+      const nothing = payment ? NEITHER : 'Nothing was booked.';
+      if (step === 'reading') return setProblem(`${nothing} Try again.`);
       const conflict = response?.data?.conflictType;
       const said = apiErrorMessage(err, response?.data?.message ?? '');
       if (conflict) {
         times.goTo(picked.date);
         setRefused((before) => [...before, slotKey(picked.date, picked.start, slot.instructorId)]);
-        setRefusal({ words: `${moving ? 'The lesson was not moved.' : 'Nothing was booked.'} ${refusedTimeMessage(conflict, said)}`, date: picked.date });
+        setRefusal({ words: `${moving ? 'The lesson was not moved.' : nothing} ${refusedTimeMessage(conflict, said)}`, date: picked.date });
         setPicked(null);
         setDay(picked.date);
         setStep('times');
         setNotice(null);
         queryClient.invalidateQueries({ queryKey: ['availability'] });
       } else {
+        const reason = !said || said === 'Internal server error' ? '' : said;
         setProblem(
           !response ? 'No answer came back. Look at the lessons first: it may have been saved.'
-          : !said || said === 'Internal server error' ? `The lesson was not ${moving ? 'moved' : 'booked'}. Try again.`
-          : said
+          : payment ? `${NEITHER} ${reason || 'Try again.'}`
+          : reason || `The lesson was not ${moving ? 'moved' : 'booked'}. Try again.`
         );
       }
-      console.error(moving ? 'Error moving a lesson:' : 'Error booking a lesson:', err);
+    } finally {
+      setSending(null);
+    }
+  };
+  const lookingNow = useRef(false);
+  const checkNow = async () => {
+    if (!unanswered || lookingNow.current) return;
+    lookingNow.current = true;
+    setLooking(true);
+    setProblem(null);
+    try {
+      const there = await findSaved(unanswered);
+      if (there) return arrive(there);
+      notFound.current = unanswered;
+      sent.current = false;
+      setUnanswered(null);
+      setProblem(`${unanswered.some((a) => a.payment) ? NEITHER : 'Nothing was booked.'} You can try again.`);
+    } catch (err) {
+      console.error('Error looking for a booking:', err);
+      setProblem("The check didn't work either. It may still have been booked.");
+    } finally {
+      lookingNow.current = false;
+      setLooking(false);
     }
   };
 
@@ -343,6 +447,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     setDetails(null);
   };
   const chooseMenu = (id: string) => {
+    if (unanswered) return;
     setInstructorId(id);
     setNotice(null);
     if (picked) times.goTo(picked.date);
@@ -350,6 +455,8 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   const chooseStudent = (next: Student) => {
     if (next.id !== found?.id) {
       setRefused([]);
+      notFound.current = [];
+      paymentPart.clear();
       setPickup(null);
       if (!isClicked) setPicked(null);
     }
@@ -380,6 +487,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     (Object.keys(now) as (keyof typeof now)[]).some((key) => now[key] !== opened[key]) ||
     (!student && who.trim() !== '') ||
     notes.trim() !== '' ||
+    paymentPart.touched ||
     cost !== ownPrice ||
     (typedNumber !== null && typedNumber.value !== nextNumber);
 
@@ -394,12 +502,14 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     setNotice(null);
     setDay(null);
     setKept(now);
-    times.startAfter(booked.time.date);
+    paymentPart.clear();
+    times.startAfter(booked.attempt.date);
     setBooked(null);
     setStep('times');
   };
 
-  const chose = !preselectedStudent;
+  // Not to another student while it isn't known whether this one is booked.
+  const chose = !preselectedStudent && !unanswered;
   const before = step === 'booked' || step === 'who' ? 0 : (chose ? 1 : 0) + (view === 'check' && !isClicked ? 1 : 0);
   const goBack = () => {
     setProblem(null);
@@ -410,8 +520,8 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     label: `${moving ? 'Move' : 'Book'} a lesson${name && ` for ${name}`}`,
     // Booked: there is nothing left to lose.
     dirty: !booked && (changed || (picked !== null && !isClicked)),
-    saving: save.isPending,
-    onClose: booked ? () => onBookingComplete?.(booked.id) : () => onCancel?.(),
+    saving: save.isPending || looking,
+    onClose: booked ? () => onBookingComplete?.(booked.lessonId) : () => onCancel?.(),
     step: { before, onBack: goBack },
     fallbackRef,
     still: true,
@@ -427,9 +537,10 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     if (view !== 'who') heading.current?.focus({ preventScroll: true });
   }, [view]);
   const problemRef = useRef<HTMLParagraphElement>(null);
+  const problemSaid = problem ?? (unanswered && !looking ? 'No answer came back. It may have been booked.' : null);
   useEffect(() => {
-    if (problem) problemRef.current?.focus();
-  }, [problem]);
+    if (problemSaid) problemRef.current?.focus();
+  }, [problemSaid]);
 
   // Also when the button that was pressed is far below it.
   const refusalRef = useRef<HTMLParagraphElement>(null);
@@ -442,9 +553,16 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   const scroller = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const pickedId = picked && `${picked.date} ${picked.start} ${picked.instructorId}`;
+  useLayoutEffect(() => {
+    if (scroller.current) scroller.current.style.scrollPaddingBottom = `${(barRef.current?.offsetHeight ?? 0) + 8}px`;
+  });
+  // The keyboard came up: what is being typed in stays between it and the bar.
+  useEffect(() => {
+    const typing = document.activeElement;
+    if (free && typing && typing.matches('input, textarea') && scroller.current?.contains(typing)) typing.scrollIntoView({ block: 'nearest' });
+  }, [free]);
   useEffect(() => {
     if (!scroller.current) return;
-    scroller.current.style.scrollPaddingBottom = `${(barRef.current?.offsetHeight ?? 0) + 8}px`;
     if (pickedId) scroller.current.querySelector('[data-picked]')?.scrollIntoView({ block: 'nearest' });
   }, [pickedId, view, wide]);
 
@@ -460,7 +578,6 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   const shownTitle = shown && today ? (shown.week ? weekTitle(shown.week.start, shown.week.end, today) : weekTitle(shown.range.start, shown.range.end, today)) : '';
   const shownDay =
     [day, picked?.date, shown?.opensOn].find((d) => d && weekTimes.some((t) => t.date === d)) ?? weekTimes[0]?.date ?? '';
-  const paying = !moving && student;
 
   const said =
     view !== 'times' && ready ? ''
@@ -537,34 +654,40 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     </>
   );
   const weekNav = target && !missing && (
-    <WeekNav title={title} busy={times.busy} canGoBack={times.canGoBack} spread={!wide} onStep={(by) => { setNotice(null); times.step(by); }} />
+    <WeekNav title={title} busy={times.busy} canGoBack={times.canGoBack} spread={!wide} onStep={(by) => { if (unanswered) return; setNotice(null); times.step(by); }} />
   );
 
   const noteBox = (folded?: boolean) => <NoteForInstructor value={notes} onChange={setNotes} folded={folded} />;
   const priceChange = moving && cost !== ownPrice && (
-    <p className={`text-sm leading-[19px] text-tx-secondary ${WRAP}`}>
+    <p className={`text-sm leading-[1.1875rem] text-tx-secondary ${WRAP}`}>
       The price will be {formatMoney(cost)}. It is {formatMoney(ownPrice)} now.{' '}
       <button type="button" className={`${LINK} !text-sm`} onClick={() => openDetails(true)}>Change the price</button>
     </p>
   );
-  const problemLine = problem && (
-    <p ref={problemRef} tabIndex={-1} role="alert" className={`rounded-[18px] bg-status-danger-bg px-4 py-3 text-[15px] font-medium leading-5 text-status-danger-text focus:outline-none ${WRAP}`}>{problem}</p>
+  const problemLine = problemSaid && (
+    <p ref={problemRef} tabIndex={-1} role="alert" className={`rounded-[18px] bg-status-danger-bg px-4 py-3 text-[15px] font-medium leading-5 text-status-danger-text focus:outline-none ${WRAP}`}>{problemSaid}</p>
   );
-  const sendButton = (
-    <Button className={BIG} loading={save.isPending} disabled={!ready} onClick={send}>{moving ? 'Move the lesson' : 'Book lesson'}</Button>
+  const sendButton = moving ? (
+    <Button className={BIG} loading={save.isPending} disabled={!ready} onClick={() => send(null)}>Move the lesson</Button>
+  ) : unanswered ? (
+    <Button className={BIG} loading={looking} onClick={checkNow}>Check now</Button>
+  ) : picked ? (
+    <LessonPaymentButtons payment={paymentPart} ready={ready} sending={sending} onBook={send} />
+  ) : (
+    <Button className={BIG} disabled>Book the lesson</Button>
   );
   const stillLooking = picked && !ready && !missing && !times.failedToLoad && (
     <p className="text-[15px] text-tx-secondary">Checking that this time is still open.</p>
   );
-  const checks = (folded: boolean) => (
+  const checks = unanswered ? null : (
     <>
       {stillLooking}
       <PermitWarning warning={warning} />
-      {picked && <InstructorChoice options={picked.options} chosen={picked.instructorId} onChoose={chooseInstructor} heading={!wide} />}
+      {picked && <InstructorChoice options={picked.options} chosen={picked.instructorId} onChoose={chooseInstructor} />}
       {paying && <UnpaidFeeNote studentId={paying.id} />}
-      {paying && <PaymentNeededBanner student={paying} lessonCost={cost} />}
+      {paying && picked && <LessonPayment payment={paymentPart} />}
       {priceChange}
-      {noteBox(folded)}
+      {noteBox(true)}
     </>
   );
 
@@ -597,9 +720,9 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   );
   const movingFrom = existingLesson && (
     <div className={`page-card px-4 py-3 ${WRAP}`}>
-      <p className="text-sm leading-[19px] text-tx-secondary">Now booked</p>
-      <p className="text-base font-semibold leading-[22px] text-tx-primary">{when({ date: toDateOnlyString(existingLesson.date), start: existingLesson.startTime })}</p>
-      <p className="text-sm leading-[19px] text-tx-secondary">
+      <p className="text-sm leading-[1.1875rem] text-tx-secondary">Now booked</p>
+      <p className="text-base font-semibold leading-[1.375rem] text-tx-primary">{when({ date: toDateOnlyString(existingLesson.date), start: existingLesson.startTime })}</p>
+      <p className="text-sm leading-[1.1875rem] text-tx-secondary">
         {[existingLesson.instructorName ?? everyone?.find((i) => i.id === existingLesson.instructorId)?.fullName, starting?.place === 'home' ? 'home' : existingLesson.pickupAddress && shortAddress(existingLesson.pickupAddress)].filter(Boolean).join(', ')}
       </p>
     </div>
@@ -654,10 +777,12 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
                 {weekNav || <span />}
                 <div className="flex min-w-0 gap-2">
                   {menu}
-                  <Button variant="secondary" className={PILL} aria-haspopup="dialog" aria-label={`Lesson details: ${lengthWords(duration)}, ${what.split(', ')[1]}`} onClick={() => openDetails()}>
-                    {lengthWords(duration)}, {!address ? 'no address' : atHome ? 'home' : at?.place === 'saved' ? 'usual place' : 'another address'}
-                    <ChevronDown className="h-4 w-4" aria-hidden="true" />
-                  </Button>
+                  {!unanswered && (
+                    <Button variant="secondary" className={PILL} aria-haspopup="dialog" aria-label={`Lesson details: ${lengthWords(duration)}, ${what.split(', ')[1]}`} onClick={() => openDetails()}>
+                      {lengthWords(duration)}, {!address ? 'no address' : atHome ? 'home' : at?.place === 'saved' ? 'usual place' : 'another address'}
+                      <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  )}
                 </div>
                 {detailsPanel}
               </div>
@@ -671,9 +796,9 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
                 <div className={WRAP}>
                   <h3 className="text-xl font-semibold leading-7 text-tx-primary">{picked ? when(picked) : 'Pick a time'}</h3>
                   <p className="text-[15px] leading-5 text-tx-secondary">{what}</p>
-                  {!atHome && address && <p className="text-sm leading-[19px] text-tx-secondary">{shortAddress(address)}</p>}
+                  {!atHome && address && <p className="text-sm leading-[1.1875rem] text-tx-secondary">{shortAddress(address)}</p>}
                 </div>
-                {checks(true)}
+                {checks}
               </div>
               <div className="space-y-3 p-4 pt-2">
                 {problemLine}
@@ -690,11 +815,11 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
 
   const chosenName = slot?.instructorName;
   const bar =
-    view === 'booked' ? <BookedButtons onDone={close} onAnother={another} />
+    view === 'booked' ? <BookedButtons onDone={close} onAnother={another} onReceipt={booked?.payment ? () => window.open(`/payments/${booked.payment!.id}/receipt`, '_blank', 'noopener') : undefined} />
     : view === 'check' ? <>{problemLine}{sendButton}</>
     : view === 'times' && picked ? (
       <>
-        <p className={`px-1.5 text-base leading-[22px] text-tx-secondary ${WRAP}`}>
+        <p className={`px-1.5 text-base leading-[1.375rem] text-tx-secondary ${WRAP}`}>
           <strong className="font-semibold text-tx-primary">{when(picked)}</strong>{(!moving || picked.options.length === 1) && ` with ${chosenName}`}
         </p>
         {moving ? (
@@ -722,11 +847,11 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   const summary = (first: string, second: string | null) => (
     <div className="page-card flex items-center justify-between gap-3 py-2.5 pl-4 pr-3">
       <div className={WRAP}>
-        <p className="text-base font-semibold leading-[22px] text-tx-primary">{first}</p>
-        {second && <p className="text-sm leading-[19px] text-tx-secondary">{second}</p>}
-        {view === 'check' && !atHome && address && <p className="text-sm leading-[19px] text-tx-secondary">{shortAddress(address)}</p>}
+        <p className="text-base font-semibold leading-[1.375rem] text-tx-primary">{first}</p>
+        {second && <p className="text-sm leading-[1.1875rem] text-tx-secondary">{second}</p>}
+        {view === 'check' && !atHome && address && <p className="text-sm leading-[1.1875rem] text-tx-secondary">{shortAddress(address)}</p>}
       </div>
-      <button type="button" className={LINK} aria-label="Change the lesson details" onClick={() => openDetails()}>Change</button>
+      {!unanswered && <button type="button" className={LINK} aria-label="Change the lesson details" onClick={() => openDetails()}>Change</button>}
     </div>
   );
 
@@ -741,10 +866,10 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
             <Booked
               headingRef={heading}
               who={[name, stillToBook && `${stillToBook[0].toLowerCase()}${stillToBook.slice(1)}`].filter(Boolean).join(', ')}
-              rows={[
-                { name: 'When', value: when(booked.time) },
-                { name: 'Instructor', value: chosenName ?? '' },
-                { name: 'Pickup', value: atHome && address ? 'Home' : address ? shortAddress(address) : 'No address' },
+              rows={booked.attempt.rows}
+              money={[
+                ...(booked.payment ? [{ name: 'Paid today', value: `${dollars(booked.payment.amount)}, ${getPaymentMethodLabel(booked.payment.paymentMethod)}` }] : []),
+                ...(balance ? [{ name: 'Balance', value: balance.owed > 0 ? `${dollars(balance.owed)} owed` : balance.credit > 0 ? `${dollars(balance.credit)} credit` : 'Paid' }] : []),
               ]}
             />
           ) : (
@@ -776,7 +901,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
                   {told}
                   {toldMissing}
                   {failedToLoad}
-                  {checks(false)}
+                  {checks}
                 </div>
               )}
             </>

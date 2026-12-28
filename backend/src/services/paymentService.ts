@@ -221,7 +221,8 @@ export const resolveTargetEnrollmentForPayment = async (
   amount: number | undefined = undefined,
   dbQuery: typeof query = query
 ): Promise<string> => {
-  const activeEnrollment = await getActiveDriverTrainingEnrollment(studentId, tenantId);
+  const db = { query: dbQuery } as unknown as Queryable;
+  const activeEnrollment = await getActiveDriverTrainingEnrollment(studentId, tenantId, db);
   if (activeEnrollment) {
     return activeEnrollment.id;
   }
@@ -277,7 +278,7 @@ export const resolveTargetEnrollmentForPayment = async (
   // largest outstanding balance from the ONE shared calculation - never to
   // an already-settled enrollment where it would only become credit.
   if (!deRow || deRow.status !== 'active') {
-    const balances = await loadEnrollmentBalances(tenantId, { studentId }, { query: dbQuery } as unknown as Queryable);
+    const balances = await loadEnrollmentBalances(tenantId, { studentId }, db);
     const owing = [...balances.values()]
       .filter((b) => (b.summary.outstandingBalance ?? 0) > 0)
       .sort((a, b) => (b.summary.outstandingBalance ?? 0) - (a.summary.outstandingBalance ?? 0))[0];
@@ -490,6 +491,18 @@ export async function checkDuplicatePayment(
   return { isDuplicate: true, amount: parseFloat(result.rows[0].amount) };
 }
 
+/**
+ * For a payment saved in the transaction of its lesson (docs/ARCHITECTURE.md
+ * §127). Its own argument and not part of `data`, which POST /payments fills
+ * from the request.
+ */
+export interface PaymentInBooking {
+  /** The lesson's own program, so both always go to the same one. */
+  enrollmentId?: string;
+  /** Takes the ledger's work: a payment that is rolled back must leave no trace there. */
+  afterCommit?: (work: () => Promise<void>) => void;
+}
+
 export const createPayment = async (
   tenantId: string,
   data: any,
@@ -498,8 +511,10 @@ export const createPayment = async (
   // function, so every existing caller is unaffected (same behavior, no
   // signature break). Only a caller that needs this insert to participate
   // in a wider BEGIN/COMMIT (e.g. feeFlagService's batch-paid action)
-  // passes its own client here.
-  dbQuery: typeof query = query
+  // passes its own client here. Everything below then reads and writes
+  // through that client only (§127).
+  dbQuery: typeof query = query,
+  inBooking: PaymentInBooking = {}
 ): Promise<Payment> => {
   logger.info('Creating new payment', {
     tenantId,
@@ -522,7 +537,7 @@ export const createPayment = async (
       throw new AppError('Student not found or does not belong to this organization', 404);
     }
 
-    const targetEnrollmentId = await resolveTargetEnrollmentForPayment(
+    const targetEnrollmentId = inBooking.enrollmentId ?? await resolveTargetEnrollmentForPayment(
       tenantId,
       data.studentId,
       Boolean(data.lessonId),
@@ -560,7 +575,7 @@ export const createPayment = async (
     // this fallback exists only for callers that omit it entirely (e.g.
     // this file's own tests, or a future direct API caller).
     const paymentDate = data.date || await (async () => {
-      const tenantSettings = await getTenantSettings(tenantId);
+      const tenantSettings = await getTenantSettings(tenantId, { query: dbQuery } as unknown as Queryable);
       return tenantToday(resolveTenantTimezone(tenantSettings?.timezone));
     })();
 
@@ -595,20 +610,24 @@ export const createPayment = async (
     });
 
     // Anchor BDP_PAY action through the ledger seam (noop unless BSV_ENABLED)
-    try {
-      await ledger.recordPayment({
-        tenantId,
-        paymentId: payment.id,
-        amountCents: Math.round(payment.amount * 100),
-        method: payment.paymentMethod,
-      });
-    } catch (ledgerError) {
-      logger.warn('Ledger anchor failed (non-blocking)', {
-        tenantId,
-        paymentId: payment.id,
-        error: ledgerError instanceof Error ? ledgerError.message : String(ledgerError),
-      });
-    }
+    const anchor = async () => {
+      try {
+        await ledger.recordPayment({
+          tenantId,
+          paymentId: payment.id,
+          amountCents: Math.round(payment.amount * 100),
+          method: payment.paymentMethod,
+        });
+      } catch (ledgerError) {
+        logger.warn('Ledger anchor failed (non-blocking)', {
+          tenantId,
+          paymentId: payment.id,
+          error: ledgerError instanceof Error ? ledgerError.message : String(ledgerError),
+        });
+      }
+    };
+    if (inBooking.afterCommit) inBooking.afterCommit(anchor);
+    else await anchor();
 
     return payment;
   } catch (error) {

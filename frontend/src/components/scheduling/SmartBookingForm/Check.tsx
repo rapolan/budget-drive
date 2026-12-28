@@ -17,18 +17,18 @@ export const PermitWarning: React.FC<{ warning: { bold: string; rest: string } |
   );
 
 /** Everyone who is free at that time, in the server's order; one alone is just a name. */
-export const InstructorChoice: React.FC<{ options: RankedTimeSlot[]; chosen: string; onChoose: (id: string) => void; heading?: boolean }> = ({ options, chosen, onChoose, heading }) => {
+export const InstructorChoice: React.FC<{ options: RankedTimeSlot[]; chosen: string; onChoose: (id: string) => void }> = ({ options, chosen, onChoose }) => {
   const name = useId();
   // A time clicked on the calendar: nobody has worked out how far that is.
   const words = (slot: RankedTimeSlot) => (slot.proximityScore > 0 ? distanceWords(slot, options) : undefined);
   return (
     <fieldset className="min-w-0">
-      <legend className={heading ? 'mb-2 text-[17px] font-semibold text-tx-primary' : 'sr-only'}>Instructor</legend>
+      <legend className="sr-only">Instructor</legend>
       <div className="page-card overflow-hidden">
         {options.length === 1 ? (
           <div className={`px-4 py-3 ${WRAP}`}>
             <p className="text-[15px] font-semibold leading-5 text-tx-primary">{options[0].instructorName}</p>
-            {words(options[0]) && <p className="text-sm leading-[19px] text-tx-secondary">{words(options[0])}</p>}
+            {words(options[0]) && <p className="text-sm leading-[1.1875rem] text-tx-secondary">{words(options[0])}</p>}
           </div>
         ) : (
           options.map((slot) => (
@@ -65,28 +65,37 @@ export const NoteForInstructor: React.FC<{ value: string; onChange: (value: stri
   );
 };
 
-export const Booked: React.FC<{ who: string; rows: { name: string; value: string }[]; headingRef: React.RefObject<HTMLHeadingElement> }> = ({ who, rows, headingRef }) => (
-  <div className="pt-10">
+const Rows: React.FC<{ rows: { name: string; value: string }[]; className: string }> = ({ rows, className }) => (
+  <dl className={`page-card ${className}`}>
+    {rows.map(({ name, value }) => (
+      <div key={name} className="flex min-h-[49px] flex-wrap items-center justify-between gap-x-4 border-t border-edge px-4 py-2.5 text-base first:border-t-0">
+        <dt className="text-tx-secondary">{name}</dt>
+        <dd className={`font-semibold text-tx-primary ${WRAP}`}>{value}</dd>
+      </div>
+    ))}
+  </dl>
+);
+
+/** `money`: what was paid today and the balance, as the server says them (§127). */
+export const Booked: React.FC<{ who: string; rows: { name: string; value: string }[]; money: { name: string; value: string }[]; headingRef: React.RefObject<HTMLHeadingElement> }> = ({ who, rows, money, headingRef }) => (
+  <div className="pb-1 pt-10">
     <span aria-hidden="true" className="flex h-[60px] w-[60px] items-center justify-center rounded-full bg-status-success-bg text-status-success-text">
       <CheckMark className="h-7 w-7" strokeWidth={2.5} />
     </span>
     <h2 ref={headingRef} tabIndex={-1} className="mt-5 text-[32px] font-semibold leading-9 tracking-tight text-tx-primary focus:outline-none">Lesson booked</h2>
     <p className={`mt-1.5 text-base text-tx-secondary ${WRAP}`}>{who}</p>
-    <dl className="page-card mt-5">
-      {rows.map(({ name, value }) => (
-        <div key={name} className="flex min-h-[49px] flex-wrap items-center justify-between gap-x-4 border-t border-edge px-4 py-2.5 text-base first:border-t-0">
-          <dt className="text-tx-secondary">{name}</dt>
-          <dd className={`font-semibold text-tx-primary ${WRAP}`}>{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <Rows rows={rows} className="mt-5" />
+    {money.length > 0 && <Rows rows={money} className="mt-5" />}
   </div>
 );
 
 export const BIG = 'w-full !min-h-[52px] !text-base !font-semibold';
-export const BookedButtons: React.FC<{ onDone: () => void; onAnother: () => void }> = ({ onDone, onAnother }) => (
+export const BookedButtons: React.FC<{ onDone: () => void; onAnother: () => void; onReceipt?: () => void }> = ({ onDone, onAnother, onReceipt }) => (
   <div className="space-y-2.5">
     <Button className={BIG} onClick={onDone}>Done</Button>
-    <Button variant="secondary" className={`${BIG} !text-tx-primary`} onClick={onAnother}>Book another lesson</Button>
+    <div className="flex flex-wrap gap-2">
+      <Button variant="secondary" className={`${BIG} !w-auto flex-1 !text-tx-primary`} onClick={onAnother}>Book another</Button>
+      {onReceipt && <Button variant="secondary" className={`${BIG} !w-auto flex-1 !text-tx-primary`} onClick={onReceipt}>Receipt</Button>}
+    </div>
   </div>
 );
