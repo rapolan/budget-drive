@@ -26,6 +26,26 @@ export const refusedTimeMessage = (conflictType: string, fallbackMessage: string
   : TAKEN.has(conflictType) ? 'That time was just taken. Pick another one.'
   : getConflictMessage(conflictType, fallbackMessage);
 
+/** The same when several times were sent and none of them was free (§128). */
+export const refusedTimesMessage = (conflictTypes: string[], fallbackMessage: string): string => {
+  const [first = '', ...others] = [...new Set(conflictTypes)];
+  if (others.length > 0 || TAKEN.has(first)) return others.some((t) => !TAKEN.has(t)) || !TAKEN.has(first) ? 'These times are not free any more. Pick others.' : 'These times were just taken. Pick others.';
+  return first === 'vehicle_busy' ? 'No car is free at these times. Pick others.' : getConflictMessage(first, fallbackMessage);
+};
+
+const LEFT_OUT: Record<SchedulingConflict['type'], string> = {
+  instructor_busy: 'Somebody else just took it.',
+  vehicle_busy: 'No car is free then.',
+  student_busy: 'The student has another lesson then.',
+  buffer_violation: 'It is too close to another lesson.',
+  capacity_reached: "The instructor's day is full.",
+  outside_working_hours: "It is outside the instructor's hours.",
+  time_off: 'The instructor has time off then.',
+  student_daily_limit: 'The student has no more lessons free that day.',
+};
+/** Why one of several was not booked. null: it was looked up afterwards, and nobody knows. */
+export const leftOutReason = (conflictType: string | null): string => LEFT_OUT[conflictType as SchedulingConflict['type']] ?? "It wasn't free any more.";
+
 /**
  * Resolve a friendly conflict message from a structured conflictType when
  * available, falling back to the raw backend message for unknown/missing

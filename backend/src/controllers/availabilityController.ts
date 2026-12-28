@@ -317,7 +317,7 @@ export const findAvailableSlots = asyncHandler(async (req: Request, res: Respons
  */
 export const findRankedAvailableSlots = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = getTenantId(req);
-  const { studentId, pickupZip, duration, startDate, endDate, timePreference, instructorId, excludeLessonId } = req.body;
+  const { studentId, pickupZip, duration, startDate, endDate, timePreference, instructorId, excludeLessonId, picked } = req.body;
 
   const result = await schedulingService.findRankedAvailableSlots({
     tenantId,
@@ -329,6 +329,7 @@ export const findRankedAvailableSlots = asyncHandler(async (req: Request, res: R
     timePreference,
     instructorId,
     excludeLessonId,
+    picked,
   });
 
   res.json({

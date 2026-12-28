@@ -21,12 +21,15 @@ export interface BookingLockTarget {
 /**
  * The lock numbers, in the order they are taken. Sorted by the number itself,
  * not by the name: every booking then takes shared locks in the same order,
- * even if two names ever hashed to one number.
+ * even if two names ever hashed to one number. Those of several lessons (§128)
+ * are one sorted list, so two such bookings can't wait for each other.
  */
-export function bookingLockKeys(tenantId: string, { date, instructorId, studentId, vehicleIds }: BookingLockTarget): bigint[] {
-  const names = [`instructor:${instructorId}`, `student:${studentId}`, ...vehicleIds.map((id) => `vehicle:${id}`)];
+export function bookingLockKeys(tenantId: string, target: BookingLockTarget | BookingLockTarget[]): bigint[] {
+  const names = [target].flat().flatMap(({ date, instructorId, studentId, vehicleIds }) =>
+    [`instructor:${instructorId}`, `student:${studentId}`, ...vehicleIds.map((id) => `vehicle:${id}`)].map((name) => `${date}:${name}`)
+  );
   const keys = names.map((name) =>
-    createHash('sha256').update(`booking:${tenantId}:${date}:${name}`.toLowerCase()).digest().readBigInt64BE()
+    createHash('sha256').update(`booking:${tenantId}:${name}`.toLowerCase()).digest().readBigInt64BE()
   );
   return [...new Set(keys)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
@@ -68,7 +71,7 @@ export async function withTransaction<T>(work: (db: Queryable) => Promise<T>): P
  */
 export async function withBookingLocks<T>(
   tenantId: string,
-  target: BookingLockTarget,
+  target: BookingLockTarget | BookingLockTarget[],
   work: (db: Queryable) => Promise<T>
 ): Promise<T> {
   return withTransaction(async (db) => {

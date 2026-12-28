@@ -741,7 +741,7 @@ describe('booked', () => {
     school.rows = [student as never];
     await openForm({ preselectedStudent: student });
     await settle();
-    expect(form()).toHaveTextContent('4 lessons left, 7 hours');
+    expect(form()).toHaveTextContent('4 lessons left. Pick one time or more.');
     await bookThen(student, hours(3, 12, 3, { booked: 4 }));
     expect(form()).toHaveTextContent('Mia Minor, 3 lessons left to book, 5 hours');
     expect(form()).toHaveTextContent('WhenTue, Dec 29, 10:00 AMInstructorDana KimPickupHome');

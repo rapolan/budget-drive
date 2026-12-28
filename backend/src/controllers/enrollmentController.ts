@@ -13,6 +13,7 @@ import * as studentService from '../services/studentService';
 import * as transcriptService from '../services/transcriptService';
 import * as otherSchoolHoursService from '../services/otherSchoolHoursService';
 import * as adjustmentService from '../services/adjustmentService';
+import { MOST_LESSONS_AT_ONCE } from '../utils/bookingRules';
 import { checkPaymentStatus } from '../services/paymentStatusService';
 import { getTenantId } from '../middleware/tenantContext';
 
@@ -190,7 +191,8 @@ export const clearPaymentArrangement = asyncHandler(async (req: Request, res: Re
  *          - SmartBookingForm calls this for the numbers of its payment
  *          part: the price after the discount, the credit, and what is owed
  *          once the lesson is booked (docs/ARCHITECTURE.md §127). Never
- *          blocks a booking.
+ *          blocks a booking. With &count=2 to 10: for that many lessons of
+ *          this price, booked at once (§128).
  * @access  Private (Owner/Admin/Staff/Viewer)
  */
 export const getPaymentStatus = asyncHandler(async (req: Request, res: Response) => {
@@ -202,12 +204,17 @@ export const getPaymentStatus = asyncHandler(async (req: Request, res: Response)
     throw new AppError('lessonCost query parameter is required and must be a non-negative number', 400);
   }
 
+  const { count } = req.query;
+  if (count !== undefined && !(typeof count === 'string' && /^\d{1,2}$/.test(count) && Number(count) >= 1 && Number(count) <= MOST_LESSONS_AT_ONCE)) {
+    throw new AppError(`count must be a whole number from 1 to ${MOST_LESSONS_AT_ONCE}`, 400);
+  }
+
   const enrollment = await enrollmentService.getEnrollmentById(id, tenantId);
   if (!enrollment) {
     throw new AppError('Enrollment not found', 404);
   }
 
-  const paymentStatus = await checkPaymentStatus(tenantId, id, lessonCost);
+  const paymentStatus = await checkPaymentStatus(tenantId, id, lessonCost, count === undefined ? undefined : Number(count));
 
   res.json({
     success: true,

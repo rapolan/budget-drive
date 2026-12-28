@@ -335,6 +335,8 @@ export interface StudentProgress {
   hoursToBook?: number;
   lessonsToDo?: number;
   lessonsToBook?: number;
+  // The same in lessons of the length that was asked for (§128); only then.
+  lessonsToBookOfLength?: number;
   lessonsCompleted?: number;
   // Lessons track only: what happens to be booked, twice.
   lessonsBooked?: number;
@@ -1673,6 +1675,18 @@ export interface AvailabilityRequest {
   // SAME lesson's current slot (and day, for the per-day student limit) as
   // already-occupied. Omitted for every other caller (new bookings).
   excludeLessonId?: string;
+  // Times this student is about to book too (§128): they count like booked lessons.
+  picked?: PickedTime[];
+}
+
+/** A lesson that is picked in the booking form and not booked yet, on the school's clock (§128). */
+export interface PickedTime {
+  date: string;
+  /** HH:MM:SS */
+  startTime: string;
+  endTime: string;
+  instructorId: string;
+  pickupAddress?: string | null;
 }
 
 // A TimeSlot annotated with proximity info, for the ranked-slots endpoint
@@ -1706,6 +1720,8 @@ export interface RankedAvailabilityRequest {
   // field for the full reasoning. Threaded straight through to every
   // per-instructor findAvailableSlots call this makes.
   excludeLessonId?: string;
+  // See AvailabilityRequest.
+  picked?: PickedTime[];
 }
 
 // Result of a ranked-slots search

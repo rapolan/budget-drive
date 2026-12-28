@@ -214,6 +214,21 @@ export const createLesson = asyncHandler(async (req: Request, res: Response) => 
 });
 
 /**
+ * @route   POST /api/v1/lessons/several
+ * @desc    Books several lessons of one student, with one payment (§128)
+ * @access  Private (Owner/Admin/Staff)
+ */
+export const createSeveralLessons = asyncHandler(async (req: Request, res: Response) => {
+  const booked = await lessonService.createSeveralLessons(getTenantId(req), req.body, req.user?.userId);
+
+  res.status(201).json({
+    success: true,
+    data: booked,
+    message: `${booked.lessons.length} lesson(s) created successfully`,
+  });
+});
+
+/**
  * @route   PUT /api/v1/lessons/:id
  * @desc    Update lesson
  * @access  Private

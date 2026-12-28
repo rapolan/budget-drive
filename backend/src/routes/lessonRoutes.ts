@@ -21,6 +21,7 @@ import {
   validateOptionalOneOfQuery,
   validateOptionalUUIDQuery,
   validatePagingQuery,
+  validateSeveralLessons,
   validateLessonPayment,
 } from '../middleware/validate';
 import { CANCEL_REASONS } from '../utils/cancelReasons';
@@ -129,6 +130,15 @@ router.post(
   // Paid while booking (§127): the same roles as POST /payments.
   validateLessonPayment,
   lessonController.createLesson
+);
+
+// Several lessons of one student at once, with one payment (§128)
+router.post(
+  '/lessons/several',
+  officeWrite,
+  ...validateSeveralLessons,
+  validateLessonPayment,
+  lessonController.createSeveralLessons
 );
 
 // Mark lesson as completed

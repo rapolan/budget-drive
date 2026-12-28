@@ -86,6 +86,13 @@ export const lessonsForHours = (hours: number, standardLessonLengthMinutes: numb
   lessonsFor(Math.max(0, minutesOf(hours) - minutesElsewhere), standardLessonLengthMinutes);
 
 /**
+ * With what is still to book in lessons of this length too (§128): the booking
+ * form offers no more than that. Nothing is added without such a number.
+ */
+export const withLessonsOfLength = (progress: StudentProgress, lessonMinutes: number): StudentProgress =>
+  progress.hoursToBook === undefined ? progress : { ...progress, lessonsToBookOfLength: lessonsForHours(progress.hoursToBook, lessonMinutes) };
+
+/**
  * The minutes of the driving lessons with this status, down to the whole minute.
  * lessons.duration is a Postgres numeric and can arrive as a string: coerced, or
  * `+` would put the texts together instead of adding.

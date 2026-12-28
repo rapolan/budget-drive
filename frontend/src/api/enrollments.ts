@@ -170,11 +170,11 @@ export const enrollmentsApi = {
 
   // The numbers of the booking form's payment part (docs/ARCHITECTURE.md §127),
   // for a lesson of this price before any discount. Owner/admin/staff/viewer;
-  // instructors don't book and get 403 (§71).
-  getPaymentStatus: async (id: string, lessonCost: number) => {
+  // instructors don't book and get 403 (§71). `count`: for that many lessons (§128).
+  getPaymentStatus: async (id: string, lessonCost: number, count?: number) => {
     const response = await apiClient.get<ApiResponse<PaymentStatus>>(
       `/enrollments/${id}/payment-status`,
-      { params: { lessonCost } }
+      { params: { lessonCost, ...(count && { count }) } }
     );
     return response.data;
   },

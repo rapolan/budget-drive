@@ -154,6 +154,7 @@ O A S - -  POST /api/v1/lessons
 O A S - I  POST /api/v1/lessons/:id/cancel
 O A S - I  POST /api/v1/lessons/:id/complete
 O A S - I  POST /api/v1/lessons/:id/no-show
+O A S - -  POST /api/v1/lessons/several
 O A - - -  POST /api/v1/notifications/:id/retry
 O A S - -  POST /api/v1/notifications/process
 O A - - -  POST /api/v1/notifications/test

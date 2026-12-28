@@ -11,6 +11,7 @@ import { requireRole, allowRoles, NOT_INSTRUCTOR } from '../middleware/requireRo
 import {
   validateRequired,
   validateUUID,
+  validatePickedTimes,
   validateDateRangePair,
   validateNumeric,
   validateTimeFields,
@@ -223,6 +224,7 @@ router.post(
   validateRequired(['studentId', 'pickupZip', 'duration']),
   validateNumeric(['duration']),
   validateDateRangePair('startDate', 'endDate'),
+  validatePickedTimes,
   availabilityController.findRankedAvailableSlots
 );
 

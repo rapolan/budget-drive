@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import { Button } from '@/components/common';
 import { NumberInput } from '@/components/common/NumberInput';
@@ -6,9 +6,10 @@ import { FocusTrap } from '@/components/home/FocusTrap';
 import { useFormPart } from '@/hooks/useFormDialog';
 import { useVisibleArea } from '@/hooks/useVisibleArea';
 import type { Student } from '@/types';
-import { LENGTHS, lengthWords, shortAddress } from '@/utils/bookingTimes';
-import { homeAddress, ownPickupAddress, type Pickup } from '@/utils/studentPickupAddress';
-import { Choice, FIELD } from './parts';
+import { LENGTHS, lengthWords } from '@/utils/bookingTimes';
+import type { Pickup } from '@/utils/studentPickupAddress';
+import { FIELD, LABEL } from './parts';
+import { PickupChoice } from './PickupChoice';
 
 interface LessonDetailsProps {
   student: Student;
@@ -29,7 +30,7 @@ interface LessonDetailsProps {
   /** What an emptied box means. */
   emptyPrice: number;
   onPrice: (price: number) => void;
-  /** Absent when moving: a lesson keeps its number. */
+  /** Absent when moving, as a lesson keeps its number, and with several, which get theirs from the server (§128). */
   number?: { value: number | null; onChange: (value: number | null) => void };
   /** Where the note isn't beside the button that sends it: moving a lesson on a phone. */
   note?: React.ReactNode;
@@ -38,7 +39,6 @@ interface LessonDetailsProps {
   onClose: () => void;
 }
 
-const LABEL = 'mb-2 block text-[15px] font-semibold text-tx-primary';
 const pill = (chosen: boolean) =>
   `min-h-[44px] flex-1 basis-[88px] cursor-pointer rounded-full border px-3 py-2 text-center text-[15px] font-semibold has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-surface ${
     chosen ? 'border-primary bg-accent-soft text-primary' : 'border-edge-strong bg-surface text-tx-primary hover:bg-surface2'
@@ -73,21 +73,7 @@ export const LessonDetails: React.FC<LessonDetailsProps> = ({
   const nowhere = useRef<HTMLElement>(null);
   const free = useVisibleArea();
   const [more, setMore] = useState(startWithMore);
-  // What was typed is still there after looking at the other choices.
-  const [typed, setTyped] = useState(pickup.place === 'other' ? pickup.address : '');
-  const address = useRef<HTMLTextAreaElement>(null);
-  const [toAddress, setToAddress] = useState(false);
-  useEffect(() => {
-    if (toAddress) address.current?.focus();
-  }, [toAddress]);
-
-  const home = homeAddress(student);
-  const own = ownPickupAddress(student);
   const lengths = [...new Set([...LENGTHS, ownLength])].sort((a, b) => a - b);
-
-  const place = (which: Pickup['place'], title: string, at: string, text = shortAddress(at)) => (
-    <Choice name="booking-pickup" title={title} text={text} checked={pickup.place === which} onChoose={() => onPickup({ place: which, address: at })} />
-  );
 
   const content = (
     <FocusTrap
@@ -109,41 +95,7 @@ export const LessonDetails: React.FC<LessonDetailsProps> = ({
 
       {missing && <p data-missing className="mt-3 break-words rounded-2xl bg-status-warning-bg px-4 py-3 text-[15px] leading-5 text-status-warning-text">{missing}</p>}
 
-      <fieldset className="mt-4 min-w-0">
-        <legend className={LABEL}>Pickup</legend>
-        <div className="overflow-hidden rounded-[20px] border border-edge-strong">
-          {place('home', 'Home', home, home ? undefined : 'No address on file')}
-          {own && place('saved', 'Usual pickup place', own)}
-          {lastAddress && place('last', moving ? 'Where it is now' : 'Same as last time', lastAddress)}
-          <Choice
-            name="booking-pickup"
-            title="Another place"
-            text="Type an address"
-            checked={pickup.place === 'other'}
-            onChoose={() => {
-              onPickup({ place: 'other', address: typed });
-              setToAddress(true);
-            }}
-          />
-          {pickup.place === 'other' && (
-            <div className="px-3.5 pb-3.5">
-              <textarea
-                ref={address}
-                aria-label="Address of the other place"
-                placeholder="Street, city and ZIP code"
-                rows={2}
-                autoComplete="off"
-                value={pickup.address}
-                onChange={(e) => {
-                  setTyped(e.target.value);
-                  onPickup({ place: 'other', address: e.target.value });
-                }}
-                className={`${FIELD} resize-none py-2.5`}
-              />
-            </div>
-          )}
-        </div>
-      </fieldset>
+      <PickupChoice student={student} pickup={pickup} lastAddress={lastAddress} lastWords={moving ? 'Where it is now' : 'Same as last time'} onPickup={onPickup} />
 
       <div className="mt-5">
         <Pills name="booking-length" legend="Length" options={lengths.map((value) => ({ value, label: lengthWords(value) }))} value={duration} onChange={onDuration} />

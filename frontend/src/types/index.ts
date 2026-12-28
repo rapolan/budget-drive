@@ -187,6 +187,8 @@ export interface StudentProgress {
   hoursToBook?: number;
   lessonsToDo?: number;
   lessonsToBook?: number;
+  // The same in lessons of the length that was asked for (§128); only then.
+  lessonsToBookOfLength?: number;
   lessonsCompleted?: number;
   // Lessons track only: what happens to be booked, twice.
   lessonsBooked?: number;
@@ -842,6 +844,13 @@ export interface PaymentStatus {
   dueForLesson: number;
   /** What is paid above this stays as credit. More than owedAfter only after a write-off. */
   creditAbove: number;
+  /**
+   * Only when it was asked for several lessons (§128). `price` and `discount` are
+   * then of one lesson; owedAfter, dueForLesson, creditAbove and covered of all.
+   */
+  count?: number;
+  /** What is due when only the first of them is booked. */
+  dueForFirst?: number;
 }
 
 // =====================================================
@@ -1143,6 +1152,27 @@ export type BookedLesson = Lesson & {
   balance?: { owed: number; credit: number };
 };
 
+/** Several new lessons of one student at once (docs/ARCHITECTURE.md §128). */
+export interface CreateSeveralLessonsInput {
+  studentId: string;
+  duration: number;
+  /** Of each lesson, before any discount. */
+  cost: number;
+  notes: string | null;
+  lessons: { date: string; startTime: string; endTime: string; instructorId: string; pickupAddress: string | null }[];
+  payment?: LessonPaymentInput;
+}
+export interface BookedSeveral {
+  /** By date and time. */
+  lessons: Lesson[];
+  /** Not free any more, so not booked. */
+  leftOut: { date: string; startTime: string; instructorId: string; conflictType: string }[];
+  payment: { id: string; amount: number; paymentMethod: PaymentMethod } | null;
+  balance: { owed: number; credit: number };
+  /** What stays as credit because of the ones that were left out. */
+  keptAsCredit: number;
+}
+
 export interface CreateLessonInput {
   studentId: string;
   instructorId: string;
@@ -1334,6 +1364,9 @@ export interface FindRankedSlotsRequest {
   // shows as already-occupying its own current slot/day. Omitted for
   // every other caller (new bookings, "Book again").
   excludeLessonId?: string;
+  // Lessons that are picked and not booked yet (§128): they count as booked for
+  // the others. Left out, the answer is the same as ever.
+  picked?: { date: string; startTime: string; endTime: string; instructorId: string; pickupAddress: string | null }[];
 }
 
 export interface FindRankedSlotsResult {

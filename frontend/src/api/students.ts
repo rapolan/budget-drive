@@ -238,8 +238,9 @@ export const studentsApi = {
     return withNumbers(response.data.data!);
   },
 
-  getById: async (id: string) => {
-    const response = await apiClient.get<ApiResponse<Student>>(`/students/${id}`);
+  // `lessonMinutes`: with what is still to book in lessons of that length (§128).
+  getById: async (id: string, lessonMinutes?: number) => {
+    const response = await apiClient.get<ApiResponse<Student>>(`/students/${id}`, { params: { lessonMinutes } });
     return response.data;
   },
 
