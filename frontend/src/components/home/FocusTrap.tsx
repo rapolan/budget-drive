@@ -56,6 +56,8 @@ export const FocusTrap: React.FC<FocusTrapProps> = ({ label, onEscape, fallbackR
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === 'Escape' && onEscape && !event.defaultPrevented) {
       event.stopPropagation();
+      // In a search field Escape would also empty it.
+      event.preventDefault();
       onEscape();
       return;
     }

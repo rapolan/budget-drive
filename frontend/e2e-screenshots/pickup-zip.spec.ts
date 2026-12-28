@@ -60,8 +60,8 @@ for (const [label, viewport] of [
     await signIn(page);
     await page.goto('/lessons');
     await page.getByRole('button', { name: /^Book( a lesson)?$/ }).filter({ visible: true }).first().click();
-    await page.getByRole('textbox', { name: "Student's name, phone or email" }).fill(STUDENT_NAME);
-    await page.getByRole('button', { name: new RegExp(`^${STUDENT_NAME}`) }).click();
+    await page.getByRole('searchbox', { name: 'Find a student' }).fill(STUDENT_NAME);
+    await page.getByRole('dialog').getByRole('button', { name: new RegExp(`^${STUDENT_NAME}`) }).click();
     await page.locator('[data-time]').first().waitFor();
 
     // 1. Street number 12345, ZIP 92064: the ZIP is what is searched for.
@@ -84,7 +84,8 @@ for (const [label, viewport] of [
     await page.locator('[data-time]').last().click();
     const next = page.getByRole('button', { name: 'Continue' });
     if (await next.isVisible()) await next.click();
-    await expect(page.getByText('12345 Poway Rd, Poway').first()).toBeVisible();
+    // On a phone the row of the lesson has the first part only (§129).
+    await expect(page.getByText(/12345 Poway Rd/).first()).toBeVisible();
     await page.getByRole('button', { name: 'Book without payment', exact: true }).click();
     await page.getByRole('heading', { name: 'Lesson booked' }).waitFor();
     await page.screenshot({ path: `${OUT}-3-booked-${label}.png` });

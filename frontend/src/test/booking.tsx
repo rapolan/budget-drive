@@ -85,6 +85,20 @@ export async function openForm(props: Partial<React.ComponentProps<typeof SmartB
 export const press = (name: string | RegExp, inside: HTMLElement = document.body) => act(async () => fireEvent.click(within(inside).getByRole('button', { name })));
 export const type = (el: HTMLElement, value: string) => act(async () => { fireEvent.change(el, { target: { value } }); });
 export const choose = (name: string | RegExp) => act(async () => fireEvent.click(screen.getByRole('radio', { name })));
+/** The lesson details, from wherever they are: with one lesson on a phone's "Check and book" they are behind its "Change" (§129). */
+export const openDetails = async () => {
+  const direct = screen.queryByRole('button', { name: /^(Change the lesson details|Lesson details.*)$/ });
+  if (direct) return act(async () => fireEvent.click(direct));
+  await press(/^Change lesson 1/);
+  await press('Length, price and lesson number');
+};
+/** One of the free instructors: listed, or in the "Change" of the only lesson on a phone (§129). */
+export const chooseInstructor = async (name: string | RegExp) => {
+  if (screen.queryByRole('radio', { name })) return choose(name);
+  await press(/^Change lesson 1/);
+  await choose(name);
+  await press('Done');
+};
 /** "9:00 AM, 3 instructors, picked", as they are read out. */
 export const times = () => [...document.querySelectorAll('[data-time]')].map((el) => el.getAttribute('aria-label'));
 export const pick = async (name: string | RegExp) => {

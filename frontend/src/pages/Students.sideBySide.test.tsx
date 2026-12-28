@@ -701,7 +701,7 @@ describe('search', () => {
     school.answers['GET /guardians/g-Asha'] = guardian('Asha', '(555) 010-0009');
     await open();
     await isOpen('Jordan Vance');
-    await user().type(screen.getByRole('textbox', { name: 'Search students and guardians' }), 'the');
+    await user().type(screen.getByRole('searchbox', { name: 'Search students and guardians' }), 'the');
     await within(list()).findByText('Asha Lee');
   };
 

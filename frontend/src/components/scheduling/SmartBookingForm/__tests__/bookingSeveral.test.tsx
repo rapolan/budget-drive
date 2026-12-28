@@ -82,7 +82,7 @@ describe.each(BOTH)('picking times, at %ipx', (width) => {
     await open();
     expect(form()).toHaveTextContent('3 lessons left. Pick one time or more.');
     await press_(THU, /11:00 AM/);
-    expect(times().find((t) => /11:00 AM.*picked/.test(t!))).toMatch(/, picked$/);
+    expect(times().find((t) => /11:00 AM.*picked/.test(t!))).toMatch(/, picked, lesson 1$/);
     await press_(TUE, /10:00 AM/);
     expect(times().find((t) => /10:00 AM/.test(t!))).toMatch(/2 instructors, picked, lesson 1$/);
     if (!wide) await press(THU);
@@ -99,28 +99,30 @@ describe.each(BOTH)('picking times, at %ipx', (width) => {
     expect(times().find((t) => /11:00 AM.*picked/.test(t!))).toMatch(/picked, lesson 1$/);
   });
 
-  it('no more than what is left with this length; one more says why and changes nothing', async () => {
+  it('three at once (§129); one more says why and changes nothing', async () => {
     await open(mia(hours(2, 6, 1)));
     await pickTwo();
     await press_(WED, /5:00 PM/);
-    expect(times().filter((t) => /5:00 PM/.test(t!))[0]).not.toMatch(/picked/);
-    expect(form()).toHaveTextContent('Only 2 lessons are left to book.');
-    expect(status()).toContain('Only 2 lessons are left to book.');
-    if (!wide) expect(screen.getByTestId('booking-bar')).toHaveTextContent('2 lessons picked');
+    await press_(TUE, /2:00 PM/);
+    expect(times().filter((t) => /2:00 PM/.test(t!))[0]).not.toMatch(/picked/);
+    expect(form()).toHaveTextContent('Three lessons at once.');
+    expect(status()).toContain('Three lessons at once.');
+    if (!wide) expect(screen.getByTestId('booking-bar')).toHaveTextContent('3 lessons picked');
     // Taking one off makes room.
     await press_(TUE, /10:00 AM/);
-    expect(form()).not.toHaveTextContent('Only 2 lessons');
-    await press_(WED, /5:00 PM/);
-    if (!wide) expect(screen.getByTestId('booking-bar')).toHaveTextContent('2 lessons picked');
+    expect(form()).not.toHaveTextContent('Three lessons at once.');
+    await press_(TUE, /2:00 PM/);
+    if (!wide) expect(screen.getByTestId('booking-bar')).toHaveTextContent('3 lessons picked');
   });
 
-  it('without a number from the server: six', async () => {
+  it('without a number from the server: three too, and nothing about extra ones', async () => {
     setOpen(['28', '29', '30', '31'].map((d) => at(`2026-12-${d}`, '10:00')).concat(at('2027-01-01', '10:00'), at('2027-01-02', '10:00'), at('2026-12-28', '15:00')));
     await open(mia({ ...btw(1, 3, 'lessons'), dateOfBirth: '1990-01-01T00:00:00.000Z' }));
     expect(form()).toHaveTextContent('Pick one time or more.');
-    for (const day of [/December 28/, TUE, WED, THU, /January 1/, /January 2/]) await press_(day, /10:00 AM/);
+    for (const day of [/December 28/, TUE, WED]) await press_(day, /10:00 AM/);
     await press_(/December 28/, /3:00 PM/);
-    expect(form()).toHaveTextContent('6 lessons are the most at once.');
+    expect(form()).toHaveTextContent('Three lessons at once.');
+    expect(screen.queryByTestId('booking-extra')).toBeNull();
     expect(times().filter((t) => /3:00 PM/.test(t!))[0]).not.toMatch(/picked/);
   });
 
@@ -201,7 +203,7 @@ describe.each(BOTH)('picking times, at %ipx', (width) => {
     expect(rows()).toHaveLength(2);
   });
 
-  it('a longer length leaves fewer to book: the last ones go, and that is said', async () => {
+  it('a longer length leaves fewer to book: all stay, and what is extra is said (§129)', async () => {
     await open(mia(hours(2, 6, 1)), { prefilledDuration: 60 });
     await pickTwo();
     await press_(WED, /5:00 PM/);
@@ -210,9 +212,10 @@ describe.each(BOTH)('picking times, at %ipx', (width) => {
     await press('Show times');
     await settle();
     await settle();
-    expect(screen.getByTestId('booking-notice')).toHaveTextContent('Only 2 lessons are left to book with this length. Thu, Dec 31, 11:00 AM was taken off.');
+    expect(screen.queryByTestId('booking-notice')).toBeNull();
+    expect(screen.getByTestId('booking-extra')).toHaveTextContent('Mia has 2 lessons left. Lesson 3 is an extra one.');
     await toCheck();
-    expect(rows()).toHaveLength(2);
+    expect(rows()).toHaveLength(3);
   });
 
   it('the instructor menu changes what is shown, and takes no pick away', async () => {
@@ -249,12 +252,12 @@ describe.each(BOTH)('picking times, at %ipx', (width) => {
 });
 
 describe('on a phone', () => {
-  it('one pick: the bar as ever; two: how many and the days', async () => {
+  it('one pick: the time and who, and "Add lesson" (§129); two: how many and the days', async () => {
     await open();
     await press_(TUE, /10:00 AM/);
-    expect(screen.getByTestId('booking-bar')).toHaveTextContent('Tue, Dec 29, 10:00 AM with Dana KimContinue');
+    expect(screen.getByTestId('booking-bar')).toHaveTextContent('Tue, Dec 29, 10:00 AMwith DanaAdd lesson 2Continue');
     await press_(THU, /11:00 AM/);
-    expect(screen.getByTestId('booking-bar')).toHaveTextContent('2 lessons pickedTue and ThuContinue');
+    expect(screen.getByTestId('booking-bar')).toHaveTextContent('2 lessons pickedTue and ThuAdd lesson 3Continue');
     expect(button(/December 29/)).toHaveAccessibleName('Tuesday, December 29, 2 open times, lesson 1 picked');
     expect(button(/December 31/)).toHaveAccessibleName('Thursday, December 31, 1 open time, lesson 2 picked');
   });
@@ -272,7 +275,7 @@ describe('on a phone', () => {
     const leo = row('Leo Long', { ...mia(hours(0, 6, 3)), id: 's-leo-long', fullName: 'Leo Long', firstName: 'Leo', lastName: 'Long' });
     school.rows = [mia(hours(0, 6, 3)) as never, leo];
     school.people = ['Mia Minor', 'Leo Long'].map((name) => ({ type: 'student', id: `s-${name.toLowerCase().replace(' ', '-')}`, name, phone: null, email: null, status: 'active', archivedAt: null }));
-    const find = async (name: string) => { await type(screen.getByRole('textbox'), name); await settle(450); await settle(); await press(new RegExp(`^${name}`)); await settle(); };
+    const find = async (name: string) => { await type(screen.getByRole('searchbox'), name); await settle(450); await settle(); await press(new RegExp(`^${name}`)); await settle(); };
     await openForm();
     await find('Mia Minor');
     await pickTwo();
@@ -341,7 +344,7 @@ describe.each(BOTH)('"Check and book" with two, at %ipx', (width) => {
     expect(rows()[1]).toBe('2Thu, Dec 31, 11:00 AMDana Kim, homeChange');
   });
 
-  it('removing: the focus goes to the next one, and with one left it is today\'s screen and request', async () => {
+  it('removing: the focus goes to the next one, and with one left it is still a row (§129), and the request of one lesson', async () => {
     await open();
     await pickTwo();
     await press_(WED, /5:00 PM/);
@@ -354,9 +357,13 @@ describe.each(BOTH)('"Check and book" with two, at %ipx', (width) => {
     await press(/^Change lesson 1/);
     await press('Remove this lesson');
     await settle();
-    expect(screen.queryByRole('list', { name: 'Lessons' })).toBeNull();
-    expect(form().contains(document.activeElement)).toBe(true);
-    expect(document.activeElement!.tagName).toMatch(/^H[23]$/);
+    if (wide) {
+      expect(screen.queryByRole('list', { name: 'Lessons' })).toBeNull();
+      expect(document.activeElement!.tagName).toMatch(/^H[23]$/);
+    } else {
+      expect(rows()).toEqual(['1Thu, Dec 31, 11:00 AMDana Kim, homeChange']);
+      expect(button(/^Change lesson 1/)).toHaveFocus();
+    }
     expect(form()).toHaveTextContent('Lesson price $150');
     await click('Book without payment');
     expect(several()).toEqual([]);

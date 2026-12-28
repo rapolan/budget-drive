@@ -9,7 +9,7 @@ import type { FeeFlagHistoryEntry } from '@/api/feeFlags';
 import type { Lesson, Student, StudentProgress } from '@/types';
 import { calculateAge } from './age';
 import { getCloseOutReasonLabel } from './closeOutReasons';
-import { hoursCount, hoursLine, hoursReached, hoursWords, lessonsDone, lessonsLine } from './drivingHours';
+import { hoursCount, hoursLine, hoursReached, hoursWords, lessonsDone, lessonsLeft, lessonsLine, lessonsWords } from './drivingHours';
 import { feeKindLabel } from './feeFlagLabels';
 import { formatMoney } from './moneyFormat';
 import { isReadyToMarkComplete, isReadyToMarkDeComplete } from './studentActionEligibility';
@@ -86,6 +86,16 @@ function money({ balance, hasOutstandingFee, outstandingFeeAmount = 0 }: Overvie
   if (hasOutstandingFee) return feeDue(outstandingFeeAmount);
   if (balance && balance.credit > 0) return inCredit(balance.credit);
   return balance?.hasMoneyHistory && !balance.unknown ? 'Paid' : null;
+}
+
+/** Of somebody who has a lesson to book (§129): "3 lessons left, paid"; "Adult, no lesson booked". */
+export function toBookLine(student: OverviewStudent, today: string | null): string {
+  const left = lessonsLeft(student.progress);
+  // Something is on the calendar, but it is an older lesson that isn't a drive (§121).
+  const none = student.nextLesson ? 'no driving lesson booked' : 'no lesson booked';
+  const said = left !== null ? `${lessonsWords(left)} left` : isAdult(student, today) ? `Adult, ${none}` : capital(none);
+  const paid = money(student);
+  return paid ? `${said}, ${small(paid)}` : said;
 }
 
 /** The balance on the student's own page (§111), where an unpaid fee has a line of its own: never "Paid" beside one. */
@@ -277,7 +287,7 @@ export const contactedWords = (student: OverviewStudent): string =>
 /** Whose guardians to show with their numbers. Without a birth date: also. */
 export const mayHaveGuardians = (student: Student, today: string): boolean => (calculateAge(student.dateOfBirth, today) ?? 0) < 18;
 /** Known to be 18 or older; without a birth date: no. */
-const isAdult = (student: Student, today: string): boolean => (calculateAge(student.dateOfBirth, today) ?? 0) >= 18;
+const isAdult = (student: Student, today: string | null): boolean => (calculateAge(student.dateOfBirth, today) ?? 0) >= 18;
 export const isMinor = (student: Student, today: string): boolean => (calculateAge(student.dateOfBirth, today) ?? 18) < 18;
 
 /** "Sat, Jan 16, 9:00 AM": the day in full, for a page that shows more than this week. */

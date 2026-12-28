@@ -370,7 +370,7 @@ describe('open times on Home', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Open time/ }));
     const form = await screen.findByRole('dialog', { name: 'Book a lesson' });
     expect(form).toHaveTextContent('Who is the lesson for?');
-    fireEvent.change(within(form).getByRole('textbox'), { target: { value: 'New' } });
+    fireEvent.change(within(form).getByRole('searchbox'), { target: { value: 'New' } });
     fireEvent.click(await within(form).findByRole('button', { name: /^New Student/ }));
     await within(form).findByRole('heading', { name: 'Check and book' });
     expect(form).toHaveTextContent('Devon Ashby');

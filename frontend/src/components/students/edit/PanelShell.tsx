@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { ChevronLeft, X } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { FocusTrap } from '@/components/home/FocusTrap';
-import { useVisibleArea } from '@/hooks/useVisibleArea';
+import { roomFor, useVisibleArea } from '@/hooks/useVisibleArea';
 
 /** The panel itself: beside the page from 1024px up, over the whole screen below it. */
 export const PanelShell: React.FC<{ label: string; onEscape: () => void; onOutside: () => void; fallbackRef: React.RefObject<HTMLElement | null>; children: React.ReactNode }> = ({ label, onEscape, onOutside, fallbackRef, children }) => {
@@ -21,8 +21,9 @@ export const PanelShell: React.FC<{ label: string; onEscape: () => void; onOutsi
         label={label}
         onEscape={onEscape}
         fallbackRef={fallbackRef}
-        style={free && { bottom: free.bottom, ...(free.top > 0 && { top: free.top }) }}
-        className="absolute inset-x-0 bottom-0 top-[var(--env-banner-h,0px)] flex flex-col overflow-hidden bg-surface lg:bottom-4 lg:left-auto lg:right-4 lg:top-[calc(16px+var(--env-banner-h,0px))] lg:w-[440px] lg:rounded-[26px] lg:shadow-[0_12px_48px_rgba(11,18,32,0.28)]"
+        // It keeps its size: the keyboard lets what is under it show through (§129).
+        style={roomFor(free)}
+        className="absolute inset-x-0 bottom-0 top-[var(--env-banner-h,0px)] flex flex-col overflow-hidden bg-surface pb-[var(--free-bottom,0px)] pt-[var(--free-top,0px)] lg:bottom-4 lg:left-auto lg:right-4 lg:top-[calc(16px+var(--env-banner-h,0px))] lg:w-[440px] lg:rounded-[26px] lg:shadow-[0_12px_48px_rgba(11,18,32,0.28)]"
       >
         {children}
       </FocusTrap>
@@ -52,7 +53,7 @@ interface PanelFormProps {
 /** One page of the panel: its name, the fields that scroll, and the buttons that never do. */
 export const PanelForm: React.FC<PanelFormProps> = ({ title, of, formRef, onSubmit, onClose, onCancel, onBack, saving, save = 'Save', problem, hidden, children }) => (
   <form ref={formRef} onSubmit={onSubmit} noValidate autoComplete="off" hidden={hidden} className={hidden ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
-    <div className="flex items-start gap-1 pb-2 pl-[max(20px,env(safe-area-inset-left,0px))] pr-[max(12px,env(safe-area-inset-right,0px))] pt-[calc(16px+env(safe-area-inset-top,0px))] lg:pl-6 lg:pr-4">
+    <div className="flex items-start gap-1 pb-2 pl-[max(20px,env(safe-area-inset-left,0px))] pr-[max(12px,env(safe-area-inset-right,0px))] pt-[calc(16px+var(--page-safe-top,0px))] lg:pl-6 lg:pr-4">
       {onBack && (
         <Button variant="ghost" aria-label="Back to contact and address" onClick={onBack} className="-ml-3 !w-11 shrink-0 !px-0 !text-tx-primary">
           <ChevronLeft className="h-5 w-5" aria-hidden="true" />

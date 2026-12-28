@@ -6,6 +6,9 @@ import type { RankedTimeSlot } from '@/types';
 import { startTimes, type StartTime } from '@/utils/bookingTimes';
 import type { Pickup } from '@/utils/studentPickupAddress';
 
+/** The most that can be picked at once, for everybody (§129). The server takes more. */
+export const MOST_AT_ONCE = 3;
+
 /** A time that is picked, and everyone who is free then. */
 export interface Picked {
   date: string;
@@ -110,8 +113,8 @@ export function usePickedDays({ picks, studentId, zip, zipOf, addressOf, duratio
   };
 }
 
-/** Ten picks at most, each from two places: the list of what a memo depends on must not change its length. */
-const padded = <T,>(list: T[]): (T | undefined)[] => Array.from({ length: 20 }, (_, i) => list[i]);
+/** Each pick from two places at most: the list of what a memo depends on must not change its length. */
+const padded = <T,>(list: T[]): (T | undefined)[] => Array.from({ length: 2 * MOST_AT_ONCE }, (_, i) => list[i]);
 
 /** Wall-clock arithmetic within one day; the server's own end times are what is sent when booking. */
 function endOf(start: string, minutes: number): string {

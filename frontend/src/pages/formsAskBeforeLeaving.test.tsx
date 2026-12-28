@@ -91,7 +91,7 @@ const FORMS: Record<string, Form> = {
   },
   'Book a lesson': {
     form: (close) => <SmartBookingForm onCancel={close} onBookingComplete={close} />,
-    name: 'Book a lesson', field: () => screen.getByRole('textbox', { name: "Student's name, phone or email" }), typed: 'Mia', empty: '',
+    name: 'Book a lesson', field: () => screen.getByRole('searchbox', { name: 'Find a student' }), typed: 'Mia', empty: '',
     save: '', request: 'POST /lessons', cancel: false,
   },
 };
@@ -478,7 +478,7 @@ describe('booking a lesson, step by step', () => {
     await phoneBack();
     expect(question()).toBeNull();
     expect(last()).toBeNull();
-    expect(screen.getByRole('button', { name: /^10:00 AM.*picked$/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^10:00 AM.*picked, lesson 1$/ })).toBeInTheDocument();
     await settle();
     await phoneBack();
     expect(question()).toBeInTheDocument();

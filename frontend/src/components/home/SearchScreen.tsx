@@ -36,8 +36,8 @@ export const SearchScreen: React.FC<{
         onEscape={onClose}
         fallbackRef={fallbackRef}
         startRef={inputRef}
-        className="search-screen absolute inset-x-0 top-0 mx-auto h-full max-w-2xl"
-        style={free ? { top: free.top, height: free.height } : undefined}
+        className="search-screen absolute inset-x-0 bottom-0 top-[var(--env-banner-h,0px)] mx-auto max-w-2xl"
+        style={free ? { top: `calc(${free.top}px + var(--env-banner-h, 0px))`, height: `calc(${free.height}px - var(--env-banner-h, 0px))`, bottom: 'auto' } : undefined}
       >
         <StudentSearch
           screen={{

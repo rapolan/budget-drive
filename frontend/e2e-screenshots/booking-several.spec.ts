@@ -6,7 +6,7 @@ import { formProblems as problems } from './formProblems';
 
 /**
  * Several lessons at once, with one payment (docs/ARCHITECTURE.md §128, TESTING.md
- * §2.170) in a real browser: every width, light and dark, 200% text, six lessons,
+ * §2.170) in a real browser: every width, light and dark, 200% text, three lessons (the most at once, §129),
  * the keyboard alone; then booked for real as owner, admin and staff, with a time
  * that is taken meanwhile and with the answer lost, held against what was saved.
  *
@@ -82,25 +82,24 @@ const pickWeek = async (page: Page, weekdays: number[]) => { const at: string[] 
 
 for (const width of [320, 375, 768, 1024, 1366, 1920])
   for (const text of [100, 200])
-    test(`${width}px, ${text}% text, six lessons: everything fits, and the buttons stay in sight`, async ({ browser }) => {
+    test(`${width}px, ${text}% text, three lessons: everything fits, and the buttons stay in sight`, async ({ browser }) => {
       for (const [name, scheme] of [['Olga Sixfold', 'light'], [LONG, 'dark']] as const) {
         const page = await open(browser, ids[name], { width, text, scheme });
         await weeksOn(page, 1);
-        await pickWeek(page, [1, 2, 3, 4, 5]);
+        await pickWeek(page, [3, 4]);
         await weeksOn(page, 1);
         await pickOn(page, 1);
         expect(await problems(page), 'the times').toEqual([]);
         await shot(page, `fit-times-${width}-${text}-${scheme}`);
-        // The seventh is one too many.
-        if (await button(page, 'Continue').count()) await expect(page.getByTestId('booking-bar')).toContainText('6 lessons picked');
+        if (await button(page, 'Continue').count()) await expect(page.getByTestId('booking-bar')).toContainText('3 lessons picked');
         await goOn(page);
-        await expect(page.getByRole('list', { name: 'Lessons' }).getByRole('listitem')).toHaveCount(6);
+        await expect(page.getByRole('list', { name: 'Lessons' }).getByRole('listitem')).toHaveCount(3);
         await expect(page.getByTestId('lesson-payment').getByRole('radiogroup', { name: 'Amount' }).getByRole('radio')).toHaveCount(4);
         await choose(page, 'Zelle');
         expect(await problems(page), 'check and book').toEqual([]);
-        for (const b of [/^Record \$900 and book 6 lessons$/, 'Book without payment']) await expect(button(page, b)).toBeInViewport({ ratio: 1 });
+        for (const b of [/^Record \$450 and book 3 lessons$/, 'Book without payment']) await expect(button(page, b)).toBeInViewport({ ratio: 1 });
         await shot(page, `fit-check-${width}-${text}-${scheme}`);
-        await page.getByRole('button', { name: /^Change lesson 6/ }).click();
+        await page.getByRole('button', { name: /^Change lesson 3/ }).click();
         await page.locator('label').filter({ hasText: 'Another place' }).click();
         expect(await problems(page), 'change').toEqual([]);
         await shot(page, `fit-change-${width}-${text}-${scheme}`);
@@ -108,18 +107,17 @@ for (const width of [320, 375, 768, 1024, 1366, 1920])
       }
     });
 
-test('a laptop of 1366x768 with four lessons: both buttons in sight, the part above them scrolls', async ({ browser }) => {
+test('a laptop of 1366x768 with three lessons: both buttons in sight, and the note can be reached', async ({ browser }) => {
   const page = await open(browser, ids['Olga Sixfold'], { width: 1366 });
   await weeksOn(page, 1);
-  await pickWeek(page, [1, 2, 4, 5]);
+  await pickWeek(page, [1, 2, 4]);
   await goOn(page);
   for (const b of ['Choose how they paid', 'Book without payment']) await expect(button(page, b)).toBeInViewport({ ratio: 1 });
   const note = button(page, 'Add a note for the instructor');
   await note.scrollIntoViewIfNeeded();
   await expect(note).toBeInViewport({ ratio: 1 });
-  await expect(page.getByRole('button', { name: /^Change lesson 1/ })).not.toBeInViewport({ ratio: 1 });
   for (const b of ['Choose how they paid', 'Book without payment']) await expect(button(page, b)).toBeInViewport({ ratio: 1 });
-  await shot(page, 'four-1366');
+  await shot(page, 'three-1366');
   await page.close();
 });
 

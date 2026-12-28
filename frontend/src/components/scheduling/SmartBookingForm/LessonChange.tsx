@@ -3,11 +3,10 @@ import { X } from 'lucide-react';
 import { Button } from '@/components/common';
 import { FocusTrap } from '@/components/home/FocusTrap';
 import { useFormPart } from '@/hooks/useFormDialog';
-import { useVisibleArea } from '@/hooks/useVisibleArea';
 import type { RankedTimeSlot, Student } from '@/types';
 import type { Pickup } from '@/utils/studentPickupAddress';
 import { BIG, InstructorChoice } from './Check';
-import { LABEL, WRAP } from './parts';
+import { LABEL, LINK, PhoneSheet, SHEET, WRAP } from './parts';
 import { PickupChoice } from './PickupChoice';
 
 interface Props {
@@ -24,17 +23,18 @@ interface Props {
   /** Shut: what was chosen goes to the form, all at once, so that it is looked up once. */
   onDone: (instructorId: string, pickup: Pickup) => void;
   onRemove: () => void;
+  /** With only one: to what is the same for all lessons, once this one's choices are in the form. */
+  onMore?: (instructorId: string, pickup: Pickup) => void;
 }
 
-/** "Change" of one of several lessons: who, where, or not at all (docs/ARCHITECTURE.md §128). */
-export const LessonChange: React.FC<Props> = ({ title, when, student, wide, options, instructorId, pickup, lastAddress, onDone, onRemove }) => {
+/** "Change" of a lesson that is picked: who, where, or not at all (docs/ARCHITECTURE.md §128, §129). */
+export const LessonChange: React.FC<Props> = ({ title, when, student, wide, options, instructorId, pickup, lastAddress, onDone, onRemove, onMore }) => {
   const [who, setWho] = useState(instructorId);
   const [where, setWhere] = useState(pickup);
   const done = () => onDone(who, where);
   // The phone's Back closes this first, and keeps what was chosen, as the lesson details do.
   useFormPart({ dirty: false, onClose: done });
   const nowhere = useRef<HTMLElement>(null);
-  const free = useVisibleArea();
 
   const content = (
     <FocusTrap
@@ -44,7 +44,7 @@ export const LessonChange: React.FC<Props> = ({ title, when, student, wide, opti
       className={
         wide
           ? 'absolute inset-x-2 top-2 z-20 max-h-[calc(100%-16px)] scroll-pb-40 overflow-y-auto overscroll-contain rounded-[22px] border border-edge bg-surface p-4 shadow-[0_12px_48px_rgba(11,18,32,0.28)]'
-          : 'frame-sheet relative max-h-[92%] w-full max-w-[600px] overflow-y-auto overscroll-contain rounded-t-[26px] bg-surface px-[18px] pt-[18px]'
+          : SHEET
       }
     >
       <div className="flex items-start justify-between gap-2">
@@ -61,6 +61,7 @@ export const LessonChange: React.FC<Props> = ({ title, when, student, wide, opti
         <InstructorChoice options={options} chosen={who} onChoose={setWho} />
       </div>
       <PickupChoice student={student} pickup={where} lastAddress={lastAddress} lastWords="Same as last time" onPickup={setWhere} />
+      {onMore && <button type="button" className={`${LINK} mt-3 text-left`} onClick={() => onMore(who, where)}>Length, price and lesson number</button>}
       <div className={`mt-5 space-y-2.5 ${wide ? 'sticky -bottom-4 -mx-4 -mb-4 bg-surface px-4 pb-4 pt-3' : ''}`}>
         <Button onClick={done} className={BIG}>Done</Button>
         <Button variant="secondary" onClick={onRemove} className={`${BIG} !text-status-danger-text`}>Remove this lesson</Button>
@@ -74,9 +75,6 @@ export const LessonChange: React.FC<Props> = ({ title, when, student, wide, opti
       {content}
     </>
   ) : (
-    <div className="fixed inset-0 z-20 flex items-end justify-center" style={free && { top: free.top, bottom: free.bottom }}>
-      <div className="absolute inset-0 bg-black/40" data-testid="change-backdrop" onMouseDown={(e) => e.preventDefault()} onClick={done} />
-      {content}
-    </div>
+    <PhoneSheet backdrop="change-backdrop" onOutside={done}>{content}</PhoneSheet>
   );
 };

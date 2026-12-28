@@ -5,6 +5,7 @@ import { Search } from 'lucide-react';
 import { searchApi } from '@/api';
 import { Button } from '@/components/common/Button';
 import { useDebounce } from '@/hooks/useDebounce';
+import { SEARCH_FIELD } from '@/utils/searchField';
 import type { PersonSearchResult } from '@/types';
 
 /**
@@ -49,6 +50,7 @@ export const StudentSearch: React.FC<{
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === 'Escape') {
       if (screen) return; // closes the screen
+      event.preventDefault(); // the browser would empty the box as well
       if (showing) setOpen(false);
       else setText('');
       return;
@@ -72,7 +74,7 @@ export const StudentSearch: React.FC<{
       <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-tx-primary" aria-hidden="true" />
       <input
         ref={screen?.inputRef}
-        type="text"
+        {...SEARCH_FIELD}
         role="combobox"
         aria-label="Find a student"
         aria-expanded={showing && Boolean(results?.length)}
@@ -80,7 +82,6 @@ export const StudentSearch: React.FC<{
         aria-autocomplete="list"
         aria-activedescendant={showing && results?.length ? `${id}-${active}` : undefined}
         placeholder="Find a student"
-        autoComplete="off"
         value={text}
         onChange={(event) => {
           setText(event.target.value);

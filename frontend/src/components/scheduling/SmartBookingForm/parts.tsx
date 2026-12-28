@@ -1,5 +1,6 @@
 import React from 'react';
 import { ChevronDown } from 'lucide-react';
+import { roomFor, useVisibleArea } from '@/hooks/useVisibleArea';
 
 /** Small things more than one step of the booking form draws (docs/ARCHITECTURE.md §117). */
 
@@ -39,5 +40,18 @@ export const InstructorMenu: React.FC<MenuProps> = ({ shown, options, value, onC
         <option key={id} value={id}>{label}</option>
       ))}
     </select>
+  </div>
+);
+
+export const SHEET = 'frame-sheet relative max-h-full w-full max-w-[600px] overflow-y-auto overscroll-contain rounded-t-[26px] bg-surface px-[18px] pt-[18px]';
+/** Something from the bottom of the screen, over the form. Its backdrop and its own background go on under the keyboard; what is in it stays above (§129). */
+export const PhoneSheet: React.FC<{ backdrop: string; onOutside: () => void; children: React.ReactNode }> = ({ backdrop, onOutside, children }) => (
+  <div
+    className="fixed inset-0 z-20 flex items-end justify-center pb-[var(--free-bottom,0px)] pt-[calc(28px+var(--env-banner-h,0px)+var(--page-safe-top,0px)+var(--free-top,0px))]"
+    style={roomFor(useVisibleArea())}
+  >
+    <div className="absolute inset-0 bg-black/40" data-testid={backdrop} onMouseDown={(e) => e.preventDefault()} onClick={onOutside} />
+    <div aria-hidden="true" className="absolute inset-x-0 bottom-0 mx-auto h-[var(--free-bottom,0px)] max-w-[600px] bg-surface" />
+    {children}
   </div>
 );

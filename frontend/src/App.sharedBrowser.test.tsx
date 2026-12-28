@@ -151,7 +151,7 @@ const forms = {
     request: 'POST /lessons',
     async fill() {
       await click((await screen.findAllByRole('button', { name: 'Book a lesson' }))[0]);
-      const search = await screen.findByRole('textbox', { name: "Student's name, phone or email" });
+      const search = await screen.findByRole('searchbox', { name: 'Find a student' });
       await userEvent.setup().type(search, 'Olive');
       await click(await within(await screen.findByRole('list', { name: 'Students' })).findByRole('button', { name: new RegExp(PRIVATE) }));
       await click(await screen.findByRole('button', { name: /10:00 AM/ }));

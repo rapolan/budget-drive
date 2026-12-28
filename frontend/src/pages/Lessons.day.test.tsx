@@ -404,7 +404,7 @@ describe('open times', () => {
   );
 
   const forNewStudent = async (form: HTMLElement) => {
-    fireEvent.change(within(form).getByRole('textbox'), { target: { value: 'New' } });
+    fireEvent.change(within(form).getByRole('searchbox'), { target: { value: 'New' } });
     fireEvent.click(await within(form).findByRole('button', { name: /^New Student/ }));
     await within(form).findByRole('heading', { name: 'Check and book' });
   };

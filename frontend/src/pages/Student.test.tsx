@@ -701,10 +701,10 @@ describe('there and back', () => {
     school.rows = [nora()];
     school.people = [{ type: 'student', id: 's-nora-hayes', name: 'Nora Hayes', email: null, phone: null, archivedAt: null }];
     openAt(pages, '/students');
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Search students and guardians' }), { target: { value: 'nora' } });
+    fireEvent.change(await screen.findByRole('searchbox', { name: 'Search students and guardians' }), { target: { value: 'nora' } });
     await press(await screen.findByRole('button', { name: /^Nora Hayes/ }));
     await press(await screen.findByRole('button', { name: 'Back' }));
-    expect(await screen.findByRole('textbox', { name: 'Search students and guardians' })).toHaveValue('nora');
+    expect(await screen.findByRole('searchbox', { name: 'Search students and guardians' })).toHaveValue('nora');
     await waitFor(() => expect(screen.getByRole('button', { name: /^Nora Hayes/ })).toHaveFocus());
   });
 

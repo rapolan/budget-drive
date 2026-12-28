@@ -30,6 +30,7 @@ import { useSessionState } from '@/hooks/useSessionState';
 import { useSideStudent, type KeptOpen } from '@/hooks/useSideStudent';
 import { useStudentForms } from '@/components/students/overview/useStudentForms';
 import { useStudentOverview } from '@/hooks/useStudentOverview';
+import { SEARCH_FIELD } from '@/utils/searchField';
 import { cardView, studentName, type Viewer } from '@/utils/studentCards';
 
 type View = 'cards' | 'side' | 'list';
@@ -420,11 +421,10 @@ const StudentList: React.FC = () => {
       <div className={`flex min-h-[44px] min-w-0 flex-1 items-center gap-3 rounded-full border border-edge-strong bg-surface/60 pl-4 pr-1 text-tx-primary focus-within:ring-2 focus-within:ring-primary ${side ? '' : 'lg:max-w-[340px]'}`}>
         <Search className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
         <input
-          type="text"
+          {...SEARCH_FIELD}
           aria-label="Search students and guardians"
-          placeholder={wide && !side ? 'Student, parent, phone or email' : 'Student, parent or phone'}
+          placeholder="Student or parent"
           value={term}
-          autoComplete="off"
           onChange={(e) => setTerm(e.target.value)}
           className="-my-px h-[44px] min-w-0 flex-1 border-none bg-transparent text-base text-tx-primary outline-none placeholder:text-tx-secondary focus:ring-0 lg:text-[15px]"
         />

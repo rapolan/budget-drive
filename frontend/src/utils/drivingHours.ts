@@ -5,6 +5,7 @@
  */
 import type { Student, StudentProgress } from '@/types';
 import { calculateAge } from './age';
+import { listed } from './bookingTimes';
 import { formatHours } from './formatHours';
 
 /** "1 hour", "1.5 hours". */
@@ -89,4 +90,19 @@ export function shortHours(progress: StudentProgress | undefined, student: Pick<
   if (!student.dateOfBirth) words.push('The date of birth is missing.');
   else if (progress.hoursRequired && age !== null && age < 18) words.push(`A minor can't get the DMV certificate before ${hoursWords(progress.hoursRequired)}.`);
   return { words, button: `Complete with ${hoursLine(progress)}` };
+}
+
+/**
+ * More picked than is left to book (§129): "Mia has 1 lesson left." and "Lesson 2 is
+ * an extra one." It is only said, and only with a number from the server: null otherwise.
+ */
+export function extraWords(progress: StudentProgress | undefined, picked: number, name: string): { bold: string; rest: string } | null {
+  if (picked === 0 || progress?.track !== 'hours' || !progress.hoursRequired) return null;
+  const left = progress.hoursToBook ? lessonsLeft(progress) : 0;
+  if (left === null || picked <= left) return null;
+  if (left === 0) {
+    return { bold: hoursReached(progress) ? 'All hours are done.' : 'All hours are booked.', rest: picked === 1 ? 'This is an extra lesson.' : 'These are extra lessons.' };
+  }
+  const extra = Array.from({ length: picked - left }, (_, i) => String(left + i + 1));
+  return { bold: `${name} has ${lessonsWords(left)} left.`, rest: extra.length === 1 ? `Lesson ${extra[0]} is an extra one.` : `Lessons ${listed(extra)} are extra ones.` };
 }

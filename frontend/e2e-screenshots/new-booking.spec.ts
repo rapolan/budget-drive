@@ -133,8 +133,14 @@ for (const [width, height] of [[375, 812], [768, 1024], [1024, 768], [1280, 720]
       await page.waitForTimeout(200);
       expect(await measure(page)).toEqual(FINE);
       await shot('check');
-      await page.getByRole('button', { name: /lesson details/i }).first().click();
-      await page.getByRole('button', { name: /^More/ }).last().click();
+      if (wide) {
+        await page.getByRole('button', { name: /lesson details/i }).first().click();
+        await page.getByRole('button', { name: /^More/ }).last().click();
+      } else {
+        // One lesson is a row; the details, with "More" open, are behind its "Change" (§129).
+        await button(page, /^Change lesson 1/).click();
+        await button(page, 'Length, price and lesson number').click();
+      }
       await page.waitForTimeout(200);
       expect(await measure(page)).toEqual(FINE);
       await shot('details');
@@ -156,8 +162,10 @@ for (const [width, height] of [[375, 812], [1366, 768]] as const)
     // With no student: who first, from the server's own search.
     await page.goto('/lessons');
     await page.getByRole('button', { name: /^Book( a lesson)?$/ }).filter({ visible: true }).first().click();
-    const search = page.getByRole('textbox', { name: "Student's name, phone or email" });
-    await expect(search).toBeFocused();
+    const search = page.getByRole('searchbox', { name: 'Find a student' });
+    // Below 1024px the keyboard stays shut (§129).
+    if (wide) await expect(search).toBeFocused();
+    else await expect(search).not.toBeFocused();
     await search.fill(fullName);
     await page.getByRole('button', { name: new RegExp(`^${fullName}`) }).click();
     await expect(times(page).first()).toBeVisible();
@@ -172,7 +180,7 @@ for (const [width, height] of [[375, 812], [1366, 768]] as const)
     await times(page).first().focus();
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
-    const first = (await page.locator('[data-time][aria-label$="picked"]').getAttribute('data-time'))!;
+    const first = (await page.locator('[data-time][aria-label*=", picked"]').getAttribute('data-time'))!;
     await go();
     await button(page, 'Add a note for the instructor').click();
     await page.getByRole('textbox', { name: 'Note for the instructor' }).fill('Gate code 12');
@@ -203,7 +211,7 @@ for (const [width, height] of [[375, 812], [1366, 768]] as const)
     await button(page, 'The week after').click();
     await expect(page.getByTestId('times-busy')).toHaveCount(0);
     await times(page).first().click();
-    const third = (await page.locator('[data-time][aria-label$="picked"]').getAttribute('data-time'))!;
+    const third = (await page.locator('[data-time][aria-label*=", picked"]').getAttribute('data-time'))!;
     await button(page, 'Move the lesson').dblclick();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     const moved = (await saved()).find((l) => l.id === lessonId)!;

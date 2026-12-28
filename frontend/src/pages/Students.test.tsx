@@ -23,7 +23,7 @@ const user = () => userEvent.setup();
 const press = (el: HTMLElement) => user().click(el);
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const open = (state?: object) => openStudents(StudentsPage, state);
-const search = () => screen.getByRole('textbox', { name: 'Search students and guardians' });
+const search = () => screen.getByRole('searchbox', { name: 'Search students and guardians' });
 
 const JANE = { id: 'guardian-1', tenantId: 't', firstName: 'Jane', lastName: 'Doe', email: 'jane@example.com', phone: null, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' };
 
