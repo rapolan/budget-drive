@@ -29,6 +29,8 @@ const FOCUS = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-inset 
  * when the open times arrive. In px at 100% text.
  */
 const threeLines = () => (window.matchMedia('(min-width: 1280px)').matches ? 91 : 99);
+/** The least width of a day with "Feb 1" and "10 open" beside each other. Narrower, as with large text, it keeps three lines and the page scrolls. */
+const BESIDE = 100;
 
 /**
  * Whether the weeks are too low for three lines, so that every day is drawn in
@@ -48,7 +50,7 @@ function useLowRows(weeks: number, wide: boolean) {
       if (body.offsetHeight === 0) return;
       const room = Math.floor(body.getBoundingClientRect().height) - (main.scrollHeight - main.clientHeight);
       const text = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1;
-      setLow(room < weeks * threeLines() * text);
+      setLow(room < weeks * threeLines() * text && body.offsetWidth / 7 >= BESIDE * text);
     };
     measure();
     if (typeof ResizeObserver === 'undefined') return;

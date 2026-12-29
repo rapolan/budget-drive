@@ -5499,7 +5499,7 @@ Before, Month with six weeks was 123px too tall at 1280x593 and 75px at 1366x641
 
 - The table is drawn as a grid, so that the weeks share the height equally (`auto-rows-fr`). It has its roles written out (`table`, `row`, `cell`), because a table that isn't drawn as one is no table to some screen readers.
 - **Two forms, one for the whole month.** Three lines as before (number; lessons; "2 to mark" and "9 open"; the bar), or, when a week is too low for that, two: the number with "9 open", "Full" and "2 to mark" beside it, then the lessons, then the bar. Words, sizes, colors and labels are the same.
-- `useLowRows` chooses. The room there really is = the height of the weeks less what `<main>` scrolls. That is the same number in both forms, so it can't go back and forth, and it doesn't look at what is in a day, so nothing moves when the open times arrive. Three lines need 91px a week, 99px below 1280px (the last line can wrap), times the size of the text. The card's padding must stay the same in both forms.
+- `useLowRows` chooses. The room there really is = the height of the weeks less what `<main>` scrolls. That is the same number in both forms, so it can't go back and forth, and it doesn't look at what is in a day, so nothing moves when the open times arrive. Three lines need 91px a week, 99px below 1280px (the last line can wrap), times the size of the text. A day too narrow for two things beside each other (large text) keeps three lines, and the page scrolls. The card's padding must stay the same in both forms.
 - A phone keeps its own form, and the page scrolls clear of the floating bar.
 
 ### Week and Day

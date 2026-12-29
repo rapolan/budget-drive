@@ -221,8 +221,8 @@ for (const size of [[1366, 641], [1920, 945]] as const)
   });
 
 test('Month that can\'t fit (200% text, or a very low window): the page scrolls, and nothing is cut off', async ({ browser }) => {
-  for (const [size, text] of [[[1366, 641], 200], [[1920, 945], 200], [[1280, 400], 100]] as const) {
-    const page = await calendar(browser, 'Month', { size, bar: true, text, school: { today: '2027-01-14', perDay: 12, free: 9, toMark: 12, many: 6 } });
+  for (const [size, text] of [[[1024, 768], 200], [[1024, 768], 150], [[1366, 641], 200], [[1920, 945], 200], [[1280, 400], 100]] as const) {
+    const page = await calendar(browser, 'Month', { size, bar: true, text, school: { today: '2027-01-14', perDay: 12, free: 10, toMark: 12, many: 6 } });
     const { down, side } = await scrolls(page);
     // A big monitor has room for it even so.
     if (size[0] < 1920) expect(down).toBeGreaterThan(0);

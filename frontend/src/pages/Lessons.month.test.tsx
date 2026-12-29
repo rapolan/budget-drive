@@ -296,13 +296,14 @@ describe('open times', () => {
 
 describe('the height of the weeks (§131)', () => {
   // jsdom has no layout: the page has room for `room` px of weeks, and says how much it scrolls.
-  const roomFor = (room: number, text = 16) => {
+  const roomFor = (room: number, text = 16, wide = 1456) => {
     const rows = 600;
     const rect = HTMLElement.prototype.getBoundingClientRect;
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(rows);
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       return this.tagName === 'TBODY' ? ({ ...rect.call(this), height: rows } as DOMRect) : rect.call(this);
     });
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(wide);
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(1000);
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000 + rows - room);
     document.documentElement.style.fontSize = `${text}px`;
@@ -337,6 +338,11 @@ describe('the height of the weeks (§131)', () => {
     const body = await inMain(today, name);
     expect(body).toHaveAttribute('data-form', form);
     expect(forms().size).toBe(1);
+  });
+
+  it('a day too narrow for two things in one line keeps three', async () => {
+    roomFor(545, 32, 1399);
+    expect(await inMain()).toHaveAttribute('data-form', 'three-lines');
   });
 
   it('two lines say and do the same as three', async () => {
