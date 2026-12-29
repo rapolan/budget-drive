@@ -35,9 +35,9 @@ export const DayCard: React.FC<DayCardProps> = ({ shown, today, waiting, countOf
 
   const name = shown === today ? 'Today' : longDay(shown);
   return (
-    <section ref={ref} aria-label={name} aria-busy={waiting || undefined} className="page-card min-w-0">
+    <section ref={ref} aria-label={name} aria-busy={waiting || undefined} className="page-card flex min-h-0 min-w-0 flex-col">
       <WeekStrip dates={datesOf(weekOf(shown))} shown={shown} today={today} countOf={countOf} onPick={onPick} onStep={onStep} />
-      <div className="flex items-center gap-x-3 px-4">
+      <div className="flex shrink-0 items-center gap-x-3 px-4">
         <h2 className={shown === today ? 'sr-only' : 'pt-2 text-lg font-semibold leading-6 tracking-[-0.01em] text-tx-primary'}>{name}</h2>
         {note && <p className="pt-2 text-sm leading-6 text-tx-secondary">{note}</p>}
         {shown !== today && (

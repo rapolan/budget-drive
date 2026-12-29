@@ -1,6 +1,7 @@
 import React from 'react';
 import type { ReviewQueueLesson } from '@/api/dashboard';
 import { Button } from '@/components/common/Button';
+import { ScrollCard } from './ListCard';
 import type { MarkAction } from '@/hooks/useLessonStatusActions';
 import { format12Hour, formatShortDate, toDateOnlyString } from '@/utils/timeFormat';
 
@@ -22,7 +23,7 @@ const ACTIONS: { action: MarkAction; label: string }[] = [
 
 /** From 1024px: every lesson that ended and was never marked (docs/ARCHITECTURE.md §104). */
 export const ToMark: React.FC<ToMarkProps> = ({ lessons, today, shown, canMark, onMark }) => (
-  <div className="page-card divide-y divide-edge">
+  <ScrollCard>
     <ul aria-label="Lessons to mark" className="divide-y divide-edge">
       {lessons.slice(0, shown).map((lesson) => {
         const date = toDateOnlyString(lesson.date);
@@ -54,5 +55,5 @@ export const ToMark: React.FC<ToMarkProps> = ({ lessons, today, shown, canMark, 
         );
       })}
     </ul>
-  </div>
+  </ScrollCard>
 );

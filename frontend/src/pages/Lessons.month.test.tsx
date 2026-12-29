@@ -294,6 +294,65 @@ describe('open times', () => {
   });
 });
 
+describe('the height of the weeks (§131)', () => {
+  // jsdom has no layout: the page has room for `room` px of weeks, and says how much it scrolls.
+  const roomFor = (room: number, text = 16) => {
+    const rows = 600;
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(rows);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.tagName === 'TBODY' ? ({ ...rect.call(this), height: rows } as DOMRect) : rect.call(this);
+    });
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(1000);
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000 + rows - room);
+    document.documentElement.style.fontSize = `${text}px`;
+  };
+  afterEach(() => (document.documentElement.style.fontSize = ''));
+  const forms = () => new Set(screen.getAllByRole('cell').map((cell) => within(cell).getByRole('button').className));
+  const inMain = async (...at: Parameters<typeof month>) => {
+    const main = document.createElement('main');
+    document.body.append(main);
+    const [today = THURSDAY, name = 'January 2027'] = at;
+    school.tenantNow = schoolNow(today, '13:15');
+    sessionStorage.setItem('lessons-view-mode', 'month');
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter><LessonsPage /></MemoryRouter>
+      </QueryClientProvider>,
+      { container: main }
+    );
+    await table(name);
+    await quiet();
+    return document.querySelector('tbody')!;
+  };
+
+  it.each([
+    // The laptop of these tests is wider than 1280px: 91px a week.
+    ['six weeks with room for three lines', THURSDAY, 'January 2027', 546, 16, 'three-lines'],
+    ['six weeks without', THURSDAY, 'January 2027', 545, 16, 'two-lines'],
+    ['four weeks need less', '2026-02-10', 'February 2026', 364, 16, 'three-lines'],
+    ['larger text needs more', '2026-02-10', 'February 2026', 364, 32, 'two-lines'],
+  ])('%s', async (_name, today, name, room, text, form) => {
+    roomFor(room, text);
+    const body = await inMain(today, name);
+    expect(body).toHaveAttribute('data-form', form);
+    expect(forms().size).toBe(1);
+  });
+
+  it('two lines say and do the same as three', async () => {
+    school.hours = [works('i-dana', 4), works('i-dana', 5)];
+    school.slots = [slot('i-dana', FRIDAY, '10:15', '12:15')];
+    school.lessons = [lessonOn(THURSDAY, 'Over O', '10:15', '12:15'), lessonOn(FRIDAY, 'A B', '08:00', '10:00')];
+    roomFor(400);
+    expect(await inMain()).toHaveAttribute('data-form', 'two-lines');
+    expect(lines('January 14, 2027')).toEqual(['14', '1 lesson', '1 to mark', 'Full']);
+    expect(lines('January 15, 2027')).toEqual(['15', '1 lesson', '1 open']);
+    expect(day('January 15, 2027')).toHaveAccessibleName('Friday, January 15, 2027, 1 lesson. 1 open time. Open this day');
+    fireEvent.click(day('January 15, 2027'));
+    expect(title()).toBe('Fri, Jan 15');
+  });
+});
+
 describe('"Full" only when it is certain', () => {
   // All of it true: tomorrow, one lesson, Dana works Fridays, nothing open.
   beforeEach(() => {

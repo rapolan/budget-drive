@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronLeft, Loader2, X } from 'lucide-react';
 import { enrollmentsApi, instructorsApi, lessonsApi, studentsApi } from '@/api';
 import { Button } from '@/components/common';
+import { MoreBelow, useMoreBelow } from '@/components/common/MoreBelow';
 import { PageGlow } from '@/components/layout/PageGlow';
 import { useTenant } from '@/contexts/TenantContext';
 import { useFormDialog } from '@/hooks/useFormDialog';
@@ -757,6 +758,8 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   }, [problemSaid]);
 
   const panelHeading = useRef<HTMLHeadingElement>(null);
+  const panelScroller = useRef<HTMLDivElement>(null);
+  const moreInPanel = useMoreBelow(panelScroller);
   useEffect(() => {
     const id = focusNext.current;
     if (!id) return;
@@ -1123,7 +1126,8 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   };
   const [head, under] = heads[view];
   const headWords = (
-    <div className={WRAP}>
+    // Beside each other in a low laptop window.
+    <div className={`${WRAP} low:flex low:min-h-[44px] low:flex-wrap low:items-center low:gap-x-3`}>
       <h2 ref={heading} tabIndex={-1} className="text-[26px] font-semibold leading-8 tracking-tight text-tx-primary focus:outline-none">{head}</h2>
       {(under || progress?.track === 'hours') && <p className="min-h-5 text-[15px] leading-5 text-tx-secondary">{under}</p>}
     </div>
@@ -1145,8 +1149,9 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
 
   if (wide) {
     return dialog(
-      <div ref={shell} data-modal className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-        <div data-booking-window className="flex h-[min(calc(100dvh-48px),860px)] w-full max-w-[1300px] flex-col overflow-hidden rounded-[30px] bg-surface p-4 pl-6 shadow-[0_12px_48px_rgba(11,18,32,0.28)]">
+      // Its padding keeps it clear of the TEST bar; the window is as high as what is left (§131).
+      <div ref={shell} data-modal className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4 pb-6 pt-[calc(24px+var(--env-banner-h,0px))] low:pb-2 low:pt-[calc(8px+var(--env-banner-h,0px))]">
+        <div data-booking-window className="flex h-full max-h-[860px] w-full max-w-[1300px] flex-col overflow-hidden rounded-[30px] bg-surface p-4 pl-6 low:py-3 shadow-[0_12px_48px_rgba(11,18,32,0.28)]">
           {status}
           <div className="flex items-start justify-between gap-4">
             {headWords}
@@ -1156,7 +1161,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
             </div>
           </div>
           {refusalBox && <div className="mt-3">{refusalBox}</div>}
-          <div className="mt-3 flex min-h-0 flex-1 gap-6">
+          <div className="mt-3 flex min-h-0 flex-1 gap-6 low:mt-2 low:gap-5">
             <div className="flex min-w-0 flex-1 flex-col">
               {movingFrom && <div className="mb-3 max-w-md rounded-[22px] border border-edge">{movingFrom}</div>}
               <div className="relative flex min-h-[44px] flex-wrap items-center justify-between gap-3 pb-2">
@@ -1178,24 +1183,27 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
                 {openTimes}
               </div>
             </div>
-            <section aria-label={moving ? 'Check and move' : 'Check and book'} className="relative flex w-[360px] shrink-0 flex-col rounded-[26px] bg-appbg">
-              <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain p-4">
-                <div className={rows ? 'flex flex-wrap items-baseline justify-between gap-x-3' : WRAP}>
-                  <h3 ref={panelHeading} tabIndex={-1} className="text-xl font-semibold leading-7 text-tx-primary focus:outline-none">{rows ? lessonsWords(picks.length) : picked ? when(picked) : 'Pick a time'}</h3>
-                  {rows ? (
-                    left !== null && left > picks.length && <p className="text-sm leading-[1.1875rem] text-tx-secondary">{left - picks.length} more to book</p>
-                  ) : (
-                    <>
-                      <p className="text-[15px] leading-5 text-tx-secondary">{what}</p>
-                      {!atHome && address && <p className="text-sm leading-[1.1875rem] text-tx-secondary">{shortAddress(address)}</p>}
-                    </>
-                  )}
+            <section aria-label={moving ? 'Check and move' : 'Check and book'} className="relative flex w-[360px] shrink-0 flex-col rounded-[26px] bg-appbg low:w-[384px]">
+              <div className="relative flex min-h-0 flex-1 flex-col">
+                <div ref={panelScroller} className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain p-4 low:space-y-2 low:px-3 low:pb-2 low:pt-2">
+                  <div className={rows ? 'flex flex-wrap items-baseline justify-between gap-x-3' : WRAP}>
+                    <h3 ref={panelHeading} tabIndex={-1} className="text-xl font-semibold leading-7 text-tx-primary focus:outline-none low:leading-6">{rows ? lessonsWords(picks.length) : picked ? when(picked) : 'Pick a time'}</h3>
+                    {rows ? (
+                      left !== null && left > picks.length && <p className="text-sm leading-[1.1875rem] text-tx-secondary">{left - picks.length} more to book</p>
+                    ) : (
+                      <>
+                        <p className="text-[15px] leading-5 text-tx-secondary">{what}</p>
+                        {!atHome && address && <p className="text-sm leading-[1.1875rem] text-tx-secondary">{shortAddress(address)}</p>}
+                      </>
+                    )}
+                  </div>
+                  {rows}
+                  {extraBox}
+                  {checks}
                 </div>
-                {rows}
-                {extraBox}
-                {checks}
+                {moreInPanel && <MoreBelow on="appbg" />}
               </div>
-              <div className="space-y-3 p-4 pt-2">
+              <div className="shrink-0 space-y-3 p-4 pt-2 low:space-y-2 low:px-3 low:pb-3 low:pt-2">
                 {problemLine}
                 {sendButton}
               </div>

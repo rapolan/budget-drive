@@ -7,6 +7,10 @@ export default {
   darkMode: 'class',
   theme: {
     extend: {
+      // Pages without the app's frame (Login, Privacy...): as high as the
+      // window, less the staging TEST bar, which the body's padding already
+      // keeps free (docs/ARCHITECTURE.md section 131). Production has no bar.
+      minHeight: { screen: 'calc(100vh - var(--env-banner-h, 0px))' },
       colors: {
         // Main buttons: near-black in light, near-white in dark, the same at
         // every school (docs/ARCHITECTURE.md section 99).
@@ -129,5 +133,9 @@ export default {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // `low:` a laptop window that is not high enough for everything at its usual
+    // distance (docs/ARCHITECTURE.md section 131). Only space and layout change.
+    ({ addVariant }) => addVariant('low', '@media (min-width: 1280px) and (max-height: 860px)'),
+  ],
 }

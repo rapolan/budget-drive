@@ -266,6 +266,8 @@ export const LessonsPage: React.FC = () => {
     />
   );
   const pickView = (next: CalendarView) => go({ view: next });
+  /** A calendar on a laptop: the page is as high as the window (§131). */
+  const fits = wide && dated;
 
   const failed = (lessonsQuery.isError && !lessons) || (instructorsQuery.isError && !instructors);
   const ready = Boolean(shown && lessons && instructors && !(canWrite && hoursQuery.isLoading));
@@ -364,7 +366,7 @@ export const LessonsPage: React.FC = () => {
 
   return (
     <>
-      <div ref={pageRef} tabIndex={-1} className="space-y-[18px] focus:outline-none" aria-busy={waiting || undefined}>
+      <div ref={pageRef} tabIndex={-1} className={`space-y-[18px] focus:outline-none ${fits ? 'fit-page' : ''}`} aria-busy={waiting || undefined}>
         {wide ? (
           <PageHeader
             title="Lessons"
@@ -421,8 +423,8 @@ export const LessonsPage: React.FC = () => {
             onBook={book}
           />
         ) : (
-          <div className={beside && openItem ? 'grid grid-cols-[minmax(0,1fr)_340px] items-start gap-[18px]' : ''}>
-            <div className="min-w-0">
+          <div className={fits ? `grid flex-[1_0_auto] ${beside && openItem ? 'grid-cols-[minmax(0,1fr)_340px] gap-[18px]' : 'grid-cols-[minmax(0,1fr)]'}` : ''}>
+            <div className={fits ? 'flex min-w-0 flex-col' : 'min-w-0'}>
               {calendar}
               {openTimes.failed && ready && <p className="px-1 pt-2 text-sm text-tx-secondary">Open times couldn&apos;t be loaded</p>}
             </div>
@@ -431,7 +433,8 @@ export const LessonsPage: React.FC = () => {
                 ref={panelRef}
                 tabIndex={-1}
                 aria-label="Lesson details"
-                className="rounded-[22px] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                // As high as the calendar, never higher: what is longer scrolls in it.
+                className="h-0 min-h-full overflow-y-auto overscroll-contain rounded-[22px] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 {details}
               </section>

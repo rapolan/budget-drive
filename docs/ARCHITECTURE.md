@@ -2091,7 +2091,7 @@ Each screen's own test file gained a `(fix/date-display)` block for **America/Lo
 - Cap a scrolling popup with `max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh]`.
 - Give inner `overflow-y-auto` boxes `overscroll-contain`, and rows that slide sideways `overscroll-x-contain` (§114).
 
-`min-h-screen` on the standalone pages outside the shell is fine. It is a minimum height on a page that scrolls the document normally.
+`min-h-screen` on the standalone pages outside the shell is fine. It is a minimum height on a page that scrolls the document normally, and since §131 it leaves out the TEST bar.
 
 ## 64. Login sessions: 12-hour tokens, checked on every request, cancellable everywhere (fix/session-tokens)
 
@@ -4219,7 +4219,7 @@ The view and the instructor are kept for the session (`lessons-view-mode`, `less
 
 - `useOpenTimes` returns `loaded`: false while loading, after a failure, and while the times are still those of another range (`keepPreviousData`). An empty list means "none" only when `loaded`.
 - Open times are asked for the month **on screen**, which stays complete until the next month's lessons are here. So one month's numbers never stand under another's name, and a month only passed through costs no find-slots.
-- Rows have a height of their own (`rowHeight`), so nothing moves when open times arrive. Six weeks fit 1366x768; rows grow to 140px.
+- From 1024px the weeks share the height the page leaves them (§131), so the month always fits; too low for three lines, every day has two. Nothing moves when open times arrive.
 - A day opened from January's sheet may be in February. `monthLeft` remembers January, and Month goes back to it as long as January's sheet shows the day Day is on; further away it is that day's own month.
 - The day's label says it all: full date, lessons, completed, no-show, cancelled, to mark, and "6 open times", "Nearly full, 2 open times" or "Full, no open times". The bar is hidden from screen readers.
 
@@ -5477,6 +5477,62 @@ The list of instructors in the panel on the right is gone. One lesson is a row l
 **Not changed:** which times are open, their order, prices, payments, roles, and what is sent for the same choice (`whoTeaches.test.tsx` and `requestBodies.test.tsx` hold it). No migration, no new dependency, nothing on the server.
 
 Tests: TESTING.md §2.172.
+
+---
+
+## 131. Fit the screen (fix/fit-the-screen)
+
+**The rule the owner agreed:**
+- **A calendar always fits the screen:** nothing cut off, and no empty space below it on a big monitor.
+- **Lists scroll.**
+- **The main button of a screen or window is always visible.**
+
+Before, Month with six weeks was 123px too tall at 1280x593 and 75px at 1366x641, 18px more with the TEST bar, and stopped growing at 140px a week on a big monitor. Home was up to 180px too tall. The heights were made of `100dvh` less a fixed number, and the TEST bar (§88) was not in that number.
+
+### How a page fits (from 1024px)
+
+- `.fit-page` (`index.css`), directly in `<main>`, is as high as `<main>` and a column. What is in it shares the height that is left: real layout, no numbers to keep up to date. The legend, a notice or the TEST bar takes its height and the calendar gets the rest.
+- It is never lower than its content needs. Then `<main>` scrolls as on every other page (§63), and nothing overlaps.
+- Lessons (Day, Week, Month) and Home have it. List and all other pages don't: they are lists.
+
+### Month
+
+- The table is drawn as a grid, so that the weeks share the height equally (`auto-rows-fr`). It has its roles written out (`table`, `row`, `cell`), because a table that isn't drawn as one is no table to some screen readers.
+- **Two forms, one for the whole month.** Three lines as before (number; lessons; "2 to mark" and "9 open"; the bar), or, when a week is too low for that, two: the number with "9 open", "Full" and "2 to mark" beside it, then the lessons, then the bar. Words, sizes, colors and labels are the same.
+- `useLowRows` chooses. The room there really is = the height of the weeks less what `<main>` scrolls. That is the same number in both forms, so it can't go back and forth, and it doesn't look at what is in a day, so nothing moves when the open times arrive. Three lines need 91px a week, 99px below 1280px (the last line can wrap), times the size of the text. The card's padding must stay the same in both forms.
+- A phone keeps its own form, and the page scrolls clear of the floating bar.
+
+### Week and Day
+
+- The card goes down to the end of the page. More rows than fit scroll in it, with the days or hours and the names still in view.
+- In Day the blocks share the height, from 92px to 140px each. The lesson's details beside it are as high as the calendar and scroll in themselves.
+
+### Home
+
+- Lists keep their own height as long as there is room. With less, the day, "To mark" and "Needs you" get lower and scroll, each in its own card (`ScrollCard`) with the heading in view. From 1600px the next day gets lower before today does.
+- Never lower than three instructors and two rows of a list (`.home-room` in `index.css`, in rem). Less than that and the page scrolls: with larger text, a lower window, or while "Getting Started" or a notice stands above it.
+- These cards don't have `overscroll-contain` (§63), so that at their end the wheel moves a page that does scroll.
+
+### "There is more below"
+
+`common/MoreBelow.tsx`: a small arrow at the lower edge of a card that goes on, because many computers show no scroll bar and a row can end exactly at the edge. It takes no presses and says nothing to a screen reader. Week, Day, Home and the panel of the booking window have it.
+
+### The booking window (from 1280px)
+
+- Its height is what is left under the TEST bar. Before, it had 4px of space under the bar.
+- **`low:`** (`tailwind.config.js`) is a laptop window up to 860px high. There the window goes closer to the edges, title and "3 lessons left" stand on one line, spaces are smaller, the panel is 384px instead of 360px, and four amounts stand beside each other. Every button and field stays at least 44px high and text keeps its size.
+- At 1366x641, also with the TEST bar, and with 1, 2 or 3 lessons, all amounts, six payment methods and both buttons are in sight, also with a permit warning. "Add a note" can be below it. An unpaid fee, a typed amount or a discount notice can still make the panel scroll. The buttons are outside the part that scrolls.
+
+Before and after, with the TEST bar: [Month 1280x593](screenshots/fit-month-1280x593.webp), [1366x641](screenshots/fit-month-1366x641.webp), [1920x945](screenshots/fit-month-1920x945.webp) and [390x664](screenshots/fit-month-390x664.webp), [Home 1366x641](screenshots/fit-home-1366x641.webp), [booking 1366x641](screenshots/fit-booking-2-lessons-1366x641.webp).
+
+### For new code
+
+- A height made of `100vh`, `100dvh` or `h-screen` must count `--env-banner-h`. `src/__tests__/windowHeight.test.ts` runs in the GitHub checks and fails when it doesn't; its few exceptions each have a reason. Better is `.fit-page`.
+- `min-h-screen` counts it by itself (`tailwind.config.js`). In production there is no bar and it is `100vh` as before.
+
+**Not changed:** counts, words, open times, what a press does, amounts, payment methods and their order, what is sent, permissions. No migration, no new dependency, nothing on the server.
+
+Tests: TESTING.md §2.173.
 
 ---
 

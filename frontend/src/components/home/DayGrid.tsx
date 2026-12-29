@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Check } from 'lucide-react';
 import { Button } from '@/components/common/Button';
+import { MoreBelow, useMoreBelow } from '@/components/common/MoreBelow';
 import { format12Hour } from '@/utils/timeFormat';
 import { LOOK } from './lessonLook';
 import { pickupCity } from '@/utils/lessonsCalendar';
@@ -85,6 +86,7 @@ export const DayGrid: React.FC<DayGridProps> = ({ lessons, time, canMark, onOpen
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const nowRef = useRef<HTMLDivElement>(null);
+  const more = useMoreBelow(scrollRef);
   // How many lessons lie past the right edge: a sideways scroll is easy to miss.
   const [later, setLater] = useState(0);
   const measure = useCallback(() => {
@@ -113,6 +115,9 @@ export const DayGrid: React.FC<DayGridProps> = ({ lessons, time, canMark, onOpen
     const above = lanesBefore(row) + lane;
     return `calc(var(--block) * ${above} + ${above * gap + row * (gap + 1) + gap + 1}px)`;
   };
+  // Lessons: the rows grow into the height the card has, by the scroller's own size (§131).
+  const allLanes = lanesBefore(rows.length);
+  const block = home || allLanes === 0 ? undefined : `clamp(92px, calc((100cqh - ${38 + allLanes * gap + rows.length * (gap + 1)}px) / ${allLanes}), 140px)`;
   const rowHeight = (lanes: number) => `calc(var(--block) * ${lanes} + ${lanes * gap + gap + 1}px)`;
 
   // A stable sort: lessons at one time keep their own order, before an open one.
@@ -165,101 +170,110 @@ export const DayGrid: React.FC<DayGridProps> = ({ lessons, time, canMark, onOpen
   };
 
   return (
-    <div className={home ? `px-4 pb-2.5 ${HOME_BLOCK[home]}` : 'page-card px-4 pb-2.5 [--block:92px]'}>
-      <div ref={scrollRef} onScroll={measure} className="overflow-x-auto overscroll-x-contain [scroll-padding-left:132px]" data-testid="day-grid">
-        <div className="flex" style={{ minWidth: minHour ? NAMES_PX + hours.length * minHour : undefined }}>
-          <div className={`sticky left-0 z-10 ${home ? 'w-[124px]' : 'w-[108px]'} shrink-0 bg-surface`} aria-hidden="true">
-            <div className="h-[38px]" />
-            {rows.map((row) => (
-              <div
-                key={row.instructorId}
-                data-testid="grid-row"
-                className={`flex border-t border-edge text-[15px] font-semibold leading-tight text-tx-primary flex-col justify-center ${home ? 'pr-3' : 'pr-1'}`}
-                style={{ height: rowHeight(row.lanes) }}
-              >
-                <span className={`min-w-0 ${home && home !== 'monitor' ? 'truncate' : 'line-clamp-2 break-words'}`} title={row.name}>{row.name}</span>
-                {home !== 'tomorrow' && doneOf(row.instructorId) && <span className="mt-1 text-[13px] font-normal text-tx-secondary">{doneOf(row.instructorId)}</span>}
-              </div>
-            ))}
-          </div>
-
-          <div className="relative min-w-0 flex-1">
-            <div className="flex h-[38px] items-center text-[13px] text-tx-secondary" aria-hidden="true">
-              {hours.map((hour, i) => (
-                <span key={hour} className="min-w-0 flex-1 whitespace-nowrap">{hourName(hour, i)}</span>
-              ))}
-            </div>
-            <div aria-hidden="true">
+    <div className={`flex flex-col px-4 pb-2.5 ${home ? `min-h-0 ${HOME_BLOCK[home]}` : 'page-card flex-1'}`}>
+      {/* The hours and the names stay in view, whichever way it scrolls. */}
+      <div className={`relative flex flex-col ${home ? 'min-h-0' : 'min-h-[320px] flex-[1_1_0px]'}`}>
+        <div
+          ref={scrollRef}
+          onScroll={measure}
+          className={`overflow-auto overscroll-x-contain [scroll-padding:42px_0_4px_132px] ${home ? 'min-h-0' : 'flex-1 [container-type:size]'}`}
+          data-testid="day-grid"
+        >
+          <div className="flex" style={{ minWidth: minHour ? NAMES_PX + hours.length * minHour : undefined, '--block': block } as React.CSSProperties}>
+            <div className={`sticky left-0 z-10 ${home ? 'w-[124px]' : 'w-[108px]'} shrink-0 bg-surface`} aria-hidden="true">
+              <div className="sticky top-0 z-10 h-[38px] bg-surface" />
               {rows.map((row) => (
-                <div key={row.instructorId} className="border-t border-edge" style={{ height: rowHeight(row.lanes) }} />
+                <div
+                  key={row.instructorId}
+                  data-testid="grid-row"
+                  className={`flex border-t border-edge text-[15px] font-semibold leading-tight text-tx-primary flex-col justify-center ${home ? 'pr-3' : 'pr-1'}`}
+                  style={{ height: rowHeight(row.lanes) }}
+                >
+                  <span className={`min-w-0 ${home && home !== 'monitor' ? 'truncate' : 'line-clamp-2 break-words'}`} title={row.name}>{row.name}</span>
+                  {home !== 'tomorrow' && doneOf(row.instructorId) && <span className="mt-1 text-[13px] font-normal text-tx-secondary">{doneOf(row.instructorId)}</span>}
+                </div>
               ))}
             </div>
-            {showNow && (
-              <div
-                ref={nowRef}
-                data-testid="now-line"
-                aria-hidden="true"
-                className="pointer-events-none absolute bottom-0 top-[34px] w-0.5 -translate-x-1/2 bg-primary"
-                style={{ left: `${percent(now)}%` }}
-              />
-            )}
-            <ol aria-label={calendar.label} className="absolute inset-x-0 bottom-0 top-[38px]">
-              {inOrder.map((block) => {
-                if ('open' in block) {
-                  const { start, end } = block.open;
+
+            <div className="relative min-w-0 flex-1">
+              <div className="sticky top-0 z-[5] flex h-[38px] items-center bg-surface text-[13px] text-tx-secondary" aria-hidden="true">
+                {hours.map((hour, i) => (
+                  <span key={hour} className="min-w-0 flex-1 whitespace-nowrap">{hourName(hour, i)}</span>
+                ))}
+              </div>
+              <div aria-hidden="true">
+                {rows.map((row) => (
+                  <div key={row.instructorId} className="border-t border-edge" style={{ height: rowHeight(row.lanes) }} />
+                ))}
+              </div>
+              {showNow && (
+                <div
+                  ref={nowRef}
+                  data-testid="now-line"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute bottom-0 top-[34px] w-0.5 -translate-x-1/2 bg-primary"
+                  style={{ left: `${percent(now)}%` }}
+                />
+              )}
+              <ol aria-label={calendar.label} className="absolute inset-x-0 bottom-0 top-[38px]">
+                {inOrder.map((block) => {
+                  if ('open' in block) {
+                    const { start, end } = block.open;
+                    return (
+                      <li key={`${block.open.instructorId}-${start}`} className="absolute h-[var(--block)] pr-1" style={box(block)}>
+                        <button
+                          type="button"
+                          onClick={() => calendar.onBook(block.open)}
+                          aria-label={`Open time, ${format12Hour(start)} to ${format12Hour(end)}, ${block.instructor}. Book it`}
+                          className={`${BLOCK} rounded-xl border border-dashed border-primary/60 bg-surface ${home ? 'px-2.5 text-left' : 'px-1.5'} text-[13px] font-semibold leading-tight text-primary hover:bg-accent-soft`}
+                        >
+                          <span aria-hidden="true">+ </span>
+                          <span>{shortTime(start)} open</span>
+                        </button>
+                      </li>
+                    );
+                  }
+                  const { lesson, student, instructor, state, start, end, drawStart, drawEnd } = block;
+                  const word = stateWord(state, canMark);
+                  const widened = drawEnd - drawStart > end - start;
+                  const selected = calendar.selectedId === lesson.id;
+                  const short = drawEnd - drawStart <= 60;
                   return (
-                    <li key={`${block.open.instructorId}-${start}`} className="absolute h-[var(--block)] pr-1" style={box(block)}>
+                    <li key={lesson.id} className="absolute h-[var(--block)] pr-1" style={box(block)}>
                       <button
                         type="button"
-                        onClick={() => calendar.onBook(block.open)}
-                        aria-label={`Open time, ${format12Hour(start)} to ${format12Hour(end)}, ${block.instructor}. Book it`}
-                        className={`${BLOCK} rounded-xl border border-dashed border-primary/60 bg-surface ${home ? 'px-2.5 text-left' : 'px-1.5'} text-[13px] font-semibold leading-tight text-primary hover:bg-accent-soft`}
+                        onClick={() => onOpen(block)}
+                        data-state={state}
+                        data-lesson={lesson.id}
+                        title={student}
+                        aria-current={selected || undefined}
+                        aria-label={`${student}, ${format12Hour(lesson.startTime)} to ${format12Hour(lesson.endTime)}, ${instructor}, ${word.toLowerCase()}`}
+                        className={`${BLOCK} rounded-xl border text-left hover:brightness-95 ${
+                          short ? 'px-[5px] tracking-tighter' : home ? 'px-2.5' : 'px-2'
+                        } ${LOOK[state]} ${selected ? 'shadow-[0_0_0_3px_var(--color-primary)]' : ''}`}
                       >
-                        <span aria-hidden="true">+ </span>
-                        <span>{shortTime(start)} open</span>
+                        {words(block)}
+                        {/* The real length of a lesson drawn wider than it is. */}
+                        {widened && (
+                          <span
+                            data-testid="real-length"
+                            aria-hidden="true"
+                            className="absolute bottom-0 h-[3px] bg-current"
+                            style={{ left: `${((start - drawStart) / (drawEnd - drawStart)) * 100}%`, width: `${((end - start) / (drawEnd - drawStart)) * 100}%` }}
+                          />
+                        )}
                       </button>
                     </li>
                   );
-                }
-                const { lesson, student, instructor, state, start, end, drawStart, drawEnd } = block;
-                const word = stateWord(state, canMark);
-                const widened = drawEnd - drawStart > end - start;
-                const selected = calendar.selectedId === lesson.id;
-                const short = drawEnd - drawStart <= 60;
-                return (
-                  <li key={lesson.id} className="absolute h-[var(--block)] pr-1" style={box(block)}>
-                    <button
-                      type="button"
-                      onClick={() => onOpen(block)}
-                      data-state={state}
-                      data-lesson={lesson.id}
-                      title={student}
-                      aria-current={selected || undefined}
-                      aria-label={`${student}, ${format12Hour(lesson.startTime)} to ${format12Hour(lesson.endTime)}, ${instructor}, ${word.toLowerCase()}`}
-                      className={`${BLOCK} rounded-xl border text-left hover:brightness-95 ${
-                        short ? 'px-[5px] tracking-tighter' : home ? 'px-2.5' : 'px-2'
-                      } ${LOOK[state]} ${selected ? 'shadow-[0_0_0_3px_var(--color-primary)]' : ''}`}
-                    >
-                      {words(block)}
-                      {/* The real length of a lesson drawn wider than it is. */}
-                      {widened && (
-                        <span
-                          data-testid="real-length"
-                          aria-hidden="true"
-                          className="absolute bottom-0 h-[3px] bg-current"
-                          style={{ left: `${((start - drawStart) / (drawEnd - drawStart)) * 100}%`, width: `${((end - start) / (drawEnd - drawStart)) * 100}%` }}
-                        />
-                      )}
-                    </button>
-                  </li>
-                );
-              })}
-            </ol>
+                })}
+              </ol>
+            </div>
           </div>
         </div>
+        {more && <MoreBelow />}
       </div>
       {later > 0 && (
-        <div className="-mb-1.5 flex justify-end" aria-hidden="true">
+        <div className="-mb-1.5 flex shrink-0 justify-end" aria-hidden="true">
           <Button
             variant="ghost"
             tabIndex={-1}

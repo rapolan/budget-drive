@@ -80,7 +80,7 @@ export const LessonDetails: React.FC<LessonDetailsProps> = ({
       fallbackRef={nowhere}
       className={
         wide
-          ? 'absolute right-0 top-[calc(100%+8px)] z-20 max-h-[min(calc(100dvh-210px),640px)] w-[400px] overflow-y-auto overscroll-contain rounded-[26px] border border-edge bg-surface p-5 shadow-[0_12px_48px_rgba(11,18,32,0.28)]'
+          ? 'absolute right-0 top-[calc(100%+8px)] z-20 max-h-[min(calc(100dvh-210px-var(--env-banner-h,0px)),640px)] w-[400px] overflow-y-auto overscroll-contain rounded-[26px] border border-edge bg-surface p-5 shadow-[0_12px_48px_rgba(11,18,32,0.28)]'
           : SHEET
       }
     >

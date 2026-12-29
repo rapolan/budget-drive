@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import type { HomeLesson } from '@/utils/homeDay';
 import { datesOf, dayFullness, dayNumber, longDay, monthDay, monthName, monthSheet, takesPlace, type Fullness, type OpenTime } from '@/utils/lessonsCalendar';
 import { toDateOnlyString } from '@/utils/timeFormat';
@@ -24,13 +24,41 @@ const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 
 const FOCUS = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary';
 
 /**
- * A row's height on a laptop. Six weeks fill a 1366x768 screen without
- * scrolling; a bigger screen or a shorter month grows them. `rest` is all of
- * the page that isn't a row. The least height (--row-min, on the table) has room
- * for every line and the bar, on a narrow laptop also when the last line wraps, so
- * nothing moves when the open times arrive. Bigger text makes a row grow.
+ * The least height of a week with a day's three lines and the bar, line under it
+ * included: on a narrow laptop also when the last line wraps, so nothing moves
+ * when the open times arrive. In px at 100% text.
  */
-const rowHeight = (weeks: number, rest: number) => `clamp(var(--row-min), calc((100dvh - ${rest}px) / ${weeks}), 140px)`;
+const threeLines = () => (window.matchMedia('(min-width: 1280px)').matches ? 91 : 99);
+
+/**
+ * Whether the weeks are too low for three lines, so that every day is drawn in
+ * two (docs/ARCHITECTURE.md §131). The rows share the height the page leaves
+ * them; when that is less than they need, <main> scrolls by the difference. So
+ * the room there really is = the rows as they are, less what <main> scrolls. That
+ * is the same number in both forms, and it doesn't depend on what is in a day.
+ */
+function useLowRows(weeks: number, wide: boolean) {
+  const rows = useRef<HTMLTableSectionElement>(null);
+  const [low, setLow] = useState(false);
+  useLayoutEffect(() => {
+    const body = rows.current;
+    const main = body?.closest('main');
+    if (!wide || !body || !main) return;
+    const measure = () => {
+      if (body.offsetHeight === 0) return;
+      const room = Math.floor(body.getBoundingClientRect().height) - (main.scrollHeight - main.clientHeight);
+      const text = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1;
+      setLow(room < weeks * threeLines() * text);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(main);
+    watch.observe(body);
+    return () => watch.disconnect();
+  }, [weeks, wide]);
+  return { rows, low: wide && low };
+}
 
 const Dot = () => <span data-testid="to-mark-dot" aria-hidden="true" className="h-[7px] w-[7px] shrink-0 rounded-full bg-status-warning-solid" />;
 
@@ -90,23 +118,28 @@ export const MonthView: React.FC<MonthViewProps> = ({ date, today, lessons, open
   const anyToMark = all.some((d) => d.toMark > 0);
   const empty = [...facts].every(([day, { count }]) => day.slice(0, 7) !== month || count === 0);
 
+  const { rows, low } = useLowRows(weeks.length, wide);
+  // From 1024px the weeks share the height by a grid. A table that isn't drawn
+  // as one is no table to a screen reader without its roles.
+  const line = wide ? 'grid grid-cols-7' : '';
+
   return (
     <>
-      <div className="page-card px-[5px] pb-1 lg:px-[13px] lg:pb-3">
-        <table aria-label={monthName(date)} className="w-full table-fixed border-separate border-spacing-0 [--row-min:98px] xl:[--row-min:90px]">
-          <thead>
-            <tr>
+      <div className={`page-card px-[5px] pb-1 lg:px-[13px] ${wide ? 'flex flex-[1_0_auto] flex-col lg:pb-2' : ''}`}>
+        <table role="table" aria-label={monthName(date)} className={wide ? 'flex flex-[1_0_auto] flex-col' : 'w-full table-fixed border-separate border-spacing-0'}>
+          <thead role="rowgroup" className={wide ? 'block' : ''}>
+            <tr role="row" className={line}>
               {DAYS.map((name) => (
-                <th key={name} scope="col" className="h-[38px] border-b border-edge p-0 text-center text-[13px] font-semibold text-tx-primary lg:h-[41px] lg:pl-3 lg:pt-1.5 lg:text-left lg:text-sm">
+                <th key={name} role="columnheader" scope="col" className={`border-b border-edge p-0 font-semibold text-tx-primary ${wide ? 'flex min-h-[41px] items-center pl-3 pt-1.5 text-left text-sm' : 'h-[38px] text-center text-[13px]'}`}>
                   <span aria-hidden="true">{name.slice(0, wide ? 3 : 1)}</span>
                   <span className="sr-only">{name}</span>
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody>
+          <tbody ref={rows} role="rowgroup" data-form={wide ? (low ? 'two-lines' : 'three-lines') : undefined} className={wide ? 'grid flex-[1_0_auto] auto-rows-fr' : ''}>
             {weeks.map((week, row) => (
-              <tr key={week[0]}>
+              <tr key={week[0]} role="row" className={line}>
                 {week.map((day) => {
                   const { count, cancelled, done, noShow, toMark, free, fullness } = facts.get(day)!;
                   const isToday = day === today;
@@ -123,14 +156,19 @@ export const MonthView: React.FC<MonthViewProps> = ({ date, today, lessons, open
                   ].filter(Boolean).join('. ');
                   const number = wide && day > dates[7] && dayNumber(day) === 1 ? monthDay(day) : dayNumber(day);
                   return (
-                    <td key={day} className={`p-0 align-top ${row < weeks.length - 1 ? 'border-b border-edge' : ''} ${isToday ? 'bg-accent-soft/40' : ''}`}>
+                    <td key={day} role="cell" className={`p-0 align-top ${wide ? 'flex min-w-0' : ''} ${row < weeks.length - 1 ? 'border-b border-edge' : ''} ${isToday ? 'bg-accent-soft/40' : ''}`}>
                       <button
                         type="button"
                         onClick={() => onOpenDay(day)}
                         aria-current={isToday ? 'date' : undefined}
                         aria-label={label}
-                        style={wide ? { minHeight: rowHeight(weeks.length, empty ? 206 : 178) } : undefined}
-                        className={`flex w-full flex-col transition-colors hover:bg-surface2 ${FOCUS} ${wide ? 'items-start pb-px pl-3 pt-[3px] text-left xl:pt-[7px]' : 'min-h-[63px] items-center py-[5px]'}`}
+                        className={`w-full transition-colors hover:bg-surface2 ${FOCUS} ${
+                          low
+                            ? 'grid grid-cols-[auto_minmax(0,1fr)] content-start items-start gap-x-1.5 pb-px pl-3 pr-3 pt-px text-left'
+                            : wide
+                              ? 'flex min-h-[6.125rem] flex-col items-start pb-px pl-3 pt-[3px] text-left xl:min-h-[5.625rem] xl:pt-[7px]'
+                              : 'flex min-h-[63px] flex-col items-center py-[5px]'
+                        }`}
                       >
                         <span data-line className={`flex h-7 shrink-0 items-center font-semibold ${wide ? 'text-sm' : 'text-[15px]'} ${isToday ? '' : color}`}>
                           {isToday ? (
@@ -140,9 +178,15 @@ export const MonthView: React.FC<MonthViewProps> = ({ date, today, lessons, open
                         </span>
                         {wide ? (
                           <>
-                            <span data-line className={`shrink-0 leading-5 xl:leading-6 ${count === 0 ? 'text-sm text-tx-secondary' : `text-[15px] ${color} ${quiet ? '' : 'font-medium'}`}`}>{words}</span>
-                            <span className="flex min-h-[18px] flex-wrap items-center gap-x-2 text-[13px] leading-[18px]">
-                              {toMark > 0 && <span data-line className="rounded-full bg-status-warning-bg px-2 py-px font-medium text-status-warning-text">{toMark} to mark</span>}
+                            <span data-line className={`shrink-0 leading-5 ${low ? 'order-1 col-span-2' : 'xl:leading-6'} ${count === 0 ? 'text-sm text-tx-secondary' : `text-[15px] ${color} ${quiet ? '' : 'font-medium'}`}`}>{words}</span>
+                            {/* Low: beside the number. Only today can have both, one above the other when they don't fit
+                                in one line; its room is there before the open times are, so nothing moves. */}
+                            <span
+                              className={`flex min-w-0 items-center gap-x-2 text-[13px] leading-[18px] ${
+                                low ? `flex-wrap-reverse justify-end ${isToday && toMark > 0 ? 'min-h-[36px] content-start' : 'min-h-7'}` : 'min-h-[18px] flex-wrap'
+                              }`}
+                            >
+                              {toMark > 0 && <span data-line className={`rounded-full bg-status-warning-bg px-2 font-medium text-status-warning-text ${low ? '' : 'py-px'}`}>{toMark} to mark</span>}
                               {fullness && <span data-line className={`font-semibold ${LEVELS[fullness.level].text}`}>{free ? `${free} open` : 'Full'}</span>}
                             </span>
                           </>
@@ -152,7 +196,7 @@ export const MonthView: React.FC<MonthViewProps> = ({ date, today, lessons, open
                             {toMark > 0 && <Dot />}
                           </span>
                         )}
-                        <span className={`h-[5px] shrink-0 ${wide ? 'mr-3 mt-[3px] self-stretch' : 'mt-0.5 w-[30px]'}`}>{fullness && <Bar {...fullness} />}</span>
+                        <span className={`h-[5px] shrink-0 ${low ? 'order-1 col-span-2 mt-0.5' : wide ? 'mr-3 mt-[3px] self-stretch' : 'mt-0.5 w-[30px]'}`}>{fullness && <Bar {...fullness} />}</span>
                       </button>
                     </td>
                   );
