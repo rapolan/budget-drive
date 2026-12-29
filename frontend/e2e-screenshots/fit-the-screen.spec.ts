@@ -260,6 +260,27 @@ for (const bar of [false, true])
         await page.close();
       });
 
+test("Day with a lesson's details beside it: both end inside the screen, and the details scroll in themselves", async ({ browser }) => {
+  const page = await calendar(browser, 'Day', { size: LAPTOPS[0], bar: true, school: { today: '2027-01-14', perDay: 5, free: 2 } });
+  await page.getByRole('main').locator('[data-lesson]').first().click();
+  const panel = page.getByRole('region', { name: 'Lesson details' });
+  await expect(panel.getByRole('button', { name: 'Completed' })).toBeAttached();
+  await settle(page);
+  for (const size of LAPTOPS.filter(([width]) => width >= 1280)) {
+    await nextSize(page, size);
+    const at = size.join('x');
+    expect.soft(await scrolls(page), at).toEqual(STILL);
+    const box = (await panel.boundingBox())!;
+    expect.soft(size[1] - box.y - box.height, at).toBeGreaterThanOrEqual(PADDING - 1);
+    const longer = await panel.evaluate((p) => p.scrollHeight - p.clientHeight > 4);
+    await expect.soft(panel.locator('..').getByTestId('more-below'), `${at}: a sign when there is more`).toHaveCount(longer ? 1 : 0);
+    await panel.getByRole('button').last().scrollIntoViewIfNeeded();
+    await expect.soft(panel.getByRole('button').last(), at).toBeInViewport({ ratio: 1 });
+    await panel.evaluate((p) => { p.scrollTop = 0; });
+  }
+  await page.close();
+});
+
 for (const bar of [false, true])
   for (const [name, school] of [['an ordinary day', { perDay: 6, many: 5, toMark: 3 }], ['a very busy day', { perDay: 30, many: 14, toMark: 30 }]] as const)
     test(`Home, ${name}, ${bar ? 'with' : 'without'} the TEST bar: the page fits, and long lists scroll in their card`, async ({ browser }) => {

@@ -11,6 +11,7 @@ import { MonthView } from '@/components/calendar/MonthView';
 import { WeekGrid } from '@/components/calendar/WeekGrid';
 import { KeyboardShortcutsHelp, PageHeader, ToastContainer } from '@/components/common';
 import { Button } from '@/components/common/Button';
+import { MoreBelow, useMoreBelow } from '@/components/common/MoreBelow';
 import { DayGrid } from '@/components/home/DayGrid';
 import { FocusTrap } from '@/components/home/FocusTrap';
 import { LessonSummary } from '@/components/home/LessonSummary';
@@ -237,6 +238,7 @@ export const LessonsPage: React.FC = () => {
   // Beside the calendar the panel is no dialog, so it takes the focus itself
   // and hands it back to the lesson.
   const panelRef = useRef<HTMLElement>(null);
+  const moreInPanel = useMoreBelow(panelRef);
   const besideId = beside ? openItem?.lesson.id : undefined;
   useEffect(() => {
     if (besideId) panelRef.current?.focus({ preventScroll: true });
@@ -429,15 +431,18 @@ export const LessonsPage: React.FC = () => {
               {openTimes.failed && ready && <p className="px-1 pt-2 text-sm text-tx-secondary">Open times couldn&apos;t be loaded</p>}
             </div>
             {beside && details && (
-              <section
-                ref={panelRef}
-                tabIndex={-1}
-                aria-label="Lesson details"
-                // As high as the calendar, never higher: what is longer scrolls in it.
-                className="h-0 min-h-full overflow-y-auto overscroll-contain rounded-[22px] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                {details}
-              </section>
+              // As high as the calendar, never higher: what is longer scrolls in it (§131).
+              <div className="relative flex h-0 min-h-full flex-col">
+                <section
+                  ref={panelRef}
+                  tabIndex={-1}
+                  aria-label="Lesson details"
+                  className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-[22px] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  {details}
+                </section>
+                {moreInPanel && <MoreBelow />}
+              </div>
             )}
           </div>
         )}

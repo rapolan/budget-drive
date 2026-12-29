@@ -5515,7 +5515,7 @@ Before, Month with six weeks was 123px too tall at 1280x593 and 75px at 1366x641
 
 ### "There is more below"
 
-`common/MoreBelow.tsx`: a small arrow at the lower edge of a card that goes on, because many computers show no scroll bar and a row can end exactly at the edge. It takes no presses and says nothing to a screen reader. Week, Day, Home and the panel of the booking window have it.
+`common/MoreBelow.tsx`: a small arrow at the lower edge of a card that goes on, because many computers show no scroll bar and a row can end exactly at the edge. It takes no presses and says nothing to a screen reader. Week, Day with the lesson's details, Home and the panel of the booking window have it.
 
 ### The booking window (from 1280px)
 
