@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect, type APIRequestContext, type Browser, type Locator, type Page } from '@playwright/test';
+import { pressTime } from './whoTeaches';
 
 /**
  * After a lesson is booked or moved the page under the form opens at its start
@@ -105,7 +106,7 @@ async function chooseTime(page: Page) {
     await button(page, 'The week after').click();
     await expect(page.getByTestId('times-busy')).toHaveCount(0);
   }
-  await times(page).last().click();
+  await pressTime(page, times(page).last());
 }
 async function book(page: Page, who: Made) {
   const search = page.getByRole('searchbox', { name: 'Find a student' });
@@ -449,7 +450,7 @@ for (const width of [PHONE, 1366])
         await leave(page, 'Done');
       } else {
         await expect(page.getByTestId('times-busy')).toHaveCount(0);
-        if (second !== 'given up') await times(page).first().click();
+        if (second !== 'given up') await pressTime(page, times(page).first());
         await watch(page);
         await leave(page, 'Escape');
         if (second !== 'given up') await button(page, 'Leave').click();

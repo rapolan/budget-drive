@@ -4776,7 +4776,7 @@ Everything is in `components/scheduling/SmartBookingForm/`.
 
 ### Which instructor
 
-- One entry for each start time, holding everyone who is free then **in the server's order**. The first one is chosen. There is no second ranking.
+- One entry for each start time, holding everyone who is free then **in the server's order**. There is no second ranking. With several of them the form asks who teaches (§130; it was the first one, unasked). Moving a lesson still chooses the first one.
 - The words come from the server's `proximityScore`: **Closest** only for one person whose score is higher than everybody else's at that time, else **Nearby** (70 and over), **A bit further** (50 and over), **Far**. With no ZIP on file for the instructor: "Distance not known". `outsideServiceArea` adds "outside usual area".
 - The score is of regions, not of streets. That is why equal scores are both "Nearby".
 
@@ -5277,7 +5277,7 @@ A part with nothing in it isn't drawn.
 ### How it behaves
 
 - It is a labelled `role="dialog"` with ordinary buttons and links. Tab and Shift+Tab work as anywhere, Up and Down go round it as an extra. The dots have `aria-haspopup="dialog"` and `aria-expanded`.
-- **Below 1024px** (`FloatingCard`): a card near the bottom over a blurred, darker page, with `FocusTrap` and a place in the history (§104). X, a tap beside it, Escape and Back close it. Too tall: it scrolls inside, under the student.
+- **Below 1024px** (`common/FloatingCard`, shared with "Who teaches?" since §130): a card near the bottom over a blurred, darker page, with `FocusTrap` and a place in the history (§104). X, a tap beside it, Escape and Back close it. Too tall: it scrolls inside, under the student.
 - **From 1024px** (`Popover`): under the dots, or above them when there is no room below. The side is chosen once. It follows its button when the page scrolls and closes when the button leaves the screen. A press outside, Escape, or Tab past either end closes it. When the dots are in the left half of the window it opens to the right.
 - **A double tap** opens one dialog: `utils/secondTap.ts` swallows a second click at the same spot within 400ms, which would land on what has just opened.
 - **Look:** `.menu-glass`, `.menu-card`, `.menu-veil`, `.menu-sheet`, `.menu-in` in `index.css`. The glass is thicker than `.glass`, so that words keep 4.5:1 and icons 3:1 over any page and with any school color; `tokens.test.ts` works it out over black and over white. No blur (`@supports`) or less transparency asked for: a solid surface. Less motion asked for: no movement.
@@ -5343,7 +5343,7 @@ Tests: TESTING.md §2.169.
 
 **Before:** a family that books all its lessons in one call took one trip through the form for each lesson.
 
-**Now** more than one open time can be picked in `SmartBookingForm`, checked in one list, and paid once. Only new behind-the-wheel lessons of one student. One picked time is what it was: `POST /lessons`, the same body, the same screen. Moving a lesson takes one time.
+**Now** more than one open time can be picked in `SmartBookingForm`, checked in one list, and paid once. Only new behind-the-wheel lessons of one student. One picked time is what it was: `POST /lessons`, the same body (its screen is a row too since §129 and §130). Moving a lesson takes one time.
 
 ### Which times can be picked together
 
@@ -5427,13 +5427,56 @@ Use them, with `--env-banner-h`, instead of `env(safe-area-inset-top)`.
 
 ### "Check and book" on a phone
 
-- Below 1280px one lesson is a row like several. Who is free, in the server's order, is in "Change", with a way on to length, price and lesson number. A pickup changed there is that of all lessons, as in the lesson details, so the times are looked up for it.
+- Below 1280px, and on a laptop too since §130, one lesson is a row like several. Who is free, in the server's order, is in "Change", with a way on to length, price and lesson number. A pickup changed there is that of all lessons, as in the lesson details, so the times are looked up for it.
 - The bar at the bottom floats, unless it would leave less than 120px above it (large text on a small phone): then it stands at the end.
 - With 1, 2 or 3 lessons all amounts, methods and buttons fit on 390x664 without scrolling.
 
 **Not changed:** prices, payments, credit, balances, what is sent and saved, roles, when a time is free, moving a lesson. No migration, no new dependency, nothing on the server.
 
 Tests: TESTING.md §2.171.
+
+## 130. "Who teaches?" (fix/who-teaches)
+
+**Before:** with "Any instructor" a press on a time with "3 instructors" picked it with the first one. Nothing asked, nothing said who, and the time still said "3 instructors". On a phone the choice was behind "Continue" and "Change"; on a laptop the list on the right was gone with the second lesson.
+
+**Now** the form never chooses between several people for a new lesson. Moving a lesson, and a time clicked in the calendar, are as they were.
+
+### When it asks
+
+| The time | A press |
+|---|---|
+| Several are free | "Who teaches?" opens. Nothing is picked until a name is pressed |
+| One is free, or one is chosen in the menu | Picked at once |
+| Picked, and somebody else is free too | "Lesson 2": the one who has it is checked, "Remove this lesson" under the list |
+| Picked, and nobody else is free | Taken off |
+| A fourth one | "Three lessons at once...", as before |
+
+- `asks` in `SmartBookingForm/index.tsx` is this rule. `WhoTeaches.tsx` draws the window and knows nothing about picks.
+- The rows are everyone who is free then, in the server's order, with the words of `howFar` (§117). There are no minutes or miles, because the server gives none. "teaches lesson 1" is about the other picks.
+- Who else is free at a picked time comes from `usePickedDays`, which asks for everybody. So with one chosen in the menu, a second press on a time can still offer the others.
+- A picked time says its instructor, on the time and in the bar of a phone. A screen reader hears "10:00 AM, picked, lesson 1, Renee Okafor".
+
+### Nobody is switched without a word
+
+- A new lesson keeps its instructor for as long as they are free then, also when a new search puts somebody else first. Before, one that the form had chosen could go to the new first one in silence.
+- When they are no longer free, the rule of §117 stays (the first of those who are), and the notice names both.
+- While the times load, the window stays and the names can't be pressed. If its time is gone, it closes and the notice says so, scrolled into view.
+
+### The window
+
+- `common/FloatingCard.tsx` is the shell of the "…" menu (§126), taken out of `StudentMenu.tsx`; both use it. It is on the page itself (`OverThePage`), so its veil also covers the strip of the clock and the TEST bar (§129).
+- **Below 1280px**, where the form has the phone's layout, it is the card near the bottom over the soft, darker form. **From 1280px** it stands beside the time without a veil: under it, else over it, else at its side, always inside `[data-booking-window]`. With 200% text there may be no room beside the time; then it covers the time instead of leaving the window.
+- The header and "Remove this lesson" stay; the list between them scrolls.
+- It is a part of the form (`useFormPart`), so Back and Escape close only the window. The focus goes back to the time (`FocusTrap`); after a pick on a laptop too.
+- `ignoreSecondTap` on opening, choosing and closing: a double tap can't also press what has just appeared or what was under it.
+
+### One lesson on a laptop
+
+The list of instructors in the panel on the right is gone. One lesson is a row like several, under "1 lesson" with "2 more to book" when the server gives the number. "Change" has all that the panel had. The list is still there for a move and for a time clicked in the calendar.
+
+**Not changed:** which times are open, their order, prices, payments, roles, and what is sent for the same choice (`whoTeaches.test.tsx` and `requestBodies.test.tsx` hold it). No migration, no new dependency, nothing on the server.
+
+Tests: TESTING.md §2.172.
 
 ---
 

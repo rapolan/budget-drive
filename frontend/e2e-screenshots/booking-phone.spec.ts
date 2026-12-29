@@ -458,6 +458,26 @@ for (const [width, height] of SIZES)
         await page.close();
       });
 
+for (const [width, height] of [[390, 664], [1366, 768]] as const)
+  test(`who teaches, ${width}x${height}, as in the pictures: one is picked, and the next one says who has it`, async ({ browser }) => {
+    const page = await openPage(browser, { width, height });
+    await page.getByRole('button', { name: width < 1024 ? 'Book' : /^Book a lesson$/, exact: true }).first().click();
+    await find(page, 'Hannah Lane');
+    await button(page, 'The week after').click();
+    await quiet(page);
+    const id = (await askingTimes(page).nth(1).getAttribute('data-time'))!;
+    const name = await pressTime(page, askingTimes(page).nth(1), 1);
+    await quiet(page);
+    await expect(page.locator(`[data-time="${id}"]`)).toContainText(name!);
+    await shot(page, `ask-${width}-picked`);
+    if (width < 1024) await button(page, 'Add lesson 2').click();
+    await quiet(page);
+    await askingTimes(page).last().click();
+    await expect(people(asks(page)).filter({ hasText: name! })).toHaveAccessibleName(/teaches lesson 1$/);
+    await shot(page, `ask-${width}-next`);
+    await page.close();
+  });
+
 for (const [width, height] of [[390, 664], [844, 390], [1366, 641]] as const)
   test(`who teaches, ${width}x${height}, twelve instructors: the list scrolls, the rest stays`, async ({ browser }) => {
     const page = await openPage(browser, { width, height });
@@ -579,12 +599,13 @@ for (const [i, role] of (['owner', 'staff'] as const).entries())
         expect(Object.keys(posts[0].body).sort()).toEqual(count > 1
           ? ['cost', 'duration', 'lessons', 'notes', 'payment', 'studentId']
           : ['cost', 'date', 'duration', 'endTime', 'instructorId', 'lessonNumber', 'lessonType', 'payment', 'pickupAddress', 'startTime', 'studentId', 'vehicleId']);
-        const lessons = (await get(request, `/lessons/student/${id}`)) as { cost: string; date: string; instructorName: string }[];
+        const lessons = (await get(request, `/lessons/student/${id}`)) as { cost: string; date: string; instructorId: string }[];
+        const staff = (await get(request, '/instructors')) as { id: string; fullName: string }[];
         const payments = (await get(request, `/payments/student/${id}`)) as { amount: string; paymentMethod: string; createdBy: string }[];
         expect(lessons.map((l) => l.cost)).toEqual(Array(count).fill('150.00'));
         // Who was pressed is who was saved, and they weren't all the only one.
         expect(who.some((name) => name !== null)).toBe(true);
-        const saved = [...lessons].sort((a, b) => a.date.localeCompare(b.date)).map((l) => l.instructorName);
+        const saved = [...lessons].sort((a, b) => a.date.localeCompare(b.date)).map((l) => staff.find((s) => s.id === l.instructorId)?.fullName);
         who.forEach((name, n) => name && expect(saved[n]).toBe(name));
         expect(payments.map((p) => [p.amount, p.paymentMethod, p.createdBy])).toEqual([[`${owed}.00`, 'zelle', sessions[role].id]]);
         await page.waitForTimeout(150);

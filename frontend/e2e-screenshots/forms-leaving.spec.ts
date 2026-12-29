@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { pressTime } from './whoTeaches';
 
 /**
  * The forms ask before typed work is lost (docs/ARCHITECTURE.md §116,
@@ -266,11 +267,11 @@ for (const [width, height] of [[375, 812], [1366, 768]] as const)
         await button(dialog, 'The week after').click();
         await button(dialog, 'The week after').click();
         await calm(page);
-        if (wide) await times.nth(run * 3).click();
+        if (wide) await pressTime(page, times.nth(run * 3));
         else {
           // Each its own day.
           await dialog.getByRole('group', { name: 'Days' }).locator('button:enabled').nth(run).click();
-          await times.first().click();
+          await pressTime(page, times.first());
           await button(dialog, 'Continue').click();
         }
         await button(dialog, 'Add a note for the instructor').click();
@@ -280,7 +281,7 @@ for (const [width, height] of [[375, 812], [1366, 768]] as const)
         if (!wide) {
           await page.goBack();
           await expect(note).toHaveCount(0);
-          await expect(dialog.getByRole('button', { name: /picked$/ })).toBeVisible();
+          await expect(dialog.getByRole('button', { name: /, picked/ })).toBeVisible();
           await page.waitForTimeout(150);
         }
         await page.goBack();

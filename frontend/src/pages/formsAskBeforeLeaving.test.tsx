@@ -478,7 +478,7 @@ describe('booking a lesson, step by step', () => {
     await phoneBack();
     expect(question()).toBeNull();
     expect(last()).toBeNull();
-    expect(screen.getByRole('button', { name: /^10:00 AM.*picked, lesson 1$/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^10:00 AM.*picked, lesson 1, .+/ })).toBeInTheDocument();
     await settle();
     await phoneBack();
     expect(question()).toBeInTheDocument();
