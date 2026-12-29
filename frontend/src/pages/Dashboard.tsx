@@ -215,7 +215,7 @@ export const DashboardPage: React.FC = () => {
   );
 
   const loadingDay = (
-    <div role="status" aria-label="Loading lessons" className="space-y-4 p-5">
+    <div role="status" aria-label="Loading lessons" className="min-h-0 space-y-4 overflow-hidden p-5">
       {Array.from({ length: 5 }, (_, i) => <Skeleton key={i} width="100%" height={43} />)}
     </div>
   );
@@ -275,7 +275,7 @@ export const DashboardPage: React.FC = () => {
       title={`${nextName}, ${plural(countOn(nextLessons ?? [], next))}`}
       aside={<HeadingButton onClick={() => pickAndFollow(next)}>Open {inAWeek ? nextDate : nextWeekday}</HeadingButton>}
     >
-      <div className="page-card">
+      <div className="page-card flex min-h-0 flex-col">
         {grid(next, itemsOn(nextLessons, next), nextOpenTimes.times, 'tomorrow', shownHours)}
         {nextOpenTimes.failed && !openTimes.failed && noOpenTimes}
       </div>
@@ -285,6 +285,10 @@ export const DashboardPage: React.FC = () => {
       <LoadError what="The next lessons" onRetry={() => nextQuery.refetch()} />
     </HomeSection>
   ) : null;
+
+  /** What there is at least one row of on the screen, before the page scrolls (§131, index.css). */
+  const dayRows = hasGrid ? new Set([...active.map((i) => i.id), ...shownItems.map((l) => l.lesson.instructorId)]).size : 1;
+  const listRows = Math.max(1, toMark.length, needsYou.rows.length);
 
   const markRows = MARK_ROWS[monitor ? 'monitor' : 'laptop'];
   const toMarkSection = (
@@ -321,7 +325,7 @@ export const DashboardPage: React.FC = () => {
 
   return (
     <>
-      <div ref={pageRef} tabIndex={-1} className="space-y-6 focus:outline-none lg:space-y-4">
+      <div ref={pageRef} tabIndex={-1} className={`space-y-6 focus:outline-none lg:space-y-4 ${wide ? 'fit-page' : ''}`}>
         <PageHeader
           title={parseLocalDate(today).toLocaleDateString('en-US', { weekday: 'long' })}
           subtitle={subtitle}
@@ -346,8 +350,8 @@ export const DashboardPage: React.FC = () => {
         {canWrite && <GettingStartedChecklist />}
 
         {wide ? (
-          <div className="grid grid-cols-1 items-start gap-5 min-[1600px]:grid-cols-[minmax(0,695fr)_minmax(0,305fr)] min-[1600px]:gap-6">
-            <div className="min-w-0 space-y-5">
+          <div className="home-room" style={{ '--day-rows': Math.min(3, dayRows), '--list-rows': Math.min(2, listRows) } as React.CSSProperties}>
+            <div className="home-days">
               {/* The card says so itself for a day of today's week. */}
               {todayFailed && weekOf(shown).start !== weekOf(today).start && (
                 <LoadError what="Today's lessons" onRetry={() => todayQuery.refetch()} />
@@ -367,7 +371,7 @@ export const DashboardPage: React.FC = () => {
               </DayCard>
               {nextSection}
             </div>
-            <div className="grid min-w-0 grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start gap-5 min-[1600px]:grid-cols-1">
+            <div className="home-lists">
               {toMarkSection}
               <NeedsYou data={needsYou} limit={monitor ? undefined : NEEDS_YOU_ROWS} />
             </div>

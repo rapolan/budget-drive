@@ -62,7 +62,7 @@ describe('DayGrid', () => {
     expect(screen.getAllByText(/^(\d+|\d+ [AP]M)$/).map((h) => h.textContent)).toEqual(['8 AM', '9', '10', '11', '12 PM', '1', '2', '3', '4', '5', '6', '7', '8']);
     const { left, width } = place(/^Late/);
     expect(parseFloat(left) + parseFloat(width)).toBeLessThanOrEqual(100);
-    expect(screen.getByTestId('day-grid')).toHaveClass('overflow-x-auto');
+    expect(screen.getByTestId('day-grid')).toHaveClass('overflow-auto');
     expect(screen.getByText('Marcus Webb').closest('.sticky')).toHaveClass('left-0');
   });
 

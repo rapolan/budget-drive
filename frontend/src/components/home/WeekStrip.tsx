@@ -19,7 +19,7 @@ const ARROW = '!w-11 !px-0 shrink-0 !text-tx-primary';
 
 /** The week over Home's day: its days, how busy they are, and the way to them (docs/ARCHITECTURE.md §104). */
 export const WeekStrip: React.FC<WeekStripProps> = ({ dates, shown, today, countOf, onPick, onStep }) => (
-  <div role="group" aria-label="Days of the week" className="flex items-center gap-1 px-2 pt-2.5">
+  <div role="group" aria-label="Days of the week" className="flex shrink-0 items-center gap-1 px-2 pt-2.5">
     <Button variant="ghost" className={ARROW} aria-label="Previous week" onClick={() => onStep(-1)}>
       <ChevronLeft className="h-5 w-5" aria-hidden="true" />
     </Button>

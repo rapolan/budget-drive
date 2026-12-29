@@ -39,7 +39,8 @@ const METHODS = [...METHOD_CHOICES].sort((a, b) => ORDER.indexOf(a.value) - ORDE
 const THREE = 'grid gap-2 grid-cols-[repeat(auto-fit,minmax(min(100%,max(5.25rem,calc((100%-17px)/3))),1fr))]';
 const TWO = 'grid gap-2 grid-cols-[repeat(auto-fit,minmax(min(100%,max(5.25rem,calc((100%-9px)/2))),1fr))]';
 // Four amounts on a phone: beside each other too, so that how they paid stays in sight (§129).
-const FOUR = `${TWO} min-[375px]:max-[1279.98px]:grid-cols-[repeat(auto-fit,minmax(min(100%,max(4.875rem,calc((100%-25px)/4))),1fr))]`;
+// On a low laptop window for the same reason (§131).
+const FOUR = `${TWO} min-[375px]:max-[1279.98px]:grid-cols-[repeat(auto-fit,minmax(min(100%,max(4.875rem,calc((100%-25px)/4))),1fr))] low:gap-1.5 low:grid-cols-[repeat(auto-fit,minmax(min(100%,max(4.875rem,calc((100%-19px)/4))),1fr))]`;
 /** A real radio button, drawn as a box. */
 const Box: React.FC<{ name: string; checked: boolean; onChoose: () => void; className: string; children: React.ReactNode }> = ({ name, checked, onChoose, className, children }) => (
   <label
@@ -64,7 +65,7 @@ export const LessonPayment: React.FC<{ payment: LessonPaymentState }> = ({ payme
   if (stage === 'none') return null;
 
   const amountBox = (value: typeof chosen.amount, words: string, under: string) => (
-    <Box name={`${id}-amount`} checked={chosen.amount === value} className="min-h-[56px] rounded-[20px] py-1.5"
+    <Box name={`${id}-amount`} checked={chosen.amount === value} className="min-h-[56px] rounded-[20px] py-1.5 low:min-h-[48px] low:px-0.5 low:py-0.5"
       onChoose={() => {
         if (value === 'other') goTo.current = 'input[type=number]';
         choose({ amount: value });
@@ -79,7 +80,7 @@ export const LessonPayment: React.FC<{ payment: LessonPaymentState }> = ({ payme
 
   return (
     <section ref={part} aria-labelledby={`${id}-heading`} data-testid="lesson-payment">
-      <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3">
+      <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3 low:mb-1">
         <h3 id={`${id}-heading`} className="text-[17px] font-semibold leading-6 text-tx-primary">Payment</h3>
         {numbers && (
           <p className={`text-sm leading-[1.1875rem] text-tx-secondary ${WRAP}`}>
@@ -111,7 +112,7 @@ export const LessonPayment: React.FC<{ payment: LessonPaymentState }> = ({ payme
         </div>
       )}
       {stage === 'open' && numbers && (
-        <div className="space-y-2">
+        <div className="space-y-2 low:space-y-1.5">
           <div role="radiogroup" aria-label="Amount" className={first === null || allOwed === null ? THREE : [numbers.dueForLesson, first, allOwed].every((n) => dollars(n).length <= 6) ? FOUR : TWO}>
             {amountBox('lesson', dollars(numbers.dueForLesson), count === 1 ? 'This lesson' : count === 2 ? 'Both lessons' : `All ${count} lessons`)}
             {first !== null && amountBox('first', dollars(first), 'First lesson')}
@@ -139,7 +140,7 @@ export const LessonPayment: React.FC<{ payment: LessonPaymentState }> = ({ payme
               />
             </div>
           )}
-          <div role="radiogroup" aria-label="How they paid" className={THREE} data-payment="method">
+          <div role="radiogroup" aria-label="How they paid" className={`${THREE} low:gap-1.5`} data-payment="method">
             {METHODS.map(({ value, label }) => (
               <Box key={value} name={`${id}-method`} checked={chosen.method === value} onChoose={() => choose({ method: value })} className="min-h-[44px] rounded-full py-2 text-[15px] font-semibold leading-5">
                 {label}
@@ -194,7 +195,7 @@ export const LessonPaymentButtons: React.FC<ButtonsProps> = ({ payment: { stage,
     part?.querySelector<HTMLElement>(missing === 'method' ? '[data-payment=method] input' : '[data-payment=amount]')?.focus();
   };
   return (
-    <div className="space-y-2">
+    <div className="space-y-2 low:space-y-1.5">
       {shown ? (
         <Button className={`${BIG} ${WRAP}`} disabled={!ready || sending !== null} loading={Boolean(sending?.payment)} onClick={() => payment && onBook(payment)}>Record {dollars(shown.amount)} and book{count > 1 ? ` ${count} lessons` : ''}</Button>
       ) : (

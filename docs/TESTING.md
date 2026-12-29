@@ -4631,6 +4631,29 @@ npx playwright test -c playwright.booking-phone.config.ts --trace off
 6. Choose one instructor in the menu and press a time. **Pass looks like:** picked at once.
 7. Book it, and open the lesson. **Pass looks like:** the instructor you chose.
 
+### 2.173 Fit the screen (fix/fit-the-screen)
+
+**Automated, app:** `cd frontend && npx vitest run windowHeight MoreBelow Lessons.month Dashboard`, in both time zones (`TZ=UTC`, `TZ=America/Los_Angeles`).
+- `windowHeight` reads all of `src` and fails on a height of `100vh`, `100dvh` or `h-screen` that doesn't count the TEST bar. It names the file. Count `--env-banner-h`, or better use layout (§131); an exception needs a reason.
+- `Lessons.month` holds which form a month gets, that all its days have the same one, and that both say and do the same.
+
+**In a real browser**, on a local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`):
+```
+cd frontend
+psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/booking-several-fill.sql
+npx playwright test -c playwright.fit-the-screen.config.ts --trace off
+```
+Measured positions at 1280x593, 1366x641, 1440x789, 1536x730, 1920x945, 2560x1300 and 1024x768, and on 375x667, 390x664, 420x912 (with the strip of the clock) and 768x1024, each with the TEST bar and without it: months of 4, 5 and 6 weeks, empty and busy; Week and Day with 3 and 16 instructors; Home on an ordinary and a very busy day; the last row clear of the floating bar; the booking window with 1, 2 and 3 lessons; 200% text; and the other pages for sideways scrolling. The calendars and Home get their lessons and clock from the spec, so it works on any day. It writes nothing. `E2E_SHOTS=<folder>` saves pictures.
+
+**By hand**, as the owner, on staging (yellow bar) and after a release in production:
+1. Lessons, Month, on a laptop, and go to a month with six weeks (January 2027). **Pass looks like:** the whole month is on the screen, the page doesn't scroll, and the space under the card is that beside it. On a low window a day has "9 open" beside its number.
+2. The same on a big monitor, and a month with four weeks (February 2026). **Pass looks like:** the weeks are higher and end at the bottom too.
+3. Make the window lower and higher. **Pass looks like:** all days change their form together.
+4. Week and Day. **Pass looks like:** the card ends inside the screen; with many instructors it scrolls in itself, the days and names stay, and a small arrow at the bottom says there is more.
+5. Home on a laptop. **Pass looks like:** today, "To mark" and "Needs you" are all in view, and a long list scrolls in its own card.
+6. "Book a lesson" on a laptop, and pick three times. **Pass looks like:** the amounts, all six ways to pay and both buttons are there without scrolling.
+7. Month on an iPhone, and scroll to the end. **Pass looks like:** the last week is above the floating bar.
+
 ---
 
 ## 3. Known issues to route around

@@ -509,6 +509,54 @@ input[type='search']::-webkit-search-decoration { -webkit-appearance: none; appe
 }
 .side-by-side { flex: 1 1 0; min-height: 0; }
 
+/* A page that fits the window (section 131): it is as high as <main>, and what
+   is in it shares the height that is left. Never less than its content needs:
+   then <main> scrolls, as for every other page. */
+@media (min-width: 1024px) {
+  .frame-main:has(> .fit-page) { display: flex; flex-direction: column; }
+  .fit-page { flex: 1 0 auto; display: flex; flex-direction: column; }
+}
+
+/* Home (section 131): the day over the two lists; from 1600px the days beside
+   them. Too low for all of it: the day and the lists get lower and scroll, each
+   in its own card. The least that is still of use: three instructors (59px each,
+   under the week and the hours) and two rows of a list. Less than that and the
+   page scrolls. In rem, so that bigger text asks for more. */
+@media (min-width: 1024px) {
+  .home-room {
+    --day-least: calc(6.6rem + var(--day-rows) * 3.6875rem);
+    --lists-least: calc(2.4rem + var(--list-rows) * 3.3rem);
+    flex: 1 1 0;
+    min-height: calc(var(--day-least) + var(--lists-least) + 1.25rem);
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+  }
+  .home-days { display: contents; }
+  .home-days > * { flex: 0 1 auto; min-height: 0; }
+  .home-lists {
+    flex: 0 1 auto;
+    min-height: var(--lists-least);
+    display: grid;
+    grid-template: minmax(0, auto) / minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+    gap: 1.25rem;
+  }
+}
+@media (min-width: 1600px) {
+  .home-room {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 695fr) minmax(0, 305fr);
+    gap: 1.5rem;
+    min-height: calc(var(--day-least) + 18rem);
+  }
+  .home-days, .home-lists { display: flex; flex-direction: column; gap: 1.25rem; min-width: 0; min-height: 0; }
+  /* The next day gives way first, down to two instructors: today counts more. */
+  .home-days > section:last-child:not(:only-child) { flex-shrink: 100; min-height: 13rem; }
+  .home-lists { align-items: stretch; }
+  .home-lists > * { flex: 0 1 auto; min-height: var(--lists-least); }
+}
+
 /* A card straight on the page background. The clear border only shows in high
    contrast mode, where shadows and backgrounds go away. */
 @layer components {
