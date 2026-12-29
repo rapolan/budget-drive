@@ -3,7 +3,7 @@ import { Check as CheckMark } from 'lucide-react';
 import { Button } from '@/components/common';
 import { NOTE_FOR_INSTRUCTOR_HINT } from '@/components/lessons/noteCopy';
 import type { RankedTimeSlot } from '@/types';
-import { distanceWords } from '@/utils/bookingTimes';
+import { howFar } from '@/utils/bookingTimes';
 import { leftOutReason } from '@/utils/conflictMessages';
 import { dollars } from '@/utils/studentCards';
 import type { LeftOut } from './attempts';
@@ -22,8 +22,7 @@ export const PermitWarning: React.FC<{ warning: { bold: string; rest: string } |
 /** Everyone who is free at that time, in the server's order; one alone is just a name. */
 export const InstructorChoice: React.FC<{ options: RankedTimeSlot[]; chosen: string; onChoose: (id: string) => void }> = ({ options, chosen, onChoose }) => {
   const name = useId();
-  // A time clicked on the calendar: nobody has worked out how far that is.
-  const words = (slot: RankedTimeSlot) => (slot.proximityScore > 0 ? distanceWords(slot, options) : undefined);
+  const words = (slot: RankedTimeSlot) => howFar(slot, options);
   return (
     <fieldset className="min-w-0">
       <legend className="sr-only">Instructor</legend>

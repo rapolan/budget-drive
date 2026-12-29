@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { pressTime } from './whoTeaches';
 
 /**
  * fix/pickup-zip (docs/ARCHITECTURE.md §102, TESTING.md §2.140): the
@@ -81,7 +82,7 @@ for (const [label, viewport] of [
     await (await openDetails(page)).fill('12345 Poway Rd, Poway, CA 92064');
     await page.getByRole('button', { name: 'Show times' }).click();
     await expect(page.getByTestId('times-busy')).toHaveCount(0);
-    await page.locator('[data-time]').last().click();
+    await pressTime(page, page.locator('[data-time]').last());
     const next = page.getByRole('button', { name: 'Continue' });
     if (await next.isVisible()) await next.click();
     // On a phone the row of the lesson has the first part only (§129).

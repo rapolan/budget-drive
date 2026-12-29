@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
+import { pressTime } from './whoTeaches';
 
 /**
  * A moved lesson keeps its price, and a lesson has no kind to choose
@@ -69,7 +70,7 @@ for (const [width, height, weeks] of [[375, 812, 1], [1366, 768, 3]] as const)
           await button(page, 'The week after').click();
           await expect(page.getByTestId('times-busy')).toHaveCount(0);
         }
-        await times(page)[which]().click();
+        await pressTime(page, times(page)[which]());
         await expect(page.locator('[data-time][aria-label*=", picked"]')).toHaveCount(1);
         return (await page.locator('[data-time][aria-label*=", picked"]').getAttribute('data-time'))!;
       };

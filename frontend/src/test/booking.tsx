@@ -101,9 +101,12 @@ export const chooseInstructor = async (name: string | RegExp) => {
 };
 /** "9:00 AM, 3 instructors, picked", as they are read out. */
 export const times = () => [...document.querySelectorAll('[data-time]')].map((el) => el.getAttribute('aria-label'));
+/** Presses a time; when it asks who teaches (§130), the first one, as the server has them. */
 export const pick = async (name: string | RegExp) => {
   await waitFor(() => expect(screen.getByRole('button', { name })).toBeInTheDocument());
   await press(name);
+  const asks = screen.queryByRole('dialog', { name: /^Who teaches\?/ });
+  if (asks) await act(async () => fireEvent.click(within(within(asks).getByRole('list')).getAllByRole('button')[0]));
   await settle();
 };
 export const searches = () => sent(SLOTS).filter((s) => !s.picked);

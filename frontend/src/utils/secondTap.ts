@@ -12,6 +12,8 @@ export function ignoreSecondTap({ clientX, clientY, detail }: MouseEvent) {
     event.preventDefault();
     event.stopImmediatePropagation();
   };
-  window.addEventListener('click', onClick, true);
-  setTimeout(() => window.removeEventListener('click', onClick, true), 400);
+  // Kept, as the timer can outlast a test's window.
+  const page = window;
+  page.addEventListener('click', onClick, true);
+  setTimeout(() => page.removeEventListener('click', onClick, true), 400);
 }

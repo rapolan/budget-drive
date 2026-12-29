@@ -1,13 +1,13 @@
 import React, { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { ChevronRight, MoreHorizontal, X, type LucideIcon } from 'lucide-react';
+import { ChevronRight, MoreHorizontal, type LucideIcon } from 'lucide-react';
 import type { OverviewStudent } from '@/api/students';
 import { Button } from '@/components/common/Button';
-import { FocusTrap } from '@/components/home/FocusTrap';
+import { FloatingCard, FloatingCardClose, OverThePage } from '@/components/common/FloatingCard';
 import { usePopover } from '@/components/layout/usePopover';
 import { ProgressRing } from '@/components/students/overview/ProgressRing';
 import { useBackPlaces } from '@/hooks/useBackCloses';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { arrowsGoThrough } from '@/utils/arrowKeys';
 import { ignoreSecondTap } from '@/utils/secondTap';
 import type { CardView } from '@/utils/studentCards';
 import { ContactPart } from './ContactPart';
@@ -113,22 +113,12 @@ interface PanelProps {
 }
 
 /** Below 1024px: a card near the bottom, over the page. The phone's Back closes it. */
-const FloatingCard: React.FC<PanelProps> = ({ label, panelId, triggerRef, close, onArrows, header, children }) => {
+const PhoneCard: React.FC<PanelProps> = ({ label, panelId, triggerRef, close, onArrows, header, children }) => {
   const never = useRef(false);
   const back = useRef(close);
   back.current = close;
   useBackPlaces(1, never, back);
-  return (
-    <div data-modal onKeyDown={onArrows}>
-      <div className="menu-veil fixed inset-0 z-50" onClick={close} data-testid="menu-veil" />
-      <div id={panelId} className="menu-sheet pointer-events-none fixed z-50 mx-auto flex max-w-md">
-        <FocusTrap label={label} onEscape={close} fallbackRef={triggerRef} still className="glass menu-glass menu-in pointer-events-auto flex min-h-0 w-full flex-col rounded-[28px] !border-edge-glass/60 dark:!border-edge-glass/10">
-          {header}
-          <div className="min-h-0 space-y-2.5 overflow-y-auto overscroll-contain rounded-b-[28px] px-3 pb-3 pt-0.5">{children}</div>
-        </FocusTrap>
-      </div>
-    </div>
-  );
+  return <FloatingCard label={label} panelId={panelId} fallbackRef={triggerRef} close={close} onArrows={onArrows} header={header}>{children}</FloatingCard>;
 };
 
 /** From 1024px up: under its button, or above it, and with it when the page scrolls. */
@@ -238,14 +228,7 @@ export const StudentMenu: React.FC<StudentMenuProps> = ({ menu: { student, view,
     run();
   };
 
-  const onArrows = (event: React.KeyboardEvent<HTMLElement>) => {
-    const to = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-    if (!to) return;
-    event.preventDefault();
-    const stops = [...event.currentTarget.querySelectorAll<HTMLElement>(STOPS)];
-    const at = stops.indexOf(document.activeElement as HTMLElement);
-    stops[at === -1 ? (to > 0 ? 0 : stops.length - 1) : (at + to + stops.length) % stops.length]?.focus();
-  };
+  const onArrows = arrowsGoThrough(STOPS);
 
   const header = wide ? (
     named && <p className="break-words px-2.5 pb-0.5 pt-1.5 text-base font-semibold leading-5 text-tx-primary [overflow-wrap:anywhere]">{view.name}</p>
@@ -259,12 +242,10 @@ export const StudentMenu: React.FC<StudentMenuProps> = ({ menu: { student, view,
           <p className="break-words text-sm leading-[1.125rem] text-tx-secondary">{view.ring.spoken}</p>
         </div>
       </div>
-      <Button variant="ghost" aria-label="Close" onClick={close} className="menu-card h-[44px] !w-[44px] shrink-0 !px-0 !text-tx-primary shadow-sm">
-        <X className="h-5 w-5" aria-hidden="true" />
-      </Button>
+      <FloatingCardClose onClick={close} />
     </div>
   );
-  const Panel = wide ? Popover : FloatingCard;
+  const Panel = wide ? Popover : PhoneCard;
 
   return (
     <>
@@ -291,19 +272,16 @@ export const StudentMenu: React.FC<StudentMenuProps> = ({ menu: { student, view,
       >
         <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
       </Button>
-      {open &&
-        createPortal(
-          // Its presses are not presses on the row or card its button is in.
-          <div onClick={(event) => event.stopPropagation()}>
-            <Panel label={label} panelId={panelId} triggerRef={triggerRef} close={close} leave={leave} onArrows={onArrows} header={header}>
-              {tasks.map((task) => <Task key={task.key} task={task} choose={choose} />)}
-              <ContactPart student={student} today={today} wide={wide} onEditContact={onEditContact && choose(onEditContact)} />
-              <Rows rows={actions} choose={choose} />
-              <Rows rows={leaving.filter((row) => row.key !== 'delete' || deletable)} choose={choose} quiet />
-            </Panel>
-          </div>,
-          document.body
-        )}
+      {open && (
+        <OverThePage>
+          <Panel label={label} panelId={panelId} triggerRef={triggerRef} close={close} leave={leave} onArrows={onArrows} header={header}>
+            {tasks.map((task) => <Task key={task.key} task={task} choose={choose} />)}
+            <ContactPart student={student} today={today} wide={wide} onEditContact={onEditContact && choose(onEditContact)} />
+            <Rows rows={actions} choose={choose} />
+            <Rows rows={leaving.filter((row) => row.key !== 'delete' || deletable)} choose={choose} quiet />
+          </Panel>
+        </OverThePage>
+      )}
     </>
   );
 };

@@ -273,8 +273,9 @@ describe('on a laptop', () => {
     expect(screen.getByText('No open times on Sunday 27, Monday 28, Thursday 31, Friday 1 and Saturday 2')).toBeInTheDocument();
     await pick('Tuesday, December 29, 10:00 AM, 2 instructors');
     expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Tue, Dec 29, 10:00 AM' })).toBeInTheDocument();
-    expect(times()).toContain('Tuesday, December 29, 10:00 AM, 2 instructors, picked, lesson 1');
+    expect(screen.getByRole('heading', { name: '1 lesson' })).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Lessons' })).toHaveTextContent('Tue, Dec 29, 10:00 AMDana Kim, home');
+    expect(times()).toContain('Tuesday, December 29, 10:00 AM, picked, lesson 1, Dana Kim');
     await act(async () => book().click());
     await settle();
     expect(booked()).toHaveLength(1);
@@ -378,7 +379,7 @@ describe('lesson details', () => {
     await choose('1 hour');
     await showTimes();
     expect(searches()[1]).toMatchObject({ duration: 60 });
-    expect(times()[0]).toBe('10:00 AM, 2 instructors, picked, lesson 1');
+    expect(times()[0]).toBe('10:00 AM, picked, lesson 1, Dana Kim');
     await press('Continue');
     await act(async () => book().click());
     expect(booked()[0]).toMatchObject({ duration: 60, startTime: '10:00:00', endTime: '11:00:00' });
@@ -999,7 +1000,7 @@ describe('nothing is lost', () => {
     expect(heading('Check and book')).toBeInTheDocument();
     await phoneBack();
     await settle();
-    expect(times()[0]).toMatch(/picked, lesson 1$/);
+    expect(times()[0]).toMatch(/picked, lesson 1, Dana Kim$/);
     await phoneBack();
     await settle();
     expect(question()).toBeInTheDocument();

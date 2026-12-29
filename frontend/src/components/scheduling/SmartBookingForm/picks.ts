@@ -15,7 +15,7 @@ export interface Picked {
   start: string;
   options: RankedTimeSlot[];
   instructorId: string;
-  /** Somebody chose this instructor, rather than the form. */
+  /** Moving a lesson: somebody chose this instructor, rather than the form. A new lesson always keeps who it is with (§130). */
   byHand: boolean;
   /** The details it was found with; null for a time that was clicked on a calendar. */
   foundWith: string | null;

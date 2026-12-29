@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test, expect, type APIRequestContext, type Browser, type Page } from '@playwright/test';
 import { formProblems as problems } from './formProblems';
+import { pressTime } from './whoTeaches';
 
 /**
  * Taking the payment while booking (docs/ARCHITECTURE.md §127, TESTING.md §2.169)
@@ -63,7 +64,7 @@ async function pick(page: Page, weeks = 0, n = 0) {
     await button(page, 'The week after').click();
     await expect(page.getByTestId('times-busy')).toHaveCount(0);
   }
-  await times(page).nth(n).click();
+  await pressTime(page, times(page).nth(n));
   const at = (await page.locator('[data-time][aria-label*=", picked"]').getAttribute('data-time'))!;
   const next = button(page, 'Continue');
   if (await next.isVisible()) await next.click();

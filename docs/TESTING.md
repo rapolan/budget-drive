@@ -4585,9 +4585,9 @@ npx playwright test -c playwright.booking-several.config.ts --trace off
 320 to 1920px with three lessons, 100% and 200% text, light and dark; booked and paid as owner, admin and staff; one taken, both taken, the answer lost; the keyboard alone. It books for real, so start the local copy again before a second run. `E2E_SHOTS=<folder>` saves pictures.
 
 **By hand**, as the owner, with Mia Reyes (from the fill above):
-1. "Book a lesson", the week after, and press a time on Thursday and then one on Tuesday. **Pass looks like:** Tuesday is 1 and Thursday is 2, on the times and, on a phone, on the days. Press one again and it is off.
+1. "Book a lesson", the week after, and press a time on Thursday and then one on Tuesday. **Pass looks like:** Tuesday is 1 and Thursday is 2, on the times and, on a phone, on the days. With several instructors a name is asked for first; press a picked one again and "Remove this lesson" takes it off, or the press itself when nobody else is free (§2.172).
 2. Pick three, then press a fourth. **Pass looks like:** nothing is added, and "Three lessons at once. Book these first, then tap Book another." (§129).
-3. "Change" at lesson 2, another place, "Done". **Pass looks like:** only lesson 2 has the new place, and its time is the same. "Remove this lesson" down to one gives the screen for one lesson (on a phone still a row, §129).
+3. "Change" at lesson 2, another place, "Done". **Pass looks like:** only lesson 2 has the new place, and its time is the same. "Remove this lesson" down to one leaves one row under "1 lesson".
 4. With two lessons choose "Zelle", then "Record $300 and book 2 lessons". **Pass looks like:** "2 lessons booked", "1 lesson left to book", "Paid today $300, Zelle", "Balance Paid", and one payment on the student's page.
 5. Pick two times. In a second window book one of them for somebody else with the same instructor, then press the button in the first. **Pass looks like:** "1 of 2 lessons booked", the reason, and "Balance $150 credit". "Pick another time" opens that day, and the next lesson is paid from the credit.
 
@@ -4615,6 +4615,21 @@ npx playwright test -c playwright.booking-phone.config.ts --trace off
 7. "Continue". **Pass looks like:** the amounts, six ways to pay and both buttons, without scrolling on an iPhone that isn't a small one.
 8. A student's page, "Edit" at Contact, and tap a field. **Pass looks like:** Save is above the keyboard, and white or black behind it, not the page.
 9. Steps 1 to 4 once more in Safari, and after a release in production, where there is no yellow bar.
+
+### 2.172 "Who teaches?" (fix/who-teaches)
+
+**Automated, app:** `cd frontend && npx vitest run whoTeaches bookingForm bookingPhone bookingSeveral requestBodies studentMenu`, in both time zones (`TZ=UTC`, `TZ=America/Los_Angeles`). `whoTeaches` holds when it asks and when it doesn't, the words of a row, changing and removing, closing without choosing, Back, the double tap, a time that is gone meanwhile, the fourth press, and that the requests for one, two and three lessons are what they were for the same choice.
+
+**In a real browser** it is a part of `booking-phone.spec.ts` (start it as in §2.171; only this part: `-g "who teaches"`): 320 to 1920px and 1366x641, 100% and 200% text, light and dark, at every edge of the week; twelve instructors; the double press; X, outside, Escape and Back; the clock and the TEST bar. The real bookings there choose the **last** name of the list and compare the instructor with what was saved. The other booking specs press a name through `e2e-screenshots/whoTeaches.ts`.
+
+**By hand**, as the owner, for a student with three lessons to book and a school with several instructors:
+1. Press a time that says "3 instructors". **Pass looks like:** "Who teaches?" with the day and time, a name in each row, and the time not picked. On a phone it is a card near the bottom and everything behind it is soft; on a laptop it is beside the time and no time moves.
+2. Close it with X, with a press outside, and on a phone with Back. **Pass looks like:** only the window closes, and nothing is picked.
+3. Press the second name. **Pass looks like:** the time has a 1 and that name, and on a phone the bar at the bottom says it too.
+4. Press another time. **Pass looks like:** "teaches lesson 1" in the row of the one you chose, and the order is not changed by it.
+5. Press the picked time again. **Pass looks like:** "Lesson 1", a check mark at the name, "Remove this lesson" below. The same name only closes it, another name changes it.
+6. Choose one instructor in the menu and press a time. **Pass looks like:** picked at once.
+7. Book it, and open the lesson. **Pass looks like:** the instructor you chose.
 
 ---
 
