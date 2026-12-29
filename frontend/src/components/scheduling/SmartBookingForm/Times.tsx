@@ -33,13 +33,15 @@ interface TimesProps {
   dates: string[];
   /** The times of this week only. */
   times: StartTime[];
-  /** By date and time: the first one is lesson 1. */
-  picked: { date: string; start: string }[];
+  /** By date and time: the first one is lesson 1. `who`: the name of its instructor, for a new lesson. */
+  picked: { date: string; start: string; who?: string }[];
   /** A new lesson has its number from the first pick on; one that is moved has none (§129). */
   numbered: boolean;
   /** Days whose other times are still being looked up: they can't be picked yet. */
   shut: string[];
-  onPick: (time: StartTime) => void;
+  onPick: (time: StartTime, event: React.MouseEvent<HTMLButtonElement>) => void;
+  /** Pressing it asks who teaches, or changes that (§130). */
+  asks: (time: StartTime) => boolean;
   /** Newer times are on their way: these can't be picked. */
   busy: boolean;
 }
@@ -85,12 +87,13 @@ type Keys = ReturnType<typeof useArrowKeys>;
 
 /** The place of a time among what is picked: 0 is not picked. */
 const placeOf = (time: StartTime, picked: TimesProps['picked']) => picked.findIndex((p) => idOf(p) === idOf(time)) + 1;
+const whoOf = (time: StartTime, picked: TimesProps['picked']) => picked.find((p) => idOf(p) === idOf(time))?.who;
 const ON = 'absolute flex items-center justify-center rounded-full px-[4px] font-semibold leading-none tabular-nums';
 
-const Time: React.FC<{ time: StartTime; place: number; numbered: boolean; onPick: () => void; keys: Keys; wide?: boolean; shut: boolean }> = ({ time, place, numbered, onPick, keys, wide, shut }) => {
+const Time: React.FC<{ time: StartTime; place: number; chosen?: string; asks: boolean; numbered: boolean; onPick: (event: React.MouseEvent<HTMLButtonElement>) => void; keys: Keys; wide?: boolean; shut: boolean }> = ({ time, place, chosen, asks, numbered, onPick, keys, wide, shut }) => {
   const picked = place > 0;
   const off = shut && !picked;
-  const who = time.options.length === 1 ? time.options[0].instructorName : `${time.options.length} instructors`;
+  const who = chosen ?? (time.options.length === 1 ? time.options[0].instructorName : `${time.options.length} instructors`);
   const id = idOf(time);
   return (
     <button
@@ -99,14 +102,15 @@ const Time: React.FC<{ time: StartTime; place: number; numbered: boolean; onPick
       tabIndex={id === keys.stop ? 0 : -1}
       onFocus={() => keys.onFocus(id)}
       aria-disabled={off || undefined}
-      onClick={() => !off && onPick()}
-      aria-label={[wide && longDay(time.date), format12Hour(time.start), who, picked && 'picked', picked && numbered && `lesson ${place}`].filter(Boolean).join(', ')}
+      aria-haspopup={asks ? 'dialog' : undefined}
+      onClick={(event) => !off && onPick(event)}
+      aria-label={[wide && longDay(time.date), format12Hour(time.start), ...(picked && numbered ? ['picked', `lesson ${place}`, who] : [who, picked && 'picked'])].filter(Boolean).join(', ')}
       className={`relative min-h-[52px] w-full min-w-0 break-words rounded-2xl border text-left transition-colors motion-reduce:transition-none [overflow-wrap:anywhere] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${
         wide ? 'px-2 py-1.5' : 'px-3.5 py-2.5'
       } ${off ? 'cursor-default opacity-50' : ''} ${picked ? 'border-action bg-action text-on-action' : 'border-edge-strong bg-surface text-tx-primary hover:bg-surface2'}`}
     >
       <span className={`block text-[15px] font-semibold leading-5 ${picked && !wide ? 'pr-7' : ''}`}>{format12Hour(time.start)}</span>
-      <span className={`block hyphens-auto text-sm leading-[1.125rem] ${picked ? '' : 'text-tx-secondary'}`}>{wide && time.options.length === 1 ? shortName(who) : who}</span>
+      <span className={`block hyphens-auto text-sm leading-[1.125rem] ${picked ? '' : 'text-tx-secondary'}`}>{wide && !chosen && time.options.length === 1 ? shortName(who) : who}</span>
       {picked && (
         <span aria-hidden="true" data-badge className={`${ON} h-[24px] min-w-[24px] text-sm ${wide ? '-right-[6px] -top-[10px] bg-primary text-surface ring-2 ring-surface' : 'right-2.5 top-2.5 bg-on-action text-action'}`}>
           {numbered ? place : <Check className="h-3.5 w-3.5" strokeWidth={3} />}
@@ -119,7 +123,7 @@ const Time: React.FC<{ time: StartTime; place: number; numbered: boolean; onPick
 const HINT = 'The arrow keys go from one time to the next.';
 
 /** Phone and tablet: the seven days, and the times of one of them. */
-export const DayTimes: React.FC<TimesProps & { day: string; onDay: (date: string) => void; menu: React.ReactNode }> = ({ dates, times, picked, numbered, shut, onPick, busy, day, onDay, menu }) => {
+export const DayTimes: React.FC<TimesProps & { day: string; onDay: (date: string) => void; menu: React.ReactNode }> = ({ dates, times, picked, numbered, shut, onPick, asks, busy, day, onDay, menu }) => {
   const ofDay = times.filter((t) => t.date === day);
   const keys = useArrowKeys([ofDay], picked);
   // A day with a pick has few times left: "Morning" over the only one says nothing more.
@@ -167,7 +171,7 @@ export const DayTimes: React.FC<TimesProps & { day: string; onDay: (date: string
               <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,9.5rem),1fr))] gap-2">
                 {of.map((t) => (
                   <div key={idOf(t)} className="flex min-w-0" data-picked={placeOf(t, picked) > 0 ? idOf(t) : undefined}>
-                    <Time time={t} place={placeOf(t, picked)} numbered={numbered} shut={shut.includes(t.date)} onPick={() => !busy && onPick(t)} keys={keys} />
+                    <Time time={t} place={placeOf(t, picked)} chosen={whoOf(t, picked)} asks={asks(t)} numbered={numbered} shut={shut.includes(t.date)} onPick={(event) => !busy && onPick(t, event)} keys={keys} />
                   </div>
                 ))}
               </div>
@@ -180,7 +184,7 @@ export const DayTimes: React.FC<TimesProps & { day: string; onDay: (date: string
 };
 
 /** Laptop: every day with times is a column; the others are named below. */
-export const WeekTimes: React.FC<TimesProps & { today: string }> = ({ dates, times, picked, numbered, shut, onPick, busy, today }) => {
+export const WeekTimes: React.FC<TimesProps & { today: string }> = ({ dates, times, picked, numbered, shut, onPick, asks, busy, today }) => {
   const days = dates.map((date) => times.filter((t) => t.date === date)).filter((d) => d.length > 0);
   const keys = useArrowKeys(days, picked);
   const without = dates.filter((date) => date >= today && !days.some(([first]) => first.date === date));
@@ -202,7 +206,7 @@ export const WeekTimes: React.FC<TimesProps & { today: string }> = ({ dates, tim
             {days.map((day) => (
               <div key={day[0].date} className="flex min-w-0 flex-col gap-2">
                 {day.filter((t) => partOfDay(t.start) === part).map((t) => (
-                  <Time key={t.start} wide time={t} place={placeOf(t, picked)} numbered={numbered} shut={shut.includes(t.date)} onPick={() => !busy && onPick(t)} keys={keys} />
+                  <Time key={t.start} wide time={t} place={placeOf(t, picked)} chosen={whoOf(t, picked)} asks={asks(t)} numbered={numbered} shut={shut.includes(t.date)} onPick={(event) => !busy && onPick(t, event)} keys={keys} />
                 ))}
               </div>
             ))}

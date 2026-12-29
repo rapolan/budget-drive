@@ -10,6 +10,9 @@ delete from f using students s where s.tenant_id=:'tenant' and s.full_name=f.nam
 create temp table d on commit drop as select (now() at time zone timezone)::date today from tenant_settings where tenant_id=:'tenant';
 -- Home without the setup of a new school over it.
 update tenant_settings set onboarding_completed_at = now() where tenant_id=:'tenant' and onboarding_completed_at is null;
+-- Where the instructors live, so that the server can say who is closer.
+update instructors set zip_code = z.zip from (values ('Marcus Webb', '91950'), ('Renee Okafor', '92101'), ('Devon Ashby', '90020')) z(name, zip)
+ where tenant_id=:'tenant' and full_name=z.name and zip_code is null;
 insert into instructors (tenant_id, full_name, email, phone, status, employment_type, hire_date)
  select :'tenant', 'Pia Earlier', 'pia.earlier@example.com', '555-0179', 'inactive', 'w2_employee', current_date - 400
  where not exists (select 1 from instructors where tenant_id=:'tenant' and full_name='Pia Earlier');

@@ -35,6 +35,8 @@ const press_ = async (day: RegExp, time: RegExp) => {
   if (!wide) await press(day);
   await pick(wide ? new RegExp(`${day.source}.*${time.source}`) : time);
 };
+/** One that others could teach as well: it asks first (§130). */
+const takeOff = async (day: RegExp, time: RegExp) => { await press_(day, time); await press('Remove this lesson'); await settle(); };
 const TUE = /December 29/;
 const WED = /December 30/;
 const THU = /December 31/;
@@ -82,21 +84,21 @@ describe.each(BOTH)('picking times, at %ipx', (width) => {
     await open();
     expect(form()).toHaveTextContent('3 lessons left. Pick one time or more.');
     await press_(THU, /11:00 AM/);
-    expect(times().find((t) => /11:00 AM.*picked/.test(t!))).toMatch(/, picked, lesson 1$/);
+    expect(times().find((t) => /11:00 AM.*picked/.test(t!))).toMatch(/, picked, lesson 1, Dana Kim$/);
     await press_(TUE, /10:00 AM/);
-    expect(times().find((t) => /10:00 AM/.test(t!))).toMatch(/2 instructors, picked, lesson 1$/);
+    expect(times().find((t) => /10:00 AM/.test(t!))).toMatch(/picked, lesson 1, Dana Kim$/);
     if (!wide) await press(THU);
-    expect(times().find((t) => /picked, lesson 2/.test(t!))).toMatch(/11:00 AM, Dana Kim/);
+    expect(times().find((t) => /picked, lesson 2/.test(t!))).toMatch(/11:00 AM, picked, lesson 2, Dana Kim/);
     await press('The week after');
     await settle();
     await press_(/January 5/, /9:00 AM/);
-    expect(times().find((t) => /9:00 AM/.test(t!))).toMatch(/picked, lesson 3$/);
+    expect(times().find((t) => /9:00 AM/.test(t!))).toMatch(/picked, lesson 3, Dana Kim$/);
     await press('The week before');
     await settle();
-    await press_(TUE, /10:00 AM/);
+    await takeOff(TUE, /10:00 AM/);
     expect(times().find((t) => /10:00 AM/.test(t!))).toMatch(/2 instructors$/);
     if (!wide) await press(THU);
-    expect(times().find((t) => /11:00 AM.*picked/.test(t!))).toMatch(/picked, lesson 1$/);
+    expect(times().find((t) => /11:00 AM.*picked/.test(t!))).toMatch(/picked, lesson 1, Dana Kim$/);
   });
 
   it('three at once (§129); one more says why and changes nothing', async () => {
@@ -109,7 +111,7 @@ describe.each(BOTH)('picking times, at %ipx', (width) => {
     expect(status()).toContain('Three lessons at once.');
     if (!wide) expect(screen.getByTestId('booking-bar')).toHaveTextContent('3 lessons picked');
     // Taking one off makes room.
-    await press_(TUE, /10:00 AM/);
+    await takeOff(TUE, /10:00 AM/);
     expect(form()).not.toHaveTextContent('Three lessons at once.');
     await press_(TUE, /2:00 PM/);
     if (!wide) expect(screen.getByTestId('booking-bar')).toHaveTextContent('3 lessons picked');
@@ -136,7 +138,7 @@ describe.each(BOTH)('picking times, at %ipx', (width) => {
     const tuesday = times().filter((t) => !wide || /December 29/.test(t!));
     expect(tuesday.map((t) => t!.match(/\d+:\d\d [AP]M/)![0])).toEqual(['10:00 AM', '2:00 PM']);
     expect(form()).toHaveTextContent(/don't go together with what is picked/);
-    await press_(TUE, /10:00 AM/);
+    await takeOff(TUE, /10:00 AM/);
     await settle();
     expect(times().some((t) => /11:00 AM, Dana/.test(t!) && (!wide || /December 29/.test(t!)))).toBe(true);
   });
@@ -225,7 +227,7 @@ describe.each(BOTH)('picking times, at %ipx', (width) => {
     await settle();
     await settle();
     if (!wide) await press(TUE);
-    expect(times().filter((t) => !wide || /December 29/.test(t!)).map((t) => t!.replace('Tuesday, December 29, ', ''))).toEqual(['10:00 AM, 2 instructors, picked, lesson 1', '2:00 PM, Ben Ortiz']);
+    expect(times().filter((t) => !wide || /December 29/.test(t!)).map((t) => t!.replace('Tuesday, December 29, ', ''))).toEqual(['10:00 AM, picked, lesson 1, Dana Kim', '2:00 PM, Ben Ortiz']);
     await toCheck();
     expect(rows()).toEqual([expect.stringContaining('Dana Kim'), expect.stringContaining('Dana Kim')]);
   });
@@ -357,13 +359,8 @@ describe.each(BOTH)('"Check and book" with two, at %ipx', (width) => {
     await press(/^Change lesson 1/);
     await press('Remove this lesson');
     await settle();
-    if (wide) {
-      expect(screen.queryByRole('list', { name: 'Lessons' })).toBeNull();
-      expect(document.activeElement!.tagName).toMatch(/^H[23]$/);
-    } else {
-      expect(rows()).toEqual(['1Thu, Dec 31, 11:00 AMDana Kim, homeChange']);
-      expect(button(/^Change lesson 1/)).toHaveFocus();
-    }
+    expect(rows()).toEqual(['1Thu, Dec 31, 11:00 AMDana Kim, homeChange']);
+    expect(button(/^Change lesson 1/)).toHaveFocus();
     expect(form()).toHaveTextContent('Lesson price $150');
     await click('Book without payment');
     expect(several()).toEqual([]);

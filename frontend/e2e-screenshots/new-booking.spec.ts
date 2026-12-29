@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { enterOnTime, pressTime } from './whoTeaches';
 
 /**
  * The booking form (docs/ARCHITECTURE.md §117, TESTING.md §2.158) in a real
@@ -119,7 +120,7 @@ for (const [width, height] of [[375, 812], [768, 1024], [1024, 768], [1280, 720]
       await page.waitForTimeout(200);
       expect(await measure(page)).toEqual(FINE);
       await shot('times');
-      await times(page).nth(wide ? 20 : 4).click();
+      await pressTime(page, times(page).nth(wide ? 20 : 4));
       await expect(times(page).filter({ hasText: '11:00 AM' }).first()).toBeVisible();
       if (!wide) {
         // At the end the bar covers nothing.
@@ -179,7 +180,7 @@ for (const [width, height] of [[375, 812], [1366, 768]] as const)
     // By keyboard: to the second time, and picked.
     await times(page).first().focus();
     await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('Enter');
+    await enterOnTime(page);
     const first = (await page.locator('[data-time][aria-label*=", picked"]').getAttribute('data-time'))!;
     await go();
     await button(page, 'Add a note for the instructor').click();
@@ -195,7 +196,7 @@ for (const [width, height] of [[375, 812], [1366, 768]] as const)
     const next = times(page).last();
     const second = (await next.getAttribute('data-time'))!;
     expect(second > first).toBe(true);
-    await next.click();
+    await pressTime(page, next);
     await go();
     await button(page, 'Book without payment').click();
     await button(page, 'Done').click();

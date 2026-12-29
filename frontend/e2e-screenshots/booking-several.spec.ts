@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test, expect, type APIRequestContext, type Browser, type Page } from '@playwright/test';
 import { formProblems as problems } from './formProblems';
+import { enterOnTime, pressTime } from './whoTeaches';
 
 /**
  * Several lessons at once, with one payment (docs/ARCHITECTURE.md §128, TESTING.md
@@ -66,7 +67,7 @@ async function pickOn(page: Page, weekday: number, n = 0) {
   if (await days.count()) await days.getByRole('button').nth(weekday).click();
   const all = await times(page).evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.time!));
   const at = all.filter((t) => new Date(`${t.slice(0, 10)}T12:00:00Z`).getUTCDay() === weekday)[n];
-  await page.locator(`[data-time="${at}"]`).click();
+  await pressTime(page, page.locator(`[data-time="${at}"]`));
   await expect(page.locator(`[data-time="${at}"]`)).toHaveAccessibleName(/picked/);
   return at;
 }
@@ -335,18 +336,19 @@ for (const [j, width] of [375, 1366].entries())
     const day = async (name: string) => { if (!wide) await go(new RegExp(`^${name},`)); };
     const time = wide ? /^\w+day, .*\d+:\d\d [AP]M/ : /^\d+:\d\d [AP]M/;
     if (!wide) await day('Monday');
-    await go(time);
+    const goToTime = async () => { await tabTo(time); await enterOnTime(page); };
+    await goToTime();
     await day('Tuesday');
-    if (wide) { await tabTo(time); await page.keyboard.press('ArrowRight'); await page.keyboard.press('Enter'); } else await go(time);
+    if (wide) { await tabTo(time); await page.keyboard.press('ArrowRight'); await enterOnTime(page); } else await goToTime();
     await day('Wednesday');
-    if (wide) { await page.keyboard.press('ArrowRight'); await page.keyboard.press('Enter'); } else await go(time);
-    await expect(page.locator('[data-time][aria-label$="picked, lesson 3"]')).toHaveCount(1);
+    if (wide) { await page.keyboard.press('ArrowRight'); await enterOnTime(page); } else await goToTime();
+    await expect(page.locator('[data-time][aria-label*="picked, lesson 3"]')).toHaveCount(1);
     // Off, and on again: the focus stays on the time.
-    await page.keyboard.press('Enter');
-    await expect(page.locator('[data-time][aria-label$="picked, lesson 3"]')).toHaveCount(0);
+    await enterOnTime(page);
+    await expect(page.locator('[data-time][aria-label*="picked, lesson 3"]')).toHaveCount(0);
     expect(await focused()).toMatch(time);
     await expect(page.locator('[data-time][aria-disabled=true]')).toHaveCount(0);
-    await page.keyboard.press('Enter');
+    await enterOnTime(page);
     if (!wide) await go(/^Continue$/);
     await go(/^Change lesson 2/);
     await go(/^Remove this lesson$/);

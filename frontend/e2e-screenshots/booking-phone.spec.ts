@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test, expect, type APIRequestContext, type Browser, type Page } from '@playwright/test';
 import { formProblems as problems } from './formProblems';
+import { asks, changes, enterOnTime, people, pressTime } from './whoTeaches';
 
 /**
  * Booking on a phone (docs/ARCHITECTURE.md §129, TESTING.md §2.171) in a real
@@ -75,11 +76,11 @@ async function find(page: Page, name: string) {
   await dialog(page).getByRole('button', { name: new RegExp(`^${name}`) }).click();
   await expect(times(page).first()).toBeVisible();
 }
-const first = async (page: Page) => { await quiet(page); await times(page).first().click(); await quiet(page); };
-const addNext = async (page: Page, n: number) => {
+const first = async (page: Page, nth = 0) => { await quiet(page); const who = await pressTime(page, times(page).first(), nth); await quiet(page); return who; };
+const addNext = async (page: Page, n: number, nth = 0) => {
   await button(page, `Add lesson ${n}`).click();
   await expect(page.locator('[data-day-heading]')).toBeFocused();
-  await first(page);
+  return first(page, nth);
 };
 const goOn = async (page: Page) => {
   const next = button(page, 'Continue');
@@ -333,7 +334,7 @@ for (const scheme of ['light', 'dark'] as const)
     await extra.close();
   });
 
-test('a laptop: the search has the focus, three at most, and one lesson lists its instructors', async ({ browser }) => {
+test('a laptop: the search has the focus, and three at most', async ({ browser }) => {
   const page = await openPage(browser, { width: 1366, height: 768 }, '/students');
   await page.locator('main').getByRole('button', { name: /^Book/ }).first().click();
   await expect(times(page).first()).toBeVisible();
@@ -347,7 +348,7 @@ test('a laptop: the search has the focus, three at most, and one lesson lists it
   await find(page, 'Olga Sanders');
   await expect(page.getByRole('radiogroup')).toHaveCount(0);
   const days = [...new Set(await times(page).evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.time!.slice(0, 10))))];
-  for (const d of days.slice(0, 3)) { await page.locator(`[data-time^="${d}"]`).first().click(); await quiet(page); }
+  for (const d of days.slice(0, 3)) { await pressTime(page, page.locator(`[data-time^="${d}"]`).first()); await quiet(page); }
   if (days.length >= 3) {
     await expect(page.getByTestId('booking-extra')).toHaveText('Olga has 1 lesson left. Lessons 2 and 3 are extra ones.');
     expect(await problems(page)).toEqual([]);
@@ -374,14 +375,14 @@ test('the keyboard alone, on a phone\'s width: from the list to the button that 
   await expect(times(page).first()).toBeVisible();
   await until(/instructor|\d+:\d\d [AP]M/i);
   await until(/^\d+:\d\d [AP]M/);
-  await press('Enter');
-  expect(await at()).toMatch(/picked, lesson 1$/);
+  await enterOnTime(page);
+  expect(await at()).toMatch(/picked, lesson 1, \w+ \w+$/);
   await quiet(page);
   await until(/^Add lesson 2$/);
   await press('Enter');
   await expect(page.locator('[data-day-heading]')).toBeFocused();
   await until(/^\d+:\d\d [AP]M/);
-  await press('Enter');
+  await enterOnTime(page);
   await quiet(page);
   await until(/^Continue$/);
   await press('Enter');
@@ -391,6 +392,147 @@ test('the keyboard alone, on a phone\'s width: from the list to the button that 
   await until(/^Book without payment$/);
   await page.close();
 });
+
+// ---- "Who teaches?" (§130) ------------------------------------------------------------------
+
+/** What is wrong with the card: past the edge, cut off, sticking out, or too small to press. */
+const badCard = (card: ReturnType<Page['locator']>) => card.evaluate((el) => {
+  const out: string[] = [];
+  const wide = innerWidth >= 1280;
+  const c = el.getBoundingClientRect();
+  const w = wide ? document.querySelector('[data-booking-window]')!.getBoundingClientRect() : new DOMRect(0, 0, innerWidth, innerHeight);
+  if (c.left < w.left + 7.5 || c.right > w.right - 7.5 || c.top < w.top + 7.5 || c.bottom > w.bottom - 7.5) out.push(`past the edge: ${JSON.stringify([c, w])}`);
+  for (const e of el.querySelectorAll<HTMLElement>('*')) {
+    if (e.closest('svg')) continue;
+    const r = e.getBoundingClientRect();
+    const name = `${e.tagName} ${e.getAttribute('aria-label') ?? e.textContent}`.slice(0, 60);
+    if (r.left < c.left - 1 || r.right > c.right + 1) out.push(`sticks out: ${name}`);
+    if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline') out.push(`cut off: ${name}`);
+    if (e.matches('button') && (r.height < 43.5 || r.width < 43.5)) out.push(`small: ${name}`);
+  }
+  // What must be in sight, whole, whatever the list does.
+  for (const e of el.querySelectorAll<HTMLElement>('h2, h2 + p, [aria-label=Close], button[data-choice]:not(li *)')) {
+    const r = e.getBoundingClientRect();
+    if (r.top < c.top || r.bottom > c.bottom) out.push(`out of sight: ${e.textContent}`);
+  }
+  return out;
+});
+const askingTimes = (page: Page) => page.locator('[data-time][aria-haspopup]:not([aria-label*="picked"])');
+const placesOf = (page: Page) => times(page).evaluateAll((all) => all.map((t) => { const r = t.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)]; }));
+
+const SIZES = [[320, 568], [375, 553], [390, 664], [420, 844], [768, 1024], [1024, 768], [1280, 641], [1366, 641], [1366, 768], [1920, 1080]] as const;
+for (const [width, height] of SIZES)
+  for (const text of [100, 200])
+    for (const scheme of ['light', 'dark'] as const)
+      test(`who teaches, ${width}x${height}, ${text}%, ${scheme}: whole and in reach, at every edge`, async ({ browser }) => {
+        const page = await openPage(browser, { width, height, text, scheme });
+        await page.getByRole('button', { name: width < 1024 ? 'Book' : /^Book a lesson$/, exact: true }).first().click();
+        await find(page, 'Hannah Lane');
+        await button(page, 'The week after').click();
+        await quiet(page);
+        const count = await askingTimes(page).count();
+        expect(count).toBeGreaterThan(0);
+        const name = `ask-${width}-${height}-${text}-${scheme}`;
+        // The corners and the middle of what can be pressed.
+        for (const n of [...new Set([0, Math.floor(count / 2), count - 1])]) {
+          await askingTimes(page).nth(n).scrollIntoViewIfNeeded();
+          const before = await placesOf(page);
+          await askingTimes(page).nth(n).click();
+          expect(await badCard(asks(page)), `time ${n}`).toEqual([]);
+          expect(await placesOf(page), 'the times stand where they were').toEqual(before);
+          if (n === 0) await shot(page, name);
+          await page.keyboard.press('Escape');
+          await expect(asks(page)).toHaveCount(0);
+          // The next one can be scrolled to the same spot, where so soon it would be a double tap.
+          await page.waitForTimeout(420);
+        }
+        const last = askingTimes(page).last();
+        await last.scrollIntoViewIfNeeded();
+        const id = (await last.getAttribute('data-time'))!;
+        await pressTime(page, last, 1);
+        await quiet(page);
+        await page.locator(`[data-time="${id}"]`).click();
+        expect(await badCard(changes(page))).toEqual([]);
+        await expect(people(changes(page)).nth(1)).toHaveAccessibleName(/, chosen$/);
+        await shot(page, `${name}-change`);
+        await page.close();
+      });
+
+for (const [width, height] of [[390, 664], [844, 390], [1366, 641]] as const)
+  test(`who teaches, ${width}x${height}, twelve instructors: the list scrolls, the rest stays`, async ({ browser }) => {
+    const page = await openPage(browser, { width, height });
+    await page.route('**/find-slots-ranked', async (route) => {
+      // The made-up ones can't be sent back as picked: the server doesn't know them.
+      const answer = await route.fetch({ postData: { ...route.request().postDataJSON(), picked: undefined } });
+      const body = await answer.json();
+      const slots = body.data as { date: string; startTimeLocal: string; instructorId: string; instructorName: string }[];
+      const seen = new Set<string>();
+      body.data = slots.filter((s) => !seen.has(s.date + s.startTimeLocal) && seen.add(s.date + s.startTimeLocal))
+        .flatMap((s) => Array.from({ length: 12 }, (_, i) => ({ ...s, instructorId: `x${i}`, instructorName: `${i % 3 ? 'Testa' : 'Bartholomew-Alexander'} Number${i + 1}` })));
+      await route.fulfill({ response: answer, json: body });
+    });
+    await page.getByRole('button', { name: width < 1024 ? 'Book' : /^Book a lesson$/, exact: true }).first().click();
+    await find(page, 'Hannah Lane');
+    await pressTime(page, askingTimes(page).first(), 11);
+    await quiet(page);
+    await page.locator('[data-time][aria-label*="picked"]').click();
+    const card = changes(page);
+    expect(await badCard(card)).toEqual([]);
+    await people(card).last().scrollIntoViewIfNeeded();
+    for (const what of [card.getByRole('heading', { name: 'Lesson 1' }), card.getByRole('button', { name: 'Close', exact: true }), card.getByRole('button', { name: 'Remove this lesson' }), people(card).last()]) await expect(what).toBeInViewport({ ratio: 0.99 });
+    await shot(page, `ask-many-${width}`);
+    await page.close();
+  });
+
+for (const width of [390, 1366])
+  test(`who teaches, ${width}px: a fast double press chooses nobody; X, a press outside and Back close only it`, async ({ browser }) => {
+    const page = await openPage(browser, { width, height: width === 390 ? 664 : 768 });
+    await page.getByRole('button', { name: width === 390 ? 'Book' : /^Book a lesson$/, exact: true }).first().click();
+    await find(page, 'Hannah Lane');
+    await button(page, 'The week after').click();
+    await quiet(page);
+    // Where a name will be, on a phone: the last of the times.
+    const time = askingTimes(page).last();
+    await time.scrollIntoViewIfNeeded();
+    const b = await box(time);
+    const [x, y] = [b.x + 30, b.y + b.height / 2];
+    if (width === 390) { await page.touchscreen.tap(x, y); await page.touchscreen.tap(x, y); } else await time.dblclick();
+    await expect(asks(page)).toBeVisible();
+    await expect(page.locator('[data-time][aria-label*="picked"]')).toHaveCount(0);
+    await page.waitForTimeout(450);
+    const id = (await time.getAttribute('data-time'))!;
+    const same = page.locator(`[data-time="${id}"]`);
+    for (const how of ['X', 'outside', 'Back', 'Escape']) {
+      if (!(await asks(page).count())) await same.click();
+      await expect(asks(page)).toBeVisible();
+      await page.waitForTimeout(450);
+      if (how === 'X') await asks(page).getByRole('button', { name: 'Close', exact: true }).click();
+      else if (how === 'outside') await page.mouse.click(8, 8);
+      else if (how === 'Back') await page.goBack();
+      else await page.keyboard.press('Escape');
+      await expect(asks(page)).toHaveCount(0);
+      await expect(heading(page, 'Book Hannah Lane'), how).toBeVisible();
+      await expect(same, how).toBeFocused();
+      await expect(page.locator('[data-time][aria-label*="picked"]')).toHaveCount(0);
+      await page.waitForTimeout(450);
+    }
+    await page.close();
+  });
+
+for (const bar of [false, true])
+  test(`who teaches, ${bar ? 'TEST bar' : 'no bar'}, a clock over the page: the dark reaches every edge, also under them`, async ({ browser }) => {
+    const page = await openForm(browser, { bar, clock: true });
+    await find(page, 'Hannah Lane');
+    await askingTimes(page).first().click();
+    expect(await box(page.getByTestId('menu-veil'))).toEqual({ x: 0, y: 0, width: 390, height: 664 });
+    expect(await page.getByTestId('menu-veil').evaluate((el) => getComputedStyle(el).backdropFilter)).toBe('blur(6px)');
+    const card = await box(asks(page));
+    expect(card.y).toBeGreaterThanOrEqual(CLOCK + (bar ? 28 : 0));
+    // Above the strip at the bottom of an iPhone.
+    expect(card.y + card.height).toBeLessThanOrEqual(664 - 34);
+    await shot(page, `ask-clock-${bar ? 'bar' : 'nobar'}`);
+    await page.close();
+  });
 
 // ---- For real -----------------------------------------------------------------------------
 
@@ -407,7 +549,7 @@ const get = async (request: APIRequestContext, url: string) => (await (await req
 for (const [i, role] of (['owner', 'staff'] as const).entries())
   for (const [j, width] of [390, 1366].entries())
     for (const count of [1, 2, 3])
-      test(`${role}, ${width}px: ${count} booked and paid for real`, async ({ browser, request }) => {
+      test(`${role}, ${width}px: ${count} booked and paid for real, with somebody who isn't the first in the list`, async ({ browser, request }) => {
         const { id, name } = await newStudent(request, 'Pat');
         const page = await openPage(browser, { width, height: width === 390 ? 664 : 768, role });
         if (width === 390) await page.getByRole('button', { name: 'Book', exact: true }).click();
@@ -418,12 +560,13 @@ for (const [i, role] of (['owner', 'staff'] as const).entries())
         await find(page, name);
         // Weeks of its own, as they run side by side.
         for (let w = 0; w < 1 + (i * 2 + j) * 3 + count; w += 1) { await button(page, 'The week after').click(); await quiet(page); }
+        const who: (string | null)[] = [];
         if (width === 390) {
-          await first(page);
-          for (let n = 2; n <= count; n += 1) await addNext(page, n);
+          who.push(await first(page, -1));
+          for (let n = 2; n <= count; n += 1) who.push(await addNext(page, n, -1));
         } else {
           const days = [...new Set(await times(page).evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.time!.slice(0, 10))))];
-          for (const d of days.slice(0, count)) { await page.locator(`[data-time^="${d}"]`).first().click(); await quiet(page); }
+          for (const d of days.slice(0, count)) { who.push(await pressTime(page, page.locator(`[data-time^="${d}"]`).first(), -1)); await quiet(page); }
         }
         await goOn(page);
         await choose(page, 'Zelle');
@@ -436,9 +579,13 @@ for (const [i, role] of (['owner', 'staff'] as const).entries())
         expect(Object.keys(posts[0].body).sort()).toEqual(count > 1
           ? ['cost', 'duration', 'lessons', 'notes', 'payment', 'studentId']
           : ['cost', 'date', 'duration', 'endTime', 'instructorId', 'lessonNumber', 'lessonType', 'payment', 'pickupAddress', 'startTime', 'studentId', 'vehicleId']);
-        const lessons = (await get(request, `/lessons/student/${id}`)) as { cost: string }[];
+        const lessons = (await get(request, `/lessons/student/${id}`)) as { cost: string; date: string; instructorName: string }[];
         const payments = (await get(request, `/payments/student/${id}`)) as { amount: string; paymentMethod: string; createdBy: string }[];
         expect(lessons.map((l) => l.cost)).toEqual(Array(count).fill('150.00'));
+        // Who was pressed is who was saved, and they weren't all the only one.
+        expect(who.some((name) => name !== null)).toBe(true);
+        const saved = [...lessons].sort((a, b) => a.date.localeCompare(b.date)).map((l) => l.instructorName);
+        who.forEach((name, n) => name && expect(saved[n]).toBe(name));
         expect(payments.map((p) => [p.amount, p.paymentMethod, p.createdBy])).toEqual([[`${owed}.00`, 'zelle', sessions[role].id]]);
         await page.waitForTimeout(150);
         expect(await problems(page)).toEqual([]);

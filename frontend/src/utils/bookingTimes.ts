@@ -70,6 +70,9 @@ export function distanceWords(slot: RankedTimeSlot, options: RankedTimeSlot[]): 
   return slot.outsideServiceArea ? `${words}, outside usual area` : words;
 }
 
+/** Nothing for a time clicked on the calendar: nobody has worked out how far that is. */
+export const howFar = (slot: RankedTimeSlot, options: RankedTimeSlot[]) => (slot.proximityScore > 0 ? distanceWords(slot, options) : undefined);
+
 /** Plain days: one that expires on the day of the lesson is still good for it. */
 export function permitWarning(expires: Date | string | null | undefined, lessonDate: string, today: string, lesson = 'this lesson'): { bold: string; rest: string } | null {
   if (!expires) return null;

@@ -241,7 +241,7 @@ describe('up to three lessons', () => {
     await openForm({ preselectedStudent: mia(btw(0, 3)) });
     expect(form()).toHaveTextContent('3 lessons left. Pick one time or more.');
     await pick(/^10:00 AM/);
-    expect(picked()).toEqual(['10:00 AM, Dana Kim, picked, lesson 1']);
+    expect(picked()).toEqual(['10:00 AM, picked, lesson 1, Dana Kim']);
     expect(badge(/December 28/)).toBe('Monday, December 28, 1 open time, lesson 1 picked');
     expect(form()).toHaveTextContent('Lesson 1 of 3 picked');
     expect(form()).toHaveTextContent('Tap another day for lesson 2.');
@@ -278,7 +278,7 @@ describe('up to three lessons', () => {
     setWidth(LAPTOP);
     await openForm({ preselectedStudent: mia(btw(0, 3)) });
     await pick(/December 28, 10:00/);
-    expect(picked()).toEqual(['Monday, December 28, 10:00 AM, Dana Kim, picked, lesson 1']);
+    expect(picked()).toEqual(['Monday, December 28, 10:00 AM, picked, lesson 1, Dana Kim']);
     expect(form()).toHaveTextContent('Pick another time for lesson 2.');
     await pick(/December 29, 10:00/);
     await pick(/December 30, 10:00/);
@@ -473,12 +473,12 @@ describe('"Check and book" on a phone', () => {
     expect(sent('POST /lessons')).toEqual([expect.objectContaining({ pickupAddress: '1 School Rd, San Diego, CA 92102' })]);
   });
 
-  it('a laptop still lists the instructors of one lesson', async () => {
+  it('a laptop has the same row, and no list of instructors beside it (§130)', async () => {
     setWidth(LAPTOP);
     await openForm({ preselectedStudent: mia() });
     await pick(/December 28, 10:00/);
-    expect(screen.getByRole('radio', { name: /Ben Ortiz/ })).toBeInTheDocument();
-    expect(screen.queryByRole('list', { name: 'Lessons' })).toBeNull();
+    expect(rows()).toEqual(['1Mon, Dec 28, 10:00 AMDana Kim, homeChange']);
+    expect(screen.queryByRole('radio', { name: /Ben Ortiz/ })).toBeNull();
   });
 });
 
