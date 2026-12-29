@@ -39,6 +39,7 @@ router.use(requireTenantContext);
 const anyRole = allowAnyRole();
 const notInstructor = requireRole(...NOT_INSTRUCTOR);
 const officeWrite = requireRole(...OFFICE);
+const officeOnly = officeWrite;
 
 // Get students by instructor
 router.get(
@@ -69,6 +70,10 @@ router.get(
   validatePagingQuery(100),
   studentController.getStudentOverview
 );
+
+// The three numbers at the top of the Students page (§132): whoever can open
+// the page, so no viewer either.
+router.get('/students/numbers', officeOnly, studentController.getStudentNumbers);
 
 // Archive (Phase 4) - literal paths registered before the dynamic
 // /students/:id route below, same ordering reason as /students/instructor above.

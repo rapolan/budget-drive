@@ -138,6 +138,8 @@ const start = () => ({
   settings: { defaultHoursRequired: 6, defaultLessonCost: '150.00' } as Record<string, unknown>,
   tenantNow: TENANT_NOW as typeof TENANT_NOW | null,
   rows: [] as Row[],
+  /** GET /students/numbers (§132): of the whole school, whatever `rows` has. */
+  numbers: { newThisMonth: 14, newLastMonth: 9, lessonBooked: 9, finishedThisMonth: 6, finishedLastMonth: 4 } as Record<string, unknown>,
   /** Student id to the people at GET /students/:id/guardians. */
   guardians: {} as Record<string, object[]>,
   /** Guardian id to the students at GET /guardians/:id/students. */
@@ -178,7 +180,7 @@ export const authContext = { useAuth: () => ({ user: { id: 'u', role: school.rol
 export const tenantContext = { useTenant: () => school };
 
 // From backend/src/__tests__/fixtures/routeRoleMatrix.txt.
-const VIEWER_REFUSED = /^(?!GET )|^GET \/(payments|approvals|availability\/all|students\/[^/]+\/close-out)/;
+const VIEWER_REFUSED = /^(?!GET )|^GET \/(students\/numbers|payments|approvals|availability\/all|students\/[^/]+\/close-out)/;
 const STAFF_REFUSED = /^POST \/enrollments\/[^/]+\/(complete|withdraw|reopen)$|^DELETE \/students\/[^/]+$|\/close-out$|\/waive$/;
 
 /** What GET /students/overview sends of a row: whether they can be deleted only to who may delete. */
@@ -229,6 +231,7 @@ const adapter: AxiosAdapter = async (config) => {
       },
     });
   }
+  if (called === 'GET /students/numbers') return done(school.numbers);
   // What the page used before this endpoint; Home and the forms still do.
   if (called === 'GET /students') {
     const [page, limit] = [Number(query.page ?? 1), Number(query.limit ?? 50)];

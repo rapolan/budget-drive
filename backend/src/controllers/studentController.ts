@@ -7,6 +7,7 @@ import { Request, Response } from 'express';
 import { asyncHandler } from '../middleware/errorHandler';
 import * as studentService from '../services/studentService';
 import * as studentOverviewService from '../services/studentOverviewService';
+import * as pageNumbersService from '../services/pageNumbersService';
 import * as studentGuardianService from '../services/studentGuardianService';
 import * as enrollmentService from '../services/enrollmentService';
 import * as paymentReportingService from '../services/paymentReportingService';
@@ -158,6 +159,16 @@ export const getStudentOverview = asyncHandler(async (req: Request, res: Respons
     pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     counts,
   });
+});
+
+/**
+ * @route   GET /api/v1/students/numbers
+ * @desc    New, booked and finished students of the whole school
+ *          (docs/ARCHITECTURE.md §132)
+ * @access  Private (Owner/Admin/Staff)
+ */
+export const getStudentNumbers = asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await pageNumbersService.getStudentNumbers(getTenantId(req)) });
 });
 
 /**

@@ -69,7 +69,7 @@ export const resetSchool = () => Object.assign(school, start());
 export const authContext = { useAuth: () => ({ user: { id: 'u', role: school.role } }) };
 export const tenantContext = { useTenant: () => school };
 
-const VIEWER_REFUSED = /^(?!GET )(?!POST \/availability\/find-slots$)|^GET \/(payments|approvals|availability\/all|availability\/instructor)/;
+const VIEWER_REFUSED = /^(?!GET )(?!POST \/availability\/find-slots$)|^GET \/(lessons\/numbers|payments|approvals|availability\/all|availability\/instructor)/;
 
 const adapter: AxiosAdapter = async (config) => {
   const [path, search = ''] = (config.url ?? '').split('?');
@@ -119,6 +119,21 @@ const adapter: AxiosAdapter = async (config) => {
         counts: { comingUp: comingUp.length, past: past.length },
       }
     );
+  }
+  if (call === 'GET /lessons/numbers') {
+    const { today } = school.tenantNow;
+    const day = (by: number) => new Date(Date.parse(`${today}T00:00:00Z`) + by * 86_400_000).toISOString().slice(0, 10);
+    const sunday = -new Date(`${today}T00:00:00Z`).getUTCDay();
+    const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+    const mine = school.lessons.filter((l) => !query.instructorId || l.instructorId === query.instructorId).map((l) => ({ ...l, date: String(l.date) }));
+    const counted = mine.filter((l) => l.status !== 'cancelled');
+    const finished = mine.filter((l) => l.status === 'completed' && l.date.slice(0, 7) === today.slice(0, 7));
+    return done({
+      today: counted.filter((l) => l.date === today).length,
+      thisWeek: counted.filter((l) => l.date >= day(sunday) && l.date <= day(sunday + 6)).length,
+      doneThisMonth: finished.length,
+      doneMinutesThisMonth: finished.reduce((sum, l) => sum + minutes(l.endTime) - minutes(l.startTime), 0),
+    });
   }
   if (call === 'GET /lessons/date-range') {
     return done(school.lessons.filter((l) => String(l.date) >= query.startDate && String(l.date) <= query.endDate));

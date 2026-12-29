@@ -42,6 +42,7 @@ router.use(requireTenantContext);
 // only the office (never viewer) books or edits lessons.
 const officeRead = allowRoles(...NOT_INSTRUCTOR);
 const officeWrite = allowRoles(...OFFICE);
+const officeOnly = officeWrite;
 const ownLessonAction = allowRoles(...OFFICE_AND_OWN_INSTRUCTOR);
 
 // Search every lesson of the school (§105; must be before /:id)
@@ -54,6 +55,15 @@ router.get(
   validateOptionalUUIDQuery('instructorId'),
   validatePagingQuery(100),
   lessonController.searchLessons
+);
+
+// The three numbers at the top of the Lessons page (§132; must be before
+// /:id): whoever can open the page, so no viewer either.
+router.get(
+  '/lessons/numbers',
+  officeOnly,
+  validateOptionalUUIDQuery('instructorId'),
+  lessonController.getLessonNumbers
 );
 
 // Get lessons by date range (must be before /:id)

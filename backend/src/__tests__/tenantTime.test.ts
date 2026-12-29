@@ -8,6 +8,7 @@ import {
   formatInTenantZone,
   zonedWallClockToUtc,
   tenantMonthBoundaries,
+  tenantMonthSoFar,
   tenantWeekBoundaries,
   tenantDayOfWeek,
   parseTenantDateOnly,
@@ -215,6 +216,20 @@ describe('tenantDayOfWeek', () => {
   it('is consistent across zones for the same date string (no cross-midnight surprises)', () => {
     expect(tenantDayOfWeek('2026-03-15', 'America/Phoenix')).toBe(0);
     expect(tenantDayOfWeek('2026-03-15', 'UTC')).toBe(0);
+  });
+});
+
+describe('tenantMonthSoFar (§132)', () => {
+  const LA = 'America/Los_Angeles';
+  it.each([
+    ['an ordinary day', '2026-12-14T20:00:00Z', ['2026-12-01', '2026-12-14'], ['2026-11-01', '2026-11-14']],
+    ['the first day, in January', '2027-01-01T20:00:00Z', ['2027-01-01', '2027-01-01'], ['2026-12-01', '2026-12-01']],
+    ['late on the last day: the next month in UTC', '2027-02-01T07:00:00Z', ['2027-01-01', '2027-01-31'], ['2026-12-01', '2026-12-31']],
+    ['a shorter last month', '2027-03-31T20:00:00Z', ['2027-03-01', '2027-03-31'], ['2027-02-01', '2027-02-28']],
+    ['a leap year', '2028-03-30T20:00:00Z', ['2028-03-01', '2028-03-30'], ['2028-02-01', '2028-02-29']],
+    ['the last day of a shorter month', '2027-02-28T20:00:00Z', ['2027-02-01', '2027-02-28'], ['2027-01-01', '2027-01-28']],
+  ])('%s', (_name, now, [start, end], [lastStart, lastEnd]) => {
+    expect(tenantMonthSoFar(LA, new Date(now))).toEqual({ thisMonth: { start, end }, lastMonth: { start: lastStart, end: lastEnd } });
   });
 });
 

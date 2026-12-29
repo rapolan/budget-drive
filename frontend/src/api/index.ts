@@ -3,6 +3,7 @@ export { studentsApi } from './students';
 export { instructorsApi } from './instructors';
 export { vehiclesApi } from './vehicles';
 export { lessonsApi } from './lessons';
+export { pageNumbersApi } from './pageNumbers';
 export { paymentsApi } from './payments';
 export { tenantsApi } from './tenants';
 export { schedulingApi } from './scheduling';

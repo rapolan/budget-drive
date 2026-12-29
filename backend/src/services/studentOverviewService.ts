@@ -22,6 +22,7 @@ import type {
 import { createLogger } from '../utils/logger';
 import { resolveTenantTimezone, tenantLocalDateSql, tenantToday, zonedWallClockToUtc } from '../utils/tenantTime';
 import { countsAsDrivingSql } from '../utils/drivingLessons';
+import { isUpcomingSql } from '../utils/upcomingLessons';
 import { dateOnly } from '../utils/instructorStudentView';
 import { LessonFacts, NextStepResult, nextStepFor, NO_LESSONS } from '../utils/studentNextStep';
 import { poolQueryable } from './balanceService';
@@ -86,9 +87,9 @@ async function loadLessonFacts(tenantId: string, today: string, studentId?: stri
     `SELECT e.student_id,
             COUNT(*)::int AS total,
             (COUNT(*) FILTER (WHERE l.status = 'scheduled'))::int AS scheduled,
-            (COUNT(*) FILTER (WHERE l.status = 'scheduled' AND l.date >= $2::date))::int AS upcoming,
+            (COUNT(*) FILTER (WHERE ${isUpcomingSql('l', 2)}))::int AS upcoming,
             (COUNT(*) FILTER (WHERE l.status = 'scheduled' AND ${countsAsDrivingSql('l')}))::int AS driving_scheduled,
-            (COUNT(*) FILTER (WHERE l.status = 'scheduled' AND ${countsAsDrivingSql('l')} AND l.date >= $2::date))::int AS driving_upcoming,
+            (COUNT(*) FILTER (WHERE ${isUpcomingSql('l', 2)} AND ${countsAsDrivingSql('l')}))::int AS driving_upcoming,
             (MAX(l.date) FILTER (WHERE l.status IN ('completed', 'cancelled', 'no_show')))::text AS last_past,
             (MAX(l.date) FILTER (WHERE l.status = 'completed'))::text AS last_completed,
             (MAX(l.date) FILTER (WHERE l.status = 'cancelled'))::text AS last_cancelled,
@@ -134,7 +135,7 @@ async function loadNextLessons(tenantId: string, today: string, studentId?: stri
      FROM lessons l
      JOIN enrollments e ON e.id = l.enrollment_id AND e.tenant_id = l.tenant_id
      LEFT JOIN instructors i ON i.id = l.instructor_id AND i.tenant_id = l.tenant_id
-     WHERE l.tenant_id = $1 AND l.status = 'scheduled' AND l.date >= $2::date ${onlyStudent('e.student_id', studentId, params)}
+     WHERE l.tenant_id = $1 AND ${isUpcomingSql('l', 2)} ${onlyStudent('e.student_id', studentId, params)}
      ORDER BY e.student_id, l.date, l.start_time, l.id`,
     params
   );
