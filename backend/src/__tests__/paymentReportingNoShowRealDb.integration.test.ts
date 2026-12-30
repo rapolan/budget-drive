@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { Pool } from 'pg';
+import { removePayments } from './fixtures/removePayments';
 
 /**
  * Real-Postgres proof that a 'no_show' lesson's cost is excluded from
@@ -97,7 +98,7 @@ describe('real-Postgres: no_show lessons excluded from student-facing balances',
     if (!TEST_DATABASE_URL) return;
     if (realTenantId) {
       await pool.query('DELETE FROM fee_flags WHERE tenant_id = $1', [realTenantId]);
-      await pool.query('DELETE FROM payments WHERE tenant_id = $1', [realTenantId]);
+      await removePayments(pool, realTenantId);
       await pool.query('DELETE FROM lessons WHERE tenant_id = $1', [realTenantId]);
       await pool.query('DELETE FROM enrollments WHERE tenant_id = $1', [realTenantId]);
       await pool.query('DELETE FROM students WHERE tenant_id = $1', [realTenantId]);
@@ -112,7 +113,7 @@ describe('real-Postgres: no_show lessons excluded from student-facing balances',
   afterEach(async () => {
     if (!TEST_DATABASE_URL) return;
     await pool.query('DELETE FROM fee_flags WHERE tenant_id = $1', [realTenantId]);
-    await pool.query('DELETE FROM payments WHERE tenant_id = $1', [realTenantId]);
+    await removePayments(pool, realTenantId);
     await pool.query('DELETE FROM lessons WHERE tenant_id = $1', [realTenantId]);
   });
 

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
+import { mockPaymentGetClient, mockQuery, resetMockQuery, queryResult } from './mocks/database';
 
-vi.mock('../config/database', () => ({ query: mockQuery }));
+vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockPaymentGetClient }));
 vi.mock('../services/Ledger', () => ({
   ledger: {
     enabled: false,

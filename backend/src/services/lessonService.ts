@@ -960,8 +960,7 @@ const payWhileBooking = async (
       status: 'confirmed',
     },
     userId,
-    db.query.bind(db) as unknown as typeof query,
-    { enrollmentId, afterCommit: (work) => afterCommit.push(work) }
+    { db, enrollmentId, afterCommit: (work) => afterCommit.push(work) }
   );
   return { id: payment.id, amount: Number(payment.amount), paymentMethod: payment.paymentMethod };
 };

@@ -39,7 +39,7 @@
  */
 
 import crypto from 'crypto';
-import { query, getClient } from '../config/database';
+import { query } from '../config/database';
 import { AppError } from '../middleware/errorHandler';
 import { createLogger } from '../utils/logger';
 import { keysToCamel } from '../utils/caseConversion';
@@ -54,6 +54,7 @@ import { snapshotHash } from '../utils/canonicalJson';
 import {
   assertAdjustmentFields,
   createAdjustmentTx,
+  saveAdjustmentTx,
   AdjustmentReasonCode,
 } from './adjustmentService';
 import { normalizeRefundCreditInput, refundStudentCreditTx } from './creditRefundService';
@@ -66,8 +67,10 @@ import {
   voidIssuedCertificateTx,
 } from './certificateService';
 import { completeAndIssueDeCertificate } from './enrollmentService';
+import { logPaymentCorrected } from './paymentAudit';
 import { insertCorrectedPaymentTx } from './paymentService';
 import { lockProgram } from './programRecords';
+import { withTransactionAndAfter, type AfterCommit, type OpenTransaction } from './transaction';
 
 const logger = createLogger('ApprovalService');
 
@@ -161,6 +164,7 @@ interface ApplyContext {
   approver: Actor;
   n: Normalized;
   snapshot: Record<string, unknown>;
+  afterCommit: AfterCommit;
 }
 
 interface ApplyOutcome {
@@ -317,12 +321,6 @@ const paymentRefund: Handler = {
       note: n.note,
       refundMethod: n.details.refundMethod as string,
     });
-    await auditOn(db, tenantId, approver.userId, 'payment.refunded', 'payment', n.subjectId, null, {
-      adjustmentId: adjustment.id,
-      amount: money(adjustment.amount),
-      reasonCode: n.reasonCode,
-      refundMethod: n.details.refundMethod,
-    });
     return { response: adjustment, result: { adjustmentId: adjustment.id } };
   },
 };
@@ -354,11 +352,6 @@ const paymentVoid: Handler = {
       adjustmentType: 'void',
       reasonCode: n.reasonCode as AdjustmentReasonCode,
       note: n.note,
-    });
-    await auditOn(db, tenantId, approver.userId, 'payment.voided', 'payment', n.subjectId, null, {
-      adjustmentId: adjustment.id,
-      amount: money(adjustment.amount),
-      reasonCode: n.reasonCode,
     });
     return { response: adjustment, result: { adjustmentId: adjustment.id } };
   },
@@ -423,18 +416,18 @@ const paymentCorrection: Handler = {
     }
   },
   canApprove: OWNER_ADMIN_ONLY,
-  async apply({ db, tenantId, approver, n }) {
+  async apply({ db, tenantId, approver, n, afterCommit }) {
     const original = await db.query(
       `SELECT id, enrollment_id, payment_type, notes FROM payments WHERE id = $1 AND tenant_id = $2`,
       [n.subjectId, tenantId]
     );
     const row = original.rows[0];
-    const voided = await createAdjustmentTx(db, tenantId, n.subjectId, approver.userId, {
+    const { adjustment: voided, payment: originalRow } = await saveAdjustmentTx(db, tenantId, n.subjectId, approver.userId, {
       adjustmentType: 'void',
       reasonCode: 'entered_in_error',
       note: `Corrected: ${n.note}`,
     });
-    const corrected = await insertCorrectedPaymentTx(
+    const { payment: corrected, row: correctedRow } = await insertCorrectedPaymentTx(
       db,
       tenantId,
       { id: row.id, enrollmentId: row.enrollment_id, paymentType: row.payment_type, notes: row.notes },
@@ -444,15 +437,10 @@ const paymentCorrection: Handler = {
         paymentMethod: n.details.paymentMethod as string,
         referenceNumber: (n.details.referenceNumber as string | null) ?? null,
       },
-      approver.userId
+      approver.userId,
+      afterCommit
     );
-    await auditOn(db, tenantId, approver.userId, 'payment.corrected', 'payment', n.subjectId, null, {
-      voidAdjustmentId: voided.id,
-      correctedPaymentId: corrected.id,
-      amount: money(corrected.amount),
-      date: n.details.date,
-      paymentMethod: n.details.paymentMethod,
-    });
+    await logPaymentCorrected(db, tenantId, approver.userId, originalRow, voided, correctedRow);
     return {
       response: { voidAdjustment: voided, correctedPayment: corrected },
       result: { voidAdjustmentId: voided.id, correctedPaymentId: corrected.id },
@@ -565,11 +553,6 @@ const creditRefund: Handler = {
       })),
     });
     const adjustmentIds = result.adjustments.map((a) => a.id);
-    await auditOn(db, tenantId, approver.userId, 'credit.refunded', 'student', n.subjectId, null, {
-      adjustmentIds,
-      totalRefunded: money(result.totalRefunded),
-      reasonCode: n.reasonCode,
-    });
     return { response: result, result: { adjustmentIds } };
   },
 };
@@ -924,27 +907,15 @@ function mapRequest(row: Record<string, unknown>): ApprovalRequest {
   return { ...r, amount: row.amount === null || row.amount === undefined ? null : Number(row.amount) };
 }
 
-async function withTransaction<T>(fn: (client: Queryable) => Promise<T>): Promise<T> {
-  const client = await getClient();
-  try {
-    await client.query('BEGIN');
-    const out = await fn(client);
-    await client.query('COMMIT');
-    return out;
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    client.release();
-  }
-}
-
 /**
  * Runs `fn` on the caller's transaction when one is given (the certificate
  * worksheet records many forms all-or-nothing, §74), else on its own.
  */
-async function inTransaction<T>(outer: Queryable | undefined, fn: (client: Queryable) => Promise<T>): Promise<T> {
-  return outer ? fn(outer) : withTransaction(fn);
+async function inTransaction<T>(outer: Queryable | undefined, fn: (tx: OpenTransaction) => Promise<T>): Promise<T> {
+  if (!outer) return withTransactionAndAfter(fn);
+  // Only certificates and fee waivers come here, and they have nothing for later.
+  // Nobody would run it, so asking for it undoes everything instead.
+  return fn({ db: outer, afterCommit: () => { throw new Error('This request type needs a transaction of its own'); } });
 }
 
 function isUniqueViolation(err: unknown, constraint: string): boolean {
@@ -975,7 +946,7 @@ export async function createRequest(
   }
   const n = await handler.normalize(outerDb ?? poolQueryable, tenantId, input, actor);
   try {
-    return await inTransaction(outerDb, async (db) => {
+    return await inTransaction(outerDb, async ({ db }) => {
       const snapshot = await handler.snapshot(db, tenantId, n, false);
       handler.checkRequestable?.(snapshot, n);
       const inserted = await db.query(
@@ -1082,7 +1053,7 @@ export async function approveRequest(
   input: ApproveInput = {}
 ): Promise<{ request: ApprovalRequest; response: unknown }> {
   const staffIssue = await staffIssueFor(tenantId, actor);
-  return withTransaction(async (db) => {
+  return withTransactionAndAfter(async ({ db, afterCommit }) => {
     const request = await lockPendingRequest(db, tenantId, requestId);
     const handler = handlerFor(request.requestType);
     if (!handler.canApprove(actor.role, staffIssue)) {
@@ -1115,6 +1086,7 @@ export async function approveRequest(
       approver: actor,
       n,
       snapshot: current,
+      afterCommit,
     });
     const updated = await db.query(
       `UPDATE approval_requests
@@ -1156,7 +1128,7 @@ export async function declineRequest(
 ): Promise<ApprovalRequest> {
   const decisionReason = requireText(reason, 'Say why the request is declined');
   const staffIssue = await staffIssueFor(tenantId, actor);
-  return withTransaction(async (db) => {
+  return withTransactionAndAfter(async ({ db }) => {
     const request = await lockPendingRequest(db, tenantId, requestId);
     const handler = handlerFor(request.requestType);
     if (!handler.canApprove(actor.role, staffIssue)) {
@@ -1224,7 +1196,7 @@ export async function actDirectly(
   // Shape checks (400) and plain reads, before any transaction opens - as
   // the endpoints did before §73.
   const n = await handler.normalize(outerDb ?? poolQueryable, tenantId, input, actor);
-  return inTransaction(outerDb, async (db) => {
+  return inTransaction(outerDb, async ({ db, afterCommit }) => {
     const snapshot = await handler.snapshot(db, tenantId, n, true);
     // An endpoint that existed before §73 relies on the action's own checks,
     // which run under the same locks - so its errors (status codes and
@@ -1235,7 +1207,7 @@ export async function actDirectly(
       handler.checkRequestable?.(snapshot, n);
     }
     const requestId = crypto.randomUUID();
-    const outcome = await handler.apply({ db, tenantId, requestId, requestedBy: actor.userId, approver: actor, n, snapshot });
+    const outcome = await handler.apply({ db, tenantId, requestId, requestedBy: actor.userId, approver: actor, n, snapshot, afterCommit });
     const hash = snapshotHash(snapshot);
     const inserted = await db.query(
       `INSERT INTO approval_requests (id, tenant_id, request_type, subject_type, subject_id, student_id, amount,

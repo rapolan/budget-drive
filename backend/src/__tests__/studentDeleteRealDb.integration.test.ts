@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { Pool } from 'pg';
+import { removePayments } from './fixtures/removePayments';
 
 /**
  * Real-Postgres proof that deleting a student can never destroy records
@@ -118,25 +119,6 @@ describe('real-Postgres: student delete never destroys records (fix/student-dele
     expect(before.students).toBe(1);
   }
 
-  // payment_adjustments is append-only at the DB level (migration 007's
-  // trigger); test teardown disables it for one statement inside one
-  // transaction, same pattern as adjustmentServiceRealDb.integration.test.ts.
-  async function deleteAdjustments(tid: string) {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      await client.query('ALTER TABLE payment_adjustments DISABLE TRIGGER ALL');
-      await client.query('DELETE FROM payment_adjustments WHERE tenant_id = $1', [tid]);
-      await client.query('ALTER TABLE payment_adjustments ENABLE TRIGGER ALL');
-      await client.query('COMMIT');
-    } catch (err) {
-      await client.query('ROLLBACK');
-      throw err;
-    } finally {
-      client.release();
-    }
-  }
-
   // Certificates are guarded since §73 (migration 015: never deleted) -
   // test teardown only. Triggers off for THIS transaction only
   // (session_replication_role) - no ALTER TABLE, whose exclusive lock on
@@ -157,7 +139,7 @@ describe('real-Postgres: student delete never destroys records (fix/student-dele
   }
 
   async function cleanTenantData(tid: string) {
-    await deleteAdjustments(tid);
+    await removePayments(pool, tid);
     await deleteCertificates(tid);
     await pool.query('DELETE FROM leads WHERE tenant_id = $1', [tid]);
     await pool.query('DELETE FROM follow_ups WHERE tenant_id = $1', [tid]);

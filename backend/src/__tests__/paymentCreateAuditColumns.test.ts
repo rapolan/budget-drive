@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
+import { mockPaymentGetClient, mockQuery, resetMockQuery, queryResult } from './mocks/database';
 
-vi.mock('../config/database', () => ({ query: mockQuery }));
+vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockPaymentGetClient }));
 vi.mock('../services/Ledger', () => ({
   ledger: {
     enabled: false,
@@ -106,17 +106,16 @@ describe('paymentService.updatePayment - updated_by and reference_number', () =>
   it('includes updated_by when a userId is provided', async () => {
     const { updatePayment } = await import('../services/paymentService');
 
-    // notes - not amount - so this stays a single-query mock sequence and
-    // this test's own updated_by/column-list assertion stays decoupled
-    // from the confirmed-payment immutability pre-check (covered
-    // separately in paymentUpdateImmutability.test.ts).
+    // notes - not amount: the immutability of a confirmed payment is
+    // covered separately in paymentUpdateImmutability.test.ts.
+    mockQuery.mockResolvedValueOnce(queryResult([{ id: 'payment-1', status: 'confirmed' }])); // read with its row locked
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: 'payment-1', tenant_id: TENANT_ID, enrollment_id: ENROLLMENT_ID, updated_by: USER_ID }])
     );
 
     await updatePayment('payment-1', TENANT_ID, { notes: 'Called to confirm' }, USER_ID);
 
-    const [sql, params] = mockQuery.mock.calls[0];
+    const [sql, params] = mockQuery.mock.calls[1];
     expect(sql).toMatch(/updated_by\s*=\s*\$\d+/);
     expect(params).toContain(USER_ID);
   });
@@ -124,13 +123,14 @@ describe('paymentService.updatePayment - updated_by and reference_number', () =>
   it('includes reference_number in the UPDATE when provided', async () => {
     const { updatePayment } = await import('../services/paymentService');
 
+    mockQuery.mockResolvedValueOnce(queryResult([{ id: 'payment-1', status: 'confirmed' }])); // read with its row locked
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: 'payment-1', tenant_id: TENANT_ID, enrollment_id: ENROLLMENT_ID, reference_number: 'CHK-9981' }])
     );
 
     await updatePayment('payment-1', TENANT_ID, { referenceNumber: 'CHK-9981' } as any, USER_ID);
 
-    const [sql, params] = mockQuery.mock.calls[0];
+    const [sql, params] = mockQuery.mock.calls[1];
     expect(sql).toMatch(/reference_number\s*=\s*\$\d+/);
     expect(params).toContain('CHK-9981');
   });

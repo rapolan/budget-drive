@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { removePayments } from './removePayments';
 
 /** Small fake schools for the real-database booking tests (docs/ARCHITECTURE.md §106). */
 export function parseDbUrl(url: string) {
@@ -107,6 +108,7 @@ export async function createBookingSchool(
       return rows;
     },
     async remove() {
+      await removePayments(pool, tenantId);
       await pool.query('DELETE FROM notification_queue WHERE tenant_id = $1', [tenantId]);
       await pool.query('DELETE FROM lessons WHERE tenant_id = $1', [tenantId]);
       await pool.query('DELETE FROM tenants WHERE id = $1', [tenantId]);

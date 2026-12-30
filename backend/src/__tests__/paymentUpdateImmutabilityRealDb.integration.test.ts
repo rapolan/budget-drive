@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { Pool } from 'pg';
+import { removePayments } from './fixtures/removePayments';
 
 /**
  * Real-Postgres proof that PUT /payments/:id can no longer be used to
@@ -72,7 +73,7 @@ describe('real-Postgres: PUT /payments/:id locked-field immutability (payments-a
     if (!TEST_DATABASE_URL) return;
     for (const tenantId of [realTenantId, otherTenantId]) {
       if (!tenantId) continue;
-      await pool.query('DELETE FROM payments WHERE tenant_id = $1', [tenantId]);
+      await removePayments(pool, tenantId);
       await pool.query('DELETE FROM enrollments WHERE tenant_id = $1', [tenantId]);
       await pool.query('DELETE FROM students WHERE tenant_id = $1', [tenantId]);
       await pool.query('DELETE FROM tenants WHERE id = $1', [tenantId]);
@@ -83,7 +84,7 @@ describe('real-Postgres: PUT /payments/:id locked-field immutability (payments-a
   afterEach(async () => {
     if (!TEST_DATABASE_URL) return;
     for (const tenantId of [realTenantId, otherTenantId]) {
-      await pool.query('DELETE FROM payments WHERE tenant_id = $1', [tenantId]);
+      await removePayments(pool, tenantId);
       await pool.query('DELETE FROM enrollments WHERE tenant_id = $1', [tenantId]);
       await pool.query('DELETE FROM students WHERE tenant_id = $1', [tenantId]);
     }

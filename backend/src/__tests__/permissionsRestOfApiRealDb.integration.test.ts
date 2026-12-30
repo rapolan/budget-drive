@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { Pool } from 'pg';
+import { removePayments } from './fixtures/removePayments';
 import crypto from 'crypto';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
@@ -282,6 +283,7 @@ describe('real-Postgres: permissions for the rest of the API (fix/permissions-re
   const bothSchools = async () => ({ a: await snapshot(s.tid), b: await snapshot(other.tid) });
 
   async function cleanTenant(tid: string) {
+    await removePayments(pool, tid);
     const client = await pool.connect();
     try {
       await client.query('BEGIN');

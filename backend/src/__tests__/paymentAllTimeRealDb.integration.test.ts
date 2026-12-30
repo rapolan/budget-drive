@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { Pool } from 'pg';
+import { removePayments } from './fixtures/removePayments';
 import crypto from 'crypto';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
@@ -234,17 +235,8 @@ describe.skipIf(!TEST_DATABASE_URL)('real-Postgres: payments All Time', () => {
   });
 
   afterAll(async () => {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      // payment_adjustments is append-only: triggers off for this transaction only.
-      await client.query("SET LOCAL session_replication_role = 'replica'");
-      await client.query('DELETE FROM payment_adjustments WHERE tenant_id = ANY($1)', [tenants]);
-      await client.query('COMMIT');
-    } finally {
-      client.release();
-    }
-    for (const table of ['payments', 'enrollments', 'students', 'user_tenant_memberships', 'instructors', 'tenant_settings']) {
+    for (const tid of tenants) await removePayments(pool, tid);
+    for (const table of ['enrollments', 'students', 'user_tenant_memberships', 'instructors', 'tenant_settings']) {
       await pool.query(`DELETE FROM ${table} WHERE tenant_id = ANY($1)`, [tenants]);
     }
     await pool.query('DELETE FROM tenants WHERE id = ANY($1)', [tenants]);

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { Pool } from 'pg';
+import { removePayments } from './fixtures/removePayments';
 import crypto from 'crypto';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
@@ -244,10 +245,11 @@ describe('real-Postgres: roles model (feat/roles-model, §72)', () => {
   afterAll(async () => {
     if (!TEST_DATABASE_URL) return;
     for (const tid of tenants) {
+      await removePayments(pool, tid);
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
-        for (const table of ['notification_queue', 'fee_flags', 'payments', 'students', 'guardians', 'instructors', 'user_tenant_memberships', 'scheduling_settings', 'tenant_settings']) {
+        for (const table of ['notification_queue', 'fee_flags', 'students', 'guardians', 'instructors', 'user_tenant_memberships', 'scheduling_settings', 'tenant_settings']) {
           await client.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [tid]);
         }
         await client.query('DELETE FROM tenants WHERE id = $1', [tid]);

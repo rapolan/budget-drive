@@ -280,7 +280,8 @@ export const markPaymentAsReceived = asyncHandler(async (req: Request, res: Resp
   const payment = await paymentService.markPaymentAsReceived(
     id,
     tenantId,
-    bsvTransactionId
+    bsvTransactionId,
+    req.user?.userId
   );
 
   res.json({

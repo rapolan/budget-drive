@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { Pool } from 'pg';
+import { removePayments } from './fixtures/removePayments';
 import crypto from 'crypto';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
@@ -179,6 +180,7 @@ describe('real-Postgres: instructor data access (fix/instructor-data-leaks)', ()
   let other: School;
 
   async function cleanTenant(tid: string) {
+    await removePayments(pool, tid);
     await pool.query('DELETE FROM notification_queue WHERE tenant_id = $1', [tid]);
     await pool.query('DELETE FROM students WHERE tenant_id = $1', [tid]);
     await pool.query('DELETE FROM instructors WHERE tenant_id = $1', [tid]);

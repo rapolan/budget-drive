@@ -1210,7 +1210,7 @@ All adjustment/arrangement write endpoints are gated `requireRole('owner', 'admi
 
 A post-merge review of this phase found that `PUT /payments/:id` still let owner/admin/**staff** edit `amount`, `date`, `paymentMethod`, `status`, and `bsvTransactionId` directly on any payment, confirmed or not - including setting `status` straight to `'refunded'` with no adjustment row at all, or lowering `amount` with zero correction trail. This was a real hole in the model this phase otherwise built carefully: everything above assumes a confirmed payment's own row never changes once money has actually moved, and this route was the one place that assumption wasn't yet enforced.
 
-Fixed in `paymentService.updatePayment` by locking exactly those 5 fields (`IMMUTABLE_ONCE_CONFIRMED_FIELDS`) once a payment's status is `confirmed`: any request touching one of them runs a pre-check `SELECT status` first, and 409s with a message pointing at Void/Refund (or, specifically for `amount`, at recording a new payment instead - a wrong amount has no "correct" replacement value to put in its place, only a new payment or a correction). `notes` and `referenceNumber` stay editable regardless of status - they're annotations, not facts about what happened or how much. The check applies **regardless of role** - staff and admin both get 409 identically, since this isn't a permission gap, it's that the field is no longer editable in place by anyone once confirmed. `pending`/`failed` payments are explicitly exempt from the lock: nothing in this codebase has ever used this route to transition them (`markPaymentAsReceived` is the dedicated pending-to-confirmed route), so their prior free-edit behavior is unchanged.
+Fixed in `paymentService.updatePayment` by locking exactly those 5 fields (`IMMUTABLE_ONCE_CONFIRMED_FIELDS`) once a payment's status is `confirmed`: any request touching one of them reads the payment first, with its row locked (since feat/payments-locked; the database refuses it too, §73), and 409s with a message pointing at Void/Refund (or, specifically for `amount`, at recording a new payment instead - a wrong amount has no "correct" replacement value to put in its place, only a new payment or a correction). `notes` and `referenceNumber` stay editable regardless of status - they're annotations, not facts about what happened or how much. The check applies **regardless of role** - staff and admin both get 409 identically, since this isn't a permission gap, it's that the field is no longer editable in place by anyone once confirmed. `pending`/`failed` payments are explicitly exempt from the lock: nothing in this codebase has ever used this route to transition them (`markPaymentAsReceived` is the dedicated pending-to-confirmed route), so their prior free-edit behavior is unchanged.
 
 No frontend change was needed beyond deleting the now-dead `paymentsApi.update` method - confirmed via a full search that no component ever called it (the UI has never exposed an edit-in-place form for a payment; `PaymentModal` only creates). Real-database tests (`paymentUpdateImmutabilityRealDb.integration.test.ts`) and mocked route tests (`paymentUpdateImmutability.test.ts`) both prove: staff and admin get 409 on amount/date/paymentMethod/status/bsvTransactionId on a confirmed payment; notes/referenceNumber still update; a pending payment's amount and a failed payment's status can still be corrected; tenant isolation (a payment id from another tenant 404s rather than 409ing, so the existence check never leaks across tenants).
 
@@ -2937,6 +2937,14 @@ Write-off reversal, payment arrangements and undoing "Paid to instructor" stay d
 
 **Payments: void, never delete.** `DELETE /payments/:id` still answers 409 pointing at Void (since §41); no code path deletes a payment (a static test scans for one). A voided payment stays in history and is excluded from totals and balances by the existing adjustment math.
 
+**The database locks a confirmed payment (migration `019_payments_locked.sql`, triggers only).** Locked means `confirmed`, and the old status `refunded` (§41).
+
+- `payments_guard` compares the whole row, so a column added later is locked too. What may still change is a short list: `notes`, `reference_number`, `receipt_sent`, `receipt_url`, `updated_at`, `updated_by`, and `created_by` only to `NULL` (a deleted user, by foreign key). Pending to confirmed goes once. Pending and failed payments stay free.
+- No delete, also not by a cascade from the enrollment, the student or the school. No path in the app needs one: a student with a payment can't be deleted, and the staging reset drops the whole schema. `TRUNCATE` is refused for the whole table.
+- A refusal has the SQLSTATE `BD001`. `errorHandler` answers 409: "A confirmed or refunded payment can't be changed or deleted. Use Refund, Void or Correct instead: they keep the original."
+- The app checks first, with the row locked (`SELECT ... FOR UPDATE`): `updatePayment` (§41's messages), and `markPaymentAsReceived`, where only a pending payment becomes confirmed. A second press gets 409 "This payment was already marked as received. Nothing was changed."
+- Test cleanup: `fixtures/removePayments.ts`.
+
 **Certificates.**
 
 - Staff with the setting OFF prepare: the request runs the same checklist as issuing (completion, date of birth, serial unused, classroom DE for complete-and-issue) and is re-checked at approval.
@@ -4455,6 +4463,26 @@ Every change of a lesson writes one line in `audit_log` (§72), with `recordAudi
 - **`lesson.instructor_note` has no note text** (since feat/note-history): `old_value` is `null`, and `new_value` is `{ change, version }`, with `change` one of `written`, `changed`, `cleared`, `removed`, and for a removal the reason code. The texts are in `lesson_note_versions` (§72). Lines from before that have the old and the new text. They can't be changed or deleted, so a text removed later can still stand there; no screen shows them.
 - `created_at` is the moment the line is written (`clock_timestamp()`), not the start of its transaction, for every line in `audit_log`. Two people changing one record wait for each other, and their lines must read in that order.
 - **A new way to write to `lessons` must write its line too.** Lessons from before this have no lines about what happened to them earlier.
+
+### The logbook of payments
+
+The same for money: one line in `audit_log` for each event, on the same client and in the same transaction. No line, no payment, and the other way round. The code is `paymentAudit.ts`. The services that save the payment write the line, so a direct action, an approval and a script all give the same one.
+
+| Action | When | Written by |
+|---|---|---|
+| `payment.recorded` | recorded, also while booking one or several lessons (§127, §128) and when a fee is paid | `createPayment` |
+| `payment.received` | pending became confirmed, by `POST /payments/:id/received` or by an edit | `markPaymentAsReceived`, `updatePayment` |
+| `payment.details_changed` | any other edit | `updatePayment` |
+| `payment.refunded`, `payment.voided` | a refund or a void | `createAdjustmentTx` |
+| `payment.corrected` | a correction: ONE line, on the original, for the voided and the new payment | `approvalService` |
+| `credit.refunded` | credit paid back: ONE line, on the student, with every payment in it | `refundStudentCreditTx` |
+
+- **Facts only, because a line can't be deleted:** enrollment id, amount, method, type, date and status, the reason code, and the ids of what belongs together. Never a name, a note, a reference or check number. An edit has `changed`, the list of fields; the notes, the reference number and the transaction id are only named there. A payment type the app doesn't know is written as `other`, because that column takes any text.
+- Amounts are text with two decimals (`"120.00"`).
+- **No change, no line.** `actor_user_id` is the signed-in user, or whoever approved. The request and the approval keep their own `approval.*` lines (§73).
+- `ledger.recordPayment` runs after the COMMIT (`services/transaction.ts`), never for a payment that was rolled back. Inside a booking nothing opens a second transaction: `createPayment` takes the booking's, and hands its ledger work to it.
+- **A new way to write to `payments` must write its line too.** `paymentWrites.test.ts` has a list of every INSERT, UPDATE and DELETE on payments in the source, and fails for one that isn't on it.
+- **Payments from before this (feat/payments-locked) get no line.** Nothing was added afterwards: a line says what was seen when it happened.
 
 ---
 

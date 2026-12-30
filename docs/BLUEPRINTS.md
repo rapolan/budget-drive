@@ -140,7 +140,7 @@ Front-desk staff handle the money every day, but some changes should have a seco
 
 A request is checked against the record as it is when it is approved, not when it was asked. If something changed in between (another refund, a new payment), the approver sees both versions side by side and must confirm the current one.
 
-**Payments are never deleted.** A wrong payment is voided with a reason, kept in its history and left out of every total and balance. A payment entered wrong is **corrected**: the original is voided and a new, linked payment records the right amount, date or method.
+**Payments are never deleted.** A wrong payment is voided with a reason, kept in its history and left out of every total and balance. A payment entered wrong is **corrected**: the original is voided and a new, linked payment records the right amount, date or method. The database itself refuses to change or delete a confirmed payment.
 
 **DMV certificates: prepare, then approve.** Staff check the hours, lessons and dates and fill in the certificate, then send it for review; an owner or admin approves and issues it. A school can turn on "Staff can issue certificates" (owner only, off by default). The same person may prepare and approve, and the record says so plainly. A mistake on an issued certificate is never edited: it is voided (its serial and reason stay in the log) and, in the same step, a new certificate is issued.
 

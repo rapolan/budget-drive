@@ -3,6 +3,7 @@ import type { Pool } from 'pg';
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { createBookingSchool, type BookingSchool } from './bookingSchool';
+import { removePayments } from './removePayments';
 
 /** A fake school with people who can sign in, for the lesson-correction tests (docs/ARCHITECTURE.md §107). */
 export type Role = 'owner' | 'admin' | 'staff' | 'instructor' | 'viewer';
@@ -86,6 +87,7 @@ export async function createCorrectionSchool(
     )),
     count: async (table) => (await pool.query(`SELECT count(*)::int AS n FROM ${table} WHERE tenant_id = $1`, [tid])).rows[0].n,
     async removeAll() {
+      await removePayments(pool, tid);
       const client = await pool.connect();
       try {
         await client.query('BEGIN');

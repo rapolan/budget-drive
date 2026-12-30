@@ -106,3 +106,14 @@ export const mockBookingGetClient = async () => ({
   },
   release: () => undefined,
 });
+
+/**
+ * `getClient()` for the transactions that save a payment (paymentService,
+ * feeFlagService): BEGIN/COMMIT/ROLLBACK and the payment's line in audit_log
+ * answer themselves, every other query takes the next answer queued on mockQuery.
+ */
+export const mockPaymentGetClient = async () => ({
+  query: async (sql: string, params?: unknown[]) =>
+    /^(BEGIN|COMMIT|ROLLBACK)$|INSERT INTO audit_log/.test(sql.trim()) ? queryResult([]) : mockQuery(sql, params),
+  release: () => undefined,
+});

@@ -33,6 +33,7 @@ import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone } from '../utils/tenantTime';
 import { PaymentMethod } from '../utils/paymentMethods';
 import { loadEnrollmentBalances, round2, studentMoney, Queryable } from './balanceService';
+import { logCreditRefunded, type PaymentRow } from './paymentAudit';
 import { AdjustmentReasonCode, assertAdjustmentFields, insertAdjustmentRow } from './adjustmentService';
 
 const logger = createLogger('CreditRefundService');
@@ -113,7 +114,8 @@ export function normalizeRefundCreditInput(input: RefundCreditInput): {
 
 /**
  * refundStudentCredit's body on the caller's open transaction (approvals,
- * §73). Takes every lock and re-checks every cap itself.
+ * §73). Takes every lock and re-checks every cap itself, and writes the line
+ * in audit_log.
  */
 export async function refundStudentCreditTx(
   client: Queryable,
@@ -144,7 +146,7 @@ export async function refundStudentCreditTx(
 
     const paymentIds = refunds.map((r) => r.paymentId);
     const paymentsResult = await client.query(
-      `SELECT p.id, p.enrollment_id, p.amount, p.status, e.student_id
+      `SELECT p.id, p.enrollment_id, p.amount, p.status, p.payment_method, p.payment_type, p.date::text AS date_text, e.student_id
        FROM payments p
        JOIN enrollments e ON e.id = p.enrollment_id AND e.tenant_id = p.tenant_id
        WHERE p.id = ANY($1::uuid[]) AND p.tenant_id = $2
@@ -152,13 +154,14 @@ export async function refundStudentCreditTx(
        FOR UPDATE OF p`,
       [paymentIds, tenantId]
     );
-    const payments = new Map<string, { enrollmentId: string; amount: number; status: string; studentId: string }>();
+    const payments = new Map<string, { enrollmentId: string; amount: number; status: string; studentId: string; row: PaymentRow }>();
     for (const row of paymentsResult.rows) {
       payments.set(row.id, {
         enrollmentId: row.enrollment_id,
         amount: round2(Number(row.amount)),
         status: row.status,
         studentId: row.student_id,
+        row,
       });
     }
     for (const id of paymentIds) {
@@ -233,6 +236,11 @@ export async function refundStudentCreditTx(
         })
       );
     }
+
+    await logCreditRefunded(
+      client, tenantId, userId, studentId, input.reasonCode,
+      adjustments.map((adjustment) => ({ payment: payments.get(adjustment.paymentId)!.row, adjustment }))
+    );
 
     const after = studentMoney((await loadEnrollmentBalances(tenantId, { studentId }, client)).values());
 

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
+import { mockPaymentGetClient, mockQuery, resetMockQuery, queryResult } from './mocks/database';
 
-vi.mock('../config/database', () => ({ query: mockQuery }));
+vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockPaymentGetClient }));
 vi.mock('../services/Ledger', () => ({
   ledger: {
     enabled: false,
@@ -149,14 +149,15 @@ describe('tenant isolation', () => {
 
     it('updatePayment filters by tenant_id', async () => {
       const paymentService = await import('../services/paymentService');
-      // notes stays editable regardless of a payment's status
-      // (payments-adjustments) - unlike amount, it never triggers the
-      // confirmed-payment pre-check SELECT, so this stays a single-query
-      // mock sequence for the tenant-filter assertion below.
+      mockQuery.mockResolvedValueOnce(queryResult([{ id: OTHER_ID, status: 'confirmed' }])); // read with its row locked
       mockQuery.mockResolvedValueOnce(queryResult([{ id: OTHER_ID, notes: 'updated' }]));
 
       await paymentService.updatePayment(OTHER_ID, TENANT_ID, { notes: 'updated' });
       expectSomeCallFiltersByTenant(TENANT_ID);
+      for (const [sql, params] of mockQuery.mock.calls) {
+        expect(sql).toMatch(/tenant_id = \$\d+/);
+        expect(params).toContain(TENANT_ID);
+      }
     });
 
     it('getPaymentsByStudent filters by tenant_id', async () => {

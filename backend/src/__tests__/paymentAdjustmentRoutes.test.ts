@@ -58,7 +58,7 @@ function directAdjustmentDb(adjustmentRow: Record<string, unknown>) {
     if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return queryResult([]);
     const hit = shared(sql);
     if (hit) return hit;
-    if (/SELECT id, tenant_id, amount, status\s+FROM payments/.test(sql)) {
+    if (/SELECT id, tenant_id, amount, status, .*\s+FROM payments/.test(sql)) {
       return queryResult([{ id: PAYMENT_ID, tenant_id: TENANT_ID, amount: '100.00', status: 'confirmed' }]);
     }
     if (/total_adjusted/.test(sql)) return queryResult([{ total_adjusted: '0' }]);
