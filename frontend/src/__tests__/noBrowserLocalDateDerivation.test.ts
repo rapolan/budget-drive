@@ -147,11 +147,7 @@ const ALLOWLIST: Record<string, string[]> = {
   'src/utils/studentCards.ts': [],
   'src/hooks/useStudentOverview.ts': [],
   'src/components/students/overview/CallPanel.tsx': [],
-  'src/hooks/useFollowUp.ts': [
-    // A real instant - the moment staff marked the student contacted - sent
-    // to the server as a timestamp, not a calendar-day decision.
-    `studentsApi.update(student.id, { lastContactedAt: new Date() }),`,
-  ],
+  'src/hooks/useFollowUp.ts': [],
   'src/components/students/StudentModal.tsx': [
     // Required-by-type filler on a staged guardian's display card; never
     // shown or saved.

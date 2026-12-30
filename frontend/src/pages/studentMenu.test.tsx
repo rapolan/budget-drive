@@ -487,11 +487,12 @@ describe('the no-show follow-up can still be dismissed by whoever could', () => 
     await press(within(await dialog('Contact Sam Student')).getByRole('button', { name: 'Dismiss no-show follow-up' }));
     await waitFor(() => expect(writes()).toEqual(['POST /dashboard/alerts/n-1/dismiss']));
   });
-  it.each(['Their page', 'Cards'] as const)('where Call is the next step it stands with that: %s', async (place) => {
+  it.each(['Their page', 'Cards'] as const)('where Call is the next step, "Mark as contacted" does it: %s', async (place) => {
     await openIn(place, row('Sam Student', call({ code: 'no_show', date: '2026-12-14' }, alert)));
     expect(menuButtons()).not.toContain('No-show follow-up');
     await userEvent.keyboard('{Escape}');
     if (place === 'Cards') await press(screen.getByRole('button', { name: 'Call Sam Student' }));
-    expect(await screen.findByRole('button', { name: 'Dismiss no-show follow-up' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Mark as contacted' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Dismiss no-show follow-up' })).toBeNull();
   });
 });

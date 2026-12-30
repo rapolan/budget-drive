@@ -98,6 +98,10 @@ function quietReason({ btw, de, lessons, today }: NextStepFacts): StudentNextSte
   return null;
 }
 
+/** Contacted, and at the start of the school's day the 7 days weren't over yet. */
+export const contactedLately = ({ lastContactedAt, todayStart }: Pick<NextStepFacts, 'lastContactedAt' | 'todayStart'>): boolean =>
+  !!lastContactedAt && todayStart.getTime() - new Date(lastContactedAt).getTime() < CONTACT_GRACE_DAYS * 24 * 60 * 60 * 1000;
+
 /** What studentNeedsFollowup finds, in getFollowupReason's order. */
 function followUp(facts: NextStepFacts): Dated | null {
   const { btw, lessons, today, permitExpiration } = facts;
@@ -105,10 +109,7 @@ function followUp(facts: NextStepFacts): Dated | null {
   if (permitExpiration && permitExpiration < today) {
     return { reason: { code: 'permit_expired', date: permitExpiration }, since: permitExpiration };
   }
-  if (facts.lastContactedAt) {
-    const ms = facts.todayStart.getTime() - new Date(facts.lastContactedAt).getTime();
-    if (ms < CONTACT_GRACE_DAYS * 24 * 60 * 60 * 1000) return null;
-  }
+  if (contactedLately(facts)) return null;
   if (lessons.total === 0) {
     // Every hour at another school (§123): nothing to book, so nothing to call about.
     if (btw.hoursDone) return null;
@@ -191,4 +192,26 @@ export function nextStepFor(facts: NextStepFacts): NextStepResult {
   if (lessonsDone) return next('finish', { code: 'lessons_done' });
   if (classDone) return next('finish', { code: 'class_done' });
   return { group: 'track', nextStep: null, attention: false, reason: null, since: null, fits };
+}
+
+/** The first later day on which the student is to call again, and why. */
+export interface NextCall {
+  date: string;
+  reason: StudentNextStepReason['code'];
+}
+
+/**
+ * When does this student come back if nothing else happens (§108)? Asks the
+ * rule itself for each of the coming days, so it can't say another day than
+ * the page. `dayAfter`: the school's day n days from today, and when it begins.
+ * After GAP_MIN_DAYS nothing new can start but an expired permit, which is too
+ * far away to speak of.
+ */
+export function nextCallOf(facts: NextStepFacts, dayAfter: (days: number) => Pick<NextStepFacts, 'today' | 'todayStart'>): NextCall | null {
+  for (let days = 1; days <= GAP_MIN_DAYS; days++) {
+    const day = dayAfter(days);
+    const { nextStep, reason } = nextStepFor({ ...facts, ...day });
+    if (nextStep === 'call') return { date: day.today, reason: reason!.code };
+  }
+  return null;
 }

@@ -234,6 +234,8 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
   // ---- The dialogs -------------------------------------------------------------
 
   const mode = isManager ? 'direct' : 'request';
+  /** On the screen, and read out. Long enough for two sentences. */
+  const say = (words: string) => void success(words, undefined, 8000);
   const done = (words: string) => {
     success(words);
     close();
@@ -284,10 +286,9 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
           canWrite={canWrite}
           fallbackRef={pageRef}
           onClose={close}
-          onSaved={(said) => {
-            setAnnouncement(said);
-            const now = findNow(panel.student.id);
-            if (!panel.followUp || now?.nextStep !== 'call') close();
+          onSaved={(words) => {
+            say(words);
+            close();
           }}
           onOpenStudent={onOpenStudent && (() => onOpenStudent(panel.student.id))}
         />
@@ -377,7 +378,7 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
   return {
     panel, anyOpen, announcement, dialogs, show, close, openRecord, openPart, openGuardian, bookLesson, moveLesson, step, menuFor,
     openGuardianById: (id: string) => guardianById.mutate(id),
-    announce: setAnnouncement,
+    say,
     /** A guardian who was asked for and didn't come. */
     problem: guardianById.isError && <LoadError what="This guardian" onRetry={() => guardianById.variables && guardianById.mutate(guardianById.variables)} />,
   };

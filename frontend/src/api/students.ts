@@ -147,9 +147,14 @@ export interface OverviewStudent extends Student {
   /** Of those, the ones that count as driving (§121). */
   scheduledDrivingLessons: number;
   noShowAlert: { notificationId: string; date: string } | null;
+  /** The school's day they were contacted, while the 7 days run (§108). */
+  contactedOn?: string | null;
   /** The server would delete them (§126). Only the owner and the admins are told. */
   canDelete?: boolean;
 }
+
+/** After "Mark as contacted" (§108): still to call (an expired permit), or when again and why. null: not known. */
+export type Contacted = { onList: boolean; back: { date: string; reason: StudentReason['code'] } | null } | null;
 
 export interface OverviewCounts {
   lifecycle: Record<StudentLifecycleStatus, number>;
@@ -265,6 +270,12 @@ export const studentsApi = {
   update: async (id: string, data: StudentChanges) => {
     const response = await apiClient.put<ApiResponse<Student>>(`/students/${id}`, data);
     return response.data;
+  },
+
+  // Saves the contact and closes their no-show alerts, both or neither (§108).
+  markContacted: async (id: string) => {
+    const response = await apiClient.post<ApiResponse<Contacted>>(`/students/${id}/contacted`, {});
+    return response.data.data ?? null;
   },
 
   delete: async (id: string) => {

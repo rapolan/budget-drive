@@ -569,6 +569,9 @@ export interface StudentStepFields {
   scheduledDrivingLessons: number;
   // The no-show follow-up nobody dismissed (POST /dashboard/alerts/:id/dismiss).
   noShowAlert: { notificationId: string; date: string } | null;
+  // The school's day they were contacted, while the 7 days run (§108). For an
+  // instructor the field isn't there.
+  contactedOn?: string | null;
   // Whether deleteStudent would delete them (§126). Owner and admin only:
   // for anyone else the field isn't there.
   canDelete?: boolean;

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   TODAY, add, asked, book, btw, call, card, change, classroom, fee, findCard, finish, hours, guardian, inSection, installSchool, lastAsked, lessonOn, menuButton, menuButtons, minor, money,
-  nameButton, online, openStudents, pay, quiet, removeSchool, row, school, section, sent, setWidth, writes, type Row,
+  nameButton, online, openStudents, pay, quiet, removeSchool, row, school, section, setWidth, writes, type Row,
 } from '@/test/studentsPage';
 import { StudentsPage } from './Students';
 
@@ -587,48 +587,58 @@ describe('Call', () => {
     expect(await within(panel).findByText('Ann Lee')).toBeInTheDocument();
   });
 
-  it('Mark as contacted: the same request, and the card moves to its new place', async () => {
-    school.rows = [row('Zoe Adams', call({ code: 'lesson_gap', date: '2026-12-03', days: 21 })), row('Layla Cook', book())];
-    school.after['PUT /students/s-zoe-adams'] = () => change('Zoe Adams', book({ attention: false }));
+  it.each([
+    ['a gap', call({ code: 'lesson_gap', date: '2026-12-03', days: 21 })],
+    ['a no-show with its alert', call(NO_SHOW, alert)],
+  ])('Mark as contacted, %s: one request, and the card moves to its new place', async (_what, from) => {
+    school.rows = [row('Zoe Adams', from), row('Layla Cook', book())];
+    school.after['POST /students/s-zoe-adams/contacted'] = () => {
+      change('Zoe Adams', book({ attention: false, noShowAlert: null }));
+      return { onList: false, back: { date: '2026-12-31', reason: 'lesson_gap' } };
+    };
     open();
     await findCard('Zoe Adams');
     await press(step('Call', 'Zoe Adams'));
     const panel = await dialog('Call Zoe Adams');
     expect(within(panel).queryByRole('button', { name: /dismiss/i })).toBeNull();
-    await press(within(panel).getByRole('button', { name: 'Mark as contacted' }));
+    const mark = within(panel).getByRole('button', { name: 'Mark as contacted' });
+    fireEvent.click(mark);
+    fireEvent.click(mark);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(sent('PUT /students/s-zoe-adams')).toEqual([{ lastContactedAt: expect.stringMatching(/^\d{4}-/) }]);
+    expect(writes()).toEqual(['POST /students/s-zoe-adams/contacted']);
     expect(step('Book', 'Zoe Adams')).toBeInTheDocument();
     expect(card('Zoe Adams').outerHTML).not.toContain('status-warning');
-    expect(screen.getByRole('status')).toHaveTextContent('Zoe Adams marked as contacted');
+    expect(screen.getByRole('alert')).toHaveTextContent('Zoe marked as contacted. If no lesson is booked, Zoe is back on the list on Dec 31.');
     await waitFor(() => expect(nameButton('Zoe Adams')).toHaveFocus());
   });
 
-  it('a no-show also has its follow-up to dismiss; until both are done the panel stays and says so', async () => {
-    school.rows = [row('Zoe Adams', call(NO_SHOW, alert))];
-    school.after['PUT /students/s-zoe-adams'] = () => undefined; // the follow-up still asks for a call
-    school.after['POST /dashboard/alerts/n-1/dismiss'] = () => change('Zoe Adams', { ...book(), attention: false, noShowAlert: null });
+  it('an expired permit: the panel closes, the student stays, and the next time it says when they were contacted', async () => {
+    school.rows = [row('Zoe Adams', call({ code: 'permit_expired', date: '2026-12-12' }))];
+    school.after['POST /students/s-zoe-adams/contacted'] = () => {
+      change('Zoe Adams', { contactedOn: TODAY });
+      return { onList: true, back: null };
+    };
     open();
     await findCard('Zoe Adams');
     await press(step('Call', 'Zoe Adams'));
-    const panel = await dialog('Call Zoe Adams');
-    await press(within(panel).getByRole('button', { name: 'Mark as contacted' }));
-    expect(await within(panel).findByText(/Dismiss the no-show follow-up too/)).toBeInTheDocument();
-    await press(within(panel).getByRole('button', { name: 'Dismiss no-show follow-up' }));
+    await press(within(await dialog('Call Zoe Adams')).getByRole('button', { name: 'Mark as contacted' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(writes()).toEqual(['PUT /students/s-zoe-adams', 'POST /dashboard/alerts/n-1/dismiss']);
-    expect(step('Book', 'Zoe Adams')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Zoe stays on the list until the permit date is updated.');
+    await press(step('Call', 'Zoe Adams'));
+    const panel = await dialog('Call Zoe Adams');
+    expect(panel).toHaveTextContent('Permit expired Dec 12. Contacted today.');
+    expect(within(panel).queryByRole('button', { name: 'Mark as contacted' })).toBeNull();
   });
 
   it('a save that failed is said, and nothing moves', async () => {
     school.rows = [row('Zoe Adams', call(NO_SHOW))];
-    school.fail['PUT /students/s-zoe-adams'] = 500;
+    school.fail['POST /students/s-zoe-adams/contacted'] = 500;
     open();
     await findCard('Zoe Adams');
     await press(step('Call', 'Zoe Adams'));
     const panel = await dialog('Call Zoe Adams');
     await press(within(panel).getByRole('button', { name: 'Mark as contacted' }));
-    expect(await within(panel).findByRole('alert')).toBeInTheDocument();
+    expect(await within(panel).findByRole('alert')).toHaveTextContent("The server had a problem, so this didn't save. Try again.");
     expect(step('Call', 'Zoe Adams')).toBeInTheDocument();
   });
 });
@@ -856,8 +866,9 @@ describe('a double click sends one request (fix/complete-once)', () => {
 
   it.each([
     ['Confirm complete', finish(minor), 'Finish', 'Mark Zoe Adams complete?', 'POST /enrollments/btw-1/complete'],
-    ['Mark as contacted', call(NO_SHOW, alert), 'Call', 'Call Zoe Adams', 'PUT /students/s-zoe-adams'],
-    ['Dismiss no-show follow-up', call(NO_SHOW, alert), 'Call', 'Call Zoe Adams', 'POST /dashboard/alerts/n-1/dismiss'],
+    ['Mark as contacted', call(NO_SHOW, alert), 'Call', 'Call Zoe Adams', 'POST /students/s-zoe-adams/contacted'],
+    // Where Call isn't the next step it is in the "…" menu.
+    ['Dismiss no-show follow-up', book(alert), 'No-show follow-up', 'Contact Zoe Adams', 'POST /dashboard/alerts/n-1/dismiss'],
   ])('%s: also after a request that failed, when it works again', async (name, over, word, title, request) => {
     school.rows = [row('Zoe Adams', over)];
     const answer = hold();
@@ -865,33 +876,24 @@ describe('a double click sends one request (fix/complete-once)', () => {
     school.fail[request] = 500;
     open();
     await findCard('Zoe Adams');
-    await press(step(word, 'Zoe Adams'));
-    await dialog(title);
+    if (word === 'No-show follow-up') {
+      await press(button('More actions for Zoe Adams'));
+      await press(menuButton(word));
+    } else await press(step(word, 'Zoe Adams'));
+    const panel = await dialog(title);
 
     await twice(name);
     await waitFor(() => expect(button(name)).toBeDisabled());
     expect(writes()).toEqual([request]);
     await answer.release();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Refused 500');
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(/Refused 500|didn't save/);
 
     school.fail = {};
     await waitFor(() => expect(button(name)).toBeEnabled());
     await twice(name);
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    // What failed is no longer said; "marked as contacted" may be.
+    await waitFor(() => expect(screen.queryByText(/Refused 500|didn't save/)).toBeNull());
     expect(writes()).toEqual([request, request]);
-  });
-
-  it('one after the other, both things the Call panel notes down are still sent', async () => {
-    school.rows = [row('Zoe Adams', call(NO_SHOW, alert))];
-    open();
-    await findCard('Zoe Adams');
-    await press(step('Call', 'Zoe Adams'));
-    await dialog('Call Zoe Adams');
-    await twice('Mark as contacted');
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Mark as contacted' })).toBeNull());
-    await waitFor(() => expect(button('Dismiss no-show follow-up')).toBeEnabled());
-    await twice('Dismiss no-show follow-up');
-    await waitFor(() => expect(writes()).toEqual(['PUT /students/s-zoe-adams', 'POST /dashboard/alerts/n-1/dismiss']));
   });
 });
 

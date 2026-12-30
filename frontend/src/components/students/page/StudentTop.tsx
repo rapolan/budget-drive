@@ -6,9 +6,8 @@ import { Skeleton } from '@/components/common/Skeleton';
 import { STEP_COLOR } from '@/components/students/overview/stepColor';
 import { useFollowUp } from '@/hooks/useFollowUp';
 import type { Lesson } from '@/types';
-import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { digits, guardianName, primaryFirst, relation } from '@/utils/people';
-import { balanceWords, contactedWords, fullDayWords, isMinor, studentName, unpaidFeeWords, whenWords, type CardView } from '@/utils/studentCards';
+import { balanceWords, callWords, fullDayWords, isMinor, mayMarkContacted, reasonWords, studentName, unpaidFeeWords, whenWords, type CardView } from '@/utils/studentCards';
 import { pickupWords } from '@/utils/studentPickupAddress';
 import { toDateOnlyString } from '@/utils/timeFormat';
 import { EmailWords, Heading, PartView } from './PartView';
@@ -158,26 +157,18 @@ const WhoToCall: React.FC<Pick<AnswersProps, 'student' | 'parts' | 'today' | 'ca
   );
 };
 
-/** Why this student needs a call now, and noting it down. Give it a key per reason: another reason is another line. */
-export const AttentionLine: React.FC<{ student: OverviewStudent; words: string; canWrite: boolean; onSaved: (said: string) => void }> = ({ student, words, canWrite, onSaved }) => {
-  const { contacted, contact, dismiss, busy, failed } = useFollowUp(student, studentName(student), onSaved);
+/** Why this student needs a call now, and noting it down (§108). Give it a key per reason: another reason is another line. */
+export const AttentionLine: React.FC<{ student: OverviewStudent; today: string; canWrite: boolean; onSaved: (said: string) => void }> = ({ student, today, canWrite, onSaved }) => {
+  const { contact, failed } = useFollowUp(student, today, onSaved);
   return (
     <div data-testid="attention" className="rounded-2xl border border-status-warning-border bg-status-warning-bg px-4 py-2 text-status-warning-text">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <p className="min-w-0 py-1 text-[15px] font-semibold">{words}</p>
-        {canWrite && (
-          <div className="flex flex-wrap gap-2">
-            {student.noShowAlert && (
-              <Button variant="ghost" className="!text-status-warning-text hover:!bg-status-warning-border/40" onClick={dismiss.send} loading={dismiss.isPending} disabled={busy}>Dismiss no-show follow-up</Button>
-            )}
-            {!contacted && (
-              <Button variant="secondary" className="!font-semibold !text-tx-primary" onClick={contact.send} loading={contact.isPending} disabled={busy}>Mark as contacted</Button>
-            )}
-          </div>
+        <p className="min-w-0 py-1 text-[15px] font-semibold">{canWrite ? callWords(student, today) : student.reason && reasonWords(student.reason, today)}</p>
+        {canWrite && mayMarkContacted(student) && (
+          <Button variant="secondary" className="!font-semibold !text-tx-primary" onClick={contact.send} loading={contact.isPending}>Mark as contacted</Button>
         )}
       </div>
-      {contacted && !busy && <p className="pb-1 text-sm">{contactedWords(student)}</p>}
-      {failed && <p role="alert" className="pb-1 text-sm text-status-danger-text">{apiErrorMessage(failed, "This didn't save. Try again.")}</p>}
+      {failed && <p role="alert" className="pb-1 text-sm text-status-danger-text">{failed}</p>}
     </div>
   );
 };

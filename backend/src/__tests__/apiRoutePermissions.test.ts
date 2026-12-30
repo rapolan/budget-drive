@@ -232,7 +232,7 @@ describe('every API route has an explicit permission rule (deny by default)', ()
 
     it('staff keep the front desk: students, booking, cancels, payments taken, per-student fees, vehicles, classroom, instructor contact and schedule, certificate reads', async () => {
       for (const key of [
-        `POST ${API}/students`, `PUT ${API}/students/:id`, `POST ${API}/lessons`, `POST ${API}/lessons/:id/cancel`,
+        `POST ${API}/students`, `PUT ${API}/students/:id`, `POST ${API}/students/:id/contacted`, `POST ${API}/lessons`, `POST ${API}/lessons/:id/cancel`,
         `POST ${API}/payments`, `POST ${API}/fee-flags/:id/record-payment`, `POST ${API}/students/:studentId/fee-flags/mark-paid`,
         `GET ${API}/students/:studentId/fee-flags`, `GET ${API}/students/:studentId/fee-flags/history`,
         `POST ${API}/vehicles`, `POST ${API}/classroom/cohorts`, `PUT ${API}/instructors/:id`,

@@ -173,6 +173,7 @@ O A S - -  POST /api/v1/students/:id/archive
 O A S - -  POST /api/v1/students/:id/archive-hold
 O A S - -  POST /api/v1/students/:id/archive-hold/clear
 O A - - -  POST /api/v1/students/:id/close-out
+O A S - -  POST /api/v1/students/:id/contacted
 O A S - -  POST /api/v1/students/:id/enroll-in-btw
 O A S - -  POST /api/v1/students/:id/enrollments
 O A S - -  POST /api/v1/students/:id/guardians

@@ -4,8 +4,7 @@ import type { OverviewStudent } from '@/api/students';
 import { Button } from '@/components/common/Button';
 import { LoadError } from '@/components/home/ListCard';
 import { useFollowUp } from '@/hooks/useFollowUp';
-import { apiErrorMessage } from '@/utils/apiErrorMessage';
-import { contactedWords, type CardView } from '@/utils/studentCards';
+import { callWords, mayMarkContacted, type CardView } from '@/utils/studentCards';
 import { digits } from '@/utils/people';
 import { Sheet } from './Sheet';
 import { useContacts, type Person } from './useContacts';
@@ -59,7 +58,7 @@ interface CallPanelProps {
 export const CallPanel: React.FC<CallPanelProps> = ({ student, view, today, followUp, canWrite, fallbackRef, onClose, onSaved, onOpenStudent }) => {
   const { name } = view;
   const { people, asks, loading, failed: guardiansFailed, known, retry } = useContacts(student, today);
-  const { contacted, contact, dismiss, busy, failed } = useFollowUp(student, name, onSaved);
+  const { contact, dismiss, busy, failed } = useFollowUp(student, today, onSaved);
 
   const nobody = known && people.every((p) => !p.phone);
 
@@ -68,7 +67,7 @@ export const CallPanel: React.FC<CallPanelProps> = ({ student, view, today, foll
   };
   return (
     <Sheet title={`${followUp ? 'Call' : 'Contact'} ${name}`} onClose={close} fallbackRef={fallbackRef}>
-      {followUp && <p className={`text-[15px] ${view.bold === 'line' ? 'font-semibold text-status-warning-text' : 'text-tx-secondary'}`}>{view.line}</p>}
+      {followUp && <p className={`text-[15px] ${view.bold === 'line' ? 'font-semibold text-status-warning-text' : 'text-tx-secondary'}`}>{canWrite && student.nextStep === 'call' ? callWords(student, today) : view.line}</p>}
       {loading && <p role="status" className="py-3 text-sm text-tx-secondary">Loading the guardians</p>}
       {guardiansFailed && <LoadError what="The guardians" onRetry={retry} inCard />}
       {nobody && <p className="py-3 text-[15px] text-tx-primary">There is no phone number for {name}{asks ? ' or a guardian' : ''}.</p>}
@@ -76,21 +75,16 @@ export const CallPanel: React.FC<CallPanelProps> = ({ student, view, today, foll
         {people.filter((p) => !nobody || p.email).map((p) => <PersonRow key={p.key} person={p} />)}
       </ul>
 
-      {contacted && followUp && !busy && (
-        <p className="mb-3 rounded-xl bg-surface2 p-3 text-sm text-tx-primary">
-          {contactedWords(student)}
-        </p>
-      )}
       {failed && (
         <p role="alert" className="mb-3 rounded-xl bg-status-danger-bg p-3 text-sm text-status-danger-text">
-          {apiErrorMessage(failed, "This didn't save. Try again.")}
+          {failed}
         </p>
       )}
       <div className="flex flex-wrap gap-2.5 border-t border-edge pt-4">
-        {followUp && canWrite && !contacted && (
+        {followUp && canWrite && mayMarkContacted(student) && (
           <Button onClick={contact.send} loading={contact.isPending} disabled={busy}>Mark as contacted</Button>
         )}
-        {canWrite && student.noShowAlert && (
+        {!followUp && canWrite && student.noShowAlert && (
           <Button variant="secondary" onClick={dismiss.send} loading={dismiss.isPending} disabled={busy}>Dismiss no-show follow-up</Button>
         )}
         {onOpenStudent && <Button variant="secondary" onClick={onOpenStudent} disabled={busy}>Open student</Button>}
