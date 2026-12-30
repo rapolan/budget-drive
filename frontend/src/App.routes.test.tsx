@@ -40,6 +40,8 @@ vi.mock('@/components/layout/InstructorLayout', () => ({
   InstructorLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="instructor-layout">{children}</div>,
 }));
 vi.mock('@/pages/instructor/MyToday', () => ({ InstructorMyTodayPage: () => <div data-testid="page">my today</div> }));
+vi.mock('@/pages/instructor/MyProfile', () => ({ InstructorMyProfilePage: () => <div data-testid="page">my own profile</div> }));
+vi.mock('@/pages/Profile', () => ({ ProfilePage: () => <div data-testid="page">profile</div> }));
 vi.mock('@/pages/Dashboard', () => ({ DashboardPage: () => <div data-testid="page">dashboard</div> }));
 vi.mock('@/pages/Settings', () => ({ SettingsPage: () => <div data-testid="page">settings</div> }));
 vi.mock('@/pages/Student', () => ({
@@ -62,6 +64,7 @@ const LocationProbe = () => {
     <div data-testid="location">
       {location.pathname}
       {location.search}
+      {location.hash}
       {from ? ` from=${from.pathname}${from.search}` : ''}
     </div>
   );
@@ -155,5 +158,23 @@ describe('App routes: signed in', () => {
     renderAt('/no-such-page');
     expect(await settledLocation('/my/today')).toBe('/my/today');
     expect(screen.getByTestId('page').textContent).toBe('my today');
+  });
+
+  // docs/ARCHITECTURE.md section 28: one profile for an instructor.
+  it.each(['', '#my-look', '?googleCalendar=denied', '?googleCalendar=error#my-look'])('an instructor at "/profile%s" is sent to their own, with the rest of the address', async (rest) => {
+    auth.role = 'instructor';
+    renderAt(`/profile${rest}`);
+    expect(await settledLocation(`/my/profile${rest}`)).toBe(`/my/profile${rest}`);
+    expect(screen.getByTestId('page').textContent).toBe('my own profile');
+  });
+
+  it.each(['owner', 'admin', 'staff', 'viewer'])('/profile stays as it is for the %s, and /my/profile isn\'t theirs', async (role) => {
+    auth.role = role;
+    renderAt('/profile#my-look');
+    expect(await settledLocation('/profile#my-look')).toBeTruthy();
+    expect(screen.getByTestId('page').textContent).toBe('profile');
+    cleanup();
+    renderAt('/my/profile');
+    expect(await settledLocation('/')).toBe('/');
   });
 });

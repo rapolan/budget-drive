@@ -978,7 +978,7 @@ Staging gets its **own** Google Cloud project and OAuth client, never production
 
 **Testing mode:** Google ends an app-in-Testing connection after **7 days**. The instructor then sees "reconnect" in My Profile and connects again. That's expected in staging.
 
-**How an instructor connects (staging):** log in as their instructor test login → **My Profile** → **Connect Google Calendar** → choose **their own** Google account (one on the test users list) → Google says the app isn't verified: **Continue** → allow → back on My Profile, **Connected**. A calendar named **[TEST] Practice Driving School (TEST) - Driving Lessons** appears in their Google Calendar, with their practice lessons, each titled **[TEST] ...**. Nothing else in their Google account is read or changed. **Disconnect:** My Profile → **Disconnect** deletes that calendar and its events. A reset (§12.6) does the same for every connected instructor.
+**How an instructor connects (staging):** log in as their instructor test login → **Profile** → **Connect** next to Google Calendar → **Connect Google Calendar** → choose **their own** Google account (one on the test users list) → Google says the app isn't verified: **Continue** → allow → back on My Profile, **Connected**. A calendar named **[TEST] Practice Driving School (TEST) - Driving Lessons** appears in their Google Calendar, with their practice lessons, each titled **[TEST] ...**. Nothing else in their Google account is read or changed. **Disconnect:** My Profile → **Disconnect** deletes that calendar and its events. A reset (§12.6) does the same for every connected instructor.
 
 ### 12.5 Turning it off to save money
 
@@ -1036,7 +1036,7 @@ Staging follows `main` like production, so a merge deploys to both. To try a pul
 4. Cancel a lesson and choose the reason.
 5. Open **Students** and one of them: progress, the next lesson and the last note.
 6. **My Certificates**: the blank forms you're holding (Maria holds TD000103-TD000110).
-7. **My Profile** → **Connect Google Calendar** with your own Google account (if you're on the list). Check the "[TEST]" lessons in Google Calendar, then **Disconnect**.
+7. **Profile** → **Connect** next to Google Calendar → **Connect Google Calendar**, with your own Google account (if you're on the list). Check the "[TEST]" lessons in Google Calendar, then **Disconnect** in the same window.
 
 **Viewer** — open the dashboard, students, payments and certificate stock, and check you can see but not change anything.
 
@@ -1050,7 +1050,7 @@ What an instructor's calendar shows is described in ARCHITECTURE §93. To check 
 2. As a second instructor, complete the same student's lesson just before it, with a note. Within a few seconds the first instructor's event shows "Last lesson (date, name): note".
 3. Set the first instructor to Inactive. Their "Driving Lessons" calendar disappears from Google, and their feed address stops working.
 
-**In production, once after the merge:** each instructor with Google connected presses **Resync now** on My Profile, so existing events get the new text. Events also update by themselves the next time their lesson changes.
+**In production, once after the merge:** each instructor with Google connected presses **Resync now** on Profile, under Google Calendar, so existing events get the new text. Events also update by themselves the next time their lesson changes.
 
 **When an instructor leaves** (set to Inactive, On leave or Terminated, their login suspended or removed, or their role changed from Instructor to another role on the Team page), BDP deletes their Google "Driving Lessons" calendar and turns off their feed address. If they come back, or are made an instructor again, they reconnect Google and make a new feed address from My Profile.
 

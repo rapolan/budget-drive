@@ -152,12 +152,13 @@ const RoleLandingRedirect: React.FC = () => {
 };
 
 // "My profile" (/profile) is the one page every signed-in role can open - the
-// account itself, not a feature - so it has no RequireRole gate. Only the
-// surrounding shell differs: instructors get their focused layout, everyone
-// else the standard one.
+// account itself, not a feature - so it has no RequireRole gate. An instructor
+// has one profile, /my/profile, which has the account's forms too (§28): this
+// address leads there, with what comes after the ? and the #.
 const ProfileRoute: React.FC = () => {
   const { user } = useAuth();
-  const { hash, key } = useLocation();
+  const { search, hash, key } = useLocation();
+  const instructor = user?.role === 'instructor';
 
   // The user menu's "My look" link. The router doesn't scroll to a #, and
   // `key` is new for every click, so a second click works too.
@@ -167,11 +168,11 @@ const ProfileRoute: React.FC = () => {
     card?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
   }, [hash, key]);
 
-  const Layout = user?.role === 'instructor' ? InstructorLayout : AppLayout;
+  if (instructor) return <Navigate to={{ pathname: '/my/profile', search, hash }} replace />;
   return (
-    <Layout>
+    <AppLayout>
       <ProfilePage />
-    </Layout>
+    </AppLayout>
   );
 };
 

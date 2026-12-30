@@ -6,3 +6,8 @@ import type { UserRole } from '@/types';
 export function landingPathForRole(role?: UserRole): string {
   return role === 'instructor' ? '/my/today' : '/';
 }
+
+/** "My profile" in the account menu. An instructor has one profile, with the account's forms in it (docs/ARCHITECTURE.md §28). */
+export function profilePathForRole(role?: UserRole): string {
+  return role === 'instructor' ? '/my/profile' : '/profile';
+}

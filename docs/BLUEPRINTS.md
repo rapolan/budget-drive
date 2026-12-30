@@ -162,14 +162,14 @@ The DMV sends blank certificate forms in numbered runs, and the school has to ac
   - **Voided**: with a reason;
   - **Still with instructor**.
 - A form the instructor wasn't holding needs an explicit confirmation.
-- Instructors see their own forms under **My Certificates**.
+- Instructors see their own forms under **Certificates**: the ones they hold, those held too long first, and the ones they handed in.
 - Classroom and online forms (DL 400B/C) never leave the office. Issuing one suggests the next form in stock.
 
 **Every form is in exactly one place:** in the office, with an instructor, issued, voided, lost or stolen, or used before BDP. Each run shows whether it adds up. A form held by an instructor for more than 45 days is flagged on the Stock page and the Dashboard. Only the owner can report forms lost or stolen, with a date and a note, and BDP reminds them to tell the DMV.
 
 **DL 803.** Each run has a printable DL 803 list and a CSV for the DMV's inventory report. Student details appear only for issued forms, read from the student's record.
 
-Two people can't move the same form at once; the second is told it changed. Nothing is ever deleted, and every move is in the audit log. Viewers see the stock without any student details. A worksheet scan box and a "Scan" button are shown as "coming soon" and do nothing yet.
+Two people can't move the same form at once; the second is told it changed. Nothing is ever deleted, and every move is in the audit log. Viewers see the stock without any student details. The office's worksheet scan box says "coming soon" and does nothing yet.
 
 **Filling in student details from the worksheet.** Students often sign up before the school has their date of birth or learner's permit, and a certificate can't be issued without the date of birth.
 
@@ -381,7 +381,7 @@ An instructor logging in used to land on the exact same owner/admin Dashboard as
 
 **Students** shows only the students assigned to this instructor, not the school's full roster: how far along each one is, the next lesson with this instructor, and Call. One student has a page of their own, on a laptop beside the list: phone, guardian if under 18, pickup with Directions, permit and the last note. Fees owed to the instructor are on top. **Past students** has everyone ever assigned to them. Payment and balance information is deliberately left out - that stays admin-only, enforced server-side, not just hidden in the UI.
 
-**My Profile** is the instructor's own record - license info (with the same expiry-warning treatment the admin's instructor list already uses), contact info, and the calendar feed subscription link, reusing the exact same calendar-sync component the admin's instructor edit screen already had.
+**Profile** has the instructor's own record: name, phone, email, and the license with its expiry date, in amber when it expires soon and in red when it has expired. Below it are their settings, one row each: Google Calendar, other calendar apps, the look, and the name and password of their sign-in. Then Sign out. It is their only profile page.
 
 Building this required auditing every endpoint an instructor could now reach, which surfaced several real access-control gaps predating this feature entirely - lesson status changes with no ownership check, a calendar-feed endpoint that let any tenant member regenerate any other instructor's subscription link, and payments/certificates/treasury/tenant-settings routes with no role restriction at all. All of it is fixed now, live-verified against real seeded data, not just the new instructor pages themselves.
 
@@ -399,7 +399,7 @@ See `docs/ARCHITECTURE.md` §100.
 
 ### Real-Time Google Calendar Sync for Instructors
 
-An instructor can now connect their own Google account from My Profile, and this app creates a dedicated "Driving Lessons" calendar in their Google account - separate from their personal calendar - that stays live-updated the moment a lesson is booked, changed, completed, marked no-show, or cancelled. This is purely additive: the existing no-setup ICS calendar feed is completely unchanged and remains the fallback for any instructor who doesn't connect Google.
+An instructor can now connect their own Google account from Profile, and this app creates a dedicated "Driving Lessons" calendar in their Google account - separate from their personal calendar - that stays live-updated the moment a lesson is booked, changed, completed, marked no-show, or cancelled. This is purely additive: the existing no-setup ICS calendar feed is completely unchanged and remains the fallback for any instructor who doesn't connect Google.
 
 This app is always the source of truth. Any lesson change overwrites the matching Google event, and a manual edit made directly in Google Calendar is silently replaced the next time that lesson changes here - the connect screen says so up front. A failed sync is retried automatically only when that lesson changes again, or on demand via a "Resync now" button; connecting for the first time also backfills every upcoming lesson already on the books.
 

@@ -33,7 +33,8 @@ export const ProfileNameBanner: React.FC = () => {
       <Info className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden="true" />
       <p className="flex-1">
         Add your name so your team can recognize you.{' '}
-        <Link to="/profile" className="font-medium underline underline-offset-2">
+        {/* An instructor's profile has the name in a window, which this opens. */}
+        <Link to={user.role === 'instructor' ? '/my/profile#name-and-password' : '/profile'} className="font-medium underline underline-offset-2">
           Go to My profile
         </Link>
       </p>

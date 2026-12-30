@@ -104,7 +104,9 @@ describe('every page a person could reach from the old menus', () => {
       enableBlockchainPayments: flags.includes('treasury'),
       bsvEnabled: true,
     };
-    const expected = before.filter((href) => !(deadBell(role) && href === '/notifications'));
+    // An instructor's two profiles are one since feat/instructor-profile (section 28).
+    const oneProfile = (href: string) => (role === 'instructor' ? href.replace(/^\/profile/, '/my/profile') : href);
+    const expected = [...new Set(before.filter((href) => !(deadBell(role) && href === '/notifications')).map(oneProfile))].sort();
     const u = user();
 
     // Laptop: rail, then More, then the account menu.
