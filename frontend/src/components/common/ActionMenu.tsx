@@ -192,7 +192,7 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({ label, items, children, 
             aria-label={label}
             onKeyDown={onMenuKeyDown}
             onClick={(e) => e.stopPropagation()}
-            style={{ position: 'fixed', top: position.top, bottom: position.bottom, left: position.left, width: `${rem}rem`, maxHeight: `calc(100dvh - ${(position.top ?? position.bottom ?? 0) + VIEWPORT_MARGIN}px)` }}
+            style={{ position: 'fixed', top: position.top, bottom: position.bottom, left: position.left, width: `${rem}rem`, maxHeight: window.innerHeight - (position.top ?? position.bottom ?? 0) - VIEWPORT_MARGIN }}
             className="z-[60] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-lg border border-edge bg-surface py-1 shadow-2xl"
           >
             {items.map((item, index) => {
