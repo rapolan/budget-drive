@@ -702,6 +702,13 @@ export interface Lesson {
   // On the instructor's own lesson list: can the note still be written?
   // Decided server-side in the school's time zone.
   instructorNoteEditable?: boolean;
+  // Only in an instructor's own lesson list (§28): who they can call about this
+  // lesson. null once it is cancelled, or its note can't be edited any more.
+  // `guardian` is only there for a student under 18.
+  contact?: {
+    studentPhone: string | null;
+    guardian: { firstName: string | null; lastName: string | null; phone: string | null } | null;
+  } | null;
   completionVerified: boolean;
   googleCalendarEventId?: string;
   bsvRecordHash?: string | null;

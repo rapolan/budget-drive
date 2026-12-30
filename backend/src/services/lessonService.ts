@@ -23,6 +23,8 @@ import { getTenantSettings } from './tenantService';
 import { keysToCamel } from '../utils/caseConversion';
 import { countsAsDriving, countsAsDrivingSql } from '../utils/drivingLessons';
 import { type CancelReason, cancelReasonWaivesFee } from '../utils/cancelReasons';
+import { lessonContactForInstructor, needsGuardianContact, type InstructorLessonContact } from '../utils/instructorStudentView';
+import { getGuardiansForStudentsBatch } from './studentGuardianService';
 import { createLogger } from '../utils/logger';
 import * as notificationService from './notificationService';
 import * as feeFlagService from './feeFlagService';
@@ -559,6 +561,32 @@ export const getLessonsByInstructor = async (
   });
 
   return result.rows.map((row) => toLesson(row));
+};
+
+/**
+ * Who this instructor can call about their own lessons (docs/ARCHITECTURE.md
+ * §28), by lesson: only while a lesson is scheduled, or completed and its note
+ * can still be edited. Whether the student is on their roster doesn't matter,
+ * whether they teach the lesson does. Never call it for another instructor's
+ * lessons, nor put it in an answer to anyone else.
+ */
+export const getContactsForOwnLessons = async (
+  tenantId: string,
+  instructorId: string
+): Promise<Map<string, InstructorLessonContact>> => {
+  const timezone = await resolveTimezone(tenantId);
+  const { rows } = await query(
+    `SELECT l.id, s.id AS student_id, s.phone, s.date_of_birth
+       FROM lessons l
+       JOIN enrollments e ON e.id = l.enrollment_id AND e.tenant_id = l.tenant_id
+       JOIN students s ON s.id = e.student_id AND s.tenant_id = l.tenant_id
+      WHERE l.tenant_id = $1 AND l.instructor_id = $2
+        AND (l.status = 'scheduled' OR ${instructorNoteWindowOpenSql('l', 3, 4)})`,
+    [tenantId, instructorId, timezone, INSTRUCTOR_NOTE_EDIT_DAYS]
+  );
+  const minors = new Set<string>(rows.filter((row) => needsGuardianContact(row.date_of_birth, timezone)).map((row) => row.student_id));
+  const guardians = await getGuardiansForStudentsBatch([...minors], tenantId);
+  return new Map(rows.map((row) => [row.id, lessonContactForInstructor(row.phone, guardians.get(row.student_id))]));
 };
 
 export const getLessonsByStatus = async (

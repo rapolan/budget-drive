@@ -4,8 +4,8 @@ import type { CancelReason } from '@/utils/cancelReasons';
 import { OPEN_TIMES_KEY } from './useOpenTimes';
 
 // What shows a student's fees or balance: the student page, the fee history,
-// the instructor's own fees, Home, Payments and the requests to waive (§107).
-const FEE_KEYS = ['fee-flags', 'instructor-fee-flags', 'students', 'student', 'payments', 'who-owes-you', 'payment-status', 'close-out-preview', 'approvals'];
+// the instructor's own fees and students, Home, Payments and the requests to waive (§107).
+const FEE_KEYS = ['fee-flags', 'instructor-fee-flags', 'instructor-students', 'students', 'student', 'payments', 'who-owes-you', 'payment-status', 'close-out-preview', 'approvals'];
 
 export type MarkAction = 'complete' | 'noShow' | 'cancel';
 
@@ -66,25 +66,7 @@ export function useLessonStatusActions() {
     onSuccess: invalidateAllLessonQueries,
   });
 
-  const handleCompleteLesson = async (id: string, allowCorrection = false) => {
-    if (window.confirm('Mark this lesson as completed?')) {
-      await completeLessonMutation.mutateAsync({ id, allowCorrection });
-    }
-  };
-
-  const handleNoShowLesson = async (id: string, allowCorrection = false) => {
-    if (window.confirm('Mark this lesson as no-show? The student did not arrive for their scheduled lesson.')) {
-      await noShowLessonMutation.mutateAsync({ id, allowCorrection });
-    }
-  };
-
-  const handleCancelLesson = async (id: string, allowCorrection = false) => {
-    if (window.confirm('Are you sure you want to cancel this lesson?')) {
-      await cancelLessonMutation.mutateAsync({ id, allowCorrection });
-    }
-  };
-
-  // Home (§104): no confirm here - MarkLessonDialog is the confirmation.
+  // Home (§104) and the instructor's "Didn't show up" (§28): no confirm here - the window is the confirmation.
   const markLesson = (action: MarkAction, id: string, allowCorrection = false, waiveFee?: boolean) =>
     ({
       complete: completeLessonMutation,
@@ -105,11 +87,8 @@ export function useLessonStatusActions() {
   return {
     markLesson,
     refreshLessons: invalidateAllLessonQueries,
-    handleCompleteLesson,
     completeLessonWithNote,
     isCompleting: completeLessonMutation.isPending,
-    handleNoShowLesson,
-    handleCancelLesson,
     cancelLessonWithReason,
     isCancelling: cancelLessonMutation.isPending,
     isPending:

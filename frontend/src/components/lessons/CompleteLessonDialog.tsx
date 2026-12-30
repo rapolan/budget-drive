@@ -21,7 +21,7 @@ interface CompleteLessonDialogProps {
 }
 
 /**
- * The instructor's complete step (docs/ARCHITECTURE.md §72): confirms the
+ * The instructor's "Finish lesson" (docs/ARCHITECTURE.md §72): confirms the
  * lesson and takes an optional after-lesson note. The note is the
  * instructor's own (lessons.instructor_note), separate from the office's
  * booking note, and can be edited for 7 days after the lesson is completed.
@@ -40,8 +40,7 @@ export const CompleteLessonDialog: React.FC<CompleteLessonDialogProps> = ({
 
   return (
     <GlassWindow
-      title="Complete lesson"
-      closeLabel="Close the complete dialog"
+      title="Finish lesson"
       onClose={onClose}
       saving={pending}
       dirty={note.trim() !== ''}
@@ -51,14 +50,9 @@ export const CompleteLessonDialog: React.FC<CompleteLessonDialogProps> = ({
         sendOnce(async () => onConfirm(trimmed ? trimmed : null));
       }}
       footer={
-        <>
-          <Button variant="secondary" onClick={onClose} disabled={pending}>
-            Not yet
-          </Button>
-          <Button type="submit" loading={pending}>
-            Mark completed
-          </Button>
-        </>
+        <Button type="submit" loading={pending}>
+          Finish lesson
+        </Button>
       }
     >
       <WindowCard className="!text-tx-primary">
@@ -66,7 +60,7 @@ export const CompleteLessonDialog: React.FC<CompleteLessonDialogProps> = ({
       </WindowCard>
       <WindowCard>
         <label htmlFor="after-lesson-note" className={WINDOW_LABEL}>
-          After-lesson note <span className="font-normal text-tx-secondary">(optional)</span>
+          Note for next time <span className="font-normal text-tx-secondary">(optional)</span>
         </label>
         <textarea
           id="after-lesson-note"
@@ -79,7 +73,7 @@ export const CompleteLessonDialog: React.FC<CompleteLessonDialogProps> = ({
           className={WINDOW_FIELD}
         />
         <p id="after-lesson-note-hint" className="mt-1.5 text-sm">
-          {AFTER_LESSON_NOTE_HINT} You can edit this for 7 days.
+          {AFTER_LESSON_NOTE_HINT} You can edit it for 7 days.
         </p>
       </WindowCard>
       {error && <WindowProblem>{error}</WindowProblem>}

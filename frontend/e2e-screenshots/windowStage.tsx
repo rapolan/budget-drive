@@ -9,6 +9,8 @@ import { MarkFeesPaidDialog } from '@/components/fees/MarkFeesPaidDialog';
 import { LessonSummary } from '@/components/home/LessonSummary';
 import { MarkLessonDialog } from '@/components/home/MarkLessonDialog';
 import { PaidToMeDialog } from '@/components/instructors/PaidToMeDialog';
+import { InstructorLessonDetail } from '@/components/instructors/InstructorLessonDetail';
+import { LessonNoteWindow } from '@/components/instructors/today/LessonNoteWindow';
 import { CancelLessonDialog } from '@/components/lessons/CancelLessonDialog';
 import { CompleteLessonDialog } from '@/components/lessons/CompleteLessonDialog';
 import { CorrectionDialog } from '@/components/payments/CorrectionDialog';
@@ -49,6 +51,8 @@ export const WINDOWS: Record<string, React.ReactElement> = {
   'mark-series': <MarkLessonDialog lesson={lesson} clock={clock} fallbackRef={none} onClose={nothing} onMarked={nothing} series={{ at: 2, of: 6, note: '2 lessons no longer need marking', said: '', onSkip: nothing, busyRef: { current: false } }} />,
   complete: <CompleteLessonDialog studentName={LONG} when={when} pending={false} error={null} onClose={nothing} onConfirm={nothing} />,
   cancel: <CancelLessonDialog studentName={LONG} when={when} pending={false} error={null} onClose={nothing} onConfirm={nothing} />,
+  'lesson-note': <LessonNoteWindow lesson={{ ...lesson, studentName: LONG, instructorNote: 'Good mirror checks. Work on left turns and lane changes on the freeway. '.repeat(20) } as any} when={when} onClose={nothing} />,
+  'my-lesson': <InstructorLessonDetail lesson={{ ...lesson, duration: 120, vehicleId: 'v', pickupAddress: '1240 Palm Avenue, Apartment 2204, National City', notes: 'Bring glasses. '.repeat(30) } as any} studentName={LONG} onClose={nothing} />,
   summary: <LessonSummary item={{ lesson, student: LONG, instructor: TEACHER, state: 'coming' } as any} day="Wednesday, December 30" fallbackRef={none} onClose={nothing} />,
   'mark-fees': <MarkFeesPaidDialog studentId="s-long" studentName={LONG} onClose={nothing} />,
   'paid-to-me': <PaidToMeDialog flag={{ id: 'f-long', studentId: 's-long', studentName: LONG, amount: 50, reason: 'late_cancellation', lessonDate: '2026-12-14', status: 'outstanding' } as any} today="2026-12-30" onClose={nothing} />,

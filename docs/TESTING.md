@@ -2336,6 +2336,25 @@ cd frontend && npx playwright test --config=playwright.instructor-access.config.
 
 **Pass:** 4 passed. §2.102 extended this spec. It now runs 6 tests, and the owner test also covers staff.
 
+**The Today page and who can be called (feat/instructor-today, docs/ARCHITECTURE.md §28).**
+
+```
+cd backend && TEST_DATABASE_URL=... npx vitest run src/__tests__/lessonContactRealDb.integration.test.ts
+cd frontend && npx vitest run src/pages/instructor/MyToday.test.tsx src/utils/instructorDay.test.ts everyWindow ActionMenu
+```
+
+`lessonContactRealDb` puts marked words in everything that must stay hidden and looks for them in the answer; it covers a covering instructor, an adult, under 18, no date of birth, turning 18 today in the school's zone, no phone, 6 and 8 days after the lesson, cancelled, no-show, given to somebody else, another instructor, another school, and the office's answer.
+
+By hand, on a phone (390) and a laptop (1366), as an instructor with a lesson that is on, one that ended, one later and one of yesterday that was never marked:
+
+1. Today opens with the next lesson in the big card. During the lesson it says "Now, until ...", with Finish lesson, Didn't show up and Cancel lesson.
+2. **Call** on a student under 18 asks who: the student or the guardian. On an adult it calls directly. Also for a student who isn't assigned to this instructor: that card has no ring and no "Last time".
+3. **Directions** opens the maps app with the pickup address.
+4. **Finish lesson**, type a note, press Back: it asks before the note is lost. Finish. The lesson is under Done today with its note, and **Edit note** changes it.
+5. **Mark** on the amber lessons: Didn't show up asks first; Cancel lesson needs a reason.
+6. Press another day, **Next week** and **This week**.
+7. As the owner, open the same instructor's schedule: nothing there has changed.
+
 ---
 
 ### 2.102 Instructor permissions (fix/instructor-permissions)

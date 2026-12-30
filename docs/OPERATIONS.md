@@ -1022,8 +1022,8 @@ Staging follows `main` like production, so a merge deploys to both. To try a pul
 11. Find the withdrawn student (**Henry Adams**) and the refund on **Ava Thompson**'s payment.
 
 **Instructor** — try these:
-1. Open **My Schedule**: today's, tomorrow's and this week's lessons.
-2. Complete today's lesson and write an after-lesson note.
+1. Open **Today**: the next lesson, and the other days of the week.
+2. Finish today's lesson (**Finish lesson**, or **Mark** once it has ended) and write a note for next time.
 3. Write a note on a lesson from last week (Recently completed).
 4. Cancel a lesson and choose the reason.
 5. Open **My Students** and a student's progress.

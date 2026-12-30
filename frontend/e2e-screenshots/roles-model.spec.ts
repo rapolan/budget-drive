@@ -12,7 +12,7 @@ import { openAllPages } from './frame';
  *     "Mark paid" dialog but no Waive.
  *   - instructor: My Students' "Owed to you" lists a fee from a student who
  *     isn't on the roster (Diego, phone while outstanding; his record stays
- *     403) with "Paid to me"; My Schedule's Complete asks for an optional
+ *     403) with "Paid to me"; Today's Finish lesson asks for an optional
  *     note. The desktop run WRITES: one "Paid to me" (the phone then goes)
  *     and one completed lesson with a note.
  *   - viewer: read-only office screens, no Settings link.
@@ -185,7 +185,16 @@ for (const { name: size, width } of WIDTHS) {
 const owedToYou = (page: Page) => page.getByRole('region', { name: 'Owed to you' });
 const diegoRow = (page: Page) => owedToYou(page).getByRole('listitem').filter({ hasText: 'Diego Fuentes' });
 
-test('phone / instructor: "Owed to you" lists an off-roster fee with phone; Paid to me dialog (no save); Complete asks for a note (Not yet)', async ({ browser, request }) => {
+/** On the card while the lesson is on; under "Mark" once it has ended. */
+const openers = (page: Page) => page.getByRole('main').getByRole('button', { name: /^(Finish lesson$|Mark the lesson with )/ });
+async function pressFinish(page: Page) {
+  const opener = openers(page).first();
+  const inMenu = (await opener.textContent())?.trim() === 'Mark';
+  await opener.click();
+  if (inMenu) await page.getByRole('menuitem', { name: 'Finish lesson' }).click();
+}
+
+test('phone / instructor: "Owed to you" lists an off-roster fee with phone; Paid to me dialog (no save); Complete asks for a note (closed again)', async ({ browser, request }) => {
   const { page, failures } = await open(browser, 'instructor', 375, '/my/students');
   await expect(page.getByRole('heading', { name: 'My Students' })).toBeVisible();
   await expect(diegoRow(page), 'Diego owes Marcus in the fake data').toBeVisible();
@@ -212,14 +221,14 @@ test('phone / instructor: "Owed to you" lists an off-roster fee with phone; Paid
   await page.getByRole('button', { name: 'Not yet' }).click();
 
   await go(page, '/my/today');
-  const complete = page.getByRole('button', { name: 'Mark lesson as completed' }).first();
+  const complete = openers(page).first();
   await expect(complete, 'Marcus has a lesson to mark today').toBeVisible();
-  await complete.click();
-  await expect(page.getByLabel('After-lesson note (optional)')).toBeVisible();
+  await pressFinish(page);
+  await expect(page.getByLabel('Note for next time (optional)')).toBeVisible();
   await noSideScroll(page);
   await shot(page, 'instructor-complete-dialog-phone');
-  await page.getByRole('button', { name: 'Not yet' }).click();
-  await expect(page.getByLabel('After-lesson note (optional)')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.getByLabel('Note for next time (optional)')).toHaveCount(0);
   expect(failures, 'failed API calls').toEqual([]);
   await page.context().close();
 });
@@ -243,11 +252,11 @@ test('desktop / instructor: mark the off-roster fee Paid to me (200); the phone 
   await shot(page, 'instructor-after-paid-to-me-desktop');
 
   await go(page, '/my/today');
-  await page.getByRole('button', { name: 'Mark lesson as completed' }).first().click();
-  await page.getByLabel('After-lesson note (optional)').fill('  Smooth lane changes; work on parallel parking.  ');
+  await pressFinish(page);
+  await page.getByLabel('Note for next time (optional)').fill('  Smooth lane changes; work on parallel parking.  ');
   await shot(page, 'instructor-complete-dialog-desktop');
   const completeCall = page.waitForResponse((r) => /\/lessons\/[^/]+\/complete$/.test(r.url()));
-  await page.getByRole('button', { name: 'Mark completed' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Finish lesson' }).click();
   const done = await completeCall;
   expect(done.status()).toBe(200);
   expect(done.request().postDataJSON()).toMatchObject({ instructorNote: 'Smooth lane changes; work on parallel parking.' });

@@ -2,7 +2,7 @@
 
 /**
  * fix/permissions-pr-b (docs/ARCHITECTURE.md Â§71): an instructor's Cancel on
- * My Schedule asks why, and the lesson keeps the reason.
+ * the instructor's Today page asks why, and the lesson keeps the reason.
  *   - phone (375): the dialog opens from the lesson card, "Cancel lesson"
  *     stays disabled until a reason is picked, both reasons are offered,
  *     no sideways scroll; "Keep lesson" backs out with nothing changed.
@@ -50,9 +50,19 @@ async function openMySchedule(browser: Browser, width: number) {
     if (r.url().includes('/api/v1/') && r.status() >= 400) failures.push(`${r.status()} ${r.request().method()} ${r.url()}`);
   });
   await page.goto('/my/today');
-  await expect(page.getByRole('heading', { name: 'My Schedule' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible();
   await page.waitForLoadState('networkidle');
   return { page, failures };
+}
+
+/** On the card while the lesson is on; under "Mark" once it has ended. */
+const openers = (page: import('@playwright/test').Page) =>
+  page.getByRole('main').getByRole('button', { name: /^(Cancel lesson$|Mark the lesson with )/ });
+async function pressCancel(page: import('@playwright/test').Page) {
+  const opener = openers(page).first();
+  const inMenu = (await opener.textContent())?.trim() === 'Mark';
+  await opener.click();
+  if (inMenu) await page.getByRole('menuitem', { name: 'Cancel lesson' }).click();
 }
 
 const submitButton = (page: import('@playwright/test').Page) =>
@@ -60,9 +70,9 @@ const submitButton = (page: import('@playwright/test').Page) =>
 
 test('phone / instructor: Cancel asks why; "Cancel lesson" needs a reason; "Keep lesson" changes nothing', async ({ browser }) => {
   const { page, failures } = await openMySchedule(browser, 375);
-  const cancelOnCard = page.getByRole('button', { name: /cancel lesson/i }).first();
+  const cancelOnCard = openers(page).first();
   await expect(cancelOnCard, 'Marcus has a lesson to mark today in the fake data').toBeVisible();
-  await cancelOnCard.click();
+  await pressCancel(page);
 
   await expect(page.getByText('Why is this lesson cancelled?')).toBeVisible();
   await expect(page.getByRole('radio', { name: /Student asked to cancel/ })).toBeVisible();
@@ -87,7 +97,7 @@ test('desktop / instructor: cancel with "Instructor / school cancelled" -> lesso
   const headers = { Authorization: `Bearer ${session.token}`, 'X-Tenant-ID': session.tenantId };
   const { page, failures } = await openMySchedule(browser, 1280);
 
-  const card = page.getByRole('button', { name: /cancel lesson/i }).first();
+  const card = openers(page).first();
   await expect(card).toBeVisible();
   const lessonsBefore = (await (await request.get(`${API}/lessons/instructor/${session.instructorId}`, { headers })).json()).data as {
     id: string; status: string; studentName: string;
@@ -95,7 +105,7 @@ test('desktop / instructor: cancel with "Instructor / school cancelled" -> lesso
   const scheduledBefore = new Set(lessonsBefore.filter((l) => l.status === 'scheduled').map((l) => l.id));
   const flagsBefore = (await (await request.get(`${API}/instructors/${session.instructorId}/fee-flags`, { headers })).json()).data.length;
 
-  await card.click();
+  await pressCancel(page);
   await page.getByRole('radio', { name: /Instructor \/ school cancelled/ }).check();
   await page.screenshot({ path: `${SHOTS}/cancel-reason-dialog-chosen-desktop.png`, fullPage: true, animations: 'disabled' });
   const cancelCall = page.waitForResponse((r) => /\/lessons\/[^/]+\/cancel$/.test(r.url()));

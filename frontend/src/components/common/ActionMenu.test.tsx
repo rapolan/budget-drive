@@ -56,3 +56,18 @@ describe('ActionMenu - scrolling', () => {
     expect(container).toBeEmptyDOMElement();
   });
 });
+
+describe('ActionMenu with a word for its trigger, and links', () => {
+  it('a link goes to its href and closes the menu; it has a second line', () => {
+    render(<ActionMenu label="Call, Mia or Rosa" items={[{ key: 'a', label: 'Mia', detail: 'Student', href: '#tel' }, { key: 'b', label: 'Rosa', href: 'https://example.com' }]}>Call</ActionMenu>);
+    const trigger = screen.getByRole('button', { name: 'Call, Mia or Rosa' });
+    expect(trigger).toHaveTextContent('Call');
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    const [mia, rosa] = screen.getAllByRole('menuitem');
+    expect(mia).toHaveFocus();
+    expect([mia.getAttribute('href'), mia.getAttribute('target'), rosa.getAttribute('target')]).toEqual(['#tel', null, '_blank']);
+    expect(mia).toHaveTextContent('MiaStudent');
+    fireEvent.click(mia);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+});
