@@ -24,6 +24,7 @@ import {
   validateSeveralLessons,
   validateLessonPayment,
 } from '../middleware/validate';
+import { NOTE_REMOVAL_REASONS } from '../services/lessonNoteVersions';
 import { CANCEL_REASONS } from '../utils/cancelReasons';
 
 const INSTRUCTOR_NOTE_MAX = 2000;
@@ -173,6 +174,26 @@ router.patch(
   allowRoles('instructor'),
   validateOptionalText('instructorNote', INSTRUCTOR_NOTE_MAX, 'After-lesson note'),
   lessonController.updateInstructorNote
+);
+
+// Every version of that note, newest first. Not for a viewer, who sees the
+// newest on the lesson; an instructor gets only what they wrote themselves, of
+// their own lesson (the controller, 403 otherwise).
+router.get(
+  '/lessons/:id/instructor-note/versions',
+  validateUUID('id'),
+  ownLessonAction,
+  lessonController.getNoteVersions
+);
+
+// Removes the text of one version for good: the owner's alone.
+router.post(
+  '/lessons/:id/instructor-note/versions/:versionId/remove-text',
+  allowRoles('owner'),
+  validateUUID('id'),
+  validateUUID('versionId'),
+  validateOneOf('reason', NOTE_REMOVAL_REASONS),
+  lessonController.removeNoteText
 );
 
 // Mark lesson as no-show

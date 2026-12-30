@@ -82,11 +82,15 @@ export interface LessonStudent {
   lastNote: { date: string; note: string } | null;
 }
 
-/** What the instructor's own roster knows of a lesson's student. Nothing of a student who isn't on it. */
+/**
+ * What the instructor's own roster knows of a lesson's student, and for one they
+ * only cover for, what the server sends with the lesson (§28).
+ */
 export function lessonStudent(lesson: Lesson, students: InstructorStudent[]): LessonStudent {
   const student = students.find(({ id }) => id === lesson.studentId);
   // Of the program this lesson is in, never of another one they had.
-  const progress = student?.activeEnrollment?.id === lesson.enrollmentId ? student?.progress ?? null : null;
+  const own = student?.activeEnrollment?.id === lesson.enrollmentId ? student?.progress : null;
+  const progress = (student ? own : lesson.training?.progress) ?? null;
   const number = notCounted(lesson) ? null : lesson.lessonNumber;
   // A minor's hours have no fixed number of lessons (§122): the lessons done and those to go, as every other page counts them.
   const planned = progress?.track === 'hours'
@@ -94,7 +98,7 @@ export function lessonStudent(lesson: Lesson, students: InstructorStudent[]): Le
     : progress?.lessonsRequired;
   // "4 of 3" would read as a mistake.
   const place = number == null ? null : planned && number <= planned ? `Lesson ${number} of ${planned}` : `Lesson ${number}`;
-  return { ring: lessonPanelRing(progress), place, lastNote: student?.lastLessonNote ?? null };
+  return { ring: lessonPanelRing(progress), place, lastNote: (student ?? lesson.training)?.lastLessonNote ?? null };
 }
 
 export interface Call {

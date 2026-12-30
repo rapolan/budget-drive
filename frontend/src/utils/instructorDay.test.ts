@@ -72,3 +72,18 @@ describe('"Lesson 2 of 3"', () => {
   it('of another program: only its own number', () => expect(place(2, hours, { enrollmentId: 'older' })).toBe('Lesson 2'));
   it('not for a lesson that is no drive (§121)', () => expect(place(2, hours, { countsAsDriving: false })).toBeNull());
 });
+
+describe('a student they only cover for (§28)', () => {
+  const progress = { track: 'hours', hoursRequired: 6, hoursCompleted: 2, lessonsCompleted: 1, lessonsToDo: 2, percentComplete: 33 };
+  const lastLessonNote = { date: '2026-12-20', note: 'Practise parking' };
+  const covered = lesson('c', '2026-12-29', '09:00', '10:00', { lessonNumber: 2, training: { progress, lastLessonNote } } as never);
+  it('has the ring, the place and the last note, from the lesson', () => {
+    const known = lessonStudent(covered, []);
+    expect(known).toEqual({ ring: expect.anything(), place: 'Lesson 2 of 3', lastNote: lastLessonNote });
+    // The same as for one of their own.
+    expect(known).toEqual(lessonStudent({ ...covered, training: null }, [{ id: covered.studentId, activeEnrollment: { id: 'e' }, enrollments: [], progress, lastLessonNote }] as never));
+  });
+  it('outside the days the server has nothing, and so has the page', () => {
+    expect(lessonStudent({ ...covered, training: null }, [])).toEqual({ ring: null, place: 'Lesson 2', lastNote: null });
+  });
+});

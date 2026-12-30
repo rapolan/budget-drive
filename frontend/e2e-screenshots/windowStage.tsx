@@ -12,6 +12,7 @@ import { LessonSummary } from '@/components/home/LessonSummary';
 import { MarkLessonDialog } from '@/components/home/MarkLessonDialog';
 import { InstructorModal } from '@/components/instructors/InstructorModal';
 import { LessonDetailsPanel } from '@/components/lessons/LessonDetailsPanel';
+import { RemoveNoteTextWindow } from '@/components/lessons/NoteHistory';
 import { PaidToMeDialog } from '@/components/instructors/PaidToMeDialog';
 import { InstructorLessonDetail } from '@/components/instructors/InstructorLessonDetail';
 import { LessonNoteWindow } from '@/components/instructors/today/LessonNoteWindow';
@@ -104,6 +105,7 @@ export const WINDOWS: Record<string, React.ReactElement> = {
   complete: <CompleteLessonDialog studentName={LONG} when={when} pending={false} error={null} onClose={nothing} onConfirm={nothing} />,
   cancel: <CancelLessonDialog studentName={LONG} when={when} pending={false} error={null} onClose={nothing} onConfirm={nothing} />,
   'lesson-note': <LessonNoteWindow lesson={{ ...lesson, studentName: LONG, instructorNote: 'Good mirror checks. Work on left turns and lane changes on the freeway. '.repeat(20) } as any} when={when} onClose={nothing} />,
+  'remove-note-text': <RemoveNoteTextWindow lessonId="l-long" version={{ id: 'n3', version: 3, kind: 'text', note: 'Good mirror checks. Work on left turns and lane changes on the freeway. '.repeat(20), writtenOn: '2026-12-29', writtenByName: TEACHER, removedOn: null, removedByName: null, removedReason: null, isNewest: true }} written={`Dec 29, ${TEACHER}`} onClose={nothing} />,
   'my-lesson': <InstructorLessonDetail lesson={{ ...lesson, duration: 120, vehicleId: 'v', pickupAddress: '1240 Palm Avenue, Apartment 2204, National City', notes: 'Bring glasses. '.repeat(30) } as any} studentName={LONG} onClose={nothing} />,
   summary: <LessonSummary item={{ lesson, student: LONG, instructor: TEACHER, state: 'coming' } as any} day="Wednesday, December 30" fallbackRef={none} onClose={nothing} />,
   'mark-fees': <MarkFeesPaidDialog studentId="s-long" studentName={LONG} onClose={nothing} />,

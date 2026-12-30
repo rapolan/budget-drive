@@ -6,7 +6,7 @@
  */
 import type { OverviewStudent, StudentNextStep, StudentReason } from '@/api/students';
 import type { FeeFlagHistoryEntry } from '@/api/feeFlags';
-import type { Lesson, Student, StudentProgress } from '@/types';
+import type { Lesson, Student, RingProgress } from '@/types';
 import { calculateAge } from './age';
 import { getCloseOutReasonLabel } from './closeOutReasons';
 import { hoursCount, hoursLine, hoursReached, hoursWords, lessonsDone, lessonsLeft, lessonsLine, lessonsWords } from './drivingHours';
@@ -169,11 +169,11 @@ function ring(student: OverviewStudent, program: 'btw' | 'de' | undefined): Ring
 }
 
 /** "4/6 hours", for a student whose hours are counted (§122). */
-const hoursRing = (progress: StudentProgress): Ring =>
+const hoursRing = (progress: RingProgress): Ring =>
   ({ text: hoursCount(progress), unit: 'hours', spoken: hoursLine(progress, 'driving '), filled: progress.percentComplete / 100, done: hoursReached(progress) });
 
 /** For a lesson's panel: the hours, or for an adult the lessons done of those booked. null without a program to count. */
-export function lessonPanelRing(progress: StudentProgress | null | undefined): Ring | null {
+export function lessonPanelRing(progress: RingProgress | null | undefined): Ring | null {
   if (progress?.track === 'hours') return hoursRing(progress);
   const [did, booked] = [progress?.lessonsCompleted ?? 0, progress?.lessonsRequired];
   return booked ? { text: `${did}/${booked}`, unit: 'done', spoken: `${did} of ${booked} lessons done`, filled: did / booked, done: false } : null;

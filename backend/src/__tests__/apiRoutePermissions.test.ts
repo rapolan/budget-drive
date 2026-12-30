@@ -137,7 +137,9 @@ describe('every API route has an explicit permission rule (deny by default)', ()
         `POST ${API}/lessons/:id/cancel`,
         // After-lesson note on their own completed lesson, 7 days (§72)
         `PATCH ${API}/lessons/:id/instructor-note`,
-        // The last after-lesson note, assigned students only (§72)
+        // Its versions: the ones they wrote, of their own lesson (§72)
+        `GET ${API}/lessons/:id/instructor-note/versions`,
+        // The last after-lesson note: assigned students, and a lesson they teach (§72, §28)
         `GET ${API}/lessons/student/:studentId/last-completed-note`,
         // My Students: assigned students only (403), no money (§69)
         `GET ${API}/students/instructor/:instructorId`,

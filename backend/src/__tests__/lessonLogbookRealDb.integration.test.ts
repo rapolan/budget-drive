@@ -207,11 +207,12 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: the logbook of lessons', () =>
       expect(rows[0].n).toBe(1);
     });
 
-    it('completed with a note: one line for each, the note as before', async () => {
+    it('completed with a note: one line for each, and no text in either', async () => {
       const s = await school();
       const id = await s.lesson({ instructorId: s.mine, studentId: await s.student(), date: day(0), from: '10:00', to: '12:00' });
       expect((await s.mark(id, 'complete', { allowCorrection: false, instructorNote: SECRET.instructorNote }, 'instructor')).status).toBe(200);
       expect((await lines(s, id)).map((l) => l.action)).toEqual(['lesson.completed', 'lesson.instructor_note']);
+      expect(JSON.stringify(await lines(s, id))).not.toContain(SECRET.instructorNote);
     });
 
     it('Drop student: one for each cancelled lesson', async () => {

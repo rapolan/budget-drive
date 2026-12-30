@@ -30,6 +30,7 @@ import { NumberInput } from '@/components/common/NumberInput';
 import { LessonBesidePanel, WhatHappened } from './LessonBesidePanel';
 import { formatDuration } from './lessonDuration';
 import { LessonAudit } from './LessonAudit';
+import { NoteHistory, useNoteHistory } from './NoteHistory';
 import { NOTE_FOR_INSTRUCTOR_HINT } from './noteCopy';
 import { useFormDialog } from '@/hooks/useFormDialog';
 import { useSendOnce } from '@/hooks/useSendOnce';
@@ -171,6 +172,7 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
   const progress = enrollment?.progress;
   const paymentSummary = enrollment?.paymentSummary;
   const lastNote = lastNoteData?.data;
+  const noteHistory = useNoteHistory(lesson);
 
   const updateMutation = useMutation({
     mutationFn: (data: Partial<CreateLessonInput>) => lessonsApi.update(lesson.id, data),
@@ -651,11 +653,12 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
           {noteField}
 
           {/* This lesson's after-lesson note - the instructor's own (§72),
-              read-only for the office. */}
-          {lesson.instructorNote && (
+              read-only for the office - and its earlier versions. */}
+          {(noteHistory.note || noteHistory.versions.length > 0) && (
             <div className="rounded-2xl bg-surface2 p-4">
               <p className="text-xs font-medium text-tx-secondary uppercase tracking-wide mb-1">Instructor&apos;s after-lesson note</p>
-              <p className="text-sm text-tx-secondary whitespace-pre-wrap">{lesson.instructorNote}</p>
+              {noteHistory.note && <p className="text-sm text-tx-secondary whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{noteHistory.note}</p>}
+              <NoteHistory lessonId={lesson.id} versions={noteHistory.versions} />
             </div>
           )}
 

@@ -3,7 +3,7 @@
  * (docs/ARCHITECTURE.md §122, §123). The server works out what is done and what is
  * left; this only says it, the same way everywhere.
  */
-import type { Student, StudentProgress } from '@/types';
+import type { Student, RingProgress, StudentProgress } from '@/types';
 import { calculateAge } from './age';
 import { listed } from './bookingTimes';
 import { formatHours } from './formatHours';
@@ -21,16 +21,16 @@ export const lessonsDone = (done: number, hoursElsewhere = 0): string => {
 };
 
 /** Every required hour is done. Without required hours: never. */
-export const hoursReached = (progress: StudentProgress): boolean => progress.track === 'hours' && progress.percentComplete >= 100;
+export const hoursReached = (progress: RingProgress): boolean => progress.track === 'hours' && progress.percentComplete >= 100;
 
 /** "4/6", past the goal only "7". Without required hours there is nothing to be "of". */
-export const hoursCount = (progress: StudentProgress, of = '/'): string => {
+export const hoursCount = (progress: RingProgress, of = '/'): string => {
   const { hoursCompleted = 0, hoursRequired = 0 } = progress;
   return hoursRequired > 0 && hoursCompleted <= hoursRequired ? `${formatHours(hoursCompleted)}${of}${formatHours(hoursRequired)}` : formatHours(hoursCompleted);
 };
 const unit = (count: string) => (count === '1' || count.endsWith(' 1') ? 'hour' : 'hours');
 /** "4 of 6 hours", "4 of 6 driving hours", "7 hours". */
-export const hoursLine = (progress: StudentProgress, kind = ''): string => {
+export const hoursLine = (progress: RingProgress, kind = ''): string => {
   const count = hoursCount(progress, ' of ');
   return `${count} ${kind}${unit(count)}`;
 };

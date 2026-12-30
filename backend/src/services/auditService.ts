@@ -22,6 +22,8 @@ export type AuditAction =
   | 'role.change'
   | 'fee_flag.paid_to_instructor'
   | 'fee_flag.paid_to_instructor_undone'
+  // The after-lesson note (§72): that it was written, changed, cleared or its
+  // text removed, never the text. Lines from before migration 018 have it.
   | 'lesson.instructor_note'
   // Every change of a lesson (§107), written by lessonAudit.ts: facts only.
   | 'lesson.booked'

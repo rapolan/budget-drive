@@ -89,7 +89,8 @@ describe('real-Postgres: who an instructor can call (§28)', () => {
     for (const key of ['cost', 'deDiscountApplied', 'email', 'dateOfBirth', 'isMinor', 'learnerPermitNumber', 'balance']) expect(lesson).not.toHaveProperty(key);
     // The rest of the student is as closed as before.
     for (const path of ['', '/guardians', '/enrollments']) expect((await school.send('get', `/students/${studentId}${path}`, 'instructor')).status).toBe(403);
-    expect((await school.send('get', `/lessons/student/${studentId}/last-completed-note?excludeLessonId=${id}`, 'instructor')).status).toBe(403);
+    // The last note is theirs to read for this lesson, and only for it (noteHistoryRealDb).
+    expect((await school.send('get', `/lessons/student/${studentId}/last-completed-note?excludeLessonId=${studentId}`, 'instructor')).status).toBe(403);
   });
 
   it.each([

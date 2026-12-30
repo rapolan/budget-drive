@@ -2358,12 +2358,12 @@ cd backend && TEST_DATABASE_URL=... npx vitest run src/__tests__/lessonContactRe
 cd frontend && npx vitest run src/pages/instructor/MyToday.test.tsx src/utils/instructorDay.test.ts everyWindow ActionMenu
 ```
 
-`lessonContactRealDb` puts marked words in everything that must stay hidden and looks for them in the answer; it covers a covering instructor, an adult, under 18, no date of birth, turning 18 today in the school's zone, no phone, 6 and 8 days after the lesson, cancelled, no-show, given to somebody else, another instructor, another school, and the office's answer.
+`lessonContactRealDb` puts marked words in everything that must stay hidden and looks for them in the answer; it covers a covering instructor, an adult, under 18, no date of birth, turning 18 today in the school's zone, no phone, 6 and 8 days after the lesson, cancelled, no-show, given to somebody else, another instructor, another school, and the office's answer. What such an instructor sees of the last note and the hours is in `noteHistoryRealDb` (§2.105).
 
 By hand, on a phone (390) and a laptop (1366), as an instructor with a lesson that is on, one that ended, one later and one of yesterday that was never marked:
 
 1. Today opens with the next lesson in the big card. During the lesson it says "Now, until ...", with Finish lesson, Didn't show up and Cancel lesson.
-2. **Call** on a student under 18 asks who: the student or the guardian. On an adult it calls directly. Also for a student who isn't assigned to this instructor: that card has no ring and no "Last time".
+2. **Call** on a student under 18 asks who: the student or the guardian. On an adult it calls directly. Also for a student who isn't assigned to this instructor: that card has the ring and "Last time" too (since feat/note-history), and nothing more of the student.
 3. **Directions** opens the maps app with the pickup address.
 4. **Finish lesson**, type a note, press Back: it asks before the note is lost. Finish. The lesson is under Done today with its note, and **Edit note** changes it.
 5. **Mark** on the amber lessons: Didn't show up asks first; Cancel lesson needs a reason.
@@ -2605,6 +2605,18 @@ See `docs/ARCHITECTURE.md` §71. Backend real-database tests use `TZ=UTC` and `T
 ### 2.105 Roles model: five roles, fee "Paid to me" and "Owed to you", role history, audit log, after-lesson note (feat/roles-model)
 
 See `docs/ARCHITECTURE.md` §72. Backend real-database tests use `TZ=UTC` and `TEST_DATABASE_URL` as in §2.99. The test database needs migrations 013 and 014.
+
+**Every version of an after-lesson note (feat/note-history, migration 018).**
+
+```
+cd backend && TEST_DATABASE_URL=... npx vitest run src/__tests__/noteHistoryRealDb.integration.test.ts src/__tests__/noteVersionsMigrationRealDb.integration.test.ts
+cd frontend && npx vitest run src/components/lessons/NoteHistory.test.tsx everyWindow
+```
+
+- `noteVersionsMigrationRealDb`: the file itself, in a schema of its own: no lesson, no note, one version, several, cleared, a deleted user, a note without a line, 4,000 lessons, a second run, and its rollback note.
+- `noteHistoryRealDb`: what adds a version and what doesn't, two people at once, what the database refuses, each role and another school, removing a text, no text in a new `audit_log` line, and what a covering instructor sees.
+
+By hand: as the instructor, change a note twice and clear it. As staff, open that lesson: "Note cleared on ... by ...", and "Earlier versions (2)" opens below it. As a viewer: neither. As the owner, "Remove text" asks first and needs a reason; afterwards the text is gone for everybody.
 
 **Backend:**
 

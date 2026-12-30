@@ -7,6 +7,8 @@ import { Request, Response } from 'express';
 import { asyncHandler, AppError } from '../middleware/errorHandler';
 import { isCalendarDate } from '../utils/studentDateRules';
 import * as lessonService from '../services/lessonService';
+import * as lessonNoteVersions from '../services/lessonNoteVersions';
+import type { NoteRemovalReason } from '../services/lessonNoteVersions';
 import * as pageNumbersService from '../services/pageNumbersService';
 import * as studentService from '../services/studentService';
 import { isAssignedInstructor } from '../utils/instructorStudentView';
@@ -347,13 +349,17 @@ export const getLastCompletedLessonNoteByStudent = asyncHandler(async (req: Requ
   const excludeLessonId = req.query.excludeLessonId as string;
 
   if (req.user?.role === 'instructor') {
-    // Instructors see the last note only for their assigned students
-    // (§72), and only the after-lesson note - never the booking note.
+    // Instructors see the last note only for their assigned students (§72)
+    // and for a lesson they teach, also when covering (§28), and only the
+    // after-lesson note - never the booking note.
     const student = await studentService.getStudentById(studentId, tenantId);
     if (!student) {
       throw new AppError('Student not found', 404);
     }
-    if (!isAssignedInstructor(student, req.user.instructorId)) {
+    if (
+      !isAssignedInstructor(student, req.user.instructorId) &&
+      !(await lessonService.teachesInOpenLesson(tenantId, req.user.instructorId, excludeLessonId, studentId))
+    ) {
       throw new AppError('Access denied: not one of your students', 403);
     }
     const note = await lessonService.getLastCompletedLessonNoteForStudent(tenantId, studentId, excludeLessonId);
@@ -391,12 +397,17 @@ export const getLessonsByInstructor = asyncHandler(async (req: Request, res: Res
 
   const lessons = await lessonService.getLessonsByInstructor(tenantId, instructorId);
 
-  // Their own lessons, checked above: with who to call about them (§28).
+  // Their own lessons, checked above: with who to call about them, the last
+  // note and the hours (§28).
   if (req.user?.role === 'instructor' && lessons.length > 0) {
-    const contacts = await lessonService.getContactsForOwnLessons(tenantId, instructorId);
+    const students = await lessonService.getStudentsOfOwnLessons(tenantId, instructorId);
     res.json({
       success: true,
-      data: lessons.map((lesson) => ({ ...lessonForCaller(req, lesson), contact: contacts.get(lesson.id) ?? null })),
+      data: lessons.map((lesson) => ({
+        ...lessonForCaller(req, lesson),
+        contact: students.get(lesson.id)?.contact ?? null,
+        training: students.get(lesson.id)?.training ?? null,
+      })),
       count: lessons.length,
     });
     return;
@@ -514,7 +525,7 @@ export const completeLesson = asyncHandler(async (req: Request, res: Response) =
  * @route   PATCH /api/v1/lessons/:id/instructor-note
  * @desc    The instructor writes or edits the after-lesson note on their own
  *          completed lesson, for 7 days from completion (tenant time).
- *          Every write is logged old -> new. Owner/admin/staff/viewer: 403.
+ *          Every write is a new version, and is logged without its text. Owner/admin/staff/viewer: 403.
  * @access  Instructor (own lesson)
  */
 export const updateInstructorNote = asyncHandler(async (req: Request, res: Response) => {
@@ -534,6 +545,38 @@ export const updateInstructorNote = asyncHandler(async (req: Request, res: Respo
     data: saved,
     message: 'After-lesson note saved',
   });
+});
+
+/**
+ * @route   GET /api/v1/lessons/:id/instructor-note/versions
+ * @desc    Every version of a lesson's after-lesson note, newest first (§72).
+ *          An instructor gets the ones they wrote, of their own lesson.
+ * @access  Private (Owner/Admin/Staff, and the lesson's instructor)
+ */
+export const getNoteVersions = asyncHandler(async (req: Request, res: Response) => {
+  const tenantId = getTenantId(req);
+  const { id } = req.params;
+  if (!(await loadLessonForOwnerCheck(req, res, id, tenantId))) {
+    return;
+  }
+
+  const writtenBy = req.user?.role === 'instructor' ? req.user.userId : undefined;
+  res.json({ success: true, data: await lessonNoteVersions.getNoteVersions(tenantId, id, { writtenBy }) });
+});
+
+/**
+ * @route   POST /api/v1/lessons/:id/instructor-note/versions/:versionId/remove-text
+ * @desc    Removes the text of one version for good, and from the lesson when
+ *          it is the newest (§72)
+ * @access  Owner
+ */
+export const removeNoteText = asyncHandler(async (req: Request, res: Response) => {
+  const tenantId = getTenantId(req);
+  const { id, versionId } = req.params;
+  // Already checked against NOTE_REMOVAL_REASONS by the route (validateOneOf).
+  await lessonNoteVersions.removeNoteText(tenantId, id, versionId, req.user!.userId, req.body.reason as NoteRemovalReason);
+
+  res.json({ success: true, data: null, message: 'Text removed' });
 });
 
 export const noShowLesson = asyncHandler(async (req: Request, res: Response) => {

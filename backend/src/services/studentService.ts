@@ -5,7 +5,7 @@
  */
 
 import { query, getClient } from '../config/database';
-import { Student, Lesson, Guardian, DeEnrollmentSummary } from '../types';
+import { Student, StudentProgress, Lesson, Guardian, DeEnrollmentSummary } from '../types';
 import { AppError } from '../middleware/errorHandler';
 import { keysToCamel } from '../utils/caseConversion';
 import { createLogger } from '../utils/logger';
@@ -1638,6 +1638,20 @@ export const getStudentsByInstructor = async (
   );
 
   return attachProgress(result.rows.map(keysToCamel) as Student[], tenantId);
+};
+
+/**
+ * The training progress of these students, by enrollment: exactly the numbers
+ * attachProgress gives My Students, and nothing else of the student.
+ */
+export const getTrainingProgress = async (tenantId: string, studentIds: string[]): Promise<Map<string, StudentProgress>> => {
+  if (studentIds.length === 0) return new Map();
+  const result = await query(
+    `SELECT s.*${closeOutFactsColumnsSql('s')} FROM students s WHERE s.tenant_id = $1 AND s.id = ANY($2::uuid[])`,
+    [tenantId, studentIds]
+  );
+  const students = await attachProgress(result.rows.map(keysToCamel) as Student[], tenantId);
+  return new Map(students.flatMap(({ activeEnrollment, progress }) => (activeEnrollment && progress ? [[activeEnrollment.id, progress] as const] : [])));
 };
 
 // =====================================================
