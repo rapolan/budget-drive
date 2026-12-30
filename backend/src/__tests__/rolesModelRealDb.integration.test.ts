@@ -819,8 +819,9 @@ describe('real-Postgres: roles model (feat/roles-model, §72)', () => {
       const row = (await pool.query(`SELECT status, notes, instructor_note FROM lessons WHERE id = $1`, [lesson])).rows[0];
       expect(row).toEqual({ status: 'completed', notes: 'BOOKING NOTE from the office', instructor_note: 'Great lane changes; work on parking.' });
       const audit = await auditFor(lesson);
-      expect(audit).toHaveLength(1);
-      expect(audit[0]).toMatchObject({
+      // One line for the lesson (§107), and as before one for the note.
+      expect(audit.map((line) => line.action)).toEqual(['lesson.completed', 'lesson.instructor_note']);
+      expect(audit[1]).toMatchObject({
         action: 'lesson.instructor_note',
         actor_user_id: s.instructorUser,
         old_value: { instructorNote: null },

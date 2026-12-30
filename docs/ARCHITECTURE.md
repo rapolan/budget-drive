@@ -2814,7 +2814,7 @@ The five roles, each enforced per route (`requireRole` / `allowRoles` on the rou
 1. **`users.identity_id`:** a random UUID per user, UNIQUE, and a trigger refuses any change, so it is stable and never reused.
 2. **`role_history`** (user, school, role, `started_at`, `ended_at`, `granted_by`): the current role is the open row, enforced by a partial unique index (one open row per user per school). A trigger on `user_tenant_memberships` closes the open row and opens a new one in the same transaction as every membership change, wherever it comes from, with the actor taken from `app.actor_user_id`, which the backend sets in the same statement through `auditService`'s `actorCte` (`set_config(..., true)`). Guard triggers allow only setting `ended_at` once (NULL → a time ≥ `started_at`). Any other UPDATE, any DELETE and TRUNCATE fail. Existing active members were backfilled with one open row each.
 3. **A role change still ends all that user's sessions** (`token_version` bump, §71; the #63 test is kept).
-4. **`audit_log`**: role changes, office and instructor "Paid to instructor" marks and undos, and after-lesson note writes, each with who, what, when and old → new. UPDATE, DELETE and TRUNCATE are refused by triggers. No foreign keys, so rows outlive what they describe; `tenant_id` is on every row.
+4. **`audit_log`**: role changes, office and instructor "Paid to instructor" marks and undos, after-lesson note writes, and every change of a lesson (§107), each with who, what, when and old → new. UPDATE, DELETE and TRUNCATE are refused by triggers. No foreign keys, so rows outlive what they describe; `tenant_id` is on every row.
 
 **"Marked by" is tenant-scoped.** `users` is a global table, so `feeFlagService`'s `markedByName` lookups for `waived_by` and `instructor_paid_marked_by` now return a name only when that user belongs to the flag's school: a membership there (any status), or a `role_history` row there. `role_history` keeps a closed row after a removal, so a removed staff member's past marks still show their name. A user from another school gets no name. The `paid` branch was already scoped through the tenant-filtered payment.
 
@@ -4331,9 +4331,7 @@ Without it the lesson changes and the fee stays outstanding. Paid, cleared and a
 | Change | Check |
 |---|---|
 | Cancelled or no-show to completed | `findOverlaps` (`schedulingService.ts`): another lesson of the instructor, the student or the car that overlaps and holds its time is a 409. No hours, time off, buffer or daily maximum: this is about the past |
-| Cancelled or no-show to scheduled (`PUT /lessons/:id`) | the full `validateLessonBooking`, without the lesson itself |
-| Cancelled or no-show to completed with `PUT` | overlap only; the full check if the same edit also moves the lesson |
-| Other edits (notes, a status that already held its time) | none, as before |
+| `PUT /lessons/:id` | never sets a status, and a finished lesson takes only the office's notes: see "A finished lesson is closed" below |
 
 The refusal says who and when: "Marcus Webb already has another lesson from 12:30 PM to 2:30 PM that day."
 
@@ -4350,6 +4348,36 @@ My Schedule (instructors) also sends `allowCorrection: true`, but only from a co
 **Not changed:** fees that were already in the database. A wrong one is waived by hand on the student's Progress tab.
 
 Tests: TESTING.md §2.146.
+
+### A finished lesson is closed
+
+`PUT /lessons/:id` (`assertEditable`, `lessonService.ts`):
+
+| The lesson | What an edit may send | Else |
+|---|---|---|
+| scheduled | everything as before, except `status` | 400: "An edit can't change what happened with a lesson. Mark it completed, no-show or cancelled instead." |
+| completed, no-show or cancelled | `notes` (the office's) | 409: "This lesson is completed, so only its note can be changed here. To change what happened, use Correct." |
+
+A status changes only through `/complete`, `/no-show` and `/cancel`, with their own checks. So a finished lesson can't go back to scheduled: the app never offered that; book a new one. The rule is checked before anything else and **again with the lesson's row locked**, so an edit that was waiting while someone cancelled the lesson is refused too. Every edit now runs in a transaction, also one that only changes a note.
+
+### The logbook of lessons
+
+Every change of a lesson writes one line in `audit_log` (§72), with `recordAudit`, on the same client and in the same transaction. If the line can't be written, the change isn't saved. The code is `lessonAudit.ts`; `lessonService.ts` is its only caller.
+
+| Action | When | Written by |
+|---|---|---|
+| `lesson.booked` | booked; several at once: one line each; also when paid while booking | `saveLesson` |
+| `lesson.moved` | an edit that changes the day, a time or the instructor | `updateLesson` |
+| `lesson.details_changed` | any other edit | `updateLesson` |
+| `lesson.completed`, `lesson.no_show`, `lesson.cancelled` | a scheduled lesson is marked: from the lesson, the Review Queue (one or all) or Drop student | `completeLesson`, `noShowLesson`, `markLessonsCancelled` |
+| `lesson.corrected` | from one result to another | the same three |
+
+- **Facts only, because a line can't be deleted:** `old_value` and `new_value` hold the date, start, end, duration, instructor, vehicle and enrollment id, type, number, price, status and cancel reason code. Never a name, a phone number, an address or the text of a note. An edit also has `changed`, the list of fields; the pickup address and the notes are only named there.
+- **No change, no line:** the same values saved again, a second press, or a correction to the result it already has.
+- `actor_user_id` is the signed-in user, `null` for the system itself.
+- The lines for the instructor's after-lesson note (`lesson.instructor_note`) and for fees are separate and unchanged. Completing with a note writes two lines: the lesson and the note.
+- `created_at` is the moment the line is written (`clock_timestamp()`), not the start of its transaction, for every line in `audit_log`. Two people changing one record wait for each other, and their lines must read in that order.
+- **A new way to write to `lessons` must write its line too.** Lessons from before this have no lines about what happened to them earlier.
 
 ---
 
