@@ -881,3 +881,19 @@ export const validatePickedTimes = (req: Request, _res: Response, next: NextFunc
   req.body.picked = picked.map(withSeconds);
   next();
 };
+
+/**
+ * The hire date of an instructor, who always has one (`hire_date` is NOT NULL).
+ * Emptied while editing: it is asked for. `null` is not given: it stays as it
+ * is. A new instructor without one gets today, as before.
+ */
+export const validateHireDate = (req: Request, _res: Response, next: NextFunction) => {
+  const hireDate = req.body?.hireDate;
+  if (hireDate === null) delete req.body.hireDate;
+  else if (hireDate === '') {
+    if (req.method === 'PUT') throw new AppError('Enter a hire date.', 400);
+  } else if (hireDate !== undefined && (typeof hireDate !== 'string' || !isCalendarDate(hireDate))) {
+    throw new AppError('The hire date must be a real date (YYYY-MM-DD).', 400);
+  }
+  next();
+};
