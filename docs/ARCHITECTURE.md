@@ -5477,10 +5477,11 @@ In every other case the form asks. It never replaces one instructor with another
 | Place | File | Shape |
 |---|---|---|
 | "Book" in the bar of a phone | `components/layout/AppLayout.tsx` | new |
-| Home: Book a lesson, Book Again, Book Lesson after "Add a student" | `pages/Dashboard.tsx` | new |
+| Home: Book a lesson, Book Lesson after "Add a student" | `pages/Dashboard.tsx` | new |
+| Home and Lessons: Book Again | `pages/Dashboard.tsx`, `pages/Lessons.tsx` | new, with that lesson's length and pickup address |
 | Home: an open time in the calendar | `pages/Dashboard.tsx` | clicked time |
 | Home: Reschedule | `pages/Dashboard.tsx` | moving |
-| Lessons: Book a lesson, a link that opens it, Book Again | `pages/Lessons.tsx` | new |
+| Lessons: Book a lesson, a link that opens it | `pages/Lessons.tsx` | new |
 | Lessons: an open time in the calendar | `pages/Lessons.tsx` | clicked time |
 | Lessons: Reschedule | `pages/Lessons.tsx` | moving |
 | A student's page, also beside the list: Book, Book Again | `students/overview/useStudentForms.tsx` | new, with the last lesson |

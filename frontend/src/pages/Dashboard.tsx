@@ -195,6 +195,8 @@ export const DashboardPage: React.FC = () => {
   const rowOf = bookedTime && instructors?.find((i) => i.id === bookedTime.instructorId);
   const start: BookingStart =
     booking?.kind === 'reschedule' ? { existingLesson: booking.lesson }
+    // As long and from the same place, as on the student's page. Not who (§130).
+    : booking?.kind === 'again' ? { lastLesson: booking.lesson }
     : bookedTime && rowOf ? { clicked: { instructor: rowOf, date: bookedTime.date, start: bookedTime.start, end: bookedTime.end } }
     : {};
 

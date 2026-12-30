@@ -376,6 +376,8 @@ export const LessonsPage: React.FC = () => {
   const rowOf = time && instructors?.find((i) => i.id === time.instructorId);
   const start: BookingStart =
     booking?.kind === 'reschedule' ? { existingLesson: booking.lesson }
+    // As long and from the same place, as on the student's page. Not who (§130).
+    : booking?.kind === 'again' ? { lastLesson: booking.lesson }
     : time && rowOf ? { clicked: { instructor: rowOf, date: time.date, start: time.start, end: time.end } }
     : {};
 
