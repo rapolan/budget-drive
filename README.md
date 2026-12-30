@@ -1,6 +1,6 @@
 # Budget Drive Protocol (BDP)
 
-A multi-tenant driving school management platform built on **BSV Blockchain** with micropayment economics (blockchain layer in progress).
+A multi-tenant driving school management platform. The records are in PostgreSQL. Proof on the **BSV blockchain** that nobody changed them is planned, and switched off today.
 
 **Version:** 1.0.0-beta  
 **Status:** Beta Implementation
@@ -9,13 +9,14 @@ A multi-tenant driving school management platform built on **BSV Blockchain** wi
 
 ## Vision
 
-BDP is **free forever software** for the driving instruction industry, funded by satoshi-level micropayments (1-10 sats per action). No subscriptions, no artificial limits, no rent-seeking.
+Software that runs a driving school, built so that a change to its records can't go unnoticed. Part of that is in place and part is planned: [where things stand](docs/BLOCKCHAIN.md#where-things-stand-december-2026). At launch a school pays a normal subscription in dollars, with that protection included. Small fees per action may come later, always priced in dollars and shown as one monthly total. The whole model: [docs/research/bsv-business-model.md](docs/research/bsv-business-model.md).
 
 **Core Principles:**
-- Massive volume of microtransactions (not high-fee, low-volume)
-- No chokepoints (peer-to-peer architecture)
-- On-chain transparency (verifiable, auditable records)
-- Horizontal scalability (unlimited growth)
+- A school's records belong to the school
+- Records are added to, never quietly changed ([the six record rules](docs/BLOCKCHAIN.md#the-record-rules))
+- Personal data never goes on a blockchain
+- Corrections and safety are never charged
+- Built for many schools, each fully separated from the others
 
 ---
 
@@ -30,10 +31,10 @@ BDP is **free forever software** for the driving instruction industry, funded by
 - **Developer Tools:** 60+ REST API endpoints and a React-based admin dashboard.
 
 ### Blockchain & Financials (groundwork in place, not yet live)
-- **Hybrid data model:** PostgreSQL holds all operational and personal data. The design anchors hashes, never personal data, on the BSV ledger. Hashes are computed today; anchoring is not live (`BSV_ENABLED=false`).
-- **Micropayment fees:** planned. No fees are collected today.
+- **Hybrid data model:** PostgreSQL holds all operational and personal data. The design anchors hashes, never personal data, on the BSV ledger. Some fingerprints are computed today; nothing is written to a chain (`BSV_ENABLED=false`).
+- **Fees per action:** an idea for later, not built and without prices. None are collected today.
 - **Protocol standards:** BRC-100, BRC-52, and BRC-24 are the planned targets and are not implemented yet.
-- **Verifiable records:** certificate and archive hashes are stored today for future on-chain verification.
+- **Records that can be checked later:** certificate, completion and archive hashes are stored today. Proof on BSV is planned: one per school per day.
 
 ---
 
@@ -103,9 +104,10 @@ The protocol incorporates advanced overlay services for blockchain integration. 
 
 | Document | Description |
 |----------|-------------|
-| [docs/MISSION.md](docs/MISSION.md) | **Mission & Vision** - Project philosophy, strategic roadmap, and core pillars. |
+| [docs/MISSION.md](docs/MISSION.md) | **Mission & Vision** - What the project is for, its values and its roadmap. |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | **Technical Architecture** - Hybrid data layer, BSV standards, and system design. |
-| [docs/BLOCKCHAIN.md](docs/BLOCKCHAIN.md) | **Implementation Manual** - Blockchain roadmap, fee schedules, and dev quick-start. |
+| [docs/BLOCKCHAIN.md](docs/BLOCKCHAIN.md) | **Records and blockchain** - The record rules, what is locked today, what is planned, and dev notes. |
+| [docs/research/bsv-business-model.md](docs/research/bsv-business-model.md) | **Business model** - Subscription first, what may follow, and what is still open. |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | **Operational Guide** - Daily workflows, smart scheduling, and admin features. |
 | [docs/BLUEPRINTS.md](docs/BLUEPRINTS.md) | **Technical Blueprints** - 6D engine, Merkle batching, and future roadmaps. |
 
@@ -141,7 +143,7 @@ budget-drive-protocol/
 
 ## BSV Standards
 
-BDP uses the following BSV standards:
+BDP plans to use the following BSV standards. None is implemented yet:
 
 | Standard | Name | Purpose |
 |----------|------|---------|
@@ -154,22 +156,9 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for complete technical details.
 
 ---
 
-## Protocol Fees
-
-| Action | Fee (sats) | ~USD |
-|--------|------------|------|
-| Lesson booking | 5 | $0.0000025 |
-| Payment record | 3 | $0.0000015 |
-| Certificate | 10 | $0.0000050 |
-| Notification | 1 | $0.0000005 |
-
-Revenue comes from volume, not extraction. 1 million lessons = 5 million sats (~$250 at $50/BSV).
-
----
-
 ## Contributing
 
-1. Read [BDP_VISION_AND_PHILOSOPHY.md](BDP_VISION_AND_PHILOSOPHY.md)
+1. Read [docs/MISSION.md](docs/MISSION.md)
 2. Check [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for technical standards
 3. Follow existing code patterns
 4. Submit PR with clear description
@@ -182,4 +171,4 @@ Proprietary - All rights reserved
 
 ---
 
-**We are building the first real Bitcoin business. Every driving instructor on the planet will use this software because it's free and the best.**
+**We want driving schools to use this software because it is the best at running a school, and because its records can be trusted.**

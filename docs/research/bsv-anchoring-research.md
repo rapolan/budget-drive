@@ -12,7 +12,7 @@ The question this answers: *how should BDP use the BSV blockchain for student re
 - **The strongest product feature is verifiable completion certificates.** A certificate's fingerprint is anchored; the student gets a QR code; anyone (DMV, another school, an employer) can confirm the certificate is genuine and unaltered without seeing any personal data.
 - **Build the audit trail as a tamper-evident hash chain now**, before any BSV code. It is useful on day one and becomes the thing BSV anchors later.
 - **Backups are not a blockchain function.** They stay in ordinary encrypted storage. BSV can anchor each backup's fingerprint so a restore can be proven untampered.
-- **Retire per-action satoshi fees as the anchoring mechanism** (e.g. 1 sat per notification, `docs/BLOCKCHAIN.md` §2) in favour of daily batch anchoring. *Recommendation, pending Rob's decision.*
+- **Retire per-action satoshi fees as the anchoring mechanism** (e.g. 1 sat per notification, `docs/BLOCKCHAIN.md` §2) in favour of daily batch anchoring. *Decided by Rob, December 29, 2026: yes.*
 
 ---
 
@@ -70,7 +70,7 @@ The BSVA case studies and demos for records all use the same pattern: **hash on-
 
 - No student, guardian or instructor personal data on-chain, in any form, including encrypted.
 - No backups on UHRP or other third-party BSV storage for now (encrypted student data on unknown hosts adds legal risk for little gain). Revisit only with legal review.
-- No per-action micro-fees as the anchoring mechanism (one transaction per event); batching is cheaper and gives the same proof. *Pending Rob's decision.*
+- No per-action micro-fees as the anchoring mechanism (one transaction per event); batching is cheaper and gives the same proof. *Decided by Rob, December 29, 2026.* What a school pays is a separate question: [bsv-business-model.md](bsv-business-model.md).
 
 ### 6.4 Identity (later)
 
@@ -85,12 +85,12 @@ The BSVA case studies and demos for records all use the same pattern: **hash on-
 4. Post-launch: daily Merkle anchoring via `LedgerService`, certificate verification + QR, backup fingerprint anchoring.
 5. Later: school wallet identities, BRC-52 credentials.
 
-## 8. Open decisions for Rob
+## 8. Decisions for Rob
 
-1. Replace the per-action satoshi fee schedule (`docs/BLOCKCHAIN.md` §2) with daily batch anchoring? (Recommended: yes.)
-2. Build the audit trail as a hash chain now? (Recommended: yes.)
+1. Replace the per-action satoshi fee schedule (`docs/BLOCKCHAIN.md` §2) with daily batch anchoring? **Decided, December 29, 2026: yes, one proof per school per day.**
+2. Build the audit trail as a hash chain now? (Recommended: yes.) **Decided: one chain, over `audit_log` ([BLOCKCHAIN.md](../BLOCKCHAIN.md#the-record-rules)). Planned, not built.**
 3. Verifiable certificate QR codes as the first public BSV feature? (Recommended: yes.)
-4. Who holds the per-school salt keys (BDP-managed, encrypted at rest) and how they rotate.
+4. **Open:** who holds the per-school salt keys (BDP-managed, encrypted at rest) and how they rotate.
 
 ## Sources
 

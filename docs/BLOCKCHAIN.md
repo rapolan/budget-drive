@@ -5,6 +5,38 @@
 
 ---
 
+## The record rules
+
+Decided by Rob, December 29, 2026, for the whole app.
+
+1. **The database keeps the records.** BSV later keeps proof that nobody changed them.
+2. **Add, never change.** A correction, refund, void or cancellation is a new line.
+3. **One logbook.** Every important event writes a line in `audit_log`, in the same transaction.
+4. **One chain.** Each `audit_log` line gets a salted fingerprint linked to the line before it. No separate chain or hash system per table. Certificates keep their own fingerprint.
+5. **Not permanent.** Names, phones, addresses, notes, open hours and settings can be edited and deleted. No personal data on-chain, not even encrypted.
+6. **The app says nothing** about "verified" or "on BSV" until BSV is really on.
+
+### Where things stand (December 2026)
+
+| Records | Today |
+|---|---|
+| `audit_log`, `role_history`, `approval_requests`, `payment_adjustments`, `student_close_outs`, `balance_write_offs`, `certificates`, `other_school_hours`, certificate stock | Locked by the database: triggers refuse a change or a delete. Where a record has a next step (a request is decided, a role ends, a certificate is voided, an entry is removed, a serial is handed out), only that step is allowed |
+| Payments | Locked only by the app: amount, date, method, status and transaction id of a confirmed payment can't be edited. A new payment writes no `audit_log` line |
+| Lessons | Marking, correcting, moving and cancelling write no `audit_log` line, and `PUT /lessons/:id` still accepts changes to a finished lesson. In progress |
+| `enrollments.completion_hash`, `students.archive_hash` | No salt |
+| `lesson.instructor_note` lines in `audit_log` | Have the text of the instructor's note, from before these rules. Such a line can't be deleted. Open question for Rob |
+
+### Planned, not built
+
+- a. Lessons in the logbook (in progress).
+- b. A database lock on confirmed payments, and an `audit_log` line for each new one.
+- c. The chain over `audit_log`, older lines included, and salt for completions and archive seals.
+- d. After launch: one proof per school per day on BSV, behind `BSV_ENABLED`.
+
+What a school pays, now and later: [research/bsv-business-model.md](research/bsv-business-model.md).
+
+---
+
 ## 1. Integration Progress
 
 Direction and research (Dec 2026): see docs/research/bsv-anchoring-research.md - data stays in Postgres, salted fingerprints batched daily into one Merkle root per school, verifiable certificates first.
@@ -26,9 +58,9 @@ Direction and research (Dec 2026): see docs/research/bsv-anchoring-research.md -
 
 ---
 
-## 2. Micropayment Fee Schedule
+## 2. Micropayment Fee Schedule (the old idea)
 
-BDP uses **fixed satoshi-level fees**, not percentage-based splits, to align with honest money principles.
+**Not the plan any more.** Daily proofs replace a transaction per action, and prices are in dollars ([research/bsv-business-model.md](research/bsv-business-model.md)). The table stays because the code still has these fees: `treasuryService.ts` and `services/Ledger/`, switched off (`BSV_ENABLED=false`). Nothing is charged.
 
 | Prefix | Action | Fee (sats) | Purpose |
 |--------|--------|------------|---------|
@@ -37,8 +69,6 @@ BDP uses **fixed satoshi-level fees**, not percentage-based splits, to align wit
 | `BDP_CERT` | Certificate | 10 | High-value identity/completion proof. |
 | `BDP_NOTIFY`| Notification | 1 | Micro-cost for communication logs. |
 | `BDP_QUERY` | AI Search | 0.5 | Passive income from market data queries. |
-
-Under review: research recommends daily batch anchoring instead of per-action fees (docs/research/bsv-anchoring-research.md §6.3, decision pending).
 
 ---
 
@@ -67,8 +97,7 @@ export class BDPLessonTopicManager implements TopicManager {
   async identifyAdmissibleOutputs(beef: number[]): Promise<AdmittanceInstructions> {
     const tx = Transaction.fromBEEF(beef);
     // 1. Check for BDP_LESSON prefix
-    // 2. Validate protocol fee (5 sats)
-    // 3. Signal to admit output index to overlay
+    // 2. Signal to admit output index to overlay
   }
 }
 ```
@@ -80,7 +109,7 @@ export class BDPLessonTopicManager implements TopicManager {
 > This section describes the planned overlay layer; nothing in it runs in the repository today.
 
 ### Treasury Action Logs
-Use the following SQL to verify that Phase 1 "Virtual" satoshi fees are being tracked before Phase 2 "On-Chain" integration:
+This belongs to the old fee idea of §2. It shows the fees `treasuryService` would write down:
 
 ```sql
 SELECT 
@@ -97,7 +126,6 @@ ORDER BY created_at DESC;
 - [ ] Transaction broadcast via SHIP protocol
 - [ ] Topic Manager admits output
 - [ ] Lookup Service indexes hash in MongoDB
-- [ ] Treasury balance reflects fee accumulation
 
 ---
 
@@ -127,7 +155,7 @@ Certificate issuance tracking (13 CCR §340.27 — see [ARCHITECTURE.md](ARCHITE
 - `certificates.ledger_txid` (nullable) exists as a column but is written **nowhere** in the current codebase and stays permanently `NULL`, identical to `enrollments.ledger_txid`'s status.
 - **No PII on the certificate row, ever.** `certificates` carries only IDs, a serial number, dates, and lifecycle enums — no denormalized student name/email/address. A future anchor payload can reference a certificate by its opaque `uuid` alone.
 - **No blockchain import anywhere in this path** — `certificateService.ts` and `transcriptService.ts` never import `walletService`, `treasuryService`, or the `Ledger` seam directly, matching the same isolation discipline as `enrollmentService.ts`'s own completion path and `fee_flags`' revenue isolation.
-- `BDP_CERT` (10 sats, §2 above) is the fee schedule already reserved for a future certificate-issuance anchor call — like `BDP_PROGRESS`, currently unused by any real code path, since `BSV_ENABLED` stays `false` and nothing calls `LedgerService.issueCertificate` outside its own interface/no-op implementation and tests.
+- `BDP_CERT` (10 sats, §2 above) belongs to the old fee idea and is reserved in the code for a certificate-issuance anchor call — like `BDP_PROGRESS`, currently unused by any real code path, since `BSV_ENABLED` stays `false` and nothing calls `LedgerService.issueCertificate` outside its own interface/no-op implementation and tests.
 
 ### The Archive Seal as a Third Anchorable Attestation
 
