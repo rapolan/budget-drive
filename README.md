@@ -167,7 +167,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for complete technical details.
 
 ## License
 
-Proprietary - All rights reserved
+Copyright (c) 2025-2026 Rob Polan. All rights reserved. No use, copying, changing or distribution without written permission: [LICENSE](LICENSE).
 
 ---
 
