@@ -136,6 +136,8 @@ for (const [width, height] of [[375, 812], [1366, 768]] as const)
           expect(page.url()).toBe(here);
 
           const again = async () => {
+            // Within 400ms the same spot would be a double tap, which a window of §133 doesn't count.
+            await page.waitForTimeout(400);
             if (/^Book, the student/.test(form)) await button(page, /^Book/).click();
             else if (form === 'Add a guardian') await button(page, 'Add a guardian').click();
             else await open(page, wide);
