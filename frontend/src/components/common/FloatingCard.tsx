@@ -41,7 +41,7 @@ export const FloatingCard: React.FC<FloatingCardProps> = ({ label, panelId, fall
   const content = asWindow ? (
     <>
       {header}
-      {children && <div data-scrolls className={`${scrolls} relative space-y-3 px-4 pb-4 pt-0.5`}>{children}</div>}
+      {children && <div data-scrolls className={`${scrolls} relative space-y-3 px-4 pb-4 pt-0.5 ${footer ? '' : 'rounded-b-[27px]'}`}>{children}</div>}
       {footer && <div data-buttons className="window-buttons shrink-0 rounded-b-[27px] p-4">{footer}</div>}
     </>
   ) : (

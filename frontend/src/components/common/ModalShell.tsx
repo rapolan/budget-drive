@@ -2,10 +2,9 @@ import React from 'react';
 
 interface ModalShellProps {
   children: React.ReactNode;
-  // Callers size themselves: StudentModal uses max-w-2xl.
+  // Callers size themselves.
   maxWidth: string;
-  // StudentModal needs a ref to its own scroll container for its
-  // internal scroll-to-section behavior (scrollSectionIntoView).
+  // For a caller that scrolls its own content.
   contentRef?: React.Ref<HTMLDivElement>;
   /** Nothing of the page behind shows through. */
   solid?: boolean;
@@ -45,8 +44,8 @@ interface ModalShellProps {
  * change. Removed entirely - the dim backdrop (bg-black/40) alone is kept
  * for the same visual separation without the live blur surface.
  *
- * No backdrop-click-to-close - StudentModal never had one, so this
- * doesn't introduce new behavior.
+ * No backdrop-click-to-close. Certificates and booking are the last ones in
+ * it: new windows use GlassWindow (docs/ARCHITECTURE.md §133).
  */
 export const ModalShell: React.FC<ModalShellProps> = ({ children, maxWidth, contentRef, solid }) => {
   return (

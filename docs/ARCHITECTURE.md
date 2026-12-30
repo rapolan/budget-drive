@@ -5775,7 +5775,18 @@ Ask, Drop student, Delete student, Write off; Mark lesson (one, and one after an
 
 Pictures: [laptop, before and after](screenshots/glass-windows-2a-laptop-before-after.webp), [phone](screenshots/glass-windows-2a-phone.webp).
 
-**Left** (`ModalShell`, `useFormDialog`): taking a payment, the forms of a student, the classroom, certificates and stock, and booking.
+**Part 2b** (feat/glass-windows-2b): taking a payment and "Payment recorded"; the form of a student (Add, Edit and the full record); adding a student to a class.
+
+- Taking a payment has one button below, Record Payment, and no Cancel, as before. No method is chosen beforehand. After "Payment recorded", closing asks nothing.
+- The full record: the title is the student's name. Book Lesson, Drop student, the chips and the tabs are on the first card, and scroll with it; in the header they left no room for the name on a phone. Cancel and Save Changes are below, only on Details, the one tab they belong to. The other tabs save each part by its own button, as before.
+- The form of a student keeps its own `<form>` (it tells a browser not to fill in the user's own address), so its button in the footer names it with `form=`.
+- "New student" in a class puts the form of a student in the place of the window, never over it, and isn't there while someone is being added. A word typed in the search isn't asked about.
+- Adding to a class had no Escape and no Back. It has now, and a double press adds once.
+- Beside a student's page Contact, Permit and Notes stay panels (§112), as lesson details beside the calendar. In the classroom, Close class, Remove and a make-up day are questions on the page itself, not windows.
+
+Pictures: [laptop, before and after](screenshots/glass-windows-2b-laptop-before-after.webp), [phone, before and after](screenshots/glass-windows-2b-phone-before-after.webp).
+
+**Left** (`ModalShell`, `useFormDialog`): certificates and their stock, and booking.
 
 **Not changed:** what is sent and saved, amounts, checks, permissions, required reasons, what is chosen beforehand, and every warning. No backend change, no migration, no new dependency.
 

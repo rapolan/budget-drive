@@ -104,7 +104,7 @@ export const CloseOutPanel: React.FC<CloseOutPanelProps> = ({
                   <p className="text-xs text-tx-muted">Reversed - the amount is owed again.</p>
                 )}
                 {canManage && !archived && w.entryType === 'write_off' && !w.reversedById && reversingId !== w.id && (
-                  <Button type="button" variant="secondary" size="sm" className="mt-1" onClick={() => setReversingId(w.id)}>
+                  <Button type="button" variant="secondary" className="mt-1" onClick={() => setReversingId(w.id)}>
                     Reverse
                   </Button>
                 )}

@@ -8,6 +8,7 @@ import { formatHours } from '@/utils/formatHours';
 import { trainingHoursProblem } from '@/utils/trainingHours';
 import { Button } from '@/components/common/Button';
 import { useFormPart } from '@/hooks/useFormDialog';
+import { WINDOW_FIELD } from '@/components/common/windowLook';
 
 const PROGRAM_LABELS: Record<ProgramType, string> = {
   driver_education: 'Driver Education',
@@ -218,8 +219,8 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
         );
         return (
           <div key={enrollment.id} className="bg-surface2 rounded-lg p-4 space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-x-3">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <span className="font-medium text-tx-primary">{PROGRAM_LABELS[enrollment.programType]}</span>
                 <span
                   className={`text-xs px-2 py-0.5 rounded-full flex-shrink-0 ${
@@ -229,7 +230,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                       ? 'bg-status-success-bg text-status-success-text'
                       : enrollment.status === 'withdrawn'
                       ? 'bg-status-danger-bg text-status-danger-text'
-                      : 'bg-surface3 text-tx-muted'
+                      : 'bg-surface3 text-tx-secondary'
                   }`}
                 >
                   {enrollment.status}
@@ -244,20 +245,20 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                   </span>
                 )}
                 {awaitingCertificate && (
-                  <span className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full flex-shrink-0 bg-surface3 text-tx-muted">
+                  <span className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full flex-shrink-0 bg-surface3 text-tx-secondary">
                     <Clock className="h-3 w-3" />
                     Awaiting certificate
                   </span>
                 )}
               </div>
 
-              <div className="flex items-center gap-2 flex-shrink-0">
+              <div className="flex flex-wrap items-center gap-x-2">
                 {canMarkComplete && (
                   <button
                     type="button"
                     onClick={() => onStartComplete(enrollment.id)}
                     disabled={completingEnrollmentId === enrollment.id}
-                    className="flex items-center gap-1 text-xs px-2 py-1.5 rounded-lg text-status-success-text hover:bg-status-success-bg disabled:opacity-50"
+                    className="min-h-[44px] flex items-center gap-1 text-xs px-2 py-1.5 rounded-lg text-status-success-text hover:bg-status-success-bg disabled:opacity-50"
                     title={isClassroomDe ? 'All 4 curriculum days attended' : undefined}
                   >
                     <CheckCircle className="h-3.5 w-3.5" />
@@ -269,7 +270,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                     type="button"
                     onClick={() => onStartWithdraw(enrollment.id)}
                     disabled={withdrawingEnrollmentId === enrollment.id}
-                    className="flex items-center gap-1 text-xs px-2 py-1.5 rounded-lg text-status-danger-text hover:bg-status-danger-bg disabled:opacity-50"
+                    className="min-h-[44px] flex items-center gap-1 text-xs px-2 py-1.5 rounded-lg text-status-danger-text hover:bg-status-danger-bg disabled:opacity-50"
                   >
                     <LogOut className="h-3.5 w-3.5" />
                     Withdraw
@@ -280,7 +281,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                     type="button"
                     onClick={() => onStartReopen(enrollment.id)}
                     disabled={reopeningEnrollmentId === enrollment.id}
-                    className="flex items-center gap-1 text-xs px-2 py-1.5 rounded-lg text-status-warning-text hover:bg-status-warning-bg disabled:opacity-50"
+                    className="min-h-[44px] flex items-center gap-1 text-xs px-2 py-1.5 rounded-lg text-status-warning-text hover:bg-status-warning-bg disabled:opacity-50"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     Reopen
@@ -293,7 +294,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                     type="button"
                     onClick={() => onStartRecordCertificate(enrollment.id)}
                     disabled={recordingCertificateEnrollmentId === enrollment.id}
-                    className="flex items-center gap-1 text-xs px-2 py-1.5 rounded-lg text-status-warning-text hover:bg-status-warning-bg disabled:opacity-50"
+                    className="min-h-[44px] flex items-center gap-1 text-xs px-2 py-1.5 rounded-lg text-status-warning-text hover:bg-status-warning-bg disabled:opacity-50"
                   >
                     <Award className="h-3.5 w-3.5" />
                     Record certificate
@@ -307,7 +308,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                     type="button"
                     onClick={() => onGenerateTranscript(enrollment.id)}
                     disabled={generatingTranscriptEnrollmentId === enrollment.id}
-                    className="flex items-center gap-1 text-xs px-2 py-1.5 rounded-lg text-tx-secondary hover:bg-surface3 disabled:opacity-50"
+                    className="min-h-[44px] flex items-center gap-1 text-xs px-2 py-1.5 rounded-lg text-tx-secondary hover:bg-surface3 disabled:opacity-50"
                   >
                     <FileText className="h-3.5 w-3.5" />
                     {generatingTranscriptEnrollmentId === enrollment.id ? 'Generating...' : 'Generate transcript'}
@@ -335,7 +336,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
             )}
 
             {enrollment.completed && enrollment.completionReason && (
-              <p className="text-xs text-tx-muted italic">{enrollment.completionReason}</p>
+              <p className="text-xs text-tx-secondary italic">{enrollment.completionReason}</p>
             )}
 
             {enrollment.status === 'withdrawn' && enrollment.withdrawnReason && (
@@ -346,7 +347,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
       })}
 
       {enrollments.length === 0 && (
-        <p className="text-sm text-tx-muted italic">No enrollments yet.</p>
+        <p className="text-sm text-tx-secondary italic">No enrollments yet.</p>
       )}
 
       {/* Add-enrollment form - shown only while actively adding one program
@@ -369,7 +370,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                 value={draftHoursRequired}
                 onChange={(e) => setDraftHoursRequired(e.target.value)}
                 aria-invalid={!!draftHoursProblem}
-                className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+                className={WINDOW_FIELD}
                 placeholder="6"
               />
               {draftHoursProblem && <p className="mt-1 text-xs text-status-danger-text">{draftHoursProblem}</p>}
@@ -391,7 +392,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                         setDraftDeliveryMode(mode);
                         setDraftCohortId('');
                       }}
-                      className={`px-3 py-1.5 text-xs rounded-full border transition-colors capitalize ${
+                      className={`min-h-[44px] px-3 py-1.5 text-xs rounded-full border transition-colors capitalize ${
                         draftDeliveryMode === mode
                           ? 'bg-accent-soft text-primary border-primary'
                           : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
@@ -410,7 +411,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                   </label>
                   <div className="relative">
                     <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
-                      <DollarSign className="h-4 w-4 text-tx-muted" />
+                      <DollarSign className="h-4 w-4 text-tx-secondary" />
                     </div>
                     <input
                       id="new-enrollment-de-cost"
@@ -422,7 +423,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                         setDraftDeCostTouched(true);
                         setDraftDeCost(e.target.value);
                       }}
-                      className="w-full pl-8 pr-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+                      className={`${WINDOW_FIELD} !pl-8`}
                       placeholder="150.00"
                     />
                   </div>
@@ -435,7 +436,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                     Join a class
                   </label>
                   {joinableCohorts.length === 0 ? (
-                    <p className="text-xs text-tx-muted italic">
+                    <p className="text-xs text-tx-secondary italic">
                       No upcoming classes with open spots. Create one from the Classroom page first.
                     </p>
                   ) : (
@@ -447,7 +448,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                             key={c.id}
                             type="button"
                             onClick={() => setDraftCohortId(c.id)}
-                            className={`w-full text-left px-3 py-2 rounded-lg border text-sm transition-colors ${
+                            className={`min-h-[44px] w-full text-left px-3 py-2 rounded-lg border text-sm transition-colors ${
                               draftCohortId === c.id
                                 ? 'border-primary bg-status-info-bg'
                                 : 'border-edge-strong bg-surface hover:bg-surface2'
@@ -457,7 +458,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                               <span className="font-medium text-tx-primary">{c.name}</span>
                               <span
                                 className={`flex items-center gap-1 text-xs ${
-                                  remaining <= 0 ? 'text-status-danger-text' : 'text-tx-muted'
+                                  remaining <= 0 ? 'text-status-danger-text' : 'text-tx-secondary'
                                 }`}
                               >
                                 <Users className="h-3 w-3" />
@@ -484,7 +485,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                     step="0.5"
                     value={draftManualHours}
                     onChange={(e) => setDraftManualHours(e.target.value)}
-                    className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+                    className={WINDOW_FIELD}
                     placeholder="30"
                   />
                 </div>
@@ -495,7 +496,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
             <button
               type="button"
               onClick={onCancelAdd}
-              className="px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
+              className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
             >
               Cancel
             </button>
@@ -524,7 +525,6 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                 (isAddingProgramType === 'driver_education' &&
                   (draftDeliveryMode === null || (draftDeliveryMode === 'classroom' && !draftCohortId)))
               }
-              size="sm"
             >
               {isAddPending ? 'Adding...' : 'Add enrollment'}
             </Button>
@@ -538,18 +538,18 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
           driver_training enrollment. Directional only: no reverse
           "Enroll in DE" row ever appears here. */}
       {!isAddingProgramType && !isEnrollingBtw && canAddDriverTraining && (
-        <div className="bg-surface2 rounded-lg p-4 flex items-center justify-between gap-3">
+        <div className="bg-surface2 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <span className="font-medium text-tx-primary">Behind-the-Wheel</span>
-            <span className="text-sm text-tx-muted ml-2">Not enrolled</span>
+            <span className="text-sm text-tx-secondary ml-2">Not enrolled</span>
             {!isDeEligible && (
-              <p className="text-xs text-tx-muted mt-0.5">Requires DE completion</p>
+              <p className="text-xs text-tx-secondary mt-0.5">Requires DE completion</p>
             )}
           </div>
           <button
             type="button"
             onClick={onStartEnrollInBtw}
-            className={`flex items-center gap-1.5 text-sm font-medium px-3 py-1.5 rounded-full transition-colors flex-shrink-0 ${
+            className={`min-h-[44px] flex items-center gap-1.5 text-sm font-medium px-3 py-1.5 rounded-full transition-colors flex-shrink-0 ${
               isDeEligible
                 ? 'bg-action text-on-action hover:opacity-90'
                 : 'text-tx-secondary hover:bg-surface3'
@@ -584,7 +584,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                       type="date"
                       value={btwExternalDeDate}
                       onChange={(e) => setBtwExternalDeDate(e.target.value)}
-                      className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+                      className={WINDOW_FIELD}
                     />
                   </div>
                   <div>
@@ -594,7 +594,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                       type="text"
                       value={btwExternalDeProvider}
                       onChange={(e) => setBtwExternalDeProvider(e.target.value)}
-                      className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+                      className={WINDOW_FIELD}
                       placeholder="School name"
                     />
                   </div>
@@ -613,7 +613,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
               value={btwHoursRequired}
               onChange={(e) => setBtwHoursRequired(e.target.value)}
               aria-invalid={!!btwHoursProblem}
-              className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+              className={WINDOW_FIELD}
               placeholder="6"
             />
             {btwHoursProblem && <p className="mt-1 text-xs text-status-danger-text">{btwHoursProblem}</p>}
@@ -629,7 +629,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                 type="text"
                 value={btwPermitNumber}
                 onChange={(e) => setBtwPermitNumber(e.target.value)}
-                className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+                className={WINDOW_FIELD}
               />
             </div>
             <div>
@@ -639,7 +639,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                 type="date"
                 value={btwPermitIssueDate}
                 onChange={(e) => setBtwPermitIssueDate(e.target.value)}
-                className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+                className={WINDOW_FIELD}
               />
             </div>
             <div>
@@ -649,7 +649,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                 type="date"
                 value={btwPermitExpiration}
                 onChange={(e) => setBtwPermitExpiration(e.target.value)}
-                className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+                className={WINDOW_FIELD}
               />
             </div>
           </div>
@@ -658,7 +658,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
             <button
               type="button"
               onClick={onCancelEnrollInBtw}
-              className="px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
+              className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
             >
               Cancel
             </button>
@@ -680,7 +680,6 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                 })
               }
               disabled={isEnrollInBtwPending || !isEnrollInBtwEnabled || !!btwHoursProblem}
-              size="sm"
             >
               {isEnrollInBtwPending ? 'Enrolling...' : 'Enroll in BTW'}
             </Button>
@@ -693,7 +692,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
           <button
             type="button"
             onClick={() => onStartAdd('driver_education')}
-            className="flex items-center gap-1.5 text-sm text-primary hover:text-primary font-medium"
+            className="min-h-[44px] flex items-center gap-1.5 text-sm text-primary hover:text-primary font-medium"
           >
             <Plus className="h-4 w-4" />
             Add driver education enrollment

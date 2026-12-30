@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
+import { AddStudentPanel } from '@/components/classroom/AddStudentPanel';
 import { Ask } from '@/components/common/Ask';
 import { KeyboardShortcutsHelp } from '@/components/common/KeyboardShortcutsHelp';
 import { MarkFeesPaidDialog } from '@/components/fees/MarkFeesPaidDialog';
@@ -19,12 +20,14 @@ import { CompleteLessonDialog } from '@/components/lessons/CompleteLessonDialog'
 import { CorrectionDialog } from '@/components/payments/CorrectionDialog';
 import { PaymentArrangementDialog } from '@/components/payments/PaymentArrangementDialog';
 import { PaymentHistoryModal } from '@/components/payments/PaymentHistoryModal';
+import { PaymentModal } from '@/components/payments/PaymentModal';
 import { PaymentRowActionsSheet } from '@/components/payments/PaymentRowActionsSheet';
 import { RefundCreditDialog } from '@/components/payments/RefundCreditDialog';
 import { RefundDialog } from '@/components/payments/RefundDialog';
 import { VoidDialog } from '@/components/payments/VoidDialog';
 import { DeleteStudentDialog } from '@/components/students/DeleteStudentDialog';
 import { DropStudentDialog } from '@/components/students/DropStudentDialog';
+import { StudentModal } from '@/components/students/StudentModal';
 import { WriteOffDialog } from '@/components/students/WriteOffDialog';
 import { VehicleModal } from '@/components/vehicles/VehicleModal';
 import { AuthProvider } from '@/contexts/AuthContext';
@@ -45,6 +48,19 @@ const EMAIL = 'maximiliana-alexandra.featherstonehaugh-montgomery@example.com';
 const PICKUP = '1240 Palm Avenue, Apartment 2204, National City, California 91950';
 const details = (over: object) => <LessonDetailsPanel lesson={{ ...lesson, studentName: LONG, instructorId: 'i-long', vehicleId: null, enrollmentId: 'e-long', duration: 120, lessonType: 'behind_wheel', lessonNumber: 2, cost: '1500.00', pickupAddress: PICKUP, notes: 'Bring glasses. '.repeat(20), ...over } as any} onClose={nothing} onReschedule={nothing} canReschedule onComplete={nothing} onNoShow={nothing} onCancel={nothing} onBookAgain={nothing} onCorrect={nothing} />;
 const history = (id: string) => <PaymentHistoryModal isOpen student={{ id, fullName: LONG, phone: '(555) 010-0001', email: EMAIL, activeEnrollment: { id: 'e-long', paymentArrangementSetAt: null }, paymentSummary: { totalPaid: 123456.78, outstandingBalance: 98765.43, creditBalance: 0 } } as any} onClose={nothing} onRecordPayment={nothing} />;
+/** Everything that can stand on a student's record at once. */
+const onRecord = {
+  ...student, firstName: 'Maximiliana-Alexandra', middleName: 'Bartholomea', lastName: 'Featherstonehaugh-Montgomery', email: EMAIL, phone: '(555) 010-0001', dateOfBirth: '2009-05-05T00:00:00.000Z',
+  addressLine1: '1240 Palm Avenue', addressLine2: 'Apartment 2204', city: 'National City', state: 'CA', zipCode: '91950', pickupAddressDifferentFromHome: true, pickupAddressLine1: '2300 Highland Avenue', pickupCity: 'National City', pickupState: 'CA', pickupZipCode: '91950',
+  emergencyContactFirstName: 'Bartholomew-Christopher', emergencyContactLastName: 'Wolfeschlegelstein', emergencyContactPhone: '(555) 010-0004', emergencyContact2FirstName: 'Ann', emergencyContact2LastName: 'Near', emergencyContact2Phone: '(555) 010-0005',
+  learnerPermitNumber: 'T1234567', hoursRequired: 6, notes: 'Bring glasses. '.repeat(20), needsGuardian: true, hasOutstandingFee: true, outstandingFeeAmount: 100, createdAt: '2026-12-01T00:00:00.000Z', lifecycleStatus: 'active', closeOutAvailable: true, archiveHeld: false,
+  balance: { owed: '98765.43', credit: '1500.00', unknown: false, hasMoneyHistory: true },
+  progress: { track: 'hours', hoursCompleted: 3, hoursRequired: 6, hoursScheduled: 0, hoursToDo: 3, hoursToBook: 3, lessonsCompleted: 2, lessonsToDo: 2, lessonsToBook: 2, displayLabel: '3 / 6 hrs', percentComplete: 50, needsDateOfBirth: false },
+  activeEnrollment: { id: 'btw-long', programType: 'driver_training', status: 'active', completed: false, enrollmentDate: '2026-12-01T00:00:00.000Z' },
+} as any;
+const program = (id: string, over: object) => ({ id, studentId: 's-long', programType: 'driver_training', status: 'active', enrollmentDate: '2026-12-01T00:00:00.000Z', hoursRequired: '6.00', completed: false, completionReason: null, withdrawnReason: null, externalDeCompleted: false, deDeliveryMode: null, completionDate: null, ...over });
+const record = (tab: 'details' | 'progress' | 'enrollments' | 'history') => <StudentModal student={onRecord} initialTab={tab} onClose={nothing} onBookLesson={nothing} onViewGuardian={nothing} canCloseOut canSeeMoney />;
+const cohort = { id: 'c-long', name: 'Winter weekend class at the National City library', capacity: 20, enrolledCount: 18, status: 'scheduled', sessions: [] } as any;
 const clock = { today: '2026-12-30', minutes: 720, now: 720 } as any;
 const none = { current: null };
 const nothing = () => {};
@@ -61,6 +77,15 @@ export const WINDOWS: Record<string, React.ReactElement> = {
   'edit-instructor': <InstructorModal instructor={{ id: 'i-long', fullName: TEACHER, email: EMAIL, phone: '(555) 010-0003', employmentType: 'w2_employee', hourlyRate: '35.00', hireDate: '2025-01-15T00:00:00.000Z', isDeTeacher: true, serviceAreaZips: ['92101', '92102', '91950'], status: 'active' } as any} onClose={nothing} />,
   'add-guardian': <GuardianModal guardian={null} onClose={nothing} />,
   'edit-guardian': <GuardianModal guardian={{ id: 'g-long', firstName: 'Maximiliana-Alexandra', lastName: 'Featherstonehaugh-Montgomery', email: EMAIL, phone: '(555) 010-0008' } as any} onClose={nothing} onEnrollAnother={nothing} />,
+  pay: <PaymentModal isOpen student={{ ...onRecord, paymentSummary: { totalPaid: 0, outstandingBalance: 98765.43, creditBalance: 0 } }} onClose={nothing} />,
+  'pay-anybody': <PaymentModal isOpen student={null} onClose={nothing} />,
+  'add-student': <StudentModal student={null} onClose={nothing} onBookLesson={nothing} />,
+  'add-student-class': <StudentModal student={null} initialEnrollmentPreset={{ cohortId: 'c-long', cohortName: cohort.name }} onClose={nothing} />,
+  'record-details': record('details'),
+  'record-progress': record('progress'),
+  'record-enrollments': record('enrollments'),
+  'record-history': record('history'),
+  'class-add': <AddStudentPanel cohort={cohort} onClose={nothing} onAdded={nothing} onSwitchToNewStudent={nothing} />,
   invite: <InviteModal onClose={nothing} />,
   'change-role': <ChangeRoleModal userId="u-long" userLabel={EMAIL} currentRole="staff" onClose={nothing} />,
   'remove-user': <RemoveUserModal userId="u-long" userLabel={EMAIL} onClose={nothing} />,
@@ -105,13 +130,18 @@ export const ANSWERS: Record<string, unknown> = {
     futureLessons: Array.from({ length: 12 }, (_, i) => ({ id: `l${i}`, date: `2027-01-${String(i + 10)}`, startTime: '10:15:00', instructorName: TEACHER, withinLateWindow: i < 3 })),
     lateWindowHours: 24, lateFeeAmount: 50, totalOwed: 123456.78, totalCredit: 99.5, balanceUnknown: false, owedByEnrollment: [], canNotifyStudent: true,
   },
-  '/students/s-long/fee-flags': ['school', 'instructor'].map((payee) => ({ id: payee, amount: '50.00', payee, status: 'outstanding' })),
+  '/students/s-long/fee-flags': ['school', 'instructor'].map((payee) => ({ id: payee, amount: '50.00', payee, status: 'outstanding', reason: 'late_cancellation', createdAt: '2026-12-14T00:00:00.000Z' })),
   '/students/s-long/fee-flags/history': ['outstanding', 'paid'].map((status) => ({ id: status, lessonId: 'l-long', amount: '50.00', payee: 'instructor', reason: 'no_show', status, lessonDate: '2026-12-29', waivedOn: null, paidOn: null })),
   '/payments/student/none-long': [],
   '/payments/student/one-long': [paid(1)],
   '/payments/student/many-long': Array.from({ length: 60 }, (_, i) => paid(i)),
   '/students/none-long/write-offs': [], '/students/one-long/write-offs': [], '/students/many-long/write-offs': [],
-  '/students/s-long': { ...student, phone: '(555) 010-0001', enrollments: [{ id: 'e-long', progress: { track: 'lessons', lessonsCompleted: 1, lessonsRequired: 3 } }], paymentSummary: { totalPaid: 123456.78, outstandingBalance: 98765.43 } },
+  '/students/s-long': { ...onRecord, enrollments: [{ id: 'e-long', progress: { track: 'lessons', lessonsCompleted: 1, lessonsRequired: 3 } }], paymentSummary: { totalPaid: 123456.78, outstandingBalance: 98765.43 } },
+  '/students/s-long/guardians': [0, 1].map((i) => ({ id: `parent${i}-long`, firstName: 'Bartholomew-Christopher', lastName: 'Wolfeschlegelstein', email: EMAIL, phone: '(555) 010-0008', relationship: 'legal_guardian', isPrimary: i === 0 })),
+  '/guardians/parent0-long/students': [], '/guardians/parent1-long/students': [],
+  '/students/s-long/enrollments': [program('btw-long', {}), program('de-long', { programType: 'driver_education', status: 'completed', completed: true, completionReason: 'Finished every session of the winter weekend class', deDeliveryMode: 'classroom', completionDate: '2026-12-20', classroomAttendance: { attendedCurriculumDays: [1, 2, 3, 4], isComplete: true } })],
+  '/payments/student/s-long/quick-amounts': { nextLesson: { date: '2026-12-31T00:00:00.000Z', amount: 150 }, scheduledLessons: { count: 3, amount: 450 }, completedUnpaidLessons: { count: 2, amount: 300 }, remainingCourse: 98765.43 },
+  '/classroom/cohorts/c-long/roster-candidates': ['joinable', 'other_cohort', 'none', 'this_cohort'].map((status, i) => ({ studentId: `kid${i}`, studentName: LONG, age: 17, isMinor: true, enrollmentId: `de${i}`, status, otherCohortName: 'Autumn weekend class at the library' })),
   '/instructors/i-long': { id: 'i-long', fullName: TEACHER, phone: '(555) 010-0003' },
   '/lessons/student/s-long/last-completed-note': { id: 'before', date: '2026-12-15', instructorNote: 'Good mirror checks. '.repeat(20) },
   '/guardians/g-long/students': Array.from({ length: 6 }, (_, i) => ({ id: `kid${i}`, fullName: LONG, relationship: 'legal guardian', isPrimary: i === 0, email: null, phone: '(555) 010-0001' })),

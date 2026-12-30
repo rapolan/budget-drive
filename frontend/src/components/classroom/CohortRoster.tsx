@@ -10,9 +10,8 @@ import { AddStudentPanel } from './AddStudentPanel';
 import { StudentModal } from '@/components/students/StudentModal';
 
 // Which "add a student to this cohort" surface is active - never more than
-// one at a time, and never nested inside another (StudentModal owns its
-// own full-size ModalShell, so it must be a sibling of AddStudentPanel's
-// ModalShell, not a child rendered inside it).
+// one at a time, and never nested inside another: StudentModal is a window
+// of its own, opened in place of AddStudentPanel's.
 type AddStudentMode = 'closed' | 'panel' | 'new-student';
 
 interface CohortRosterProps {

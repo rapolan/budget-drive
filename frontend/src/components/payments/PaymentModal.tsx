@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
-import { X, CheckCircle2, User } from 'lucide-react';
+import { CheckCircle2, User } from 'lucide-react';
 import { paymentsApi, studentsApi } from '@/api';
 import type { CreatePaymentInput, Payment, PaymentMethod, Student } from '@/types';
-import { ModalShell, Button, NumberInput, blankWhenZero } from '@/components/common';
+import { Button, NumberInput, blankWhenZero } from '@/components/common';
+import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
+import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { useTenant } from '@/contexts/TenantContext';
 import { parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
 import { formatMoney } from '@/utils/moneyFormat';
@@ -257,7 +259,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   };
 
   const recorded = step === 'confirmation' && savedPayment !== null;
-  const { close, dialog } = useFormDialog({
+  const { close, form } = useFormDialog({
     label: recorded ? 'Payment recorded' : student ? `Take a payment from ${studentName(student)}` : 'Take a payment',
     open: isOpen,
     dirty: !recorded && isChanged(formData, openedWith),
@@ -323,65 +325,67 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   if (step === 'confirmation' && savedPayment) {
     const methodLabel = METHOD_CHOICES.find((c) => c.value === savedPayment.paymentMethod)?.label
       ?? (savedPayment.paymentMethod === 'bsv' ? 'BSV' : savedPayment.paymentMethod === 'mnee' ? 'MNEE' : savedPayment.paymentMethod);
-    return dialog(
-      <ModalShell maxWidth="max-w-md">
-        <div className="px-6 py-8 text-center">
+    return (
+      <GlassWindow
+        title="Payment recorded"
+        closeLabel="Close modal"
+        form={form}
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={handlePrintReceipt}>
+              Print receipt
+            </Button>
+            <Button type="button" variant="secondary" onClick={resetFormForSameStudent}>
+              Record another
+            </Button>
+            <Button type="button" variant="primary" onClick={close}>
+              Done
+            </Button>
+          </>
+        }
+      >
+        <WindowCard className="py-6 text-center">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-status-success-bg">
             <CheckCircle2 className="h-8 w-8 text-status-success-text" />
           </div>
-          <h2 className="mt-4 text-lg font-semibold text-tx-primary">Payment recorded</h2>
-          <p className="mt-2 text-2xl font-bold text-tx-primary">{formatMoney(Number(savedPayment.amount))}</p>
-          <p className="mt-1 text-sm text-tx-secondary capitalize">{methodLabel}</p>
-
-          <div className="mt-6 flex flex-col gap-2">
-            <Button type="button" variant="secondary" onClick={handlePrintReceipt} className="w-full justify-center">
-              Print receipt
-            </Button>
-            <Button type="button" variant="secondary" onClick={resetFormForSameStudent} className="w-full justify-center">
-              Record another
-            </Button>
-            <Button type="button" variant="primary" onClick={close} className="w-full justify-center">
-              Done
-            </Button>
-          </div>
-        </div>
-      </ModalShell>
+          <p className="mt-3 text-2xl font-bold text-tx-primary">{formatMoney(Number(savedPayment.amount))}</p>
+          <p className="mt-1 text-tx-secondary capitalize">{methodLabel}</p>
+        </WindowCard>
+      </GlassWindow>
     );
   }
 
-  return dialog(
-    <ModalShell maxWidth="max-w-lg">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-edge-glass/40 px-6 py-4">
-        <h2 className="text-lg font-semibold text-tx-primary">Record Payment</h2>
-        <button
-          type="button"
-          onClick={close}
-          className="rounded-lg p-1.5 text-tx-muted hover:bg-surface2 hover:text-tx-secondary transition-all"
-          aria-label="Close modal"
-        >
-          <X className="h-5 w-5" />
-        </button>
-      </div>
-
-      <form onSubmit={handleSubmit} className="px-6 py-5 space-y-5">
+  return (
+    <GlassWindow
+      title="Record Payment"
+      closeLabel="Close modal"
+      width="lg"
+      form={form}
+      onSubmit={handleSubmit}
+      footer={
+        <Button type="submit" variant="primary" loading={createMutation.isPending} disabled={createMutation.isPending}>
+          {createMutation.isPending ? 'Recording...' : 'Record Payment'}
+        </Button>
+      }
+    >
+      <WindowCard className="space-y-5">
         {/* Student selector - only shown when the caller didn't already
             preselect a student (the Payments page's header-level "Record
             Payment" button is the one entry point this applies to). */}
         {!preselectedStudent && (
           <div>
-            <label className="block text-sm font-medium text-tx-secondary mb-1">
+            <label className={WINDOW_LABEL}>
               Student <span className="text-status-danger-text">*</span>
             </label>
             <div className="relative">
               <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
-                <User className="h-5 w-5 text-tx-muted" />
+                <User className="h-5 w-5 text-tx-secondary" />
               </div>
               <select
                 name="studentId"
                 value={selectedStudentId}
                 onChange={(e) => handleStudentSelect(e.target.value)}
-                className="block w-full rounded-lg border border-edge-strong py-2.5 pl-10 pr-3 bg-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={`${WINDOW_FIELD} !pl-10`}
               >
                 <option value="">-- Choose a student --</option>
                 {students.map((s) => (
@@ -407,7 +411,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
         {/* Amount - the visual centerpiece */}
         <div className="text-center py-2">
           <div className="relative inline-flex items-center justify-center">
-            <span className="text-4xl font-bold text-tx-muted mr-1">$</span>
+            <span className="text-4xl font-bold text-tx-secondary mr-1">$</span>
             <NumberInput
               ref={amountInputRef}
               name="amount"
@@ -437,7 +441,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                   type="button"
                   aria-pressed={selected}
                   onClick={() => handleQuickAmount(chip.amount)}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-full border transition-colors ${
+                  className={`min-h-11 px-3 py-1.5 text-sm font-medium rounded-full border transition-colors ${
                     selected
                       ? 'bg-accent-soft text-primary border-primary'
                       : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary/60'
@@ -451,7 +455,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
               type="button"
               aria-pressed={chips.every((c) => c.amount !== formData.amount)}
               onClick={() => amountInputRef.current?.focus()}
-              className="px-3 py-1.5 text-xs font-medium rounded-full border border-dashed border-edge-strong text-tx-muted hover:border-primary/60 hover:text-tx-secondary transition-colors"
+              className="min-h-11 px-3 py-1.5 text-sm font-medium rounded-full border border-dashed border-edge-strong text-tx-secondary hover:border-primary/60 transition-colors"
             >
               Custom amount
             </button>
@@ -460,7 +464,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
 
         {/* Method (item 1: no default) */}
         <div>
-          <span className="block text-xs font-medium text-tx-secondary mb-1.5">
+          <span className={WINDOW_LABEL}>
             Method <span className="text-status-danger-text">*</span>
           </span>
           <div role="group" aria-label="Payment method" className="flex flex-wrap gap-1.5">
@@ -472,7 +476,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                   type="button"
                   aria-pressed={selected}
                   onClick={() => handleMethodSelect(chip.value)}
-                  className={`min-h-11 px-3 py-1.5 text-xs font-medium rounded-full border transition-colors ${
+                  className={`min-h-11 px-3 py-1.5 text-sm font-medium rounded-full border transition-colors ${
                     selected
                       ? 'bg-accent-soft text-primary border-primary'
                       : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary/60'
@@ -491,7 +495,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                 type="button"
                 aria-pressed={formData.paymentMethod === 'bsv'}
                 onClick={() => handleMethodSelect('bsv')}
-                className={`min-h-11 px-3 py-1.5 text-xs font-medium rounded-full border transition-colors ${
+                className={`min-h-11 px-3 py-1.5 text-sm font-medium rounded-full border transition-colors ${
                   formData.paymentMethod === 'bsv'
                     ? 'bg-accent-soft text-primary border-primary'
                     : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary/60'
@@ -505,7 +509,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                 type="button"
                 aria-pressed={formData.paymentMethod === 'mnee'}
                 onClick={() => handleMethodSelect('mnee')}
-                className={`min-h-11 px-3 py-1.5 text-xs font-medium rounded-full border transition-colors ${
+                className={`min-h-11 px-3 py-1.5 text-sm font-medium rounded-full border transition-colors ${
                   formData.paymentMethod === 'mnee'
                     ? 'bg-accent-soft text-primary border-primary'
                     : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary/60'
@@ -522,7 +526,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
 
         {/* Date */}
         <div>
-          <label htmlFor="payment-date" className="block text-xs font-medium text-tx-secondary mb-1.5">
+          <label htmlFor="payment-date" className={WINDOW_LABEL}>
             Date
           </label>
           <input
@@ -532,14 +536,14 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
             value={formData.date}
             onChange={(e) => setFormData((prev) => ({ ...prev, date: e.target.value }))}
             autoComplete="nope"
-            className="block w-full rounded-lg border border-edge-strong py-2 px-3 bg-surface text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+            className={WINDOW_FIELD}
           />
           {errors.date && <p className="mt-1 text-xs text-status-danger-text">{errors.date}</p>}
         </div>
 
         {/* Notes (item 3) */}
         <div>
-          <label htmlFor="payment-notes" className="block text-xs font-medium text-tx-secondary mb-1.5">
+          <label htmlFor="payment-notes" className={WINDOW_LABEL}>
             Notes (optional)
           </label>
           <input
@@ -550,7 +554,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
             onChange={(e) => setFormData((prev) => ({ ...prev, notes: e.target.value }))}
             autoComplete="nope"
             placeholder="Anything worth remembering"
-            className="block w-full rounded-lg border border-edge-strong py-2 px-3 bg-surface text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+            className={WINDOW_FIELD}
           />
         </div>
 
@@ -590,27 +594,8 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
             </span>
           </div>
         </div>
-
-        {/* Error Message */}
-        {errors.submit && (
-          <div className="rounded-md bg-status-danger-bg p-3">
-            <p className="text-sm text-status-danger-text">{errors.submit}</p>
-          </div>
-        )}
-
-        {/* Actions */}
-        <div className="pt-1">
-          <Button
-            type="submit"
-            variant="primary"
-            loading={createMutation.isPending}
-            disabled={createMutation.isPending}
-            className="w-full justify-center py-3 text-base"
-          >
-            {createMutation.isPending ? 'Recording...' : 'Record Payment'}
-          </Button>
-        </div>
-      </form>
-    </ModalShell>
+      </WindowCard>
+      {errors.submit && <WindowProblem>{errors.submit}</WindowProblem>}
+    </GlassWindow>
   );
 };

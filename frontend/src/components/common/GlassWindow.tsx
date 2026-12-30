@@ -137,9 +137,10 @@ export const GlassWindow: React.FC<GlassWindowProps> = ({
 };
 
 /** What is read, typed or decided on in a window stands on one of these. */
-export const WindowCard: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({ className = '', ...rest }) => (
-  <div className={`window-card break-words rounded-[22px] p-4 text-[0.9375rem] leading-[1.375rem] text-tx-secondary ${className}`} {...rest} />
-);
+export const WindowCard = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(({ className = '', ...rest }, ref) => (
+  <div ref={ref} className={`window-card break-words rounded-[22px] p-4 text-[0.9375rem] leading-[1.375rem] text-tx-secondary ${className}`} {...rest} />
+));
+WindowCard.displayName = 'WindowCard';
 
 /** Why a save failed. It comes into view by itself: the window may be scrolled. */
 export const WindowProblem: React.FC<{ children: React.ReactNode }> = ({ children }) => {

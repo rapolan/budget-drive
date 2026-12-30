@@ -135,10 +135,9 @@ describe('CohortRoster - Add student surfaces never nest', () => {
     // StudentModal is mounted as its own top-level surface.
     expect(await screen.findByText(/fill in the details below/i)).toBeInTheDocument();
 
-    // Exactly one ModalShell (one rounded-3xl backdrop card) is present -
-    // never two nested inside each other.
-    const shells = document.querySelectorAll('.rounded-3xl');
-    expect(shells).toHaveLength(1);
+    // Exactly one window is present - never two nested inside each other.
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(document.querySelectorAll('.window-glass')).toHaveLength(1);
   });
 
   it('the create form pre-sets Driver Education / Classroom / this cohort when reached via New student', async () => {

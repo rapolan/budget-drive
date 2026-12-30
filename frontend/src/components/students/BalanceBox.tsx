@@ -69,7 +69,7 @@ export const BalanceBox = React.forwardRef<HTMLElement, BalanceBoxProps>(functio
       ref={ref}
       tabIndex={-1}
       aria-label="Balance"
-      className="scroll-mt-40 rounded-xl border border-edge bg-surface2/40 p-4 space-y-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      className="scroll-mt-4 rounded-xl border border-edge bg-surface2/40 p-4 space-y-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >
       <div className="flex items-start gap-3">
         <Wallet className="mt-0.5 h-5 w-5 flex-shrink-0 text-tx-muted" aria-hidden="true" />
@@ -85,21 +85,21 @@ export const BalanceBox = React.forwardRef<HTMLElement, BalanceBoxProps>(functio
 
       <div className="flex flex-wrap items-center gap-2">
         {!archived && (
-          <Button type="button" size="sm" variant="primary" onClick={() => setRecording(true)}>
+          <Button type="button" variant="primary" onClick={() => setRecording(true)}>
             Record payment
           </Button>
         )}
         {canRefund && (
-          <Button type="button" size="sm" variant="secondary" onClick={() => setRefunding(true)}>
+          <Button type="button" variant="secondary" onClick={() => setRefunding(true)}>
             {mode === 'request' ? 'Request credit refund' : 'Refund credit'}
           </Button>
         )}
         {canWriteOff && (
-          <Button type="button" size="sm" variant="secondary" onClick={() => setWritingOff(true)}>
+          <Button type="button" variant="secondary" onClick={() => setWritingOff(true)}>
             {mode === 'request' ? 'Request write-off' : 'Write off'}
           </Button>
         )}
-        <Button type="button" size="sm" variant="ghost" onClick={() => setShowHistory(true)}>
+        <Button type="button" variant="ghost" onClick={() => setShowHistory(true)}>
           History
         </Button>
       </div>

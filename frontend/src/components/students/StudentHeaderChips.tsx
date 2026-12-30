@@ -27,7 +27,7 @@ const BALANCE_CHIP_CLASSES: Record<BalanceChipTone, string> = {
   danger: 'bg-status-danger-bg text-status-danger-text border-status-danger-border/50',
   warning: 'bg-status-warning-bg text-status-warning-text border-status-warning-border/50',
   neutral: 'bg-surface text-tx-primary border-edge-strong',
-  muted: 'bg-surface2 text-tx-muted border-edge',
+  muted: 'bg-surface2 text-tx-secondary border-edge',
 };
 
 /**
@@ -52,7 +52,7 @@ export const BalanceChip: React.FC<{
       aria-label={chip.ariaLabel}
       data-testid="balance-chip"
       data-tone={chip.tone}
-      className={`${chipBase} ${BALANCE_CHIP_CLASSES[chip.tone]} min-h-[28px] hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary transition`}
+      className={`${chipBase} ${BALANCE_CHIP_CLASSES[chip.tone]} min-h-[44px] hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary transition`}
     >
       <Wallet className="h-3 w-3" aria-hidden="true" />
       {chip.text}
