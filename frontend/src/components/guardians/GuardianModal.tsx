@@ -241,8 +241,8 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
                       onClick={() => onOpenStudent && leaveFor(() => onOpenStudent(s.id))}
                       className="w-full min-h-[48px] flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3 bg-surface2 rounded-lg hover:bg-surface3 transition-colors text-left"
                     >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="font-medium text-tx-primary break-words">{s.fullName}</span>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 max-w-full">
+                        <span className="min-w-0 font-medium text-tx-primary break-words [overflow-wrap:anywhere]">{s.fullName}</span>
                         {s.relationship && (
                           <span className="text-xs px-2 py-0.5 rounded-full bg-surface3 text-tx-secondary capitalize flex-shrink-0">
                             {s.relationship.replace('_', ' ')}

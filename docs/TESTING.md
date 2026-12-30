@@ -4681,9 +4681,9 @@ At 390x664, 420x912, 375x667, 1280x593, 1366x641, 1920x945 and 2560x1300, light 
 
 ---
 
-### 2.175 Windows in glass, part 1 (feat/glass-windows-1)
+### 2.175 Windows in glass, parts 1 and 2a (feat/glass-windows-1, feat/glass-windows-2a)
 
-**Automated:** `cd frontend && npx vitest run everyWindow noBrowserQuestions tokens useBackCloses`, in both time zones. `everyWindow.test.tsx` has one table with every window of docs/ARCHITECTURE.md §133 and does the same with each: it opens, with its words; X, Cancel, Escape and Back close it and nothing else, and leave nothing in the history; a press beside it; the question before something typed is lost, and Back out of that question; a fast double press sends once and nothing closes it meanwhile; a failed save keeps the window and the words, and can be tried again; the focus goes back. "What is sent is what was sent before" compares method, address and body; it passes on the code before §133 too. `noBrowserQuestions.test.ts` fails when `confirm`, `alert` or `prompt` is used again.
+**Automated:** `cd frontend && npx vitest run everyWindow moreWindows noBrowserQuestions tokens useBackCloses`, in both time zones. `everyWindow.test.tsx` has one table with every window of docs/ARCHITECTURE.md §133 and does the same with each: it opens, with its words; X, Cancel, Escape and Back close it and nothing else, and leave nothing in the history; a press beside it; the question before something typed is lost, and Back out of that question; a fast double press sends once and nothing closes it meanwhile; a failed save keeps the window and the words, and can be tried again; the focus goes back. "What is sent is what was sent before" compares method, address and body; it passes on the code before §133 too. `noBrowserQuestions.test.ts` fails when `confirm`, `alert` or `prompt` is used again. `moreWindows.test.tsx` has what that table can't: Refund, Void and Correct opened from payment history, on a phone and on a laptop, each closed by one Back; payment history with 0, 1 and 60 payments; a password or link that is being made; and every button of lesson details that leads elsewhere, with and without a typed note.
 
 **In a real browser**, on a local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`):
 ```
@@ -4700,7 +4700,11 @@ npx playwright test -c playwright.glass-windows.config.ts --trace off
 5. Home, "Mark" on a lesson, and press the button twice fast. **Pass looks like:** one lesson is marked.
 6. Payments, a payment's "…", "Refund". **Pass looks like:** the amount and the reasons are as before. Cancel.
 7. Vehicles, delete. **Pass looks like:** "Are you sure you want to delete this vehicle?" in a window of the app. Cancel.
-8. Turn on "Reduce motion" on the phone and open a window. **Pass looks like:** it is there at once.
+8. Payments, "View payment history" of a student with several payments. **Pass looks like:** Record payment is in sight, also when you scroll to the oldest payment. A payment's "…" says its date and amount on a phone. "Refund", type a note, Back: the question. Back: the question is gone and the note is there. X, "Leave": you are in the history. Back: you are on Payments.
+9. Vehicles, Instructors, and a guardian: open one, change a field, X. **Pass looks like:** "Leave without saving?". Stay, save, and open it again: the change is there.
+10. Lessons, a lesson, on a phone. Type in "Note for the instructor" and press "Reschedule". **Pass looks like:** it asks first. On a laptop the same details are still beside the calendar.
+11. Settings, Team, "Invite User". **Pass looks like:** the link stays until "Done" or X; a press beside it does nothing.
+12. Turn on "Reduce motion" on the phone and open a window. **Pass looks like:** it is there at once.
 
 ### 2.176 Only a person chooses the instructor (fix/only-a-person-chooses)
 

@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { X, Plus, AlertCircle } from 'lucide-react';
 import { instructorsApi } from '@/api';
 import { Button } from '@/components/common/Button';
+import { WINDOW_FIELD } from '@/components/common/windowLook';
 import { useFormPart } from '@/hooks/useFormDialog';
 
 interface InstructorServiceAreasProps {
@@ -90,14 +91,14 @@ export const InstructorServiceAreas: React.FC<InstructorServiceAreasProps> = ({
           {zips.map((zip) => (
             <span
               key={zip}
-              className="inline-flex items-center gap-1 rounded-full bg-surface2 border border-edge-strong px-3 py-1 text-sm text-tx-primary"
+              className="inline-flex items-center rounded-full border border-edge-strong bg-surface2 pl-4 text-sm text-tx-primary"
             >
               {zip}
               <button
                 type="button"
                 onClick={() => handleRemoveZip(zip)}
                 aria-label={`Remove ${zip}`}
-                className="text-tx-muted hover:text-status-danger-text transition-colors"
+                className="flex h-11 w-11 items-center justify-center rounded-full text-tx-secondary transition-colors hover:text-status-danger-text"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -124,7 +125,7 @@ export const InstructorServiceAreas: React.FC<InstructorServiceAreasProps> = ({
             placeholder="92101"
             maxLength={5}
             autoComplete="nope"
-            className="w-full rounded-lg border border-edge-strong px-3 py-2 text-sm focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500 transition-colors"
+            className={WINDOW_FIELD}
           />
           {inputError && (
             <p className="mt-1 text-xs text-status-danger-text flex items-center gap-1">
@@ -136,7 +137,7 @@ export const InstructorServiceAreas: React.FC<InstructorServiceAreasProps> = ({
         <button
           type="button"
           onClick={handleAddZip}
-          className="flex items-center gap-1 rounded-lg border border-edge-strong px-3 py-2 text-sm font-medium text-tx-secondary hover:bg-surface2 transition-colors"
+          className="flex min-h-[48px] items-center gap-1 rounded-2xl border border-edge-strong px-3 py-2 text-sm font-medium text-tx-secondary hover:bg-surface2 transition-colors"
         >
           <Plus className="h-4 w-4" />
           Add

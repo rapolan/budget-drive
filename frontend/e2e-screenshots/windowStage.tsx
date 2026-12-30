@@ -6,13 +6,17 @@ import { MemoryRouter } from 'react-router-dom';
 import { Ask } from '@/components/common/Ask';
 import { KeyboardShortcutsHelp } from '@/components/common/KeyboardShortcutsHelp';
 import { MarkFeesPaidDialog } from '@/components/fees/MarkFeesPaidDialog';
+import { GuardianModal } from '@/components/guardians/GuardianModal';
 import { LessonSummary } from '@/components/home/LessonSummary';
 import { MarkLessonDialog } from '@/components/home/MarkLessonDialog';
+import { InstructorModal } from '@/components/instructors/InstructorModal';
+import { LessonDetailsPanel } from '@/components/lessons/LessonDetailsPanel';
 import { PaidToMeDialog } from '@/components/instructors/PaidToMeDialog';
 import { CancelLessonDialog } from '@/components/lessons/CancelLessonDialog';
 import { CompleteLessonDialog } from '@/components/lessons/CompleteLessonDialog';
 import { CorrectionDialog } from '@/components/payments/CorrectionDialog';
 import { PaymentArrangementDialog } from '@/components/payments/PaymentArrangementDialog';
+import { PaymentHistoryModal } from '@/components/payments/PaymentHistoryModal';
 import { PaymentRowActionsSheet } from '@/components/payments/PaymentRowActionsSheet';
 import { RefundCreditDialog } from '@/components/payments/RefundCreditDialog';
 import { RefundDialog } from '@/components/payments/RefundDialog';
@@ -20,8 +24,10 @@ import { VoidDialog } from '@/components/payments/VoidDialog';
 import { DeleteStudentDialog } from '@/components/students/DeleteStudentDialog';
 import { DropStudentDialog } from '@/components/students/DropStudentDialog';
 import { WriteOffDialog } from '@/components/students/WriteOffDialog';
+import { VehicleModal } from '@/components/vehicles/VehicleModal';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { TenantProvider } from '@/contexts/TenantContext';
+import { ChangeRoleModal, InviteModal, RemoveUserModal, ResendInviteModal, ResetPasswordModal } from '@/pages/TeamSettings';
 
 /**
  * For glass-windows.spec.ts: draws any window over whatever page is open, with the
@@ -33,6 +39,10 @@ const TEACHER = 'Bartholomew-Christopher Wolfeschlegelstein';
 const student = { id: 's-long', fullName: LONG } as any;
 const payment = { id: 'p-long', amount: 123456.78, date: '2026-12-01T00:00:00.000Z', paymentMethod: 'bank_transfer', referenceNumber: null, status: 'confirmed' } as any;
 const lesson = { id: 'l-long', studentId: 's-long', student: LONG, instructor: TEACHER, date: '2026-12-29', startTime: '10:15', endTime: '12:15', status: 'no_show' as const };
+const EMAIL = 'maximiliana-alexandra.featherstonehaugh-montgomery@example.com';
+const PICKUP = '1240 Palm Avenue, Apartment 2204, National City, California 91950';
+const details = (over: object) => <LessonDetailsPanel lesson={{ ...lesson, studentName: LONG, instructorId: 'i-long', vehicleId: null, enrollmentId: 'e-long', duration: 120, lessonType: 'behind_wheel', lessonNumber: 2, cost: '1500.00', pickupAddress: PICKUP, notes: 'Bring glasses. '.repeat(20), ...over } as any} onClose={nothing} onReschedule={nothing} canReschedule onComplete={nothing} onNoShow={nothing} onCancel={nothing} onBookAgain={nothing} onCorrect={nothing} />;
+const history = (id: string) => <PaymentHistoryModal isOpen student={{ id, fullName: LONG, phone: '(555) 010-0001', email: EMAIL, activeEnrollment: { id: 'e-long', paymentArrangementSetAt: null }, paymentSummary: { totalPaid: 123456.78, outstandingBalance: 98765.43, creditBalance: 0 } } as any} onClose={nothing} onRecordPayment={nothing} />;
 const clock = { today: '2026-12-30', minutes: 720, now: 720 } as any;
 const none = { current: null };
 const nothing = () => {};
@@ -43,6 +53,23 @@ export const WINDOWS: Record<string, React.ReactElement> = {
   drop: <DropStudentDialog student={student} onClose={nothing} />,
   delete: <DeleteStudentDialog student={student} onClose={nothing} onOpenStudentRecord={nothing} />,
   'write-off': <WriteOffDialog student={{ ...student, owed: 123456.78 }} onClose={nothing} mode="request" />,
+  'add-vehicle': <VehicleModal vehicle={null} onClose={nothing} />,
+  'edit-vehicle': <VehicleModal vehicle={{ id: 'v-long', make: 'Mercedes-Benz', model: 'Sprinter Extended High Roof', year: 2022, licensePlate: 'TEST123', color: 'Silver', ownershipType: 'school_owned', currentMileage: 123456, status: 'active', notes: 'Second brake checked. '.repeat(20) } as any} onClose={nothing} />,
+  'add-instructor': <InstructorModal instructor={null} onClose={nothing} />,
+  'edit-instructor': <InstructorModal instructor={{ id: 'i-long', fullName: TEACHER, email: EMAIL, phone: '(555) 010-0003', employmentType: 'w2_employee', hourlyRate: '35.00', hireDate: '2025-01-15T00:00:00.000Z', isDeTeacher: true, serviceAreaZips: ['92101', '92102', '91950'], status: 'active' } as any} onClose={nothing} />,
+  'add-guardian': <GuardianModal guardian={null} onClose={nothing} />,
+  'edit-guardian': <GuardianModal guardian={{ id: 'g-long', firstName: 'Maximiliana-Alexandra', lastName: 'Featherstonehaugh-Montgomery', email: EMAIL, phone: '(555) 010-0008' } as any} onClose={nothing} onEnrollAnother={nothing} />,
+  invite: <InviteModal onClose={nothing} />,
+  'change-role': <ChangeRoleModal userId="u-long" userLabel={EMAIL} currentRole="staff" onClose={nothing} />,
+  'remove-user': <RemoveUserModal userId="u-long" userLabel={EMAIL} onClose={nothing} />,
+  'reset-password': <ResetPasswordModal userId="u-long" userLabel={EMAIL} onClose={nothing} />,
+  'resend-invite': <ResendInviteModal userId="u-long" userLabel={EMAIL} onClose={nothing} />,
+  'history-0': history('none-long'),
+  'history-1': history('one-long'),
+  'history-60': history('many-long'),
+  'details-planned': details({ status: 'scheduled' }),
+  'details-done': details({ status: 'completed', instructorNote: 'Good mirror checks. Work on left turns. '.repeat(20) }),
+  'details-cancelled': details({ status: 'cancelled', cancelReason: 'student_requested' }),
   mark: <MarkLessonDialog lesson={lesson} action="noShow" clock={clock} fallbackRef={none} onClose={nothing} onMarked={nothing} />,
   correct: <MarkLessonDialog lesson={lesson} action="complete" correction clock={clock} fallbackRef={none} onClose={nothing} onMarked={nothing} />,
   'what-happened': <MarkLessonDialog lesson={lesson} clock={clock} fallbackRef={none} onClose={nothing} onMarked={nothing} />,
@@ -61,6 +88,11 @@ export const WINDOWS: Record<string, React.ReactElement> = {
   shortcuts: <KeyboardShortcutsHelp isOpen onClose={nothing} />,
 };
 
+const paid = (i: number) => ({
+  id: `h${i}`, amount: '1234.56', netPaid: i % 3 === 0 ? 0 : 1000, displayStatus: ['voided', 'partly_refunded', 'paid'][i % 3], status: 'confirmed', date: `2026-${String((i % 12) + 1).padStart(2, '0')}-14T00:00:00.000Z`,
+  paymentMethod: 'bank_transfer', paymentType: 'lesson_payment', programType: 'driver_training', referenceNumber: `REF-${i}-20261214-0001`, balanceAfter: 98765.43, createdByName: TEACHER, notes: null,
+  adjustments: i % 3 === 1 ? [{ id: `a${i}`, adjustmentType: 'refund', amount: '234.56', reasonCode: 'other', note: 'Paid twice for the same lesson, by the mother and by the father', refundMethod: 'bank_transfer', createdAtDateLocal: '2026-12-15', createdByName: TEACHER, balanceAfter: 98999.99 }] : [],
+});
 /** What the server answers for them. */
 export const ANSWERS: Record<string, unknown> = {
   '/students/s-long/close-out': {
@@ -71,6 +103,16 @@ export const ANSWERS: Record<string, unknown> = {
   },
   '/students/s-long/fee-flags': ['school', 'instructor'].map((payee) => ({ id: payee, amount: '50.00', payee, status: 'outstanding' })),
   '/students/s-long/fee-flags/history': ['outstanding', 'paid'].map((status) => ({ id: status, lessonId: 'l-long', amount: '50.00', payee: 'instructor', reason: 'no_show', status, lessonDate: '2026-12-29', waivedOn: null, paidOn: null })),
+  '/payments/student/none-long': [],
+  '/payments/student/one-long': [paid(1)],
+  '/payments/student/many-long': Array.from({ length: 60 }, (_, i) => paid(i)),
+  '/students/none-long/write-offs': [], '/students/one-long/write-offs': [], '/students/many-long/write-offs': [],
+  '/students/s-long': { ...student, phone: '(555) 010-0001', enrollments: [{ id: 'e-long', progress: { track: 'lessons', lessonsCompleted: 1, lessonsRequired: 3 } }], paymentSummary: { totalPaid: 123456.78, outstandingBalance: 98765.43 } },
+  '/instructors/i-long': { id: 'i-long', fullName: TEACHER, phone: '(555) 010-0003' },
+  '/lessons/student/s-long/last-completed-note': { id: 'before', date: '2026-12-15', instructorNote: 'Good mirror checks. '.repeat(20) },
+  '/guardians/g-long/students': Array.from({ length: 6 }, (_, i) => ({ id: `kid${i}`, fullName: LONG, relationship: 'legal guardian', isPrimary: i === 0, email: null, phone: '(555) 010-0001' })),
+  '/users/u-long/reset-password': { temporaryPassword: 'made-up-words-for-this-test' },
+  '/users/u-long/resend-invite': { inviteLink: 'https://example.com/invite/0123456789abcdef0123456789abcdef0123456789abcdef' },
   '/payments/credits-to-refund': [{
     studentId: 's-long', studentName: LONG, credit: '900.00',
     enrollments: ['driver_training', 'driver_education'].map((programType) => ({

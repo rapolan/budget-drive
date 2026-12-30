@@ -5671,14 +5671,16 @@ Tests: TESTING.md §2.174.
 6. **Fields** get `WINDOW_FIELD` and `WINDOW_LABEL`, and a choice `windowChoice(on)`, from `common/windowLook.ts`. That is 16px text: with less, an iPhone zooms in.
 7. **A question is `common/Ask.tsx`**, which is a `GlassWindow`: `question`, `no`, `yes`, and `mild` when yes can be put right again. The browser's own `confirm`, `alert` and `prompt` are not to be used; `noBrowserQuestions.test.ts` has the ones that are left, and fails on a new one.
 8. **Leaving the page together with its window** (a student who was just deleted): `onceOnThePage(() => navigate(..., { replace: true }))`. The window's place goes first, so Back doesn't meet the page that is gone.
-9. Add it to the table in `common/everyWindow.test.tsx` and to `e2e-screenshots/windowStage.tsx`. Every rule here is then tested for it.
+9. **A form that already uses `useFormDialog`** (§116) passes what that gives it: `<GlassWindow title="..." form={form}>`, in place of `onClose`, `saving` and `dirty`. Its parts that save by themselves, its question and its places in the history stay those of §116, so nothing is asked twice. A button that goes on to something else still calls `leaveFor`.
+10. **A "…" menu is `common/DotsMenu.tsx`**: `MenuRows` in a card, under its button from 1024px and near the bottom below that. The student's and a payment's are both made with it. `danger` makes a line red.
+11. Add it to the table in `common/everyWindow.test.tsx` and to `e2e-screenshots/windowStage.tsx`. Every rule here is then tested for it.
 
 ### How it closes
 
 | | Nothing typed | Something typed or chosen (`dirty`) | While saving |
 |---|---|---|---|
 | X, Escape, Back | closes | "Leave without saving?" | nothing; Back is undone |
-| Cancel | closes | closes, as it always did | nothing |
+| Cancel | closes | closes, as it always did; the forms of a vehicle, an instructor and a guardian and lesson details ask, also as before (§116) | nothing |
 | A press beside it | closes only with `justShows` | nothing | nothing |
 
 - Only the top window closes. The page keeps its address and its scroll place, and the focus goes back to what opened it: to the dots when it was opened from a menu, or to the page's title when the button is gone.
@@ -5687,7 +5689,7 @@ Tests: TESTING.md §2.174.
 
 ### Its place and its size
 
-`.window-room` is the screen less the TEST bar, the strip of the clock, the home bar and the phone's keyboard (`useVisibleArea`, §129). The window never gets higher than that; what is between header and footer scrolls. Below 1024px it is at the bottom, 10px from the sides; from 1024px in the middle, `width` `sm`, `md`, `lg` or `2xl`. A very long title is cut after four lines, and after one above the keyboard; a screen reader hears all of it.
+`.window-room` is the screen less the TEST bar, the strip of the clock, the home bar and the phone's keyboard (`useVisibleArea`, §129). The window never gets higher than that; what is between header and footer scrolls. Below 1024px it is at the bottom, 10px from the sides; from 1024px in the middle, `width` `sm`, `md`, `lg`, `2xl` or `6xl` (payment history, for its table). A very long title is cut after four lines, and after one above the keyboard; a screen reader hears all of it.
 
 ### No blur
 
@@ -5710,7 +5712,17 @@ It opens in 240ms (`.window-glass`). Nothing waits for that: it can be pressed f
 
 Ask, Drop student, Delete student, Write off; Mark lesson (one, and one after another), Complete, Cancel, Lesson summary; Mark fees paid, Paid to me; Refund, Refund credit, Void, Correct payment, Payment arrangement, the actions of a payment's row; Keyboard shortcuts. Undo "Paid to instructor", delete a vehicle and delete an instructor were the browser's own question and are `Ask` now, with the same words. A delete the server refuses is now said in that window; before, nothing was shown.
 
-**Part 2, unchanged here** (`ModalShell`, `useFormDialog`): taking a payment, the forms of a student, instructor, vehicle and guardian, payment history, lesson details, certificates and stock, the classroom, team settings, and booking.
+**Part 2a** (feat/glass-windows-2a): the forms of an instructor, a vehicle and a guardian; payment history; lesson details, where it is a window (beside the calendar on a laptop it stays a panel, §131); team settings: invite, reset password, resend invite, change role, remove; and the "…" of a payment.
+
+- Payment history: the name, the totals, and the payments are each on a card. Close, Set arrangement and Record payment are below and always in sight; they were in the header, and on a phone they scrolled away. Its table scrolls sideways in its own card when it doesn't fit, with the "…" always in sight. Refund, Void, Correct and the arrangement open over it, each with its own place in the history.
+- Payment history, lesson details and the windows of the team had no Escape and no Back of their own. They have now, as the table above says. Lesson details asks before a typed note is lost, also when Reschedule, Complete, No-show, Cancel lesson, Correct or Book Again is pressed.
+- A temporary password and an invite link are shown once: a press beside that window does nothing, and nothing closes it while they are being made.
+- On a phone the "…" of a payment says which one: its date and amount.
+- "Grant Access" in the instructor's form still says its answer with the browser's `alert`.
+
+Pictures: [laptop, before and after](screenshots/glass-windows-2a-laptop-before-after.webp), [phone](screenshots/glass-windows-2a-phone.webp).
+
+**Left** (`ModalShell`, `useFormDialog`): taking a payment, the forms of a student, the classroom, certificates and stock, and booking.
 
 **Not changed:** what is sent and saved, amounts, checks, permissions, required reasons, what is chosen beforehand, and every warning. No backend change, no migration, no new dependency.
 
