@@ -1,12 +1,12 @@
 import type { Page } from '@playwright/test';
 
-/** What breaks the look: sideways scroll, small targets, weak text. */
-export const problems = (page: Page) =>
-  page.evaluate(() => {
+/** What breaks the look: sideways scroll, small targets, weak text; in `root`. */
+export const problems = (page: Page, root = 'main') =>
+  page.evaluate((root) => {
     const out: string[] = [];
     for (const el of document.querySelectorAll<HTMLElement>('html, main, .frame-main'))
       if (el.scrollWidth > el.clientWidth) out.push(`sideways scroll in ${el.tagName}`);
-    for (const el of document.querySelectorAll<HTMLElement>('main button, main input, main a')) {
+    for (const el of document.querySelectorAll<HTMLElement>(`${root} button, ${root} input, ${root} a`)) {
       const { width, height } = el.getBoundingClientRect();
       if (width && (width < 43.5 || height < 43.5)) out.push(`small target: ${el.innerText} ${width}x${height}`);
     }
@@ -34,7 +34,7 @@ export const problems = (page: Page) =>
       const [r, g, b] = c.slice(0, 3).map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
       return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
-    for (const el of document.querySelectorAll<HTMLElement>('main *')) {
+    for (const el of document.querySelectorAll<HTMLElement>(`${root} *`)) {
       if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()) || !el.getClientRects().length) continue;
       const ground = behind(el);
       const [a, b] = [light(over(read(getComputedStyle(el).color), ground)), light(ground)].sort((x, y) => y - x);
@@ -42,4 +42,4 @@ export const problems = (page: Page) =>
       if (ratio < 4.5) out.push(`contrast ${ratio.toFixed(2)}: ${el.textContent}`);
     }
     return [...new Set(out)];
-  });
+  }, root);

@@ -1,16 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { X } from 'lucide-react';
 import { paymentsApi, approvalsApi } from '@/api';
 import { newApprovalRequest } from '@/api/approvals';
-import { ModalShell, Button, NumberInput, blankWhenZero } from '@/components/common';
+import { Button, NumberInput, blankWhenZero } from '@/components/common';
+import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
+import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { ApprovalNotice } from '@/components/approvals/ApprovalNotice';
 import type { Payment, AdjustmentReasonCode } from '@/types';
 import { formatMoney } from '@/utils/moneyFormat';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { ADJUSTMENT_REASON_LABELS, ADJUSTMENT_REASON_CODES } from '@/utils/adjustmentReasons';
 import { defaultRefundMethod, refundMethodOptions } from '@/utils/paymentMethods';
-import { useFormPart } from '@/hooks/useFormDialog';
 import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface RefundDialogProps {
@@ -95,21 +95,13 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({
     },
     onError: (err: unknown) => {
       setError(
-        apiErrorMessage(err, isRequest ? 'Failed to send the request. Please try again.' : 'Failed to record the refund. Please try again.')
+        apiErrorMessage(
+          err,
+          isRequest ? 'Failed to send the request. Please try again.' : 'Failed to record the refund. Please try again.'
+        )
       );
     },
   });
-
-  useFormPart(
-    {
-      dirty:
-        amount !== remainingAmount || reasonCode !== 'overpaid' || note.trim() !== '' ||
-        refundMethod !== defaultRefundMethod(payment?.paymentMethod),
-      saving: mutation.isPending,
-      onClose,
-    },
-    isOpen && Boolean(payment)
-  );
 
   if (!isOpen || !payment) return null;
 
@@ -126,38 +118,53 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({
   };
 
   return (
-    <ModalShell maxWidth="max-w-md">
-      <div className="flex items-center justify-between border-b border-edge-glass/40 px-6 py-4">
-        <h2 className="text-lg font-semibold text-tx-primary">{isRequest ? 'Request a refund' : 'Refund'}</h2>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-lg p-1.5 text-tx-muted hover:bg-surface2 hover:text-tx-secondary transition-all"
-          aria-label="Close refund dialog"
-        >
-          <X className="h-5 w-5" />
-        </button>
-      </div>
-
-      <form onSubmit={handleSubmit} className="px-6 py-5 space-y-4">
-        {isRequest && <ApprovalNotice />}
-        <p className="text-sm text-tx-secondary">
-          The original payment stays on record exactly as it is - this is recorded as a separate entry showing how
-          the school returned the money to {studentName}.
-        </p>
-
+    <GlassWindow
+      title={isRequest ? 'Request a refund' : 'Refund'}
+      closeLabel="Close refund dialog"
+      onClose={onClose}
+      saving={mutation.isPending}
+      dirty={
+        amount !== remainingAmount ||
+        reasonCode !== 'overpaid' ||
+        note.trim() !== '' ||
+        refundMethod !== defaultRefundMethod(payment.paymentMethod)
+      }
+      onSubmit={handleSubmit}
+      footer={
+        <>
+          <Button variant="secondary" disabled={mutation.isPending} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" loading={mutation.isPending} disabled={!canSubmit}>
+            {isRequest ? `Ask to refund ${formatMoney(amount)}` : `Refund ${formatMoney(amount)}`}
+          </Button>
+        </>
+      }
+    >
+      {isRequest && (
+        <WindowCard>
+          <ApprovalNotice />
+        </WindowCard>
+      )}
+      <WindowCard>
+        The original payment stays on record exactly as it is - this is recorded as a separate entry showing how the
+        school returned the money to {studentName}.
         {alreadyRefunded > 0 && (
-          <p className="text-xs text-tx-muted">
+          <span className="mt-2 block text-tx-primary">
             {formatMoney(alreadyRefunded)} already refunded on this payment.
-          </p>
+          </span>
         )}
+      </WindowCard>
 
+      <WindowCard className="space-y-4">
         <div>
-          <label htmlFor="refund-amount" className="block text-sm font-medium text-tx-secondary mb-1">
+          <label htmlFor="refund-amount" className={WINDOW_LABEL}>
             Amount
           </label>
           <div className="relative">
-            <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-tx-muted">$</span>
+            <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-tx-secondary">
+              $
+            </span>
             <NumberInput
               id="refund-amount"
               step="0.01"
@@ -167,24 +174,24 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({
               onValueChange={setAmount}
               format={blankWhenZero}
               autoComplete="nope"
-              className="block w-full rounded-lg border border-edge-strong py-2 pl-7 pr-3 bg-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+              className={`${WINDOW_FIELD} !pl-8`}
             />
           </div>
-          <p className="mt-1 text-xs text-tx-muted">Up to {formatMoney(remainingAmount)} remaining</p>
+          <p className="mt-1.5 text-sm">Up to {formatMoney(remainingAmount)} remaining</p>
           {amount > remainingAmount && (
-            <p className="mt-1 text-xs text-status-danger-text">Cannot exceed the remaining amount.</p>
+            <p className="mt-1 text-sm text-status-danger-text">Cannot exceed the remaining amount.</p>
           )}
         </div>
 
         <div>
-          <label htmlFor="refund-method" className="block text-sm font-medium text-tx-secondary mb-1">
+          <label htmlFor="refund-method" className={WINDOW_LABEL}>
             Refunded by
           </label>
           <select
             id="refund-method"
             value={refundMethod}
             onChange={(e) => setRefundMethod(e.target.value)}
-            className="block w-full rounded-lg border border-edge-strong py-2 px-3 bg-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+            className={WINDOW_FIELD}
           >
             {refundMethodOptions(payment.paymentMethod).map((m) => (
               <option key={m.value} value={m.value}>
@@ -195,14 +202,14 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({
         </div>
 
         <div>
-          <label htmlFor="refund-reason" className="block text-sm font-medium text-tx-secondary mb-1">
+          <label htmlFor="refund-reason" className={WINDOW_LABEL}>
             Reason
           </label>
           <select
             id="refund-reason"
             value={reasonCode}
             onChange={(e) => setReasonCode(e.target.value as AdjustmentReasonCode)}
-            className="block w-full rounded-lg border border-edge-strong py-2 px-3 bg-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+            className={WINDOW_FIELD}
           >
             {ADJUSTMENT_REASON_CODES.map((code) => (
               <option key={code} value={code}>
@@ -213,7 +220,7 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({
         </div>
 
         <div>
-          <label htmlFor="refund-note" className="block text-sm font-medium text-tx-secondary mb-1">
+          <label htmlFor="refund-note" className={WINDOW_LABEL}>
             Note {noteRequired ? '(required)' : '(optional)'}
           </label>
           <textarea
@@ -221,26 +228,13 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             rows={2}
-            className="block w-full rounded-lg border border-edge-strong py-2 px-3 bg-surface text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+            className={WINDOW_FIELD}
             placeholder={noteRequired ? 'Required when the reason is "Other"' : 'Optional details'}
           />
         </div>
+      </WindowCard>
 
-        {error && (
-          <div className="rounded-md bg-status-danger-bg p-3">
-            <p className="text-sm text-status-danger-text">{error}</p>
-          </div>
-        )}
-
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="primary" loading={mutation.isPending} disabled={!canSubmit}>
-            {isRequest ? `Ask to refund ${formatMoney(amount)}` : `Refund ${formatMoney(amount)}`}
-          </Button>
-        </div>
-      </form>
-    </ModalShell>
+      {error && <WindowProblem>{error}</WindowProblem>}
+    </GlassWindow>
   );
 };

@@ -145,7 +145,7 @@ describe.each([
     fireEvent.click(save);
     fireEvent.click(save);
     await waitFor(() => expect(save).toBeDisabled());
-    fireEvent.click(screen.getByTestId('mark-backdrop'));
+    fireEvent.click(document.querySelector('.window-veil')!);
     fireEvent.keyDown(dialog, { key: 'Escape' });
     expect(dialog).toBeInTheDocument();
     release();

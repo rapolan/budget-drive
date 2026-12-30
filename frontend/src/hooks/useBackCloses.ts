@@ -40,6 +40,8 @@ let going: number | null = null;
 let inBrowser = false;
 let followers = 0;
 let waiting = false;
+/** What waits until nothing open has a place any more. */
+const onThePage: (() => void)[] = [];
 
 const keyInBrowser = () => (window.history.state as { key?: string } | null)?.key ?? 'default';
 const wanted = () => opened.reduce((sum, one) => sum + (one.path === at?.location.pathname ? one.places : 0), 0);
@@ -59,6 +61,7 @@ function settle() {
     at.over += 1;
     navigate({ pathname, search, hash }, { state: { over: at.over } });
   }
+  if (at.over === 0 && going === null) onThePage.splice(0).forEach((run) => run());
 }
 
 /** After what is closing has closed and what opens instead is there: together they change nothing. */
@@ -69,6 +72,17 @@ function settleSoon() {
     waiting = false;
     settle();
   });
+}
+
+/**
+ * For leaving a page together with the window that is over it, such as the page
+ * of a student who was just deleted: first the window's place goes, then this
+ * runs. Otherwise `replace` would replace that place, and leave the page behind.
+ */
+export function onceOnThePage(run: () => void) {
+  if (!at || !navigate) return run();
+  onThePage.push(run);
+  settleSoon();
 }
 
 function backPressed() {
@@ -138,6 +152,7 @@ export function useFollowHistory() {
       going = null;
       inBrowser = false;
       window.removeEventListener('popstate', backBeforeArriving);
+      onThePage.splice(0).forEach((run) => run());
     };
   }, []);
 }

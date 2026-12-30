@@ -4112,7 +4112,7 @@ Start the local copy with `RATE_LIMIT_MAX_REQUESTS=100000`. **Pass looks like:**
 **Automated** (`cd frontend && npx vitest run src/pages/Dashboard.phone src/hooks/useSamePlace src/utils/homeDay`):
 
 - `Dashboard.phone.test.tsx`: order of the page; every state and start time in one group; 1, 4 and 7 lessons at a time, different end times, midnight as an end; nothing now, nothing left, no lessons, failed loads; a lesson starting and ending and midnight with the page open, with the focus and the open lines; To do with 0, 5 and 10 rows, urgent rows, a failed part, Dismiss; the next day (tomorrow, by name, a week ahead, over New Year, none, failed); a Sunday with the browser in three other time zones; the search with results, none and failed, and Add a student; owner, admin, staff and viewer.
-- `Dashboard.phoneMarking.test.tsx`: six in a row, Skip, each choice with its confirmation and fee sentence, a failed save, a lesson marked by somebody else (known, and found out by the server), a double tap on every button, Close, Escape, Back and a tap outside, also during a save, the counts, and where the focus goes.
+- `Dashboard.phoneMarking.test.tsx`: six in a row, Skip, each choice with its confirmation and fee sentence, a failed save, a lesson marked by somebody else (known, and found out by the server), a double tap on every button, Close, Escape and Back, also during a save, the counts, and where the focus goes. A tap outside does nothing since §2.175.
 - `useSamePlace.test.tsx`: Back and the Home link bring the same place, with the browser's own history.
 
 **Click-through** (local fake data only; it writes). Start the local copy with `RATE_LIMIT_MAX_REQUESTS=100000`, or the API's request limit leaves pages empty:
@@ -4678,6 +4678,29 @@ At 390x664, 420x912, 375x667, 1280x593, 1366x641, 1920x945 and 2560x1300, light 
 5. Mark a lesson completed. **Pass looks like:** "Done this month" is one more, with its hours.
 6. Month, and on Students Side by side. **Pass looks like:** no cards.
 7. The same pages on a phone. **Pass looks like:** three small cards beside each other under the title.
+
+---
+
+### 2.175 Windows in glass, part 1 (feat/glass-windows-1)
+
+**Automated:** `cd frontend && npx vitest run everyWindow noBrowserQuestions tokens useBackCloses`, in both time zones. `everyWindow.test.tsx` has one table with every window of docs/ARCHITECTURE.md §133 and does the same with each: it opens, with its words; X, Cancel, Escape and Back close it and nothing else, and leave nothing in the history; a press beside it; the question before something typed is lost, and Back out of that question; a fast double press sends once and nothing closes it meanwhile; a failed save keeps the window and the words, and can be tried again; the focus goes back. "What is sent is what was sent before" compares method, address and body; it passes on the code before §133 too. `noBrowserQuestions.test.ts` fails when `confirm`, `alert` or `prompt` is used again.
+
+**In a real browser**, on a local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`):
+```
+cd frontend
+npx playwright test -c playwright.glass-windows.config.ts --trace off
+```
+16 tests. `windowStage.tsx` draws every window over the Lessons page with the longest content it can have. At 375x667, 390x664, 420x912, 1280x593, 1366x641 and 1920x945, without and with the TEST bar (on phones also the strip of the clock and the home bar, in dark): the whole window is inside the screen, its title, X and buttons are in sight, everything read is on a card, buttons are 44px or more, fields 16px on a phone, contrast 4.5:1; and on phones the same with the keyboard open, for every field. Also a phone on its side and 200% text. On the real pages: Back and the scroll place far down the Students list, a question over a window, a reload, a double tap, and the movement. Nothing is saved. `E2E_SHOTS=<folder>` saves pictures.
+
+**By hand**, on staging and after a release in production, on a phone and a laptop:
+1. Students, scroll down, "…", "Drop student". **Pass looks like:** a light-blue frame with white cards, near the bottom on a phone and in the middle on a laptop. "Drop student" is in sight and red.
+2. The phone's Back. **Pass looks like:** the window is gone and the list is where it was.
+3. Open it again, choose a reason, and press beside the window. **Pass looks like:** nothing happens. Now X. **Pass looks like:** "Leave without saving?". Back takes that question away, and the reason is still chosen.
+4. "Drop student" again, tap in Note. **Pass looks like:** the page doesn't zoom, and both buttons are above the keyboard.
+5. Home, "Mark" on a lesson, and press the button twice fast. **Pass looks like:** one lesson is marked.
+6. Payments, a payment's "…", "Refund". **Pass looks like:** the amount and the reasons are as before. Cancel.
+7. Vehicles, delete. **Pass looks like:** "Are you sure you want to delete this vehicle?" in a window of the app. Cancel.
+8. Turn on "Reduce motion" on the phone and open a window. **Pass looks like:** it is there at once.
 
 ---
 

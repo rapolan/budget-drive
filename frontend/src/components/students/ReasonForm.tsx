@@ -7,8 +7,8 @@ const fieldClass =
   'w-full rounded-lg border border-edge-strong bg-surface px-3 py-2 text-sm text-tx-primary focus:outline-none focus:ring-2 focus:ring-primary';
 
 /**
- * A reason dropdown + note ("Other" needs a note), used for the write-off
- * and the reversal - on the student record and from Who owes you.
+ * A reason dropdown + note ("Other" needs a note), for reversing
+ * a write-off on the student record. (The write-off itself: WriteOffDialog.)
  */
 export const ReasonForm: React.FC<{
   idPrefix: string;
@@ -18,12 +18,10 @@ export const ReasonForm: React.FC<{
   pending: boolean;
   onCancel: () => void;
   onConfirm: (reasonCode: string, note: string | null) => void;
-  /** It is all of a small dialog, which closes with it. */
-  inDialog?: boolean;
-}> = ({ idPrefix, reasons, label, confirmLabel, pending, onCancel, onConfirm, inDialog }) => {
+}> = ({ idPrefix, reasons, label, confirmLabel, pending, onCancel, onConfirm }) => {
   const [reasonCode, setReasonCode] = useState('');
   const [note, setNote] = useState('');
-  useFormPart({ dirty: reasonCode !== '' || note.trim() !== '', saving: pending, onClose: inDialog ? onCancel : undefined });
+  useFormPart({ dirty: reasonCode !== '' || note.trim() !== '', saving: pending });
   const valid = reasonCode !== '' && (!noteRequired(reasonCode) || note.trim().length > 0);
   return (
     <div className="space-y-2 rounded-lg border border-edge p-3">

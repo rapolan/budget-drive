@@ -326,9 +326,7 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
         <WriteOffDialog student={{ id: panel.student.id, fullName: panel.student.fullName, owed: panel.student.balance?.owed ?? 0 }} onClose={close} mode={mode} />
       )}
       {panel?.kind === 'fees' && (
-        <FocusTrap label={`Fees of ${studentName(panel.student)}`} fallbackRef={pageRef}>
-          <MarkFeesPaidDialog studentId={panel.student.id} studentName={studentName(panel.student)} onClose={close} />
-        </FocusTrap>
+        <MarkFeesPaidDialog studentId={panel.student.id} studentName={studentName(panel.student)} onClose={close} fallbackRef={pageRef} />
       )}
       {panel?.kind === 'finish' && (
         <FinishDialog
@@ -388,11 +386,7 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
         onCloseOut={isManager ? (student) => show({ kind: 'drop', student }) : undefined}
         fallbackRef={pageRef}
       />
-      {panel?.kind === 'drop' && (
-        <FocusTrap label={`Drop ${studentName(panel.student)}`} fallbackRef={pageRef}>
-          <DropStudentDialog student={panel.student} onClose={close} />
-        </FocusTrap>
-      )}
+      {panel?.kind === 'drop' && <DropStudentDialog student={panel.student} onClose={close} fallbackRef={pageRef} />}
       <ToastContainer toasts={toasts} onClose={removeToast} />
     </>
   );

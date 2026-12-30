@@ -3,7 +3,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { enrollmentsApi } from '@/api';
 import type { OverviewStudent } from '@/api/students';
 import { Ask } from '@/components/common/Ask';
-import { BackPlaces } from '@/components/common/BackPlaces';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import type { OtherSchoolHours } from '@/types';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
@@ -28,22 +27,15 @@ export const RemoveHoursDialog: React.FC<{
     onSuccess: () => onSaved(`${words} removed`),
   });
   const sendOnce = useSendOnce();
-  const close = () => {
-    if (!remove.isPending) onClose();
-  };
-  const held = useRef(false);
-  const back = useRef(close);
-  held.current = remove.isPending;
-  back.current = close;
   // Once: when the numbers are read again behind the question, it would take the hours off twice.
   const { progress } = useRef(student).current;
   return (
-    <>
-      <BackPlaces places={1} held={held} back={back} />
-      <Ask question={words === '1 hour' ? 'Remove this 1 hour?' : `Remove these ${words}?`} no="Keep" yes="Remove" loading={remove.isPending} onNo={close} onYes={() => sendOnce(() => remove.mutateAsync())} fallbackRef={fallbackRef}>
-        {progress?.track === 'hours' && <p>{student.firstName || student.fullName} then has {hoursWith(progress, -entry.hours)}.</p>}
-        {remove.isError && <p role="alert" className="mt-3 rounded-xl bg-status-danger-bg p-3 text-sm text-status-danger-text">{apiErrorMessage(remove.error, "This didn't save. Try again.")}</p>}
-      </Ask>
-    </>
+    <Ask
+      question={words === '1 hour' ? 'Remove this 1 hour?' : `Remove these ${words}?`} no="Keep" yes="Remove" fallbackRef={fallbackRef}
+      loading={remove.isPending} problem={remove.isError ? apiErrorMessage(remove.error, "This didn't save. Try again.") : null}
+      onNo={onClose} onYes={() => sendOnce(() => remove.mutateAsync())}
+    >
+      {progress?.track === 'hours' && <p>{student.firstName || student.fullName} then has {hoursWith(progress, -entry.hours)}.</p>}
+    </Ask>
   );
 };

@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppLayout } from '@/components/layout/AppLayout';
+import { FollowHistory } from '@/test/FollowHistory';
 import { installSchool, removeSchool, row, school, setWidth } from '@/test/studentsPage';
 import { InstructorsPage } from './Instructors';
 import { LessonsPage } from './Lessons';
@@ -56,6 +57,7 @@ const where = () => screen.getByTestId('where').textContent;
 
 const routes = (
   <>
+    <FollowHistory />
     <Where />
     <Routes>
       {Object.values(PAGES).map(({ path, Page }) => <Route key={path} path={path} element={<AppLayout><Page /></AppLayout>} />)}
@@ -194,7 +196,9 @@ describe("the browser's own Back, which the phone's edge swipe uses too", () => 
     await back();
     expect(await screen.findByText('Leave without saving?')).toBeInTheDocument();
     expect(notes()).toHaveValue('Half a note');
-    await goingBack(() => fireEvent.click(screen.getByRole('button', { name: 'Leave' })));
+    fireEvent.click(screen.getByRole('button', { name: 'Leave' }));
+    // The question's place goes, and then the panel's.
+    await waitFor(() => expect((window.history.state as { usr: unknown }).usr).toBeNull());
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(where()).toBe(student);
 

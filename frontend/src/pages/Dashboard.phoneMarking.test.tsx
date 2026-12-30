@@ -22,6 +22,8 @@ const NAMES = ['Leo Grant', 'Nora Hayes', 'Zoe Adams', 'Eli Foster', 'Joy Lane',
 const toMark = (n: number) => book(...NAMES.slice(0, n).map((name, i) => lessonAt(name, '10:15', '12:15', { id: `m${i}`, date: `2026-08-1${i}`, instructorId: i % 2 ? 'i2' : 'i1' })));
 
 const panel = () => screen.getByRole('dialog', { name: 'Mark lessons' });
+/** What is darker behind the window. */
+const beside = () => document.querySelector<HTMLElement>('.window-veil')!;
 const gone = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 const rest = () => act(() => vi.advanceTimersByTimeAsync(500));
 /** A tap by someone who has looked at what is there. */
@@ -29,7 +31,7 @@ const tap = async (name: string | RegExp) => {
   await rest();
   fireEvent.click(within(panel()).getByRole('button', { name }));
 };
-const student = () => within(panel()).getByRole('heading', { level: 2 }).textContent;
+const student = () => within(panel()).getByRole('heading', { level: 3 }).textContent;
 const says = () => within(panel()).getByRole('status').textContent;
 const writes = () => home.calls.filter((c) => c.startsWith('POST'));
 const start = async () => {
@@ -52,7 +54,7 @@ it('one lesson at a time, in the order of the Review Queue: who, when, with whom
   expect(panel()).toHaveTextContent('1 of 6');
   expect(panel()).toHaveTextContent('Mon, Aug 10, 10:15 AM to 12:15 PM');
   expect(panel()).toHaveTextContent('Marcus Webb');
-  expect(within(panel()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Close', 'Completed', 'No-show', 'Cancelled', 'Skip for now']);
+  expect(within(panel()).getAllByRole('button').map((b) => b.textContent)).toEqual(['', 'Completed', 'No-show', 'Cancelled', 'Skip for now']);
   expect(home.bodies).toEqual([]);
 });
 
@@ -69,7 +71,8 @@ it('all six in a row, each confirmed, then All done; the counts follow', async (
   expect(student()).toBe('All done');
   expect(writes()).toEqual(NAMES.map((_, i) => `POST /lessons/m${i}/complete`));
   expect(home.bodies).toEqual(NAMES.map(() => ({ allowCorrection: false })));
-  await tap('Close');
+  await rest();
+  fireEvent.click(within(panel()).getByText('Close'));
   await gone();
   expect(await screen.findByText('Nothing needs you right now')).toBeInTheDocument();
   // The Mark button went with its row.
@@ -87,7 +90,8 @@ it('Skip for now changes nothing; at the end it says how many are left', async (
   await tap('Skip for now');
   expect(student()).toBe('2 lessons still to mark');
   expect(writes()).toEqual(['POST /lessons/m1/complete']);
-  await tap('Close');
+  await rest();
+  fireEvent.click(within(panel()).getByText('Close'));
   await gone();
   expect(await screen.findByText('2 lessons to mark')).toBeInTheDocument();
   await waitFor(() => expect(button).toHaveFocus());
@@ -157,7 +161,7 @@ it('a no-show and then a completed one: the fee is only said for the no-show', a
 it('a double tap on Skip skips one, and on Mark does not close the panel', async () => {
   toMark(3);
   const button = await start();
-  fireEvent.click(screen.getByTestId('mark-backdrop'));
+  fireEvent.click(beside());
   fireEvent.click(button);
   expect(student()).toBe('Leo Grant');
   await rest();
@@ -244,7 +248,6 @@ describe('closing', () => {
     ['Close', () => fireEvent.click(within(panel()).getByRole('button', { name: 'Close' }))],
     ['Escape', () => fireEvent.keyDown(panel(), { key: 'Escape' })],
     ['Back', () => act(() => pressBack.now())],
-    ['a tap outside', () => fireEvent.click(screen.getByTestId('mark-backdrop'))],
   ];
 
   it.each(ways)('%s keeps what was saved, stays on Home, and gives the focus back', async (_, close) => {

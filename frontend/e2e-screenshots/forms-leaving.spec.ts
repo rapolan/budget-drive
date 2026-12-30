@@ -157,6 +157,8 @@ for (const [width, height] of [[375, 812], [1366, 768]] as const)
           await expect(question(page)).toBeVisible();
           await page.keyboard.press('Escape');
           await expect(question(page)).toHaveCount(0);
+          // The question's own place in the history goes too (§133).
+          await page.waitForTimeout(150);
 
           // Taken out again is no change.
           await input.fill(was);

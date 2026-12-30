@@ -3150,15 +3150,16 @@ describe('StudentModal - persistent actions bar (Item 2)', () => {
       waivedOn: null, paidOn: '2026-12-05', markedByName: 'Marcus Webb',
     };
     (feeFlagsApi.getHistoryForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [historyRow] });
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
 
     renderModal(editableStudent(), { initialTab: 'progress' });
-
     expect(await screen.findByText('Paid to instructor')).toBeInTheDocument();
     expect(screen.getByText(/Dec 5 \(Zelle\) by Marcus Webb/)).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Undo' }));
+    const question = await screen.findByRole('dialog', { name: 'Undo "Paid to instructor"?' });
+    expect(question).toHaveTextContent('The fee goes back to outstanding.');
+    expect(feeFlagsApi.undoPaidToInstructor).not.toHaveBeenCalled();
+    await userEvent.setup().click(within(question).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(feeFlagsApi.undoPaidToInstructor).toHaveBeenCalledWith('flag-9'));
-    confirmSpy.mockRestore();
     cleanup();
 
     authRole.role = 'staff';

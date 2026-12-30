@@ -108,6 +108,11 @@
   /* The "..." menu of a student: its own glass, thicker, and the cards on it. */
   --menu-glass:     rgba(255, 255, 255, 0.88);
   --menu-card:      rgb(var(--bg-surface-rgb) / 0.86);
+  /* A window: its glass, what is on it, and the strip under its buttons. */
+  --window-glass:   rgb(250, 252, 255);
+  --window-card:    rgb(var(--bg-surface-rgb));
+  --window-strip:   rgb(var(--bg-surface-rgb) / 0.72);
+  --window-line:    rgb(var(--border-glass-rgb) / 0.5);
   /* Cards that sit straight on the page (.page-card). */
   --card-shadow:    0 1px 2px rgba(11, 18, 32, 0.05);
 
@@ -247,6 +252,9 @@
     --glass-shadow:   0 12px 32px rgba(0, 0, 0, 0.45);
     --menu-glass:     rgba(24, 32, 48, 0.92);
     --menu-card:      rgb(var(--bg-surface-3-rgb) / 0.5);
+    --window-glass:   rgb(24, 32, 48);
+    --window-strip:   rgb(var(--bg-surface-rgb) / 0.5);
+    --window-line:    rgb(var(--border-glass-rgb) / 0.08);
 
     /* Status/intent tokens - dark-mode backgrounds are a deep muted tone, not
        a pastel -50/-100 tint, so callouts read as "a colored box on a dark
@@ -424,6 +432,61 @@ body {
   }
   .menu-in { animation: menu-in 180ms ease-out; }
   .menu-veil { animation: veil-in 180ms ease-out; }
+}
+
+/* A window of the app (ARCHITECTURE section 133): the look of the glass, but nothing
+   shows through and nothing is blurred. A long window scrolls, and with blur, or with
+   the shadow of .glass, that dropped to a third of the frames on a slow computer. */
+.window-glass {
+  background-color: var(--window-glass);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+.window-veil {
+  background-color: rgba(11, 18, 32, 0.5);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* Its room is the screen less the TEST bar, the clock, the home bar and the phone's
+   keyboard (section 129), so the window is never higher than that. */
+.window-room {
+  inset: 0;
+  align-items: flex-end;
+  justify-content: center;
+  padding:
+    calc(10px + var(--env-banner-h, 0px) + var(--page-safe-top, 0px) + var(--free-top, 0px))
+    max(10px, env(safe-area-inset-right, 0px))
+    calc(10px + max(env(safe-area-inset-bottom, 0px), var(--free-bottom, 0px)))
+    max(10px, env(safe-area-inset-left, 0px));
+}
+@media (min-width: 1024px) {
+  .window-room { align-items: center; }
+}
+.window-card { background-color: var(--window-card); box-shadow: var(--card-shadow); }
+.window-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  border-top: 1px solid var(--window-line);
+  background-color: var(--window-strip);
+}
+/* The main button is the last one and takes the room that is left. */
+.window-buttons > button {
+  flex: 1 1 auto;
+  min-height: 48px;
+  font-size: 1rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+}
+.window-buttons > button:last-child { flex-grow: 6; }
+.window-buttons button.bg-surface { color: var(--text-primary); }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes window-in {
+    from { opacity: 0; transform: translateY(24px); }
+  }
+  .window-glass { animation: window-in 240ms cubic-bezier(0.2, 0.8, 0.3, 1); }
+  .window-veil { animation-duration: 240ms; }
 }
 
 /* Two glows: the accent at the top left, its neighbor further right. Each

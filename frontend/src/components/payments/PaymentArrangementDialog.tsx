@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { useFormPart } from '@/hooks/useFormDialog';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { X } from 'lucide-react';
 import { enrollmentsApi } from '@/api';
-import { ModalShell, Button } from '@/components/common';
+import { Button } from '@/components/common';
+import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
+import { WINDOW_FIELD, WINDOW_LABEL, windowChoice } from '@/components/common/windowLook';
 import type { PaymentArrangement } from '@/types';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
+import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface PaymentArrangementDialogProps {
   isOpen: boolean;
@@ -68,58 +69,55 @@ export const PaymentArrangementDialog: React.FC<PaymentArrangementDialogProps> =
     },
   });
 
+  const sendOnce = useSendOnce();
   const isPending = setMutation.isPending || clearMutation.isPending;
-  useFormPart(
-    { dirty: enabled !== !!current || note !== (current?.note ?? ''), saving: isPending, onClose },
-    isOpen && Boolean(enrollmentId)
-  );
-
   if (!isOpen || !enrollmentId) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (isPending) return;
     setError(null);
-    if (enabled) {
-      setMutation.mutate();
-    } else {
-      clearMutation.mutate();
-    }
+    sendOnce(() => (enabled ? setMutation : clearMutation).mutateAsync());
   };
 
   return (
-    <ModalShell maxWidth="max-w-md">
-      <div className="flex items-center justify-between border-b border-edge-glass/40 px-6 py-4">
-        <h2 className="text-lg font-semibold text-tx-primary">Payment Arrangement</h2>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-lg p-1.5 text-tx-muted hover:bg-surface2 hover:text-tx-secondary transition-all"
-          aria-label="Close payment arrangement dialog"
-        >
-          <X className="h-5 w-5" />
-        </button>
-      </div>
+    <GlassWindow
+      title="Payment Arrangement"
+      closeLabel="Close payment arrangement dialog"
+      onClose={onClose}
+      saving={isPending}
+      dirty={enabled !== !!current || note !== (current?.note ?? '')}
+      onSubmit={handleSubmit}
+      footer={
+        <>
+          <Button variant="secondary" disabled={isPending} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" loading={isPending}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <WindowCard>
+        Marks this family as on an agreed, non-standard payment plan - they won't show the usual "who owes you" age
+        warning. This is informational only and doesn't change any booking rules.
+      </WindowCard>
 
-      <form onSubmit={handleSubmit} className="px-6 py-5 space-y-4">
-        <p className="text-sm text-tx-secondary">
-          Marks this family as on an agreed, non-standard payment plan - they won't show the usual "who owes you"
-          age warning. This is informational only and doesn't change any booking rules.
-        </p>
-
-        <label className="flex items-center justify-between rounded-lg border border-edge-strong px-4 py-3 cursor-pointer">
-          <span className="text-sm font-medium text-tx-primary">On a payment arrangement</span>
+      <WindowCard className="space-y-4">
+        <label className={`justify-between ${windowChoice(enabled)}`}>
+          <span className="font-semibold">On a payment arrangement</span>
           <input
             type="checkbox"
             checked={enabled}
             onChange={(e) => setEnabled(e.target.checked)}
-            className="h-5 w-5 rounded border-edge-strong text-primary focus:ring-primary"
+            className="h-5 w-5 shrink-0 accent-primary focus:outline-none"
           />
         </label>
 
         {enabled && (
           <div>
-            <label htmlFor="arrangement-note" className="block text-sm font-medium text-tx-secondary mb-1">
+            <label htmlFor="arrangement-note" className={WINDOW_LABEL}>
               Note (optional)
             </label>
             <textarea
@@ -127,34 +125,21 @@ export const PaymentArrangementDialog: React.FC<PaymentArrangementDialogProps> =
               value={note}
               onChange={(e) => setNote(e.target.value)}
               rows={2}
-              className="block w-full rounded-lg border border-edge-strong py-2 px-3 bg-surface text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+              className={WINDOW_FIELD}
               placeholder="e.g. Paying $50/month until balance clears"
             />
           </div>
         )}
 
         {current && (
-          <p className="text-xs text-tx-muted">
+          <p className="text-sm">
             Last set {new Date(current.setAt).toLocaleDateString()}
             {current.setByName ? ` by ${current.setByName}` : ''}
           </p>
         )}
+      </WindowCard>
 
-        {error && (
-          <div className="rounded-md bg-status-danger-bg p-3">
-            <p className="text-sm text-status-danger-text">{error}</p>
-          </div>
-        )}
-
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="primary" loading={isPending}>
-            Save
-          </Button>
-        </div>
-      </form>
-    </ModalShell>
+      {error && <WindowProblem>{error}</WindowProblem>}
+    </GlassWindow>
   );
 };

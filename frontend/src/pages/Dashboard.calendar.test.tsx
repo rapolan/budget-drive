@@ -565,8 +565,8 @@ describe('a viewer', () => {
     fireEvent.click(await block('Fay Friday'));
     const summary = await screen.findByRole('dialog', { name: 'Lesson' });
     expect(summary).toHaveTextContent('Friday, August 21, 9:00 AM to 10:00 AM');
-    expect(within(summary).getAllByRole('button').map((b) => b.textContent)).toEqual(['Close']);
-    press('Close', summary);
+    expect(within(summary).getAllByRole('button').map((b) => b.textContent)).toEqual(['', 'Close']);
+    fireEvent.click(within(summary).getByText('Close'));
     expect(open()).toEqual([]);
     expect(screen.queryByRole('button', { name: /book|mark|completed|reschedule/i })).not.toBeInTheDocument();
     expect(home.refused).toEqual([]);

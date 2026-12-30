@@ -200,7 +200,7 @@ describe('correcting a no-show', () => {
 
   it('the box is easy to hit', async () => {
     const { dialog } = await correctTo('Completed', 'day', 'no_show', [['outstanding']]);
-    expect(box(dialog)!.closest('label')).toHaveClass('min-h-[44px]');
+    expect(box(dialog)!.closest('label')).toHaveClass('min-h-[48px]');
   });
 });
 

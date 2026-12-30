@@ -5,6 +5,7 @@ import { AxiosError, type AxiosAdapter } from 'axios';
 import { apiClient } from '@/api/client';
 import type { OverviewStudent } from '@/api/students';
 import type { PaymentStatus } from '@/types';
+import { FollowHistory } from './FollowHistory';
 import type { HomeRole } from './homePage';
 
 /**
@@ -391,6 +392,7 @@ export function openAt(pages: Record<string, React.ComponentType>, at: string | 
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[...before, at]} initialIndex={before.length}>
+        <FollowHistory />
         <main>
           <Routes>
             {Object.entries(pages).map(([path, Page]) => <Route key={path} path={path} element={<Page />} />)}

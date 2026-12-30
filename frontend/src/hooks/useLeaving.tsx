@@ -39,10 +39,9 @@ export function useLeaving({ dirty, saving, onClose, held, back, inside, fallbac
   const leaveFor = (then: () => void) => leave(dirty || Boolean(inside?.dirty), then);
   const close = () => leaveFor(onClose);
   const stepBack = () => (inside ? leave(inside.dirty, inside.onBack) : close());
-  // The question is over the step: Back leaves both where they are.
-  const asking = Boolean(inside?.place && go);
-  held.current = saving || (inside?.place ? inside.dirty || asking : dirty || Boolean(inside));
-  back.current = asking ? () => {} : stepBack;
+  // The question has a place of its own: Back is then for the question (§133).
+  held.current = saving || (inside?.place ? inside.dirty : dirty || Boolean(inside));
+  back.current = stepBack;
   // Closed: the next Back is the page's own again.
   useEffect(() => () => void (held.current = false), [held]);
 

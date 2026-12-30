@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { X } from 'lucide-react';
-import { Button, ModalShell } from '@/components/common';
+import { Button } from '@/components/common';
+import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
+import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
+import { useSendOnce } from '@/hooks/useSendOnce';
 import { AFTER_LESSON_NOTE_HINT } from './noteCopy';
 
 /** Same limit the server enforces on the after-lesson note. */
@@ -14,7 +16,8 @@ interface CompleteLessonDialogProps {
   error: string | null;
   onClose: () => void;
   // An empty note is sent as null - the note is optional.
-  onConfirm: (note: string | null) => void;
+  // Free again once what it returns is done, so a double press sends once.
+  onConfirm: (note: string | null) => void | Promise<void>;
 }
 
 /**
@@ -33,63 +36,53 @@ export const CompleteLessonDialog: React.FC<CompleteLessonDialogProps> = ({
   onConfirm,
 }) => {
   const [note, setNote] = useState('');
+  const sendOnce = useSendOnce();
 
   return (
-    <ModalShell maxWidth="max-w-md" solid>
-      <div className="flex items-center justify-between border-b border-edge-glass/40 px-6 py-4">
-        <h2 className="text-lg font-semibold text-tx-primary">Complete lesson</h2>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-lg p-1.5 text-tx-muted hover:bg-surface2 hover:text-tx-secondary transition-all"
-          aria-label="Close the complete dialog"
-        >
-          <X className="h-5 w-5" />
-        </button>
-      </div>
-      <form
-        className="space-y-4 px-6 py-5"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const trimmed = note.trim();
-          onConfirm(trimmed ? trimmed : null);
-        }}
-      >
-        <p className="text-sm text-tx-secondary">
-          {studentName} · {when}
-        </p>
-        <div>
-          <label htmlFor="after-lesson-note" className="mb-1 block text-sm font-medium text-tx-primary">
-            After-lesson note <span className="font-normal text-tx-muted">(optional)</span>
-          </label>
-          <textarea
-            id="after-lesson-note"
-            aria-describedby="after-lesson-note-hint"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            maxLength={INSTRUCTOR_NOTE_MAX}
-            rows={4}
-            placeholder="What went well, what to practise next time"
-            className="w-full rounded-lg border border-edge bg-surface px-3 py-2 text-sm text-tx-primary focus:border-primary focus:ring-primary"
-          />
-          <p id="after-lesson-note-hint" className="mt-1 text-xs text-tx-muted">
-            {AFTER_LESSON_NOTE_HINT} You can edit this for 7 days.
-          </p>
-        </div>
-        {error && (
-          <div role="alert" className="rounded-md bg-status-danger-bg p-3">
-            <p className="text-sm text-status-danger-text">{error}</p>
-          </div>
-        )}
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button type="button" variant="secondary" onClick={onClose} disabled={pending}>
+    <GlassWindow
+      title="Complete lesson"
+      closeLabel="Close the complete dialog"
+      onClose={onClose}
+      saving={pending}
+      dirty={note.trim() !== ''}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const trimmed = note.trim();
+        sendOnce(async () => onConfirm(trimmed ? trimmed : null));
+      }}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={pending}>
             Not yet
           </Button>
           <Button type="submit" loading={pending}>
             Mark completed
           </Button>
-        </div>
-      </form>
-    </ModalShell>
+        </>
+      }
+    >
+      <WindowCard className="!text-tx-primary">
+        {studentName} · {when}
+      </WindowCard>
+      <WindowCard>
+        <label htmlFor="after-lesson-note" className={WINDOW_LABEL}>
+          After-lesson note <span className="font-normal text-tx-secondary">(optional)</span>
+        </label>
+        <textarea
+          id="after-lesson-note"
+          aria-describedby="after-lesson-note-hint"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          maxLength={INSTRUCTOR_NOTE_MAX}
+          rows={4}
+          placeholder="What went well, what to practise next time"
+          className={WINDOW_FIELD}
+        />
+        <p id="after-lesson-note-hint" className="mt-1.5 text-sm">
+          {AFTER_LESSON_NOTE_HINT} You can edit this for 7 days.
+        </p>
+      </WindowCard>
+      {error && <WindowProblem>{error}</WindowProblem>}
+    </GlassWindow>
   );
 };

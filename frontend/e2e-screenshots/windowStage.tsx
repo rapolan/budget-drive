@@ -1,0 +1,104 @@
+import React from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot, type Root } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
+import { Ask } from '@/components/common/Ask';
+import { KeyboardShortcutsHelp } from '@/components/common/KeyboardShortcutsHelp';
+import { MarkFeesPaidDialog } from '@/components/fees/MarkFeesPaidDialog';
+import { LessonSummary } from '@/components/home/LessonSummary';
+import { MarkLessonDialog } from '@/components/home/MarkLessonDialog';
+import { PaidToMeDialog } from '@/components/instructors/PaidToMeDialog';
+import { CancelLessonDialog } from '@/components/lessons/CancelLessonDialog';
+import { CompleteLessonDialog } from '@/components/lessons/CompleteLessonDialog';
+import { CorrectionDialog } from '@/components/payments/CorrectionDialog';
+import { PaymentArrangementDialog } from '@/components/payments/PaymentArrangementDialog';
+import { PaymentRowActionsSheet } from '@/components/payments/PaymentRowActionsSheet';
+import { RefundCreditDialog } from '@/components/payments/RefundCreditDialog';
+import { RefundDialog } from '@/components/payments/RefundDialog';
+import { VoidDialog } from '@/components/payments/VoidDialog';
+import { DeleteStudentDialog } from '@/components/students/DeleteStudentDialog';
+import { DropStudentDialog } from '@/components/students/DropStudentDialog';
+import { WriteOffDialog } from '@/components/students/WriteOffDialog';
+import { AuthProvider } from '@/contexts/AuthContext';
+import { TenantProvider } from '@/contexts/TenantContext';
+
+/**
+ * For glass-windows.spec.ts: draws any window over whatever page is open, with the
+ * longest content it can have. Vite serves this file to the browser; no build has it.
+ */
+/* eslint-disable @typescript-eslint/no-explicit-any */
+export const LONG = 'Maximiliana-Alexandra Featherstonehaugh-Montgomery';
+const TEACHER = 'Bartholomew-Christopher Wolfeschlegelstein';
+const student = { id: 's-long', fullName: LONG } as any;
+const payment = { id: 'p-long', amount: 123456.78, date: '2026-12-01T00:00:00.000Z', paymentMethod: 'bank_transfer', referenceNumber: null, status: 'confirmed' } as any;
+const lesson = { id: 'l-long', studentId: 's-long', student: LONG, instructor: TEACHER, date: '2026-12-29', startTime: '10:15', endTime: '12:15', status: 'no_show' as const };
+const clock = { today: '2026-12-30', minutes: 720, now: 720 } as any;
+const none = { current: null };
+const nothing = () => {};
+const when = 'Wednesday, December 30, 10:15 AM to 12:15 PM';
+
+export const WINDOWS: Record<string, React.ReactElement> = {
+  ask: <Ask question="Are you sure you want to delete this instructor?" no="Cancel" yes="Delete" onNo={nothing} onYes={nothing}>{`${LONG} is taken off this record, and the other students keep what they have.`}</Ask>,
+  drop: <DropStudentDialog student={student} onClose={nothing} />,
+  delete: <DeleteStudentDialog student={student} onClose={nothing} onOpenStudentRecord={nothing} />,
+  'write-off': <WriteOffDialog student={{ ...student, owed: 123456.78 }} onClose={nothing} mode="request" />,
+  mark: <MarkLessonDialog lesson={lesson} action="noShow" clock={clock} fallbackRef={none} onClose={nothing} onMarked={nothing} />,
+  correct: <MarkLessonDialog lesson={lesson} action="complete" correction clock={clock} fallbackRef={none} onClose={nothing} onMarked={nothing} />,
+  'what-happened': <MarkLessonDialog lesson={lesson} clock={clock} fallbackRef={none} onClose={nothing} onMarked={nothing} />,
+  'mark-series': <MarkLessonDialog lesson={lesson} clock={clock} fallbackRef={none} onClose={nothing} onMarked={nothing} series={{ at: 2, of: 6, note: '2 lessons no longer need marking', said: '', onSkip: nothing, busyRef: { current: false } }} />,
+  complete: <CompleteLessonDialog studentName={LONG} when={when} pending={false} error={null} onClose={nothing} onConfirm={nothing} />,
+  cancel: <CancelLessonDialog studentName={LONG} when={when} pending={false} error={null} onClose={nothing} onConfirm={nothing} />,
+  summary: <LessonSummary item={{ lesson, student: LONG, instructor: TEACHER, state: 'coming' } as any} day="Wednesday, December 30" fallbackRef={none} onClose={nothing} />,
+  'mark-fees': <MarkFeesPaidDialog studentId="s-long" studentName={LONG} onClose={nothing} />,
+  'paid-to-me': <PaidToMeDialog flag={{ id: 'f-long', studentId: 's-long', studentName: LONG, amount: 50, reason: 'late_cancellation', lessonDate: '2026-12-14', status: 'outstanding' } as any} today="2026-12-30" onClose={nothing} />,
+  refund: <RefundDialog isOpen onClose={nothing} payment={payment} remainingAmount={100000} studentName={LONG} mode="request" />,
+  'refund-credit': <RefundCreditDialog student={student} onClose={nothing} mode="request" />,
+  void: <VoidDialog isOpen onClose={nothing} payment={payment} remainingAmount={123456.78} onOpenRefund={nothing} mode="request" />,
+  correction: <CorrectionDialog isOpen onClose={nothing} payment={payment} mode="request" />,
+  arrangement: <PaymentArrangementDialog isOpen onClose={nothing} enrollmentId="e-long" current={{ enrollmentId: 'e-long', setAt: '2026-12-01T00:00:00.000Z', setBy: 'u', setByName: TEACHER, note: 'Pays $50 every month, the first Friday, until the balance is gone. '.repeat(4) }} />,
+  'row-actions': <PaymentRowActionsSheet student={student} onClose={nothing} onAddPayment={nothing} onViewHistory={nothing} />,
+  shortcuts: <KeyboardShortcutsHelp isOpen onClose={nothing} />,
+};
+
+/** What the server answers for them. */
+export const ANSWERS: Record<string, unknown> = {
+  '/students/s-long/close-out': {
+    studentId: 's-long', studentName: LONG, available: true, unavailableReason: null, pastLessonsKept: 14,
+    enrollmentsToWithdraw: [{ id: 'a', programType: 'driver_education' }, { id: 'b', programType: 'driver_training' }],
+    futureLessons: Array.from({ length: 12 }, (_, i) => ({ id: `l${i}`, date: `2027-01-${String(i + 10)}`, startTime: '10:15:00', instructorName: TEACHER, withinLateWindow: i < 3 })),
+    lateWindowHours: 24, lateFeeAmount: 50, totalOwed: 123456.78, totalCredit: 99.5, balanceUnknown: false, owedByEnrollment: [], canNotifyStudent: true,
+  },
+  '/students/s-long/fee-flags': ['school', 'instructor'].map((payee) => ({ id: payee, amount: '50.00', payee, status: 'outstanding' })),
+  '/students/s-long/fee-flags/history': ['outstanding', 'paid'].map((status) => ({ id: status, lessonId: 'l-long', amount: '50.00', payee: 'instructor', reason: 'no_show', status, lessonDate: '2026-12-29', waivedOn: null, paidOn: null })),
+  '/payments/credits-to-refund': [{
+    studentId: 's-long', studentName: LONG, credit: '900.00',
+    enrollments: ['driver_training', 'driver_education'].map((programType) => ({
+      enrollmentId: programType, programType, credit: '450.00',
+      payments: Array.from({ length: 4 }, (_, i) => ({ paymentId: `${programType}${i}`, date: `2026-12-0${i + 1}`, amount: '1500.00', paymentMethod: 'bank_transfer', alreadyRefunded: '20.00', remaining: '150.00' })),
+    })),
+  }],
+};
+
+let root: Root | null = null;
+export function show(name: string | null) {
+  root?.unmount();
+  root = null;
+  document.getElementById('stage')?.remove();
+  if (!name) return;
+  const at = document.createElement('div');
+  at.id = 'stage';
+  document.body.append(at);
+  root = createRoot(at);
+  flushSync(() =>
+    root!.render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <AuthProvider>
+            <TenantProvider>{WINDOWS[name]}</TenantProvider>
+          </AuthProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+  );
+}

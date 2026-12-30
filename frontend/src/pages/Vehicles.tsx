@@ -6,7 +6,10 @@ import type { Vehicle } from '@/types';
 import { VehicleModal } from '@/components/vehicles/VehicleModal';
 import { EmptyState, LoadingSpinner, BackButton, PageHeader } from '@/components/common';
 import { useSessionState } from '@/hooks/useSessionState';
+import { Ask } from '@/components/common/Ask';
 import { Button } from '@/components/common/Button';
+import { useSendOnce } from '@/hooks/useSendOnce';
+import { apiErrorMessage } from '@/utils/apiErrorMessage';
 
 type ViewMode = 'table' | 'cards';
 const isViewMode = (v: string): v is ViewMode => v === 'table' || v === 'cards';
@@ -27,18 +30,20 @@ export const VehiclesPage: React.FC = () => {
     mutationFn: (id: string) => vehiclesApi.delete(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['vehicles'] });
+      setDeleting(null);
     },
   });
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const sendOnce = useSendOnce();
 
   const handleEdit = (vehicle: Vehicle) => {
     setSelectedVehicle(vehicle);
     setIsModalOpen(true);
   };
 
-  const handleDelete = async (id: string) => {
-    if (window.confirm('Are you sure you want to delete this vehicle?')) {
-      await deleteMutation.mutateAsync(id);
-    }
+  const handleDelete = (id: string) => {
+    deleteMutation.reset();
+    setDeleting(id);
   };
 
   const handleAddNew = () => {
@@ -379,6 +384,17 @@ export const VehiclesPage: React.FC = () => {
             setIsModalOpen(false);
             setSelectedVehicle(null);
           }}
+        />
+      )}
+      {deleting && (
+        <Ask
+          question="Are you sure you want to delete this vehicle?"
+          no="Cancel"
+          yes="Delete"
+          loading={deleteMutation.isPending}
+          problem={deleteMutation.isError ? apiErrorMessage(deleteMutation.error, 'Could not delete this vehicle. Please try again.') : null}
+          onNo={() => setDeleting(null)}
+          onYes={() => sendOnce(() => deleteMutation.mutateAsync(deleting))}
         />
       )}
     </div>

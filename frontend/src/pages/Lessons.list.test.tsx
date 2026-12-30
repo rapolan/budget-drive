@@ -396,7 +396,7 @@ describe('a role that can only read', () => {
     expect(writes).toEqual([]);
     fireEvent.click(screen.getByRole('button', { name: /Zoe Adams/ }));
     const seen = await screen.findByRole('dialog', { name: 'Lesson' });
-    expect(within(seen).getAllByRole('button').map((b) => b.textContent)).toEqual(['Close']);
+    expect(within(seen).getAllByRole('button').map((b) => b.textContent)).toEqual(['', 'Close']);
     expect(school.refused).toEqual([]);
   });
 

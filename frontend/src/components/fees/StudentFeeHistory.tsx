@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { feeFlagsApi } from '@/api';
 import type { FeeFlagHistoryEntry } from '@/api/feeFlags';
 import { Button } from '@/components/common';
+import { Ask } from '@/components/common/Ask';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import {
   feeKindLabel,
@@ -57,11 +58,13 @@ export const StudentFeeHistory: React.FC<StudentFeeHistoryProps> = ({ studentId,
 export const SettledFees: React.FC<{ history: FeeFlagHistoryEntry[]; canUndo: boolean }> = ({ history, canUndo }) => {
   const queryClient = useQueryClient();
   const sendOnce = useSendOnce();
+  const [undoing, setUndoing] = useState<string | null>(null);
   const undo = useMutation({
     mutationFn: (id: string) => feeFlagsApi.undoPaidToInstructor(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['fee-flags'] });
       queryClient.invalidateQueries({ queryKey: ['students'] });
+      setUndoing(null);
     },
   });
 
@@ -84,9 +87,8 @@ export const SettledFees: React.FC<{ history: FeeFlagHistoryEntry[]; canUndo: bo
                   loading={undo.isPending && undo.variables === flag.id}
                   disabled={undo.isPending}
                   onClick={() => {
-                    if (window.confirm('Undo "Paid to instructor"? The fee goes back to outstanding.')) {
-                      sendOnce(() => undo.mutateAsync(flag.id));
-                    }
+                    undo.reset();
+                    setUndoing(flag.id);
                   }}
                 >
                   Undo
@@ -96,10 +98,19 @@ export const SettledFees: React.FC<{ history: FeeFlagHistoryEntry[]; canUndo: bo
           );
         })}
       </ul>
-      {undo.isError && (
-        <p role="alert" className="text-xs text-status-danger-text">
-          {apiErrorMessage(undo.error, "Couldn't undo. Try again.")}
-        </p>
+      {undoing && (
+        <Ask
+          question={'Undo "Paid to instructor"?'}
+          no="Cancel"
+          yes="Undo"
+          mild
+          loading={undo.isPending}
+          problem={undo.isError ? apiErrorMessage(undo.error, "Couldn't undo. Try again.") : null}
+          onNo={() => setUndoing(null)}
+          onYes={() => sendOnce(() => undo.mutateAsync(undoing))}
+        >
+          The fee goes back to outstanding.
+        </Ask>
       )}
     </>
   );

@@ -71,7 +71,7 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({ label, items }) => {
 
   const close = useCallback((returnFocus: boolean) => {
     setIsOpen(false);
-    if (returnFocus) triggerRef.current?.focus();
+    if (returnFocus) triggerRef.current?.focus({ preventScroll: true });
   }, []);
 
   // Move focus to the active item whenever the menu is open.
@@ -193,7 +193,8 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({ label, items }) => {
                 tabIndex={index === activeIndex ? 0 : -1}
                 data-testid={`action-menu-${item.key}`}
                 onClick={() => {
-                  setIsOpen(false);
+                  // First, so that a window it opens gives the focus back there.
+                  close(true);
                   item.onSelect();
                 }}
                 className={`flex min-h-[44px] w-full items-center gap-2 px-3 text-left text-sm transition-colors focus:outline-none ${

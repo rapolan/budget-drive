@@ -290,8 +290,8 @@ describe('a viewer', () => {
     fireEvent.click(await block('Nora Hayes'));
     const seen = await dialog('Lesson');
     expect(seen).not.toHaveTextContent('607-1144');
-    expect(within(seen).getAllByRole('button').map((b) => b.textContent)).toEqual(['Close']);
-    press('Close', seen);
+    expect(within(seen).getAllByRole('button').map((b) => b.textContent)).toEqual(['', 'Close']);
+    fireEvent.click(within(seen).getByText('Close'));
     for (const view of ['Week', 'Month', 'List']) {
       press(view);
       await quiet();

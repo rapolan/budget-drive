@@ -14,7 +14,10 @@ import { computeLicenseStatus, type LicenseStatus } from '@/utils/licenseExpiry'
 // fix/date-display section 62).
 import { parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
 import { formatHours } from '@/utils/formatHours';
+import { Ask } from '@/components/common/Ask';
 import { Button } from '@/components/common/Button';
+import { useSendOnce } from '@/hooks/useSendOnce';
+import { apiErrorMessage } from '@/utils/apiErrorMessage';
 
 type StatusFilter = 'all' | 'active' | 'on_leave' | 'terminated';
 type ViewMode = 'table' | 'cards';
@@ -79,18 +82,20 @@ export const InstructorsPage: React.FC = () => {
     mutationFn: (id: string) => instructorsApi.delete(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['instructors'] });
+      setDeleting(null);
     },
   });
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const sendOnce = useSendOnce();
 
   const handleEdit = (instructor: Instructor) => {
     setSelectedInstructor(instructor);
     setIsModalOpen(true);
   };
 
-  const handleDelete = async (id: string) => {
-    if (window.confirm('Are you sure you want to delete this instructor?')) {
-      await deleteMutation.mutateAsync(id);
-    }
+  const handleDelete = (id: string) => {
+    deleteMutation.reset();
+    setDeleting(id);
   };
 
   const handleAddNew = () => {
@@ -795,6 +800,17 @@ export const InstructorsPage: React.FC = () => {
             setIsModalOpen(false);
             setSelectedInstructor(null);
           }}
+        />
+      )}
+      {deleting && (
+        <Ask
+          question="Are you sure you want to delete this instructor?"
+          no="Cancel"
+          yes="Delete"
+          loading={deleteMutation.isPending}
+          problem={deleteMutation.isError ? apiErrorMessage(deleteMutation.error, 'Could not delete this instructor. Please try again.') : null}
+          onNo={() => setDeleting(null)}
+          onYes={() => sendOnce(() => deleteMutation.mutateAsync(deleting))}
         />
       )}
     </div>

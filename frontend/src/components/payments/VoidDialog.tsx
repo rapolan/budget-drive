@@ -1,15 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { X } from 'lucide-react';
 import { paymentsApi, approvalsApi } from '@/api';
 import { newApprovalRequest } from '@/api/approvals';
-import { ModalShell, Button } from '@/components/common';
+import { Button } from '@/components/common';
+import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
+import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { ApprovalNotice } from '@/components/approvals/ApprovalNotice';
 import type { Payment, AdjustmentReasonCode } from '@/types';
 import { formatMoney } from '@/utils/moneyFormat';
 import { ADJUSTMENT_REASON_LABELS } from '@/utils/adjustmentReasons';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
-import { useFormPart } from '@/hooks/useFormDialog';
 import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface VoidDialogProps {
@@ -84,15 +84,13 @@ export const VoidDialog: React.FC<VoidDialogProps> = ({
     },
     onError: (err: unknown) => {
       setError(
-        apiErrorMessage(err, isRequest ? 'Failed to send the request. Please try again.' : 'Failed to void this payment. Please try again.')
+        apiErrorMessage(
+          err,
+          isRequest ? 'Failed to send the request. Please try again.' : 'Failed to void this payment. Please try again.'
+        )
       );
     },
   });
-
-  useFormPart(
-    { dirty: reasonCode !== 'entered_in_error' || note.trim() !== '', saving: mutation.isPending, onClose },
-    isOpen && Boolean(payment)
-  );
 
   if (!isOpen || !payment) return null;
 
@@ -107,47 +105,57 @@ export const VoidDialog: React.FC<VoidDialogProps> = ({
   };
 
   return (
-    <ModalShell maxWidth="max-w-md">
-      <div className="flex items-center justify-between border-b border-edge-glass/40 px-6 py-4">
-        <h2 className="text-lg font-semibold text-tx-primary">{isRequest ? 'Request a void' : 'Void'}</h2>
+    <GlassWindow
+      title={isRequest ? 'Request a void' : 'Void'}
+      closeLabel="Close void dialog"
+      onClose={onClose}
+      saving={mutation.isPending}
+      dirty={reasonCode !== 'entered_in_error' || note.trim() !== ''}
+      onSubmit={handleSubmit}
+      footer={
+        <>
+          <Button variant="secondary" disabled={mutation.isPending} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="destructive" loading={mutation.isPending} disabled={!canSubmit}>
+            {isRequest ? `Ask to void ${formatMoney(remainingAmount)}` : `Void ${formatMoney(remainingAmount)}`}
+          </Button>
+        </>
+      }
+    >
+      {isRequest && (
+        <WindowCard>
+          <ApprovalNotice />
+        </WindowCard>
+      )}
+      <WindowCard className="!bg-status-warning-bg !text-status-warning-text">
+        <p>
+          Voiding cancels the full remaining amount ({formatMoney(remainingAmount)}) on this payment - it's for
+          correcting a record that shouldn't have been entered this way, not for money going back to the family.
+        </p>
         <button
           type="button"
-          onClick={onClose}
-          className="rounded-lg p-1.5 text-tx-muted hover:bg-surface2 hover:text-tx-secondary transition-all"
-          aria-label="Close void dialog"
+          disabled={mutation.isPending}
+          onClick={() => {
+            onClose();
+            onOpenRefund();
+          }}
+          className="mt-1 min-h-[44px] rounded-lg text-left font-semibold underline focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
-          <X className="h-5 w-5" />
+          Money is going back to the family? Use Refund instead.
         </button>
-      </div>
+      </WindowCard>
 
-      <form onSubmit={handleSubmit} className="px-6 py-5 space-y-4">
-        {isRequest && <ApprovalNotice />}
-        <div className="rounded-lg bg-status-warning-bg p-3">
-          <p className="text-sm text-status-warning-text">
-            Voiding cancels the full remaining amount ({formatMoney(remainingAmount)}) on this payment - it's for
-            correcting a record that shouldn't have been entered this way, not for money going back to the family.
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onOpenRefund();
-            }}
-            className="mt-2 text-sm font-medium text-primary hover:underline"
-          >
-            Money is going back to the family? Use Refund instead.
-          </button>
-        </div>
-
+      <WindowCard className="space-y-4">
         <div>
-          <label htmlFor="void-reason" className="block text-sm font-medium text-tx-secondary mb-1">
+          <label htmlFor="void-reason" className={WINDOW_LABEL}>
             Reason
           </label>
           <select
             id="void-reason"
             value={reasonCode}
             onChange={(e) => setReasonCode(e.target.value as AdjustmentReasonCode)}
-            className="block w-full rounded-lg border border-edge-strong py-2 px-3 bg-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+            className={WINDOW_FIELD}
           >
             {VOID_REASON_CODES.map((code) => (
               <option key={code} value={code}>
@@ -158,7 +166,7 @@ export const VoidDialog: React.FC<VoidDialogProps> = ({
         </div>
 
         <div>
-          <label htmlFor="void-note" className="block text-sm font-medium text-tx-secondary mb-1">
+          <label htmlFor="void-note" className={WINDOW_LABEL}>
             Note {noteRequired ? '(required)' : '(optional)'}
           </label>
           <textarea
@@ -166,26 +174,13 @@ export const VoidDialog: React.FC<VoidDialogProps> = ({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             rows={2}
-            className="block w-full rounded-lg border border-edge-strong py-2 px-3 bg-surface text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+            className={WINDOW_FIELD}
             placeholder={noteRequired ? 'Required when the reason is "Other"' : 'Optional details'}
           />
         </div>
+      </WindowCard>
 
-        {error && (
-          <div className="rounded-md bg-status-danger-bg p-3">
-            <p className="text-sm text-status-danger-text">{error}</p>
-          </div>
-        )}
-
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="destructive" loading={mutation.isPending} disabled={!canSubmit}>
-            {isRequest ? `Ask to void ${formatMoney(remainingAmount)}` : `Void ${formatMoney(remainingAmount)}`}
-          </Button>
-        </div>
-      </form>
-    </ModalShell>
+      {error && <WindowProblem>{error}</WindowProblem>}
+    </GlassWindow>
   );
 };

@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { X } from 'lucide-react';
-import { Button, ModalShell } from '@/components/common';
+import { Button } from '@/components/common';
+import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
+import { windowChoice } from '@/components/common/windowLook';
+import { useSendOnce } from '@/hooks/useSendOnce';
 import { CANCEL_REASONS, type CancelReason } from '@/utils/cancelReasons';
 
 interface CancelLessonDialogProps {
@@ -10,7 +12,8 @@ interface CancelLessonDialogProps {
   pending: boolean;
   error: string | null;
   onClose: () => void;
-  onConfirm: (reason: CancelReason) => void;
+  // Free again once what it returns is done, so a double press sends once.
+  onConfirm: (reason: CancelReason) => void | Promise<void>;
 }
 
 const HINTS: Record<CancelReason, string> = {
@@ -34,70 +37,57 @@ export const CancelLessonDialog: React.FC<CancelLessonDialogProps> = ({
   onConfirm,
 }) => {
   const [reason, setReason] = useState<CancelReason | null>(null);
+  const sendOnce = useSendOnce();
 
   return (
-    <ModalShell maxWidth="max-w-md" solid>
-      <div className="flex items-center justify-between border-b border-edge-glass/40 px-6 py-4">
-        <h2 className="text-lg font-semibold text-tx-primary">Cancel lesson</h2>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-lg p-1.5 text-tx-muted hover:bg-surface2 hover:text-tx-secondary transition-all"
-          aria-label="Close the cancel dialog"
-        >
-          <X className="h-5 w-5" />
-        </button>
-      </div>
-      <form
-        className="space-y-4 px-6 py-5"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (reason) onConfirm(reason);
-        }}
-      >
-        <p className="text-sm text-tx-secondary">
-          {studentName} · {when}
-        </p>
+    <GlassWindow
+      title="Cancel lesson"
+      closeLabel="Close the cancel dialog"
+      onClose={onClose}
+      saving={pending}
+      dirty={reason !== null}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (reason) sendOnce(async () => onConfirm(reason));
+      }}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={pending}>
+            Keep lesson
+          </Button>
+          <Button type="submit" variant="destructive" disabled={!reason} loading={pending}>
+            Cancel lesson
+          </Button>
+        </>
+      }
+    >
+      <WindowCard className="!text-tx-primary">
+        {studentName} · {when}
+      </WindowCard>
+      <WindowCard>
         <fieldset>
-          <legend className="mb-2 text-sm font-medium text-tx-primary">Why is this lesson cancelled?</legend>
+          <legend className="mb-2 font-semibold text-tx-primary">Why is this lesson cancelled?</legend>
           <div className="space-y-2">
             {CANCEL_REASONS.map((option) => (
-              <label
-                key={option.value}
-                className={`flex min-h-[44px] cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors ${
-                  reason === option.value ? 'border-primary bg-primary/5' : 'border-edge hover:bg-surface2'
-                }`}
-              >
+              <label key={option.value} className={`!items-start !py-3 ${windowChoice(reason === option.value)}`}>
                 <input
                   type="radio"
                   name="cancel-reason"
                   value={option.value}
                   checked={reason === option.value}
                   onChange={() => setReason(option.value)}
-                  className="mt-0.5 border-edge-strong text-primary focus:ring-primary"
+                  className="h-5 w-5 shrink-0 accent-primary focus:outline-none"
                 />
                 <span>
-                  <span className="block text-sm font-medium text-tx-primary">{option.label}</span>
-                  <span className="block text-xs text-tx-muted">{HINTS[option.value]}</span>
+                  <span className="block font-semibold text-tx-primary">{option.label}</span>
+                  <span className="block text-sm text-tx-secondary">{HINTS[option.value]}</span>
                 </span>
               </label>
             ))}
           </div>
         </fieldset>
-        {error && (
-          <div role="alert" className="rounded-md bg-status-danger-bg p-3">
-            <p className="text-sm text-status-danger-text">{error}</p>
-          </div>
-        )}
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button type="button" variant="secondary" onClick={onClose} disabled={pending}>
-            Keep lesson
-          </Button>
-          <Button type="submit" variant="destructive" disabled={!reason} loading={pending}>
-            Cancel lesson
-          </Button>
-        </div>
-      </form>
-    </ModalShell>
+      </WindowCard>
+      {error && <WindowProblem>{error}</WindowProblem>}
+    </GlassWindow>
   );
 };
