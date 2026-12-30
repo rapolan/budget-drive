@@ -1,184 +1,135 @@
-import React, { useState } from 'react';
-import { PageHeader } from '@/components/common';
+import React, { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Phone, ChevronDown, ChevronUp, MapPin, BadgeCheck, NotebookPen, Users } from 'lucide-react';
-import { studentsApi } from '@/api';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { lessonsApi, studentsApi } from '@/api';
+import { Button } from '@/components/common';
+import { Skeleton } from '@/components/common/Skeleton';
+import { LoadError } from '@/components/home/ListCard';
+import { OneStudent } from '@/components/instructors/students/OneStudent';
+import { BackRound, StudentList } from '@/components/instructors/students/StudentList';
 import { useAuth } from '@/contexts/AuthContext';
-import { useTenant } from '@/contexts/TenantContext';
-import { Tabs } from '@/components/common/Tabs';
-import { StudentProgressBar } from '@/components/students/StudentProgressBar';
-import { InstructorStudentFees, OwesYouLines } from '@/components/instructors/InstructorStudentFees';
-import { OwedToYou } from '@/components/instructors/OwedToYou';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useMyFeeFlags, useMyFeeFlagsByStudent } from '@/hooks/useMyFeeFlagsByStudent';
-import { formatPhoneNumber } from '@/utils/phoneFormat';
-import { formatMonthDay } from '@/utils/feeFlagLabels';
-import { formatTenantDateLabel } from '@/utils/timeFormat';
+import { useSchoolClock } from '@/hooks/useSchoolClock';
 import type { InstructorStudent } from '@/types';
+import { nextLessons, nextWords, NO_LESSON } from '@/utils/instructorStudents';
 
-type StudentsTab = 'active' | 'history';
+const LIST = '/my/students';
+const PAST_LIST = '/my/students/past';
 
-const pickupLine = (address: InstructorStudent['pickupAddress']) =>
-  address ? [address.line1, address.line2, address.city, address.state, address.zipCode].filter(Boolean).join(', ') : null;
+/** In the history with a page that was opened from a list. */
+interface From {
+  /** From the list with everyone, now or before. */
+  past?: boolean;
+  /** The place before this one is that list. */
+  fromList?: boolean;
+}
 
-const permitLine = (student: InstructorStudent): string => {
-  const until = student.permitExpiration ? formatTenantDateLabel(student.permitExpiration) : null;
-  switch (student.permitStatus) {
-    case 'valid':
-      return `Permit valid until ${until}`;
-    case 'expiring':
-      return `Permit expires ${until}`;
-    case 'expired':
-      return `Permit expired ${until}`;
-    default:
-      return 'No permit on file';
-  }
-};
-
-// This instructor's own assigned students only - never the whole school's
-// list. Active (default) vs History (every enrollment status this
-// instructor has ever been assigned, not just active). The server sends the
-// instructor's whitelisted view (§72): name, phone, pickup address, permit
-// status, minor, guardian name and phone, progress and the last lesson's
-// after-lesson note - no email, date of birth, home address (unless it is
-// the pickup), permit number, office note or money. Their own fees owed to
-// them come from their own fee list.
+/**
+ * An instructor's own students (docs/ARCHITECTURE.md §28): /my/students, /my/students/past
+ * with everyone ever assigned to them, and /my/students/:id. From 1024px a list
+ * has the student beside it. A student is found in what the lists have from the
+ * server (§72) and never asked for by id: another instructor's can't be opened.
+ */
 export const InstructorMyStudentsPage: React.FC = () => {
   const { user } = useAuth();
-  const { tenantNow } = useTenant();
+  const { today, time } = useSchoolClock();
+  const wide = useMediaQuery('(min-width: 1024px)');
+  const navigate = useNavigate();
+  const { id } = useParams();
+  const from = (useLocation().state ?? {}) as From;
   const instructorId = user?.instructorId ?? '';
-  const [tab, setTab] = useState<StudentsTab>('active');
-  const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['instructor-students', instructorId, tab],
-    queryFn: () => studentsApi.getMyStudentsAsInstructor(instructorId, { includeHistory: tab === 'history' }),
+  const studentId = id && id !== 'past' ? id : null;
+  const past = id === 'past' || Boolean(studentId && from.past);
+
+  const active = useQuery({
+    queryKey: ['instructor-students', instructorId, 'active'],
+    queryFn: () => studentsApi.getMyStudentsAsInstructor(instructorId, { includeHistory: false }),
     enabled: Boolean(instructorId),
   });
-  const myFees = useMyFeeFlags(instructorId);
+  const now = active.data?.data;
+  const isNow = (student: InstructorStudent) => Boolean(now?.some((s) => s.id === student.id));
+  const history = useQuery({
+    queryKey: ['instructor-students', instructorId, 'history'],
+    queryFn: () => studentsApi.getMyStudentsAsInstructor(instructorId, { includeHistory: true }),
+    // Also for an address of somebody who isn't among today's students.
+    enabled: Boolean(instructorId) && (past || Boolean(studentId && now && !now.some((s) => s.id === studentId))),
+  });
+  // The same list as Today. Without it the page works, and says nothing about lessons.
+  const lessons = useQuery({
+    queryKey: ['instructor-lessons', instructorId],
+    queryFn: () => lessonsApi.getByInstructor(instructorId),
+    enabled: Boolean(instructorId),
+  });
+  const fees = useMyFeeFlags(instructorId);
   const feesByStudent = useMyFeeFlagsByStudent(instructorId);
 
-  const students = data?.data ?? [];
+  const nextOf = useMemo(() => {
+    const own = lessons.data?.data;
+    if (!own || !today) return () => null;
+    const next = nextLessons(own, { today, time });
+    return (student: InstructorStudent, long: boolean, none: boolean) => {
+      const lesson = next.get(student.id);
+      return lesson ? nextWords(lesson, { today, time }, long) : none ? NO_LESSON : null;
+    };
+  }, [lessons.data, today, time]);
 
-  return (
-    <div>
-      <PageHeader className="mb-4" title="My Students" subtitle="Students assigned to you" />
+  const list = past ? history : active;
+  // An instructor without a record of their own has no students.
+  const rows = instructorId ? list.data?.data : [];
+  const chosen = studentId ?? (wide ? rows?.[0]?.id : undefined);
+  const open = chosen ? (now?.find((s) => s.id === chosen) ?? history.data?.data?.find((s) => s.id === chosen)) : undefined;
+  const failed = active.isError && !now ? active : history.isError && !history.data ? history : null;
 
-      <OwedToYou flags={myFees} today={tenantNow?.today ?? ''} />
+  const toList = () => (from.fromList ? navigate(-1) : navigate(past ? PAST_LIST : LIST, { replace: true }));
 
-      <div className="mb-4">
-        <Tabs<StudentsTab>
-          items={[
-            { value: 'active', label: 'Active' },
-            { value: 'history', label: 'History' },
-          ]}
-          activeValue={tab}
-          onChange={setTab}
-          aria-label="My Students view"
-        />
+  const student = (back?: React.ReactNode) => {
+    if (open) return <OneStudent key={open.id} student={open} next={nextOf(open, true, isNow(open))} fees={feesByStudent.get(open.id)} today={today ?? ''} back={back} />;
+    const said = failed ? (
+      <LoadError what="This student" onRetry={() => void failed.refetch()} />
+    ) : instructorId && (!now || !history.data || history.isFetching) ? (
+      <div role="status" aria-label="Loading the student" className="space-y-3">
+        <Skeleton width="100%" height={98} className="!rounded-[22px]" />
+        <Skeleton width="100%" height={260} className="!rounded-[22px]" />
       </div>
+    ) : (
+      <div className="page-card flex flex-wrap items-center justify-between gap-3 px-[18px] py-5">
+        <p role="alert" className="text-lg font-semibold text-tx-primary">This student isn&apos;t on your list</p>
+        <Button variant="soft" className="!text-[0.9375rem] !font-semibold" onClick={() => navigate(LIST, { replace: true })}>Back to your students</Button>
+      </div>
+    );
+    return back ? <div className="space-y-3">{back}{said}</div> : said;
+  };
 
-      {isLoading ? (
-        <div className="flex items-center justify-center py-16">
-          <div className="animate-spin rounded-full h-10 w-10 border-4 border-primary border-t-transparent" />
-        </div>
-      ) : students.length === 0 ? (
-        <div className="text-center py-12 text-tx-muted">
-          {tab === 'active' ? 'No active students assigned to you yet.' : 'No student history yet.'}
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {students.map((student) => {
-            const isExpanded = expandedId === student.id;
-            const fees = feesByStudent.get(student.id);
-            const pickup = pickupLine(student.pickupAddress);
-            return (
-              <div key={student.id} className="page-card overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setExpandedId(isExpanded ? null : student.id)}
-                  aria-expanded={isExpanded}
-                  className="w-full flex items-center justify-between p-3 text-left hover:bg-surface2 transition-colors"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="font-medium text-tx-primary truncate">
-                      {student.fullName}
-                      {student.isMinor && (
-                        <span className="ml-2 rounded-full bg-status-info-bg px-2 py-0.5 text-[11px] font-medium text-status-info-text align-middle">
-                          Minor
-                        </span>
-                      )}
-                    </p>
-                    <OwesYouLines flags={fees} />
-                    <div className="mt-1">
-                      <StudentProgressBar progress={student.progress ?? undefined} />
-                    </div>
-                  </div>
-                  {isExpanded ? (
-                    <ChevronUp className="h-5 w-5 text-tx-muted flex-shrink-0 ml-3" />
-                  ) : (
-                    <ChevronDown className="h-5 w-5 text-tx-muted flex-shrink-0 ml-3" />
-                  )}
-                </button>
+  if (studentId && !wide) return student(<BackRound label="Back" onClick={toList} />);
 
-                {isExpanded && (
-                  <div className="px-3 pb-3 border-t border-edge pt-3 space-y-2 text-sm">
-                    {student.phone && (
-                      <a href={`tel:${student.phone}`} className="flex items-center gap-2 text-tx-secondary hover:text-primary">
-                        <Phone className="h-4 w-4 text-tx-muted" />
-                        {formatPhoneNumber(student.phone)}
-                      </a>
-                    )}
-                    {pickup && (
-                      <div className="flex items-start gap-2 text-tx-secondary">
-                        <MapPin className="h-4 w-4 text-tx-muted mt-0.5" />
-                        <span>Pickup: {pickup}</span>
-                      </div>
-                    )}
-                    <div
-                      className={`flex items-center gap-2 ${
-                        student.permitStatus === 'expired'
-                          ? 'text-status-danger-text'
-                          : student.permitStatus === 'expiring'
-                            ? 'text-status-warning-text'
-                            : 'text-tx-secondary'
-                      }`}
-                    >
-                      <BadgeCheck className="h-4 w-4 text-tx-muted" />
-                      {permitLine(student)}
-                    </div>
-                    {student.primaryGuardian && (
-                      <div className="flex items-center gap-2 text-tx-secondary">
-                        <Users className="h-4 w-4 text-tx-muted" />
-                        Guardian: {student.primaryGuardian.firstName} {student.primaryGuardian.lastName}
-                        {student.primaryGuardian.phone && (
-                          <a href={`tel:${student.primaryGuardian.phone}`} className="hover:text-primary">
-                            {` - ${formatPhoneNumber(student.primaryGuardian.phone)}`}
-                          </a>
-                        )}
-                      </div>
-                    )}
-                    {student.lastLessonNote && (
-                      <div className="flex items-start gap-2 text-tx-secondary">
-                        <NotebookPen className="h-4 w-4 text-tx-muted mt-0.5" />
-                        <span>
-                          <span className="font-medium">Last lesson ({formatMonthDay(student.lastLessonNote.date)}):</span>{' '}
-                          {student.lastLessonNote.note}
-                        </span>
-                      </div>
-                    )}
-                    {student.activeEnrollment && (
-                      <p className="text-xs text-tx-muted capitalize">
-                        {student.activeEnrollment.programType.replace('_', ' ')} - {student.activeEnrollment.status}
-                      </p>
-                    )}
-                    <InstructorStudentFees flags={fees} today={tenantNow?.today ?? ''} />
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
+  const beside = wide && (studentId || (rows && rows.length > 0));
+  return (
+    <>
+      {beside && open && <p role="status" className="sr-only">{open.fullName} is open</p>}
+      <StudentList
+        key={past ? 'past' : 'now'}
+        past={past}
+        students={rows}
+        instead={
+          list.isError ? (
+            <LoadError what={past ? 'Your past students' : 'Your students'} onRetry={() => void list.refetch()} />
+          ) : (
+            <div role="status" aria-label="Loading your students" className="space-y-2.5">
+              {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} width="100%" height={86} className="!rounded-[22px]" />)}
+            </div>
+          )
+        }
+        // What History showed had no lessons in it.
+        nextOf={(s) => (past ? null : nextOf(s, false, true))}
+        fees={fees}
+        today={today ?? ''}
+        linkState={{ past, fromList: !studentId } satisfies From}
+        onBack={() => (id === 'past' && from.fromList ? navigate(-1) : navigate(LIST))}
+        openId={beside ? chosen : undefined}
+        beside={beside ? student() : undefined}
+      />
+    </>
   );
 };

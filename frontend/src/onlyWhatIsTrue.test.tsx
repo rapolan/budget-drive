@@ -89,7 +89,7 @@ const OFFICE = [
   '/', '/students', '/students/s-1', '/instructors', '/vehicles', '/lessons', '/approvals', '/review-queue', '/scheduling', '/instructor-earnings', '/payments', '/treasury',
   '/certificates', '/certificate-stock', '/archive', '/classroom', '/notifications', '/notification-history', '/settings', '/profile', '/onboarding',
 ];
-const MINE = ['/my/today', '/my/students', '/my/certificates', '/my/profile', '/profile', '/treasury'];
+const MINE = ['/my/today', '/my/students', '/my/students/past', '/my/students/not-mine', '/my/certificates', '/my/profile', '/profile', '/treasury'];
 const OPEN = ['/login', '/signup', '/terms', '/privacy', '/accept-invite'];
 const PAGES = [
   ...['owner', 'admin', 'staff', 'viewer'].flatMap((role) => OFFICE.map((path) => [role, path])),

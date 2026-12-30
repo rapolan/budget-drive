@@ -134,7 +134,7 @@ export interface Ring {
   check?: boolean;
 }
 
-const COMPLETED: Ring = { text: '', spoken: 'Program completed', filled: 1, done: true, check: true };
+export const COMPLETED: Ring = { text: '', spoken: 'Program completed', filled: 1, done: true, check: true };
 
 /** The server sends no count with a completed program: a finished student has a check mark, never "0" (§112). */
 function finishedRing({ lifecycleStatus, progress, deEnrollment }: OverviewStudent, program: 'btw' | 'de' | undefined): Ring | null {

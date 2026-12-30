@@ -10,7 +10,7 @@ import { openAllPages } from './frame';
  *   - staff: no Revenue from lessons / Treasury / Settings links; Certificates
  *     without record/void; Instructors without Add / Hourly Rate; Students
  *     "Mark paid" dialog but no Waive.
- *   - instructor: My Students' "Owed to you" lists a fee from a student who
+ *   - instructor: Students' "Owed to you" lists a fee from a student who
  *     isn't on the roster (Diego, phone while outstanding; his record stays
  *     403) with "Paid to me"; Today's Finish lesson asks for an optional
  *     note. The desktop run WRITES: one "Paid to me" (the phone then goes)
@@ -196,22 +196,21 @@ async function pressFinish(page: Page) {
 
 test('phone / instructor: "Owed to you" lists an off-roster fee with phone; Paid to me dialog (no save); Complete asks for a note (closed again)', async ({ browser, request }) => {
   const { page, failures } = await open(browser, 'instructor', 375, '/my/students');
-  await expect(page.getByRole('heading', { name: 'My Students' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Students', level: 1 })).toBeVisible();
   await expect(diegoRow(page), 'Diego owes Marcus in the fake data').toBeVisible();
   await expect(diegoRow(page)).toContainText('$50');
   // The fake data books it 9 days before today, so the date moves.
   await expect(diegoRow(page)).toContainText(/No-show, [A-Z][a-z]{2} \d{1,2}/);
-  await expect(diegoRow(page)).toContainText('Outstanding');
   await expect(diegoRow(page).getByRole('link')).toHaveAttribute('href', /^tel:/);
   // Diego isn't on the roster, and his record stays closed to Marcus.
-  await expect(page.getByRole('button', { name: /Diego Fuentes/ })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Diego Fuentes', exact: true })).toHaveCount(0);
   const flags = (await (await request.get(`${API}/instructors/${await instructorId(request)}/fee-flags`, { headers: headers('instructor') })).json()).data;
   const diego = flags.find((f: { studentName: string }) => f.studentName === 'Diego Fuentes');
   expect((await request.get(`${API}/students/${diego.studentId}`, { headers: headers('instructor') })).status()).toBe(403);
   await noSideScroll(page);
   await shot(page, 'instructor-my-students-phone');
 
-  await diegoRow(page).getByRole('button', { name: 'Paid to me', exact: true }).click();
+  await diegoRow(page).getByRole('button', { name: /^Paid to me/ }).click();
   await expect(page.getByRole('heading', { name: 'Paid to me' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Mark paid to me' })).toBeDisabled();
   await page.getByText('Zelle', { exact: true }).click();
@@ -237,7 +236,7 @@ test('desktop / instructor: mark the off-roster fee Paid to me (200); the phone 
   const { page, failures } = await open(browser, 'instructor', 1280, '/my/students');
   await expect(diegoRow(page)).toBeVisible();
   await shot(page, 'instructor-my-students-desktop');
-  await diegoRow(page).getByRole('button', { name: 'Paid to me', exact: true }).click();
+  await diegoRow(page).getByRole('button', { name: /^Paid to me/ }).click();
   await page.getByText('Zelle', { exact: true }).click();
   const paidCall = page.waitForResponse((r) => /\/fee-flags\/[^/]+\/paid-to-me$/.test(r.url()));
   await page.getByRole('button', { name: 'Mark paid to me' }).click();
@@ -245,11 +244,13 @@ test('desktop / instructor: mark the off-roster fee Paid to me (200); the phone 
   expect(paid.status()).toBe(200);
   await expect(page.getByRole('heading', { name: 'Paid to me' })).toHaveCount(0);
   await page.waitForLoadState('networkidle');
-  await expect(diegoRow(page)).toContainText('Paid to you');
-  await expect(diegoRow(page)).toContainText('(Zelle)');
-  await expect(diegoRow(page).getByRole('link'), 'no phone once paid').toHaveCount(0);
-  await expect(diegoRow(page).getByRole('button'), 'no Paid to me once paid').toHaveCount(0);
+  await expect(diegoRow(page), 'no longer owed').toHaveCount(0);
+  await page.getByRole('button', { name: 'Settled fees' }).click();
+  const settled = page.getByRole('dialog', { name: 'Settled fees' }).getByRole('listitem').filter({ hasText: 'Diego Fuentes' });
+  await expect(settled).toContainText(/Paid to you .*\(Zelle\)/);
+  await expect(settled.getByRole('link'), 'no phone once paid').toHaveCount(0);
   await shot(page, 'instructor-after-paid-to-me-desktop');
+  await page.keyboard.press('Escape');
 
   await go(page, '/my/today');
   await pressFinish(page);
