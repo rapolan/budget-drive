@@ -169,7 +169,8 @@ export const updateVehicle = async (
     }
     if (data.licensePlate !== undefined) {
       fields.push(`license_plate = $${paramCount++}`);
-      values.push(data.licensePlate);
+      // '' is no plate: kept as text, a second car without one would be "the same".
+      values.push(data.licensePlate || null);
     }
     if (data.vin !== undefined) {
       fields.push(`vin = $${paramCount++}`);
@@ -197,11 +198,12 @@ export const updateVehicle = async (
     }
     if (data.insuranceExpiration !== undefined) {
       fields.push(`insurance_expiration = $${paramCount++}`);
-      values.push(data.insuranceExpiration);
+      // '' (the form's empty date) is no date, as in createVehicle.
+      values.push(data.insuranceExpiration || null);
     }
     if (data.registrationExpiration !== undefined) {
       fields.push(`registration_expiration = $${paramCount++}`);
-      values.push(data.registrationExpiration);
+      values.push(data.registrationExpiration || null);
     }
     // vehicles has no updated_by column (see the note in createVehicle
     // above) - userId is accepted for interface consistency but not
