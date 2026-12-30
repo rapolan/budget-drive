@@ -23,6 +23,14 @@ export type AuditAction =
   | 'fee_flag.paid_to_instructor'
   | 'fee_flag.paid_to_instructor_undone'
   | 'lesson.instructor_note'
+  // Every change of a lesson (§107), written by lessonAudit.ts: facts only.
+  | 'lesson.booked'
+  | 'lesson.moved'
+  | 'lesson.details_changed'
+  | 'lesson.completed'
+  | 'lesson.no_show'
+  | 'lesson.cancelled'
+  | 'lesson.corrected'
   // Approvals (§73): every request, decision and what it did.
   | 'approval.requested'
   | 'approval.approved'
@@ -93,9 +101,11 @@ export const recordAudit = async (
   },
   db: Queryable = poolQueryable
 ): Promise<void> => {
+  // The time the line is written, not when its transaction began: two people who
+  // change one record wait for each other, and the lines must read in that order.
   await db.query(
-    `INSERT INTO audit_log (tenant_id, actor_user_id, action, subject_type, subject_id, old_value, new_value)
-     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)`,
+    `INSERT INTO audit_log (tenant_id, actor_user_id, action, subject_type, subject_id, old_value, new_value, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, clock_timestamp())`,
     [
       entry.tenantId,
       entry.actorUserId ?? null,

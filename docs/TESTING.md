@@ -4075,7 +4075,7 @@ cd backend && npx vitest run lessonFeeCorrections lessonCorrectionBooking
 ```
 
 - `lessonFeeCorrectionsRealDb.integration.test.ts`: back and forth with and without waiving; 20 no-shows at once and two corrections at once, one fee; every fee status; a late-cancellation fee and then a no-show; $0; both payees; who may send `waiveFee` and when; a waiver that fails leaves everything as it was; the audit line; another school's lesson.
-- `lessonCorrectionBookingRealDb.integration.test.ts`: refused for the same instructor, student and car; lessons that only touch are fine; 20 rounds of a correction against a new booking, never both; back to scheduled runs the full check; notes still save; no locks left.
+- `lessonCorrectionBookingRealDb.integration.test.ts`: refused for the same instructor, student and car; lessons that only touch are fine; 20 rounds of a correction against a new booking, never both; an edit can't set a status; notes still save; no locks left.
 
 **Automated, frontend:** `cd frontend && npx vitest run corrections useLessonStatusActions` (also with `TZ=America/Los_Angeles`)
 
@@ -4087,6 +4087,21 @@ cd backend && npx vitest run lessonFeeCorrections lessonCorrectionBooking
 2. The same with the box unticked. **Pass looks like:** the lesson is completed and one fee is outstanding.
 3. The same as staff. **Pass looks like:** no box, only "The $50 no-show fee stays unpaid. An owner or admin can waive it."
 4. Cancel a lesson, book another student at that time with the same instructor, then correct the first to "Completed". **Pass looks like:** the dialog stays open and says who already has a lesson, and when.
+
+**The logbook, and a finished lesson is closed** (feat/lessons-in-the-logbook)
+
+Automated (needs `TEST_DATABASE_URL`): `cd backend && npx vitest run lessonLogbook`. Every kind of change, by the office and by the instructor, writes exactly one right line; nothing changed or a second press writes none; a line that fails undoes the change; marked names, phones, addresses and notes are in no line; another school; two people at once; every field on every finished status is refused.
+
+By hand (local fake data):
+5. Book a lesson, move it to another time, change its price, complete it, and correct it to "No-show". Then:
+   ```sql
+   SELECT a.created_at, u.email, a.action, a.old_value, a.new_value
+   FROM audit_log a LEFT JOIN users u ON u.id = a.actor_user_id
+   WHERE a.subject_type = 'lesson' ORDER BY a.created_at DESC LIMIT 10;
+   ```
+   **Pass looks like:** five lines, `lesson.booked`, `lesson.moved`, `lesson.details_changed`, `lesson.completed` and `lesson.corrected`, with your account, and no name, address or note in them.
+6. Open a completed lesson, change its note and save. **Pass looks like:** it saves, and the line says only `"changed": ["notes"]`.
+7. Open a scheduled lesson in two windows. Complete it in one, then change its price in the other and save. **Pass looks like:** "This lesson is completed, so only its note can be changed here. To change what happened, use Correct." The price is what it was.
 
 ### 2.147 Lessons Month: busy, to mark, room to book (redesign PR 5c)
 

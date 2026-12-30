@@ -110,12 +110,14 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: fees when a lesson is correcte
       expect((await s.fees(id)).map((f) => [f.reason, f.status])).toEqual([['Late cancellation', 'outstanding']]);
     });
 
-    it('a no-show put back on the schedule and then cancelled late: still one fee', async () => {
+    it('a scheduled lesson that has a fee already, cancelled late: still one fee', async () => {
       const s = await school({ windowHours: 24 * 400 });
       const soon = new Date(Date.now() + 5 * 86400_000).toISOString().slice(0, 10);
       const id = await lessonIn(s, 'scheduled', soon);
       await s.mark(id, 'no-show', { allowCorrection: false });
-      expect((await s.send('put', `/lessons/${id}`, 'owner', { status: 'scheduled' })).status).toBe(200);
+      // An edit could put a lesson back on the schedule until §107 closed that, so there may be some.
+      expect((await s.send('put', `/lessons/${id}`, 'owner', { status: 'scheduled' })).status).toBe(409);
+      await pool.query(`UPDATE lessons SET status = 'scheduled' WHERE id = $1`, [id]);
       expect((await s.mark(id, 'cancel', { allowCorrection: false })).status).toBe(200);
       expect((await s.fees(id)).map((f) => f.reason)).toEqual(['No-show']);
     });

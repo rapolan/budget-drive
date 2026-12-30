@@ -83,11 +83,13 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: a corrected lesson and its tim
         for (const res of [
           await s.mark(id, 'complete', { ...FIX, ...(status === 'no_show' && { waiveFee: true }) }),
           await s.mark(id, 'complete', FIX, 'staff'),
-          await s.send('put', `/lessons/${id}`, 'staff', { status: 'completed' }),
         ]) {
           expect(res.status).toBe(409);
           expect(res.body.error).toMatch(words);
         }
+        // An edit is refused before it comes to that.
+        const edit = await s.send('put', `/lessons/${id}`, 'staff', { status: 'completed' });
+        expect([edit.status, edit.body.error]).toEqual([409, expect.stringMatching(/use Correct/)]);
         expect(await s.everything()).toBe(before);
       }
       expect(outside.google).not.toHaveBeenCalled();
@@ -127,8 +129,8 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: a corrected lesson and its tim
       const id = await s.lesson({ instructorId: i, studentId: st, date: '2026-03-10', from: '12:00', to: '14:00', status: 'no_show' });
       await s.lesson({ instructorId: i, studentId: st, date: '2026-03-10', from: '14:15', to: '16:00', status: 'completed' });
       expect((await s.mark(id, 'complete', FIX)).status).toBe(200);
-      const viaEdit = await s.lesson({ instructorId: i, studentId: st, date: '2026-03-10', from: '09:00', to: '11:00', status: 'cancelled' });
-      expect((await s.send('put', `/lessons/${viaEdit}`, 'staff', { status: 'completed' })).status).toBe(200);
+      const cancelled = await s.lesson({ instructorId: i, studentId: st, date: '2026-03-10', from: '09:00', to: '11:00', status: 'cancelled' });
+      expect((await s.mark(cancelled, 'complete', FIX, 'staff')).status).toBe(200);
     });
 
     it('a lesson that never gave up its time is not checked', async () => {
@@ -152,9 +154,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: a corrected lesson and its tim
         const [i, st, st2] = [await s.instructor(), await s.student(), await s.student()];
         const id = await s.lesson({ instructorId: i, studentId: st, date: day(n), from: '12:00', to: '14:00', status: 'no_show' });
         const booking = () => book(s, { instructorId: i, studentId: st2, date: day(n), from: '13:00', to: '15:00' });
-        const correction = () => (n % 4 < 2
-          ? lessons.completeLesson(id, s.tenantId, s.users.owner, true)
-          : lessons.updateLesson(id, s.tenantId, { status: n % 4 === 2 ? 'scheduled' : 'completed' } as never));
+        const correction = () => lessons.completeLesson(id, s.tenantId, s.users.owner, true);
         // Sent 0 to 16 ms apart, so that each one gets there first in some rounds.
         const later = new Promise((done) => setTimeout(done, (n % 5) * 4));
         const results = await Promise.allSettled([booking(), later.then(correction)]);
@@ -195,77 +195,62 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: a corrected lesson and its tim
     });
   });
 
+  // An edit could do this until §107 closed a finished lesson: now nothing can.
   describe('back to scheduled', () => {
+    const put = (s: CorrectionSchool, id: string) => s.send('put', `/lessons/${id}`, 'staff', { status: 'scheduled' });
+
     it.each(['instructor', 'student', 'car'] as const)('the same %s has another lesson: refused, nothing changes', async (shared) => {
       const s = await school();
       const id = await taken(s, shared);
       const before = await s.everything();
-      const res = await s.send('put', `/lessons/${id}`, 'staff', { status: 'scheduled' });
-      expect(res.status).toBe(409);
-      expect(res.body.error).toMatch(/already has another lesson from 12:30 PM to 2:30 PM that day\./);
+      const res = await put(s, id);
+      expect([res.status, res.body.error]).toEqual([409, expect.stringMatching(/use Correct/)]);
       expect(await s.everything()).toBe(before);
     });
 
-    it('runs the whole booking check, not only overlap', async () => {
+    it('its time is free: refused too, and nothing changes', async () => {
       const s = await school();
-      const st = await s.student();
-      const put = (id: string) => s.send('put', `/lessons/${id}`, 'staff', { status: 'scheduled' });
-      const cases: Array<[string, string]> = [];
-
-      const closed = await s.instructor([{ from: '08:00', to: '09:00' }]);
-      cases.push([await s.lesson({ instructorId: closed, studentId: st, date: day(0), from: '12:00', to: '14:00', status: 'cancelled' }), 'outside_working_hours']);
-      const away = await s.instructor();
-      await s.timeOff({ instructorId: away, first: day(1), last: day(1) });
-      cases.push([await s.lesson({ instructorId: away, studentId: st, date: day(1), from: '12:00', to: '14:00', status: 'no_show' }), 'time_off']);
-      const tight = await s.instructor();
-      await s.lesson({ instructorId: tight, studentId: await s.student(), date: day(2), from: '14:10', to: '16:00' });
-      cases.push([await s.lesson({ instructorId: tight, studentId: st, date: day(2), from: '12:00', to: '14:00', status: 'cancelled' }), 'buffer_violation']);
-      const full = await s.instructor([{ from: '06:00', to: '22:00', max: 1 }]);
-      await s.lesson({ instructorId: full, studentId: await s.student(), date: day(3), from: '18:00', to: '20:00' });
-      cases.push([await s.lesson({ instructorId: full, studentId: st, date: day(3), from: '12:00', to: '14:00', status: 'no_show' }), 'capacity_reached']);
-
-      for (const [id, type] of cases) {
-        const res = await put(id);
-        expect([res.status, res.body.conflictType]).toEqual([409, type]);
+      for (const [n, status] of ['cancelled', 'no_show', 'completed'].entries()) {
+        const id = await s.lesson({ instructorId: await s.instructor(), studentId: await s.student(), date: day(n), from: '12:00', to: '14:00', status });
+        const before = await s.everything();
+        expect((await put(s, id)).status).toBe(409);
+        expect(await s.everything()).toBe(before);
       }
     });
 
-    it('free: allowed, and it does not trip over itself', async () => {
+    it('a cancel that gets in just before an edit is seen: the status is read under the lock', async () => {
       const s = await school();
-      await pool.query('UPDATE scheduling_settings SET default_max_students_per_day = 1 WHERE tenant_id = $1', [s.tenantId]);
-      const id = await s.lesson({ instructorId: await s.instructor(), studentId: await s.student(), date: day(0), from: '12:00', to: '14:00', status: 'cancelled' });
-      expect((await s.send('put', `/lessons/${id}`, 'staff', { status: 'scheduled' })).status).toBe(200);
-      expect((await s.row(id)).status).toBe('scheduled');
-    });
-
-    it('a cancel that gets in just before the edit is seen: the status is read under the lock', async () => {
-      const s = await school();
+      const linesBefore = await s.count('audit_log');
       for (let n = 0; n < ROUNDS; n++) {
-        const id = await taken(s, 'instructor', 'scheduled', day(n));
-        // The edit reads "scheduled"; the cancel commits first.
+        const id = await s.lesson({ instructorId: await s.instructor(), studentId: await s.student(), date: day(n), from: '12:00', to: '14:00' });
+        // The edit reads "scheduled"; the cancel commits first. In turn an edit
+        // that only takes the lesson's lock, and one that also takes the booking locks.
+        const body = n % 2 === 0 ? { cost: 99 } : { startTime: '15:00:00', endTime: '17:00:00' };
         const holder = await pool.connect();
         try {
           await holder.query('BEGIN');
           await holder.query(`UPDATE lessons SET status = 'cancelled' WHERE id = $1`, [id]);
-          const edit = lessons.updateLesson(id, s.tenantId, { status: 'scheduled' } as never).then(() => 200, (e) => e.statusCode ?? e.message);
+          const edit = lessons.updateLesson(id, s.tenantId, body as never, s.users.staff).then(() => 200, (e) => e.statusCode ?? e.message);
           await new Promise((r) => setTimeout(r, 25));
           await holder.query('COMMIT');
           expect(await edit).toBe(409);
         } finally {
           holder.release();
         }
-        expect((await s.row(id)).status).toBe('cancelled');
+        expect(await s.row(id)).toMatchObject({ status: 'cancelled', start: '12:00' });
       }
+      expect(await s.count('audit_log')).toBe(linesBefore);
     });
   });
 
-  it('notes and other fields can be changed on any lesson, whoever has its time', async () => {
+  it('the notes can be changed on any lesson, whoever has its time; the rest only while it is scheduled', async () => {
     const s = await school();
     for (const [n, status] of ['cancelled', 'no_show', 'completed', 'scheduled'].entries()) {
       const id = await taken(s, 'instructor', status, day(n));
       expect((await s.send('put', `/lessons/${id}`, 'staff', { notes: `note ${n}` })).status).toBe(200);
-      // An edit that sends the status it already has.
-      expect((await s.send('put', `/lessons/${id}`, 'staff', { status, lessonNumber: 3, cost: 10 })).status).toBe(200);
+      expect((await s.send('put', `/lessons/${id}`, 'staff', { lessonNumber: 3, cost: 10 })).status).toBe(status === 'scheduled' ? 200 : 409);
+      // Not even the status it already has.
+      expect((await s.send('put', `/lessons/${id}`, 'staff', { status })).status).toBe(status === 'scheduled' ? 400 : 409);
       expect(await s.row(id)).toMatchObject({ status, notes: `note ${n}` });
     }
   });

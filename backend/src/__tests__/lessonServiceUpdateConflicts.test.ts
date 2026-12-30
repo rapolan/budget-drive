@@ -82,16 +82,16 @@ describe('lessonService.updateLesson - scheduling conflict validation', () => {
     expect(mockValidateLessonBooking).toHaveBeenCalledTimes(1);
   });
 
-  it('editing only non-schedule fields (notes, status) skips the conflict check entirely', async () => {
+  it('editing only non-schedule fields (notes, price) skips the conflict check entirely', async () => {
     const { updateLesson } = await import('../services/lessonService');
 
     mockQuery
       .mockResolvedValueOnce(queryResult([existingLessonRow])) // fetch existing lesson
-      .mockResolvedValueOnce(queryResult([{ ...existingLessonRow, notes: 'Updated notes', status: 'completed' }])); // UPDATE ... RETURNING *
+      .mockResolvedValueOnce(queryResult([{ ...existingLessonRow, notes: 'Updated notes', cost: 60 }])); // UPDATE ... RETURNING *
 
     const result = await updateLesson(LESSON_ID, TENANT_ID, {
       notes: 'Updated notes',
-      status: 'completed',
+      cost: 60,
     } as any);
 
     expect(mockValidateLessonBooking).not.toHaveBeenCalled();

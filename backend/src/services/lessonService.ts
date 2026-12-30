@@ -9,6 +9,7 @@
 import { query, getClient } from '../config/database';
 import { computeBalance, loadEnrollmentBalances, round2, Queryable, poolQueryable } from './balanceService';
 import { recordAudit } from './auditService';
+import { LESSON_DATE_TEXT_SQL, logLessonBooked, logLessonEdited, logLessonMarked, type LessonForAudit } from './lessonAudit';
 import { Lesson, SchedulingConflict } from '../types';
 import { AppError } from '../middleware/errorHandler';
 import { ledger } from './Ledger';
@@ -103,6 +104,15 @@ const triggerStudentCalendarResync = (tenantId: string, studentId: string | null
 const toLesson = <T extends Lesson = Lesson>(row: Record<string, unknown>): T => {
   const lesson = keysToCamel(row) as T;
   return { ...lesson, countsAsDriving: countsAsDriving(lesson.lessonType) };
+};
+
+/** What a write on lessons gives back: toAudited reads it. */
+const RETURNING_LESSON = `RETURNING *, ${LESSON_DATE_TEXT_SQL}, (SELECT e.student_id FROM enrollments e WHERE e.id = lessons.enrollment_id) AS student_id`;
+
+/** The saved lesson twice: as the app gets it, and for its line in the logbook (§107). */
+const toAudited = (row: Record<string, unknown>): { lesson: Lesson; saved: LessonForAudit } => {
+  const { existing_date_text: _text, ...columns } = row;
+  return { lesson: toLesson(columns), saved: keysToCamel(row) as LessonForAudit };
 };
 
 /** "13:00", "13:00:00" -> "13:00" (start/end times are stored to the minute). */
@@ -834,7 +844,7 @@ const saveLesson = async (
       duration, lesson_number, lesson_type, cost, de_discount_applied, status, pickup_address, notes,
       created_by, updated_by
     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'scheduled', $13, $14, $15, $15)
-    RETURNING *, $16 AS student_id`,
+    RETURNING *, ${LESSON_DATE_TEXT_SQL}, $16 AS student_id`,
     [
       tenantId,
       enrollmentId,
@@ -855,7 +865,9 @@ const saveLesson = async (
     ]
   );
 
-  return toLesson(result.rows[0]);
+  const { lesson, saved } = toAudited(result.rows[0]);
+  await logLessonBooked(db, tenantId, userId, saved);
+  return lesson;
 };
 
 /** Paid while booking (§127), in the transaction of the lessons: they are saved together, or neither is. */
@@ -1330,6 +1342,29 @@ const assertNoOverlap = (overlaps: SchedulingConflict[], tenantId: string, lesso
   throw new AppError(overlaps.map((c) => c.message).join(' '), 409, overlaps);
 };
 
+const FINISHED_WORDS: Record<string, string> = { completed: 'completed', no_show: 'marked as a no-show', cancelled: 'cancelled' };
+
+/**
+ * What an edit may change (§107). A finished lesson is closed: only the
+ * office's notes. And what happened with a lesson is never set by an edit, only
+ * by completeLesson, noShowLesson and cancelLesson, with their own checks.
+ */
+const assertEditable = (lesson: Pick<Lesson, 'status' | 'lessonType'>, data: Partial<Lesson>): void => {
+  if (TERMINAL_LESSON_STATUSES.has(lesson.status)) {
+    const sent = Object.entries(data).filter(([field, value]) => field !== 'notes' && value !== undefined);
+    if (sent.length > 0) {
+      throw new AppError(
+        `This lesson is ${FINISHED_WORDS[lesson.status]}, so only its note can be changed here. To change what happened, use Correct.`,
+        409
+      );
+    }
+  }
+  if (data.status !== undefined && data.status !== null) {
+    throw new AppError('An edit can\'t change what happened with a lesson. Mark it completed, no-show or cancelled instead.', 400);
+  }
+  assertKind(data.lessonType, lesson.lessonType);
+};
+
 export const updateLesson = async (
   id: string,
   tenantId: string,
@@ -1348,7 +1383,9 @@ export const updateLesson = async (
       logger.warn('Lesson not found for update', { tenantId, lessonId: id });
       throw new AppError('Lesson not found', 404);
     }
-    assertKind(data.lessonType, existing.lessonType);
+    // Nothing makes a finished lesson unfinished, so a refusal here is final.
+    // Whether it may be saved is decided again below, with the row locked.
+    assertEditable(existing, data);
 
     const fields: string[] = [];
     const values: any[] = [];
@@ -1455,10 +1492,6 @@ export const updateLesson = async (
     fields.push(`lesson_number = $${paramCount++}`);
     values.push(data.lessonNumber);
   }
-  if (data.status !== undefined) {
-    fields.push(`status = $${paramCount++}`);
-    values.push(data.status);
-  }
   if (data.cost !== undefined) {
     fields.push(`cost = $${paramCount++}`);
     values.push(data.cost);
@@ -1509,26 +1542,34 @@ export const updateLesson = async (
       data.vehicleId !== undefined ||
       (data.studentId !== undefined && data.studentId !== existing.studentId);
 
-    // A cancelled or no-show lesson holds no time, so its time may be someone
-    // else's by now. Setting it back to scheduled needs the whole booking
-    // check; to completed only the overlap, because that is about the past
-    // (§107) - unless the same edit also moves the lesson.
-    const takesTime = data.status === 'scheduled' || data.status === 'completed';
     const moves =
       lessonWasMoved(existing, data) ||
       (data.vehicleId !== undefined && (data.vehicleId || null) !== (existing.vehicleId || null)) ||
       (data.studentId !== undefined && data.studentId !== existing.studentId);
 
-    const save = (db: Queryable) =>
-      db.query(
+    /** The lesson, locked until the transaction ends, if this edit may change it. */
+    const lockToEdit = async (db: Queryable): Promise<StoredLesson> => {
+      const current = await readStoredLesson(id, tenantId, db, true);
+      if (!current) throw new AppError('Lesson not found', 404);
+      assertEditable(current, data);
+      return current;
+    };
+    /** The edit and its line in the logbook. */
+    const save = async (db: Queryable, before: StoredLesson): Promise<Lesson> => {
+      const result = await db.query(
         `UPDATE lessons SET ${fields.join(', ')}
          WHERE id = $${paramCount} AND tenant_id = $${paramCount + 1}
-         RETURNING *, (SELECT e.student_id FROM enrollments e WHERE e.id = lessons.enrollment_id) AS student_id`,
+         ${RETURNING_LESSON}`,
         [...values, id, tenantId]
       );
+      if (result.rows.length === 0) throw new AppError('Lesson not found', 404);
+      const { lesson, saved } = toAudited(result.rows[0]);
+      await logLessonEdited(db, tenantId, userId, before, saved);
+      return lesson;
+    };
 
-    let result;
-    if (touchesSchedule || (takesTime && !holdsItsTime(existing.status))) {
+    let updatedLesson: Lesson;
+    if (touchesSchedule) {
       const mergedInstructorId = data.instructorId ?? existing.instructorId;
       const mergedStudentId = data.studentId ?? existing.studentId;
       // A move that names no car: the server decides, under the locks (§118).
@@ -1571,11 +1612,10 @@ export const updateLesson = async (
         vehicleIds: [...new Set([...carsToPickFrom, ...(mergedVehicleId ? [mergedVehicleId] : [])])],
       };
       // Same locks as createLesson, around the same check and the save.
-      result = await withBookingLocks(tenantId, lockTarget, async (db) => {
+      updatedLesson = await withBookingLocks(tenantId, lockTarget, async (db) => {
         // Everything above was worked out from `existing`. If another edit
         // got in first, start again from what is stored now.
-        const current = await readStoredLesson(id, tenantId, db, true);
-        if (!current) throw new AppError('Lesson not found', 404);
+        const current = await lockToEdit(db);
         if (!sameBooking(existing, current)) throw new LessonChangedSinceRead();
 
         if (picksCar) {
@@ -1589,49 +1629,26 @@ export const updateLesson = async (
           }
         }
 
-        const takesTimeBack = takesTime && !holdsItsTime(current.status);
-        const overlaps = takesTimeBack && !moves ? await findOverlaps(tenantId, lessonTime(current), db) : [];
-        if (takesTimeBack && !moves && data.status === 'completed') {
-          assertNoOverlap(overlaps, tenantId, id);
-        } else if (touchesSchedule || takesTimeBack) {
-          const { valid, conflicts } = await validateLessonBooking(
-            tenantId,
-            mergedInstructorId,
-            mergedStudentId,
-            // An own car was not looked at before §118. One that is in two lessons
-            // already must not stop a note on either of them from being saved.
-            namedOwnCar && !moves ? null : mergedVehicleId || null,
-            startDate,
-            endDate,
-            id,
-            db
-          );
-          // The overlaps check also covers an instructor's own car.
-          if (!valid || overlaps.length > 0) {
-            logger.warn('Scheduling conflict detected on lesson update', { tenantId, lessonId: id, conflicts });
-            // Named and with its times where we know it, else the check's own words.
-            const all = [...overlaps, ...conflicts.filter((c) => !overlaps.some((o) => o.type === c.type))];
-            throw new AppError('Scheduling conflict: ' + all.map((c) => c.message).join('; '), 409, all);
-          }
+        const { valid, conflicts } = await validateLessonBooking(
+          tenantId,
+          mergedInstructorId,
+          mergedStudentId,
+          // An own car was not looked at before §118. One that is in two lessons
+          // already must not stop a note on either of them from being saved.
+          namedOwnCar && !moves ? null : mergedVehicleId || null,
+          startDate,
+          endDate,
+          id,
+          db
+        );
+        if (!valid) {
+          logger.warn('Scheduling conflict detected on lesson update', { tenantId, lessonId: id, conflicts });
+          throw new AppError('Scheduling conflict: ' + conflicts.map((c) => c.message).join('; '), 409, conflicts);
         }
-        return save(db);
-      });
-    } else if (takesTime) {
-      // It held its time when it was read. If it no longer does, start again
-      // from what is stored now, and check.
-      result = await withTransaction(async (db) => {
-        const current = await readStoredLesson(id, tenantId, db, true);
-        if (!current) throw new AppError('Lesson not found', 404);
-        if (!holdsItsTime(current.status)) throw new LessonChangedSinceRead();
-        return save(db);
+        return save(db, current);
       });
     } else {
-      result = await save(poolQueryable);
-    }
-
-    if (result.rows.length === 0) {
-      logger.warn('Lesson not found for update', { tenantId, lessonId: id });
-      throw new AppError('Lesson not found', 404);
+      updatedLesson = await withTransaction(async (db) => save(db, await lockToEdit(db)));
     }
 
     logger.info('Lesson updated successfully', {
@@ -1639,8 +1656,6 @@ export const updateLesson = async (
       lessonId: id,
       updatedFields: Object.keys(data),
     });
-
-    const updatedLesson = toLesson(result.rows[0]);
 
     // A reassignment (instructorId changed) must also remove the lesson
     // from the PREVIOUS instructor's Google Calendar - otherwise they'd
@@ -1684,9 +1699,8 @@ export const updateLesson = async (
 // actions below (complete/no-show/cancel) - once a lesson has a terminal
 // status, correcting it means an explicit new action (allowCorrection),
 // not an accidental re-click of the same action silently overwriting a
-// previous reviewer's call. updateLesson's generic PUT /lessons/:id is
-// unaffected by this guard - it stays available for correcting other
-// fields (date/time/notes/etc) regardless of status.
+// previous reviewer's call. For an edit (updateLesson) such a lesson is
+// closed too, except for its notes: see assertEditable.
 const TERMINAL_LESSON_STATUSES = new Set(['completed', 'cancelled', 'no_show']);
 
 // `allowCorrection` deliberately bypasses the terminal-status guard - it's
@@ -1705,8 +1719,9 @@ interface MarkOptions {
  * status check, status change, fee and waiver in one transaction that holds
  * the lesson row, so two requests are always decided one after the other.
  * `change` writes the new status and decides the fee; `from` is the lesson as
- * locked. `changed: false` means it already had this status: nothing was
- * written, and the caller must send nothing.
+ * locked, and its line in the logbook is part of it (lessonAudit.ts).
+ * `changed: false` means it already had this status: nothing was written, and
+ * the caller must send nothing.
  *
  * Locks, always in this order: booking locks, student, enrollment, lesson,
  * fees. A fee's foreign keys lock the student and the enrollment; Drop student
@@ -1797,7 +1812,7 @@ export const completeLesson = async (
     // Completing a lesson never clears the student's outstanding fee flags
     // (§72): a fee stays outstanding until someone marks it paid or waives
     // it - here only when asked (waiveFeeAs).
-    const { lesson, changed } = await markLesson(id, tenantId, 'completed', { allowCorrection, waiveFeeAs }, async (db) => {
+    const { lesson, changed } = await markLesson(id, tenantId, 'completed', { allowCorrection, waiveFeeAs }, async (db, from) => {
       const result = await db.query(
         `UPDATE lessons
          SET status = 'completed',
@@ -1806,10 +1821,13 @@ export const completeLesson = async (
              reviewed_at = NOW(),
              cancel_reason = NULL
          WHERE id = $1 AND tenant_id = $2
-         RETURNING *, (SELECT e.student_id FROM enrollments e WHERE e.id = lessons.enrollment_id) AS student_id`,
+         ${RETURNING_LESSON}`,
         [id, tenantId, userId || null]
       );
-      return result.rows.length > 0 ? toLesson(result.rows[0]) : undefined;
+      if (result.rows.length === 0) return undefined;
+      const { lesson: marked, saved } = toAudited(result.rows[0]);
+      await logLessonMarked(db, tenantId, userId, from, saved);
+      return marked;
     });
     if (!changed) return lesson;
 
@@ -1836,7 +1854,7 @@ export const noShowLesson = async (
   logger.info('Marking lesson as no-show', { tenantId, lessonId: id, allowCorrection });
 
   try {
-    const { lesson, changed } = await markLesson(id, tenantId, 'no_show', { allowCorrection }, async (db) => {
+    const { lesson, changed } = await markLesson(id, tenantId, 'no_show', { allowCorrection }, async (db, from) => {
       const result = await db.query(
         `UPDATE lessons
          SET status = 'no_show',
@@ -1844,11 +1862,12 @@ export const noShowLesson = async (
              reviewed_at = NOW(),
              cancel_reason = NULL
          WHERE id = $1 AND tenant_id = $2
-         RETURNING *, (SELECT e.student_id FROM enrollments e WHERE e.id = lessons.enrollment_id) AS student_id`,
+         ${RETURNING_LESSON}`,
         [id, tenantId, userId || null]
       );
       if (result.rows.length === 0) return undefined;
-      const marked = toLesson(result.rows[0]);
+      const { lesson: marked, saved } = toAudited(result.rows[0]);
+      await logLessonMarked(db, tenantId, userId, from, saved);
 
       // Set an outstanding fee flag for this student, unless the lesson
       // already has a fee (createFeeFlag). A $0 Cancellation / No-Show Fee
@@ -1901,8 +1920,8 @@ export const noShowLesson = async (
  * The cancel write, shared by POST /lessons/:id/cancel (cancelLesson below)
  * and Close out (closeOutService, inside its transaction). Records who and
  * when (reviewed_by/reviewed_at); a close-out also links each lesson to its
- * close-out record, which holds the reason. Pass a transaction client to
- * run inside a transaction.
+ * close-out record, which holds the reason. Writes each lesson's line in the
+ * logbook (§107), so `db` must be the client of a transaction.
  */
 export async function markLessonsCancelled(
   db: Queryable,
@@ -1914,17 +1933,30 @@ export async function markLessonsCancelled(
   // cancel_reason (§71): set from this cancel - NULL when none was given
   // (an office cancel, or Close out), never left over from an earlier one.
   const result = await db.query(
-    `UPDATE lessons
+    `WITH before AS (
+       SELECT id, status AS status_before, cancel_reason AS cancel_reason_before
+       FROM lessons WHERE id = ANY($1::uuid[]) AND tenant_id = $2 FOR UPDATE
+     )
+     UPDATE lessons
      SET status = 'cancelled',
          reviewed_by = $3,
          reviewed_at = NOW(),
          close_out_id = COALESCE($4, close_out_id),
          cancel_reason = $5
-     WHERE id = ANY($1::uuid[]) AND tenant_id = $2
-     RETURNING *, (SELECT e.student_id FROM enrollments e WHERE e.id = lessons.enrollment_id) AS student_id`,
+     FROM before
+     WHERE lessons.id = before.id AND lessons.tenant_id = $2
+     RETURNING lessons.*, ${LESSON_DATE_TEXT_SQL}, before.status_before, before.cancel_reason_before,
+               (SELECT e.student_id FROM enrollments e WHERE e.id = lessons.enrollment_id) AS student_id`,
     [lessonIds, tenantId, audit.userId, audit.closeOutId, audit.cancelReason ?? null]
   );
-  return result.rows.map((row) => toLesson(row));
+  const cancelled: Lesson[] = [];
+  for (const { status_before: status, cancel_reason_before: cancelReason, ...row } of result.rows) {
+    const { lesson, saved } = toAudited(row);
+    // The cancel changes nothing else that the logbook keeps.
+    await logLessonMarked(db, tenantId, audit.userId, { ...saved, status, cancelReason }, saved);
+    cancelled.push(lesson);
+  }
+  return cancelled;
 }
 
 /**
