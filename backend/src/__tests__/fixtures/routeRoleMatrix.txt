@@ -60,6 +60,7 @@ O A - V I  GET /api/v1/instructors/:instructorId/fee-flags
 O A S V I  GET /api/v1/instructors/me
 O A S V -  GET /api/v1/lessons
 O A S V -  GET /api/v1/lessons/:id
+O A S - I  GET /api/v1/lessons/:id/instructor-note/versions
 O A S V -  GET /api/v1/lessons/date-range
 O A S V I  GET /api/v1/lessons/instructor/:instructorId
 O A S - -  GET /api/v1/lessons/numbers
@@ -155,6 +156,7 @@ O A - - -  POST /api/v1/instructors
 O A S - -  POST /api/v1/lessons
 O A S - I  POST /api/v1/lessons/:id/cancel
 O A S - I  POST /api/v1/lessons/:id/complete
+O - - - -  POST /api/v1/lessons/:id/instructor-note/versions/:versionId/remove-text
 O A S - I  POST /api/v1/lessons/:id/no-show
 O A S - -  POST /api/v1/lessons/several
 O A - - -  POST /api/v1/notifications/:id/retry

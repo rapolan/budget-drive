@@ -17,7 +17,7 @@ export interface CorrectionSchool extends BookingSchool {
   /** The instructor the instructor user signs in as. */
   mine: string;
   /** Sends a request as that role. */
-  send(method: 'post' | 'put' | 'get', path: string, role: Role, body?: object): request.Test;
+  send(method: 'post' | 'put' | 'get' | 'patch', path: string, role: Role, body?: object): request.Test;
   mark(lessonId: string, action: 'complete' | 'no-show' | 'cancel', body: object, role?: Role): request.Test;
   row(lessonId: string): Promise<{ status: string; reviewed_by: string | null; reviewed_at: Date | null; notes: string | null; start: string }>;
   fees(lessonId: string): Promise<Fee[]>;

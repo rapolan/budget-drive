@@ -24,6 +24,22 @@ export interface LessonSearchParams {
 /** `counts` are for the whole search, not only this page. */
 export type LessonSearchResult = PaginatedResponse<Lesson> & { counts: { comingUp: number; past: number } };
 
+export type NoteRemovalReason = 'private_information' | 'wrong_student' | 'other';
+
+/** One version of a lesson's after-lesson note. Days are the school's own, YYYY-MM-DD. */
+export interface NoteVersion {
+  id: string;
+  version: number;
+  kind: 'text' | 'cleared' | 'removed';
+  note: string | null;
+  writtenOn: string | null;
+  writtenByName: string | null;
+  removedOn: string | null;
+  removedByName: string | null;
+  removedReason: NoteRemovalReason | null;
+  isNewest: boolean;
+}
+
 export const lessonsApi = {
   // Every lesson of the school that fits: today and later first, then past
   // ones, newest first (docs/ARCHITECTURE.md §105).
@@ -146,6 +162,19 @@ export const lessonsApi = {
       `/lessons/${id}/instructor-note`,
       { instructorNote }
     );
+    return response.data;
+  },
+
+  // Every version of the after-lesson note, newest first (§72). Not for a viewer;
+  // an instructor gets the ones they wrote.
+  getNoteVersions: async (id: string) => {
+    const response = await apiClient.get<ApiResponse<NoteVersion[]>>(`/lessons/${id}/instructor-note/versions`);
+    return response.data;
+  },
+
+  // Removes the text of one version for good. The owner's alone.
+  removeNoteText: async (id: string, versionId: string, reason: NoteRemovalReason) => {
+    const response = await apiClient.post<ApiResponse<null>>(`/lessons/${id}/instructor-note/versions/${versionId}/remove-text`, { reason });
     return response.data;
   },
 

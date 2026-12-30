@@ -621,7 +621,7 @@ Against real seeded dev data (a real `instructors` row plus a hand-signed JWT ma
 **What is on it**, worked out in `utils/instructorDay.ts` from school wall-clock strings only (§7):
 
 - **The week, Sunday to Saturday**, with the lessons of each day (scheduled and completed; cancelled and no-show ones don't count). "Next week" shows the seven days after it: with a calendar week, tomorrow can be in the next one.
-- **One big card**: the lesson that is on ("Now, until 9:00 PM"), otherwise the first one still to come today. Two only when two lessons overlap. Its ring is the one of the lesson panel (`lessonPanelRing`), of the program this lesson is in. "Lesson 2 of 3": for a minor the 3 is the lessons done plus those to go (§122), for an adult the lessons booked. Ring and "Last time" come from the instructor's own roster (`GET /students/instructor/:id`), so a student they only cover for has neither.
+- **One big card**: the lesson that is on ("Now, until 9:00 PM"), otherwise the first one still to come today. Two only when two lessons overlap. Its ring is the one of the lesson panel (`lessonPanelRing`), of the program this lesson is in. "Lesson 2 of 3": for a minor the 3 is the lessons done plus those to go (§122), for an adult the lessons booked. Ring and "Last time" come from the instructor's own roster (`GET /students/instructor/:id`), and for a student they only cover for from the lesson itself ("What they know of the student" below).
 - **To mark**, amber: every lesson that ended and is still `scheduled`, the oldest first, also of earlier days. **Later today**, **Done today** and **Recently completed** (earlier days, while the note can be edited).
 - An older lesson that ends after midnight stays "Now" until it ends, on the day after it began.
 - Until a lesson begins it can't be finished, marked or cancelled here, as before.
@@ -633,8 +633,15 @@ What is sent is unchanged: complete with the note or `null`, no-show, cancel wit
 - A whitelist (`lessonContactForInstructor` in `utils/instructorStudentView.ts`): a new column can't slip through.
 - The main guardian only for a student under 18, in the school's time zone. No date of birth counts as under 18, as everywhere else. An adult's guardian is never sent.
 - Only while the lesson is `scheduled`, or `completed` and its note can still be edited (the same SQL, `instructorNoteWindowOpenSql`). Otherwise `contact` is `null`: cancelled, no-show, or older.
-- `getContactsForOwnLessons` asks for `instructor_id = the caller`, after the controller's 403 for anybody else's list. A lesson given to somebody else takes the number with it.
+- `getStudentsOfOwnLessons` asks for `instructor_id = the caller`, after the controller's 403 for anybody else's list. A lesson given to somebody else takes the number with it.
 - The office's answer from the same route has no `contact`; every other route is as it was.
+
+**What they know of the student (feat/note-history, agreed by Rob).** With `contact`, and within the same limits, comes `training: { progress, lastLessonNote: { date, note } | null }`, so an instructor who covers a lesson sees what the student's own instructor sees on Today: the ring, "Lesson 2 of 3" and "Last time".
+
+- A whitelist too (`lessonTrainingForInstructor`): of the progress only what a ring is drawn from. Still never: money, email, date of birth, permit number, the office's notes, or an older version of a note (§72).
+- The numbers are the ones of My Students (`getTrainingProgress` uses the same `attachProgress`). A lesson outside the student's current program has no ring.
+- `GET /lessons/student/:studentId/last-completed-note` ("Last time" in the lesson's window) answers a covering instructor too, when `excludeLessonId` is their own lesson of that student within the same limits (`teachesInOpenLesson`). Otherwise 403, as before.
+- Where the student is on the instructor's roster, the page uses the roster.
 
 The page never works out by itself who may be called: it offers the numbers it got. One number is a button with the name on it, two open a small menu, a missing one isn't offered. Directions is a link to Google Maps with the pickup address, which a phone opens in its maps app; no key.
 
@@ -2792,7 +2799,7 @@ The five roles, each enforced per route (`requireRole` / `allowRoles` on the rou
 
 **Instructor's view of a student** (`utils/instructorStudentView.ts`, applied at any depth, including guardians and enrollments):
 
-- **Shown:** name, phone, pickup address (the home address only when it *is* the pickup), permit status and expiry, minor flag, primary guardian's name and phone, training progress, the last completed lesson's after-lesson note.
+- **Shown:** name, phone, pickup address (the home address only when it *is* the pickup), permit status and expiry, minor flag, primary guardian's name and phone, training progress, the last completed lesson's after-lesson note (the newest version only).
 - **Hidden:** email, date of birth, home address, permit number, the office's `students.notes`, all money.
 - An unassigned student → 403 on the record, guardians and enrollments.
 
@@ -2814,10 +2821,21 @@ The five roles, each enforced per route (`requireRole` / `allowRoles` on the rou
 
 - **My Students → "Owed to you"** (top of the page): every fee owed to the instructor, outstanding first. Each row: name, lesson date, fee type, amount, status, the phone while outstanding, and "Paid to me" while outstanding. Nothing else about the student and no link to their record; an off-roster student (a substitute lesson, an unassigned enrollment) stays 403. Settled rows read "Paid to you Dec 5 (Zelle)", "Waived Dec 4", "Cleared (assumed paid)".
 - **My Students roster rows:** "Owes you $50 - late cancel, Dec 3" under the name; expanded, each outstanding fee with "Paid to me", then that student's fee history.
-- **Since feat/instructor-today (§28):** for a lesson they teach, also one they only cover, an instructor gets the student's phone, and for a student under 18 the main guardian's name and phone; nothing else about a student who isn't assigned to them.
+- **Since feat/instructor-today (§28):** for a lesson they teach, also one they only cover, an instructor gets the student's phone, and for a student under 18 the main guardian's name and phone. Since feat/note-history also that student's last after-lesson note with its date, and the hours done and needed. Nothing else about a student who isn't assigned to them.
 - **My Schedule** (Today since then, with new words): the owes-you line on that student's *next* scheduled lesson card only. Complete opens `CompleteLessonDialog` (optional note, "You can edit this for 7 days.", "Not yet" / "Mark completed"). Completed lessons can be opened from Completed Today, and a "Recently completed" card lists earlier completed lessons whose note is still editable. Both are new UI beyond the spec, added because otherwise a note couldn't be reached after the day of the lesson.
 
-**After-lesson note** (`lessons.instructor_note`, migration 013): written by the instructor on completing their own lesson (`POST /lessons/:id/complete { instructorNote }`) or with `PATCH /lessons/:id/instructor-note` within 7 days of `reviewed_at` in the school's time zone, only while the lesson is completed. Anyone else, or after the window → 403. Every write is audit-logged old → new. `lessons.notes` stays the office's booking note. The office sees the current lesson's note and the previous lesson's note in the lesson details panel. The instructor sees the last note on the next lesson and in My Students (assigned students only).
+**After-lesson note** (`lessons.instructor_note`, migration 013): written by the instructor on completing their own lesson (`POST /lessons/:id/complete { instructorNote }`) or with `PATCH /lessons/:id/instructor-note` within 7 days of `reviewed_at` in the school's time zone, only while the lesson is completed. Anyone else, or after the window → 403. Every write is a new version and one line in `audit_log`, without the text (see below). `lessons.notes` stays the office's booking note. The office sees the current lesson's note and the previous lesson's note in the lesson details panel. The instructor sees the last note on the next lesson, also one they cover (§28), and in My Students (assigned students only).
+
+**Every version of that note is kept** (feat/note-history, migration `018_lesson_note_versions.sql`). `lessons.instructor_note` is still the newest text, and what everything else reads. The table `lesson_note_versions` has each version: school, lesson, number, text (`NULL`: cleared), who and when; and for a removed text when, by whom and why. The code is `lessonNoteVersions.ts`.
+
+- Writing, changing or clearing a note adds a version, in the same transaction and with the lesson's row locked, so two saves at once are two versions. The same text again changes nothing: no version, no line, no calendar update.
+- **The database refuses** to change or delete a version, but for one step: its text is removed, once, with who, when and why. The versions go only when their lesson goes, through the foreign key. A student with a lesson can't be deleted in the app, as before.
+- **Filled once by the migration:** from the `lesson.instructor_note` lines of `audit_log`, which had the text until then; a text from before the first line, without name or date; and a note without a line from the lesson itself, without a name. No text twice in a row, and the newest is always the lesson's own.
+- If an older release of the app writes a note next to the new table (while a deploy is on its way, or after going back), the next read or write of that lesson's versions adds the missing one, with its date and without a name (`catchUp`).
+- **Who sees them:** `GET /lessons/:id/instructor-note/versions`. Owner, admin and staff: all. An instructor: the ones they wrote, of their own lesson. A viewer: 403, and the newest on the lesson as before. A covering instructor, a student or a parent never.
+- **On the screen** (`NoteHistory.tsx`: the lesson's window, the panel beside the day, the instructor's own lesson and the note's window): the newest text and, when there are any, "Earlier versions", which opens in place. A cleared note says "Note cleared on Dec 14 by ...".
+
+**Removing a text** (`POST /lessons/:id/instructor-note/versions/:versionId/remove-text { reason }`, owner only; `private_information`, `wrong_student` or `other`). For what should never have been written down. The text goes from the version, and from the lesson if it was the newest; the lesson then has no note and never falls back to an older version. The history says "Text removed on Dec 30 by ...". It can't be undone. The student's coming lessons in Google Calendar are updated, as after every note. The text can still be in: backups made before; `audit_log` lines from before migration 018, which can't be changed; and calendar events of lessons that are over, which aren't written again.
 
 **Instructor earnings.** `GET /instructors/:id/earnings`: the instructor's own copy is lessons, hours, hourly rate and their own fee flags, with no price, gross, net or revenue. Staff 403. The office page is renamed "Revenue from lessons", and so is the sidebar link, including the independent-school "My Earnings". A real pay calculation is a later PR.
 
@@ -2839,7 +2857,7 @@ The five roles, each enforced per route (`requireRole` / `allowRoles` on the rou
 1. **`users.identity_id`:** a random UUID per user, UNIQUE, and a trigger refuses any change, so it is stable and never reused.
 2. **`role_history`** (user, school, role, `started_at`, `ended_at`, `granted_by`): the current role is the open row, enforced by a partial unique index (one open row per user per school). A trigger on `user_tenant_memberships` closes the open row and opens a new one in the same transaction as every membership change, wherever it comes from, with the actor taken from `app.actor_user_id`, which the backend sets in the same statement through `auditService`'s `actorCte` (`set_config(..., true)`). Guard triggers allow only setting `ended_at` once (NULL → a time ≥ `started_at`). Any other UPDATE, any DELETE and TRUNCATE fail. Existing active members were backfilled with one open row each.
 3. **A role change still ends all that user's sessions** (`token_version` bump, §71; the #63 test is kept).
-4. **`audit_log`**: role changes, office and instructor "Paid to instructor" marks and undos, after-lesson note writes, and every change of a lesson (§107), each with who, what, when and old → new. UPDATE, DELETE and TRUNCATE are refused by triggers. No foreign keys, so rows outlive what they describe; `tenant_id` is on every row.
+4. **`audit_log`**: role changes, office and instructor "Paid to instructor" marks and undos, after-lesson notes (that one was written, changed, cleared or removed, without the text), and every change of a lesson (§107), each with who, what, when and old → new. UPDATE, DELETE and TRUNCATE are refused by triggers. No foreign keys, so rows outlive what they describe; `tenant_id` is on every row.
 
 **"Marked by" is tenant-scoped.** `users` is a global table, so `feeFlagService`'s `markedByName` lookups for `waived_by` and `instructor_paid_marked_by` now return a name only when that user belongs to the flag's school: a membership there (any status), or a `role_history` row there. `role_history` keeps a closed row after a removal, so a removed staff member's past marks still show their name. A user from another school gets no name. The `paid` branch was already scoped through the tenant-filtered payment.
 
@@ -4401,7 +4419,8 @@ Every change of a lesson writes one line in `audit_log` (§72), with `recordAudi
 - **Facts only, because a line can't be deleted:** `old_value` and `new_value` hold the date, start, end, duration, instructor, vehicle and enrollment id, type, number, price, status and cancel reason code. Never a name, a phone number, an address or the text of a note. An edit also has `changed`, the list of fields; the pickup address and the notes are only named there.
 - **No change, no line:** the same values saved again, a second press, or a correction to the result it already has.
 - `actor_user_id` is the signed-in user, `null` for the system itself.
-- The lines for the instructor's after-lesson note (`lesson.instructor_note`) and for fees are separate and unchanged. Completing with a note writes two lines: the lesson and the note.
+- The lines for fees are separate and unchanged, and so is having a line of its own for the instructor's after-lesson note: completing with a note writes two lines, the lesson and the note.
+- **`lesson.instructor_note` has no note text** (since feat/note-history): `old_value` is `null`, and `new_value` is `{ change, version }`, with `change` one of `written`, `changed`, `cleared`, `removed`, and for a removal the reason code. The texts are in `lesson_note_versions` (§72). Lines from before that have the old and the new text. They can't be changed or deleted, so a text removed later can still stand there; no screen shows them.
 - `created_at` is the moment the line is written (`clock_timestamp()`), not the start of its transaction, for every line in `audit_log`. Two people changing one record wait for each other, and their lines must read in that order.
 - **A new way to write to `lessons` must write its line too.** Lessons from before this have no lines about what happened to them earlier.
 

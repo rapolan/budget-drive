@@ -215,7 +215,7 @@ Even though it's only test data, you keep one verified, encrypted copy. The nigh
    & "$pg\psql.exe" -h localhost -p 5433 -U postgres -d old_db_check -c "SELECT (SELECT count(*) FROM schema_migrations) AS migrations, (SELECT count(*) FROM tenants) AS schools, (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM students) AS students;"
    & "$pg\dropdb.exe" -h localhost -p 5433 -U postgres old_db_check
    ```
-   **Pass:** no errors, `migrations` = 17 and `schools` = 3. If this fails, **stop here**. The old database is untouched, so nothing is lost; tell me what you saw.
+   **Pass:** no errors, `migrations` = 18 and `schools` = 3. If this fails, **stop here**. The old database is untouched, so nothing is lost; tell me what you saw.
 
 9. **[YOUR LAPTOP] Encrypt it for the archive** (same window):
    ```powershell
@@ -266,7 +266,7 @@ The tables and your school are created now, while the live app is still on the o
     ```powershell
     npm run migrate
     ```
-    **Pass:** `✅ Migration run complete: 17 newly applied, 0 already up to date.` (one per file in `backend/database/migrations`, `001` to `017`). Run it again. **Pass:** `0 newly applied, 17 already up to date.` If you see an error about SSL or a refused connection, stop and tell me.
+    **Pass:** `✅ Migration run complete: 18 newly applied, 0 already up to date.` (one per file in `backend/database/migrations`, `001` to `018`). Run it again. **Pass:** `0 newly applied, 18 already up to date.` If you see an error about SSL or a refused connection, stop and tell me.
 
 16. **[YOUR LAPTOP] Create your school and owner account** (same window):
     ```powershell
@@ -294,7 +294,7 @@ The tables and your school are created now, while the live app is still on the o
 
 ### Part 4: Switch the live app to the new database (about 15 minutes)
 
-19. **[RAILWAY] Check the backend's deploy settings** (look only, change nothing): `budget-drive-Backend` → **Settings** → **Deploy**. **Pre-deploy Command** is `npm run migrate` and **Start Command** is `npm start`. So every deploy first migrates whichever database the `DB_*` variables point at. On `Postgres-live` it will report `0 newly applied, 17 already up to date`.
+19. **[RAILWAY] Check the backend's deploy settings** (look only, change nothing): `budget-drive-Backend` → **Settings** → **Deploy**. **Pre-deploy Command** is `npm run migrate` and **Start Command** is `npm start`. So every deploy first migrates whichever database the `DB_*` variables point at. On `Postgres-live` it will report `0 newly applied, 18 already up to date`.
 
 20. **[RAILWAY] Change the backend's variables.** `budget-drive-Backend` → **Variables**. For each of the 11 variables from step 4, click its **⋮** → **Edit**, and replace `Postgres` with `Postgres-live` inside the braces, keeping everything after the dot. In the editor, type `${{` and pick **Postgres-live**, then the same field:
 
@@ -317,7 +317,7 @@ The tables and your school are created now, while the live app is still on the o
     Railway now shows the changes as **staged** (not live yet).
 
 21. **[RAILWAY] Deploy.** Click **Deploy** (or **Apply changes**) at the top. Wait for the new `budget-drive-Backend` deployment to show **Active** (a couple of minutes). Open it → **Logs**:
-    - the pre-deploy step shows `0 newly applied, 17 already up to date`;
+    - the pre-deploy step shows `0 newly applied, 18 already up to date`;
     - the startup banner shows **`Email: OFF`**, with no `WARNING:` line;
     - no error mentioning the database or `JWT_SECRET`.
 
@@ -385,7 +385,7 @@ The tables and your school are created now, while the live app is still on the o
 
     Any other step: see §8.1.
 
-31. **[YOUR LAPTOP] Prove the new backup restores:** do the monthly restore test (§8.4) with today's file. **Pass:** `migrations` = 17, `schools` = 1, `users` = 1 (just you, unless you've invited staff), `students` = 0 or more (0 is fine on go-live day; otherwise exactly the real students entered so far), `payments` = 0 or the real payments recorded so far, `certificates` = 0.
+31. **[YOUR LAPTOP] Prove the new backup restores:** do the monthly restore test (§8.4) with today's file. **Pass:** `migrations` = 18, `schools` = 1, `users` = 1 (just you, unless you've invited staff), `students` = 0 or more (0 is fine on go-live day; otherwise exactly the real students entered so far), `payments` = 0 or the real payments recorded so far, `certificates` = 0.
 
 32. **[HEALTHCHECKS] Next morning:** the check is still green after the normal 10:00 UTC run. From now on, do the monthly restore test (§8.4) and a monthly manual backup (§8.3); put both in your calendar.
 
@@ -395,7 +395,7 @@ Use this if, after Part 4, the health page says `unreachable`, you can't log in,
 
 1. **[RAILWAY]** `budget-drive-Backend` → **Variables**: set the 11 variables back to the exact `${{Postgres.…}}` text in your **"BDP go-live rollback"** note (step 4), i.e. `Postgres-live` → `Postgres` again. **Leave the new `JWT_SECRET`**: it works with either database, and everyone just logs in again.
 2. **[RAILWAY]** If you already did step 29: `bdp-backup` → `DATABASE_URL` back to `${{Postgres.DATABASE_URL}}`.
-3. **[RAILWAY] Deploy**, and wait for **Active**. The pre-deploy log shows `0 newly applied, 17 already up to date` (the old database is already fully migrated).
+3. **[RAILWAY] Deploy**, and wait for **Active**. The pre-deploy log shows `0 newly applied, 18 already up to date` (the old database is already fully migrated).
 4. **[BROWSER]** `/health` shows `"database": "healthy"`. Log in with your **old** test login: the owner account you made in step 16 exists only in `Postgres-live`.
 5. If `bdp-backup` was switched, do **Run now** and check it's green again.
 6. Leave `Postgres-live` as it is (don't delete it), and tell me exactly what you saw. We fix the cause and redo Part 4 onward. Parts 1-3 don't need repeating.
@@ -593,7 +593,7 @@ Proves the newest nightly file opens and contains your data. It uses **only** yo
    ```
    `createdb`, `pg_restore` and `psql` ask for your **local** Postgres password (the one you chose when you installed Postgres 18 on this laptop, not Railway's).
 
-   **Pass:** no errors; `migrations` equals the number of files in `backend/database/migrations` (17 today, `001` to `017`); `schools` = 1; `users` at least 1; and students, payments and certificates look like what you see in the app (0 students is fine for a school that has none yet).
+   **Pass:** no errors; `migrations` equals the number of files in `backend/database/migrations` (18 today, `001` to `018`); `schools` = 1; `users` at least 1; and students, payments and certificates look like what you see in the app (0 students is fine for a school that has none yet).
 4. **Clean up** (always, even if it failed):
    ```powershell
    & "$pg\dropdb.exe" -h localhost -p 5433 -U postgres restore_check
@@ -705,7 +705,7 @@ Nothing to change in Railway. Merging deploys the backend as usual: pre-deploy `
    - No more `npm warn EBADENGINE` lines for `@googleapis/calendar`, `google-auth-library`, `gcp-metadata`, `google-logging-utils` or `googleapis-common`.
    - An `npm warn install-scripts ... bcrypt@6.0.0` line is expected and harmless (ARCHITECTURE.md §80).
 3. **[RAILWAY] Check the deploy log.** **Deploy Logs**:
-   - the pre-deploy step shows `0 newly applied, 17 already up to date`;
+   - the pre-deploy step shows `0 newly applied, 18 already up to date`;
    - the startup banner shows `Email: OFF`;
    - no error mentioning the database, `JWT_SECRET`, `bcrypt` or a `DeprecationWarning`.
 4. **[BROWSER] Health page:** `https://budget-drive-backend-production.up.railway.app/health` shows `"status": "UP"` and `"database": "healthy"`.
@@ -911,7 +911,7 @@ Railway only creates a service's public address after its first deploy (until th
 2. **[RAILWAY] First deploy.** Review the staged changes (banner at the top → **Details**). Check the environment menu says **staging** and the list shows only `Postgres-staging`, `staging-backend`, `staging-frontend`. **Deploy**. A failed or half-working deploy here is harmless: the address variables aren't set yet, and nobody uses staging.
 3. **[RAILWAY] Generate the addresses.** `staging-backend` → **Settings** → **Networking** → **Public Networking** → **Generate Domain** → port **8080**. `staging-frontend` → the same → port **4173**. **Never on `Postgres-staging`**: the database stays private. Note both addresses (`https://...up.railway.app`). If the frontend still shows "Public domain will be generated" or no address, deploy it once more and press **Generate Domain** again.
 4. **[RAILWAY] Fill in the address variables** (§12.2): `ALLOWED_ORIGINS` and `FRONTEND_URL` on the backend (the frontend address); `VITE_API_URL` and `BDP_API_ORIGIN` on the frontend (the backend address). `GOOGLE_OAUTH_REDIRECT_URI` comes later, in §12.4. Check the counts in §12.2. **Deploy** again.
-5. **[RAILWAY] Check the backend's Deploy Logs:** the pre-deploy step `17 newly applied` on the first deploy (a fresh database; later deploys say 0), then `App environment: staging - TEST COPY, practice data only` and `Email: OFF`.
+5. **[RAILWAY] Check the backend's Deploy Logs:** the pre-deploy step `18 newly applied` on the first deploy (a fresh database; later deploys say 0), then `App environment: staging - TEST COPY, practice data only` and `Email: OFF`.
 6. **[YOUR LAPTOP] Load the practice data.** In PowerShell (Railway CLI, already installed), from any folder. The first time, link the CLI to staging:
 
    ```powershell

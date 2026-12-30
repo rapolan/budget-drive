@@ -824,8 +824,8 @@ describe('real-Postgres: roles model (feat/roles-model, §72)', () => {
       expect(audit[1]).toMatchObject({
         action: 'lesson.instructor_note',
         actor_user_id: s.instructorUser,
-        old_value: { instructorNote: null },
-        new_value: { instructorNote: 'Great lane changes; work on parking.' },
+        old_value: null,
+        new_value: { change: 'written', version: 1 },
       });
     });
 
@@ -840,7 +840,7 @@ describe('real-Postgres: roles model (feat/roles-model, §72)', () => {
       expect(await school()).toEqual(before);
     });
 
-    it('edit on day 6 -> 200 and logged old -> new; day 8 -> 403 with nothing changed', async () => {
+    it('edit on day 6 -> 200 and logged, without the text; day 8 -> 403 with nothing changed', async () => {
       if (!TEST_DATABASE_URL) return;
       const lesson = await makeLesson(s.tid, s.assigned.enrollmentId, s.mine, '2026-11-25');
       await setReviewedDaysAgo(lesson, 6);
@@ -852,7 +852,7 @@ describe('real-Postgres: roles model (feat/roles-model, §72)', () => {
       expect(await editable()).toBe(true);
       const day6 = await call('patch', `/lessons/${lesson}/instructor-note`, s.instructorUser, 'instructor', { instructorNote: 'second' });
       expect(day6.status).toBe(200);
-      expect((await auditFor(lesson)).at(-1)).toMatchObject({ old_value: { instructorNote: 'first' }, new_value: { instructorNote: 'second' } });
+      expect((await auditFor(lesson)).at(-1)).toMatchObject({ old_value: null, new_value: { change: 'changed', version: 2 } });
 
       await setReviewedDaysAgo(lesson, 8);
       expect(await editable()).toBe(false);

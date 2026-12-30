@@ -201,6 +201,12 @@ export interface StudentProgress {
   needsDateOfBirth: boolean;
 }
 
+/** What a ring is drawn from. */
+export type RingProgress = Pick<
+  StudentProgress,
+  'track' | 'hoursCompleted' | 'hoursRequired' | 'lessonsCompleted' | 'lessonsToDo' | 'lessonsRequired' | 'percentComplete'
+>;
+
 // A student as an INSTRUCTOR sees one (§72) - the backend's whitelist
 // (backend/src/utils/instructorStudentView.ts), for their assigned students
 // only. No email, date of birth, home address (unless it is the pickup),
@@ -708,6 +714,12 @@ export interface Lesson {
   contact?: {
     studentPhone: string | null;
     guardian: { firstName: string | null; lastName: string | null; phone: string | null } | null;
+  } | null;
+  // With it, and null when it is: the student's last note and hours, also of a
+  // student this instructor only covers for.
+  training?: {
+    progress: RingProgress | null;
+    lastLessonNote: { date: string; note: string } | null;
   } | null;
   completionVerified: boolean;
   googleCalendarEventId?: string;

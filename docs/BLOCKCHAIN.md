@@ -20,11 +20,11 @@ Decided by Rob, December 29, 2026, for the whole app.
 
 | Records | Today |
 |---|---|
-| `audit_log`, `role_history`, `approval_requests`, `payment_adjustments`, `student_close_outs`, `balance_write_offs`, `certificates`, `other_school_hours`, certificate stock | Locked by the database: triggers refuse a change or a delete. Where a record has a next step (a request is decided, a role ends, a certificate is voided, an entry is removed, a serial is handed out), only that step is allowed |
+| `audit_log`, `role_history`, `approval_requests`, `payment_adjustments`, `student_close_outs`, `balance_write_offs`, `certificates`, `other_school_hours`, `lesson_note_versions`, certificate stock | Locked by the database: triggers refuse a change or a delete. Where a record has a next step (a request is decided, a role ends, a certificate is voided, an entry is removed, the text of a note is removed, a serial is handed out), only that step is allowed |
 | Payments | Locked only by the app: amount, date, method, status and transaction id of a confirmed payment can't be edited. A new payment writes no `audit_log` line |
 | Lessons | Marking, correcting, moving and cancelling write no `audit_log` line, and `PUT /lessons/:id` still accepts changes to a finished lesson. In progress |
 | `enrollments.completion_hash`, `students.archive_hash` | No salt |
-| `lesson.instructor_note` lines in `audit_log` | Have the text of the instructor's note, from before these rules. Such a line can't be deleted. Open question for Rob |
+| `lesson.instructor_note` lines in `audit_log` | Answered by Rob: new lines have no note text, only that a note was written, changed, cleared or removed. The texts are in `lesson_note_versions`, where the owner can remove one. Lines from before that keep the text: they can't be changed or deleted. A chain over `audit_log` includes them, so only their salted fingerprint may ever leave the database (rule 5) |
 
 ### Planned, not built
 

@@ -17,9 +17,10 @@
  * payment arrangements).
  *
  * Only for the instructor's ASSIGNED students - the controllers refuse
- * anyone else's with 403 before this runs. The one thing they get of a student
- * who isn't theirs is who to call about a lesson they teach
- * (lessonContactForInstructor, §28).
+ * anyone else's with 403 before this runs. Of a student who isn't theirs they
+ * get two things, for a lesson they teach (§28): who to call
+ * (lessonContactForInstructor), and the last note and the hours
+ * (lessonTrainingForInstructor).
  */
 
 import type { Student, StudentProgress } from '../types';
@@ -219,5 +220,36 @@ export function lessonContactForInstructor(
     guardian: guardian
       ? { firstName: guardian.firstName ?? null, lastName: guardian.lastName ?? null, phone: guardian.phone?.trim() || null }
       : null,
+  };
+}
+
+/** What an instructor needs to know to teach a student, also one they only cover (docs/ARCHITECTURE.md §28). */
+export interface InstructorLessonTraining {
+  /** For the ring. null: the lesson isn't in the student's current program. */
+  progress: Pick<
+    StudentProgress,
+    'track' | 'hoursCompleted' | 'hoursRequired' | 'lessonsCompleted' | 'lessonsToDo' | 'lessonsRequired' | 'percentComplete'
+  > | null;
+  lastLessonNote: { date: string; note: string } | null;
+}
+
+/** A WHITELIST, as above. */
+export function lessonTrainingForInstructor(
+  progress: StudentProgress | undefined,
+  lastLesson: { date: string; instructorNote: string | null } | undefined
+): InstructorLessonTraining {
+  return {
+    progress: progress
+      ? {
+          track: progress.track,
+          hoursCompleted: progress.hoursCompleted,
+          hoursRequired: progress.hoursRequired,
+          lessonsCompleted: progress.lessonsCompleted,
+          lessonsToDo: progress.lessonsToDo,
+          lessonsRequired: progress.lessonsRequired,
+          percentComplete: progress.percentComplete,
+        }
+      : null,
+    lastLessonNote: lastLesson?.instructorNote ? { date: lastLesson.date, note: lastLesson.instructorNote } : null,
   };
 }

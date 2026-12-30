@@ -215,15 +215,17 @@ describe('student re-sync after the after-lesson note is saved', () => {
           { instructor_id: INSTRUCTOR_ID, status: 'completed', instructor_note: null, within_window: true, student_id: STUDENT_ID },
         ])
       ) // SELECT ... FOR UPDATE
-      .mockResolvedValueOnce(queryResult([{ id: LESSON_ID, instructor_note: 'Lane changes next', instructor_note_updated_at: new Date() }])) // UPDATE
+      .mockResolvedValueOnce(queryResult([])) // a version the table missed: none
+      .mockResolvedValueOnce(queryResult([{ version: 1 }])) // INSERT the version
       .mockResolvedValueOnce(queryResult([])) // audit_log
+      .mockResolvedValueOnce(queryResult([{ id: LESSON_ID, instructor_note: 'Lane changes next', instructor_note_updated_at: new Date() }])) // UPDATE
       .mockResolvedValueOnce(queryResult([])); // COMMIT
     const { writeInstructorNote } = await import('../services/lessonService');
 
     await writeInstructorNote(LESSON_ID, TENANT_ID, { userId: 'user-1', instructorId: INSTRUCTOR_ID }, 'Lane changes next');
 
     expect(mockQueueStudentCalendarResync).toHaveBeenCalledWith(TENANT_ID, STUDENT_ID);
-    const commitOrder = mockClientQuery.mock.invocationCallOrder[4];
+    const commitOrder = mockClientQuery.mock.invocationCallOrder[6];
     expect(mockQueueStudentCalendarResync.mock.invocationCallOrder[0]).toBeGreaterThan(commitOrder);
   });
 

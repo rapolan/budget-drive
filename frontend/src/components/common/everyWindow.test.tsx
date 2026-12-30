@@ -13,6 +13,7 @@ import { StudentFeeHistory } from '@/components/fees/StudentFeeHistory';
 import { LessonSummary } from '@/components/home/LessonSummary';
 import { MarkLessonDialog, type MarkRequest } from '@/components/home/MarkLessonDialog';
 import { InstructorModal } from '@/components/instructors/InstructorModal';
+import { RemoveNoteTextWindow } from '@/components/lessons/NoteHistory';
 import { LessonDetailsPanel } from '@/components/lessons/LessonDetailsPanel';
 import { PaidToMeDialog } from '@/components/instructors/PaidToMeDialog';
 import { InstructorLessonDetail } from '@/components/instructors/InstructorLessonDetail';
@@ -299,6 +300,12 @@ const WINDOWS: Record<string, Case> = {
     name: 'Edit note', says: ['Sam Student', "The office and the student's next instructor see this."], save: 'Save note',
     edit: () => type('edit-after-lesson-note', 'New note'), kept: () => expect(field('edit-after-lesson-note')).toHaveValue('New note'),
     request: ['PATCH /lessons/l-1/instructor-note', { instructorNote: 'New note' }],
+  },
+  'Remove the text of a note': {
+    drawn: (close) => <RemoveNoteTextWindow lessonId="l-1" version={{ id: 'v-1', version: 1, kind: 'text', note: 'Old note', writtenOn: TODAY, writtenByName: 'Dana Kim', removedOn: null, removedByName: null, removedReason: null, isNewest: true }} written="Dec 30, Dana Kim" onClose={close} />,
+    name: 'Remove this text?', cancel: 'Keep it', save: 'Remove text', red: true, says: ['Old note', "This can't be undone.", 'Private information', 'Wrong student', 'Other'],
+    edit: () => fireEvent.click(screen.getByRole('radio', { name: 'Wrong student' })), kept: () => expect(screen.getByRole('radio', { name: 'Wrong student' })).toBeChecked(),
+    request: ['POST /lessons/l-1/instructor-note/versions/v-1/remove-text', { reason: 'wrong_student' }],
   },
   "Lesson details, the instructor's": {
     drawn: (close) => <InstructorLessonDetail lesson={{ ...lessonToday, notes: 'Bring glasses' } as unknown as React.ComponentProps<typeof InstructorLessonDetail>['lesson']} studentName="Sam Student" onClose={close} />,

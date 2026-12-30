@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { lessonsApi } from '@/api';
 import type { FeeFlagForInstructor } from '@/api/feeFlags';
 import { GlassWindow, WindowCard } from '@/components/common/GlassWindow';
+import { NoteHistory, useNoteHistory } from '@/components/lessons/NoteHistory';
 import type { Lesson } from '@/types';
 import { hoursOf } from '@/utils/instructorDay';
 import { formatShortDate } from '@/utils/timeFormat';
@@ -19,10 +20,11 @@ interface InstructorLessonDetailProps {
 
 const STATUS: Record<Lesson['status'], string> = { scheduled: 'Scheduled', completed: 'Completed', cancelled: 'Cancelled', no_show: 'No-show' };
 
-const Fact: React.FC<{ name: string; children: React.ReactNode }> = ({ name, children }) => (
+const Fact: React.FC<{ name: string; children: React.ReactNode; below?: React.ReactNode }> = ({ name, children, below }) => (
   <div>
     <dt className="text-sm text-tx-secondary">{name}</dt>
     <dd className="whitespace-pre-wrap break-words text-tx-primary [overflow-wrap:anywhere]">{children}</dd>
+    {below && <dd className="empty:hidden">{below}</dd>}
   </div>
 );
 
@@ -30,16 +32,17 @@ const Fact: React.FC<{ name: string; children: React.ReactNode }> = ({ name, chi
 // for the day, unlike the office's LessonDetailsPanel. It only shows: the note
 // has its own window (today/LessonNoteWindow).
 export const InstructorLessonDetail: React.FC<InstructorLessonDetailProps> = ({ lesson, studentName, feeFlags, onClose }) => {
-  // The student's previous after-lesson note (before this lesson) - only
-  // returned for a student assigned to this instructor.
+  // The student's previous after-lesson note (before this lesson) - returned for
+  // a student assigned to this instructor, and for a lesson they cover (§28).
   const { data: lastNoteData } = useQuery({
     queryKey: ['last-completed-note', lesson.studentId, lesson.id],
     queryFn: () => lessonsApi.getLastCompletedNoteByStudent(lesson.studentId, lesson.id),
-    // A student no longer assigned to this instructor is a 403 - nothing
-    // to show, and nothing to retry.
+    // Once such a lesson is over for good it is a 403 - nothing to show, and
+    // nothing to retry.
     retry: false,
   });
   const lastNote = lastNoteData?.data;
+  const { note, versions } = useNoteHistory(lesson);
 
   return (
     <GlassWindow title="Lesson details" onClose={onClose} justShows>
@@ -52,7 +55,9 @@ export const InstructorLessonDetail: React.FC<InstructorLessonDetailProps> = ({ 
           {lesson.vehicleId && <Fact name="Car">Vehicle assigned</Fact>}
           {lesson.notes && <Fact name="Note from the office">{lesson.notes}</Fact>}
           {lastNote?.instructorNote && <Fact name={`Last time, ${formatShortDate(lastNote.date)}`}>{lastNote.instructorNote}</Fact>}
-          {lesson.status === 'completed' && <Fact name="After-lesson note">{lesson.instructorNote || 'No note.'}</Fact>}
+          {lesson.status === 'completed' && (
+            <Fact name="After-lesson note" below={<NoteHistory lessonId={lesson.id} versions={versions} />}>{note || (versions.length === 0 ? 'No note.' : null)}</Fact>
+          )}
           <Fact name="Status">{STATUS[lesson.status]}</Fact>
         </dl>
       </WindowCard>

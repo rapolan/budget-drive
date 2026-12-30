@@ -6,6 +6,7 @@ import { ProgressRing } from '@/components/students/overview/ProgressRing';
 import type { Lesson, Student, StudentProgress, Vehicle } from '@/types';
 import { cancelReasonLabel } from '@/utils/cancelReasons';
 import { LessonAudit } from './LessonAudit';
+import { NoteHistory, useNoteHistory } from './NoteHistory';
 import { notCounted, olderKind } from '@/utils/lessonKind';
 import { formatMoney } from '@/utils/moneyFormat';
 import { lessonPanelRing } from '@/utils/studentCards';
@@ -91,6 +92,7 @@ export const LessonBesidePanel: React.FC<LessonBesidePanelProps> = ({
   const reason = lesson.status === 'cancelled' ? cancelReasonLabel(lesson.cancelReason) : null;
   const upcoming = lesson.status === 'scheduled' && !ended;
   const second = '!text-tx-primary';
+  const noteHistory = useNoteHistory(lesson);
 
   return (
     <div className="page-card p-5 shadow-[0_12px_32px_rgba(11,18,32,0.12)]">
@@ -136,7 +138,12 @@ export const LessonBesidePanel: React.FC<LessonBesidePanelProps> = ({
 
             <div className="space-y-2 border-t border-edge pt-4 text-sm text-tx-secondary empty:hidden">
               {lesson.notes && <Note title="For the instructor">{lesson.notes}</Note>}
-              {lesson.instructorNote && <Note title="After the lesson">{lesson.instructorNote}</Note>}
+              {(noteHistory.note || noteHistory.versions.length > 0) && (
+                <div>
+                  <Note title="After the lesson">{noteHistory.note ?? ''}</Note>
+                  <NoteHistory lessonId={lesson.id} versions={noteHistory.versions} />
+                </div>
+              )}
               {lastNote?.instructorNote && <Note title="Last note" date={lastNote.date}>{lastNote.instructorNote}</Note>}
               {lastNote?.notes && (
                 <Note title={lastNote.instructorNote ? 'Last booking note' : 'Last note'} date={lastNote.date}>{lastNote.notes}</Note>
@@ -170,7 +177,7 @@ export const LessonBesidePanel: React.FC<LessonBesidePanelProps> = ({
 };
 
 const Note: React.FC<{ title: string; date?: string; children: string }> = ({ title, date, children }) => (
-  <p className="whitespace-pre-wrap break-words">
+  <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
     <span className="font-semibold text-tx-primary" title={date && formatShortDate(date)}>{title}:</span> {children}
   </p>
 );

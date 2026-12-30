@@ -8,11 +8,11 @@
 
 import { query, getClient } from '../config/database';
 import { computeBalance, loadEnrollmentBalances, round2, Queryable, poolQueryable } from './balanceService';
-import { recordAudit } from './auditService';
 import { LESSON_DATE_TEXT_SQL, logLessonBooked, logLessonEdited, logLessonMarked, type LessonForAudit } from './lessonAudit';
 import { Lesson, SchedulingConflict } from '../types';
 import { AppError } from '../middleware/errorHandler';
 import { ledger } from './Ledger';
+import { saveNoteVersion } from './lessonNoteVersions';
 import lessonInviteService from './lessonInviteService';
 import { validateLessonBooking, findOverlaps } from './schedulingService';
 import { COMMIT_UNKNOWN, withBookingLocks, withTransaction, type BookingLockTarget } from './bookingLocks';
@@ -23,7 +23,14 @@ import { getTenantSettings } from './tenantService';
 import { keysToCamel } from '../utils/caseConversion';
 import { countsAsDriving, countsAsDrivingSql } from '../utils/drivingLessons';
 import { type CancelReason, cancelReasonWaivesFee } from '../utils/cancelReasons';
-import { lessonContactForInstructor, needsGuardianContact, type InstructorLessonContact } from '../utils/instructorStudentView';
+import {
+  lessonContactForInstructor,
+  lessonTrainingForInstructor,
+  needsGuardianContact,
+  type InstructorLessonContact,
+  type InstructorLessonTraining,
+} from '../utils/instructorStudentView';
+import { getTrainingProgress } from './studentService';
 import { getGuardiansForStudentsBatch } from './studentGuardianService';
 import { createLogger } from '../utils/logger';
 import * as notificationService from './notificationService';
@@ -380,8 +387,9 @@ const instructorNoteWindowOpenSql = (alias: string, tzParam: number, daysParam: 
  * completed, and only within INSTRUCTOR_NOTE_EDIT_DAYS of its completion
  * (lessons.reviewed_at, counted in the school's time zone; a re-completion
  * re-sets reviewed_at and so restarts the window). lessons.notes (the
- * booking note) is never touched. The change and its audit_log line
- * (old -> new) are written in one transaction. null clears the note.
+ * booking note) is never touched. The change, its version (lessonNoteVersions.ts)
+ * and its audit_log line are written in one transaction. null clears the note.
+ * The same text again changes nothing.
  */
 export const writeInstructorNote = async (
   lessonId: string,
@@ -394,7 +402,7 @@ export const writeInstructorNote = async (
   try {
     await client.query('BEGIN');
     const found = await client.query(
-      `SELECT l.instructor_id, l.status, l.instructor_note,
+      `SELECT l.instructor_id, l.status, l.instructor_note, l.instructor_note_updated_at,
               ${instructorNoteWindowOpenSql('l', 3, 4)} AS within_window,
               (SELECT e.student_id FROM enrollments e WHERE e.id = l.enrollment_id AND e.tenant_id = l.tenant_id) AS student_id
          FROM lessons l
@@ -407,6 +415,7 @@ export const writeInstructorNote = async (
       instructor_id: string;
       status: string;
       instructor_note: string | null;
+      instructor_note_updated_at: Date | null;
       within_window: boolean;
       student_id: string | null;
     };
@@ -423,23 +432,17 @@ export const writeInstructorNote = async (
       );
     }
 
+    if ((lesson.instructor_note || null) === note) {
+      await client.query('ROLLBACK');
+      return { id: lessonId, instructorNote: note, instructorNoteUpdatedAt: lesson.instructor_note_updated_at };
+    }
+
+    await saveNoteVersion(client, { tenantId, lessonId, userId: caller.userId, before: lesson.instructor_note, note });
     const updated = await client.query(
       `UPDATE lessons SET instructor_note = $3, instructor_note_updated_at = NOW()
         WHERE id = $1 AND tenant_id = $2
         RETURNING id, instructor_note, instructor_note_updated_at`,
       [lessonId, tenantId, note]
-    );
-    await recordAudit(
-      {
-        tenantId,
-        actorUserId: caller.userId,
-        action: 'lesson.instructor_note',
-        subjectType: 'lesson',
-        subjectId: lessonId,
-        oldValue: { instructorNote: lesson.instructor_note },
-        newValue: { instructorNote: note },
-      },
-      client
     );
     await client.query('COMMIT');
     logger.info('Instructor note written', { tenantId, lessonId, cleared: note === null });
@@ -564,29 +567,68 @@ export const getLessonsByInstructor = async (
 };
 
 /**
- * Who this instructor can call about their own lessons (docs/ARCHITECTURE.md
- * §28), by lesson: only while a lesson is scheduled, or completed and its note
- * can still be edited. Whether the student is on their roster doesn't matter,
- * whether they teach the lesson does. Never call it for another instructor's
- * lessons, nor put it in an answer to anyone else.
+ * Is this lesson one whose student the instructor may know about: scheduled, or
+ * completed and its note can still be edited (docs/ARCHITECTURE.md §28)?
  */
-export const getContactsForOwnLessons = async (
+const forItsInstructorSql = (alias: string, tzParam: number, daysParam: number) =>
+  `(${alias}.status = 'scheduled' OR ${instructorNoteWindowOpenSql(alias, tzParam, daysParam)})`;
+
+/**
+ * What this instructor may know of the students of their own lessons
+ * (docs/ARCHITECTURE.md §28), by lesson: who to call, and what was done before.
+ * Whether the student is on their roster doesn't matter, whether they teach the
+ * lesson does. Never call it for another instructor's lessons, nor put it in an
+ * answer to anyone else.
+ */
+export const getStudentsOfOwnLessons = async (
   tenantId: string,
   instructorId: string
-): Promise<Map<string, InstructorLessonContact>> => {
+): Promise<Map<string, { contact: InstructorLessonContact; training: InstructorLessonTraining }>> => {
   const timezone = await resolveTimezone(tenantId);
   const { rows } = await query(
-    `SELECT l.id, s.id AS student_id, s.phone, s.date_of_birth
+    `SELECT l.id, l.enrollment_id, s.id AS student_id, s.phone, s.date_of_birth
        FROM lessons l
        JOIN enrollments e ON e.id = l.enrollment_id AND e.tenant_id = l.tenant_id
        JOIN students s ON s.id = e.student_id AND s.tenant_id = l.tenant_id
       WHERE l.tenant_id = $1 AND l.instructor_id = $2
-        AND (l.status = 'scheduled' OR ${instructorNoteWindowOpenSql('l', 3, 4)})`,
+        AND ${forItsInstructorSql('l', 3, 4)}`,
     [tenantId, instructorId, timezone, INSTRUCTOR_NOTE_EDIT_DAYS]
   );
   const minors = new Set<string>(rows.filter((row) => needsGuardianContact(row.date_of_birth, timezone)).map((row) => row.student_id));
-  const guardians = await getGuardiansForStudentsBatch([...minors], tenantId);
-  return new Map(rows.map((row) => [row.id, lessonContactForInstructor(row.phone, guardians.get(row.student_id))]));
+  const studentIds = [...new Set<string>(rows.map((row) => row.student_id))];
+  const [guardians, progress, lastLessons] = [
+    await getGuardiansForStudentsBatch([...minors], tenantId),
+    await getTrainingProgress(tenantId, studentIds),
+    await getLatestCompletedLessonNotes(tenantId, studentIds),
+  ];
+  return new Map(
+    rows.map((row) => [
+      row.id,
+      {
+        contact: lessonContactForInstructor(row.phone, guardians.get(row.student_id)),
+        training: lessonTrainingForInstructor(progress.get(row.enrollment_id), lastLessons.get(row.student_id)),
+      },
+    ])
+  );
+};
+
+/** Does this instructor teach this student in this lesson, within the limits above? */
+export const teachesInOpenLesson = async (
+  tenantId: string,
+  instructorId: string | undefined,
+  lessonId: string,
+  studentId: string
+): Promise<boolean> => {
+  if (!instructorId) return false;
+  const { rows } = await query(
+    `SELECT 1
+       FROM lessons l
+       JOIN enrollments e ON e.id = l.enrollment_id AND e.tenant_id = l.tenant_id
+      WHERE l.tenant_id = $1 AND l.instructor_id = $2 AND l.id = $5 AND e.student_id = $6
+        AND ${forItsInstructorSql('l', 3, 4)}`,
+    [tenantId, instructorId, await resolveTimezone(tenantId), INSTRUCTOR_NOTE_EDIT_DAYS, lessonId, studentId]
+  );
+  return rows.length > 0;
 };
 
 export const getLessonsByStatus = async (

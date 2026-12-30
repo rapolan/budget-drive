@@ -5,6 +5,7 @@ import { Button } from '@/components/common';
 import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
 import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { INSTRUCTOR_NOTE_MAX } from '@/components/lessons/CompleteLessonDialog';
+import { NoteHistory, useNoteHistory } from '@/components/lessons/NoteHistory';
 import { AFTER_LESSON_NOTE_HINT } from '@/components/lessons/noteCopy';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import type { Lesson } from '@/types';
@@ -14,12 +15,14 @@ import { apiErrorMessage } from '@/utils/apiErrorMessage';
 export const LessonNoteWindow: React.FC<{ lesson: Lesson; when: string; onClose: () => void }> = ({ lesson, when, onClose }) => {
   const before = lesson.instructorNote ?? '';
   const [note, setNote] = useState(before);
+  const { versions } = useNoteHistory(lesson);
   const queryClient = useQueryClient();
   const sendOnce = useSendOnce();
   const save = useMutation({
     mutationFn: (text: string | null) => lessonsApi.updateInstructorNote(lesson.id, text),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['instructor-lessons'] });
+      void queryClient.invalidateQueries({ queryKey: ['lesson-note-versions', lesson.id] });
       // "Last time" on the student's next lesson comes from there.
       void queryClient.invalidateQueries({ queryKey: ['instructor-students'] });
       onClose();
@@ -52,6 +55,9 @@ export const LessonNoteWindow: React.FC<{ lesson: Lesson; when: string; onClose:
         />
         <p id="edit-after-lesson-note-hint" className="mt-1.5 text-sm">{AFTER_LESSON_NOTE_HINT}</p>
       </WindowCard>
+      {versions.length > 0 && !(versions.length === 1 && versions[0].kind === 'text') && (
+        <WindowCard><NoteHistory lessonId={lesson.id} versions={versions} /></WindowCard>
+      )}
       {save.isError && <WindowProblem>{apiErrorMessage(save.error, "Couldn't save the note. Try again.")}</WindowProblem>}
     </GlassWindow>
   );

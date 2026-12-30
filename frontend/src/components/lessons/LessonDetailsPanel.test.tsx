@@ -36,6 +36,8 @@ const {
   lastCompletedNoteMock: vi.fn().mockResolvedValue({ data: null }),
 }));
 
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { role: 'owner' } }) }));
+
 vi.mock('@/api', async () => {
   const actual = await vi.importActual<typeof import('@/api')>('@/api');
   return {

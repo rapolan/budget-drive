@@ -83,7 +83,7 @@ const INSTRUCTOR_ALLOWED = new Set([
   // the after-lesson note on their own completed lesson; the last note for
   // an assigned student. Each refuses anything not theirs in the controller.
   'POST /fee-flags/:id/paid-to-me', 'GET /instructors/:id/earnings',
-  'PATCH /lessons/:id/instructor-note', 'GET /lessons/student/:studentId/last-completed-note',
+  'PATCH /lessons/:id/instructor-note', 'GET /lessons/:id/instructor-note/versions', 'GET /lessons/student/:studentId/last-completed-note',
   // §74: their own certificate forms, read-only (no DOB / permit)
   'GET /certificate-stock/mine',
 ]);
