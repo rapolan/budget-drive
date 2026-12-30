@@ -1035,7 +1035,7 @@ Staging follows `main` like production, so a merge deploys to both. To try a pul
 3. Write a note on a lesson from last week (Recently completed).
 4. Cancel a lesson and choose the reason.
 5. Open **Students** and one of them: progress, the next lesson and the last note.
-6. **My Certificates**: the blank forms you're holding (Maria holds TD000103-TD000110).
+6. **Certificates**: the blank forms you're holding (Maria holds TD000103-TD000110).
 7. **Profile** → **Connect** next to Google Calendar → **Connect Google Calendar**, with your own Google account (if you're on the list). Check the "[TEST]" lessons in Google Calendar, then **Disconnect** in the same window.
 
 **Viewer** — open the dashboard, students, payments and certificate stock, and check you can see but not change anything.
