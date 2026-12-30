@@ -47,7 +47,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
-          fetch-depth: 3 # the merge of the PR and main before it
+          fetch-depth: 2 # the merge of the PR and main before it
 
       - name: What changed
         id: scope
@@ -125,7 +125,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
-          fetch-depth: 3 # the merge of the PR and main before it
+          fetch-depth: 2 # the merge of the PR and main before it
 
       - name: What changed
         id: scope
@@ -199,7 +199,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
-          fetch-depth: 3 # the merge of the PR and main before it
+          fetch-depth: 2 # the merge of the PR and main before it
 
       - name: What changed
         id: scope
@@ -294,7 +294,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
-          fetch-depth: 3 # the merge of the PR and main before it
+          fetch-depth: 2 # the merge of the PR and main before it
 
       - name: What changed
         id: scope

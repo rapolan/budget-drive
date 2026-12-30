@@ -24,7 +24,7 @@ git cat-file -e 'HEAD^1^{commit}' 2>/dev/null || everything "main's commit is no
 # --no-renames: a code file renamed to *.md is listed as a deleted code file too.
 list="$(mktemp)"
 trap 'rm -f "$list"' EXIT
-git diff --name-only --no-renames -z 'HEAD^2^' 'HEAD^2' > "$list" || everything "git could not compare"
+git diff --name-only --no-renames -z 'HEAD^1' HEAD > "$list" || everything "git could not compare"
 [ -s "$list" ] || everything "no changed file was found"
 
 # The part of ARCHITECTURE.md that a backend test reads and runs (§121):
