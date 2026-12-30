@@ -1154,7 +1154,8 @@ export async function declineRequest(
         decision: 'declined',
         decidedBy: actor.userId,
         decidedAt: new Date(decided.decidedAt as Date).toISOString(),
-        declineReason: decisionReason,
+        // Only that there is one: the text stays in approval_requests, as audit_log can't be deleted.
+        hasReason: true,
       })
     );
     logger.info('Approval declined', { tenantId, requestId, requestType: request.requestType });

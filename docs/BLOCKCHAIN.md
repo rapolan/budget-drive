@@ -25,6 +25,7 @@ Decided by Rob, December 29, 2026, for the whole app.
 | Lessons | Booking, moving, editing, marking and correcting write one `audit_log` line each ([ARCHITECTURE.md](ARCHITECTURE.md) §107). A finished lesson is closed by the app, not by the database |
 | `enrollments.completion_hash`, `students.archive_hash` | No salt |
 | `lesson.instructor_note` lines in `audit_log` | Answered by Rob: new lines have no note text, only that a note was written, changed, cleared or removed. The texts are in `lesson_note_versions`, where the owner can remove one. Lines from before that keep the text: they can't be changed or deleted. A chain over `audit_log` includes them, so only their salted fingerprint may ever leave the database (rule 5) |
+| `approval.declined` lines in `audit_log` | The same (since fix/small-things-2): new lines only say that there is a reason, and `approval_requests` has the text. Lines from before that keep it |
 
 ### Planned, not built
 
