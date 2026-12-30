@@ -6,6 +6,7 @@
 import { createEmailTransporter, getEmailConfig, isEmailConfigured } from '../config/email';
 import { query } from '../config/database';
 import { getTenantSettings } from './tenantService';
+import { lessonKindWords } from '../utils/lessonKindWords';
 import {
   resolveTenantTimezone,
   zonedWallClockToUtc,
@@ -99,7 +100,7 @@ export function generateICSContent(data: LessonInviteData): string {
     descriptionParts.push(`Lesson: #${lessonNumber}`);
   }
   
-  descriptionParts.push(`Lesson Type: ${data.lessonType}`);
+  descriptionParts.push(`Lesson Type: ${lessonKindWords(data.lessonType)}`);
   descriptionParts.push(`Duration: ${durationMinutes} minutes`);
   
   if (data.pickupAddress) {
@@ -206,7 +207,7 @@ function generateEmailHTML(data: LessonInviteData): string {
         </tr>
         <tr>
           <td style="padding: 8px 0; border-bottom: 1px solid #e5e7eb; font-weight: 600; color: #4b5563;">Lesson Type</td>
-          <td style="padding: 8px 0; border-bottom: 1px solid #e5e7eb; text-align: right;">${data.lessonType.replace(/_/g, ' ')}</td>
+          <td style="padding: 8px 0; border-bottom: 1px solid #e5e7eb; text-align: right;">${lessonKindWords(data.lessonType)}</td>
         </tr>
         ${data.pickupAddress ? `
         <tr>
@@ -261,7 +262,7 @@ Phone: ${data.studentPhone}
 Date: ${formattedDate}
 Time: ${formattedStartTime} - ${formattedEndTime}
 Duration: ${durationMinutes} minutes
-Lesson Type: ${data.lessonType.replace(/_/g, ' ')}
+Lesson Type: ${lessonKindWords(data.lessonType)}
 ${data.pickupAddress ? `Pickup Location: ${data.pickupAddress}` : ''}
 ${data.notes ? `Notes: ${data.notes}` : ''}
 

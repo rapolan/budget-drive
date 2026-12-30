@@ -4239,14 +4239,15 @@ The view and the instructor are kept for the session (`lessons-view-mode`, `less
 | "18 lessons", "1 lesson", "No lessons" | always; cancelled ones don't count |
 | "3 to mark" (a dot on a phone) | lessons with state `mark` (`stateOn`); not for a viewer |
 | "2 open", on a laptop | today or later, open times loaded; not for a viewer |
-| "Full" | all of it: today or later, open times `loaded`, at least one lesson, an active instructor the filter shows has weekly hours that weekday, nothing open. Otherwise nothing is written, never a guess. A no-show holds no time, so a day with only no-shows isn't full |
+| "Full" | all of it: today or later, open times `loaded`, at least one lesson, an active instructor the filter shows has weekly hours that weekday, nothing open. Otherwise nothing is written, never a guess. A no-show holds no time, so a day with only no-shows isn't full. Today also: everyone who works still has a lesson to teach |
+| "None left", gray, without a bar | today, when the rest of that is true but somebody has no more lessons: their times are over, which isn't the same as taken |
 | a bar, green, yellow or red | how full the day is, see below |
 
 - `useOpenTimes` returns `loaded`: false while loading, after a failure, and while the times are still those of another range (`keepPreviousData`). An empty list means "none" only when `loaded`.
 - Open times are asked for the month **on screen**, which stays complete until the next month's lessons are here. So one month's numbers never stand under another's name, and a month only passed through costs no find-slots.
 - From 1024px the weeks share the height the page leaves them (§131), so the month always fits; too low for three lines, every day has two. Nothing moves when open times arrive.
 - A day opened from January's sheet may be in February. `monthLeft` remembers January, and Month goes back to it as long as January's sheet shows the day Day is on; further away it is that day's own month.
-- The day's label says it all: full date, lessons, completed, no-show, cancelled, to mark, and "6 open times", "Nearly full, 2 open times" or "Full, no open times". The bar is hidden from screen readers.
+- The day's label says it all: full date, lessons, completed, no-show, cancelled, to mark, and "6 open times", "Nearly full, 2 open times", "Full, no open times" or "No open times left today". The bar is hidden from screen readers.
 
 **How full a day is** (feat/month-fullness-colors): `dayFullness` in `utils/lessonsCalendar.ts`, for laptop and phone alike. `open` is the number above; `taken` is that day's lessons that hold their time (`takesPlace`, the server's `HOLDS_ITS_TIME_SQL`), for the same instructor filter. Filled is taken / (taken + open).
 
@@ -5530,10 +5531,11 @@ In every other case the form asks. It never replaces one instructor with another
 | Place | File | Shape |
 |---|---|---|
 | "Book" in the bar of a phone | `components/layout/AppLayout.tsx` | new |
-| Home: Book a lesson, Book Again, Book Lesson after "Add a student" | `pages/Dashboard.tsx` | new |
+| Home: Book a lesson, Book Lesson after "Add a student" | `pages/Dashboard.tsx` | new |
+| Home and Lessons: Book Again | `pages/Dashboard.tsx`, `pages/Lessons.tsx` | new, with that lesson's length and pickup address |
 | Home: an open time in the calendar | `pages/Dashboard.tsx` | clicked time |
 | Home: Reschedule | `pages/Dashboard.tsx` | moving |
-| Lessons: Book a lesson, a link that opens it, Book Again | `pages/Lessons.tsx` | new |
+| Lessons: Book a lesson, a link that opens it | `pages/Lessons.tsx` | new |
 | Lessons: an open time in the calendar | `pages/Lessons.tsx` | clicked time |
 | Lessons: Reschedule | `pages/Lessons.tsx` | moving |
 | A student's page, also beside the list: Book, Book Again | `students/overview/useStudentForms.tsx` | new, with the last lesson |

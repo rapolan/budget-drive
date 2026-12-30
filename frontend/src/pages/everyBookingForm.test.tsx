@@ -44,7 +44,10 @@ const openLesson = async () => {
   await act(async () => { fireEvent.click(document.querySelector<HTMLElement>('main [data-lesson], main button[aria-label*="Mia Minor"]') ?? button(/Mia Minor/)); });
   await settle();
 };
-const onCalendar = (status: string) => { school.lessons['s-mia-minor'] = [lesson(TODAY, status, { ...THEIRS, startTime: '14:00:00', endTime: '16:00:00' })]; };
+/** What else that lesson has, and the lessons beside it. */
+let theLesson: object = {};
+let others: object[] = [];
+const onCalendar = (status: string) => { school.lessons['s-mia-minor'] = [lesson(TODAY, status, { ...THEIRS, startTime: '14:00:00', endTime: '16:00:00', ...theLesson }), ...others]; };
 /** Somebody who is added now, and booked from the same window. */
 const addAndBook = async () => {
   school.answers['POST /students'] = { ...school.rows[0], lastLesson: null };
@@ -126,6 +129,8 @@ const PLACES: Record<string, Place> = {
 
 beforeEach(() => {
   installSchool();
+  theLesson = {};
+  others = [];
   sessionStorage.setItem('lessons-view-mode', 'week');
   school.rows = [mia({ ...hours(2, 6, 1), ...book() }) as never, row('Ada Chen')];
   school.instructors = INSTRUCTORS;
@@ -174,6 +179,33 @@ describe('a new lesson', () => {
     if (place.phone) await press('Continue');
     await save('Book without payment');
     expect(sent('POST /lessons')).toEqual([expect.objectContaining({ instructorId: 'i-ben', studentId: 's-mia-minor', date: TUE })]);
+  });
+});
+
+describe('Book Again starts with that lesson, as on the student\'s page', () => {
+  const start = async (name: string, over: object) => {
+    // Numbers come as text. The lesson after it is another length, from another place.
+    theLesson = { duration: '90.00', endTime: '15:30:00', cost: '75.00', notes: 'Only of that lesson', pickupAddress: '88 Sample Rd, National City, CA 91950', ...over };
+    others = [lesson('2026-12-19', 'completed', { ...THEIRS, duration: '60.00', pickupAddress: '5 Other St, San Diego, CA 92101' })];
+    await open(PLACES[name]);
+    await pressTime();
+    await press(new RegExp(`^${LAST}`), asks()!);
+    await save('Book without payment');
+    return sent('POST /lessons')[0] as Record<string, unknown>;
+  };
+  const PLACES_AGAIN = ['Home, Book Again', 'Lessons, Book Again'];
+
+  it.each(PLACES_AGAIN)('%s: its length and its pickup address, and nothing else of it', async (name) => {
+    const body = await start(name, {});
+    expect(JSON.stringify(body)).not.toContain('Only of that lesson');
+    expect(body).toMatchObject({
+      duration: 90, startTime: '10:00:00', endTime: '11:30:00', pickupAddress: '88 Sample Rd, National City, CA 91950', instructorId: 'i-ben',
+      cost: 150,
+    });
+  });
+
+  it.each(PLACES_AGAIN)('%s: a lesson without an address starts from home, one without a length lasts two hours', async (name) => {
+    expect(await start(name, { duration: null, pickupAddress: null })).toMatchObject({ duration: 120, pickupAddress: '342 Test Ave, San Diego, CA, 92101' });
   });
 });
 
