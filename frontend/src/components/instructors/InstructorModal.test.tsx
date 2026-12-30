@@ -106,6 +106,22 @@ describe('InstructorModal form fields', () => {
     vi.clearAllMocks();
   });
 
+  it.each(['typed', 'pasted'])('a phone number %s with its 1 shows, and is saved, without it', async (how) => {
+    (instructorsApi.create as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ data: { id: 'instructor-1' } });
+    const user = userEvent.setup();
+    renderModal();
+    await user.type(screen.getByPlaceholderText('First'), 'Jane');
+    await user.type(screen.getByPlaceholderText('Last'), 'Doe');
+    await user.type(screen.getByPlaceholderText('instructor@email.com'), 'jane.doe@example.com');
+    const phone = screen.getByPlaceholderText('(555) 123-4567');
+    await user.click(phone);
+    if (how === 'typed') await user.keyboard('1 619 555 0100');
+    else await user.paste('+1 619 555 0100');
+    expect(phone).toHaveValue('(619) 555-0100');
+    await user.click(screen.getByRole('button', { name: /create instructor/i }));
+    await waitFor(() => expect(instructorsApi.create).toHaveBeenCalledWith(expect.objectContaining({ phone: '(619) 555-0100' })));
+  });
+
   it('joins first/middle/last name into fullName on submit', async () => {
     (instructorsApi.create as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       data: { id: 'instructor-1' },

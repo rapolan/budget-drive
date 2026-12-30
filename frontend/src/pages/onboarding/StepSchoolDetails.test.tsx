@@ -107,7 +107,7 @@ describe('StepSchoolDetails', () => {
       expect(phoneInput).toHaveValue('(619) 555-0142');
     });
 
-    it('caps at 10 digits - a pasted longer string (e.g. with a leading 1) is truncated, not rejected', async () => {
+    it('a pasted number with a leading 1 shows without the 1, and keeps its last digit', async () => {
       const { default: userEvent } = await import('@testing-library/user-event');
       const user = userEvent.setup();
       render(<StepSchoolDetails onContinue={vi.fn()} />);
@@ -116,7 +116,7 @@ describe('StepSchoolDetails', () => {
       await user.click(phoneInput);
       await user.paste('16195550142');
 
-      expect(phoneInput).toHaveValue('(161) 955-5014');
+      expect(phoneInput).toHaveValue('(619) 555-0142');
     });
 
     it('reformats correctly after backspacing past a formatting character', async () => {
