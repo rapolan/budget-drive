@@ -209,7 +209,7 @@ test('laptop: find a student, open a lesson, mark one', async ({ browser }) => {
   await page.getByRole('button', { name: 'No-show: Zoe Adams' }).click();
   const dialog = page.getByRole('dialog', { name: 'Mark as a no-show?' });
   await expect(dialog).toContainText('Zoe Adams');
-  expect(await page.getByTestId('mark-backdrop').boundingBox()).toEqual({ x: 0, y: 0, width: 1366, height: 768 });
+  expect(await page.locator('.window-veil').boundingBox()).toEqual({ x: 0, y: 0, width: 1366, height: 768 });
   await page.screenshot({ path: `${OUT}/staff-1366-confirm.png` });
   await dialog.getByRole('button', { name: 'Mark no-show' }).click();
   await expect(dialog).toHaveCount(0);

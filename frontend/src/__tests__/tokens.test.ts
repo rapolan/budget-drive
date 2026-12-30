@@ -122,6 +122,28 @@ describe.each(['light', 'dark'] as const)('tokens - %s', (mode) => {
     expect(contrastRatio(tokenHex('--status-warning-bar-rgb'), tokenHex('--bg-surface-rgb'))).toBeGreaterThanOrEqual(3);
   });
 
+  it('a window (section 133) is readable for any color: its title on the glass, everything else on a card, its buttons on their strip', () => {
+    const rgb = (value: string) => value.match(/[\d.]+/g)!.map(Number);
+    const hex = (channels: number[]) => `#${channels.slice(0, 3).map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+    const [glass, card, strip] = ['--window-glass', '--window-card', '--window-strip'].map((name) => rgb(token(name)));
+    // Nothing shows through the glass or a card, whatever is behind the window.
+    expect([glass.length, card.length]).toEqual([3, 3]);
+    const tints = [...plainCss().match(/\.menu-glass \{[^}]*\}/)![0].matchAll(/var\((--[\w-]+)\) \/ ([\d.]+)\)/g)];
+    for (const color of MANY_COLORS) {
+      applyAccent(color);
+      for (const [, tint, strength] of tints) {
+        const ground = mixHex(tokenHex(tint), hex(glass), Number(strength));
+        for (const text of ['--text-primary-rgb', '--text-secondary-rgb']) expect(contrastRatio(tokenHex(text), ground), `${text}, glass, ${color}`).toBeGreaterThanOrEqual(4.5);
+        const buttons = mixHex(hex(strip), ground, strip[3]);
+        for (const edge of ['--border-strong-rgb', '--action-rgb', '--status-danger-solid-rgb']) expect(contrastRatio(tokenHex(edge), buttons), `${edge}, strip, ${color}`).toBeGreaterThanOrEqual(3);
+      }
+      for (const text of ['--text-primary-rgb', '--text-secondary-rgb', '--status-danger-text-rgb', '--status-warning-text-rgb', '--color-primary-rgb']) expect(contrastRatio(tokenHex(text), hex(card)), `${text}, card, ${color}`).toBeGreaterThanOrEqual(4.5);
+      // What is chosen.
+      expect(contrastRatio(tokenHex('--text-primary-rgb'), tokenHex('--accent-soft-rgb')), `chosen, ${color}`).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(tokenHex('--color-primary-rgb'), hex(card)), `its edge, ${color}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
   it('the main button is the agreed near-black / near-white pair', () => {
     expect([tokenHex('--action-rgb'), tokenHex('--on-action-rgb')]).toEqual(
       mode === 'light' ? ['#0b1220', '#ffffff'] : ['#f8fafc', '#0b1220']
@@ -331,6 +353,19 @@ describe('the frame (section 103)', () => {
     expect(reduced).toContain('background-color: var(--glass-bg-solid);');
     // The less-transparent rule must come last, or the blur would win.
     expect(css.indexOf(reduced)).toBeGreaterThan(css.indexOf(blur));
+  });
+});
+
+describe('a window (section 133)', () => {
+  it('blurs nothing: with blur, or with the shadow of .glass, scrolling in it dropped frames', () => {
+    const css = plainCss();
+    for (const [name, rules] of [['window-glass', ['background-color: var(--window-glass);', 'box-shadow: none;']], ['window-veil', []]] as const) {
+      const at = css.search(new RegExp(`^\\.${name} \\{`, 'm'));
+      const own = css.slice(at, css.indexOf('}', at));
+      for (const rule of ['-webkit-backdrop-filter: none;', ' backdrop-filter: none;', ...rules]) expect(own).toContain(rule);
+      // After what it takes the blur from, or that would win.
+      for (const other of ['.glass {', '.menu-veil {']) expect(css.slice(at)).not.toContain(`  ${other}\n    background`);
+    }
   });
 });
 

@@ -114,6 +114,8 @@ export const PaymentRowMenu: React.FC<PaymentRowMenuProps> = ({ onPrintReceipt, 
   }, [isOpen]);
 
   const runAndClose = (action: () => void) => {
+    // First, so that a window it opens gives the focus back there.
+    triggerRef.current?.focus({ preventScroll: true });
     action();
     setIsOpen(false);
   };

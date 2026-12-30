@@ -1,19 +1,20 @@
 import React, { useState } from 'react';
-import { X } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, ModalShell } from '@/components/common';
+import { Button } from '@/components/common';
+import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
 import { feeFlagsApi } from '@/api';
 import type { InstructorPaidMethod } from '@/api/feeFlags';
 import { useTenant } from '@/contexts/TenantContext';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { PaidToInstructorFields } from './PaidToInstructorFields';
-import { useFormPart } from '@/hooks/useFormDialog';
 import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface MarkFeesPaidDialogProps {
   studentId: string;
   studentName: string;
   onClose: () => void;
+  /** Gets the focus when the button that opened the dialog is gone. */
+  fallbackRef?: React.RefObject<HTMLElement | null>;
 }
 
 const total = (flags: { amount: number }[]) => flags.reduce((sum, f) => sum + Number(f.amount), 0).toFixed(2);
@@ -26,7 +27,12 @@ const total = (flags: { amount: number }[]) => flags.reduce((sum, f) => sum + Nu
  * and when they were paid - so the dialog asks for those only when at least
  * one outstanding fee is owed to the instructor.
  */
-export const MarkFeesPaidDialog: React.FC<MarkFeesPaidDialogProps> = ({ studentId, studentName, onClose }) => {
+export const MarkFeesPaidDialog: React.FC<MarkFeesPaidDialogProps> = ({
+  studentId,
+  studentName,
+  onClose,
+  fallbackRef,
+}) => {
   const queryClient = useQueryClient();
   const { tenantNow } = useTenant();
   const today = tenantNow?.today ?? '';
@@ -46,10 +52,7 @@ export const MarkFeesPaidDialog: React.FC<MarkFeesPaidDialogProps> = ({ studentI
   const sendOnce = useSendOnce();
   const mutation = useMutation({
     mutationFn: () =>
-      feeFlagsApi.markStudentFeesPaid(
-        studentId,
-        needsInstructorDetails && method ? { method, paidOn } : undefined
-      ),
+      feeFlagsApi.markStudentFeesPaid(studentId, needsInstructorDetails && method ? { method, paidOn } : undefined),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['fee-flags'] });
       queryClient.invalidateQueries({ queryKey: ['students'] });
@@ -58,47 +61,46 @@ export const MarkFeesPaidDialog: React.FC<MarkFeesPaidDialogProps> = ({ studentI
     },
   });
 
-  useFormPart({ dirty: method !== null || paidOn !== openedOn, saving: mutation.isPending, onClose });
-
   const canSubmit = flags.length > 0 && (!needsInstructorDetails || (method !== null && paidOn !== ''));
 
   return (
-    <ModalShell maxWidth="max-w-md">
-      <div className="flex items-center justify-between border-b border-edge-glass/40 px-6 py-4">
-        <h2 className="text-lg font-semibold text-tx-primary">Mark fees paid</h2>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-lg p-1.5 text-tx-muted hover:bg-surface2 hover:text-tx-secondary transition-all"
-          aria-label="Close"
-        >
-          <X className="h-5 w-5" />
-        </button>
-      </div>
-      <form
-        className="space-y-4 px-6 py-5"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (canSubmit) sendOnce(() => mutation.mutateAsync());
-        }}
-      >
+    <GlassWindow
+      title="Mark fees paid"
+      onClose={onClose}
+      saving={mutation.isPending}
+      dirty={method !== null || paidOn !== openedOn}
+      fallbackRef={fallbackRef}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (canSubmit) sendOnce(() => mutation.mutateAsync());
+      }}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={mutation.isPending}>
+            Not yet
+          </Button>
+          <Button type="submit" disabled={!canSubmit} loading={mutation.isPending}>
+            Mark paid
+          </Button>
+        </>
+      }
+    >
+      <WindowCard className="space-y-4">
         {isLoading ? (
-          <p className="text-sm text-tx-muted">Loading fees...</p>
+          <p>Loading fees...</p>
         ) : flags.length === 0 ? (
-          <p className="text-sm text-tx-secondary">{studentName} has no outstanding fees.</p>
+          <p>{studentName} has no outstanding fees.</p>
         ) : (
           <>
-            <p className="text-sm text-tx-secondary">
+            <p>
               Mark ${total(flags)} in outstanding fees as paid for {studentName}?
             </p>
             {toSchool.length > 0 && needsInstructorDetails && (
-              <p className="text-xs text-tx-muted">${total(toSchool)} owed to the school is recorded as a payment.</p>
+              <p className="text-sm">${total(toSchool)} owed to the school is recorded as a payment.</p>
             )}
             {needsInstructorDetails && (
               <>
-                <p className="text-sm text-tx-secondary">
-                  ${total(toInstructor)} is owed to the instructor. How and when were they paid?
-                </p>
+                <p>${total(toInstructor)} is owed to the instructor. How and when were they paid?</p>
                 <PaidToInstructorFields
                   idPrefix={`mark-paid-${studentId}`}
                   method={method}
@@ -111,20 +113,10 @@ export const MarkFeesPaidDialog: React.FC<MarkFeesPaidDialogProps> = ({ studentI
             )}
           </>
         )}
-        {mutation.isError && (
-          <div role="alert" className="rounded-md bg-status-danger-bg p-3">
-            <p className="text-sm text-status-danger-text">{apiErrorMessage(mutation.error, "Couldn't mark the fees paid. Try again.")}</p>
-          </div>
-        )}
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button type="button" variant="secondary" onClick={onClose} disabled={mutation.isPending}>
-            Not yet
-          </Button>
-          <Button type="submit" disabled={!canSubmit} loading={mutation.isPending}>
-            Mark paid
-          </Button>
-        </div>
-      </form>
-    </ModalShell>
+      </WindowCard>
+      {mutation.isError && (
+        <WindowProblem>{apiErrorMessage(mutation.error, "Couldn't mark the fees paid. Try again.")}</WindowProblem>
+      )}
+    </GlassWindow>
   );
 };

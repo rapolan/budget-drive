@@ -141,7 +141,7 @@ describe('Home on a laptop', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^Priya Shah, .*, to mark$/ }));
     const dialog = screen.getByRole('dialog', { name: 'Lesson' });
     expect(dialog).toHaveTextContent('Priya Shah10:15 AM to 11:45 AMDevon AshbyTo mark');
-    expect(within(dialog).getAllByRole('button').map((b) => b.textContent)).toEqual(['Close']);
+    expect(within(dialog).getAllByRole('button').map((b) => b.textContent)).toEqual(['', 'Close']);
     expect(home.refused).toEqual([]);
   });
 });

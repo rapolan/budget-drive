@@ -1,14 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { X } from 'lucide-react';
 import { studentsApi, approvalsApi } from '@/api';
 import { newApprovalRequest } from '@/api/approvals';
-import { ModalShell } from '@/components/common';
+import { Button } from '@/components/common';
+import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
+import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { ApprovalNotice } from '@/components/approvals/ApprovalNotice';
 import { apiErrorCode, apiErrorMessage } from '@/utils/apiErrorMessage';
-import { WRITE_OFF_REASONS } from '@/utils/closeOutReasons';
+import { noteRequired, WRITE_OFF_REASONS } from '@/utils/closeOutReasons';
 import { formatMoney } from '@/utils/moneyFormat';
-import { ReasonForm } from './ReasonForm';
 import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface WriteOffDialogProps {
@@ -32,7 +32,15 @@ interface WriteOffDialogProps {
 export const WriteOffDialog: React.FC<WriteOffDialogProps> = ({ student, onClose, mode = 'direct' }) => {
   const isRequest = mode === 'request';
   const queryClient = useQueryClient();
+  const [reasonCode, setReasonCode] = useState('');
+  const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // Another student, or opened again: from the beginning.
+  useEffect(() => {
+    setReasonCode('');
+    setNote('');
+    setError(null);
+  }, [student?.id]);
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['students'] });
@@ -63,43 +71,68 @@ export const WriteOffDialog: React.FC<WriteOffDialogProps> = ({ student, onClose
 
   if (!student) return null;
 
+  const valid = reasonCode !== '' && (!noteRequired(reasonCode) || note.trim().length > 0);
+  const amount = formatMoney(student.owed);
   return (
-    <ModalShell maxWidth="max-w-md">
-      <div className="flex items-center justify-between border-b border-edge-glass/40 px-6 py-4">
-        <h2 className="text-lg font-semibold text-tx-primary">
-          {isRequest ? `Request a write-off for ${student.fullName}` : `Write off ${student.fullName}'s balance`}
-        </h2>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-lg p-1.5 text-tx-muted hover:bg-surface2 hover:text-tx-secondary transition-all"
-          aria-label="Close the write-off dialog"
+    <GlassWindow
+      title={isRequest ? `Request a write-off for ${student.fullName}` : `Write off ${student.fullName}'s balance`}
+      closeLabel="Close the write-off dialog"
+      onClose={onClose}
+      saving={mutation.isPending}
+      dirty={reasonCode !== '' || note.trim() !== ''}
+      footer={
+        <>
+          <Button variant="secondary" disabled={mutation.isPending} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            loading={mutation.isPending}
+            disabled={!valid}
+            onClick={() => sendOnce(() => mutation.mutateAsync({ reasonCode, note: note.trim() || null }))}
+          >
+            {isRequest ? `Ask to write off ${amount}` : `Write off ${amount}`}
+          </Button>
+        </>
+      }
+    >
+      {isRequest && (
+        <WindowCard>
+          <ApprovalNotice />
+        </WindowCard>
+      )}
+      <WindowCard>
+        This writes off the full {amount} still owed. It is recorded with its reason and can be reversed later from the
+        student's record.
+      </WindowCard>
+      <WindowCard>
+        <label htmlFor="who-owes-write-off-reason" className={WINDOW_LABEL}>
+          Write-off reason (required)
+        </label>
+        <select
+          id="who-owes-write-off-reason"
+          value={reasonCode}
+          onChange={(e) => setReasonCode(e.target.value)}
+          className={WINDOW_FIELD}
         >
-          <X className="h-5 w-5" />
-        </button>
-      </div>
-      <div className="space-y-3 px-6 py-5">
-        {isRequest && <ApprovalNotice />}
-        <p className="text-sm text-tx-secondary">
-          This writes off the full {formatMoney(student.owed)} still owed. It is recorded with its reason and can be
-          reversed later from the student's record.
-        </p>
-        <ReasonForm
-          idPrefix="who-owes-write-off"
-          reasons={WRITE_OFF_REASONS}
-          label="Write-off reason"
-          confirmLabel={isRequest ? `Ask to write off ${formatMoney(student.owed)}` : `Write off ${formatMoney(student.owed)}`}
-          pending={mutation.isPending}
-          onCancel={onClose}
-          inDialog
-          onConfirm={(reasonCode, note) => sendOnce(() => mutation.mutateAsync({ reasonCode, note }))}
+          <option value="">Choose a reason...</option>
+          {WRITE_OFF_REASONS.map((r) => (
+            <option key={r.value} value={r.value}>
+              {r.label}
+            </option>
+          ))}
+        </select>
+        <label htmlFor="who-owes-write-off-note" className={`mt-4 ${WINDOW_LABEL}`}>
+          {noteRequired(reasonCode) ? 'Note (required for Other)' : 'Note (optional)'}
+        </label>
+        <textarea
+          id="who-owes-write-off-note"
+          rows={2}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          className={WINDOW_FIELD}
         />
-        {error && (
-          <div role="alert" className="rounded-md bg-status-danger-bg p-3">
-            <p className="text-sm text-status-danger-text">{error}</p>
-          </div>
-        )}
-      </div>
-    </ModalShell>
+      </WindowCard>
+      {error && <WindowProblem>{error}</WindowProblem>}
+    </GlassWindow>
   );
 };

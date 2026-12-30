@@ -4692,7 +4692,7 @@ Tests: TESTING.md §2.156.
 |---|---|
 | `hooks/useFormDialog.tsx` | For a form: a real dialog with a name and the focus inside, Escape, Back, and the browser's warning before a reload. Returns `dialog` (goes around the form), `close` (for every button that closes) and `leaveFor` (for a button that goes on to something else). |
 | `useFormPart` (same file) | A part of a form that keeps what is typed to itself, or a dialog over the form, tells the form whether something is unsaved. Outside a form it does nothing. |
-| `hooks/useLeaving.tsx`, `common/Ask.tsx` | The question. Moved here from the student's panels, which use the same ones. |
+| `hooks/useLeaving.tsx`, `common/Ask.tsx` | The question. Moved here from the student's panels, which use the same ones. Since §133 it is a window with a place of its own in the history. |
 | `hooks/useBackCloses.ts` | The places in the browser's history. |
 | `utils/formChanges.ts` | Compares a form with what it opened with. |
 
@@ -5585,6 +5585,86 @@ The cards take their height in `.fit-page` and the calendar gets the rest, so We
 Pictures: [Students](screenshots/number-cards-students.webp), [Lessons](screenshots/number-cards-lessons.webp), [a phone](screenshots/number-cards-phone.webp).
 
 Tests: TESTING.md §2.174.
+
+## 133. Windows in glass, part 1: the shared window and the short ones (feat/glass-windows-1)
+
+**Before:** the short windows over a page were built in five ways. Most had no real dialog, on a phone Back left the whole page behind them, the buttons could scroll out of sight, and three questions were the browser's own.
+
+**Now** there is one, `common/GlassWindow.tsx`: a glass frame with the title and X on top, solid cards that scroll, and the buttons always in sight below. It is `common/FloatingCard` (§126, §130) with `asWindow`, `FocusTrap`, and the history of §116. The menus drawn with `FloatingCard` are as they were.
+
+### Making a new window
+
+```tsx
+<GlassWindow
+  title="Paid to me"
+  onClose={onClose}
+  saving={mutation.isPending}   // nothing closes it, and Back is undone
+  dirty={method !== null}       // X, Escape and Back ask first
+  onSubmit={...}                // with a type="submit" button in the footer
+  footer={<>
+    <Button variant="secondary" disabled={mutation.isPending} onClick={onClose}>Not yet</Button>
+    <Button type="submit" loading={mutation.isPending}>Mark paid to me</Button>
+  </>}
+>
+  <WindowCard>...</WindowCard>
+  {mutation.isError && <WindowProblem>{apiErrorMessage(mutation.error, '...')}</WindowProblem>}
+</GlassWindow>
+```
+
+1. **Everything one reads, types or decides on is on a `WindowCard`.** On the glass itself only the title and `line`, one line below it. A name may be in the title. Never put an amount, a name or a certificate number in `line`.
+2. **Buttons go in `footer`, the main one last.** Near-black, or `destructive` (red) for what can't be undone. They are 48px high by themselves.
+3. **Draw it only while it is open**, so that it starts from the beginning. It gives itself its place in the history. If the page already gives it one (`useBackCloses`), pass `hasPlace`.
+4. **`justShows`** only for a window in which nothing is typed, chosen or confirmed: a press beside it then closes it too.
+5. **Send through `useSendOnce`**, so that a double press counts once, and show a failure with `WindowProblem` in the window. It stays open with what was typed.
+6. **Fields** get `WINDOW_FIELD` and `WINDOW_LABEL`, and a choice `windowChoice(on)`, from `common/windowLook.ts`. That is 16px text: with less, an iPhone zooms in.
+7. **A question is `common/Ask.tsx`**, which is a `GlassWindow`: `question`, `no`, `yes`, and `mild` when yes can be put right again. The browser's own `confirm`, `alert` and `prompt` are not to be used; `noBrowserQuestions.test.ts` has the ones that are left, and fails on a new one.
+8. **Leaving the page together with its window** (a student who was just deleted): `onceOnThePage(() => navigate(..., { replace: true }))`. The window's place goes first, so Back doesn't meet the page that is gone.
+9. Add it to the table in `common/everyWindow.test.tsx` and to `e2e-screenshots/windowStage.tsx`. Every rule here is then tested for it.
+
+### How it closes
+
+| | Nothing typed | Something typed or chosen (`dirty`) | While saving |
+|---|---|---|---|
+| X, Escape, Back | closes | "Leave without saving?" | nothing; Back is undone |
+| Cancel | closes | closes, as it always did | nothing |
+| A press beside it | closes only with `justShows` | nothing | nothing |
+
+- Only the top window closes. The page keeps its address and its scroll place, and the focus goes back to what opened it: to the dots when it was opened from a menu, or to the page's title when the button is gone.
+- `Ask` has a place in the history of its own, since this change also over the forms of §116: Back takes the question away and nothing else.
+- It tells a form it is opened from (`useFormPart`) that something is unsaved, so that form can't be left either.
+
+### Its place and its size
+
+`.window-room` is the screen less the TEST bar, the strip of the clock, the home bar and the phone's keyboard (`useVisibleArea`, §129). The window never gets higher than that; what is between header and footer scrolls. Below 1024px it is at the bottom, 10px from the sides; from 1024px in the middle, `width` `sm`, `md`, `lg` or `2xl`. A very long title is cut after four lines, and after one above the keyboard; a screen reader hears all of it.
+
+### No blur
+
+The frame has the colors of the glass, but nothing shows through and nothing is blurred, also not the page behind it, which only gets darker. Measured with `requestAnimationFrame` while scrolling in the two longest windows over a busy page, the processor slowed down 4 times, 1366x641, no graphics card (the slowest of the four measurements):
+
+| Frame | Lessons | Students |
+|---|---|---|
+| Before this change (`ModalShell`) | 60 a second | 60 |
+| Glass with blur, as the menu of §126 | 20 | 20 |
+| Without blur, with the shadow of `.glass` | 32 | 34 |
+| **Now: no blur, no shadow** | **60** | **60** |
+
+On a phone's width the difference was small (1 or 2 late frames of 280 with blur, none without). It is the same finding as in §31 and §32. So there is no other version for browsers without blur or for "reduce transparency": the frame is always solid, and `tokens.test.ts` holds its contrast with every school color.
+
+### Movement
+
+It opens in 240ms (`.window-glass`). Nothing waits for that: it can be pressed from the first moment, and `utils/secondTap.ts` swallows the second half of a double tap, which would press what has just opened. A window that closes is gone at once; what fades for 130ms is a picture of it that can't be pressed, focused or heard (`utils/fadeAway.ts`). With "reduce motion" there is neither.
+
+### Which windows
+
+Ask, Drop student, Delete student, Write off; Mark lesson (one, and one after another), Complete, Cancel, Lesson summary; Mark fees paid, Paid to me; Refund, Refund credit, Void, Correct payment, Payment arrangement, the actions of a payment's row; Keyboard shortcuts. Undo "Paid to instructor", delete a vehicle and delete an instructor were the browser's own question and are `Ask` now, with the same words. A delete the server refuses is now said in that window; before, nothing was shown.
+
+**Part 2, unchanged here** (`ModalShell`, `useFormDialog`): taking a payment, the forms of a student, instructor, vehicle and guardian, payment history, lesson details, certificates and stock, the classroom, team settings, and booking.
+
+**Not changed:** what is sent and saved, amounts, checks, permissions, required reasons, what is chosen beforehand, and every warning. No backend change, no migration, no new dependency.
+
+Pictures: [phone](screenshots/glass-windows-phone.webp), [laptop](screenshots/glass-windows-laptop.webp).
+
+Tests: TESTING.md §2.175.
 
 ---
 

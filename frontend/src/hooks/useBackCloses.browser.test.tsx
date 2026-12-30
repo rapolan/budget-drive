@@ -4,7 +4,7 @@ import { Suspense, useRef, useState } from 'react';
 import { cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BrowserRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { useBackPlaces, useFollowHistory } from './useBackCloses';
+import { onceOnThePage, useBackPlaces, useFollowHistory } from './useBackCloses';
 
 const Form = ({ onClose }: { onClose: () => void }) => {
   const [step, setStep] = useState(1);
@@ -17,6 +17,7 @@ const Form = ({ onClose }: { onClose: () => void }) => {
       <p>Step {step}</p>
       <button type="button" onClick={() => setStep(3)}>To the last step</button>
       <button type="button" onClick={() => setStep(1)}>Done</button>
+      <button type="button" onClick={onClose}>Close</button>
     </div>
   );
 };
@@ -82,4 +83,31 @@ it('Back together with our own going back over the steps closes it', async () =>
   window.history.back();
   await popped();
   await closedOnThePage();
+});
+
+it('leaving the page with what is over it: its places go first, and Back never meets the page again', async () => {
+  window.history.replaceState(null, '', '/list');
+  window.history.pushState(null, '', '/page');
+  await start();
+  await rest();
+  expect(over()).toBe(1);
+  onceOnThePage(() => window.history.replaceState(null, '', '/gone-to'));
+  // It waits for the window to close.
+  await rest();
+  expect(window.location.pathname).toBe('/page');
+  fireEvent.click(screen.getByText('Close'));
+  await rest();
+  expect(window.location.pathname).toBe('/gone-to');
+  window.history.back();
+  await popped();
+  expect(window.location.pathname).toBe('/list');
+});
+
+it('with nothing open it leaves at once', async () => {
+  render(<BrowserRouter><Suspense><Page /></Suspense></BrowserRouter>);
+  await rest();
+  let left = false;
+  onceOnThePage(() => (left = true));
+  await rest();
+  expect(left).toBe(true);
 });

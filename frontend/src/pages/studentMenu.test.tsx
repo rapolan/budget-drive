@@ -339,7 +339,7 @@ const everything = (over: object = {}) =>
 const OPENS: [string, string | RegExp][] = [
   ['Mark complete', 'Mark Sam Student complete?'],
   ['Waive', 'Record, progress: Sam Student'],
-  ['Mark paid', 'Fees of Sam Student'],
+  ['Mark paid', 'Mark fees paid'],
   ['Edit contact info', 'Edit contact and address'],
   ['Full record', 'Record, details: Sam Student'],
   ['No-show follow-up', 'Contact Sam Student'],

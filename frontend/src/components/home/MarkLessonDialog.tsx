@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { X } from 'lucide-react';
 import { Button } from '@/components/common/Button';
+import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
+import { windowChoice } from '@/components/common/windowLook';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTenant } from '@/contexts/TenantContext';
 import { useLessonFees } from '@/hooks/useLessonFees';
@@ -11,7 +12,6 @@ import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { feeNote } from '@/utils/homeDay';
 import { noOtherFee, staysPaid, staysUnpaid, waiveLabel } from '@/utils/lessonFees';
 import { format12Hour, formatShortDate, toDateOnlyString } from '@/utils/timeFormat';
-import { FocusTrap } from './FocusTrap';
 
 /** What the dialog needs to know; a review-queue lesson and a full one both fit. */
 export interface MarkableLesson {
@@ -71,8 +71,8 @@ const RESULT: Record<MarkAction, Lesson['status']> = { complete: 'completed', no
 
 /**
  * Home's one place to say what happened to a lesson (docs/ARCHITECTURE.md §104):
- * a sheet on a phone, a small dialog on a laptop. It stays open until the
- * server has answered, so an error is shown where the choice was made.
+ * the window of §133. It stays open until the server has answered, so an error is
+ * shown where the choice was made.
  * With `series` it is one step of marking several, below 1024px.
  * A correction also says what happens to a fee the lesson already has (§107).
  */
@@ -154,32 +154,31 @@ export const MarkLessonDialog: React.FC<MarkLessonDialogProps> = ({
     }
   };
 
-  const close = () => {
-    if (!busy.current) onClose();
-  };
   const title = action ? COPY[action].title : correction ? 'Correct this lesson' : 'What happened?';
   const choices = (Object.keys(COPY) as MarkAction[]).filter((a) => !(correction && RESULT[a] === (lesson.status ?? 'completed')));
 
   const when = (
     <>
-      <p className={series ? 'mt-1.5 text-base text-tx-secondary' : 'text-sm text-tx-secondary'}>
+      <p>
         {formatShortDate(toDateOnlyString(lesson.date))}, {format12Hour(lesson.startTime)} to {format12Hour(lesson.endTime)}
       </p>
-      <p className={series ? 'text-base text-tx-secondary' : 'text-sm text-tx-secondary'}>{lesson.instructor}</p>
+      <p>{lesson.instructor}</p>
     </>
   );
   const confirmation = action && (
-      <>
-        <p className="mt-4 text-sm text-tx-secondary">{COPY[action].body}</p>
+    <>
+      <WindowCard>
+        {series && <h4 ref={questionRef} tabIndex={-1} className="mb-1 text-lg font-semibold text-tx-primary focus:outline-none">{title}</h4>}
+        <p>{COPY[action].body}</p>
         {adds && (!asksFees || fees) && (
-          <p className="mt-2 text-sm font-medium text-status-warning-text">
+          <p className="mt-2 font-medium text-status-warning-text">
             {fees && fees.unpaid.length + fees.paid.length > 0 ? noOtherFee(fees) : adds}
           </p>
         )}
         {wasNoShow && fees && (
           <>
             {waivable ? (
-              <label className="mt-3 flex min-h-[44px] cursor-pointer items-center gap-3 rounded-xl border border-edge-strong px-3 py-2 text-sm font-medium text-tx-primary focus-within:ring-2 focus-within:ring-primary focus-within:ring-offset-2 focus-within:ring-offset-surface">
+              <label className={`mt-3 font-medium ${windowChoice(waive)}`}>
                 <input
                   type="checkbox"
                   checked={waive}
@@ -190,19 +189,19 @@ export const MarkLessonDialog: React.FC<MarkLessonDialogProps> = ({
                 {waiveLabel(fees.unpaid)}
               </label>
             ) : (
-              fees.unpaid.length > 0 && <p className="mt-2 text-sm font-medium text-status-warning-text">{staysUnpaid(fees.unpaid)}</p>
+              fees.unpaid.length > 0 && <p className="mt-2 font-medium text-status-warning-text">{staysUnpaid(fees.unpaid)}</p>
             )}
-            {fees.paid.length > 0 && <p className="mt-2 text-sm text-tx-secondary">{staysPaid(fees.paid)}</p>}
+            {fees.paid.length > 0 && <p className="mt-2">{staysPaid(fees.paid)}</p>}
           </>
         )}
         {asksFees && !fees && !failed && (
-          <p role="status" className="mt-2 text-sm text-tx-secondary">
+          <p role="status" className="mt-2">
             Checking for a fee...
           </p>
         )}
         {failed && (
           <div className="mt-3 flex items-center justify-between gap-3">
-            <p role="alert" className="text-sm text-status-danger-text">
+            <p role="alert" className="text-status-danger-text">
               Couldn't check for a fee
             </p>
             <Button variant="secondary" onClick={retry}>
@@ -210,112 +209,88 @@ export const MarkLessonDialog: React.FC<MarkLessonDialogProps> = ({
             </Button>
           </div>
         )}
-        {error && (
-          <p role="alert" className="mt-3 rounded-xl bg-status-danger-bg p-3 text-sm text-status-danger-text">
-            {error}
-          </p>
-        )}
-        <div className="mt-5 grid grid-cols-2 gap-3">
-          <Button variant="secondary" disabled={saving} onClick={given ? close : () => { setAction(undefined); setError(null); }}>
-            {given ? (action === 'cancel' ? 'Keep lesson' : 'Not now') : 'Back'}
-          </Button>
-          <Button loading={saving} disabled={asksFees && !fees} onClick={() => save(action)}>
-            {COPY[action].confirm}
-          </Button>
-        </div>
-      </>
+      </WindowCard>
+      {error && <WindowProblem>{error}</WindowProblem>}
+    </>
   );
+  const confirmButtons = action && (
+    <>
+      <Button variant="secondary" disabled={saving} onClick={given ? onClose : () => { setAction(undefined); setError(null); }}>
+        {given ? (action === 'cancel' ? 'Keep lesson' : 'Not now') : 'Back'}
+      </Button>
+      <Button loading={saving} disabled={asksFees && !fees} onClick={() => save(action)}>
+        {COPY[action].confirm}
+      </Button>
+    </>
+  );
+  const choiceButtons = (words: (a: MarkAction) => string) =>
+    choices.map((a) => (
+      <Button key={a} variant={a === 'complete' ? 'primary' : 'secondary'} onClick={() => setAction(a)}>
+        {words(a)}
+      </Button>
+    ));
 
   if (series) {
     return (
-      <div className="fixed inset-0 z-50 flex items-end justify-center" onClickCapture={ignoreDoubleTap}>
-        <div className="absolute inset-0 bg-black/40" onClick={close} data-testid="mark-backdrop" />
-        <FocusTrap
-          label="Mark lessons"
-          onEscape={close}
-          fallbackRef={fallbackRef}
-          className="frame-sheet mark-panel relative select-none max-h-[90vh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-[26px] bg-surface px-[18px] pt-[18px] shadow-[0_-12px_32px_rgba(11,18,32,0.14)] supports-[height:100dvh]:max-h-[90dvh]"
-        >
-          <p role="status" className="sr-only">{series.said}</p>
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-[0.9375rem] text-tx-secondary">{!ended && `${series.at} of ${series.of}`}</p>
-            {!ended && (
-              <Button variant="ghost" onClick={close} disabled={saving} className="-mr-3 !text-base !font-semibold !text-primary">
-                Close
-              </Button>
-            )}
-          </div>
-          <div aria-hidden="true" className="mt-2 h-1 overflow-hidden rounded-full bg-surface3">
+      <GlassWindow
+        title="Mark lessons"
+        line={!ended && `${series.at} of ${series.of}`}
+        // Its place in the history is the page's own (useBackCloses).
+        hasPlace
+        justShows={Boolean(ended)}
+        saving={saving}
+        onClose={onClose}
+        fallbackRef={fallbackRef}
+        onClickCapture={ignoreDoubleTap}
+        footer={
+          ended ? (
+            <Button onClick={onClose}>Close</Button>
+          ) : (
+            confirmButtons || (
+              <div className="grid w-full gap-2.5 sm:grid-cols-2 [&>button]:min-h-[52px] [&>button]:text-base [&>button]:font-semibold">
+                {choiceButtons((a) => (a === 'cancel' ? 'Cancelled' : COPY[a].choice))}
+                <Button variant="secondary" onClick={series.onSkip}>
+                  Skip for now
+                </Button>
+              </div>
+            )
+          )
+        }
+      >
+        <p role="status" className="sr-only">{series.said}</p>
+        <WindowCard className="select-none">
+          <div aria-hidden="true" className="h-1 overflow-hidden rounded-full bg-surface3">
             <div className="h-full rounded-full bg-primary" style={{ width: `${((ended ? series.of : series.at - 1) / series.of) * 100}%` }} />
           </div>
-          {series.note && <p className="mt-4 rounded-xl bg-status-info-bg px-3 py-2 text-sm text-status-info-text">{series.note}</p>}
-          <h2 ref={nameRef} tabIndex={-1} className="mt-6 break-words text-[1.75rem] font-semibold leading-tight tracking-[-0.03em] text-tx-primary focus:outline-none">
+          {series.note && <p className="mt-3 rounded-xl bg-status-info-bg px-3 py-2 text-sm text-status-info-text">{series.note}</p>}
+          <h3 ref={nameRef} tabIndex={-1} className="mt-4 break-words text-[1.75rem] font-semibold leading-tight tracking-[-0.03em] text-tx-primary focus:outline-none">
             {ended ?? lesson.student}
-          </h2>
-          {ended ? (
-            <Button onClick={close} className="mb-3 mt-6 min-h-[56px] w-full !text-base !font-semibold">
-              Close
-            </Button>
-          ) : (
-            <>
-              {when}
-              {action ? (
-                <div className="mb-3 mt-5">
-                  <h3 ref={questionRef} tabIndex={-1} className="text-lg font-semibold text-tx-primary focus:outline-none">{title}</h3>
-                  {confirmation}
-                </div>
-              ) : (
-                <div className="mt-6 grid gap-2.5">
-                  {choices.map((a) => (
-                    <Button
-                      key={a}
-                      variant={a === 'complete' ? 'primary' : 'secondary'}
-                      onClick={() => setAction(a)}
-                      className={`min-h-[56px] !text-base !font-semibold ${a === 'complete' ? '' : '!text-tx-primary'}`}
-                    >
-                      {a === 'cancel' ? 'Cancelled' : COPY[a].choice}
-                    </Button>
-                  ))}
-                  <Button variant="ghost" onClick={series.onSkip} className="min-h-[56px] !text-base !font-semibold !text-tx-secondary">
-                    Skip for now
-                  </Button>
-                </div>
-              )}
-            </>
-          )}
-        </FocusTrap>
-      </div>
+          </h3>
+          {!ended && <div className="mt-1 text-base">{when}</div>}
+        </WindowCard>
+        {!ended && confirmation}
+      </GlassWindow>
     );
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4">
-      <div className="absolute inset-0 bg-black/40" onClick={close} data-testid="mark-backdrop" />
-      <FocusTrap
-        label={title}
-        onEscape={close}
-        fallbackRef={fallbackRef}
-        className="frame-sheet relative w-full max-w-md rounded-t-[26px] bg-surface p-5 shadow-[0_-12px_32px_rgba(11,18,32,0.14)] sm:rounded-[26px]"
-      >
-        <div className="flex items-start justify-between gap-3">
-          <h2 className="pt-2 text-lg font-semibold text-tx-primary">{title}</h2>
-          <Button variant="ghost" aria-label="Close" onClick={close} disabled={saving} className="!px-3">
-            <X className="h-5 w-5" aria-hidden="true" />
-          </Button>
-        </div>
-        <p className="mt-2 break-words font-semibold text-tx-primary">{lesson.student}</p>
+    <GlassWindow
+      title={title}
+      saving={saving}
+      dirty={waivable && !waive}
+      onClose={onClose}
+      fallbackRef={fallbackRef}
+      footer={
+        confirmButtons || (
+          <div className="grid w-full gap-2.5 [&>button]:min-h-[48px] [&>button]:text-base [&>button]:font-semibold">{choiceButtons((a) => COPY[a].choice)}</div>
+        )
+      }
+    >
+      <WindowCard>
+        <p className="font-semibold text-tx-primary">{lesson.student}</p>
         {when}
-
-        {confirmation || (
-          <div className="mt-5 grid gap-3">
-            {choices.map((a) => (
-              <Button key={a} variant={a === 'complete' ? 'soft' : 'secondary'} onClick={() => setAction(a)}>
-                {COPY[a].choice}
-              </Button>
-            ))}
-          </div>
-        )}
-      </FocusTrap>
-    </div>
+      </WindowCard>
+      {confirmation}
+    </GlassWindow>
   );
 };

@@ -1,4 +1,5 @@
 import React from 'react';
+import { WINDOW_FIELD, WINDOW_LABEL, windowChoice } from '@/components/common/windowLook';
 import { INSTRUCTOR_PAID_METHODS, type InstructorPaidMethod } from '@/api/feeFlags';
 
 interface PaidToInstructorFieldsProps {
@@ -26,14 +27,12 @@ export const PaidToInstructorFields: React.FC<PaidToInstructorFieldsProps> = ({
 }) => (
   <div className="space-y-4">
     <fieldset>
-      <legend className="mb-2 text-sm font-medium text-tx-primary">How was it paid?</legend>
+      <legend className={WINDOW_LABEL}>How was it paid?</legend>
       <div className="grid grid-cols-2 gap-2">
         {INSTRUCTOR_PAID_METHODS.map((option) => (
           <label
             key={option.value}
-            className={`flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border px-3 transition-colors ${
-              method === option.value ? 'border-primary bg-primary/5' : 'border-edge hover:bg-surface2'
-            }`}
+            className={windowChoice(method === option.value)}
           >
             <input
               type="radio"
@@ -41,15 +40,15 @@ export const PaidToInstructorFields: React.FC<PaidToInstructorFieldsProps> = ({
               value={option.value}
               checked={method === option.value}
               onChange={() => onMethodChange(option.value)}
-              className="border-edge-strong text-primary focus:ring-primary"
+              className="h-5 w-5 shrink-0 accent-primary focus:outline-none"
             />
-            <span className="text-sm text-tx-primary">{option.label}</span>
+            <span>{option.label}</span>
           </label>
         ))}
       </div>
     </fieldset>
     <div>
-      <label htmlFor={`${idPrefix}-date`} className="mb-1 block text-sm font-medium text-tx-primary">
+      <label htmlFor={`${idPrefix}-date`} className={WINDOW_LABEL}>
         Date paid
       </label>
       <input
@@ -58,7 +57,7 @@ export const PaidToInstructorFields: React.FC<PaidToInstructorFieldsProps> = ({
         value={paidOn}
         max={today}
         onChange={(e) => onPaidOnChange(e.target.value)}
-        className="min-h-[44px] w-full rounded-lg border border-edge bg-surface px-3 text-sm text-tx-primary focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+        className={WINDOW_FIELD}
       />
     </div>
   </div>

@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Button } from '@/components/common/Button';
 import { PageCorner } from '@/components/layout/pageBar';
 import { ROUND, StudentRecord } from '@/components/students/page/StudentRecord';
+import { onceOnThePage } from '@/hooks/useBackCloses';
 
 /** The way back to wherever the person came from; opened by its address: to Students. */
 function useGoBack() {
@@ -40,7 +41,7 @@ const OneStudent: React.FC<{ id: string }> = ({ id }) => {
   return (
     <div ref={topRef}>
       <PageCorner />
-      <StudentRecord id={id} back={<BackRound />} onDeleted={() => navigate('/students', { replace: true })} />
+      <StudentRecord id={id} back={<BackRound />} onDeleted={() => onceOnThePage(() => navigate('/students', { replace: true }))} />
     </div>
   );
 };

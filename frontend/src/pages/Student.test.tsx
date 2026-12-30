@@ -638,11 +638,11 @@ describe('a double click sends one request', () => {
   });
 
   it('Undo of a fee paid to the instructor', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     school.fees['s-mia-minor'] = [feeFlag(50, { status: 'paid_to_instructor' })];
     await open(mia());
     await settled();
-    expect(await twice(() => within(part('History')).getByRole('button', { name: 'Undo' }))).toHaveLength(1);
+    await press(within(part('History')).getByRole('button', { name: 'Undo' }));
+    expect(await twice(() => within(screen.getByRole('dialog')).getByRole('button', { name: /^Undo|^Yes/ }))).toHaveLength(1);
   });
 
   it('Delete', async () => {

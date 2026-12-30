@@ -1,15 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { X } from 'lucide-react';
 import { paymentsApi, approvalsApi } from '@/api';
 import { newApprovalRequest } from '@/api/approvals';
-import { ModalShell, Button, NumberInput, blankWhenZero } from '@/components/common';
+import { Button, NumberInput, blankWhenZero } from '@/components/common';
+import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
+import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { ApprovalNotice } from '@/components/approvals/ApprovalNotice';
 import type { Payment } from '@/types';
 import { formatMoney } from '@/utils/moneyFormat';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { refundMethodOptions } from '@/utils/paymentMethods';
-import { useFormPart } from '@/hooks/useFormDialog';
 import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface CorrectionDialogProps {
@@ -83,11 +83,9 @@ export const CorrectionDialog: React.FC<CorrectionDialogProps> = ({ isOpen, onCl
   const unchanged =
     !payment ||
     (amount === Number(payment.amount) &&
-    date === dayOf(payment.date) &&
-    paymentMethod === payment.paymentMethod &&
-    (referenceNumber.trim() || null) === (payment.referenceNumber || null));
-  useFormPart({ dirty: !unchanged || note.trim() !== '', saving: mutation.isPending, onClose }, isOpen && Boolean(payment));
-
+      date === dayOf(payment.date) &&
+      paymentMethod === payment.paymentMethod &&
+      (referenceNumber.trim() || null) === (payment.referenceNumber || null));
   if (!isOpen || !payment) return null;
 
   const canSubmit = amount > 0 && /^\d{4}-\d{2}-\d{2}$/.test(date) && note.trim().length > 0 && !unchanged;
@@ -99,36 +97,45 @@ export const CorrectionDialog: React.FC<CorrectionDialogProps> = ({ isOpen, onCl
     sendOnce(() => mutation.mutateAsync());
   };
 
-  const field = 'block w-full rounded-lg border border-edge-strong py-2 px-3 bg-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
-
   return (
-    <ModalShell maxWidth="max-w-md">
-      <div className="flex items-center justify-between border-b border-edge-glass/40 px-6 py-4">
-        <h2 className="text-lg font-semibold text-tx-primary">{isRequest ? 'Request a correction' : 'Correct payment'}</h2>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-lg p-1.5 text-tx-muted hover:bg-surface2 hover:text-tx-secondary transition-all"
-          aria-label="Close correction dialog"
-        >
-          <X className="h-5 w-5" />
-        </button>
-      </div>
+    <GlassWindow
+      title={isRequest ? 'Request a correction' : 'Correct payment'}
+      closeLabel="Close correction dialog"
+      onClose={onClose}
+      saving={mutation.isPending}
+      dirty={!unchanged || note.trim() !== ''}
+      onSubmit={handleSubmit}
+      footer={
+        <>
+          <Button variant="secondary" disabled={mutation.isPending} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" loading={mutation.isPending} disabled={!canSubmit}>
+            {isRequest ? 'Send for approval' : 'Correct payment'}
+          </Button>
+        </>
+      }
+    >
+      {isRequest && (
+        <WindowCard>
+          <ApprovalNotice />
+        </WindowCard>
+      )}
+      <WindowCard>
+        The original {formatMoney(Number(payment.amount))} payment is kept and marked void ("entered in error"). A new
+        payment with the details below is recorded in its place, linked to it.
+      </WindowCard>
 
-      <form onSubmit={handleSubmit} className="px-6 py-5 space-y-4">
-        {isRequest && <ApprovalNotice />}
-        <p className="text-sm text-tx-secondary">
-          The original {formatMoney(Number(payment.amount))} payment is kept and marked void ("entered in error"). A new
-          payment with the details below is recorded in its place, linked to it.
-        </p>
-
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label htmlFor="correct-amount" className="block text-sm font-medium text-tx-secondary mb-1">
+      <WindowCard className="space-y-4">
+        <div className="grid gap-x-3 gap-y-4 min-[360px]:grid-cols-2">
+          <div className="min-w-0">
+            <label htmlFor="correct-amount" className={WINDOW_LABEL}>
               Amount
             </label>
             <div className="relative">
-              <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-tx-muted">$</span>
+              <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-tx-secondary">
+                $
+              </span>
               <NumberInput
                 id="correct-amount"
                 step="0.01"
@@ -137,24 +144,35 @@ export const CorrectionDialog: React.FC<CorrectionDialogProps> = ({ isOpen, onCl
                 onValueChange={setAmount}
                 format={blankWhenZero}
                 autoComplete="nope"
-                className={`${field} pl-7`}
+                className={`${WINDOW_FIELD} !pl-8`}
               />
             </div>
           </div>
-          <div>
-            <label htmlFor="correct-date" className="block text-sm font-medium text-tx-secondary mb-1">
+          <div className="min-w-0">
+            <label htmlFor="correct-date" className={WINDOW_LABEL}>
               Date
             </label>
-            <input id="correct-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className={field} />
+            <input
+              id="correct-date"
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className={WINDOW_FIELD}
+            />
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label htmlFor="correct-method" className="block text-sm font-medium text-tx-secondary mb-1">
+        <div className="grid gap-x-3 gap-y-4 min-[360px]:grid-cols-2">
+          <div className="min-w-0">
+            <label htmlFor="correct-method" className={WINDOW_LABEL}>
               Method
             </label>
-            <select id="correct-method" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className={field}>
+            <select
+              id="correct-method"
+              value={paymentMethod}
+              onChange={(e) => setPaymentMethod(e.target.value)}
+              className={WINDOW_FIELD}
+            >
               {refundMethodOptions(payment.paymentMethod).map((m) => (
                 <option key={m.value} value={m.value}>
                   {m.label}
@@ -162,8 +180,8 @@ export const CorrectionDialog: React.FC<CorrectionDialogProps> = ({ isOpen, onCl
               ))}
             </select>
           </div>
-          <div>
-            <label htmlFor="correct-reference" className="block text-sm font-medium text-tx-secondary mb-1">
+          <div className="min-w-0">
+            <label htmlFor="correct-reference" className={WINDOW_LABEL}>
               Reference (optional)
             </label>
             <input
@@ -172,13 +190,13 @@ export const CorrectionDialog: React.FC<CorrectionDialogProps> = ({ isOpen, onCl
               value={referenceNumber}
               onChange={(e) => setReferenceNumber(e.target.value)}
               autoComplete="nope"
-              className={field}
+              className={WINDOW_FIELD}
             />
           </div>
         </div>
 
         <div>
-          <label htmlFor="correct-note" className="block text-sm font-medium text-tx-secondary mb-1">
+          <label htmlFor="correct-note" className={WINDOW_LABEL}>
             What was wrong (required)
           </label>
           <textarea
@@ -186,28 +204,15 @@ export const CorrectionDialog: React.FC<CorrectionDialogProps> = ({ isOpen, onCl
             value={note}
             onChange={(e) => setNote(e.target.value)}
             rows={2}
-            className={`${field} text-sm`}
+            className={WINDOW_FIELD}
             placeholder="e.g. Typed $120, the family paid $150 by Zelle"
           />
         </div>
 
-        {unchanged && <p className="text-xs text-tx-muted">Change at least one detail to correct the payment.</p>}
+        {unchanged && <p className="text-sm">Change at least one detail to correct the payment.</p>}
+      </WindowCard>
 
-        {error && (
-          <div className="rounded-md bg-status-danger-bg p-3">
-            <p className="text-sm text-status-danger-text">{error}</p>
-          </div>
-        )}
-
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="primary" loading={mutation.isPending} disabled={!canSubmit}>
-            {isRequest ? 'Send for approval' : 'Correct payment'}
-          </Button>
-        </div>
-      </form>
-    </ModalShell>
+      {error && <WindowProblem>{error}</WindowProblem>}
+    </GlassWindow>
   );
 };

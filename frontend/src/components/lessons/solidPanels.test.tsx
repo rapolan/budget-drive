@@ -37,13 +37,13 @@ describe('lesson panels are solid', () => {
 
   it('the instructor\'s Cancel and Complete dialogs', () => {
     const shared = { studentName: 'Nora Hayes', when: 'today', pending: false, error: null, onClose: () => {}, onConfirm: () => {} };
-    const { container } = render(
+    render(
       <>
         <CancelLessonDialog {...shared} />
         <CompleteLessonDialog {...shared} />
       </>
     );
-    expect(container.querySelectorAll('[data-modal]')).toHaveLength(2);
-    expect(grounds(container)).toEqual([]);
+    expect(document.querySelectorAll('[data-modal]')).toHaveLength(2);
+    expect(grounds(document.body)).toEqual([]);
   });
 });

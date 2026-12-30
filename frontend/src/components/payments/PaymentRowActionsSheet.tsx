@@ -1,5 +1,7 @@
 import React from 'react';
-import { Plus, History, X } from 'lucide-react';
+import { Plus, History } from 'lucide-react';
+import { Button } from '@/components/common';
+import { GlassWindow, WindowCard } from '@/components/common/GlassWindow';
 import type { Student } from '@/types';
 
 interface PaymentRowActionsSheetProps {
@@ -13,12 +15,13 @@ interface PaymentRowActionsSheetProps {
   onViewHistory: (student: Student) => void;
 }
 
+const ROW = 'min-h-[56px] w-full !justify-start !gap-3.5 !rounded-[22px] !px-4 text-left !text-base !font-semibold !text-tx-primary focus-visible:!ring-inset focus-visible:!ring-offset-0';
+
 /**
  * Phone-width row-actions bottom sheet (payments-list-and-history-ux,
  * item 8) - replaces a small popover for the Payments table's per-row
  * actions at phone width, where a popover anchored to a small touch
- * target is awkward to hit precisely. Slides up from the bottom, full
- * width, large tap targets - the same "Add payment"/"View history"
+ * target is awkward to hit precisely. Large tap targets - the same "Add payment"/"View history"
  * actions the desktop row's hover-reveal icons already offer, just in a
  * shape that works with a thumb.
  */
@@ -31,39 +34,17 @@ export const PaymentRowActionsSheet: React.FC<PaymentRowActionsSheetProps> = ({
   if (!student) return null;
 
   return (
-    <div className="fixed inset-0 z-50 sm:hidden">
-      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
-      <div className="absolute inset-x-0 bottom-0 rounded-t-2xl bg-surface shadow-2xl border-t border-edge p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <div className="flex items-center justify-between mb-3">
-          <p className="text-sm font-medium text-tx-primary truncate">{student.fullName}</p>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="flex-shrink-0 p-1.5 text-tx-muted hover:bg-surface2 rounded-lg"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-        <div className="space-y-1">
-          <button
-            type="button"
-            onClick={() => onAddPayment(student)}
-            className="w-full flex items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-medium text-primary hover:bg-status-info-bg transition-colors"
-          >
-            <Plus className="h-5 w-5 flex-shrink-0" />
-            Add payment
-          </button>
-          <button
-            type="button"
-            onClick={() => onViewHistory(student)}
-            className="w-full flex items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-medium text-tx-secondary hover:bg-surface2 transition-colors"
-          >
-            <History className="h-5 w-5 flex-shrink-0" />
-            View history
-          </button>
-        </div>
-      </div>
-    </div>
+    <GlassWindow title={student.fullName} justShows onClose={onClose}>
+      <WindowCard className="!p-0">
+        <Button variant="ghost" onClick={() => onAddPayment(student)} className={ROW}>
+          <Plus className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+          Add payment
+        </Button>
+        <Button variant="ghost" onClick={() => onViewHistory(student)} className={`border-t !border-edge ${ROW}`}>
+          <History className="h-5 w-5 shrink-0 text-tx-secondary" aria-hidden="true" />
+          View history
+        </Button>
+      </WindowCard>
+    </GlassWindow>
   );
 };

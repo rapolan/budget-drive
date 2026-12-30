@@ -17,3 +17,11 @@ export function ignoreSecondTap({ clientX, clientY, detail }: MouseEvent) {
   page.addEventListener('click', onClick, true);
   setTimeout(() => page.removeEventListener('click', onClick, true), 400);
 }
+
+let latest: { press: MouseEvent; at: number } | null = null;
+if (typeof window !== 'undefined') window.addEventListener('click', (press) => (latest = { press, at: performance.now() }), true);
+
+/** For what a press has just opened, whatever was pressed: the second tap doesn't land in it. */
+export function ignoreSecondTapOfOpening() {
+  if (latest && performance.now() - latest.at < 100) ignoreSecondTap(latest.press);
+}
