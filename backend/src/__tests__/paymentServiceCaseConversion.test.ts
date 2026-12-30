@@ -104,16 +104,6 @@ describe('paymentService - keysToCamel applied at every return site', () => {
     expectCamelCasePayment(payments[0]);
   });
 
-  it('getPaymentsByLesson returns camelCase Payment objects', async () => {
-    const { getPaymentsByLesson } = await import('../services/paymentService');
-
-    mockQuery.mockResolvedValueOnce(queryResult([rawPaymentRow]));
-
-    const payments = await getPaymentsByLesson(TENANT_ID, 'lesson-1');
-    expect(payments).toHaveLength(1);
-    expectCamelCasePayment(payments[0]);
-  });
-
   it('getPaymentsByStatus returns camelCase Payment objects', async () => {
     const { getPaymentsByStatus } = await import('../services/paymentService');
 

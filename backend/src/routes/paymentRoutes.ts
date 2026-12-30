@@ -112,14 +112,6 @@ router.get(
   paymentController.getPaymentsByStudent
 );
 
-// Get payments by lesson (must be before /:id)
-router.get(
-  '/payments/lesson/:lessonId',
-  validateUUID('lessonId'),
-  paymentsOnly,
-  paymentController.getPaymentsByLesson
-);
-
 // Get all payments (paginated)
 router.get(
   '/payments',

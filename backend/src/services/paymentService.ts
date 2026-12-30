@@ -148,30 +148,6 @@ export const getPaymentsByStudent = async (
   return result.rows.map(keysToCamel) as Payment[];
 };
 
-export const getPaymentsByLesson = async (
-  tenantId: string,
-  lessonId: string
-): Promise<Payment[]> => {
-  logger.debug('Fetching payments for lesson', { tenantId, lessonId });
-
-  const result = await query(
-    `SELECT p.*, e.student_id AS student_id
-     FROM payments p
-     JOIN enrollments e ON e.id = p.enrollment_id
-     WHERE p.tenant_id = $1 AND p.lesson_id = $2
-     ORDER BY ${PAYMENTS_NEWEST_FIRST_SQL}`,
-    [tenantId, lessonId]
-  );
-
-  logger.debug('Successfully fetched lesson payments', {
-    tenantId,
-    lessonId,
-    count: result.rows.length,
-  });
-
-  return result.rows.map(keysToCamel) as Payment[];
-};
-
 export const getPaymentsByStatus = async (
   tenantId: string,
   status: 'pending' | 'completed' | 'failed' | 'refunded'

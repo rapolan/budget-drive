@@ -95,6 +95,10 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: payments have one order', () =
     }
   });
 
+  it('there is no list by lesson: a payment belongs to a program, and that address is a 404', async () => {
+    expect((await s.send('get', `/payments/lesson/${crypto.randomUUID()}`, 'owner')).status).toBe(404);
+  });
+
   it('the balance beside each payment goes down in the order they are listed', async () => {
     const { oldestFirst } = await five();
     const shown = await history();
