@@ -1165,26 +1165,6 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
       </div>
       )}
 
-      {/* BDP Integration Notice */}
-      <div className="rounded-lg border-l-4 border-primary bg-status-info-bg p-6">
-        <h3 className="mb-2 font-semibold text-status-info-text">Budget Drive Protocol Integration</h3>
-        <div className="space-y-2 text-sm text-status-info-text">
-          <p>
-            Payment tracking is integrated with the Budget Drive Protocol (BDP) treasury system.
-          </p>
-          <ul className="ml-6 list-disc space-y-1">
-            <li>Every lesson booking generates a 5-sat BDP fee (~$0.00000235 USD)</li>
-            <li>Fees are tracked in the Treasury page</li>
-            <li>Student payments flow through the multi-tenant accounting system</li>
-            <li>Instructor earnings are calculated with BDP fees deducted</li>
-          </ul>
-          <p className="mt-3">
-            <strong>Note:</strong> This is a simplified view. In production, this would integrate
-            with payment processors (Stripe, Square, etc.) and the blockchain treasury.
-          </p>
-        </div>
-      </div>
-
       {/* Modals */}
       <PaymentModal
         isOpen={isPaymentModalOpen}

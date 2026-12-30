@@ -9,8 +9,11 @@ import { Bell, RefreshCw, AlertCircle, CheckCircle, XCircle, Mail, Clock } from 
 import { getNotificationHistory, processNotificationQueue } from '../api/notifications';
 import { BackButton, PageHeader } from '@/components/common';
 import { Button } from '@/components/common/Button';
+import { useTenant } from '@/contexts/TenantContext';
+import { isBsvOn } from '@/utils/bsv';
 
 export default function NotificationHistory() {
+  const bsvOn = isBsvOn(useTenant().settings);
   const [isProcessing, setIsProcessing] = useState(false);
   const [filterStatus, setFilterStatus] = useState<'all' | 'sent' | 'failed'>('all');
 
@@ -83,7 +86,7 @@ export default function NotificationHistory() {
           className="mb-6"
           back={<BackButton />}
           title="Notification History"
-          subtitle="View sent and failed email notifications. BDP fee: 1 satoshi per notification."
+          subtitle="View sent and failed email notifications."
           actions={
             <Button
               onClick={handleProcessQueue}
@@ -97,7 +100,7 @@ export default function NotificationHistory() {
 
         {/* Stats Cards */}
         {data?.stats && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 mb-8">
+          <div className={`grid grid-cols-1 sm:grid-cols-2 ${bsvOn ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-4 sm:gap-6 mb-8`}>
             <div className="page-card p-6">
               <div className="flex items-center justify-between">
                 <div>
@@ -128,7 +131,7 @@ export default function NotificationHistory() {
               </div>
             </div>
 
-            <div className="page-card p-6 border-2 border-status-info-border">
+            {bsvOn && <div className="page-card p-6 border-2 border-status-info-border">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm font-medium text-tx-secondary">BDP Fees</p>
@@ -139,7 +142,7 @@ export default function NotificationHistory() {
                 </div>
                 <Bell className="w-12 h-12 text-primary opacity-20" />
               </div>
-            </div>
+            </div>}
           </div>
         )}
 
@@ -267,20 +270,6 @@ export default function NotificationHistory() {
               </table>
             </div>
           )}
-        </div>
-
-        {/* Footer Info */}
-        <div className="mt-6 bg-status-info-bg border border-status-info-border rounded-lg p-4">
-          <div className="flex items-start space-x-3">
-            <Bell className="w-5 h-5 text-primary mt-0.5" />
-            <div className="text-sm text-status-info-text">
-              <p className="font-semibold mb-1">Budget Drive Protocol (BDP) Notification System</p>
-              <p>
-                Automated email notifications powered by BSV blockchain micropayments. Each sent notification costs 1
-                satoshi (~$0.0000005 USD). Notifications are processed automatically every 5 minutes.
-              </p>
-            </div>
-          </div>
         </div>
       </div>
     </div>

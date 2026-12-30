@@ -8,6 +8,7 @@ import { Button, EmptyState, LoadingSpinner, Tabs, PageHeader } from '@/componen
 import type { TabItem } from '@/components/common';
 import { DEFAULT_TENANT_TIMEZONE, formatShortDate, schoolDayOf } from '@/utils/timeFormat';
 import { useTenant } from '@/contexts/TenantContext';
+import { isBsvOn } from '@/utils/bsv';
 import { useSessionState } from '@/hooks/useSessionState';
 import { archiveReasonText } from '@/utils/archiveReasonText';
 import { apiErrorCode, apiErrorMessage } from '@/utils/apiErrorMessage';
@@ -471,6 +472,7 @@ const ArchivedStudentRow: React.FC<ArchivedStudentRowProps> = ({
   onConfirmRestore,
   isPending,
 }) => {
+  const bsvOn = isBsvOn(useTenant().settings);
   return (
     <div className="rounded-lg border border-edge bg-surface2 p-3">
       <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
@@ -480,12 +482,12 @@ const ArchivedStudentRow: React.FC<ArchivedStudentRowProps> = ({
             {entry.programTypes.map((p) => PROGRAM_LABEL[p] ?? p).join(', ')} - sealed {formatShortDate(schoolDayOf(entry.archivedAt, timezone))}
           </p>
           <p className="text-xs text-tx-muted mt-1">
-            {entry.archiveLedgerTxid ? (
+            {bsvOn && entry.archiveLedgerTxid ? (
               <span className="inline-flex items-center gap-1">
                 <ExternalLink className="h-3 w-3" /> Anchored on-chain
               </span>
             ) : (
-              'Hash recorded - not yet anchored'
+              'Hash recorded'
             )}
           </p>
         </div>

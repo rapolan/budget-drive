@@ -46,6 +46,7 @@ import { TermsPage } from '@/pages/Terms';
 import { PrivacyPage } from '@/pages/Privacy';
 import { OnboardingWizardPage } from '@/pages/onboarding/Onboarding';
 import { landingPathForRole } from '@/utils/roleRouting';
+import { isBsvOn } from '@/utils/bsv';
 
 // Create a query client
 const queryClient = new QueryClient({
@@ -111,6 +112,14 @@ const FeatureFlagRoute: React.FC<{ flag: 'enableDriverEducation'; children: Reac
     return <Navigate to="/" replace />;
   }
   return <>{children}</>;
+};
+
+// Pages about BSV don't exist while it is off (§23). Unlike the flag above,
+// nothing is shown until the settings are here: an unknown is off.
+const BsvRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { settings, loading } = useTenant();
+  if (isBsvOn(settings)) return <>{children}</>;
+  return loading && !settings ? null : <Navigate to="/" replace />;
 };
 
 // Root path ("/") branches by role rather than being gated by RequireRole -
@@ -394,9 +403,11 @@ export function AppRoutes() {
         element={
           <ProtectedRoute>
             <RequireRole allow={[...ADMIN_ONLY_ROLES]}>
-              <AppLayout>
-                <TreasuryPage />
-              </AppLayout>
+              <BsvRoute>
+                <AppLayout>
+                  <TreasuryPage />
+                </AppLayout>
+              </BsvRoute>
             </RequireRole>
           </ProtectedRoute>
         }

@@ -8,6 +8,7 @@ import { asyncHandler } from '../middleware/errorHandler';
 import * as tenantService from '../services/tenantService';
 import { getTenantId } from '../middleware/tenantContext';
 import { resolveTenantTimezone } from '../utils/tenantTime';
+import { ledger } from '../services/Ledger';
 
 /**
  * @route   GET /api/v1/tenant/current
@@ -55,7 +56,9 @@ export const getTenantSettings = asyncHandler(async (req: Request, res: Response
 
   res.json({
     success: true,
-    data: { ...settings, tenantNow: tenantService.getTenantNow(timezone) },
+    // bsvEnabled last: what the server really runs decides what the app says
+    // about BSV, never something stored for a school (docs/ARCHITECTURE.md §23).
+    data: { ...settings, tenantNow: tenantService.getTenantNow(timezone), bsvEnabled: ledger.enabled },
   });
 });
 

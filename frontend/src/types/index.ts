@@ -141,6 +141,9 @@ export interface TenantSettings {
   // approve ones prepared for review)? Owner-only; off by default.
   staffCanIssueCertificates?: boolean;
 
+  // The server's BSV_ENABLED, not the school's to set (§23): utils/bsv.ts.
+  bsvEnabled?: boolean;
+
   // Feature flags
   enableBlockchain?: boolean;
   enableBlockchainPayments: boolean;

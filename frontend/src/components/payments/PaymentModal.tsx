@@ -7,6 +7,7 @@ import { Button, NumberInput, blankWhenZero } from '@/components/common';
 import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
 import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { useTenant } from '@/contexts/TenantContext';
+import { isBsvOn } from '@/utils/bsv';
 import { parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
 import { formatMoney } from '@/utils/moneyFormat';
 import { METHOD_CHOICES } from '@/utils/paymentMethods';
@@ -61,7 +62,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
 }) => {
   const queryClient = useQueryClient();
   const { settings, tenantNow } = useTenant();
-  const blockchainPaymentsEnabled = settings?.enableBlockchainPayments === true;
+  const blockchainPaymentsEnabled = isBsvOn(settings) && settings?.enableBlockchainPayments === true;
   // Falls back to an empty string (not a browser-clock date) on the rare
   // first render before tenantNow has loaded - the date field is still
   // editable, and the effect below re-seeds it the instant tenantNow
