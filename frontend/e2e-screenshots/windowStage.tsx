@@ -8,8 +8,8 @@ import { KeyboardShortcutsHelp } from '@/components/common/KeyboardShortcutsHelp
 import { MarkFeesPaidDialog } from '@/components/fees/MarkFeesPaidDialog';
 import { LessonSummary } from '@/components/home/LessonSummary';
 import { MarkLessonDialog } from '@/components/home/MarkLessonDialog';
-import { InstructorLessonDetail } from '@/components/instructors/InstructorLessonDetail';
 import { PaidToMeDialog } from '@/components/instructors/PaidToMeDialog';
+import { InstructorLessonDetail } from '@/components/instructors/InstructorLessonDetail';
 import { LessonNoteWindow } from '@/components/instructors/today/LessonNoteWindow';
 import { CancelLessonDialog } from '@/components/lessons/CancelLessonDialog';
 import { CompleteLessonDialog } from '@/components/lessons/CompleteLessonDialog';

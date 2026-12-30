@@ -11,8 +11,8 @@ import { MarkFeesPaidDialog } from '@/components/fees/MarkFeesPaidDialog';
 import { StudentFeeHistory } from '@/components/fees/StudentFeeHistory';
 import { LessonSummary } from '@/components/home/LessonSummary';
 import { MarkLessonDialog, type MarkRequest } from '@/components/home/MarkLessonDialog';
-import { InstructorLessonDetail } from '@/components/instructors/InstructorLessonDetail';
 import { PaidToMeDialog } from '@/components/instructors/PaidToMeDialog';
+import { InstructorLessonDetail } from '@/components/instructors/InstructorLessonDetail';
 import { LessonNoteWindow } from '@/components/instructors/today/LessonNoteWindow';
 import { CorrectionDialog } from '@/components/payments/CorrectionDialog';
 import { PaymentArrangementDialog } from '@/components/payments/PaymentArrangementDialog';
@@ -28,7 +28,7 @@ import { InstructorsPage } from '@/pages/Instructors';
 import { InstructorMyTodayPage } from '@/pages/instructor/MyToday';
 import { VehiclesPage } from '@/pages/Vehicles';
 import { feeFlag, installSchool, removeSchool, row, school, TODAY, writes } from '@/test/studentsPage';
-import type { Lesson, Payment, Student } from '@/types';
+import type { Payment, Student } from '@/types';
 import type { HomeLesson } from '@/utils/homeDay';
 
 const who = { id: 'u', role: 'owner', instructorId: 'i-dana', fullName: 'Dana Kim' };
@@ -144,13 +144,13 @@ const WINDOWS: Record<string, Case> = {
     request: ['POST /lessons/l-1/no-show', { allowCorrection: false }],
   },
   "The instructor's note": {
-    drawn: (close) => <LessonNoteWindow lesson={{ ...lessonToday, instructorNote: 'Old note' } as unknown as Lesson} when="today" onClose={close} />,
+    drawn: (close) => <LessonNoteWindow lesson={{ ...lessonToday, instructorNote: 'Old note' } as unknown as React.ComponentProps<typeof LessonNoteWindow>['lesson']} when="today" onClose={close} />,
     name: 'Edit note', says: ['Sam Student', "The office and the student's next instructor see this."], save: 'Save note',
     edit: () => type('edit-after-lesson-note', 'New note'), kept: () => expect(field('edit-after-lesson-note')).toHaveValue('New note'),
     request: ['PATCH /lessons/l-1/instructor-note', { instructorNote: 'New note' }],
   },
   "Lesson details, the instructor's": {
-    drawn: (close) => <InstructorLessonDetail lesson={{ ...lessonToday, notes: 'Bring glasses' } as unknown as Lesson} studentName="Sam Student" onClose={close} />,
+    drawn: (close) => <InstructorLessonDetail lesson={{ ...lessonToday, notes: 'Bring glasses' } as unknown as React.ComponentProps<typeof InstructorLessonDetail>['lesson']} studentName="Sam Student" onClose={close} />,
     name: 'Lesson details', says: ['Sam Student', 'Bring glasses', 'Scheduled'], justShows: true,
   },
   'Cancel lesson': {
