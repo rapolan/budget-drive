@@ -48,7 +48,7 @@ export const NumberCards: React.FC<{
       {cards.map(({ icon: Icon, tone, label: name, short = name, value, extra, shortExtra = extra, room, sentence }) => {
         const figure = ready ? value : state === 'failed' ? '–' : <Skeleton width="1.75rem" height="0.875rem" />;
         return (
-          <li key={name} className={`page-card flex ${wide ? 'min-h-[56px] flex-[1_1_12rem] items-center px-4 py-1.5' : 'min-h-[58px] flex-[1_1_5.5rem] items-start rounded-[18px] py-2 pl-3 pr-1.5 max-[359px]:pl-2'}`}>
+          <li key={name} className={`page-card flex ${wide ? 'min-h-[56px] flex-[1_1_12rem] items-center px-4 py-1.5' : 'min-h-[58px] flex-[1_1_5.5rem] items-start rounded-[18px] py-2 pl-2.5 pr-1 max-[359px]:pl-2'}`}>
             {wide ? (
               <div aria-hidden="true" className="flex min-w-0 flex-1 items-center gap-3">
                 <span className={`flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[11px] ${TONES[tone]}`}>
@@ -65,13 +65,13 @@ export const NumberCards: React.FC<{
               <div aria-hidden="true" className="min-w-0 flex-1 text-sm leading-[1.125rem] text-tx-secondary">
                 <div>{short}</div>
                 <div className="grid">
-                  <div className="flex flex-wrap [grid-area:1/1] items-baseline gap-x-1.5">
+                  <div className="flex flex-wrap [grid-area:1/1] items-baseline gap-x-1">
                     <div className="flex min-h-[1.375rem] items-center whitespace-nowrap text-lg font-semibold leading-[1.375rem] tabular-nums text-tx-primary">{figure}</div>
                     {ready && shortExtra && <span className="whitespace-nowrap tabular-nums">{shortExtra}</span>}
                   </div>
                   {/* Keeps the height that number and extra need, so the page doesn't move when they come. */}
                   {room && (
-                    <div className="invisible flex flex-wrap items-baseline gap-x-1.5 [grid-area:1/1]">
+                    <div className="invisible flex flex-wrap items-baseline gap-x-1 [grid-area:1/1]">
                       <span data-room="00" className="text-lg font-semibold leading-[1.375rem] tabular-nums before:content-[attr(data-room)]" />
                       <span data-room={room} className="whitespace-nowrap tabular-nums before:content-[attr(data-room)]" />
                     </div>

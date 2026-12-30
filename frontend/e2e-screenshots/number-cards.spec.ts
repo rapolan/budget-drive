@@ -169,7 +169,7 @@ for (const at of ['/students', '/lessons'] as const)
         const phone = size[0] < 1024;
         const page = await open(browser, at, { size, scheme });
         const is = `${size.join('x')}`;
-        await expect.poll(() => read(page), is).toEqual(expected.map((e) => (phone && Number(e.extra) >= 100 ? { ...e, extra: String(Math.round(Number(e.extra))) } : e)));
+        await expect.poll(() => read(page), is).toEqual(expected.map((e) => (phone && at === '/lessons' && (e.n >= 100 || Number(e.extra) >= 100) && e.extra ? { ...e, extra: String(Math.round(Number(e.extra))) } : e)));
         await settle(page);
         const { all, wrong, ...rest } = await look(page);
         expect.soft(wrong, is).toEqual([]);
@@ -263,6 +263,23 @@ for (const at of ['/students', '/lessons'] as const)
         await page.close();
       }
   });
+
+test('/lessons: a busy month arrives on a phone without moving anything', async ({ browser }) => {
+  for (const size of [[375, 667], [390, 664]] as const)
+    for (const [doneThisMonth, minutes] of [[96, 5985], [104, 5310], [999, 59_940]]) {
+      let release = () => {};
+      const page = await open(browser, '/lessons', { size, numbers: { today: 188, thisWeek: 888, doneThisMonth, doneMinutesThisMonth: minutes }, wait: new Promise<void>((done) => (release = done)) });
+      await expect(cards(page)).toBeVisible();
+      const before = (await look(page)).all.map((c) => c.h);
+      release();
+      await expect(cards(page).getByRole('listitem').first()).toContainText('188');
+      const { all, wrong } = await look(page);
+      expect(wrong).toEqual([]);
+      expect(all.map((c) => c.h), `${size.join('x')} ${doneThisMonth}`).toEqual(before);
+      for (const c of all) expect(c.h).toBeCloseTo(58, 0);
+      await page.close();
+    }
+});
 
 const BIG = { newThisMonth: 12345, newLastMonth: 23456, lessonBooked: 10234, finishedThisMonth: 1204, finishedLastMonth: 98, today: 1234, thisWeek: 12345, doneThisMonth: 23456, doneMinutesThisMonth: 2815170 };
 for (const at of ['/students', '/lessons'] as const)
@@ -400,8 +417,8 @@ test('writes: add a student and finish another, and the numbers on Students are 
   await form.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(form).toHaveCount(0);
   expect((await same('added'))[0].n).toBe(start[0].n + 1);
-  // Only an owner or an admin finishes.
-  const finish = page.getByRole('main').getByRole('button', { name: /^Finish/ });
+  // Only an owner or an admin finishes. Not one of every fifth, who finished drivers ed this month (the fill): they count already.
+  const finish = page.getByRole('main').getByRole('button', { name: /^Finish Test Count\d+[1-46-9]$/ });
   const more = page.getByRole('button', { name: 'Show more' });
   while (!(await finish.count()) && (await more.count())) { await more.first().click(); await settle(page); }
   await finish.first().click();

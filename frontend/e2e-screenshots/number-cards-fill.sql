@@ -19,14 +19,12 @@ create temp table f on commit drop as
   case when g % 2 = 0 then m + (g % (today - m + 1)) else lm + (g % (m - lm)) end finished
  from d cross join generate_series(0, 179) g;
 insert into students (id, tenant_id, full_name, first_name, last_name, email, phone, date_of_birth, address_line1, city, state, zip_code, created_at, archived_at)
- select id, :'tenant', 'Test Count' || lpad(g::text, 3, '0'), 'Test', 'Count' || lpad(g::text, 3, '0'), 'count' || g || '@example.com', '(555) 010-0199', case when g >= 170 then today - 6300 else '1990-01-01' end, '1 Test St', 'Los Angeles', 'CA', '90001',
+ select id, :'tenant', 'Test Count' || lpad(g::text, 3, '0'), 'Test', 'Count' || lpad(g::text, 3, '0'), 'count' || g || '@example.com', '(555) 010-0199', '1990-01-01', '1 Test St', 'Los Angeles', 'CA', '90001',
   -- 9:30 PM at the school: already the next day in UTC.
   ((added + time '21:30') at time zone (select timezone from tenant_settings where tenant_id=:'tenant')) at time zone 'UTC',
-  case when g between 110 and 119 then now() at time zone 'UTC' end from f, d;
+  case when g between 110 and 119 then now() at time zone 'UTC' end from f;
 insert into enrollments (id, tenant_id, student_id, program_type, status, hours_required, enrollment_date, completed, completed_at)
- select btw, :'tenant', id, 'driver_training', case kind when 'done' then 'completed' when 'dropped' then 'withdrawn' else 'active' end,
-  -- 170-179, minors, have had all their hours: something to finish.
-  case when g >= 170 then 1 else 6 end, added, kind = 'done',
+ select btw, :'tenant', id, 'driver_training', case kind when 'done' then 'completed' when 'dropped' then 'withdrawn' else 'active' end, 6, added, kind = 'done',
   case when kind = 'done' then ((finished + time '21:30') at time zone (select timezone from tenant_settings where tenant_id=:'tenant')) at time zone 'UTC' end from f;
 -- Some have finished drivers ed too: twice in one month is one student.
 insert into enrollments (id, tenant_id, student_id, program_type, status, hours_required, enrollment_date, completed, completed_at)

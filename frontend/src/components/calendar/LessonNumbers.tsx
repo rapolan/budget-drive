@@ -38,8 +38,8 @@ export const LessonNumbers: React.FC<LessonNumbersProps> = ({ today, instructor,
           ...(data && {
             value: count(data.doneThisMonth),
             extra: `${count(hours!)} ${hours === 1 ? 'hr' : 'hrs'}`,
-            // From 100 hours on whole ones, on a phone: "104 205.5 hrs" doesn't fit beside each other.
-            ...(hours! >= 100 && { shortExtra: `${count(Math.round(hours!))} hrs` }),
+            // Whole ones on a phone from 100 on: "104 205.5 hrs" doesn't fit beside each other.
+            ...((hours! >= 100 || data.doneThisMonth >= 100) && { shortExtra: `${count(Math.round(hours!))} ${Math.round(hours!) === 1 ? 'hr' : 'hrs'}` }),
             sentence: `${lessons(data.doneThisMonth)} done this month, ${count(hours!)} ${hours === 1 ? 'hour' : 'hours'}`,
           }),
         },
