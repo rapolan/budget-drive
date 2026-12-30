@@ -83,6 +83,11 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: the logbook of payments', () =
     expect(res.status).toBe(201);
     return { id: res.body.data.id as string, studentId: student, enrollmentId: await enrollmentOf(student), body: res.body.data };
   };
+  /** A payment from before the route checked its body: a kind or a status it doesn't take any more. */
+  const older = async (s: CorrectionSchool, more: object, studentId?: string) => {
+    const student = studentId ?? await s.student();
+    return { id: (await payments.createPayment(s.tenantId, form(student, more), s.users.staff)).id };
+  };
   const refund = { adjustmentType: 'refund', amount: 20, reasonCode: 'overpaid', note: SECRET.note, refundMethod: 'zelle' };
   const cancel = { adjustmentType: 'void', reasonCode: 'entered_in_error', note: SECRET.note };
   const correction = { amount: 150, date: '2026-12-02', paymentMethod: 'zelle', referenceNumber: SECRET.reference, note: SECRET.note };
@@ -164,7 +169,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: the logbook of payments', () =
 
     it.each(['failed', 'refunded'])('%s can\'t be marked as received', async (status) => {
       const s = await school();
-      const { id } = await recorded(s, { status });
+      const { id } = await older(s, { status });
       const before = await everything(s);
       const res = await s.send('post', `/payments/${id}/received`, 'staff', {});
       expect([res.status, res.body.error]).toEqual([409, `This payment is ${status}. Only a pending payment can be marked as received.`]);
@@ -298,7 +303,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: the logbook of payments', () =
 
     it('a confirmed or refunded payment: refused in today\'s words, and nothing changes', async () => {
       const s = await school();
-      const [paid, old] = [await recorded(s), await recorded(s, { status: 'refunded' })];
+      const [paid, old] = [await recorded(s), await older(s, { status: 'refunded' })];
       const before = await everything(s);
       const says = async (id: string, body: object) => {
         const res = await s.send('put', `/payments/${id}`, 'owner', body);
@@ -307,7 +312,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: the logbook of payments', () =
       const amount = "A confirmed payment's amount cannot be changed. Record a new payment for the correct amount, and use Void or Refund to correct this one.";
       const other = "A confirmed payment's date, method, status, and transaction ID cannot be changed once confirmed. Use Void or Refund to correct it.";
       expect(await says(paid.id, { amount: 1, notes: 'x' })).toEqual([409, amount]);
-      for (const body of [{ date: '2026-01-01' }, { paymentMethod: 'cash' }, { status: 'refunded' }, { bsvTransactionId: 'x' }]) {
+      for (const body of [{ date: '2026-01-01' }, { paymentMethod: 'cash' }, { status: 'pending' }, { bsvTransactionId: 'x' }]) {
         expect(await says(paid.id, body)).toEqual([409, other]);
         expect(await says(old.id, body)).toEqual([409, LOCKED]);
       }
@@ -379,7 +384,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: the logbook of payments', () =
 
   it('the payment can\'t be saved: no line', async () => {
     const s = await school();
-    expect((await s.send('post', '/payments', 'staff', form(await s.student(), { paymentMethod: 'shells' }))).status).toBe(500);
+    await expect(older(s, { paymentMethod: 'shells' })).rejects.toThrow('payments_payment_method_check');
     expect((await s.send('post', '/payments', 'staff', form('00000000-0000-4000-8000-000000000000'))).status).toBe(404);
     expect(await lines(s)).toEqual([]);
   });
@@ -402,7 +407,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: the logbook of payments', () =
     const s = await school();
     const studentId = await s.student();
     await pool.query('UPDATE students SET full_name = $2, first_name = $2, phone = $3 WHERE id = $1', [studentId, SECRET.name, SECRET.phone]);
-    const pending = await recorded(s, { status: 'pending', bsvTransactionId: SECRET.txid, paymentType: SECRET.type }, studentId);
+    const pending = await older(s, { status: 'pending', bsvTransactionId: SECRET.txid, paymentType: SECRET.type }, studentId);
     await s.send('post', `/payments/${pending.id}/received`, 'staff', { bsvTransactionId: SECRET.txid });
     await s.send('put', `/payments/${pending.id}`, 'owner', { notes: `${SECRET.note} B`, referenceNumber: `${SECRET.reference} B` });
     await s.send('post', `/payments/${pending.id}/adjustments`, 'owner', { ...refund, reasonCode: 'other' });

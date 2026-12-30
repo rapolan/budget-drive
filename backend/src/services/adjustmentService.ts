@@ -125,7 +125,7 @@ export async function getAdjustmentsForPayment(paymentId: string, tenantId: stri
      FROM payment_adjustments pa
      LEFT JOIN users u ON u.id = pa.created_by
      WHERE pa.payment_id = $1 AND pa.tenant_id = $2
-     ORDER BY pa.created_at ASC`,
+     ORDER BY pa.created_at ASC, pa.id ASC`,
     [paymentId, tenantId, timezone]
   );
   return result.rows.map((row) => ({
@@ -147,7 +147,7 @@ export async function getAdjustmentsForPayments(paymentIds: string[], tenantId: 
      FROM payment_adjustments pa
      LEFT JOIN users u ON u.id = pa.created_by
      WHERE pa.payment_id = ANY($1::uuid[]) AND pa.tenant_id = $2
-     ORDER BY pa.created_at ASC`,
+     ORDER BY pa.created_at ASC, pa.id ASC`,
     [paymentIds, tenantId, timezone]
   );
   for (const row of result.rows) {

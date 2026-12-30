@@ -287,11 +287,11 @@ describe('PUT /api/v1/instructors/:id', () => {
   // Postgres, which rejects '' for a date column ("invalid input syntax for
   // type date"). createInstructor already normalized '' -> null for these
   // same fields; updateInstructor didn't. Covers every date column
-  // updateInstructor writes.
+  // updateInstructor writes but hire_date, which can't be null: an empty one
+  // is a 400 (formDatesRealDb.integration.test.ts).
   describe('clearing a date field to an empty string normalizes to null, not a DB crash', () => {
     it.each([
       ['dateOfBirth', 'date_of_birth'],
-      ['hireDate', 'hire_date'],
       ['instructorLicenseExpiration', 'instructor_license_expiration'],
       ['deCredentialExpiration', 'de_credential_expiration'],
     ])('%s -> %s', async (camelField, snakeField) => {

@@ -211,24 +211,6 @@ export const getPaymentsByStudent = asyncHandler(async (req: Request, res: Respo
 });
 
 /**
- * @route   GET /api/v1/payments/lesson/:lessonId
- * @desc    Get payments by lesson
- * @access  Private
- */
-export const getPaymentsByLesson = asyncHandler(async (req: Request, res: Response) => {
-  const tenantId = getTenantId(req);
-  const { lessonId } = req.params;
-
-  const payments = await paymentService.getPaymentsByLesson(tenantId, lessonId);
-
-  res.json({
-    success: true,
-    data: payments,
-    count: payments.length,
-  });
-});
-
-/**
  * @route   GET /api/v1/payments/status/:status
  * @desc    Get payments by status
  * @access  Private

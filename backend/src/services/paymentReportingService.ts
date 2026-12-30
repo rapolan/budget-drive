@@ -33,6 +33,7 @@ import {
   tenantToday,
   daysBetweenTenantDates,
 } from '../utils/tenantTime';
+import { PAYMENTS_NEWEST_FIRST_SQL, momentTextSql, byPaymentOrder, type InPaymentOrder } from '../utils/paymentOrder';
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -280,7 +281,7 @@ export async function getWhoOwesYou(tenantId: string): Promise<WhoOwesYouRow[]> 
        SELECT DISTINCT ON (enrollment_id) enrollment_id, date, amount
        FROM payments
        WHERE tenant_id = $1 AND status = 'confirmed'
-       ORDER BY enrollment_id, date DESC, created_at DESC
+       ORDER BY enrollment_id, date DESC, created_at DESC, id DESC
      )
      SELECT
        e.id AS enrollment_id,
@@ -460,7 +461,7 @@ export async function getCreditsToRefund(tenantId: string, studentId?: string): 
        GROUP BY payment_id
      ) adj ON adj.payment_id = p.id
      WHERE p.tenant_id = $1 AND p.enrollment_id = ANY($2::uuid[]) AND p.status = 'confirmed'
-     ORDER BY p.date DESC, p.created_at DESC, p.id`,
+     ORDER BY ${PAYMENTS_NEWEST_FIRST_SQL}`,
     [tenantId, enrollmentIds]
   );
   const paymentsByEnrollment = new Map<string, CreditToRefundPayment[]>();
@@ -604,7 +605,7 @@ export async function getPaymentReceiptData(
      FROM payment_adjustments pa
      LEFT JOIN users u ON u.id = pa.created_by
      WHERE pa.tenant_id = $1 AND pa.payment_id = $2
-     ORDER BY pa.created_at ASC`,
+     ORDER BY pa.created_at ASC, pa.id ASC`,
     [tenantId, paymentId, timezone]
   );
 
@@ -659,9 +660,12 @@ export interface RunningBalanceEvent {
  * §67) for each enrollment, summed across every enrollment the student has
  * ever had - so the last event's figure equals the student's own balance.
  *
- * Walks every payment, refund/void and write-off/reversal in strict
- * created_at order (the real insert instant, not the user-editable
- * `payments.date` label). Each enrollment's total cost is a live snapshot
+ * Walks every payment, refund/void and write-off/reversal in the one order of
+ * payments (utils/paymentOrder.ts), the same as every list, so the balance
+ * beside a payment is the one after the payments listed below it. A refund,
+ * void or write-off has the school's day it was made on, but a refund never
+ * comes before its own payment (one dated ahead), so what was paid never goes
+ * below 0 on the way and the last figure doesn't depend on the order. Each enrollment's total cost is a live snapshot
  * (today's lessons/override), applied uniformly at every step - this is a
  * running total of what was PAID or WRITTEN OFF, not a reconstruction of
  * what was owed at each past moment.
@@ -677,70 +681,69 @@ export async function getPaymentHistoryRunningBalance(
     return byEventId;
   }
   const enrollmentIds = [...balances.keys()];
+  const timezone = resolveTenantTimezone((await getTenantSettings(tenantId))?.timezone);
 
   const paymentsResult = await query(
-    `SELECT id, enrollment_id, amount, status, created_at
+    `SELECT id, enrollment_id, amount, status, date::text AS day, ${momentTextSql('created_at')} AS moment
      FROM payments
-     WHERE tenant_id = $1 AND enrollment_id = ANY($2::uuid[])
-     ORDER BY created_at ASC`,
+     WHERE tenant_id = $1 AND enrollment_id = ANY($2::uuid[])`,
     [tenantId, enrollmentIds]
   );
   const adjustmentsResult = await query(
-    `SELECT pa.id, pa.payment_id, pa.amount, pa.created_at, p.enrollment_id, p.status AS payment_status
+    `SELECT pa.id, pa.amount, p.enrollment_id, p.status AS payment_status,
+            GREATEST(p.date::text, ${tenantLocalDateSql('pa.created_at', 3)}) AS day, ${momentTextSql('pa.created_at')} AS moment
      FROM payment_adjustments pa
      JOIN payments p ON p.id = pa.payment_id AND p.tenant_id = pa.tenant_id
-     WHERE pa.tenant_id = $1 AND p.enrollment_id = ANY($2::uuid[])
-     ORDER BY pa.created_at ASC`,
-    [tenantId, enrollmentIds]
+     WHERE pa.tenant_id = $1 AND p.enrollment_id = ANY($2::uuid[])`,
+    [tenantId, enrollmentIds, timezone]
   );
   const writeOffsResult = await query(
-    `SELECT id, enrollment_id, entry_type, amount, created_at
+    `SELECT id, enrollment_id, entry_type, amount, ${tenantLocalDateSql('created_at', 3)} AS day, ${momentTextSql('created_at')} AS moment
      FROM balance_write_offs
-     WHERE tenant_id = $1 AND enrollment_id = ANY($2::uuid[])
-     ORDER BY created_at ASC`,
-    [tenantId, enrollmentIds]
+     WHERE tenant_id = $1 AND enrollment_id = ANY($2::uuid[])`,
+    [tenantId, enrollmentIds, timezone]
   );
 
-  type TimelineEvent = {
-    kind: RunningBalanceEvent['eventType'];
-    id: string;
+  type TimelineEvent = InPaymentOrder & {
+    eventType: RunningBalanceEvent['eventType'];
     enrollmentId: string;
     paidDelta: number;
     writtenOffDelta: number;
-    createdAt: Date;
-    order: number;
   };
 
   const timeline: TimelineEvent[] = [
     ...paymentsResult.rows.map((row): TimelineEvent => ({
-      kind: 'payment',
+      eventType: 'payment',
+      kind: 0,
       id: row.id,
+      day: row.day,
+      moment: row.moment,
       enrollmentId: row.enrollment_id,
       // Only confirmed payments ever count toward a balance.
       paidDelta: row.status === 'confirmed' ? Number(row.amount) : 0,
       writtenOffDelta: 0,
-      createdAt: row.created_at,
-      order: 0,
     })),
     ...adjustmentsResult.rows.map((row): TimelineEvent => ({
-      kind: 'adjustment',
+      eventType: 'adjustment',
+      kind: 1,
       id: row.id,
+      day: row.day,
+      moment: row.moment,
       enrollmentId: row.enrollment_id,
       paidDelta: row.payment_status === 'confirmed' ? -Number(row.amount) : 0,
       writtenOffDelta: 0,
-      createdAt: row.created_at,
-      order: 1,
     })),
     ...writeOffsResult.rows.map((row): TimelineEvent => ({
-      kind: 'write_off',
+      eventType: 'write_off',
+      kind: 2,
       id: row.id,
+      day: row.day,
+      moment: row.moment,
       enrollmentId: row.enrollment_id,
       paidDelta: 0,
       writtenOffDelta: row.entry_type === 'write_off' ? Number(row.amount) : -Number(row.amount),
-      createdAt: row.created_at,
-      order: 2,
     })),
-  ].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.order - b.order);
+  ].sort(byPaymentOrder);
 
   const paidByEnrollment = new Map<string, number>(enrollmentIds.map((id) => [id, 0]));
   const writtenOffByEnrollment = new Map<string, number>(enrollmentIds.map((id) => [id, 0]));
@@ -766,7 +769,7 @@ export async function getPaymentHistoryRunningBalance(
     }
 
     byEventId.set(event.id, {
-      eventType: event.kind,
+      eventType: event.eventType,
       id: event.id,
       balanceAfter: round2(balanceAfter),
     });
@@ -822,16 +825,16 @@ export async function getPaymentsForExport(
   // this exact pattern for the full why).
   const result = await query(
     `SELECT p.id, p.date::text AS date, p.amount, p.payment_method, p.status, p.reference_number,
-            s.full_name AS student_name
+            s.full_name AS student_name, ${momentTextSql('p.created_at')} AS moment
      FROM payments p
      JOIN enrollments e ON e.id = p.enrollment_id
      JOIN students s ON s.id = e.student_id
-     WHERE p.tenant_id = $1 ${allTime ? '' : 'AND p.date >= $2 AND p.date <= $3'}
-     ORDER BY p.date ASC`,
+     WHERE p.tenant_id = $1 ${allTime ? '' : 'AND p.date >= $2 AND p.date <= $3'}`,
     allTime ? [tenantId] : [tenantId, start, end]
   );
 
-  const paymentRows: PaymentExportRow[] = result.rows.map((row) => ({
+  type Placed = { place: InPaymentOrder; line: PaymentExportRow };
+  const paymentRows = result.rows.map((row): Placed => ({ place: { day: row.date, moment: row.moment, kind: 0, id: row.id }, line: {
     rowType: 'payment',
     date: row.date,
     studentName: row.student_name,
@@ -841,7 +844,7 @@ export async function getPaymentsForExport(
     reasonCode: null,
     referenceNumber: row.reference_number,
     receiptNumber: computeReceiptNumber(tenantId, row.id),
-  }));
+  } }));
 
   // pa.created_at is a real UTC instant - resolved to the TENANT's own
   // school-local calendar date via tenantLocalDateSql, both for the
@@ -852,18 +855,17 @@ export async function getPaymentsForExport(
   const adjustmentDaySql = tenantLocalDateSql('pa.created_at', 2);
   const adjustmentsResult = await query(
     `SELECT pa.id, pa.payment_id, pa.adjustment_type, pa.amount, pa.reason_code,
-            ${adjustmentDaySql} AS created_at_date_local,
+            ${adjustmentDaySql} AS created_at_date_local, ${momentTextSql('pa.created_at')} AS moment,
             p.id AS original_payment_id, s.full_name AS student_name
      FROM payment_adjustments pa
      JOIN payments p ON p.id = pa.payment_id
      JOIN enrollments e ON e.id = p.enrollment_id
      JOIN students s ON s.id = e.student_id
      WHERE pa.tenant_id = $1
-       ${allTime ? '' : `AND ${adjustmentDaySql} >= $3 AND ${adjustmentDaySql} <= $4`}
-     ORDER BY pa.created_at ASC`,
+       ${allTime ? '' : `AND ${adjustmentDaySql} >= $3 AND ${adjustmentDaySql} <= $4`}`,
     allTime ? [tenantId, timezone] : [tenantId, timezone, start, end]
   );
-  const adjustmentRows: PaymentExportRow[] = adjustmentsResult.rows.map((row) => ({
+  const adjustmentRows = adjustmentsResult.rows.map((row): Placed => ({ place: { day: row.created_at_date_local, moment: row.moment, kind: 1, id: row.id }, line: {
     rowType: 'adjustment',
     date: row.created_at_date_local,
     studentName: row.student_name,
@@ -873,7 +875,7 @@ export async function getPaymentsForExport(
     reasonCode: row.reason_code,
     referenceNumber: null,
     receiptNumber: computeReceiptNumber(tenantId, row.original_payment_id),
-  }));
+  } }));
 
-  return [...paymentRows, ...adjustmentRows].sort((a, b) => a.date.localeCompare(b.date));
+  return [...paymentRows, ...adjustmentRows].sort((a, b) => byPaymentOrder(a.place, b.place)).map(({ line }) => line);
 }

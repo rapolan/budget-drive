@@ -168,14 +168,6 @@ describe('tenant isolation', () => {
       expectSomeCallFiltersByTenant(TENANT_ID);
     });
 
-    it('getPaymentsByLesson filters by tenant_id', async () => {
-      const paymentService = await import('../services/paymentService');
-      mockQuery.mockResolvedValueOnce(queryResult([]));
-
-      await paymentService.getPaymentsByLesson(TENANT_ID, OTHER_ID);
-      expectSomeCallFiltersByTenant(TENANT_ID);
-    });
-
     it('getPaymentsByStatus filters by tenant_id', async () => {
       const paymentService = await import('../services/paymentService');
       mockQuery.mockResolvedValueOnce(queryResult([]));

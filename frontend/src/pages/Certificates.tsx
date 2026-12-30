@@ -931,6 +931,41 @@ const PendingReviewChip: React.FC<{ label?: string }> = ({ label = 'Waiting for 
   </span>
 );
 
+interface WorklistRowTopProps {
+  name: string;
+  /** The line under the name. */
+  line: string;
+  pendingReview: boolean;
+  /** What the button says while the form is closed; none when nothing can be done here. */
+  action: string | null;
+  isExpanded: boolean;
+  onToggle: () => void;
+}
+
+/** One row of a worklist: the student opens and closes the form, and so does the button beside them. */
+const WorklistRowTop: React.FC<WorklistRowTopProps> = ({ name, line, pendingReview, action, isExpanded, onToggle }) => (
+  <div className="w-full flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={action ? isExpanded : undefined}
+      className="w-full min-w-0 sm:w-auto sm:flex-1 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 text-left"
+    >
+      <span className="block flex-1 min-w-0">
+        <span className="block text-sm font-medium text-tx-primary truncate">{name}</span>
+        <span className="block text-xs text-tx-muted truncate">{line}</span>
+      </span>
+      {pendingReview && <PendingReviewChip />}
+    </button>
+    {action && (
+      <Button variant="secondary" size="sm" aria-expanded={isExpanded} onClick={onToggle}>
+        <Award className="h-3.5 w-3.5" />
+        {isExpanded ? 'Cancel' : action}
+      </Button>
+    )}
+  </div>
+);
+
 interface WorklistRowProps {
   entry: AwaitingCertificateEntry;
   // Owner/admin (and staff when the school allows it) issue; other staff
@@ -956,26 +991,14 @@ const WorklistRow: React.FC<WorklistRowProps> = ({ entry, canIssue: canAct, prep
 
   return (
     <div className="px-5 py-3">
-      <button
-        type="button"
-        onClick={onToggle}
-        className="w-full flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 text-left"
-      >
-        <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium text-tx-primary truncate">{entry.studentName}</p>
-          <p className="text-xs text-tx-muted truncate">
-            {entry.completedAt ? `Completed ${formatShortDate(entry.completedAt)}` : 'Completed'}
-            {entry.suggestedInstructorName ? ` - ${entry.suggestedInstructorName}` : ''}
-          </p>
-        </div>
-        {pendingReview && <PendingReviewChip />}
-        {canIssue && (
-          <Button variant="secondary" size="sm" onClick={(e) => { e.stopPropagation(); onToggle(); }}>
-            <Award className="h-3.5 w-3.5" />
-            {isExpanded ? 'Cancel' : prepareOnly ? 'Prepare for review' : 'Record certificate'}
-          </Button>
-        )}
-      </button>
+      <WorklistRowTop
+        name={entry.studentName}
+        line={`${entry.completedAt ? `Completed ${formatShortDate(entry.completedAt)}` : 'Completed'}${entry.suggestedInstructorName ? ` - ${entry.suggestedInstructorName}` : ''}`}
+        pendingReview={pendingReview}
+        action={canIssue ? (prepareOnly ? 'Prepare for review' : 'Record certificate') : null}
+        isExpanded={isExpanded}
+        onToggle={onToggle}
+      />
 
       {canIssue && isExpanded && (
         <form
@@ -1078,30 +1101,19 @@ const DeWorklistRow: React.FC<DeWorklistRowProps> = ({
 
   return (
     <div className="px-5 py-3">
-      <button
-        type="button"
-        onClick={onToggle}
-        className="w-full flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 text-left"
-      >
-        <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium text-tx-primary truncate">{entry.studentName}</p>
-          <p className="text-xs text-tx-muted truncate">
-            {deliveryLabel}
-            {entry.cohortName ? ` - ${entry.cohortName}` : ''}
-            {isCombinedAction
-              ? ` - 4/4 days attended${entry.readyAt ? ` ${formatShortDate(entry.readyAt)}` : ''}`
-              : ` - Completed${entry.readyAt ? ` ${formatShortDate(entry.readyAt)}` : ''}`}
-            {entry.suggestedInstructorName ? ` - ${entry.suggestedInstructorName}` : ''}
-          </p>
-        </div>
-        {pendingReview && <PendingReviewChip />}
-        {canIssue && (
-          <Button variant="secondary" size="sm" onClick={(e) => { e.stopPropagation(); onToggle(); }}>
-            <Award className="h-3.5 w-3.5" />
-            {isExpanded ? 'Cancel' : prepareOnly ? 'Prepare for review' : isCombinedAction ? 'Complete & issue certificate' : 'Record certificate'}
-          </Button>
-        )}
-      </button>
+      <WorklistRowTop
+        name={entry.studentName}
+        line={[
+          deliveryLabel,
+          entry.cohortName,
+          `${isCombinedAction ? '4/4 days attended' : 'Completed'}${entry.readyAt ? ` ${formatShortDate(entry.readyAt)}` : ''}`,
+          entry.suggestedInstructorName,
+        ].filter(Boolean).join(' - ')}
+        pendingReview={pendingReview}
+        action={canIssue ? (prepareOnly ? 'Prepare for review' : isCombinedAction ? 'Complete & issue certificate' : 'Record certificate') : null}
+        isExpanded={isExpanded}
+        onToggle={onToggle}
+      />
 
       {canIssue && isExpanded && (
         <form

@@ -8,7 +8,7 @@ import * as instructorController from '../controllers/instructorController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
 import { requireRole, allowRoles, allowAnyRole, NOT_INSTRUCTOR, OFFICE, OWNER_ADMIN } from '../middleware/requireRole';
-import { validateUUID, validateRequired } from '../middleware/validate';
+import { validateUUID, validateHireDate, validateRequired } from '../middleware/validate';
 
 const router = Router();
 
@@ -39,6 +39,7 @@ router.post(
   '/instructors',
   ownerAdmin,
   validateRequired(['fullName', 'email', 'phone']),
+  validateHireDate,
   instructorController.createInstructor
 );
 
@@ -63,6 +64,7 @@ router.put(
   '/instructors/:id',
   validateUUID('id'),
   officeWrite,
+  validateHireDate,
   instructorController.updateInstructor
 );
 

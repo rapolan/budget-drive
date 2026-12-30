@@ -16,6 +16,7 @@ import { isStudentCostCountedStatus } from '../utils/lessonCostFilter';
 import { logPaymentChanged, logPaymentRecorded, PAYMENT_DATE_TEXT_SQL, type PaymentRow } from './paymentAudit';
 import { getTenantSettings } from './tenantService';
 import { isLockedPayment, PAYMENT_LOCKED_MESSAGE } from '../utils/paymentLock';
+import { PAYMENTS_NEWEST_FIRST_SQL } from '../utils/paymentOrder';
 import { resolveTenantTimezone, tenantToday } from '../utils/tenantTime';
 import { withTransactionAndAfter, type AfterCommit, type OpenTransaction } from './transaction';
 
@@ -69,7 +70,7 @@ export const getAllPayments = async (
      FROM payments p
      JOIN enrollments e ON e.id = p.enrollment_id
      WHERE p.tenant_id = $1
-     ORDER BY p.date DESC
+     ORDER BY ${PAYMENTS_NEWEST_FIRST_SQL}
      LIMIT $2 OFFSET $3`,
     [tenantId, limit, offset]
   );
@@ -134,37 +135,13 @@ export const getPaymentsByStudent = async (
      JOIN enrollments e ON e.id = p.enrollment_id
      LEFT JOIN users u ON u.id = p.created_by
      WHERE p.tenant_id = $1 AND e.student_id = $2
-     ORDER BY p.date DESC`,
+     ORDER BY ${PAYMENTS_NEWEST_FIRST_SQL}`,
     [tenantId, studentId]
   );
 
   logger.debug('Successfully fetched student payments', {
     tenantId,
     studentId,
-    count: result.rows.length,
-  });
-
-  return result.rows.map(keysToCamel) as Payment[];
-};
-
-export const getPaymentsByLesson = async (
-  tenantId: string,
-  lessonId: string
-): Promise<Payment[]> => {
-  logger.debug('Fetching payments for lesson', { tenantId, lessonId });
-
-  const result = await query(
-    `SELECT p.*, e.student_id AS student_id
-     FROM payments p
-     JOIN enrollments e ON e.id = p.enrollment_id
-     WHERE p.tenant_id = $1 AND p.lesson_id = $2
-     ORDER BY p.date DESC`,
-    [tenantId, lessonId]
-  );
-
-  logger.debug('Successfully fetched lesson payments', {
-    tenantId,
-    lessonId,
     count: result.rows.length,
   });
 
@@ -182,7 +159,7 @@ export const getPaymentsByStatus = async (
      FROM payments p
      JOIN enrollments e ON e.id = p.enrollment_id
      WHERE p.tenant_id = $1 AND p.status = $2
-     ORDER BY p.date DESC`,
+     ORDER BY ${PAYMENTS_NEWEST_FIRST_SQL}`,
     [tenantId, status]
   );
 
@@ -206,7 +183,7 @@ export const getPaymentsByPaymentMethod = async (
      FROM payments p
      JOIN enrollments e ON e.id = p.enrollment_id
      WHERE p.tenant_id = $1 AND p.payment_method = $2
-     ORDER BY p.date DESC`,
+     ORDER BY ${PAYMENTS_NEWEST_FIRST_SQL}`,
     [tenantId, paymentMethod]
   );
 

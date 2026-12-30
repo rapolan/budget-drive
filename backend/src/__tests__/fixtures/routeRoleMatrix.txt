@@ -77,7 +77,6 @@ O A S - -  GET /api/v1/payments/:id
 O A S - -  GET /api/v1/payments/:id/receipt
 O A S - -  GET /api/v1/payments/credits-to-refund
 O A S - -  GET /api/v1/payments/export
-O A S - -  GET /api/v1/payments/lesson/:lessonId
 O A S - -  GET /api/v1/payments/method/:paymentMethod
 O A S - -  GET /api/v1/payments/period-summary
 O A S - -  GET /api/v1/payments/status/:status

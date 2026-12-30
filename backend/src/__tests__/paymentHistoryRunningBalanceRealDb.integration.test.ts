@@ -12,8 +12,7 @@ import { removePayments } from './fixtures/removePayments';
  *
  * Also proves ordering is correct when a payment, a refund, AND a void all
  * land on the SAME calendar day (payments.date is a plain date with no
- * time component - created_at's real UTC instant is what actually orders
- * them).
+ * time component - created_at's real UTC instant orders them then).
  *
  * Gated behind TEST_DATABASE_URL via an early return per test, same
  * convention as every other *RealDb.integration.test.ts file in this repo.
@@ -186,8 +185,8 @@ describe('real-Postgres: Payment History running balance (payments-list-and-hist
     const { studentId } = await makeStudentWithEnrollment(realTenantId, `Same Day Student ${Date.now()}`, 300);
 
     // All three events happen "today" (payments.date has no time
-    // component) - only created_at's real insertion order can distinguish
-    // them, which is exactly what getPaymentHistoryRunningBalance uses.
+    // component) - created_at, the second part of the order
+    // (utils/paymentOrder.ts), tells them apart.
     const p1 = await paymentService.createPayment(realTenantId, { studentId, amount: 100, paymentMethod: 'cash' });
     const p2 = await paymentService.createPayment(realTenantId, { studentId, amount: 200, paymentMethod: 'cash' });
     const refund = await adjustmentService.createAdjustment(realTenantId, p1.id, adminUserId, {

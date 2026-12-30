@@ -359,6 +359,10 @@ describe('real-Postgres: approvals (feat/approvals, §73)', () => {
       expect(await adjustmentsOf(p.paymentId)).toHaveLength(0);
       expect(await requestRow(requestId)).toMatchObject({ status: 'declined', decided_by: s.admin, decision_reason: 'Not a duplicate - two lessons' });
       expect(await auditActions(requestId)).toEqual(['approval.requested', 'approval.declined']);
+      // The line can't be deleted: it says that there is a reason, never what somebody typed.
+      const { rows: [line] } = await pool.query(`SELECT * FROM audit_log WHERE subject_id = $1 AND action = 'approval.declined'`, [requestId]);
+      expect(line.new_value).toMatchObject({ decision: 'declined', decidedBy: s.admin, hasReason: true });
+      expect(JSON.stringify(line)).not.toMatch(/two lessons|declineReason/);
 
       // The staff member sees the decision and its reason.
       const mine = (await call('get', '/approvals?view=mine', s.staff, 'staff')).body.data.find((r: { id: string }) => r.id === requestId);

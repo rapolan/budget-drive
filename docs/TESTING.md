@@ -1376,7 +1376,9 @@ TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/driving_school \
   npx vitest run src/__tests__/paymentHistoryRunningBalanceRealDb.integration.test.ts
 ```
 
-**Pass looks like** (5 tests, explicit no-op without `TEST_DATABASE_URL`): the balance drops by each payment's amount in chronological order; a refund raises the running balance back up and a void raises it back to the pre-payment balance; a payment, a refund, and a void that all land on the SAME calendar day still resolve to the correct order (proven via `created_at`, not `payments.date`); a different tenant's payments never leak into the running balance; and the final event's own balance agrees with the same `totalCost - netPaid` formula the Payments page table itself uses, independently recomputed in the test rather than trusting the function under test to grade its own homework.
+**Pass looks like** (5 tests, explicit no-op without `TEST_DATABASE_URL`): the balance drops by each payment's amount in chronological order; a refund raises the running balance back up and a void raises it back to the pre-payment balance; a payment, a refund, and a void that all land on the SAME calendar day still resolve to the correct order (by `created_at`); a different tenant's payments never leak into the running balance; and the final event's own balance agrees with the same `totalCost - netPaid` formula the Payments page table itself uses, independently recomputed in the test rather than trusting the function under test to grade its own homework.
+
+`paymentOrderRealDb.integration.test.ts` (fix/small-things-2) proves the one order of payments, by date, then `created_at`, then id: every list, page by page, the export, "who owes you", the refunds on a receipt, and the balance beside each payment. The last balance is what the student owes.
 
 **Regression-proven:** temporarily reverted `getPaymentHistoryRunningBalance` (the function didn't exist yet) and reran the file - all 5 tests failed with `TypeError: ... is not a function`, confirming the tests actually exercise the new function. Restored, all 5 green again.
 
@@ -2783,7 +2785,7 @@ See `docs/ARCHITECTURE.md` §73. Backend real-database tests use `TEST_DATABASE_
 
 - `approvalsRealDb.integration.test.ts` (new, real routes with the frontend payloads; two schools):
   - a staff refund request changes nothing until an owner approves; it then happens once, and both the request and the approval are logged;
-  - a decline changes nothing and needs a reason;
+  - a decline changes nothing and needs a reason, and its line in `audit_log` doesn't have the typed text;
   - staff approving or declining -> 403 with the database unchanged; viewer and instructor -> 403 on every approvals route;
   - one pending request per record and type (409); another school's request is invisible (404);
   - an owner/admin direct action is logged with requester = approver and kept out of the lists;
@@ -4834,11 +4836,12 @@ npx playwright test -c playwright.only-a-person.config.ts --trace off
 See `docs/ARCHITECTURE.md` §73 (the lock) and §107 (the logbook).
 
 ```
-cd backend && TZ=UTC TEST_DATABASE_URL=... npx vitest run paymentsLocked paymentLogbook paymentWrites
+cd backend && TZ=UTC TEST_DATABASE_URL=... npx vitest run paymentsLocked paymentLogbook paymentWrites paymentBodyRules
 ```
 
 - `paymentsLockedRealDb`: plain SQL, no app. Every column of a confirmed and of a refunded payment, one at a time; what may change; pending to confirmed; delete, cascade, `TRUNCATE`; a deleted user. It also runs the migration file in a schema of its own, with a column added later. **It fails when `payments` gets a column that isn't in one of its two lists.**
 - `paymentLogbookRealDb`: every way to record, receive, edit, refund, void, correct and pay back credit, also through an approval: exactly one right line each. A line that can't be written saves nothing. Marked texts are in no line. Two people at once, and another school.
+- `paymentBodyRulesRealDb`: what `POST /payments` and `PUT /payments/:id` refuse, with the exact sentence and nothing saved, and that the body of `PaymentModal`, numbers as text and `null` still work (fix/small-things-2).
 - `paymentWrites`: every INSERT, UPDATE and DELETE on payments in the source. **It fails for a new one: write its line in `audit_log`, then add it to the list.**
 
 **Cleaning up a test school that has payments:** `await removePayments(pool, tenantId)` (`fixtures/removePayments.ts`) before its enrollments and students. A plain `DELETE FROM payments` is refused.
