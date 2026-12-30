@@ -351,7 +351,8 @@ describe('the height of the weeks (§131)', () => {
     school.lessons = [lessonOn(THURSDAY, 'Over O', '10:15', '12:15'), lessonOn(FRIDAY, 'A B', '08:00', '10:00')];
     roomFor(400);
     expect(await inMain()).toHaveAttribute('data-form', 'two-lines');
-    expect(lines('January 14, 2027')).toEqual(['14', '1 lesson', '1 to mark', 'Full']);
+    // The lesson of today is over, and so are the day's times: that isn't "Full".
+    expect(lines('January 14, 2027')).toEqual(['14', '1 lesson', '1 to mark', 'None left']);
     expect(lines('January 15, 2027')).toEqual(['15', '1 lesson', '1 open']);
     expect(day('January 15, 2027')).toHaveAccessibleName('Friday, January 15, 2027, 1 lesson. 1 open time. Open this day');
     fireEvent.click(day('January 15, 2027'));
@@ -376,6 +377,39 @@ describe('"Full" only when it is certain', () => {
     school.hours = [works('i-dana', 4)];
     await month();
     expect(lines('January 14, 2027')).toEqual(['14', '1 lesson', 'Full']);
+  });
+
+  const today = () => lines('January 14, 2027');
+  const TODAY_LABEL = 'Thursday, January 14, 2027, 1 lesson. No open times left today. Open this day';
+
+  it('not today when only the day\'s times are over: said calmly, without red', async () => {
+    school.lessons = [lessonOn(THURSDAY, 'A B', '08:00', '10:00', { status: 'completed' })];
+    school.hours = [works('i-dana', 4), works('i-luis', 4)];
+    await month(THURSDAY, 'January 2027', '16:30');
+    expect(today()).toEqual(['14', '1 lesson', 'None left']);
+    expect(day('January 14, 2027')).toHaveAccessibleName(TODAY_LABEL.replace('1 lesson', '1 lesson: 1 completed'));
+    expect(day('January 14, 2027').querySelector('[data-level]')).toBeNull();
+    const words = [...day('January 14, 2027').querySelectorAll('[data-line]')].find((l) => l.textContent === 'None left')!;
+    expect(words.className).not.toMatch(/danger/);
+  });
+
+  it('nor when one of two still teaches and the other could have, earlier', async () => {
+    school.lessons = [lessonOn(THURSDAY, 'A B', '15:00', '17:00')];
+    school.hours = [works('i-dana', 4), works('i-luis', 4)];
+    await month(THURSDAY, 'January 2027', '15:30');
+    expect(today()).toEqual(['14', '1 lesson', 'None left']);
+    // Of the one who teaches until the end it is certain.
+    filterBy('i-dana');
+    expect(today()).toEqual(['14', '1 lesson', 'Full']);
+  });
+
+  it('on a phone: no red bar, and the words for a screen reader', async () => {
+    installSchool({ width: 390 });
+    school.lessons = [lessonOn(THURSDAY, 'A B', '08:00', '10:00')];
+    school.hours = [works('i-dana', 4)];
+    await month(THURSDAY, 'January 2027', '16:30');
+    expect(day('January 14, 2027').querySelector('[data-level]')).toBeNull();
+    expect(day('January 14, 2027')).toHaveAccessibleName(TODAY_LABEL.replace('. No', '. 1 to mark. No'));
   });
 
   it.each<[string, () => void]>([

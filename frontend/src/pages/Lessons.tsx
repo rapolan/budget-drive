@@ -187,6 +187,15 @@ export const LessonsPage: React.FC = () => {
   const hasHours = (day: string) =>
     active.some((i) => (instructor === ALL || i.id === instructor) && hours.some((h) => h.instructorId === i.id && h.dayOfWeek === weekday(day) && h.isActive !== false));
 
+  /**
+   * Everyone who works today still has a lesson to teach. Only then does "nothing
+   * open" mean that today is full: else its times may just be over (§105).
+   */
+  const busyToday = () => {
+    const teach = active.filter((i) => (instructor === ALL || i.id === instructor) && hours.some((h) => h.instructorId === i.id && h.dayOfWeek === weekday(today!) && h.isActive !== false));
+    return teach.every((i) => items.some(({ lesson, state }) => lesson.instructorId === i.id && toDateOnlyString(lesson.date) === today && (state === 'upcoming' || state === 'now')));
+  };
+
   const weekDates = useMemo(() => (shown ? datesOf(weekOf(shown)) : []), [shown]);
 
   /** Active instructors and whoever else has one of these lessons. */
@@ -300,6 +309,7 @@ export const LessonsPage: React.FC = () => {
       lessons={items}
       open={openTimes.loaded ? freeTimes : null}
       hasHours={hasHours}
+      busyToday={busyToday()}
       canMark={canWrite}
       wide={wide}
       onOpenDay={(day) => {

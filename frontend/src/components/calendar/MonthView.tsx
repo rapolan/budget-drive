@@ -13,6 +13,8 @@ interface MonthViewProps {
   open: OpenTime[] | null;
   /** Someone the filter shows has weekly hours on that day. */
   hasHours: (date: string) => boolean;
+  /** Everyone who works today still has a lesson to teach: nothing open is then full, not over. */
+  busyToday: boolean;
   /** Off for a viewer: lesson counts only. */
   canMark: boolean;
   /** From 1024px. Below that a day is its number, its lessons, a dot and a bar: no words. */
@@ -91,7 +93,7 @@ const Bar = ({ level, filled }: Fullness) => (
  * A month in whole weeks (docs/ARCHITECTURE.md §105): how busy each day is,
  * whether something is still to mark, and whether there is room to book.
  */
-export const MonthView: React.FC<MonthViewProps> = ({ date, today, lessons, open, hasHours, canMark, wide, onOpenDay }) => {
+export const MonthView: React.FC<MonthViewProps> = ({ date, today, lessons, open, hasHours, busyToday, canMark, wide, onOpenDay }) => {
   const month = date.slice(0, 7);
   const dates = datesOf(monthSheet(date));
   const weeks = Array.from({ length: dates.length / 7 }, (_, i) => dates.slice(i * 7, i * 7 + 7));
@@ -109,9 +111,12 @@ export const MonthView: React.FC<MonthViewProps> = ({ date, today, lessons, open
       const count = mine.length - cancelled;
       const free = day >= today && open ? open.filter((t) => t.date === day).length : null;
       const taken = mine.filter((l) => takesPlace(l.lesson)).length;
+      const full = dayFullness({ taken, open: free, works: hasHours(day) });
+      // Today's times that are over don't make it full: that is said without a color.
+      const noneLeft = day === today && full?.level === 'full' && !busyToday;
       return [
         day,
-        { count, cancelled, done: of('done'), noShow: of('no_show'), toMark: canMark ? of('mark') : 0, free, fullness: dayFullness({ taken, open: free, works: hasHours(day) }) },
+        { count, cancelled, done: of('done'), noShow: of('no_show'), toMark: canMark ? of('mark') : 0, free, noneLeft, fullness: noneLeft ? null : full },
       ] as const;
     })
   );
@@ -143,7 +148,7 @@ export const MonthView: React.FC<MonthViewProps> = ({ date, today, lessons, open
             {weeks.map((week, row) => (
               <tr key={week[0]} role="row" className={line}>
                 {week.map((day) => {
-                  const { count, cancelled, done, noShow, toMark, free, fullness } = facts.get(day)!;
+                  const { count, cancelled, done, noShow, toMark, free, noneLeft, fullness } = facts.get(day)!;
                   const isToday = day === today;
                   const quiet = day < today || day.slice(0, 7) !== month;
                   const color = quiet ? 'text-tx-secondary' : 'text-tx-primary';
@@ -153,7 +158,7 @@ export const MonthView: React.FC<MonthViewProps> = ({ date, today, lessons, open
                     `${longDay(day)}, ${day.slice(0, 4)}, ${words.toLowerCase()}${ended && `: ${ended}`}`,
                     cancelled && `${cancelled} cancelled, not counted`,
                     toMark && `${toMark} to mark`,
-                    free ? `${fullness?.level === 'nearly' ? 'Nearly full, ' : ''}${free} open ${free === 1 ? 'time' : 'times'}` : fullness && 'Full, no open times',
+                    free ? `${fullness?.level === 'nearly' ? 'Nearly full, ' : ''}${free} open ${free === 1 ? 'time' : 'times'}` : noneLeft ? 'No open times left today' : fullness && 'Full, no open times',
                     'Open this day',
                   ].filter(Boolean).join('. ');
                   const number = wide && day > dates[7] && dayNumber(day) === 1 ? monthDay(day) : dayNumber(day);
@@ -189,6 +194,7 @@ export const MonthView: React.FC<MonthViewProps> = ({ date, today, lessons, open
                               }`}
                             >
                               {toMark > 0 && <span data-line className={`rounded-full bg-status-warning-bg px-2 font-medium text-status-warning-text ${low ? '' : 'py-px'}`}>{toMark} to mark</span>}
+                              {noneLeft && <span data-line className="text-tx-secondary">None left</span>}
                               {fullness && <span data-line className={`font-semibold ${LEVELS[fullness.level].text}`}>{free ? `${free} open` : 'Full'}</span>}
                             </span>
                           </>
