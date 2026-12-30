@@ -6,16 +6,16 @@
  */
 export function ignoreSecondTap({ clientX, clientY, detail }: MouseEvent) {
   if (detail === 0) return;
+  // Looked at with the next press, not with a timer: that can still run when the page, or a test, is gone.
+  const until = performance.now() + 400;
   const onClick = (event: MouseEvent) => {
+    if (performance.now() >= until) return window.removeEventListener('click', onClick, true);
     const same = (clientX !== 0 || clientY !== 0) && Math.hypot(event.clientX - clientX, event.clientY - clientY) < 24;
     if (event.detail < 2 && !(event.detail === 1 && same)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   };
-  // Kept, as the timer can outlast a test's window.
-  const page = window;
-  page.addEventListener('click', onClick, true);
-  setTimeout(() => page.removeEventListener('click', onClick, true), 400);
+  window.addEventListener('click', onClick, true);
 }
 
 let latest: { press: MouseEvent; at: number } | null = null;
