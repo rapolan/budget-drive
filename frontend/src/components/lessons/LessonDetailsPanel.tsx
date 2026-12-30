@@ -22,14 +22,18 @@ import { cancelReasonLabel } from '@/utils/cancelReasons';
 import { hoursLine } from '@/utils/drivingHours';
 import { notCounted, olderKind } from '@/utils/lessonKind';
 import { format12Hour, parseLocalDate } from '@/utils/timeFormat';
-import { ModalShell } from '@/components/common/ModalShell';
+import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
 import { Skeleton } from '@/components/common/Skeleton';
 import { Button } from '@/components/common/Button';
+import { WINDOW_FIELD } from '@/components/common/windowLook';
 import { NumberInput } from '@/components/common/NumberInput';
 import { LessonBesidePanel, WhatHappened } from './LessonBesidePanel';
 import { formatDuration } from './lessonDuration';
 import { LessonAudit } from './LessonAudit';
 import { NOTE_FOR_INSTRUCTOR_HINT } from './noteCopy';
+import { useFormDialog } from '@/hooks/useFormDialog';
+import { useSendOnce } from '@/hooks/useSendOnce';
+import { isChanged } from '@/utils/formChanges';
 
 interface LessonDetailsPanelProps {
   lesson: Lesson;
@@ -49,6 +53,8 @@ interface LessonDetailsPanelProps {
   ended?: boolean;
   beside?: boolean;
   onOpenStudent?: () => void;
+  /** Gets the focus when what opened it is gone. */
+  fallbackRef?: React.RefObject<HTMLElement | null>;
 }
 
 type DetailsFields = Pick<
@@ -75,6 +81,8 @@ const formatDate = (date: Date | string) => {
     year: 'numeric',
   });
 };
+
+const ACTION = '!min-h-[44px] !text-tx-primary';
 
 /**
  * Quick-reference summary first, edit form second: the owner opens a
@@ -113,6 +121,7 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
   ended = false,
   beside = false,
   onOpenStudent,
+  fallbackRef,
 }) => {
   const queryClient = useQueryClient();
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -121,6 +130,7 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
   const isTerminal = lesson.status !== 'scheduled';
 
   const [fields, setFields] = useState<DetailsFields>(() => fieldsOf(lesson));
+  const [openedWith] = useState(fields);
   // Beside the calendar the fields come after a press on Edit.
   const [editing, setEditing] = useState(false);
 
@@ -188,10 +198,23 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
     }));
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  // Beside the calendar it is no window (§105).
+  const { close, leaveFor, form } = useFormDialog({
+    label: 'Lesson details',
+    open: !beside,
+    dirty: isChanged(fields, openedWith),
+    saving: updateMutation.isPending,
+    onClose,
+    fallbackRef,
+  });
+  const sendOnce = useSendOnce();
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError(null);
+    sendOnce(save);
+  };
 
+  const save = async () => {
     try {
       if (isTerminal) {
         // Terminal lessons: only Notes is editable (see point 8 of the
@@ -226,6 +249,9 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
   const studentName = student?.fullName;
   const instructorName = instructor?.fullName;
 
+  // Beside the calendar as it was; in the window its own fields (§133).
+  const field = beside ? 'w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all' : WINDOW_FIELD;
+
   const noteField = (
     <>
       {/* Notes - first editable field, same for scheduled and terminal
@@ -243,7 +269,7 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
           onChange={handleChange}
           rows={3}
           placeholder="Additional notes about this lesson..."
-          className="w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all resize-none"
+          className={`${field} resize-none`}
         />
         <p id="lesson-note-for-instructor-hint" className="mt-1 text-xs text-tx-muted">
           {NOTE_FOR_INSTRUCTOR_HINT}
@@ -270,7 +296,7 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
               onChange={handleChange}
               placeholder="e.g. 123 Maple Ave, Los Angeles, CA 90006"
               autoComplete="off"
-              className="w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+              className={field}
             />
           </div>
           <div>
@@ -282,7 +308,7 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
               value={fields.vehicleId || ''}
               onChange={handleChange}
               title="Select Vehicle"
-              className="w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+              className={field}
             >
               <option value="">Unassigned</option>
               {vehiclesData?.data
@@ -325,7 +351,7 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
                     onChange={handleChange}
                     min="1"
                     autoComplete="off"
-                    className="w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                    className={field}
                   />
                 </div>
                 <div>
@@ -341,7 +367,7 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
                     min="0"
                     step="0.01"
                     autoComplete="off"
-                    className="w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                    className={field}
                     placeholder="50.00"
                   />
                   {/* Set at booking time when the student had a completed
@@ -368,7 +394,7 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
           (touchesSchedule treats vehicleId as schedule-relevant), so a
           vehicle swap that collides surfaces here, not via any
           client-side pre-check. */}
-      {submitError && (
+      {beside && submitError && (
         <div className="flex items-start gap-3 rounded-lg border border-status-danger-border bg-status-danger-bg p-4">
           <AlertTriangle className="h-5 w-5 flex-shrink-0 text-status-danger-text mt-0.5" />
           <p className="text-sm text-status-danger-text">{submitError}</p>
@@ -412,65 +438,63 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
   }
 
   return (
-    <ModalShell maxWidth="max-w-2xl" solid>
-      {/* Header - student name + status badge, display-only; subtitle is
-          date/time/duration. No "Lesson Details" boilerplate copy. */}
-      <div className="sticky top-0 bg-surface border-b border-edge-glass/40 px-6 py-4 z-10">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              {studentName ? (
-                <h2 className="text-lg font-semibold text-tx-primary truncate">{studentName}</h2>
-              ) : (
-                <Skeleton width={140} height={22} />
-              )}
-              <span
-                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize ${statusBadgeClass[lesson.status]}`}
-              >
-                {lesson.status.replace('_', ' ')}
-              </span>
-            </div>
-            <p className="text-sm text-tx-muted mt-0.5">
-              {formatDate(lesson.date)} &middot; {format12Hour(lesson.startTime.substring(0, 5))}&ndash;
-              {format12Hour(lesson.endTime.substring(0, 5))} &middot; {formatDuration(lesson.duration)}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 text-tx-muted hover:text-tx-secondary hover:bg-surface2 rounded-lg transition-all flex-shrink-0"
-            aria-label="Close panel"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-      </div>
+    <GlassWindow
+      title={studentName ?? lesson.studentName ?? 'Lesson details'}
+      closeLabel="Close panel"
+      width="2xl"
+      form={form}
+      onSubmit={handleSubmit}
+      footer={
+        <>
+          <Button variant="secondary" disabled={form.saving} onClick={close}>Close</Button>
+          <Button type="submit" loading={updateMutation.isPending}>Save changes</Button>
+        </>
+      }
+    >
+      {ended && (
+        <WindowCard className="!p-2">
+          <WhatHappened
+            lessonId={lesson.id}
+            onComplete={(id) => leaveFor(() => onComplete(id))}
+            onNoShow={(id) => leaveFor(() => onNoShow(id))}
+            onCancel={(id) => leaveFor(() => onCancel(id))}
+          />
+        </WindowCard>
+      )}
 
-      <form onSubmit={handleSubmit} className="p-6 space-y-6">
-        {ended && <WhatHappened lessonId={lesson.id} {...{ onComplete, onNoShow, onCancel }} />}
+      <WindowCard>
+        <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <p className="font-semibold text-tx-primary">
+            {formatDate(lesson.date)} &middot; {format12Hour(lesson.startTime.substring(0, 5))}&ndash;
+            {format12Hour(lesson.endTime.substring(0, 5))} &middot; {formatDuration(lesson.duration)}
+          </p>
+          <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize ${statusBadgeClass[lesson.status]}`}>
+            {lesson.status.replace('_', ' ')}
+          </span>
+        </div>
 
         {/* Read-only summary grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
           <div>
-            <p className="text-xs font-medium text-tx-muted uppercase tracking-wide">Phone</p>
+            <p className="text-xs font-medium text-tx-secondary uppercase tracking-wide">Phone</p>
             {student?.phone ? (
               <a href={`tel:${student.phone}`} className="text-tx-primary hover:text-primary flex items-center gap-1.5 mt-0.5">
                 <Phone className="h-3.5 w-3.5 text-tx-muted" />
                 {student.phone}
               </a>
             ) : (
-              <p className="text-tx-muted mt-0.5">Not on file</p>
+              <p className="text-tx-secondary mt-0.5">Not on file</p>
             )}
           </div>
           <div>
-            <p className="text-xs font-medium text-tx-muted uppercase tracking-wide">Instructor</p>
+            <p className="text-xs font-medium text-tx-secondary uppercase tracking-wide">Instructor</p>
             <p className="text-tx-primary flex items-center gap-1.5 mt-0.5">
               <User className="h-3.5 w-3.5 text-tx-muted" />
               {instructorName || <Skeleton width={100} height={16} />}
             </p>
           </div>
           <div>
-            <p className="text-xs font-medium text-tx-muted uppercase tracking-wide">Pickup</p>
+            <p className="text-xs font-medium text-tx-secondary uppercase tracking-wide">Pickup</p>
             {lesson.pickupAddress ? (
               <a
                 href={mapsHref!}
@@ -482,11 +506,11 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
                 <span>{lesson.pickupAddress}</span>
               </a>
             ) : (
-              <p className="text-tx-muted mt-0.5">Not set</p>
+              <p className="text-tx-secondary mt-0.5">Not set</p>
             )}
           </div>
           <div>
-            <p className="text-xs font-medium text-tx-muted uppercase tracking-wide">Vehicle</p>
+            <p className="text-xs font-medium text-tx-secondary uppercase tracking-wide">Vehicle</p>
             <p className="text-tx-primary flex items-center gap-1.5 mt-0.5">
               <Car className="h-3.5 w-3.5 text-tx-muted" />
               {vehicle ? `${vehicle.make} ${vehicle.model} (${vehicle.licensePlate})` : 'Unassigned'}
@@ -495,9 +519,9 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
           {/* Only an older lesson of another kind says so (§119). */}
           {olderKind(lesson.lessonType) && (
             <div>
-              <p className="text-xs font-medium text-tx-muted uppercase tracking-wide">Kind of lesson</p>
+              <p className="text-xs font-medium text-tx-secondary uppercase tracking-wide">Kind of lesson</p>
               <p className="text-tx-primary mt-0.5">{olderKind(lesson.lessonType)}</p>
-              {notCounted(lesson) && <p className="text-tx-muted">{notCounted(lesson)}</p>}
+              {notCounted(lesson) && <p className="text-tx-secondary">{notCounted(lesson)}</p>}
             </div>
           )}
           {/* Omitted when lesson-counts aren't cheaply available (no progress
@@ -519,14 +543,14 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
               (§122) no number of lessons is fixed, so it says the hours. */}
           {progress?.track === 'hours' && (
             <div>
-              <p className="text-xs font-medium text-tx-muted uppercase tracking-wide">Progress</p>
+              <p className="text-xs font-medium text-tx-secondary uppercase tracking-wide">Progress</p>
               {lesson.lessonNumber != null && <p className="text-tx-primary mt-0.5">Lesson {lesson.lessonNumber}</p>}
               <p className="text-tx-primary mt-0.5">{hoursLine(progress)} done</p>
             </div>
           )}
           {progress?.lessonsCompleted != null && progress?.lessonsRequired != null && (
             <div>
-              <p className="text-xs font-medium text-tx-muted uppercase tracking-wide">Progress</p>
+              <p className="text-xs font-medium text-tx-secondary uppercase tracking-wide">Progress</p>
               <p className="text-tx-primary mt-0.5">
                 {lesson.lessonNumber != null
                   ? lesson.lessonNumber <= progress.lessonsRequired && !notCounted(lesson)
@@ -544,7 +568,7 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
               enrollment's running total, not a per-lesson payment. */}
           {paymentSummary && paymentSummary.paymentStatus !== 'unknown' && (
             <div>
-              <p className="text-xs font-medium text-tx-muted uppercase tracking-wide">Enrollment balance</p>
+              <p className="text-xs font-medium text-tx-secondary uppercase tracking-wide">Enrollment balance</p>
               <p className="text-tx-primary mt-0.5">
                 ${paymentSummary.totalPaid.toFixed(2)} paid
                 {paymentSummary.outstandingBalance ? `, $${paymentSummary.outstandingBalance.toFixed(2)} owed` : ''}
@@ -552,12 +576,13 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
             </div>
           )}
         </div>
+      </WindowCard>
 
         {/* Last lesson note - hidden entirely when there is none. The
             booking note, then the instructor's after-lesson note (§72). */}
         {lastNote && (lastNote.notes || lastNote.instructorNote) && (
-          <div className="rounded-lg border border-edge bg-surface2/50 p-4 space-y-2">
-            <p className="text-xs font-medium text-tx-muted uppercase tracking-wide">
+          <WindowCard className="space-y-2">
+            <p className="text-xs font-medium text-tx-secondary uppercase tracking-wide">
               Last lesson &middot; {formatDate(lastNote.date)}
             </p>
             {lastNote.notes && (
@@ -565,93 +590,79 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
             )}
             {lastNote.instructorNote && (
               <div>
-                <p className="text-xs font-medium text-tx-muted">Instructor&apos;s note</p>
+                <p className="text-xs font-medium text-tx-secondary">Instructor&apos;s note</p>
                 <p className="text-sm text-tx-secondary whitespace-pre-wrap">{lastNote.instructorNote}</p>
               </div>
             )}
-          </div>
+          </WindowCard>
         )}
 
-        {/* Action row - scheduled lessons only. The status badge above is
-            display-only now; these are plain visible buttons, not a hidden
-            StatusMenu dropdown. */}
+        {/* What can be done with it. What was typed below asks first (§116). */}
         {!isTerminal && !ended && (
-          <div className="flex items-center justify-between gap-3 flex-wrap pt-2 border-t border-edge">
-            <div>
-              {canReschedule && (
-                <Button type="button" variant="secondary" onClick={() => onReschedule(lesson)}>
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  Reschedule
-                </Button>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" variant="secondary" onClick={() => onComplete(lesson.id)}>
-                <CheckCircle className="h-3.5 w-3.5 text-status-success-text" />
-                Complete
+          <WindowCard className="flex flex-wrap items-center gap-2">
+            {canReschedule && (
+              <Button variant="secondary" className={ACTION} onClick={() => leaveFor(() => onReschedule(lesson))}>
+                <RefreshCw className="h-3.5 w-3.5" />
+                Reschedule
               </Button>
-              <Button type="button" variant="secondary" onClick={() => onNoShow(lesson.id)}>
-                <AlertCircle className="h-3.5 w-3.5 text-status-warning-text" />
-                No-show
-              </Button>
-              <Button type="button" variant="secondary" onClick={() => onCancel(lesson.id)}>
-                <X className="h-3.5 w-3.5 text-status-danger-text" />
-                Cancel lesson
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {isTerminal && onCorrect && (
-          <div className="pt-2 border-t border-edge">
-            <Button type="button" variant="secondary" onClick={() => onCorrect(lesson)}>
-              <Pencil className="h-3.5 w-3.5" />
-              Correct
-            </Button>
-          </div>
-        )}
-
-        {/* Cancelled lessons: Book Again instead of the action row - never
-            un-cancels in place (reviewed_at/reviewed_by, any fee flag
-            already created, stay as-is on a closed record). */}
-        {lesson.status === 'cancelled' && (
-          <div className="pt-2 border-t border-edge space-y-2">
-            {cancelReasonLabel(lesson.cancelReason) && (
-              <p className="text-sm text-tx-secondary">
-                Cancelled: {cancelReasonLabel(lesson.cancelReason)}
-              </p>
             )}
-            <Button type="button" variant="secondary" onClick={() => onBookAgain(lesson)}>
-              <RefreshCw className="h-3.5 w-3.5" />
-              Book Again
+            <Button variant="secondary" className={ACTION} onClick={() => leaveFor(() => onComplete(lesson.id))}>
+              <CheckCircle className="h-3.5 w-3.5 text-status-success-text" />
+              Complete
             </Button>
-          </div>
+            <Button variant="secondary" className={ACTION} onClick={() => leaveFor(() => onNoShow(lesson.id))}>
+              <AlertCircle className="h-3.5 w-3.5 text-status-warning-text" />
+              No-show
+            </Button>
+            <Button variant="secondary" className={ACTION} onClick={() => leaveFor(() => onCancel(lesson.id))}>
+              <X className="h-3.5 w-3.5 text-status-danger-text" />
+              Cancel lesson
+            </Button>
+          </WindowCard>
         )}
 
-        {noteField}
-
-        {/* This lesson's after-lesson note - the instructor's own (§72),
-            read-only for the office. */}
-        {lesson.instructorNote && (
-          <div className="rounded-lg border border-edge bg-surface2/50 p-4">
-            <p className="text-xs font-medium text-tx-muted uppercase tracking-wide mb-1">Instructor&apos;s after-lesson note</p>
-            <p className="text-sm text-tx-secondary whitespace-pre-wrap">{lesson.instructorNote}</p>
-          </div>
+        {isTerminal && (onCorrect || lesson.status === 'cancelled') && (
+          <WindowCard className="space-y-2">
+            {onCorrect && (
+              <Button variant="secondary" className={ACTION} onClick={() => leaveFor(() => onCorrect(lesson))}>
+                <Pencil className="h-3.5 w-3.5" />
+                Correct
+              </Button>
+            )}
+            {/* Never un-cancels in place: reviewed_at/reviewed_by, and any fee
+                flag already created, stay as they are on a closed record. */}
+            {lesson.status === 'cancelled' && (
+              <>
+                {cancelReasonLabel(lesson.cancelReason) && (
+                  <p className="text-sm text-tx-secondary">
+                    Cancelled: {cancelReasonLabel(lesson.cancelReason)}
+                  </p>
+                )}
+                <Button variant="secondary" className={ACTION} onClick={() => leaveFor(() => onBookAgain(lesson))}>
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Book Again
+                </Button>
+              </>
+            )}
+          </WindowCard>
         )}
 
-        {editFields}
+        <WindowCard className="space-y-5">
+          {noteField}
 
-        {/* Footer */}
-        <div className="flex items-center justify-between pt-4 border-t border-edge">
-          <Button type="button" variant="ghost" onClick={onClose}>
-            Close
-          </Button>
-          <Button type="submit" variant="primary" loading={updateMutation.isPending}>
-            Save changes
-          </Button>
-        </div>
-        <LessonAudit lesson={lesson} />
-      </form>
-    </ModalShell>
+          {/* This lesson's after-lesson note - the instructor's own (§72),
+              read-only for the office. */}
+          {lesson.instructorNote && (
+            <div className="rounded-2xl bg-surface2 p-4">
+              <p className="text-xs font-medium text-tx-secondary uppercase tracking-wide mb-1">Instructor&apos;s after-lesson note</p>
+              <p className="text-sm text-tx-secondary whitespace-pre-wrap">{lesson.instructorNote}</p>
+            </div>
+          )}
+
+          {editFields}
+          <LessonAudit lesson={lesson} />
+        </WindowCard>
+        {submitError && <WindowProblem>{submitError}</WindowProblem>}
+    </GlassWindow>
   );
 };

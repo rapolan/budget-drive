@@ -103,13 +103,13 @@ export const CalendarFeedSettings: React.FC<CalendarFeedSettingsProps> = ({
                   readOnly
                   value={feedUrl}
                   title="Calendar feed URL"
-                  className="flex-1 px-3 py-2 text-sm bg-surface border border-edge-strong rounded-lg font-mono text-tx-secondary truncate"
+                  className="min-w-0 flex-1 px-3 py-2 text-base sm:text-sm bg-surface border border-edge-strong rounded-lg font-mono text-tx-secondary truncate"
                 />
                 <button
                   type="button"
                   onClick={copyToClipboard}
                   title="Copy URL to clipboard"
-                  className={`px-3 py-2 rounded-full transition-all flex items-center gap-1 ${
+                  className={`min-h-[44px] min-w-[44px] justify-center px-3 py-2 rounded-full transition-all flex items-center gap-1 ${
                     copied
                       ? 'bg-status-success-strong text-on-status-success-strong'
                       : 'bg-action text-on-action hover:opacity-90'
@@ -134,7 +134,7 @@ export const CalendarFeedSettings: React.FC<CalendarFeedSettingsProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowInstructions(!showInstructions)}
-                  className="text-sm text-primary hover:brightness-75 flex items-center gap-1"
+                  className="text-sm text-primary hover:brightness-75 flex min-h-[44px] items-center gap-1"
                 >
                   <ExternalLink className="h-4 w-4" />
                   {showInstructions ? 'Hide' : 'Show'} Setup Instructions
@@ -143,7 +143,7 @@ export const CalendarFeedSettings: React.FC<CalendarFeedSettingsProps> = ({
                   type="button"
                   onClick={() => regenerateMutation.mutate()}
                   disabled={regenerateMutation.isPending}
-                  className="text-sm text-tx-secondary hover:text-tx-primary flex items-center gap-1"
+                  className="text-sm text-tx-secondary hover:text-tx-primary flex min-h-[44px] items-center gap-1"
                 >
                   <RefreshCw className={`h-4 w-4 ${regenerateMutation.isPending ? 'animate-spin' : ''}`} />
                   Regenerate URL

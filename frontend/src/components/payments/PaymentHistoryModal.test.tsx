@@ -558,8 +558,8 @@ describe('PaymentHistoryModal - sticky Actions column and merged Details column 
   });
 });
 
-describe('PaymentHistoryModal - header actions wrap below sm instead of clipping (payment-history-layout review fix)', () => {
-  it('gives Set arrangement and Record payment full-width/stacking classes for narrow viewports', async () => {
+describe('PaymentHistoryModal - its actions stay in sight at every width (payment-history-layout review fix, §133)', () => {
+  it('has Set arrangement and Record payment in the part that never scrolls and wraps, the main one last', async () => {
     (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
     const onRecordPayment = vi.fn();
     const studentWithEnrollment: Student = {
@@ -571,36 +571,27 @@ describe('PaymentHistoryModal - header actions wrap below sm instead of clipping
 
     const setArrangementButton = await screen.findByRole('button', { name: /set arrangement/i });
     const recordPaymentButton = await screen.findByRole('button', { name: /record payment/i });
-    // flex (not inline-flex) + justify-center, switching to justify-start
-    // at sm, is what lets these buttons stretch full-width and stack on a
-    // narrow viewport instead of staying pinned to a fixed-width row that
-    // clips past the right edge.
-    expect(setArrangementButton.className).toContain('justify-center');
-    expect(setArrangementButton.className).toContain('sm:justify-start');
-    expect(recordPaymentButton.className).toContain('justify-center');
-    expect(recordPaymentButton.className).toContain('sm:justify-start');
-    // The actions' own wrapper stacks (flex-col) below sm and goes
-    // horizontal (sm:flex-row) at sm and up.
-    const actionsWrapper = setArrangementButton.parentElement;
-    expect(actionsWrapper!.className).toContain('flex-col');
-    expect(actionsWrapper!.className).toContain('sm:flex-row');
+    const buttons = recordPaymentButton.closest('[data-buttons]')!;
+    // .window-buttons wraps (index.css), so nothing is clipped at the right edge.
+    expect(buttons).toHaveClass('window-buttons');
+    expect(buttons).toContainElement(setArrangementButton);
+    expect(buttons.closest('[data-scrolls]')).toBeNull();
+    expect(buttons.lastElementChild).toBe(recordPaymentButton);
+    fireEvent.click(recordPaymentButton);
+    expect(onRecordPayment).toHaveBeenCalledTimes(1);
   });
 
-  it('renders exactly one close button visible per breakpoint (one sm:hidden, one hidden sm:block), both wired to onClose', async () => {
+  it('has exactly one X, at every width, and it and Close are wired to onClose', async () => {
     (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
 
     const { onClose } = renderModal();
 
-    // Both close buttons exist in the DOM at once (CSS, not conditional
-    // rendering, decides which one is visible at a given width - same
-    // pattern already used for the table/card dual rendering above), so
-    // there are 2 in jsdom; clicking either calls the same onClose.
-    const closeButtons = screen.getAllByRole('button', { name: '' }).filter((btn) =>
-      btn.querySelector('svg.lucide-x')
-    );
-    expect(closeButtons.length).toBe(2);
+    const closeButtons = screen.getAllByRole('button').filter((btn) => btn.querySelector('svg.lucide-x'));
+    expect(closeButtons.length).toBe(1);
     fireEvent.click(closeButtons[0]);
     expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });
 

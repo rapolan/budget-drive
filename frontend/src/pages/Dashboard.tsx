@@ -9,7 +9,6 @@ import { HomeSkeleton, Skeleton } from '@/components/common/Skeleton';
 import { GettingStartedChecklist } from '@/components/dashboard/GettingStartedChecklist';
 import { DayCard } from '@/components/home/DayCard';
 import { DayGrid } from '@/components/home/DayGrid';
-import { FocusTrap } from '@/components/home/FocusTrap';
 import { LessonSummary } from '@/components/home/LessonSummary';
 import { CardMessage, HeadingButton, HomeSection, LoadError } from '@/components/home/ListCard';
 import { MarkLessonDialog, type MarkRequest } from '@/components/home/MarkLessonDialog';
@@ -421,26 +420,25 @@ export const DashboardPage: React.FC = () => {
       {/* Outside the spaced column: its margins would push a full-screen backdrop down. */}
       {openItem &&
         (canWrite ? (
-          <FocusTrap label="Lesson details" fallbackRef={pageRef}>
-            <LessonDetailsPanel
-              key={`${openItem.lesson.id}-${openItem.lesson.status}`}
-              lesson={openItem.lesson}
-              onClose={closeLesson}
-              canReschedule={canReschedule(openItem.lesson, clock)}
-              onReschedule={(lesson) => {
-                closeLesson();
-                setBooking({ kind: 'reschedule', lesson });
-              }}
-              onComplete={() => setMarking({ lesson: markFrom(openItem), action: 'complete' })}
-              onNoShow={() => setMarking({ lesson: markFrom(openItem), action: 'noShow' })}
-              onCancel={() => setMarking({ lesson: markFrom(openItem), action: 'cancel' })}
-              onBookAgain={(lesson) => {
-                closeLesson();
-                setBooking({ kind: 'again', lesson });
-              }}
-              onCorrect={() => setMarking({ lesson: markFrom(openItem), correction: true })}
-            />
-          </FocusTrap>
+          <LessonDetailsPanel
+            key={`${openItem.lesson.id}-${openItem.lesson.status}`}
+            lesson={openItem.lesson}
+            onClose={closeLesson}
+            canReschedule={canReschedule(openItem.lesson, clock)}
+            onReschedule={(lesson) => {
+              closeLesson();
+              setBooking({ kind: 'reschedule', lesson });
+            }}
+            onComplete={() => setMarking({ lesson: markFrom(openItem), action: 'complete' })}
+            onNoShow={() => setMarking({ lesson: markFrom(openItem), action: 'noShow' })}
+            onCancel={() => setMarking({ lesson: markFrom(openItem), action: 'cancel' })}
+            onBookAgain={(lesson) => {
+              closeLesson();
+              setBooking({ kind: 'again', lesson });
+            }}
+            onCorrect={() => setMarking({ lesson: markFrom(openItem), correction: true })}
+            fallbackRef={pageRef}
+          />
         ) : (
           <LessonSummary
             item={openItem}

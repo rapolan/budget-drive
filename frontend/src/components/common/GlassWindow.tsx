@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { useInRouterContext } from 'react-router-dom';
-import { useFormPart } from '@/hooks/useFormDialog';
+import { useFormPart, type FormInWindow } from '@/hooks/useFormDialog';
 import { useLeaving } from '@/hooks/useLeaving';
 import { roomFor, useVisibleArea } from '@/hooks/useVisibleArea';
 import { fadeAway } from '@/utils/fadeAway';
@@ -17,12 +17,14 @@ interface GlassWindowProps {
   /** What a screen reader calls the X. */
   closeLabel?: string;
   /** As wide as its content needs, on a laptop. */
-  width?: 'sm' | 'md' | 'lg' | '2xl';
-  onClose: () => void;
+  width?: 'sm' | 'md' | 'lg' | '2xl' | '6xl';
+  onClose?: () => void;
   /** A save is on its way: nothing closes it, and Back is undone. */
   saving?: boolean;
   /** Something typed or chosen would be lost: X, Escape and Back ask first. */
   dirty?: boolean;
+  /** A form of useFormDialog, which then has the closing: `label`, `saving`, `dirty`, `onClose` and `fallbackRef` are its own. */
+  form?: FormInWindow;
   /** It only shows something: a press beside it closes it too. */
   justShows?: boolean;
   /** The page has given it a place in the history already (useBackCloses). */
@@ -38,8 +40,9 @@ interface GlassWindowProps {
   children?: React.ReactNode;
 }
 
-const WIDTHS = { sm: 'max-w-md lg:max-w-sm', md: 'max-w-md', lg: 'max-w-lg', '2xl': 'max-w-2xl' };
+const WIDTHS = { sm: 'max-w-md lg:max-w-sm', md: 'max-w-md', lg: 'max-w-lg', '2xl': 'max-w-2xl', '6xl': 'max-w-4xl lg:max-w-6xl' };
 
+const nothing = () => {};
 const pageTitle: React.RefObject<HTMLElement | null> = {
   get current() {
     return document.querySelector<HTMLElement>('main h1[tabindex]') ?? document.querySelector<HTMLElement>('main [tabindex="-1"]');
@@ -52,15 +55,18 @@ const pageTitle: React.RefObject<HTMLElement | null> = {
  * Every way of closing it is here, the phone's Back too.
  */
 export const GlassWindow: React.FC<GlassWindowProps> = ({
-  title, line, label = title, closeLabel, width = 'md', onClose, saving = false, dirty = false, justShows = false, hasPlace = false,
-  footer, onSubmit, fallbackRef = pageTitle, onClickCapture, children,
+  title, line, closeLabel, width = 'md', onClose = nothing, dirty: typed = false, justShows = false, hasPlace = false, form, footer, onSubmit, onClickCapture, children,
+  ...given
 }) => {
+  const { label = title, saving = false, fallbackRef = pageTitle } = form ?? given;
+  const dirty = form ? form.unsaved : typed;
   const panelId = useId();
   const root = useRef<HTMLDivElement>(null);
   const held = useRef(false);
   const back = useRef(() => {});
   const inRouter = useInRouterContext();
-  const { close, question } = useLeaving({ dirty, saving, onClose, held, back, fallbackRef });
+  const own = useLeaving({ dirty, saving, onClose, held, back, fallbackRef });
+  const close = form?.close ?? own.close;
   // The form it is over: that one can't be left either, and warns before a reload.
   useFormPart({ dirty, saving });
 
@@ -79,45 +85,53 @@ export const GlassWindow: React.FC<GlassWindowProps> = ({
     };
   }, []);
 
+  const around = form?.around ?? ((content: React.ReactNode) => (
+    <>
+      {inRouter && !hasPlace && <BackPlaces places={1} held={held} back={back} />}
+      {content}
+      {own.question}
+    </>
+  ));
+
   return (
     <OverThePage>
-      {inRouter && !hasPlace && <BackPlaces places={1} held={held} back={back} />}
-      <FloatingCard
-        label={label}
-        panelId={panelId}
-        fallbackRef={fallbackRef}
-        close={close}
-        asWindow={{
-          rootRef: root,
-          width: WIDTHS[width],
-          room: roomFor(free),
-          onOutside: justShows ? close : undefined,
-          onClickCapture: (event) => {
-            onClickCapture?.(event);
-            // A second tap presses neither the same button again nor what is under a window that closed.
-            if (!event.isPropagationStopped() && (event.target as Element).closest('button')) ignoreSecondTap(event.nativeEvent);
-          },
-          onSubmit: onSubmit && ((event) => {
-            // Not also of a form this window is opened from.
-            event.stopPropagation();
-            onSubmit(event);
-          }),
-        }}
-        header={
-          <div className={`flex shrink-0 items-start justify-between gap-3 px-4 ${free ? 'pb-2 pt-3' : 'pb-3 pt-4'}`}>
-            <div className={`min-w-0 break-words pl-1 [overflow-wrap:anywhere] ${line ? '' : 'pt-2'}`}>
-              {/* A very long name leaves room for what is under it, also above the keyboard. */}
-              <h2 className={`${free ? 'line-clamp-1' : 'line-clamp-4'} text-[1.375rem] font-semibold leading-7 tracking-[-0.015em] text-tx-primary`}>{title}</h2>
-              {line && <p className="text-[0.9375rem] leading-5 text-tx-secondary">{line}</p>}
+      {around(
+        <FloatingCard
+          label={label}
+          panelId={panelId}
+          fallbackRef={fallbackRef}
+          close={form?.escape ?? close}
+          asWindow={{
+            rootRef: root,
+            width: WIDTHS[width],
+            room: roomFor(free),
+            onOutside: justShows ? close : undefined,
+            onClickCapture: (event) => {
+              onClickCapture?.(event);
+              // A second tap presses neither the same button again nor what is under a window that closed.
+              if (!event.isPropagationStopped() && (event.target as Element).closest('button')) ignoreSecondTap(event.nativeEvent);
+            },
+            onSubmit: onSubmit && ((event) => {
+              // Not also of a form this window is opened from.
+              event.stopPropagation();
+              onSubmit(event);
+            }),
+          }}
+          header={
+            <div className={`flex shrink-0 items-start justify-between gap-3 px-4 ${free ? 'pb-2 pt-3' : 'pb-3 pt-4'}`}>
+              <div className={`min-w-0 break-words pl-1 [overflow-wrap:anywhere] ${line ? '' : 'pt-2'}`}>
+                {/* A very long name leaves room for what is under it, also above the keyboard. */}
+                <h2 className={`${free ? 'line-clamp-1' : 'line-clamp-4'} text-[1.375rem] font-semibold leading-7 tracking-[-0.015em] text-tx-primary`}>{title}</h2>
+                {line && <p className="text-[0.9375rem] leading-5 text-tx-secondary">{line}</p>}
+              </div>
+              <FloatingCardClose label={closeLabel} disabled={saving} onClick={close} />
             </div>
-            <FloatingCardClose label={closeLabel} disabled={saving} onClick={close} />
-          </div>
-        }
-        footer={footer}
-      >
-        {children}
-      </FloatingCard>
-      {question}
+          }
+          footer={footer}
+        >
+          {children}
+        </FloatingCard>
+      )}
     </OverThePage>
   );
 };

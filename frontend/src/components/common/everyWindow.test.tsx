@@ -7,15 +7,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FeeFlagForInstructor } from '@/api/feeFlags';
 import { Ask } from '@/components/common/Ask';
 import { KeyboardShortcutsHelp } from '@/components/common/KeyboardShortcutsHelp';
+import { GuardianModal } from '@/components/guardians/GuardianModal';
 import { MarkFeesPaidDialog } from '@/components/fees/MarkFeesPaidDialog';
 import { StudentFeeHistory } from '@/components/fees/StudentFeeHistory';
 import { LessonSummary } from '@/components/home/LessonSummary';
 import { MarkLessonDialog, type MarkRequest } from '@/components/home/MarkLessonDialog';
+import { InstructorModal } from '@/components/instructors/InstructorModal';
+import { LessonDetailsPanel } from '@/components/lessons/LessonDetailsPanel';
 import { PaidToMeDialog } from '@/components/instructors/PaidToMeDialog';
 import { InstructorLessonDetail } from '@/components/instructors/InstructorLessonDetail';
 import { LessonNoteWindow } from '@/components/instructors/today/LessonNoteWindow';
 import { CorrectionDialog } from '@/components/payments/CorrectionDialog';
 import { PaymentArrangementDialog } from '@/components/payments/PaymentArrangementDialog';
+import { PaymentHistoryModal } from '@/components/payments/PaymentHistoryModal';
 import { PaymentRowActionsSheet } from '@/components/payments/PaymentRowActionsSheet';
 import { RefundCreditDialog } from '@/components/payments/RefundCreditDialog';
 import { RefundDialog } from '@/components/payments/RefundDialog';
@@ -23,12 +27,14 @@ import { VoidDialog } from '@/components/payments/VoidDialog';
 import { DeleteStudentDialog } from '@/components/students/DeleteStudentDialog';
 import { DropStudentDialog } from '@/components/students/DropStudentDialog';
 import { WriteOffDialog } from '@/components/students/WriteOffDialog';
+import { VehicleModal } from '@/components/vehicles/VehicleModal';
 import * as history from '@/hooks/useBackCloses';
 import { InstructorsPage } from '@/pages/Instructors';
 import { InstructorMyTodayPage } from '@/pages/instructor/MyToday';
+import { ChangeRoleModal, InviteModal, RemoveUserModal } from '@/pages/TeamSettings';
 import { VehiclesPage } from '@/pages/Vehicles';
 import { feeFlag, installSchool, removeSchool, row, school, TODAY, writes } from '@/test/studentsPage';
-import type { Payment, Student } from '@/types';
+import type { Guardian, Instructor, Lesson, Payment, Student, Vehicle } from '@/types';
 import type { HomeLesson } from '@/utils/homeDay';
 
 const who = { id: 'u', role: 'owner', instructorId: 'i-dana', fullName: 'Dana Kim' };
@@ -65,6 +71,10 @@ interface Case {
   ready?: () => unknown;
   save?: string | RegExp;
   request?: [call: string, body: unknown];
+  /** Cancel asks too, as it did in this form before (§116). */
+  asks?: boolean;
+  /** Saved, it goes on with this title and "Done". */
+  after?: string;
   /** It only shows something: a press beside it closes it. */
   justShows?: boolean;
   /** Red: can't be undone. */
@@ -91,7 +101,99 @@ const closeOut = {
   lateWindowHours: 24, lateFeeAmount: 50, totalOwed: 100, totalCredit: 0, balanceUnknown: false, owedByEnrollment: [], canNotifyStudent: true,
 };
 
+// ---- The forms of §116, payment history, lesson details and the team -------------------
+const car = { id: 'v-1', make: 'Toyota', model: 'Corolla', year: 2022, licensePlate: 'TEST123', color: 'Silver', ownershipType: 'school_owned', currentMileage: 41000, status: 'active', notes: null } as unknown as Vehicle;
+const dana = { id: 'i-dana', fullName: 'Dana Kim', email: 'dana@example.com', phone: '(555) 010-0003', employmentType: 'w2_employee', hourlyRate: '35.00', hireDate: '2025-01-15T00:00:00.000Z', dateOfBirth: '1985-02-03T00:00:00.000Z', instructorLicenseExpiration: '2027-05-05T00:00:00.000Z', status: 'active' } as unknown as Instructor;
+const bert = { id: 'g-1', firstName: 'Bert', lastName: 'Lee', email: 'bert@example.com', phone: '(555) 010-0008' } as unknown as Guardian;
+const at9 = { ...lessonToday, startTime: '09:00:00', endTime: '11:00:00', cost: '150.00', enrollmentId: 'btw-1', pickupAddress: '1240 Test Ave', notes: 'Side gate', instructorNote: null, lessonNumber: 2 } as unknown as Lesson;
+const byName = (name: string) => document.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
+const put = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
+const details = (lesson: Partial<Lesson>) => (close: () => void) => (
+  <LessonDetailsPanel lesson={{ ...at9, ...lesson }} onClose={close} onReschedule={nothing} canReschedule onComplete={nothing} onNoShow={nothing} onCancel={nothing} onBookAgain={nothing} onCorrect={nothing} />
+);
+const looksUp = () => {
+  school.answers['GET /students/s-sam'] = sam;
+  school.answers['GET /instructors/i-dana'] = dana;
+  school.answers['GET /vehicles'] = [car];
+};
+
 const WINDOWS: Record<string, Case> = {
+  'Add a vehicle': {
+    drawn: (close) => <VehicleModal vehicle={null} onClose={close} />,
+    name: 'Add a vehicle', cancel: 'Cancel', save: 'Create Vehicle', asks: true, says: ['Add New Vehicle', 'License Plate', 'Ownership Type *', 'Insurance Policy Number'],
+    edit: () => { put(byName('make'), 'Honda'); put(byName('year'), '2024'); }, kept: () => expect(byName('make')).toHaveValue('Honda'),
+    request: ['POST /vehicles', { ownershipType: 'school_owned', ownerInstructorId: null, make: 'Honda', model: '', year: 2024, licensePlate: '', vin: '', color: '', registrationExpiration: '', insuranceProvider: '', insurancePolicyNumber: '', insuranceExpiration: '', currentMileage: 0, notes: '' }],
+  },
+  'Edit a vehicle': {
+    drawn: (close) => <VehicleModal vehicle={car} onClose={close} />,
+    name: 'Edit vehicle', cancel: 'Cancel', save: 'Update Vehicle', asks: true, says: ['Edit Vehicle'],
+    edit: () => put(byName('currentMileage'), '42000'), kept: () => expect(byName('currentMileage')).toHaveValue(42000),
+    request: ['PUT /vehicles/v-1', { ownershipType: 'school_owned', ownerInstructorId: null, make: 'Toyota', model: 'Corolla', year: 2022, licensePlate: 'TEST123', vin: '', color: 'Silver', registrationExpiration: '', insuranceProvider: '', insurancePolicyNumber: '', insuranceExpiration: '', currentMileage: 42000, notes: '' }],
+  },
+  'Add an instructor': {
+    drawn: (close) => <InstructorModal instructor={null} onClose={close} />,
+    name: 'Add an instructor', cancel: 'Cancel', save: 'Create Instructor', asks: true,
+    says: ['Add New Instructor', 'Fill in the instructor details below', 'Personal Information', 'Employment Details', 'Service areas can be added once this instructor has been created.'],
+    edit: () => { put(byName('instructor_firstname_input'), 'Max'); put(byName('instructor_lastname_input'), 'Hill'); put(byName('email'), 'max@example.com'); put(byName('phone'), '5550100004'); put(byName('hireDate'), '2026-12-01'); },
+    kept: () => expect(byName('phone')).toHaveValue('(555) 010-0004'),
+    request: ['POST /instructors', { fullName: 'Max Hill', firstName: 'Max', middleName: '', lastName: 'Hill', email: 'max@example.com', phone: '(555) 010-0004', dateOfBirth: '', addressLine1: '', addressLine2: '', city: '', state: '', zipCode: '', instructorLicenseNumber: '', instructorLicenseExpiration: '', isDeTeacher: false, deCredentialNumber: '', deCredentialExpiration: '', employmentType: 'w2_employee', hireDate: '2026-12-01', hourlyRate: null, notes: '' }],
+  },
+  'Edit an instructor': {
+    drawn: (close) => <InstructorModal instructor={dana} onClose={close} />,
+    name: 'Edit instructor', cancel: 'Cancel', save: 'Update Instructor', asks: true, says: ['Dana Kim', 'dana@example.com', 'Service Area', 'Calendar Integration', 'App Access'],
+    edit: () => put(byName('hourlyRate'), '40'), kept: () => expect(byName('hourlyRate')).toHaveValue(40),
+    request: ['PUT /instructors/i-dana', { fullName: 'Dana Kim', firstName: 'Dana', middleName: '', lastName: 'Kim', email: 'dana@example.com', phone: '(555) 010-0003', dateOfBirth: '1985-02-03', addressLine1: '', addressLine2: '', city: '', state: '', zipCode: '', instructorLicenseNumber: '', instructorLicenseExpiration: '2027-05-05', isDeTeacher: false, deCredentialNumber: '', deCredentialExpiration: '', employmentType: 'w2_employee', hireDate: '2025-01-15', hourlyRate: 40, notes: '' }],
+  },
+  'Add a guardian': {
+    drawn: (close) => <GuardianModal guardian={null} onClose={close} />,
+    name: 'Add a guardian', cancel: 'Cancel', save: 'Create Guardian', asks: true, says: ['New Guardian', 'Fill in the details below', 'At least one of email or phone is required.'],
+    edit: () => { put(screen.getByPlaceholderText('First'), 'Pat'); put(screen.getByPlaceholderText('(555) 123-4567'), '5550100009'); }, kept: () => expect(screen.getByPlaceholderText('First')).toHaveValue('Pat'),
+    request: ['POST /guardians', { firstName: 'Pat', lastName: '', email: '', phone: '(555) 010-0009' }],
+  },
+  'Edit a guardian': {
+    before: () => { school.answers['GET /guardians/g-1/students'] = [{ id: 's-sam', fullName: 'Sam Student', relationship: 'mother', isPrimary: true, email: null, phone: '(555) 010-0001' }]; },
+    drawn: (close) => <GuardianModal guardian={bert} onClose={close} onEnrollAnother={nothing} />,
+    name: 'Edit guardian', cancel: 'Cancel', save: 'Save Changes', asks: true, ready: () => screen.findByText('Sam Student'), says: ['Bert Lee', 'Linked Students', 'Sam Student', 'mother', 'Enroll another student'],
+    edit: () => put(screen.getByPlaceholderText('Last'), 'Leeson'), kept: () => expect(screen.getByPlaceholderText('Last')).toHaveValue('Leeson'),
+    request: ['PUT /guardians/g-1', { firstName: 'Bert', lastName: 'Leeson', email: 'bert@example.com', phone: '(555) 010-0008' }],
+  },
+  'Payment history': {
+    before: () => { school.answers['GET /payments/student/s-sam'] = [{ ...paid, amount: '150.00', netPaid: 150, displayStatus: 'paid', paymentType: 'lesson_payment', balanceAfter: 50, createdByName: 'Kim Office' }]; },
+    drawn: (close) => <PaymentHistoryModal isOpen onClose={close} student={{ ...sam, phone: '(555) 010-0001', paymentSummary: { totalPaid: 150, outstandingBalance: 50, creditBalance: 0 } } as unknown as Student} onRecordPayment={nothing} />,
+    name: 'Payments of Sam Student', cancel: 'Close', justShows: true, ready: () => screen.findAllByText('Zelle'),
+    says: ['Payment History', 'Sam Student', 'Copy reminder', 'Total Due', '$200.00', '1 payment on file', 'Kim Office', 'Record payment'],
+  },
+  'Lesson details': {
+    before: looksUp, drawn: details({}),
+    name: 'Lesson details', cancel: 'Close', save: 'Save changes', asks: true, ready: () => screen.findByText('Dana Kim'),
+    says: ['Sam Student', 'Pickup', '1240 Test Ave', 'Reschedule', 'No-show', 'Note for the instructor', 'Admin details'],
+    edit: () => put(byName('notes'), 'Front door'), kept: () => expect(byName('notes')).toHaveValue('Front door'),
+    request: ['PUT /lessons/l-1', { cost: 150, pickupAddress: '1240 Test Ave', vehicleId: null, notes: 'Front door', lessonNumber: 2 }],
+  },
+  'Lesson details, finished': {
+    before: looksUp, drawn: details({ status: 'cancelled', cancelReason: 'student_requested' } as Partial<Lesson>),
+    name: 'Lesson details', cancel: 'Close', save: 'Save changes', asks: true, ready: () => screen.findByText('Dana Kim'), says: ['cancelled', 'Correct', 'Book Again'],
+    edit: () => put(byName('notes'), 'Called back'), kept: () => expect(byName('notes')).toHaveValue('Called back'),
+    request: ['PUT /lessons/l-1', { notes: 'Called back' }],
+  },
+  'Invite to the team': {
+    before: () => { school.answers['POST /users/invite'] = { inviteLink: 'https://example.com/invite/abc' }; },
+    drawn: (close) => <InviteModal onClose={close} />,
+    name: 'Invite Team Member', cancel: 'Cancel', save: 'Send Invite', says: ['Email Address', 'Staff manage students, lessons and payments taken'], after: 'Invite created',
+    edit: () => type('invite-email', 'new@example.com'), kept: () => expect(field('invite-email')).toHaveValue('new@example.com'),
+    request: ['POST /users/invite', { email: 'new@example.com', role: 'staff' }],
+  },
+  'Change role': {
+    drawn: (close) => <ChangeRoleModal userId="u-2" userLabel="Kim Office" currentRole="staff" onClose={close} />,
+    name: 'Change role for Kim Office', cancel: 'Cancel', save: 'Save', says: ['Office Staff', 'Admin'],
+    edit: () => type('change-role', 'admin'), kept: () => expect(field('change-role')).toHaveValue('admin'),
+    request: ['PATCH /users/u-2', { role: 'admin' }],
+  },
+  'Remove from the team': {
+    drawn: (close) => <RemoveUserModal userId="u-2" userLabel="Kim Office" onClose={close} />,
+    name: 'Remove Kim Office from the team?', cancel: 'Cancel', save: 'Remove', red: true, says: ['They will immediately lose access', 'so they can be re-invited later if needed.'],
+    request: ['DELETE /users/u-2', undefined],
+  },
   Ask: {
     drawn: (close) => <Ask question="Remove it?" no="Keep" yes="Remove" onNo={close} onYes={close} fallbackRef={nowhere}>It is gone then.</Ask>,
     name: 'Remove it?', says: ['It is gone then.'], cancel: 'Keep', red: true,
@@ -303,6 +405,16 @@ const WAYS: Record<string, () => unknown> = {
   Escape: () => fireEvent.keyDown(top(), { key: 'Escape' }),
   Back: pressBack,
 };
+/** Saved: it is gone, or shows what was made and then goes. */
+const doneWith = async (name: string) => {
+  const { after } = WINDOWS[name];
+  if (after) {
+    expect(await screen.findByRole('dialog', { name: after })).toBeInTheDocument();
+    await look();
+    fireEvent.click(button('Done'));
+  }
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+};
 const save = (name: string) => within(windowOf(name)!).getAllByRole('button', { name: WINDOWS[name].save }).slice(-1)[0];
 
 beforeEach(() => {
@@ -376,11 +488,12 @@ describe.each(NAMES)('%s', (name) => {
   });
 
   if (one.edit && one.kept) {
-    it.each(Object.keys(WAYS))('%s asks before what was typed or chosen is lost', async (way) => {
+    it.each([...Object.keys(WAYS), ...(one.asks ? ['Cancel'] : [])])('%s asks before what was typed or chosen is lost', async (way) => {
       const { opener } = await open(name);
       one.edit!();
       await look();
-      await WAYS[way]();
+      const leave = () => (way === 'Cancel' ? fireEvent.click(button(one.cancel!)) : WAYS[way]());
+      await leave();
       expect(await screen.findByRole('dialog', { name: LEAVE })).toBeInTheDocument();
       one.kept!();
       await look();
@@ -389,7 +502,7 @@ describe.each(NAMES)('%s', (name) => {
       await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1));
       one.kept!();
       await look();
-      await WAYS[way]();
+      await leave();
       await look();
       fireEvent.click(button('Leave'));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -420,12 +533,14 @@ describe.each(NAMES)('%s', (name) => {
       }
       expect(x()).toBeDisabled();
       beside();
-      fireEvent.click(save(name));
+      // The same button, whatever it says while it saves.
+      expect(document.body.contains(button)).toBe(true);
+      fireEvent.click(button);
       expect(screen.getAllByRole('dialog')).toEqual([windowOf(name)]);
       one.kept?.();
       expect(at).toBe('/here');
       await act(async () => release());
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await doneWith(name);
       expect(writes()).toEqual([one.request![0]]);
       await settle();
       if (document.contains(opener)) expect(opener).toHaveFocus();
@@ -441,7 +556,7 @@ describe.each(NAMES)('%s', (name) => {
       school.fail = {};
       await look();
       fireEvent.click(save(name));
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await doneWith(name);
       expect(writes()).toEqual([one.request![0], one.request![0]]);
     });
   }

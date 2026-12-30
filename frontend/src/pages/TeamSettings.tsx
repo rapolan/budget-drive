@@ -2,9 +2,13 @@ import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { usersApi } from '@/api/users';
-import { UserPlus, MoreVertical, Shield, Clock, CheckCircle2, Copy, Check, KeyRound, UserMinus, Mail, ArrowLeftRight, AlertTriangle } from 'lucide-react';
+import { UserPlus, MoreVertical, Shield, Clock, CheckCircle2, Copy, Check, KeyRound, UserMinus, Mail, ArrowLeftRight } from 'lucide-react';
+import { Ask } from '@/components/common/Ask';
 import { Button } from '@/components/common/Button';
+import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
+import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { useAuth } from '@/contexts/AuthContext';
+import { useSendOnce } from '@/hooks/useSendOnce';
 import { getInitials } from '@/utils/userDisplay';
 
 // What to print for a team member in the User column. A member with a name
@@ -265,6 +269,8 @@ const MoreActionsMenu = ({
   }, [isOpen]);
 
   const runAndClose = (action: () => void) => {
+    // First, so that a window it opens gives the focus back there.
+    triggerRef.current?.focus({ preventScroll: true });
     action();
     setIsOpen(false);
   };
@@ -362,7 +368,41 @@ const MoreActionsMenu = ({
   );
 };
 
-const ResetPasswordModal = ({
+/** What the server has just made, to copy and give to somebody. */
+const ToShare: React.FC<{ id: string; label: string; value: string; copied: boolean; onCopy: () => void; copyTitle: string; children: React.ReactNode }> = ({ id, label, value, copied, onCopy, copyTitle, children }) => (
+  <WindowCard>
+    <div className="mb-4 flex items-start gap-3">
+      <div className="flex-shrink-0 rounded-md border border-status-success-border bg-status-success-bg p-1.5">
+        <CheckCircle2 className="h-4 w-4 text-status-success-text" aria-hidden="true" />
+      </div>
+      <p className="min-w-0">{children}</p>
+    </div>
+    <label htmlFor={id} className={WINDOW_LABEL}>{label}</label>
+    <div className="flex flex-wrap gap-2">
+      <input
+        id={id}
+        type="text"
+        readOnly
+        value={value}
+        title={label}
+        className={`${WINDOW_FIELD} !w-auto min-w-0 flex-1 basis-40 truncate !bg-surface2 font-mono`}
+        onFocus={(e) => e.currentTarget.select()}
+      />
+      <Button
+        onClick={onCopy}
+        title={copyTitle}
+        className={`!min-h-[48px] ${copied ? 'bg-status-success-strong text-on-status-success-strong hover:brightness-100' : ''}`}
+      >
+        {copied ? <><Check className="h-4 w-4" />Copied!</> : <><Copy className="h-4 w-4" />Copy</>}
+      </Button>
+    </div>
+  </WindowCard>
+);
+
+const serverSaid = (error: unknown, otherwise: string) =>
+  (error as Error & { response?: { data?: { error?: string } } })?.response?.data?.error || otherwise;
+
+export const ResetPasswordModal = ({
   userId,
   userLabel,
   onClose,
@@ -403,80 +443,24 @@ const ResetPasswordModal = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
-      <div className="bg-surface rounded-xl shadow-xl w-full max-w-md p-6">
-        {resetMutation.isPending && (
-          <p className="text-sm text-tx-muted">Generating a new temporary password for {userLabel}...</p>
-        )}
-
-        {resetMutation.isError && (
-          <>
-            <h3 className="text-lg font-bold text-tx-primary mb-2">Couldn't reset password</h3>
-            <p className="text-sm text-status-danger-text mb-4">
-              {(resetMutation.error as Error & { response?: { data?: { error?: string } } })?.response?.data?.error
-                || 'Something went wrong. Please try again.'}
-            </p>
-            <div className="flex justify-end">
-              <Button type="button" variant="secondary" onClick={onClose}>Close</Button>
-            </div>
-          </>
-        )}
-
-        {temporaryPassword && (
-          <>
-            <div className="flex items-start gap-3 mb-4">
-              <div className="p-1.5 bg-status-success-bg border border-status-success-border rounded-md flex-shrink-0">
-                <CheckCircle2 className="h-4 w-4 text-status-success-text" />
-              </div>
-              <div>
-                <h3 className="text-lg font-bold text-tx-primary">Password reset</h3>
-                <p className="text-sm text-tx-muted mt-0.5">
-                  Share this temporary password with {userLabel} - email sending isn't set up yet, so send it
-                  yourself (text, call, in person). It won't be shown again after you close this.
-                </p>
-              </div>
-            </div>
-
-            <label htmlFor="temp-password" className="block text-sm font-medium text-tx-secondary mb-1">
-              Temporary password
-            </label>
-            <div className="flex gap-2">
-              <input
-                id="temp-password"
-                type="text"
-                readOnly
-                value={temporaryPassword}
-                title="Temporary password"
-                className="flex-1 min-w-0 px-3 py-2 text-sm bg-surface2 border border-edge-strong rounded-lg font-mono text-tx-secondary truncate"
-                onFocus={(e) => e.currentTarget.select()}
-              />
-              <Button
-                type="button"
-                onClick={copyPassword}
-                title="Copy temporary password to clipboard"
-                className={copied ? 'bg-status-success-strong text-on-status-success-strong hover:brightness-100' : ''}
-              >
-                {copied ? (
-                  <>
-                    <Check className="h-4 w-4" />
-                    Copied!
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-4 w-4" />
-                    Copy
-                  </>
-                )}
-              </Button>
-            </div>
-
-            <div className="flex justify-end mt-6">
-              <Button type="button" variant="secondary" onClick={onClose}>Done</Button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
+    <GlassWindow
+      title={temporaryPassword ? 'Password reset' : resetMutation.isError ? "Couldn't reset password" : 'Reset password'}
+      onClose={onClose}
+      // It starts by itself: until there is an answer nothing closes it.
+      saving={!temporaryPassword && !resetMutation.isError}
+      footer={(temporaryPassword || resetMutation.isError) && <Button variant="secondary" onClick={onClose}>{temporaryPassword ? 'Done' : 'Close'}</Button>}
+    >
+      {temporaryPassword ? (
+        <ToShare id="temp-password" label="Temporary password" value={temporaryPassword} copied={copied} onCopy={copyPassword} copyTitle="Copy temporary password to clipboard">
+          Share this temporary password with {userLabel} - email sending isn't set up yet, so send it
+          yourself (text, call, in person). It won't be shown again after you close this.
+        </ToShare>
+      ) : resetMutation.isError ? (
+        <WindowProblem>{serverSaid(resetMutation.error, 'Something went wrong. Please try again.')}</WindowProblem>
+      ) : (
+        <WindowCard>Generating a new temporary password for {userLabel}...</WindowCard>
+      )}
+    </GlassWindow>
   );
 };
 
@@ -488,7 +472,7 @@ const ResetPasswordModal = ({
  * owner). Backed by the existing PATCH /users/:id endpoint via
  * usersApi.update - no new backend call needed for this action.
  */
-const ChangeRoleModal = ({
+export const ChangeRoleModal = ({
   userId,
   userLabel,
   currentRole,
@@ -499,7 +483,9 @@ const ChangeRoleModal = ({
   currentRole: string;
   onClose: () => void;
 }) => {
-  const [role, setRole] = useState(currentRole === 'admin' ? 'admin' : 'staff');
+  const opensWith = currentRole === 'admin' ? 'admin' : 'staff';
+  const [role, setRole] = useState(opensWith);
+  const sendOnce = useSendOnce();
   const queryClient = useQueryClient();
 
   const updateMutation = useMutation({
@@ -512,42 +498,34 @@ const ChangeRoleModal = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    updateMutation.mutate();
+    sendOnce(() => updateMutation.mutateAsync());
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
-      <div className="bg-surface rounded-xl shadow-xl w-full max-w-md p-6">
-        <h3 className="text-lg font-bold text-tx-primary mb-4">Change role for {userLabel}</h3>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label htmlFor="change-role" className="block text-sm font-medium text-tx-secondary mb-1">Role</label>
-            <select
-              id="change-role"
-              value={role}
-              onChange={e => setRole(e.target.value)}
-              className="w-full border border-edge-strong rounded-lg p-2 focus:ring-primary focus:border-primary"
-              title="Select a role"
-            >
-              <option value="staff">Office Staff</option>
-              <option value="admin">Admin</option>
-            </select>
-          </div>
-          {updateMutation.isError && (
-            <p className="text-sm text-status-danger-text">
-              {(updateMutation.error as Error & { response?: { data?: { error?: string } } })?.response?.data?.error
-                || 'Failed to change role. Please try again.'}
-            </p>
-          )}
-          <div className="flex justify-end space-x-3 mt-6">
-            <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-            <Button type="submit" loading={updateMutation.isPending} disabled={role === currentRole}>
-              {updateMutation.isPending ? 'Saving...' : 'Save'}
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
+    <GlassWindow
+      title={`Change role for ${userLabel}`}
+      onClose={onClose}
+      saving={updateMutation.isPending}
+      dirty={role !== opensWith}
+      onSubmit={handleSubmit}
+      footer={
+        <>
+          <Button variant="secondary" disabled={updateMutation.isPending} onClick={onClose}>Cancel</Button>
+          <Button type="submit" loading={updateMutation.isPending} disabled={role === currentRole}>
+            {updateMutation.isPending ? 'Saving...' : 'Save'}
+          </Button>
+        </>
+      }
+    >
+      <WindowCard>
+        <label htmlFor="change-role" className={WINDOW_LABEL}>Role</label>
+        <select id="change-role" value={role} onChange={e => setRole(e.target.value)} className={WINDOW_FIELD} title="Select a role">
+          <option value="staff">Office Staff</option>
+          <option value="admin">Admin</option>
+        </select>
+      </WindowCard>
+      {updateMutation.isError && <WindowProblem>{serverSaid(updateMutation.error, 'Failed to change role. Please try again.')}</WindowProblem>}
+    </GlassWindow>
   );
 };
 
@@ -561,7 +539,7 @@ const ChangeRoleModal = ({
  * requireRole.ts), so this requires an explicit confirm step, unlike
  * Reset Password which needs no extra confirmation.
  */
-const RemoveUserModal = ({
+export const RemoveUserModal = ({
   userId,
   userLabel,
   onClose,
@@ -570,6 +548,7 @@ const RemoveUserModal = ({
   userLabel: string;
   onClose: () => void;
 }) => {
+  const sendOnce = useSendOnce();
   const queryClient = useQueryClient();
 
   const removeMutation = useMutation({
@@ -581,41 +560,18 @@ const RemoveUserModal = ({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
-      <div className="bg-surface rounded-xl shadow-xl w-full max-w-md p-6">
-        <div className="flex items-start gap-3 mb-4">
-          <div className="p-1.5 bg-status-danger-bg border border-status-danger-border rounded-md flex-shrink-0">
-            <AlertTriangle className="h-4 w-4 text-status-danger-text" />
-          </div>
-          <div>
-            <h3 className="text-lg font-bold text-tx-primary">Remove {userLabel} from the team?</h3>
-            <p className="text-sm text-tx-muted mt-0.5">
-              They will immediately lose access to this school's data. Their user account itself is not deleted -
-              only their access to this school - so they can be re-invited later if needed.
-            </p>
-          </div>
-        </div>
-
-        {removeMutation.isError && (
-          <p className="text-sm text-status-danger-text mb-4">
-            {(removeMutation.error as Error & { response?: { data?: { error?: string } } })?.response?.data?.error
-              || 'Failed to remove this team member. Please try again.'}
-          </p>
-        )}
-
-        <div className="flex justify-end space-x-3 mt-2">
-          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button
-            type="button"
-            variant="destructive"
-            loading={removeMutation.isPending}
-            onClick={() => removeMutation.mutate()}
-          >
-            {removeMutation.isPending ? 'Removing...' : 'Remove'}
-          </Button>
-        </div>
-      </div>
-    </div>
+    <Ask
+      question={`Remove ${userLabel} from the team?`}
+      no="Cancel"
+      yes={removeMutation.isPending ? 'Removing...' : 'Remove'}
+      loading={removeMutation.isPending}
+      problem={removeMutation.isError ? serverSaid(removeMutation.error, 'Failed to remove this team member. Please try again.') : null}
+      onNo={onClose}
+      onYes={() => sendOnce(() => removeMutation.mutateAsync())}
+    >
+      They will immediately lose access to this school's data. Their user account itself is not deleted -
+      only their access to this school - so they can be re-invited later if needed.
+    </Ask>
   );
 };
 
@@ -628,7 +584,7 @@ const RemoveUserModal = ({
  * for the previously-reported bug where re-inviting an already-invited
  * email 500s on the user_tenant_memberships unique constraint.
  */
-const ResendInviteModal = ({
+export const ResendInviteModal = ({
   userId,
   userLabel,
   onClose,
@@ -663,85 +619,30 @@ const ResendInviteModal = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
-      <div className="bg-surface rounded-xl shadow-xl w-full max-w-md p-6">
-        {resendMutation.isPending && (
-          <p className="text-sm text-tx-muted">Generating a new invite link for {userLabel}...</p>
-        )}
-
-        {resendMutation.isError && (
-          <>
-            <h3 className="text-lg font-bold text-tx-primary mb-2">Couldn't resend invite</h3>
-            <p className="text-sm text-status-danger-text mb-4">
-              {(resendMutation.error as Error & { response?: { data?: { error?: string } } })?.response?.data?.error
-                || 'Something went wrong. Please try again.'}
-            </p>
-            <div className="flex justify-end">
-              <Button type="button" variant="secondary" onClick={onClose}>Close</Button>
-            </div>
-          </>
-        )}
-
-        {inviteLink && (
-          <>
-            <div className="flex items-start gap-3 mb-4">
-              <div className="p-1.5 bg-status-success-bg border border-status-success-border rounded-md flex-shrink-0">
-                <CheckCircle2 className="h-4 w-4 text-status-success-text" />
-              </div>
-              <div>
-                <h3 className="text-lg font-bold text-tx-primary">Invite resent</h3>
-                <p className="text-sm text-tx-muted mt-0.5">
-                  Share this new link with {userLabel} - their previous invite link no longer works.
-                </p>
-              </div>
-            </div>
-
-            <label htmlFor="resend-invite-link" className="block text-sm font-medium text-tx-secondary mb-1">
-              Invite link
-            </label>
-            <div className="flex gap-2">
-              <input
-                id="resend-invite-link"
-                type="text"
-                readOnly
-                value={inviteLink}
-                title="Invite link"
-                className="flex-1 min-w-0 px-3 py-2 text-sm bg-surface2 border border-edge-strong rounded-lg font-mono text-tx-secondary truncate"
-                onFocus={(e) => e.currentTarget.select()}
-              />
-              <Button
-                type="button"
-                onClick={copyLink}
-                title="Copy invite link to clipboard"
-                className={copied ? 'bg-status-success-strong text-on-status-success-strong hover:brightness-100' : ''}
-              >
-                {copied ? (
-                  <>
-                    <Check className="h-4 w-4" />
-                    Copied!
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-4 w-4" />
-                    Copy
-                  </>
-                )}
-              </Button>
-            </div>
-
-            <div className="flex justify-end mt-6">
-              <Button type="button" variant="secondary" onClick={onClose}>Done</Button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
+    <GlassWindow
+      title={inviteLink ? 'Invite resent' : resendMutation.isError ? "Couldn't resend invite" : 'Resend invite'}
+      onClose={onClose}
+      // It starts by itself: until there is an answer nothing closes it.
+      saving={!inviteLink && !resendMutation.isError}
+      footer={(inviteLink || resendMutation.isError) && <Button variant="secondary" onClick={onClose}>{inviteLink ? 'Done' : 'Close'}</Button>}
+    >
+      {inviteLink ? (
+        <ToShare id="resend-invite-link" label="Invite link" value={inviteLink} copied={copied} onCopy={copyLink} copyTitle="Copy invite link to clipboard">
+          Share this new link with {userLabel} - their previous invite link no longer works.
+        </ToShare>
+      ) : resendMutation.isError ? (
+        <WindowProblem>{serverSaid(resendMutation.error, 'Something went wrong. Please try again.')}</WindowProblem>
+      ) : (
+        <WindowCard>Generating a new invite link for {userLabel}...</WindowCard>
+      )}
+    </GlassWindow>
   );
 };
 
-const InviteModal = ({ onClose }: { onClose: () => void }) => {
+export const InviteModal = ({ onClose }: { onClose: () => void }) => {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('staff');
+  const sendOnce = useSendOnce();
   // Only the owner adds admins (§72) - an admin can invite staff,
   // instructors and viewers.
   const { user: currentUser } = useAuth();
@@ -770,7 +671,7 @@ const InviteModal = ({ onClose }: { onClose: () => void }) => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!email) return;
-    inviteMutation.mutate({ email, role: role as any });
+    sendOnce(() => inviteMutation.mutateAsync({ email, role: role as any }));
   };
 
   const copyLink = async () => {
@@ -784,86 +685,46 @@ const InviteModal = ({ onClose }: { onClose: () => void }) => {
     }
   };
 
-  if (inviteLink) {
-    return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
-        <div className="bg-surface rounded-xl shadow-xl w-full max-w-md p-6">
-          <div className="flex items-start gap-3 mb-4">
-            <div className="p-1.5 bg-status-success-bg border border-status-success-border rounded-md flex-shrink-0">
-              <CheckCircle2 className="h-4 w-4 text-status-success-text" />
-            </div>
-            <div>
-              <h3 className="text-lg font-bold text-tx-primary">Invite created</h3>
-              <p className="text-sm text-tx-muted mt-0.5">
-                Share this link with {email} - email sending isn't set up yet, so send it yourself
-                (text, email, however you'd reach them).
-              </p>
-            </div>
-          </div>
-
-          <label htmlFor="invite-link" className="block text-sm font-medium text-tx-secondary mb-1">
-            Invite link
-          </label>
-          <div className="flex gap-2">
-            <input
-              id="invite-link"
-              type="text"
-              readOnly
-              value={inviteLink}
-              title="Invite link"
-              className="flex-1 min-w-0 px-3 py-2 text-sm bg-surface2 border border-edge-strong rounded-lg font-mono text-tx-secondary truncate"
-              onFocus={(e) => e.currentTarget.select()}
-            />
-            <Button
-              type="button"
-              onClick={copyLink}
-              title="Copy invite link to clipboard"
-              className={copied ? 'bg-status-success-strong text-on-status-success-strong hover:brightness-100' : ''}
-            >
-              {copied ? (
-                <>
-                  <Check className="h-4 w-4" />
-                  Copied!
-                </>
-              ) : (
-                <>
-                  <Copy className="h-4 w-4" />
-                  Copy
-                </>
-              )}
-            </Button>
-          </div>
-
-          <div className="flex justify-end mt-6">
-            <Button type="button" variant="secondary" onClick={onClose}>
-              Done
-            </Button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
-      <div className="bg-surface rounded-xl shadow-xl w-full max-w-md p-6">
-        <h3 className="text-lg font-bold text-tx-primary mb-4">Invite Team Member</h3>
-        <form onSubmit={handleSubmit} className="space-y-4">
+    <GlassWindow
+      title={inviteLink ? 'Invite created' : 'Invite Team Member'}
+      onClose={onClose}
+      saving={inviteMutation.isPending}
+      dirty={!inviteLink && (email !== '' || role !== 'staff')}
+      onSubmit={handleSubmit}
+      footer={
+        inviteLink ? (
+          <Button variant="secondary" onClick={onClose}>Done</Button>
+        ) : (
+          <>
+            <Button variant="secondary" disabled={inviteMutation.isPending} onClick={onClose}>Cancel</Button>
+            <Button type="submit" loading={inviteMutation.isPending}>{inviteMutation.isPending ? 'Sending...' : 'Send Invite'}</Button>
+          </>
+        )
+      }
+    >
+      {inviteLink ? (
+        <ToShare id="invite-link" label="Invite link" value={inviteLink} copied={copied} onCopy={copyLink} copyTitle="Copy invite link to clipboard">
+          Share this link with {email} - email sending isn't set up yet, so send it yourself
+          (text, email, however you'd reach them).
+        </ToShare>
+      ) : (
+        <WindowCard className="space-y-4">
           <div>
-            <label htmlFor="invite-email" className="block text-sm font-medium text-tx-secondary mb-1">Email Address</label>
+            <label htmlFor="invite-email" className={WINDOW_LABEL}>Email Address</label>
             <input
               id="invite-email"
               type="email"
               value={email}
               onChange={e => setEmail(e.target.value)}
-              className="w-full border border-edge-strong rounded-lg p-2 focus:ring-primary focus:border-primary"
+              className={WINDOW_FIELD}
               required
               placeholder="Enter email address"
               title="Email Address"
             />
           </div>
           <div>
-            <label htmlFor="invite-role" className="block text-sm font-medium text-tx-secondary mb-1">Role</label>
+            <label htmlFor="invite-role" className={WINDOW_LABEL}>Role</label>
             {/* 'owner' is intentionally NOT offered here. Ownership is the
                 highest-privilege role (can grant/revoke other owners, is the
                 only role that can never be fully removed from a tenant), so
@@ -874,7 +735,7 @@ const InviteModal = ({ onClose }: { onClose: () => void }) => {
               id="invite-role"
               value={role}
               onChange={e => setRole(e.target.value)}
-              className="w-full border border-edge-strong rounded-lg p-2 focus:ring-primary focus:border-primary"
+              className={WINDOW_FIELD}
               title="Select a role"
             >
               {canInviteAdmin && <option value="admin">Admin</option>}
@@ -882,29 +743,16 @@ const InviteModal = ({ onClose }: { onClose: () => void }) => {
               <option value="instructor">Instructor</option>
               <option value="viewer">Viewer</option>
             </select>
-            <p className="mt-1 text-xs text-tx-muted">
+            <p className="mt-1 text-sm">
               {role === 'instructor' && "Instructors can only view their own students and lessons."}
               {role === 'staff' && "Staff manage students, lessons and payments taken, but not users, settings, instructor pay, refunds or waivers."}
               {role === 'admin' && "Admins can do everything except change school settings and billing, or manage owners and admins."}
               {role === 'viewer' && "Viewers have read-only access to the school's data."}
             </p>
           </div>
-          {inviteMutation.isError && (
-            <p className="text-sm text-status-danger-text">
-              {(inviteMutation.error as Error & { response?: { data?: { error?: string } } })?.response?.data?.error
-                || 'Failed to create the invite. Please try again.'}
-            </p>
-          )}
-          <div className="flex justify-end space-x-3 mt-6">
-            <Button type="button" variant="secondary" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" loading={inviteMutation.isPending}>
-              {inviteMutation.isPending ? 'Sending...' : 'Send Invite'}
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
+        </WindowCard>
+      )}
+      {inviteMutation.isError && <WindowProblem>{serverSaid(inviteMutation.error, 'Failed to create the invite. Please try again.')}</WindowProblem>}
+    </GlassWindow>
   );
 };

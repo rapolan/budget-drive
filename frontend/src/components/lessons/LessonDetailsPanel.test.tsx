@@ -140,15 +140,16 @@ describe('LessonDetailsPanel - request scope (per-open query count)', () => {
 });
 
 describe('LessonDetailsPanel - summary content', () => {
-  it('renders student name and status badge in the header, with date/time/duration as the subtitle', async () => {
-    const { container } = renderPanel();
+  it('renders student name as the title, and the status badge with date/time/duration on the first card', async () => {
+    const { baseElement: container } = renderPanel();
     await waitForLoaded();
 
     expect(screen.getByText('scheduled')).toBeInTheDocument();
-    // The subtitle is one <p> with several JSX expression children (date,
+    expect(screen.getByRole('heading', { name: 'Test Student' })).toBeInTheDocument();
+    // The line is one <p> with several JSX expression children (date,
     // start/end time, duration), so no single text node contains the full
     // string - assert against the paragraph's combined textContent instead.
-    const subtitle = container.querySelector('p.text-tx-muted');
+    const subtitle = container.querySelector('[data-scrolls] p.font-semibold');
     expect(subtitle?.textContent).toContain('Aug 20, 2026');
     expect(subtitle?.textContent).toContain('9:00 AM');
     expect(subtitle?.textContent).toContain('10:00 AM');
@@ -156,21 +157,21 @@ describe('LessonDetailsPanel - summary content', () => {
   });
 
   it('formats duration in whole minutes/hours, never a raw decimal', async () => {
-    const { container, unmount } = renderPanel({ lesson: { ...LESSON, duration: 90 } as Lesson });
+    const { baseElement: container, unmount } = renderPanel({ lesson: { ...LESSON, duration: 90 } as Lesson });
     await waitForLoaded();
-    expect(container.querySelector('p.text-tx-muted')?.textContent).toContain('90 min');
+    expect(container.querySelector('[data-scrolls] p.font-semibold')?.textContent).toContain('90 min');
     unmount();
 
-    const { container: container2 } = renderPanel({ lesson: { ...LESSON, duration: 120 } as Lesson });
+    const { baseElement: container2 } = renderPanel({ lesson: { ...LESSON, duration: 120 } as Lesson });
     await waitForLoaded();
-    expect(container2.querySelector('p.text-tx-muted')?.textContent).toContain('2 hours');
-    expect(container2.querySelector('p.text-tx-muted')?.textContent).not.toContain('120.00');
+    expect(container2.querySelector('[data-scrolls] p.font-semibold')?.textContent).toContain('2 hours');
+    expect(container2.querySelector('[data-scrolls] p.font-semibold')?.textContent).not.toContain('120.00');
   });
 
   it('formats duration correctly when it arrives as a Postgres numeric string', async () => {
-    const { container } = renderPanel({ lesson: { ...LESSON, duration: '120.00' as unknown as number } as Lesson });
+    const { baseElement: container } = renderPanel({ lesson: { ...LESSON, duration: '120.00' as unknown as number } as Lesson });
     await waitForLoaded();
-    expect(container.querySelector('p.text-tx-muted')?.textContent).toContain('2 hours');
+    expect(container.querySelector('[data-scrolls] p.font-semibold')?.textContent).toContain('2 hours');
   });
 
   it('renders phone as a tel: link, instructor, pickup as a maps link, and vehicle', async () => {
@@ -362,7 +363,7 @@ describe('LessonDetailsPanel - the kind of lesson (§119)', () => {
   };
 
   it.each([false, true])('beside the calendar: %s. A normal lesson: no choice', async (beside) => {
-    const { container } = renderPanel({ beside });
+    const { baseElement: container } = renderPanel({ beside });
     await waitForLoaded();
     // Beside the calendar it has always said so.
     if (!beside) expect(container).not.toHaveTextContent(/behind the wheel|kind of lesson|lesson type/i);
@@ -389,7 +390,7 @@ describe('LessonDetailsPanel - the kind of lesson (§119)', () => {
   });
 
   it.each([false, true])('beside the calendar: %s. a normal lesson says nothing about counting', async (beside) => {
-    const { container } = renderPanel({ beside, lesson: { ...LESSON, countsAsDriving: true, lessonNumber: 3 } });
+    const { baseElement: container } = renderPanel({ beside, lesson: { ...LESSON, countsAsDriving: true, lessonNumber: 3 } });
     await waitForLoaded();
     expect(container).toHaveTextContent(/3 of 10/);
     expect(container).not.toHaveTextContent(/count toward/);

@@ -291,7 +291,7 @@ describe('TeamSettings change role', () => {
     await user.click(screen.getByRole('button', { name: /change role/i }));
 
     await screen.findByText(/change role for teammate person/i);
-    await user.selectOptions(screen.getByLabelText(/role/i), 'admin');
+    await user.selectOptions(screen.getByLabelText('Role'), 'admin');
     await user.click(screen.getByRole('button', { name: /^save$/i }));
 
     expect(usersApi.update).toHaveBeenCalledWith('user-2', { role: 'admin' });

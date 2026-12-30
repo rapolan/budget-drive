@@ -7,6 +7,7 @@ import { PaymentModal, PaymentHistoryModal, PaymentPeriodSummaryPanel, WhoOwesYo
 import type { Student, WhoOwesYouRow } from '@/types';
 import { EmptyState, LoadingSpinner, BackButton, ToastContainer, PageHeader } from '@/components/common';
 import type { DateRangeValue } from '@/components/common';
+import { onceOnThePage } from '@/hooks/useBackCloses';
 import { useSamePlace } from '@/hooks/useSamePlace';
 import { useSessionState } from '@/hooks/useSessionState';
 import { useTenant } from '@/contexts/TenantContext';
@@ -1202,7 +1203,12 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
         }}
         student={selectedStudent}
         onRecordPayment={handleRecordPaymentFromHistory}
-        onViewStudentRecord={handleViewStudentRecord}
+        onViewStudentRecord={(studentId) => {
+          setIsHistoryModalOpen(false);
+          setSelectedStudent(null);
+          // First the window's place in the history goes, so that Back comes to this page as it was.
+          onceOnThePage(() => handleViewStudentRecord(studentId));
+        }}
       />
 
       {/* Phone-width row-actions bottom sheet (item 8) - replaces a small

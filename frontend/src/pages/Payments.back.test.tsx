@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { paymentsApi, studentsApi } from '@/api';
+import { FollowHistory } from '@/test/FollowHistory';
 import { PaymentsPage } from './Payments';
 
 // To a student's own page and back (docs/ARCHITECTURE.md §111), with the real router.
@@ -39,6 +40,8 @@ it('the student from the payment history, and Back: still the same search', asyn
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter initialEntries={['/payments']}>
+        {/* As the app has: the history has a place for the window (§133). */}
+        <FollowHistory />
         <main>
           <Routes>
             <Route path="/payments" element={<PaymentsPage />} />
