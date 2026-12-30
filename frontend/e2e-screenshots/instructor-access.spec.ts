@@ -95,7 +95,7 @@ for (const width of [375, 1280]) {
 
   test(`${vp} / instructor: Today, My Students (Active + History, expanded) and Profile load with no failed calls and no money`, async ({ browser }) => {
     const { page, failures } = await openAs(browser, INSTRUCTOR.email, width, '/my/today');
-    await expect(page.getByRole('heading', { name: 'My Schedule' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible();
     await page.waitForLoadState('networkidle');
     // Open a lesson's details when there is one today.
     const view = page.getByRole('button', { name: 'View lesson details' }).first();

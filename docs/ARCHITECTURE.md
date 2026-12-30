@@ -614,6 +614,30 @@ New shared `UserRole` type (`frontend/src/types/roles.ts`), matching the backend
 
 Against real seeded dev data (a real `instructors` row plus a hand-signed JWT matching a real `user_tenant_memberships` row with `role='instructor'`, `status='active'`): `GET /instructors/me` returned the real instructor record; `GET /lessons/instructor/:id` and calendar feed status returned this instructor's real data; requesting a *different* instructor's lessons via `GET /lessons/instructor/:id` returned 403; `GET /payments`, `PUT /tenant/settings`, and `GET /users` all returned 403 for the same real instructor token, each via `requireRole`'s fresh (not JWT-cached) membership lookup.
 
+### The Today page and who an instructor can call (feat/instructor-today)
+
+`/my/today` was the office's `TodaysScheduleWidget` under a strip of days. It is now a page of its own (`pages/instructor/MyToday.tsx`, parts in `components/instructors/today/`), for a phone between two lessons. No migration, no new dependency, no new route.
+
+**What is on it**, worked out in `utils/instructorDay.ts` from school wall-clock strings only (§7):
+
+- **The week, Sunday to Saturday**, with the lessons of each day (scheduled and completed; cancelled and no-show ones don't count). "Next week" shows the seven days after it: with a calendar week, tomorrow can be in the next one.
+- **One big card**: the lesson that is on ("Now, until 9:00 PM"), otherwise the first one still to come today. Two only when two lessons overlap. Its ring is the one of the lesson panel (`lessonPanelRing`), of the program this lesson is in. "Lesson 2 of 3": for a minor the 3 is the lessons done plus those to go (§122), for an adult the lessons booked. Ring and "Last time" come from the instructor's own roster (`GET /students/instructor/:id`), so a student they only cover for has neither.
+- **To mark**, amber: every lesson that ended and is still `scheduled`, the oldest first, also of earlier days. **Later today**, **Done today** and **Recently completed** (earlier days, while the note can be edited).
+- An older lesson that ends after midnight stays "Now" until it ends, on the day after it began.
+- Until a lesson begins it can't be finished, marked or cancelled here, as before.
+
+What is sent is unchanged: complete with the note or `null`, no-show, cancel with its required reason (§71), and `allowCorrection: true` only from a lesson completed today. "Correct → Completed" is gone: it sent an empty note over the one that was there. "Didn't show up" asks in the app's own window in place of the browser's.
+
+**Who they can call.** `GET /lessons/instructor/:instructorId` gives an instructor, for their own lessons, a `contact` with each: `{ studentPhone, guardian: { firstName, lastName, phone } | null }`. Until now only the students assigned to them had a number (§72); now it goes with teaching the lesson, also when covering for a colleague.
+
+- A whitelist (`lessonContactForInstructor` in `utils/instructorStudentView.ts`): a new column can't slip through.
+- The main guardian only for a student under 18, in the school's time zone. No date of birth counts as under 18, as everywhere else. An adult's guardian is never sent.
+- Only while the lesson is `scheduled`, or `completed` and its note can still be edited (the same SQL, `instructorNoteWindowOpenSql`). Otherwise `contact` is `null`: cancelled, no-show, or older.
+- `getContactsForOwnLessons` asks for `instructor_id = the caller`, after the controller's 403 for anybody else's list. A lesson given to somebody else takes the number with it.
+- The office's answer from the same route has no `contact`; every other route is as it was.
+
+The page never works out by itself who may be called: it offers the numbers it got. One number is a button with the name on it, two open a small menu, a missing one isn't offered. Directions is a link to Google Maps with the pickup address, which a phone opens in its maps app; no key.
+
 ---
 
 ## 29. Real-Time Google Calendar Sync for Instructors
@@ -2790,7 +2814,8 @@ The five roles, each enforced per route (`requireRole` / `allowRoles` on the rou
 
 - **My Students → "Owed to you"** (top of the page): every fee owed to the instructor, outstanding first. Each row: name, lesson date, fee type, amount, status, the phone while outstanding, and "Paid to me" while outstanding. Nothing else about the student and no link to their record; an off-roster student (a substitute lesson, an unassigned enrollment) stays 403. Settled rows read "Paid to you Dec 5 (Zelle)", "Waived Dec 4", "Cleared (assumed paid)".
 - **My Students roster rows:** "Owes you $50 - late cancel, Dec 3" under the name; expanded, each outstanding fee with "Paid to me", then that student's fee history.
-- **My Schedule:** the owes-you line on that student's *next* scheduled lesson card only. Complete opens `CompleteLessonDialog` (optional note, "You can edit this for 7 days.", "Not yet" / "Mark completed"). Completed lessons can be opened from Completed Today, and a "Recently completed" card lists earlier completed lessons whose note is still editable. Both are new UI beyond the spec, added because otherwise a note couldn't be reached after the day of the lesson.
+- **Since feat/instructor-today (§28):** for a lesson they teach, also one they only cover, an instructor gets the student's phone, and for a student under 18 the main guardian's name and phone; nothing else about a student who isn't assigned to them.
+- **My Schedule** (Today since then, with new words): the owes-you line on that student's *next* scheduled lesson card only. Complete opens `CompleteLessonDialog` (optional note, "You can edit this for 7 days.", "Not yet" / "Mark completed"). Completed lessons can be opened from Completed Today, and a "Recently completed" card lists earlier completed lessons whose note is still editable. Both are new UI beyond the spec, added because otherwise a note couldn't be reached after the day of the lesson.
 
 **After-lesson note** (`lessons.instructor_note`, migration 013): written by the instructor on completing their own lesson (`POST /lessons/:id/complete { instructorNote }`) or with `PATCH /lessons/:id/instructor-note` within 7 days of `reviewed_at` in the school's time zone, only while the lesson is completed. Anyone else, or after the window → 403. Every write is audit-logged old → new. `lessons.notes` stays the office's booking note. The office sees the current lesson's note and the previous lesson's note in the lesson details panel. The instructor sees the last note on the next lesson and in My Students (assigned students only).
 

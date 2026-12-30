@@ -14,8 +14,6 @@ const LEFT: Record<string, number> = {
   'components/instructors/InstructorModal.tsx': 2,
   'components/scheduling/CalendarSync.tsx': 1,
   'components/scheduling/TimeOffManager.tsx': 1,
-  // Only the instructor's "No-show" is still reached.
-  'hooks/useLessonStatusActions.ts': 3,
   'pages/NotificationHistory.tsx': 2,
   'pages/NotificationSettings.tsx': 1,
 };

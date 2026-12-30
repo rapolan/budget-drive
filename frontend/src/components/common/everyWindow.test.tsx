@@ -11,7 +11,9 @@ import { MarkFeesPaidDialog } from '@/components/fees/MarkFeesPaidDialog';
 import { StudentFeeHistory } from '@/components/fees/StudentFeeHistory';
 import { LessonSummary } from '@/components/home/LessonSummary';
 import { MarkLessonDialog, type MarkRequest } from '@/components/home/MarkLessonDialog';
+import { InstructorLessonDetail } from '@/components/instructors/InstructorLessonDetail';
 import { PaidToMeDialog } from '@/components/instructors/PaidToMeDialog';
+import { LessonNoteWindow } from '@/components/instructors/today/LessonNoteWindow';
 import { CorrectionDialog } from '@/components/payments/CorrectionDialog';
 import { PaymentArrangementDialog } from '@/components/payments/PaymentArrangementDialog';
 import { PaymentRowActionsSheet } from '@/components/payments/PaymentRowActionsSheet';
@@ -26,7 +28,7 @@ import { InstructorsPage } from '@/pages/Instructors';
 import { InstructorMyTodayPage } from '@/pages/instructor/MyToday';
 import { VehiclesPage } from '@/pages/Vehicles';
 import { feeFlag, installSchool, removeSchool, row, school, TODAY, writes } from '@/test/studentsPage';
-import type { Payment, Student } from '@/types';
+import type { Lesson, Payment, Student } from '@/types';
 import type { HomeLesson } from '@/utils/homeDay';
 
 const who = { id: 'u', role: 'owner', instructorId: 'i-dana', fullName: 'Dana Kim' };
@@ -75,12 +77,12 @@ const mark = (request: Partial<MarkRequest>) => (close: () => void) => (
   <MarkLessonDialog lesson={lesson} clock={clock} fallbackRef={nowhere} onClose={close} onMarked={close} {...request} />
 );
 const lessonToday = { ...lesson, tenantId: 't', studentName: 'Sam Student', instructorId: 'i-dana', vehicleId: null, status: 'scheduled', lessonType: 'behind_wheel', duration: 120, cost: 150 };
-const myToday = (name: 'Complete' | 'Cancel') => ({
+const myToday = (name: 'Finish lesson' | "Didn't show up" | 'Cancel lesson') => ({
   before: () => {
     who.role = 'instructor';
     school.answers['GET /lessons/instructor/i-dana'] = [{ ...lessonToday, startTime: '08:00', endTime: '23:30' }];
   },
-  page: { of: <InstructorMyTodayPage />, opener: () => screen.findByRole('button', { name: name === 'Complete' ? 'Mark lesson as completed' : 'Cancel lesson' }) },
+  page: { of: <InstructorMyTodayPage />, opener: () => screen.findByRole('button', { name }) },
 });
 const credits = [{ studentId: sam.id, studentName: sam.fullName, credit: '80.00', enrollments: [{ enrollmentId: 'btw-1', programType: 'driver_training', credit: '80.00', payments: [{ paymentId: 'p-1', date: '2026-12-01', amount: '150.00', paymentMethod: 'cash', alreadyRefunded: '0', remaining: '150.00' }] }] }];
 const closeOut = {
@@ -132,13 +134,27 @@ const WINDOWS: Record<string, Case> = {
   'Mark lesson, asking what happened': {
     drawn: mark({}), name: 'What happened?', says: ['Sam Student'],
   },
-  'Complete lesson': {
-    ...myToday('Complete'), name: 'Complete lesson', says: ['Sam Student', 'You can edit this for 7 days.'], cancel: 'Not yet', save: 'Mark completed',
+  'Finish lesson': {
+    ...myToday('Finish lesson'), name: 'Finish lesson', says: ['Sam Student', 'You can edit it for 7 days.'], save: 'Finish lesson',
     edit: () => type('after-lesson-note', 'Good mirrors'), kept: () => expect(field('after-lesson-note')).toHaveValue('Good mirrors'),
     request: ['POST /lessons/l-1/complete', { allowCorrection: false, instructorNote: 'Good mirrors' }],
   },
+  "Didn't show up": {
+    ...myToday("Didn't show up"), name: "Didn't show up?", says: ['Sam Student', 'The student did not arrive for their scheduled lesson.'], cancel: 'Go back', save: 'Mark as no-show',
+    request: ['POST /lessons/l-1/no-show', { allowCorrection: false }],
+  },
+  "The instructor's note": {
+    drawn: (close) => <LessonNoteWindow lesson={{ ...lessonToday, instructorNote: 'Old note' } as unknown as Lesson} when="today" onClose={close} />,
+    name: 'Edit note', says: ['Sam Student', "The office and the student's next instructor see this."], save: 'Save note',
+    edit: () => type('edit-after-lesson-note', 'New note'), kept: () => expect(field('edit-after-lesson-note')).toHaveValue('New note'),
+    request: ['PATCH /lessons/l-1/instructor-note', { instructorNote: 'New note' }],
+  },
+  "Lesson details, the instructor's": {
+    drawn: (close) => <InstructorLessonDetail lesson={{ ...lessonToday, notes: 'Bring glasses' } as unknown as Lesson} studentName="Sam Student" onClose={close} />,
+    name: 'Lesson details', says: ['Sam Student', 'Bring glasses', 'Scheduled'], justShows: true,
+  },
   'Cancel lesson': {
-    ...myToday('Cancel'), name: 'Cancel lesson', cancel: 'Keep lesson', save: 'Cancel lesson', red: true,
+    ...myToday('Cancel lesson'), name: 'Cancel lesson', cancel: 'Keep lesson', save: 'Cancel lesson', red: true,
     says: ['Why is this lesson cancelled?', "The school's late-cancellation fee applies if it's inside the fee window.", 'The student is not charged a fee.'],
     edit: () => fireEvent.click(screen.getAllByRole('radio')[0]), kept: () => expect(screen.getAllByRole('radio')[0]).toBeChecked(),
     request: ['POST /lessons/l-1/cancel', { allowCorrection: false, cancelReason: 'student_requested' }],

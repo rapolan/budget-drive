@@ -17,7 +17,9 @@
  * payment arrangements).
  *
  * Only for the instructor's ASSIGNED students - the controllers refuse
- * anyone else's with 403 before this runs.
+ * anyone else's with 403 before this runs. The one thing they get of a student
+ * who isn't theirs is who to call about a lesson they teach
+ * (lessonContactForInstructor, §28).
  */
 
 import type { Student, StudentProgress } from '../types';
@@ -191,5 +193,31 @@ export function guardianForInstructor(guardian: {
     firstName: guardian.firstName ?? null,
     lastName: guardian.lastName ?? null,
     phone: guardian.phone ?? null,
+  };
+}
+
+/** Who an instructor can call about a lesson they teach (docs/ARCHITECTURE.md §28). */
+export interface InstructorLessonContact {
+  studentPhone: string | null;
+  /** The main guardian of a student under 18; null for an adult, or when there is none. */
+  guardian: { firstName: string | null; lastName: string | null; phone: string | null } | null;
+}
+
+/** Without a date of birth a student counts as under 18, as everywhere else. */
+export function needsGuardianContact(dateOfBirth: Date | string | null, timezone: string): boolean {
+  const age = calculateAge(dateOfBirth, timezone);
+  return age === null || age < 18;
+}
+
+/** A WHITELIST, as above. `guardian` is only passed for a student under 18. */
+export function lessonContactForInstructor(
+  studentPhone: string | null | undefined,
+  guardian: { firstName?: string | null; lastName?: string | null; phone?: string | null } | undefined
+): InstructorLessonContact {
+  return {
+    studentPhone: studentPhone?.trim() || null,
+    guardian: guardian
+      ? { firstName: guardian.firstName ?? null, lastName: guardian.lastName ?? null, phone: guardian.phone?.trim() || null }
+      : null,
   };
 }

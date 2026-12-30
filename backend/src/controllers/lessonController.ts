@@ -391,6 +391,17 @@ export const getLessonsByInstructor = asyncHandler(async (req: Request, res: Res
 
   const lessons = await lessonService.getLessonsByInstructor(tenantId, instructorId);
 
+  // Their own lessons, checked above: with who to call about them (§28).
+  if (req.user?.role === 'instructor' && lessons.length > 0) {
+    const contacts = await lessonService.getContactsForOwnLessons(tenantId, instructorId);
+    res.json({
+      success: true,
+      data: lessons.map((lesson) => ({ ...lessonForCaller(req, lesson), contact: contacts.get(lesson.id) ?? null })),
+      count: lessons.length,
+    });
+    return;
+  }
+
   res.json({
     success: true,
     data: lessons.map((lesson) => lessonForCaller(req, lesson)),

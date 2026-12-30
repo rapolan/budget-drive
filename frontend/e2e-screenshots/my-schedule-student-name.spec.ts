@@ -36,7 +36,7 @@ const ADMIN_PASSWORD = 'AdminPassword123!';
 const COVERING_INSTRUCTOR_EMAIL = `covering-instructor-${Date.now()}@example.com`;
 const COVERING_INSTRUCTOR_PASSWORD = 'CoveringInstructor123!';
 
-test('My Schedule shows the real student name for a lesson outside the instructor\'s roster (covering/reassigned)', async ({ page, request }) => {
+test('Today shows the real student name for a lesson outside the instructor\'s roster (covering/reassigned)', async ({ page, request }) => {
   const adminLoginRes = await request.post('/api/v1/auth/login', {
     data: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
   });
