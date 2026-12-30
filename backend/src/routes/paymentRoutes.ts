@@ -8,7 +8,8 @@ import * as paymentController from '../controllers/paymentController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
 import { requireRole } from '../middleware/requireRole';
-import { validateUUID, validateRequired, validateDateRangeOrAllQuery } from '../middleware/validate';
+import { validateUUID, validateRequired, validateDateRangeOrAllQuery, validatePaymentBody } from '../middleware/validate';
+import { ledger } from '../services/Ledger';
 
 const router = Router();
 
@@ -32,6 +33,9 @@ const paymentsOnly = requireRole('owner', 'admin', 'staff');
 // request (requireRole's own membership lookup, not the JWT claim), same
 // as every other role check in this codebase.
 const adjustmentsOnly = requireRole('owner', 'admin');
+
+// PaymentModal offers BSV and MNEE only while the ledger is on.
+const bsvOn = () => ledger.enabled;
 
 // Period summary (collected/refunded/net/outstanding/paid-not-yet-
 // scheduled, collected-by-method) for ?start=&end= or ?all=true -
@@ -128,6 +132,7 @@ router.post(
   '/payments',
   paymentsOnly,
   validateRequired(['studentId', 'amount']),
+  validatePaymentBody({ isNew: true, bsvOn }),
   paymentController.createPayment
 );
 
@@ -192,6 +197,7 @@ router.put(
   '/payments/:id',
   validateUUID('id'),
   adjustmentsOnly,
+  validatePaymentBody({ isNew: false, bsvOn }),
   paymentController.updatePayment
 );
 

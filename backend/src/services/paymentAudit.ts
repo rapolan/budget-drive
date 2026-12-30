@@ -11,6 +11,7 @@
 
 import { recordAudit } from './auditService';
 import { round2, type Queryable } from './balanceService';
+import { PAYMENT_TYPES } from '../utils/paymentMethods';
 
 /** A payment's day as Postgres writes it: a DATE read as a JS Date can shift (§46). */
 export const PAYMENT_DATE_TEXT_SQL = 'payments.date::text AS date_text';
@@ -29,15 +30,13 @@ export interface PaymentRow {
   bsv_transaction_id?: string | null;
 }
 
-/** The column is free text, and a request can fill it: only what the app itself uses is written down. */
-const PAYMENT_TYPES = ['lesson_payment', 'package', 'registration_fee', 'late_fee', 'refund', 'cancellation_fee'];
-
 const money = (amount: string | number): string => round2(Number(amount)).toFixed(2);
 
 const facts = (row: PaymentRow) => ({
   enrollmentId: row.enrollment_id,
   amount: money(row.amount),
   paymentMethod: row.payment_method,
+  // The column is free text, and older rows can have any: only what the app itself uses is written down.
   paymentType: PAYMENT_TYPES.includes(row.payment_type) ? row.payment_type : 'other',
   date: row.date_text,
   status: row.status,

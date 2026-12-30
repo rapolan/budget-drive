@@ -8,6 +8,7 @@ import { AppError } from './errorHandler';
 import type { ProofKind } from '../types';
 import { isCalendarDate } from '../utils/studentDateRules';
 import { MOST_LESSONS_AT_ONCE, timeToMinutes } from '../utils/bookingRules';
+import { PAYMENT_TYPES } from '../utils/paymentMethods';
 
 // UUID validation
 export const isValidUUID = (uuid: string): boolean => {
@@ -721,28 +722,79 @@ export const sanitizeBody = (
   next();
 };
 
+/** Text without a NUL, which Postgres can't store, or nothing. */
+const isOptionalText = (value: unknown): boolean => value === undefined || value === null || (typeof value === 'string' && !value.includes('\0'));
+
 /** The ways to pay that a payment can be recorded with today (PaymentModal and the booking form). */
 export const EVERYDAY_PAYMENT_METHODS: readonly string[] = ['cash', 'credit', 'zelle', 'venmo', 'check', 'paypal'];
 /** payments.amount is numeric(12,2). */
 const PAYMENT_AMOUNT_MAX = 9_999_999_999.99;
 const PAYMENT_REFERENCE_MAX = 100;
+const PAYMENT_TRANSACTION_ID_MAX = 255;
 const LESSON_PAYMENT_FIELDS = ['amount', 'paymentMethod', 'referenceNumber'];
+
+// One rule for each part of a payment, for the booking form and the payment routes.
+const paymentAmountProblem = (amount: unknown): string | null => {
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) return 'The payment amount must be a number above 0.';
+  if (amount > PAYMENT_AMOUNT_MAX) return 'The payment amount is too large.';
+  // The number as it was written: 0.29 is money, although 0.29 * 100 is not a whole number here.
+  return Number(amount.toFixed(2)) !== amount ? 'The payment amount can have at most 2 decimals.' : null;
+};
+const paymentMethodProblem = (method: unknown, known: readonly string[] = EVERYDAY_PAYMENT_METHODS): string | null =>
+  typeof method !== 'string' || !known.includes(method) ? `The payment method must be one of: ${known.join(', ')}` : null;
+const paymentReferenceProblem = (reference: unknown): string | null => {
+  if (!isOptionalText(reference)) return 'The reference number must be text.';
+  return typeof reference === 'string' && reference.trim().length > PAYMENT_REFERENCE_MAX ? `The reference number must be ${PAYMENT_REFERENCE_MAX} characters or fewer.` : null;
+};
 
 const lessonPaymentProblem = (payment: unknown): string | null => {
   if (typeof payment !== 'object' || payment === null || Array.isArray(payment)) return 'The payment must be an object with an amount and a method.';
   const unsupported = Object.keys(payment).filter((key) => !LESSON_PAYMENT_FIELDS.includes(key));
   if (unsupported.length > 0) return `Unsupported field(s) in the payment: ${unsupported.join(', ')}`;
   const { amount, paymentMethod, referenceNumber } = payment as Record<string, unknown>;
-  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) return 'The payment amount must be a number above 0.';
-  if (amount > PAYMENT_AMOUNT_MAX) return 'The payment amount is too large.';
-  // The number as it was written: 0.29 is money, although 0.29 * 100 is not a whole number here.
-  if (Number(amount.toFixed(2)) !== amount) return 'The payment amount can have at most 2 decimals.';
-  if (typeof paymentMethod !== 'string' || !EVERYDAY_PAYMENT_METHODS.includes(paymentMethod)) return `The payment method must be one of: ${EVERYDAY_PAYMENT_METHODS.join(', ')}`;
-  if (referenceNumber === undefined || referenceNumber === null) return null;
-  if (typeof referenceNumber !== 'string' || referenceNumber.includes('\0')) return 'The reference number must be text.';
-  if (referenceNumber.trim().length > PAYMENT_REFERENCE_MAX) return `The reference number must be ${PAYMENT_REFERENCE_MAX} characters or fewer.`;
-  return null;
+  return paymentAmountProblem(amount) ?? paymentMethodProblem(paymentMethod) ?? paymentReferenceProblem(referenceNumber);
 };
+
+/** What is wrong with the body of a new or changed payment, or null. Only what was given is checked. */
+const paymentBodyProblem = (body: Record<string, unknown>, methods: readonly string[]): string | null => {
+  const { studentId, lessonId, amount, paymentMethod, paymentType, status, date, notes, referenceNumber, bsvTransactionId } = body;
+  const given = (value: unknown) => value !== undefined;
+  if (given(studentId) && (typeof studentId !== 'string' || !isValidUUID(studentId))) return 'A student is needed.';
+  if (given(lessonId) && (typeof lessonId !== 'string' || !isValidUUID(lessonId))) return 'The lesson is not a valid one.';
+  const problem = (given(amount) ? paymentAmountProblem(amount) : null) ?? (given(paymentMethod) ? paymentMethodProblem(paymentMethod, methods) : null);
+  if (problem) return problem;
+  if (given(paymentType) && (typeof paymentType !== 'string' || !PAYMENT_TYPES.includes(paymentType))) return `The payment type must be one of: ${PAYMENT_TYPES.join(', ')}`;
+  if (given(status) && status !== 'confirmed' && status !== 'pending') return 'The payment status must be confirmed or pending.';
+  if (given(date) && (typeof date !== 'string' || !isCalendarDate(date))) return 'The payment date must be a real date (YYYY-MM-DD).';
+  if (!isOptionalText(notes)) return 'The note must be text.';
+  if (!isOptionalText(bsvTransactionId)) return 'The transaction ID must be text.';
+  if (typeof bsvTransactionId === 'string' && bsvTransactionId.length > PAYMENT_TRANSACTION_ID_MAX) return `The transaction ID must be ${PAYMENT_TRANSACTION_ID_MAX} characters or fewer.`;
+  return paymentReferenceProblem(referenceNumber);
+};
+
+/**
+ * The body of POST /payments and PUT /payments/:id (docs/ARCHITECTURE.md §107):
+ * the rules of a payment taken while booking, and only the methods, types and
+ * statuses the app knows. `null` is not given, but for the texts, which it
+ * empties. A plain number written as text ("12.50") is that number.
+ */
+export const validatePaymentBody = ({ isNew, bsvOn }: { isNew: boolean; bsvOn: () => boolean }) =>
+  (req: Request, _res: Response, next: NextFunction) => {
+    const body: Record<string, unknown> = { ...req.body };
+    for (const field of ['studentId', 'lessonId', 'amount', 'paymentMethod', 'paymentType', 'status', 'date']) {
+      if (body[field] === null) delete body[field];
+    }
+    if (isNew) {
+      // No lesson, and the school's own today.
+      for (const field of ['lessonId', 'date']) if (body[field] === '') delete body[field];
+    }
+    if (typeof body.amount === 'string' && /^\d+(\.\d+)?$/.test(body.amount)) body.amount = Number(body.amount);
+    const problem = paymentBodyProblem(body, bsvOn() ? [...EVERYDAY_PAYMENT_METHODS, 'bsv', 'mnee'] : EVERYDAY_PAYMENT_METHODS);
+    if (problem) throw new AppError(problem, 400);
+    if (typeof body.referenceNumber === 'string') body.referenceNumber = body.referenceNumber.trim();
+    req.body = body;
+    next();
+  };
 
 /**
  * The optional `payment` of POST /lessons (docs/ARCHITECTURE.md §127). Absent or
@@ -763,7 +815,6 @@ export const validateLessonPayment = (req: Request, _res: Response, next: NextFu
 
 const LESSON_TIME_FIELDS = ['date', 'startTime', 'endTime', 'instructorId', 'pickupAddress'];
 type LessonTimeFields = { date: string; startTime: string; endTime: string; instructorId: string; pickupAddress?: string | null };
-const isOptionalText = (value: unknown): boolean => value === undefined || value === null || (typeof value === 'string' && !value.includes('\0'));
 
 /** What is wrong with a list of lesson times of one student, or null. */
 const lessonTimesProblem = (lessons: unknown, least: number): string | null => {

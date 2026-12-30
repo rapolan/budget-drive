@@ -4834,11 +4834,12 @@ npx playwright test -c playwright.only-a-person.config.ts --trace off
 See `docs/ARCHITECTURE.md` §73 (the lock) and §107 (the logbook).
 
 ```
-cd backend && TZ=UTC TEST_DATABASE_URL=... npx vitest run paymentsLocked paymentLogbook paymentWrites
+cd backend && TZ=UTC TEST_DATABASE_URL=... npx vitest run paymentsLocked paymentLogbook paymentWrites paymentBodyRules
 ```
 
 - `paymentsLockedRealDb`: plain SQL, no app. Every column of a confirmed and of a refunded payment, one at a time; what may change; pending to confirmed; delete, cascade, `TRUNCATE`; a deleted user. It also runs the migration file in a schema of its own, with a column added later. **It fails when `payments` gets a column that isn't in one of its two lists.**
 - `paymentLogbookRealDb`: every way to record, receive, edit, refund, void, correct and pay back credit, also through an approval: exactly one right line each. A line that can't be written saves nothing. Marked texts are in no line. Two people at once, and another school.
+- `paymentBodyRulesRealDb`: what `POST /payments` and `PUT /payments/:id` refuse, with the exact sentence and nothing saved, and that the body of `PaymentModal`, numbers as text and `null` still work (fix/small-things-2).
 - `paymentWrites`: every INSERT, UPDATE and DELETE on payments in the source. **It fails for a new one: write its line in `audit_log`, then add it to the list.**
 
 **Cleaning up a test school that has payments:** `await removePayments(pool, tenantId)` (`fixtures/removePayments.ts`) before its enrollments and students. A plain `DELETE FROM payments` is refused.

@@ -81,10 +81,20 @@ describe('PUT /payments/:id - locked fields are immutable once confirmed', () =>
     const res = await request(app)
       .put(`/api/v1/payments/${PAYMENT_ID}`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ status: 'refunded' });
+      .send({ status: 'pending' });
 
     expect(res.status).toBe(409);
     expect(res.body.error).toMatch(/cannot be changed/i);
+  });
+
+  it("refunded is no status a person can give a payment: 400 before the payment is read", async () => {
+    const { default: app } = await import('../app');
+    asRole('admin');
+    const res = await request(app)
+      .put(`/api/v1/payments/${PAYMENT_ID}`)
+      .set('Authorization', `Bearer ${signToken('admin-1', 'admin')}`)
+      .send({ status: 'refunded' });
+    expect(res.status).toBe(400);
   });
 
   it('admin gets 409 trying to change date on a confirmed payment', async () => {

@@ -22,3 +22,6 @@ export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 export function isPaymentMethod(value: unknown): value is PaymentMethod {
   return typeof value === 'string' && (PAYMENT_METHODS as readonly string[]).includes(value);
 }
+
+/** What a payment can be for. The column takes any text; the payment routes and the logbook only these. */
+export const PAYMENT_TYPES: readonly string[] = ['lesson_payment', 'package', 'registration_fee', 'late_fee', 'refund', 'cancellation_fee'];
