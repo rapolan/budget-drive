@@ -1376,7 +1376,9 @@ TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/driving_school \
   npx vitest run src/__tests__/paymentHistoryRunningBalanceRealDb.integration.test.ts
 ```
 
-**Pass looks like** (5 tests, explicit no-op without `TEST_DATABASE_URL`): the balance drops by each payment's amount in chronological order; a refund raises the running balance back up and a void raises it back to the pre-payment balance; a payment, a refund, and a void that all land on the SAME calendar day still resolve to the correct order (proven via `created_at`, not `payments.date`); a different tenant's payments never leak into the running balance; and the final event's own balance agrees with the same `totalCost - netPaid` formula the Payments page table itself uses, independently recomputed in the test rather than trusting the function under test to grade its own homework.
+**Pass looks like** (5 tests, explicit no-op without `TEST_DATABASE_URL`): the balance drops by each payment's amount in chronological order; a refund raises the running balance back up and a void raises it back to the pre-payment balance; a payment, a refund, and a void that all land on the SAME calendar day still resolve to the correct order (by `created_at`); a different tenant's payments never leak into the running balance; and the final event's own balance agrees with the same `totalCost - netPaid` formula the Payments page table itself uses, independently recomputed in the test rather than trusting the function under test to grade its own homework.
+
+`paymentOrderRealDb.integration.test.ts` (fix/small-things-2) proves the one order of payments, by date, then `created_at`, then id: every list, page by page, the export, "who owes you", the refunds on a receipt, and the balance beside each payment. The last balance is what the student owes.
 
 **Regression-proven:** temporarily reverted `getPaymentHistoryRunningBalance` (the function didn't exist yet) and reran the file - all 5 tests failed with `TypeError: ... is not a function`, confirming the tests actually exercise the new function. Restored, all 5 green again.
 
