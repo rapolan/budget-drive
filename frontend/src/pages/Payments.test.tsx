@@ -968,7 +968,7 @@ describe('Payments page - payments-actions: record payment from history, and vie
     const row = within(await findTable()).getByText('Test Student').closest('tr')!;
     fireEvent.click(row);
     const historyHeading = await screen.findByText('Payment History');
-    const historyModal = historyHeading.closest('.relative')!;
+    const historyModal = historyHeading.closest('[role="dialog"]')!;
 
     fireEvent.click(within(historyModal as HTMLElement).getByRole('button', { name: /record payment/i }));
 
