@@ -835,7 +835,12 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   // eligibility worklist's own trigger would naturally fire. Closes the
   // modal since an archived student no longer belongs in the working
   // Students list this modal was opened from.
-  const [showArchiveEarlyConfirm, setShowArchiveEarlyConfirm] = useState(false);
+  const [showArchiveEarlyConfirm, setArchiveEarlyConfirm] = useState(false);
+  /** Asked again, it doesn't still say why it failed before. */
+  const setShowArchiveEarlyConfirm = (asking: boolean) => {
+    archiveEarlyMutation.reset();
+    setArchiveEarlyConfirm(asking);
+  };
   const archiveEarlyMutation = useMutation({
     mutationFn: () => studentsApi.archive(student!.id),
     onSuccess: () => {
@@ -3319,10 +3324,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           <div className="flex gap-2">
                             <button
                               type="button"
-                              onClick={() => {
-                                setShowArchiveEarlyConfirm(false);
-                                archiveEarlyMutation.reset();
-                              }}
+                              onClick={() => setShowArchiveEarlyConfirm(false)}
                               className="px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
                             >
                               Cancel
