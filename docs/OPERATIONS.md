@@ -756,6 +756,7 @@ A minor/patch PR changes only `package-lock.json`. A major PR also changes `pack
 
 - A new push to a PR stops that PR's older run. A run on `main` is never stopped, and on `main` everything always runs.
 - A PR that changes only `*.md` files and pictures (in `docs/`, or the Playwright screenshots) still reports all four checks, green within a minute, without testing the same code again. The first step of each job, **What changed**, says why it did or didn't run everything. `.github/scripts/what-changed.sh` decides; when it isn't sure, everything runs. A document that a test reads counts as code; in `ARCHITECTURE.md` that is only the query in §121.
+- A PR that changes code as well runs everything on every push, also when only a document was pushed: the checks are about the whole PR.
 - Never add `paths:` or `paths-ignore:` to `ci.yml`: the checks would then never report, and such a PR could never be merged.
 - CI runs every test, without the coverage report (`npm test` on your own computer still makes it).
 
