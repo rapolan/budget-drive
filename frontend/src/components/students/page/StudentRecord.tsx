@@ -449,21 +449,20 @@ const Loaded: React.FC<Pick<StudentRecordProps, 'back' | 'beside' | 'onDeleted'>
 
       {forms.dialogs}
       {looked && canWrite && (
-        <FocusTrap label="Lesson details" fallbackRef={pageRef}>
-          <LessonDetailsPanel
-            key={`${looked.id}-${looked.status}`}
-            lesson={looked}
-            ended={stateOn(looked, clock) === 'mark'}
-            onClose={close}
-            canReschedule={canReschedule(looked, clock)}
-            onReschedule={(lesson) => forms.moveLesson(student, lesson)}
-            onComplete={() => mark(looked, { action: 'complete' })}
-            onNoShow={() => mark(looked, { action: 'noShow' })}
-            onCancel={() => mark(looked, { action: 'cancel' })}
-            onBookAgain={(lesson) => forms.bookLesson(student, lesson)}
-            onCorrect={() => mark(looked, { correction: true })}
-          />
-        </FocusTrap>
+        <LessonDetailsPanel
+          key={`${looked.id}-${looked.status}`}
+          lesson={looked}
+          ended={stateOn(looked, clock) === 'mark'}
+          onClose={close}
+          canReschedule={canReschedule(looked, clock)}
+          onReschedule={(lesson) => forms.moveLesson(student, lesson)}
+          onComplete={() => mark(looked, { action: 'complete' })}
+          onNoShow={() => mark(looked, { action: 'noShow' })}
+          onCancel={() => mark(looked, { action: 'cancel' })}
+          onBookAgain={(lesson) => forms.bookLesson(student, lesson)}
+          onCorrect={() => mark(looked, { correction: true })}
+          fallbackRef={pageRef}
+        />
       )}
       {looked && !canWrite && (
         <LessonSummary

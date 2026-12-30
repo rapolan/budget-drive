@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
-import { useFormPart } from '@/hooks/useFormDialog';
 import { useQuery } from '@tanstack/react-query';
-import { X, DollarSign, Calendar, CreditCard, FileText, Mail, Phone, UserCircle, Wallet, AlertTriangle, Undo2, Handshake, Copy, Check, MessageSquareText, User } from 'lucide-react';
+import { DollarSign, Calendar, CreditCard, Mail, Phone, UserCircle, Wallet, AlertTriangle, Undo2, Handshake, Copy, Check, MessageSquareText, User } from 'lucide-react';
 import { paymentsApi, studentsApi } from '@/api';
 import type { Student, Payment } from '@/types';
 import { formatMoney } from '@/utils/moneyFormat';
@@ -17,6 +16,7 @@ import { PaymentArrangementDialog } from './PaymentArrangementDialog';
 import { ADJUSTMENT_REASON_LABELS } from '@/utils/adjustmentReasons';
 import { getWriteOffReasonLabel, getWriteOffReversalReasonLabel } from '@/utils/closeOutReasons';
 import { Button } from '@/components/common/Button';
+import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
 
 interface PaymentHistoryModalProps {
   isOpen: boolean;
@@ -34,7 +34,12 @@ interface PaymentHistoryModalProps {
   // student's id, so the caller decides how "viewing the record" is
   // reached (Payments.tsx navigates to /students with a deep-link state).
   onViewStudentRecord?: (studentId: string) => void;
+  /** Gets the focus when the button that opened it is gone. */
+  fallbackRef?: React.RefObject<HTMLElement | null>;
 }
+
+const LINK = 'flex min-h-[44px] min-w-[44px] items-center gap-1.5 rounded text-tx-secondary hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+const ARRANGED = 'inline-flex items-center gap-1 rounded-full border border-status-warning-border bg-status-warning-bg px-2.5 py-0.5 text-xs font-medium text-status-warning-text';
 
 // "Applied To" (payments-phase1, item 7) shows the enrollment's PROGRAM
 // only (driver_training/driver_education), via payment.programType - a
@@ -52,6 +57,7 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
   student,
   onRecordPayment,
   onViewStudentRecord,
+  fallbackRef,
 }) => {
   const { user } = useAuth();
   const { tenant } = useTenant();
@@ -104,9 +110,6 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
     enabled: !!student?.id && isOpen,
   });
   const writeOffs = writeOffsData?.data ?? [];
-
-  // Over a student's full record, Back and Escape close this first (§116).
-  useFormPart({ dirty: false, onClose }, isOpen);
 
   if (!isOpen) return null;
 
@@ -193,172 +196,88 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 overflow-y-auto overscroll-contain">
-      <div className="flex min-h-full items-center justify-center p-4">
-        {/* Backdrop */}
-        <div
-          className="fixed inset-0 bg-black bg-opacity-50 transition-opacity"
-          onClick={onClose}
-        />
+  const setsArrangement = Boolean(student?.activeEnrollment && canAdjust && !student.activeEnrollment.paymentArrangementSetAt);
 
-        {/* Modal - widened from max-w-4xl (payment-history-layout) so the
-            merged 7-column table (Date/Type+Applied To/Method/Amount/
-            Status/Details/Actions) fits without horizontal scrolling at
-            typical desktop widths; max-w-6xl is comfortably under 1280px's
-            viewport once the p-4 page padding and the modal's own px-6 are
-            subtracted, and leaves headroom at 1440px too. */}
-        <div className="relative w-full max-w-4xl lg:max-w-6xl rounded-lg bg-surface shadow-xl">
-          {/* Header - below sm, the Set arrangement/Record payment actions
-              wrap onto their own row instead of sharing one line with the
-              title and getting clipped past the right edge
-              (payment-history-layout review fix, checked at 360-390px).
-              Close (X) always stays in the title row, at every width - it's
-              the one piece of chrome a user always needs reachable without
-              hunting through whichever action buttons happen to be
-              present. */}
-          <div className="flex flex-col gap-3 border-b border-edge px-6 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <FileText className="h-6 w-6 flex-shrink-0 text-primary" />
-                  <h2 className="text-xl font-semibold text-tx-primary">Payment History</h2>
-                  {/* "On a payment arrangement" badge (payments-adjustments) -
-                      informational only, no booking-rule behavior reads this.
-                      Clickable (owner/admin only) to open the arrangement
-                      dialog and edit/clear it. */}
-                  {student?.activeEnrollment?.paymentArrangementSetAt && (
-                    canAdjust ? (
-                      <button
-                        type="button"
-                        onClick={() => setArrangementOpen(true)}
-                        className="inline-flex items-center gap-1 rounded-full border border-status-warning-border bg-status-warning-bg px-2.5 py-0.5 text-xs font-medium text-status-warning-text hover:brightness-95 transition-all"
-                      >
-                        <Handshake className="h-3 w-3" />
-                        Payment arrangement
-                      </button>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-status-warning-border bg-status-warning-bg px-2.5 py-0.5 text-xs font-medium text-status-warning-text">
-                        <Handshake className="h-3 w-3" />
-                        Payment arrangement
-                      </span>
-                    )
-                  )}
-                </div>
-                {student && (
-                  <p className="mt-1 text-sm text-tx-secondary">{student.fullName}</p>
-                )}
-              </div>
-              <button
-                onClick={onClose}
-                className="flex-shrink-0 rounded-lg p-1 text-tx-muted hover:bg-surface2 hover:text-tx-muted sm:hidden"
-              >
-                <X className="h-5 w-5" />
-              </button>
+  return (
+    <>
+      <GlassWindow
+        title="Payment History"
+        label={student ? `Payments of ${student.fullName}` : undefined}
+        closeLabel="Close payment history"
+        width="6xl"
+        justShows
+        onClose={onClose}
+        fallbackRef={fallbackRef}
+        footer={
+          <>
+            <Button variant="secondary" onClick={onClose}>Close</Button>
+            {setsArrangement && (
+              <Button variant="secondary" onClick={() => setArrangementOpen(true)}>
+                <Handshake className="h-4 w-4" aria-hidden="true" />
+                Set arrangement
+              </Button>
+            )}
+            {student && onRecordPayment && (
+              <Button onClick={onRecordPayment}>
+                <DollarSign className="h-4 w-4" aria-hidden="true" />
+                Record payment
+              </Button>
+            )}
+          </>
+        }
+      >
+        {student && (
+          <WindowCard>
+            <div className="flex flex-wrap items-center gap-x-3">
+              <p className="min-w-0 text-base font-semibold text-tx-primary [overflow-wrap:anywhere]">{student.fullName}</p>
+              {/* Informational only, no booking rule reads this. An owner or admin
+                  opens it to edit or clear it. */}
+              {student.activeEnrollment?.paymentArrangementSetAt && (
+                canAdjust ? (
+                  <button type="button" onClick={() => setArrangementOpen(true)} className="flex min-h-[44px] items-center focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                    <span className={ARRANGED}><Handshake className="h-3 w-3" aria-hidden="true" />Payment arrangement</span>
+                  </button>
+                ) : (
+                  <span className={ARRANGED}><Handshake className="h-3 w-3" aria-hidden="true" />Payment arrangement</span>
+                )
+              )}
             </div>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              {student?.activeEnrollment && canAdjust && !student.activeEnrollment.paymentArrangementSetAt && (
-                <button
-                  type="button"
-                  onClick={() => setArrangementOpen(true)}
-                  className="flex items-center justify-center gap-1.5 rounded-lg border border-edge-strong px-3 py-1.5 text-sm font-medium text-tx-secondary hover:bg-surface2 transition-all sm:justify-start"
-                >
-                  <Handshake className="h-4 w-4" />
-                  Set arrangement
+            {/* The student's own email and phone, as the rest of the Payments page shows them. */}
+            <div className="flex flex-wrap items-center gap-x-4 text-sm">
+              {student.email && (
+                <a href={`mailto:${student.email}`} className={`${LINK} min-w-0 [overflow-wrap:anywhere]`}>
+                  <Mail className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
+                  {student.email}
+                </a>
+              )}
+              {student.phone && (
+                <>
+                  <a href={`tel:${student.phone}`} className={LINK}>
+                    <Phone className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
+                    {student.phone}
+                  </a>
+                  <button type="button" onClick={() => copyToClipboard(student.phone!, 'phone')} className={LINK} aria-label="Copy phone number" title="Copy phone number">
+                    {justCopied === 'phone' ? (
+                      <><Check className="h-4 w-4 flex-shrink-0 text-status-success-text" /><span className="text-status-success-text">Copied</span></>
+                    ) : (
+                      <><Copy className="h-4 w-4 flex-shrink-0" />Copy phone</>
+                    )}
+                  </button>
+                  {/* Opens the phone's messages at this number, with no words in it. */}
+                  <a href={`sms:${student.phone}`} className={LINK}>
+                    <MessageSquareText className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
+                    Text
+                  </a>
+                </>
+              )}
+              {!student.email && !student.phone && <span>No contact on file</span>}
+              {onViewStudentRecord && (
+                <button type="button" onClick={() => onViewStudentRecord(student.id)} className={LINK}>
+                  <UserCircle className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
+                  View student record
                 </button>
               )}
-              {student && onRecordPayment && (
-                <Button
-                  type="button"
-                  onClick={onRecordPayment}
-                  size="sm"
-                  className="sm:justify-start"
-                >
-                  <DollarSign className="h-4 w-4" />
-                  Record payment
-                </Button>
-              )}
-              <button
-                onClick={onClose}
-                className="hidden flex-shrink-0 rounded-lg p-1 text-tx-muted hover:bg-surface2 hover:text-tx-muted sm:block"
-              >
-                <X className="h-5 w-5" />
-              </button>
             </div>
-          </div>
-
-          {/* Content */}
-          <div className="px-6 py-4">
-            {/* Contact + record link (item 4) - same direct student.email/
-                student.phone fields the rest of this page already renders
-                (Payments.tsx's own table/card contact column), not the
-                guardian-fallback helper Students.tsx uses elsewhere, to
-                stay consistent with how this page already shows contact
-                info everywhere else on it. */}
-            {student && (
-              <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-                {student.email && (
-                  <a href={`mailto:${student.email}`} className="flex items-center gap-1.5 text-tx-secondary hover:text-primary">
-                    <Mail className="h-4 w-4 flex-shrink-0" />
-                    {student.email}
-                  </a>
-                )}
-                {student.phone && (
-                  <>
-                    <a href={`tel:${student.phone}`} className="flex items-center gap-1.5 text-tx-secondary hover:text-primary">
-                      <Phone className="h-4 w-4 flex-shrink-0" />
-                      {student.phone}
-                    </a>
-                    {/* "Copy phone" (item 12) - copies the raw stored
-                        phone string verbatim, same value the tel: link
-                        above dials. */}
-                    <button
-                      type="button"
-                      onClick={() => copyToClipboard(student.phone!, 'phone')}
-                      className="flex items-center gap-1.5 text-tx-secondary hover:text-primary"
-                      aria-label="Copy phone number"
-                      title="Copy phone number"
-                    >
-                      {justCopied === 'phone' ? (
-                        <>
-                          <Check className="h-4 w-4 flex-shrink-0 text-status-success-text" />
-                          <span className="text-status-success-text">Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-4 w-4 flex-shrink-0" />
-                          Copy phone
-                        </>
-                      )}
-                    </button>
-                    {/* "Text link" (item 12) - an sms: link, same raw
-                        phone string. No message body prefilled here (that's
-                        what "Copy reminder" is for) - this is purely "open
-                        my phone's messaging app to this number." */}
-                    <a
-                      href={`sms:${student.phone}`}
-                      className="flex items-center gap-1.5 text-tx-secondary hover:text-primary"
-                    >
-                      <MessageSquareText className="h-4 w-4 flex-shrink-0" />
-                      Text
-                    </a>
-                  </>
-                )}
-                {!student.email && !student.phone && (
-                  <span className="text-tx-muted">No contact on file</span>
-                )}
-                {onViewStudentRecord && (
-                  <button
-                    type="button"
-                    onClick={() => onViewStudentRecord(student.id)}
-                    className="flex items-center gap-1.5 text-tx-secondary hover:text-primary"
-                  >
-                    <UserCircle className="h-4 w-4 flex-shrink-0" />
-                    View student record
-                  </button>
-                )}
-              </div>
-            )}
 
             {/* "Copy reminder" (item 11) - only when there's an actual
                 balance to remind about (balance > 0), per the task's own
@@ -370,16 +289,17 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                 no other personal data, matching the task's explicit
                 "no other personal data" constraint. */}
             {student && outstandingBalance > 0 && (
-              <div className="mb-4">
-                <button
-                  type="button"
+              <div className="mt-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={() => {
                     const firstName = student.firstName || student.fullName.split(' ')[0];
                     const schoolName = tenant?.businessName || 'the school';
                     const message = `Hi ${firstName}, your balance with ${schoolName} is ${formatMoney(outstandingBalance)}. Let us know if you have any questions - thank you!`;
                     copyToClipboard(message, 'reminder');
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-edge-strong px-3 py-1.5 text-sm font-medium text-tx-secondary hover:bg-surface2 transition-all"
+                  className="!min-h-[44px]"
                 >
                   {justCopied === 'reminder' ? (
                     <>
@@ -392,9 +312,11 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                       Copy reminder
                     </>
                   )}
-                </button>
+                </Button>
               </div>
             )}
+          </WindowCard>
+        )}
 
             {/* Summary strip (item 2) - total due, total paid, outstanding
                 balance, and "paid, not yet scheduled" (only when above
@@ -402,27 +324,27 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                 page itself) - all from student.paymentSummary, the one
                 calculation the whole Payments page already shares. */}
             {student && (
-              <div className={`mb-6 grid gap-4 ${creditBalance > 0 ? 'md:grid-cols-4' : 'md:grid-cols-3'}`}>
-                <div className="rounded-lg bg-status-info-bg p-4">
+              <WindowCard className={`grid gap-2.5 ${creditBalance > 0 ? 'md:grid-cols-4' : 'md:grid-cols-3'}`}>
+                <div className="rounded-2xl bg-status-info-bg px-4 py-3 [overflow-wrap:anywhere]">
                   <p className="text-sm font-medium text-tx-secondary">Total Due</p>
                   <p className="mt-1 text-2xl font-bold text-tx-primary">
                     {formatMoney(totalDue)}
                   </p>
                 </div>
-                <div className="rounded-lg bg-status-info-bg p-4">
+                <div className="rounded-2xl bg-status-info-bg px-4 py-3 [overflow-wrap:anywhere]">
                   <p className="text-sm font-medium text-tx-secondary">Total Paid</p>
                   <p className="mt-1 text-2xl font-bold text-status-success-text">
                     {formatMoney(totalPaid)}
                   </p>
                 </div>
-                <div className="rounded-lg bg-status-info-bg p-4">
+                <div className="rounded-2xl bg-status-info-bg px-4 py-3 [overflow-wrap:anywhere]">
                   <p className="text-sm font-medium text-tx-secondary">Outstanding</p>
                   <p className="mt-1 text-2xl font-bold text-status-danger-text">
                     {formatMoney(outstandingBalance)}
                   </p>
                 </div>
                 {creditBalance > 0 && (
-                  <div className="rounded-lg bg-status-info-bg p-4">
+                  <div className="rounded-2xl bg-status-info-bg px-4 py-3 [overflow-wrap:anywhere]">
                     <p className="text-sm font-medium text-tx-secondary flex items-center gap-1">
                       <Wallet className="h-3.5 w-3.5" />
                       Credit on account
@@ -432,39 +354,32 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                     </p>
                   </div>
                 )}
-              </div>
-            )}
-
-            {student && (
-              <p className="mb-6 text-sm text-tx-secondary">
-                {payments.length} {payments.length === 1 ? 'payment' : 'payments'} on file
-              </p>
+                <p className="text-sm md:col-span-full">
+                  {payments.length} {payments.length === 1 ? 'payment' : 'payments'} on file
+                </p>
+              </WindowCard>
             )}
 
             {/* Loading State */}
             {isLoading && (
-              <div className="flex items-center justify-center py-12">
+              <WindowCard className="flex items-center justify-center py-12">
                 <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
-              </div>
+              </WindowCard>
             )}
 
             {/* Error State */}
             {error && (
-              <div className="rounded-md bg-status-danger-bg p-4">
-                <p className="text-sm text-status-danger-text">
-                  Failed to load payment history. Please try again.
-                </p>
-              </div>
+              <WindowProblem>Failed to load payment history. Please try again.</WindowProblem>
             )}
 
             {/* Payment List */}
             {!isLoading && !error && (
               <>
                 {payments.length === 0 ? (
-                  <div className="rounded-lg border-2 border-dashed border-edge-strong py-12 text-center">
-                    <DollarSign className="mx-auto h-12 w-12 text-tx-muted" />
+                  <WindowCard className="py-10 text-center">
+                    <DollarSign className="mx-auto h-12 w-12 text-tx-muted" aria-hidden="true" />
                     <p className="mt-2 text-sm text-tx-secondary">No payments recorded yet</p>
-                  </div>
+                  </WindowCard>
                 ) : (
                   <>
                     {/* Table - sm and up (payment-history-layout). Below
@@ -474,7 +389,7 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                         to document.body (payment-history-layout review
                         fix), so it's no longer clipped by this table's
                         overflow-x-auto wrapper at any width. */}
-                    <div className="hidden sm:block overflow-hidden rounded-lg border border-edge">
+                    <WindowCard className="hidden overflow-hidden !p-0 sm:block">
                       <div className="overflow-x-auto overscroll-x-contain">
                         <table className="min-w-full divide-y divide-edge">
                           <thead className="bg-surface2">
@@ -622,6 +537,7 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                                     </td>
                                     <td className="sticky right-0 whitespace-nowrap bg-surface px-4 py-3 text-center group-hover:bg-surface2">
                                       <PaymentRowMenu
+                                        of={`${parseLocalDate(String(payment.date)).toLocaleDateString()} · ${formatMoney(Number(payment.amount))}`}
                                         onPrintReceipt={() =>
                                           window.open(`/payments/${payment.id}/receipt`, '_blank', 'noopener')
                                         }
@@ -694,7 +610,7 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                           </tbody>
                         </table>
                       </div>
-                    </div>
+                    </WindowCard>
 
                     {/* Stacked cards - below sm (payment-history-layout).
                         Status chip, amount, and the row menu are always
@@ -711,14 +627,15 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                         const details = [payment.referenceNumber, payment.notes].filter(Boolean).join(' - ');
 
                         return (
-                          <div key={payment.id} className="rounded-lg border border-edge bg-surface p-4">
+                          <WindowCard key={payment.id}>
                             <div className="flex items-start justify-between gap-2">
                               <div className="flex items-center gap-2 text-sm text-tx-primary">
                                 <Calendar className="h-4 w-4 flex-shrink-0 text-tx-muted" />
                                 {parseLocalDate(String(payment.date)).toLocaleDateString()}
                               </div>
                               <PaymentRowMenu
-                                onPrintReceipt={() =>
+                                of={`${parseLocalDate(String(payment.date)).toLocaleDateString()} · ${formatMoney(Number(payment.amount))}`}
+                                        onPrintReceipt={() =>
                                   window.open(`/payments/${payment.id}/receipt`, '_blank', 'noopener')
                                 }
                                 onRefund={canOfferAdjustment ? () => setRefundingPayment(payment) : undefined}
@@ -810,7 +727,7 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                                 ))}
                               </div>
                             )}
-                          </div>
+                          </WindowCard>
                         );
                       })}
                     </div>
@@ -818,9 +735,9 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                 )}
 
                 {writeOffs.length > 0 && (
-                  <section aria-label="Write-offs" className="mt-6">
-                    <h3 className="mb-2 text-sm font-semibold text-tx-primary">Write-offs</h3>
-                    <ul className="divide-y divide-edge rounded-lg border border-edge">
+                  <WindowCard role="region" aria-label="Write-offs" className="!px-0 !pb-0">
+                    <h3 className="mb-2 px-4 text-sm font-semibold text-tx-primary">Write-offs</h3>
+                    <ul className="divide-y divide-edge border-t border-edge">
                       {writeOffs.map((w) => (
                         <li key={w.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
                           <div>
@@ -841,23 +758,11 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                         </li>
                       ))}
                     </ul>
-                  </section>
+                  </WindowCard>
                 )}
               </>
             )}
-          </div>
-
-          {/* Footer */}
-          <div className="flex justify-end border-t border-edge px-6 py-4">
-            <button
-              onClick={onClose}
-              className="rounded-md border border-edge-strong px-4 py-2 text-tx-secondary hover:bg-surface2"
-            >
-              Close
-            </button>
-          </div>
-        </div>
-      </div>
+      </GlassWindow>
 
       <RefundDialog
         isOpen={!!refundingPayment}
@@ -899,6 +804,6 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
             : null
         }
       />
-    </div>
+    </>
   );
 };

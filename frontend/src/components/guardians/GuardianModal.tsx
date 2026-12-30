@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
-import { X, User, Users, Mail, Phone, Star, AlertCircle, Plus } from 'lucide-react';
+import { Users, Mail, Phone, Star, Plus } from 'lucide-react';
 import { guardiansApi } from '@/api';
 import type { Guardian, CreateGuardianInput, LinkedStudent } from '@/types';
 import { formatPhoneNumber } from '@/utils/phoneFormat';
 import { EmptyState, LoadingSpinner } from '@/components/common';
 import { Button } from '@/components/common/Button';
+import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
+import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { useFormDialog } from '@/hooks/useFormDialog';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import { isChanged } from '@/utils/formChanges';
@@ -91,7 +93,7 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
 
   const hasContact = Boolean(formData.email?.trim() || formData.phone?.trim());
 
-  const { close, leaveFor, dialog } = useFormDialog({
+  const { close, leaveFor, form } = useFormDialog({
     label: isEditing ? 'Edit guardian' : 'Add a guardian',
     dirty: isChanged(formData, openedWith),
     saving: createMutation.isPending || updateMutation.isPending,
@@ -119,51 +121,35 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
     leaveFor(() => onEnrollAnother(guardian, primary));
   };
 
-  const initials = (
-    (formData.firstName?.[0] ?? '') + (formData.lastName?.[0] ?? '')
-  ).toUpperCase() || '?';
+  const saving = createMutation.isPending || updateMutation.isPending;
 
-  return dialog(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px] p-4">
-      <div className="w-full max-w-2xl max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh] overflow-y-auto overscroll-contain rounded-3xl bg-surface/80 backdrop-blur-3xl shadow-[0_4px_40px_-5px_rgba(0,0,0,0.2)] border border-edge-glass/60">
-        {/* Header */}
-        <div className="sticky top-0 bg-surface/40 backdrop-blur-xl border-b border-edge-glass/40 px-6 py-4 z-10">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="h-12 w-12 rounded-full bg-accent-soft text-primary flex items-center justify-center font-semibold text-lg flex-shrink-0">
-                {isEditing ? initials : <User className="h-5 w-5" />}
-              </div>
-              <div className="min-w-0">
-                <h2 className="text-xl font-semibold text-tx-primary truncate">
-                  {isEditing
-                    ? `${formData.firstName || ''} ${formData.lastName || ''}`.trim() || 'Guardian'
-                    : 'New Guardian'}
-                </h2>
-                {!isEditing && <p className="text-sm text-tx-muted">Fill in the details below</p>}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={close}
-              className="p-2 text-tx-muted hover:text-tx-secondary hover:bg-surface2 rounded-lg transition-all"
-              aria-label="Close modal"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
-        </div>
-
-        <div className="p-6 space-y-6">
-          <form onSubmit={handleSubmit} className="space-y-4" autoComplete="off">
+  return (
+    <GlassWindow
+      title={isEditing ? `${formData.firstName || ''} ${formData.lastName || ''}`.trim() || 'Guardian' : 'New Guardian'}
+      line={isEditing ? undefined : 'Fill in the details below'}
+      closeLabel="Close modal"
+      width="2xl"
+      form={form}
+      onSubmit={handleSubmit}
+      footer={
+        <>
+          <Button variant="secondary" disabled={saving} onClick={close}>Cancel</Button>
+          <Button type="submit" disabled={saving || !hasContact}>
+            {saving ? 'Saving...' : isEditing ? 'Save Changes' : 'Create Guardian'}
+          </Button>
+        </>
+      }
+    >
+      <WindowCard className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-tx-secondary mb-1.5">Name</label>
+              <label className={WINDOW_LABEL}>Name</label>
               <div className="grid grid-cols-2 gap-2">
                 <input
                   type="text"
                   value={formData.firstName || ''}
                   onChange={(e) => setFormData((prev) => ({ ...prev, firstName: e.target.value }))}
                   autoComplete="new-password"
-                  className="px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                  className={WINDOW_FIELD}
                   placeholder="First"
                 />
                 <input
@@ -171,26 +157,26 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
                   value={formData.lastName || ''}
                   onChange={(e) => setFormData((prev) => ({ ...prev, lastName: e.target.value }))}
                   autoComplete="new-password"
-                  className="px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                  className={WINDOW_FIELD}
                   placeholder="Last"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="block text-sm font-medium text-tx-secondary mb-1.5">Email</label>
+                <label className={WINDOW_LABEL}>Email</label>
                 <input
                   type="email"
                   value={formData.email || ''}
                   onChange={(e) => setFormData((prev) => ({ ...prev, email: e.target.value }))}
                   autoComplete="new-password"
-                  className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                  className={WINDOW_FIELD}
                   placeholder="email@example.com"
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-tx-secondary mb-1.5">Phone</label>
+                <label className={WINDOW_LABEL}>Phone</label>
                 <input
                   type="tel"
                   value={formData.phone || ''}
@@ -198,7 +184,7 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
                     setFormData((prev) => ({ ...prev, phone: formatPhoneNumber(e.target.value) }))
                   }
                   autoComplete="new-password"
-                  className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                  className={WINDOW_FIELD}
                   placeholder="(555) 123-4567"
                 />
               </div>
@@ -208,52 +194,23 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
               <p className="text-xs text-status-danger-text">At least one of email or phone is required.</p>
             )}
 
-            {errorMessage && (
-              <div className="bg-status-danger-bg rounded-lg px-4 py-3 flex items-start gap-2">
-                <AlertCircle className="h-4 w-4 text-status-danger-text mt-0.5 flex-shrink-0" />
-                <p className="text-sm text-status-danger-text">{errorMessage}</p>
-              </div>
-            )}
-
-            <div className="flex items-center justify-end gap-3 pt-4 border-t border-edge">
-              <button
-                type="button"
-                onClick={close}
-                className="px-4 py-2.5 text-sm font-medium text-tx-secondary border border-edge rounded-lg hover:bg-surface2 transition-all"
-              >
-                Cancel
-              </button>
-              <Button
-                type="submit"
-                disabled={createMutation.isPending || updateMutation.isPending || !hasContact}
-              >
-                {createMutation.isPending || updateMutation.isPending
-                  ? 'Saving...'
-                  : isEditing
-                  ? 'Save Changes'
-                  : 'Create Guardian'}
-              </Button>
-            </div>
-          </form>
+      </WindowCard>
+      {errorMessage && <WindowProblem>{errorMessage}</WindowProblem>}
 
           {/* Linked Students - present-only, the backend has no unlink
               history, so this section deliberately does not claim "past" */}
           {isEditing && (
-            <div className="space-y-4 pt-4 border-t border-edge">
-              <div className="flex items-center justify-between">
+            <WindowCard className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-x-3">
                 <h3 className="text-sm font-semibold text-tx-primary uppercase tracking-wide flex items-center gap-2">
-                  <Users className="h-4 w-4 text-tx-muted" />
+                  <Users className="h-4 w-4 text-tx-secondary" />
                   Linked Students
                 </h3>
                 {onEnrollAnother && linkedStudents.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleEnrollAnother}
-                    className="flex items-center gap-1.5 text-sm text-primary hover:text-primary font-medium"
-                  >
+                  <Button type="button" variant="ghost" onClick={handleEnrollAnother} className="!px-2 !text-primary">
                     <Plus className="h-4 w-4" />
                     Enroll another student
-                  </button>
+                  </Button>
                 )}
               </div>
 
@@ -282,12 +239,12 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
                       type="button"
                       key={s.id}
                       onClick={() => onOpenStudent && leaveFor(() => onOpenStudent(s.id))}
-                      className="w-full flex items-center justify-between gap-3 px-4 py-3 bg-surface2 rounded-lg hover:bg-surface3 transition-colors text-left"
+                      className="w-full min-h-[48px] flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3 bg-surface2 rounded-lg hover:bg-surface3 transition-colors text-left"
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="font-medium text-tx-primary truncate">{s.fullName}</span>
+                        <span className="font-medium text-tx-primary break-words">{s.fullName}</span>
                         {s.relationship && (
-                          <span className="text-xs px-2 py-0.5 rounded-full bg-surface3 text-tx-muted capitalize flex-shrink-0">
+                          <span className="text-xs px-2 py-0.5 rounded-full bg-surface3 text-tx-secondary capitalize flex-shrink-0">
                             {s.relationship.replace('_', ' ')}
                           </span>
                         )}
@@ -296,13 +253,13 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
                         )}
                       </div>
                       {s.email && (
-                        <span className="text-xs text-tx-muted flex items-center gap-1 flex-shrink-0">
+                        <span className="text-xs text-tx-secondary flex items-center gap-1">
                           <Mail className="h-3 w-3" />
                           {s.email}
                         </span>
                       )}
                       {!s.email && s.phone && (
-                        <span className="text-xs text-tx-muted flex items-center gap-1 flex-shrink-0">
+                        <span className="text-xs text-tx-secondary flex items-center gap-1">
                           <Phone className="h-3 w-3" />
                           {s.phone}
                         </span>
@@ -311,10 +268,8 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
                   ))}
                 </div>
               )}
-            </div>
+            </WindowCard>
           )}
-        </div>
-      </div>
-    </div>
+    </GlassWindow>
   );
 };

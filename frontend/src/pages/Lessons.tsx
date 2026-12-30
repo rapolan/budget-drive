@@ -14,7 +14,6 @@ import { KeyboardShortcutsHelp, PageHeader, ToastContainer } from '@/components/
 import { Button } from '@/components/common/Button';
 import { MoreBelow, useMoreBelow } from '@/components/common/MoreBelow';
 import { DayGrid } from '@/components/home/DayGrid';
-import { FocusTrap } from '@/components/home/FocusTrap';
 import { LessonSummary } from '@/components/home/LessonSummary';
 import { CardMessage, LoadError } from '@/components/home/ListCard';
 import { MarkLessonDialog, type MarkRequest } from '@/components/home/MarkLessonDialog';
@@ -369,6 +368,7 @@ export const LessonsPage: React.FC = () => {
       }}
       onCorrect={() => setMarking({ lesson: markFrom(openItem), correction: true })}
       onOpenStudent={() => navigate(`/students/${openItem.lesson.studentId}`)}
+      fallbackRef={pageRef}
     />
   );
 
@@ -464,11 +464,7 @@ export const LessonsPage: React.FC = () => {
       </div>
 
       {/* Outside the spaced column: its margins would push a full-screen backdrop down. */}
-      {!beside && details && (
-        <FocusTrap label="Lesson details" fallbackRef={pageRef}>
-          {details}
-        </FocusTrap>
-      )}
+      {!beside && details}
       {openItem && !canWrite && (
         <LessonSummary item={openItem} day={longDay(toDateOnlyString(openItem.lesson.date))} fallbackRef={pageRef} onClose={closeLesson} />
       )}

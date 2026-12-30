@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { X } from 'lucide-react';
 import { vehiclesApi, instructorsApi } from '@/api';
 import type { Vehicle, CreateVehicleInput } from '@/types';
 import { Button } from '@/components/common/Button';
+import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
+import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { useFormDialog } from '@/hooks/useFormDialog';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import { isChanged } from '@/utils/formChanges';
@@ -88,7 +89,7 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose, fa
 
   const activeMutation = isEditing ? updateMutation : createMutation;
 
-  const { close, dialog } = useFormDialog({
+  const { close, form } = useFormDialog({
     label: isEditing ? 'Edit vehicle' : 'Add a vehicle',
     dirty: isChanged(formData, openedWith),
     saving: activeMutation.isPending,
@@ -121,30 +122,26 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose, fa
     });
   };
 
-  return dialog(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
-      <div className="w-full max-w-2xl max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh] overflow-y-auto overscroll-contain rounded-lg bg-surface p-6 shadow-xl">
-        {/* Header */}
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-xl font-bold text-tx-primary">
-            {isEditing ? 'Edit Vehicle' : 'Add New Vehicle'}
-          </h2>
-          <button
-            type="button"
-            onClick={close}
-            aria-label="Close"
-            className="text-tx-muted hover:text-tx-secondary"
-          >
-            <X className="h-6 w-6" />
-          </button>
-        </div>
-
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="space-y-4">
+  return (
+    <GlassWindow
+      title={isEditing ? 'Edit Vehicle' : 'Add New Vehicle'}
+      width="2xl"
+      form={form}
+      onSubmit={handleSubmit}
+      footer={
+        <>
+          <Button variant="secondary" disabled={activeMutation.isPending} onClick={close}>Cancel</Button>
+          <Button type="submit" disabled={activeMutation.isPending}>
+            {activeMutation.isPending ? 'Saving...' : `${isEditing ? 'Update' : 'Create'} Vehicle`}
+          </Button>
+        </>
+      }
+    >
+      <WindowCard>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Make */}
             <div>
-              <label className="block text-sm font-medium text-tx-secondary">
+              <label className={WINDOW_LABEL}>
                 Make
               </label>
               <input
@@ -154,13 +151,13 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose, fa
                 onChange={handleChange}
                 autoComplete="nope"
                 placeholder="e.g., Toyota (can be filled in later)"
-                className="mt-1 w-full rounded-md border border-edge-strong px-3 py-2 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={WINDOW_FIELD}
               />
             </div>
 
             {/* Model */}
             <div>
-              <label className="block text-sm font-medium text-tx-secondary">
+              <label className={WINDOW_LABEL}>
                 Model
               </label>
               <input
@@ -170,13 +167,13 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose, fa
                 onChange={handleChange}
                 autoComplete="nope"
                 placeholder="e.g., Corolla (can be filled in later)"
-                className="mt-1 w-full rounded-md border border-edge-strong px-3 py-2 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={WINDOW_FIELD}
               />
             </div>
 
             {/* Year */}
             <div>
-              <label className="block text-sm font-medium text-tx-secondary">
+              <label className={WINDOW_LABEL}>
                 Year
               </label>
               <input
@@ -188,13 +185,13 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose, fa
                 min="1900"
                 max={new Date().getFullYear() + 1}
                 placeholder="Can be filled in later"
-                className="mt-1 w-full rounded-md border border-edge-strong px-3 py-2 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={WINDOW_FIELD}
               />
             </div>
 
             {/* Color */}
             <div>
-              <label className="block text-sm font-medium text-tx-secondary">
+              <label className={WINDOW_LABEL}>
                 Color
               </label>
               <input
@@ -204,13 +201,13 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose, fa
                 onChange={handleChange}
                 autoComplete="nope"
                 placeholder="e.g., Silver"
-                className="mt-1 w-full rounded-md border border-edge-strong px-3 py-2 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={WINDOW_FIELD}
               />
             </div>
 
             {/* License Plate */}
             <div>
-              <label className="block text-sm font-medium text-tx-secondary">
+              <label className={WINDOW_LABEL}>
                 License Plate
               </label>
               <input
@@ -220,13 +217,13 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose, fa
                 onChange={handleChange}
                 autoComplete="nope"
                 placeholder="e.g., ABC 1234 (can be filled in later)"
-                className="mt-1 w-full rounded-md border border-edge-strong px-3 py-2 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={WINDOW_FIELD}
               />
             </div>
 
             {/* VIN */}
             <div>
-              <label className="block text-sm font-medium text-tx-secondary">
+              <label className={WINDOW_LABEL}>
                 VIN
               </label>
               <input
@@ -236,13 +233,13 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose, fa
                 onChange={handleChange}
                 autoComplete="nope"
                 placeholder="Vehicle Identification Number (optional)"
-                className="mt-1 w-full rounded-md border border-edge-strong px-3 py-2 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={WINDOW_FIELD}
               />
             </div>
 
             {/* Ownership Type */}
             <div>
-              <label htmlFor="vehicle-ownership-type" className="block text-sm font-medium text-tx-secondary">
+              <label htmlFor="vehicle-ownership-type" className={WINDOW_LABEL}>
                 Ownership Type *
               </label>
               <select
@@ -251,7 +248,7 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose, fa
                 value={formData.ownershipType}
                 onChange={handleChange}
                 required
-                className="mt-1 w-full rounded-md border border-edge-strong px-3 py-2 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={WINDOW_FIELD}
               >
                 <option value="school_owned">School Owned</option>
                 <option value="instructor_owned">Instructor Owned</option>
@@ -262,7 +259,7 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose, fa
             {/* Owner Instructor - only when instructor-owned, and required in that case */}
             {formData.ownershipType === 'instructor_owned' && (
               <div>
-                <label htmlFor="vehicle-owner-instructor" className="block text-sm font-medium text-tx-secondary">
+                <label htmlFor="vehicle-owner-instructor" className={WINDOW_LABEL}>
                   Owning Instructor *
                 </label>
                 <select
@@ -271,7 +268,7 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose, fa
                   value={formData.ownerInstructorId || ''}
                   onChange={handleChange}
                   required
-                  className="mt-1 w-full rounded-md border border-edge-strong px-3 py-2 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                  className={WINDOW_FIELD}
                 >
                   <option value="">Select an instructor...</option>
                   {instructorsData?.data?.map((instructor) => (
@@ -285,7 +282,7 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose, fa
 
             {/* Current Mileage */}
             <div>
-              <label className="block text-sm font-medium text-tx-secondary">
+              <label className={WINDOW_LABEL}>
                 Current Mileage
               </label>
               <input
@@ -296,13 +293,13 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose, fa
                 min="0"
                 autoComplete="nope"
                 placeholder="e.g., 50000"
-                className="mt-1 w-full rounded-md border border-edge-strong px-3 py-2 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={WINDOW_FIELD}
               />
             </div>
 
             {/* Registration Expiration */}
             <div>
-              <label className="block text-sm font-medium text-tx-secondary">
+              <label className={WINDOW_LABEL}>
                 Registration Expiration
               </label>
               <input
@@ -311,13 +308,13 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose, fa
                 value={formData.registrationExpiration}
                 onChange={handleChange}
                 autoComplete="nope"
-                className="mt-1 w-full rounded-md border border-edge-strong px-3 py-2 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={WINDOW_FIELD}
               />
             </div>
 
             {/* Insurance Expiration */}
             <div>
-              <label className="block text-sm font-medium text-tx-secondary">
+              <label className={WINDOW_LABEL}>
                 Insurance Expiration
               </label>
               <input
@@ -326,13 +323,13 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose, fa
                 value={formData.insuranceExpiration}
                 onChange={handleChange}
                 autoComplete="nope"
-                className="mt-1 w-full rounded-md border border-edge-strong px-3 py-2 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={WINDOW_FIELD}
               />
             </div>
 
             {/* Insurance Provider */}
             <div>
-              <label className="block text-sm font-medium text-tx-secondary">
+              <label className={WINDOW_LABEL}>
                 Insurance Provider
               </label>
               <input
@@ -342,13 +339,13 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose, fa
                 onChange={handleChange}
                 autoComplete="nope"
                 placeholder="e.g., State Farm"
-                className="mt-1 w-full rounded-md border border-edge-strong px-3 py-2 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={WINDOW_FIELD}
               />
             </div>
 
             {/* Insurance Policy Number */}
             <div>
-              <label className="block text-sm font-medium text-tx-secondary">
+              <label className={WINDOW_LABEL}>
                 Insurance Policy Number
               </label>
               <input
@@ -358,13 +355,13 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose, fa
                 onChange={handleChange}
                 autoComplete="nope"
                 placeholder="Policy #"
-                className="mt-1 w-full rounded-md border border-edge-strong px-3 py-2 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={WINDOW_FIELD}
               />
             </div>
 
             {/* Notes */}
             <div className="col-span-1 sm:col-span-2">
-              <label className="block text-sm font-medium text-tx-secondary">
+              <label className={WINDOW_LABEL}>
                 Notes
               </label>
               <textarea
@@ -372,40 +369,20 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose, fa
                 value={formData.notes}
                 onChange={handleChange}
                 rows={3}
-                className="mt-1 w-full rounded-md border border-edge-strong px-3 py-2 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={WINDOW_FIELD}
               />
             </div>
           </div>
 
-          {/* Error - a failed create/update (e.g. an instructor-owned
-              vehicle with no owning instructor selected) must be visible,
-              not silent - previously this modal had no error display at
-              all, so a rejected request looked exactly like a dead button. */}
-          {activeMutation.isError && (
-            <p className="text-sm text-status-danger-text">
-              {(activeMutation.error as Error & { response?: { data?: { error?: string } } })?.response?.data?.error
-                || 'Failed to save vehicle. Please try again.'}
-            </p>
-          )}
-
-          {/* Submit Button */}
-          <div className="flex justify-end space-x-3 pt-4 border-t border-edge mt-6">
-            <button
-              type="button"
-              onClick={close}
-              className="rounded-md border border-edge-strong bg-surface px-4 py-2 text-sm font-medium text-tx-secondary hover:bg-surface2 transition-colors"
-            >
-              Cancel
-            </button>
-            <Button
-              type="submit"
-              disabled={activeMutation.isPending}
-            >
-              {activeMutation.isPending ? 'Saving...' : `${isEditing ? 'Update' : 'Create'} Vehicle`}
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
+      </WindowCard>
+      {/* A failed save must be visible (e.g. an instructor-owned vehicle with no
+          owning instructor), or it looks like a dead button. */}
+      {activeMutation.isError && (
+        <WindowProblem>
+          {(activeMutation.error as Error & { response?: { data?: { error?: string } } })?.response?.data?.error
+            || 'Failed to save vehicle. Please try again.'}
+        </WindowProblem>
+      )}
+    </GlassWindow>
   );
 };

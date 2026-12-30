@@ -1,8 +1,16 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { PaymentRowMenu } from './PaymentRowMenu';
 
-afterEach(cleanup);
+/** From 1024px it is under its button, below that a card near the bottom (§126). */
+const screenIs = (wide: boolean) =>
+  vi.stubGlobal('matchMedia', (media: string) => ({ matches: wide, media, addEventListener: () => {}, removeEventListener: () => {} }));
+
+beforeEach(() => screenIs(true));
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe('PaymentRowMenu', () => {
   it('always shows "Print receipt", calling the handler on click', () => {
@@ -89,11 +97,10 @@ describe('PaymentRowMenu', () => {
       const table = screen.getByRole('table');
 
       expect(table.contains(printReceiptButton)).toBe(false);
-      // Every ancestor of the menu item up to (but not including) <body>
-      // is the menu's own wrapper div - never the <table> or its overflow
-      // wrappers.
+      // The menu is on the page itself - never in the <table> or its
+      // overflow wrappers.
       expect(printReceiptButton.closest('table')).toBeNull();
-      expect(printReceiptButton.parentElement?.parentElement).toBe(document.body);
+      expect(screen.getByRole('dialog').parentElement?.parentElement).toBe(document.body);
     });
 
     it('closes on Escape and returns focus to the trigger button', () => {
@@ -102,7 +109,7 @@ describe('PaymentRowMenu', () => {
       fireEvent.click(trigger);
       expect(screen.getByRole('button', { name: /print receipt/i })).toBeInTheDocument();
 
-      fireEvent.keyDown(document, { key: 'Escape' });
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
 
       expect(screen.queryByRole('button', { name: /print receipt/i })).not.toBeInTheDocument();
       expect(document.activeElement).toBe(trigger);
@@ -139,22 +146,34 @@ describe('PaymentRowMenu', () => {
         trigger.getBoundingClientRect = () =>
           ({ top: 50, bottom: 70, left: 100, right: 150, width: 50, height: 20, x: 100, y: 50, toJSON: () => ({}) }) as DOMRect;
         fireEvent.click(trigger);
-        let menu = screen.getByRole('button', { name: /print receipt/i }).closest('div')!;
+        let menu = screen.getByRole('button', { name: /print receipt/i }).closest<HTMLElement>('[role="dialog"]')!;
         expect(menu.style.top).not.toBe('');
         expect(menu.style.bottom).toBe('');
-        fireEvent.keyDown(document, { key: 'Escape' });
+        fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
 
         // No room below (trigger near the bottom of the same viewport) -
         // menu should flip to anchor from `bottom` instead.
         trigger.getBoundingClientRect = () =>
           ({ top: 370, bottom: 390, left: 100, right: 150, width: 50, height: 20, x: 100, y: 370, toJSON: () => ({}) }) as DOMRect;
         fireEvent.click(trigger);
-        menu = screen.getByRole('button', { name: /print receipt/i }).closest('div')!;
+        menu = screen.getByRole('button', { name: /print receipt/i }).closest<HTMLElement>('[role="dialog"]')!;
         expect(menu.style.bottom).not.toBe('');
         expect(menu.style.top).toBe('');
       } finally {
         Object.defineProperty(window, 'innerHeight', { value: originalInnerHeight, configurable: true });
       }
     });
+  });
+
+  it('on a phone it is a card near the bottom that says which payment, and a press beside it closes it', () => {
+    screenIs(false);
+    render(<PaymentRowMenu of="12/1/2026 · $150.00" onPrintReceipt={vi.fn()} onVoid={vi.fn()} requestMode />);
+    const dots = screen.getByRole('button', { name: /payment actions/i });
+    fireEvent.click(dots);
+    expect(screen.getByRole('dialog', { name: 'Payment actions' })).toHaveTextContent('12/1/2026 · $150.00');
+    expect(screen.getByRole('button', { name: 'Request void' })).toHaveClass('!text-status-danger-text');
+    fireEvent.click(screen.getByTestId('menu-veil'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(dots).toHaveFocus();
   });
 });

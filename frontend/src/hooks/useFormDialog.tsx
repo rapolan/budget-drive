@@ -48,11 +48,26 @@ interface FormDialogOptions {
   still?: boolean;
 }
 
+/** What a GlassWindow needs to draw a form in (docs/ARCHITECTURE.md §133). */
+export interface FormInWindow {
+  label: string;
+  unsaved: boolean;
+  /** Also of a part of it that saves by itself. */
+  saving: boolean;
+  close: () => void;
+  /** Escape: a dialog over the form first. */
+  escape: () => void;
+  fallbackRef?: React.RefObject<HTMLElement | null>;
+  /** Its places in the history, its parts and its question. */
+  around: (content: React.ReactNode) => React.ReactElement;
+}
+
 /**
  * Makes a form over the page a real dialog that nothing typed is lost from
  * (docs/ARCHITECTURE.md §116). `dialog` goes around what the form draws; every
  * button that closes it calls `close`, or `leaveFor` when it goes on to
  * something else. Escape, the phone's Back and reloading the page are here.
+ * In a window of the app: `<GlassWindow form={form}>` instead of `dialog`.
  */
 export function useFormDialog({ label, open = true, dirty, saving, onClose, step, fallbackRef, still }: FormDialogOptions) {
   const held = useRef(false);
@@ -82,8 +97,9 @@ export function useFormDialog({ label, open = true, dirty, saving, onClose, step
       ? { dirty: false, onBack: step.onBack, place: true }
       : undefined;
   const fallback = fallbackRef ?? nowhere;
+  const busy = saving || all.some((part) => part.saving);
   const { close, leaveFor, stepBack, question } = useLeaving({
-    dirty: unsaved, saving: saving || all.some((part) => part.saving), onClose, held, back, inside, fallbackRef: fallback,
+    dirty: unsaved, saving: busy, onClose, held, back, inside, fallbackRef: fallback,
   });
 
   // Reloading or closing the tab: the browser asks, in its own words.
@@ -98,14 +114,20 @@ export function useFormDialog({ label, open = true, dirty, saving, onClose, step
     return () => window.removeEventListener('beforeunload', warn);
   }, [unsaved]);
 
-  const dialog = (content: React.ReactNode) => (
+  const escape = top ? stepBack : close;
+  const around = (content: React.ReactNode) => (
     <FormParts.Provider value={tell}>
       {inRouter && <BackPlaces places={1 + (step?.before ?? 0) + dialogs.length} held={held} back={back} />}
-      <FocusTrap label={label} onEscape={top ? stepBack : close} fallbackRef={fallback} keepFocus still={still}>
-        {content}
-      </FocusTrap>
+      {content}
       {question}
     </FormParts.Provider>
   );
-  return { close, leaveFor, dialog };
+  const dialog = (content: React.ReactNode) =>
+    around(
+      <FocusTrap label={label} onEscape={escape} fallbackRef={fallback} keepFocus still={still}>
+        {content}
+      </FocusTrap>
+    );
+  const form: FormInWindow = { label, unsaved, saving: busy, close, escape, fallbackRef, around };
+  return { close, leaveFor, dialog, form };
 }

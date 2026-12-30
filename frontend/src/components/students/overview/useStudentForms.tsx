@@ -6,7 +6,6 @@ import type { OverviewStudent, StudentNextStep } from '@/api/students';
 import { ToastContainer } from '@/components/common/ToastContainer';
 import { MarkFeesPaidDialog } from '@/components/fees/MarkFeesPaidDialog';
 import { GuardianModal } from '@/components/guardians/GuardianModal';
-import { FocusTrap } from '@/components/home/FocusTrap';
 import { LoadError } from '@/components/home/ListCard';
 import { MarkLessonDialog, type MarkRequest } from '@/components/home/MarkLessonDialog';
 import { PaymentHistoryModal } from '@/components/payments/PaymentHistoryModal';
@@ -297,15 +296,14 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
         <PaymentModal isOpen onClose={close} student={panel.student} fallbackRef={pageRef} />
       )}
       {panel?.kind === 'payments' && (
-        <FocusTrap label={`Payments of ${studentName(panel.student)}`} fallbackRef={pageRef}>
-          <PaymentHistoryModal
-            isOpen
-            onClose={close}
-            student={panel.student}
-            // Archived: restore first (the Balance box's rule, §67).
-            onRecordPayment={panel.student.archivedAt ? undefined : () => show({ kind: 'pay', student: panel.student })}
-          />
-        </FocusTrap>
+        <PaymentHistoryModal
+          isOpen
+          onClose={close}
+          student={panel.student}
+          // Archived: restore first (the Balance box's rule, §67).
+          onRecordPayment={panel.student.archivedAt ? undefined : () => show({ kind: 'pay', student: panel.student })}
+          fallbackRef={pageRef}
+        />
       )}
       {panel?.kind === 'refund' && <RefundCreditDialog student={{ id: panel.student.id, fullName: panel.student.fullName }} onClose={close} mode={mode} />}
       {panel?.kind === 'writeOff' && (

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { X, UserCheck, Mail, Phone, Briefcase, DollarSign, MapPin, FileText, Calendar, AlertCircle } from 'lucide-react';
+import { UserCheck, Mail, Phone, Briefcase, DollarSign, MapPin, FileText, Calendar, AlertCircle } from 'lucide-react';
 import { instructorsApi } from '@/api';
 import { NumberInput } from '@/components/common/NumberInput';
 import { blankWhenZero } from '@/components/common/blankWhenZero';
@@ -13,6 +13,8 @@ import { useTenant } from '@/contexts/TenantContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { computeLicenseStatus } from '@/utils/licenseExpiry';
 import { Button } from '@/components/common/Button';
+import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
+import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { useFormDialog } from '@/hooks/useFormDialog';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import { isChanged } from '@/utils/formChanges';
@@ -169,7 +171,7 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
     });
   };
 
-  const { close, dialog } = useFormDialog({
+  const { close, form } = useFormDialog({
     label: isEditing ? 'Edit instructor' : 'Add an instructor',
     dirty: isChanged(formData, openedWith),
     saving: createMutation.isPending || updateMutation.isPending || inviteMutation.isPending,
@@ -213,54 +215,34 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
     }));
   };
 
-  return dialog(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
-      <div className="w-full max-w-2xl max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh] overflow-y-auto overscroll-contain rounded-xl bg-surface shadow-2xl">
-        {/* Header */}
-        <div className="sticky top-0 bg-surface border-b border-edge px-6 py-4 z-10">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 bg-gradient-to-br from-purple-500 to-purple-600 rounded-xl shadow-lg shadow-purple-500/20">
-                <UserCheck className="h-5 w-5 text-white" />
-              </div>
-              <div>
-                <h2 className="text-lg font-semibold text-tx-primary">
-                  {isEditing && instructor ? instructor.fullName : 'Add New Instructor'}
-                </h2>
-                {!isEditing && (
-                  <p className="text-sm text-tx-muted">Fill in the instructor details below</p>
-                )}
-                {isEditing && instructor?.email && (
-                  <p className="text-sm text-tx-muted">{instructor.email}</p>
-                )}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={close}
-              className="p-2 text-tx-muted hover:text-tx-secondary hover:bg-surface2 rounded-lg transition-all"
-              aria-label="Close modal"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
-        </div>
-
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-6">
+  return (
+    <GlassWindow
+      title={isEditing && instructor ? instructor.fullName : 'Add New Instructor'}
+      line={isEditing ? instructor?.email || undefined : 'Fill in the instructor details below'}
+      closeLabel="Close modal"
+      width="2xl"
+      form={form}
+      onSubmit={handleSubmit}
+      footer={
+        <>
+          <Button variant="secondary" disabled={form.saving} onClick={close}>Cancel</Button>
+          <Button type="submit">{isEditing ? 'Update' : 'Create'} Instructor</Button>
+        </>
+      }
+    >
           {/* Personal Information Section */}
-          <div>
+          <WindowCard>
             <div className="flex items-center gap-2 mb-4">
-              <UserCheck className="h-4 w-4 text-purple-600" />
+              <UserCheck className="h-4 w-4 text-primary" />
               <h3 className="text-sm font-semibold text-tx-primary">Personal Information</h3>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* Name */}
               <div className="col-span-1 sm:col-span-2">
-                <label className="block text-sm font-medium text-tx-secondary">
+                <label className={WINDOW_LABEL}>
                   Name *
                 </label>
-                <div className="mt-1 grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <input
                     type="text"
                     name="instructor_firstname_input"
@@ -269,7 +251,7 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                     required
                     autoComplete="given-name"
                     placeholder="First"
-                    className="w-full rounded-lg border border-edge-strong px-3 py-2 focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500 transition-colors"
+                    className={WINDOW_FIELD}
                   />
                   <input
                     type="text"
@@ -278,7 +260,7 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                     onChange={(e) => setFormData(prev => ({ ...prev, middleName: e.target.value }))}
                     autoComplete="additional-name"
                     placeholder="Middle"
-                    className="w-full rounded-lg border border-edge-strong px-3 py-2 focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500 transition-colors"
+                    className={WINDOW_FIELD}
                   />
                   <input
                     type="text"
@@ -288,18 +270,18 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                     required
                     autoComplete="family-name"
                     placeholder="Last"
-                    className="w-full rounded-lg border border-edge-strong px-3 py-2 focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500 transition-colors"
+                    className={WINDOW_FIELD}
                   />
                 </div>
               </div>
 
               {/* Email */}
               <div>
-                <label className="block text-sm font-medium text-tx-secondary">
+                <label className={WINDOW_LABEL}>
                   Email *
                 </label>
-                <div className="mt-1 relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-tx-muted" />
+                <div className="relative">
+                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-tx-secondary" />
                   <input
                     type="email"
                     name="email"
@@ -308,18 +290,18 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                     required
                     autoComplete="nope"
                     placeholder="instructor@email.com"
-                    className="w-full rounded-lg border border-edge-strong pl-10 pr-3 py-2 focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500 transition-colors"
+                    className={`${WINDOW_FIELD} !pl-10`}
                   />
                 </div>
               </div>
 
               {/* Phone */}
               <div>
-                <label className="block text-sm font-medium text-tx-secondary">
+                <label className={WINDOW_LABEL}>
                   Phone *
                 </label>
-                <div className="mt-1 relative">
-                  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-tx-muted" />
+                <div className="relative">
+                  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-tx-secondary" />
                   <input
                     type="tel"
                     name="phone"
@@ -328,14 +310,14 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                     required
                     autoComplete="nope"
                     placeholder="(555) 123-4567"
-                    className="w-full rounded-lg border border-edge-strong pl-10 pr-3 py-2 focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500 transition-colors"
+                    className={`${WINDOW_FIELD} !pl-10`}
                   />
                 </div>
               </div>
 
               {/* Date of Birth */}
               <div>
-                <label className="block text-sm font-medium text-tx-secondary">
+                <label className={WINDOW_LABEL}>
                   Date of Birth
                 </label>
                 <input
@@ -344,16 +326,16 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                   value={formData.dateOfBirth}
                   onChange={handleChange}
                   autoComplete="nope"
-                  className="mt-1 w-full rounded-lg border border-edge-strong px-3 py-2 focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500 transition-colors"
+                  className={WINDOW_FIELD}
                 />
               </div>
             </div>
-          </div>
+          </WindowCard>
 
           {/* Driving School Instructor License Section */}
-          <div>
+          <WindowCard>
             <div className="flex items-center gap-2 mb-1">
-              <FileText className="h-4 w-4 text-purple-600" />
+              <FileText className="h-4 w-4 text-primary" />
               <h3 className="text-sm font-semibold text-tx-primary">Driving School Instructor License</h3>
               {isEditing && licenseStatus && licenseStatus !== 'valid' && (
                 <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
@@ -365,13 +347,13 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                 </span>
               )}
             </div>
-            <p className="text-xs text-tx-muted mb-4">
+            <p className="text-xs text-tx-secondary mb-4">
               The CA DMV credential to teach behind-the-wheel lessons - not a driver's license. Renews every 3 years.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* Instructor License Number */}
               <div>
-                <label className="block text-sm font-medium text-tx-secondary">
+                <label className={WINDOW_LABEL}>
                   License Number
                 </label>
                 <input
@@ -381,13 +363,13 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                   onChange={handleChange}
                   autoComplete="nope"
                   placeholder="DSI-123456"
-                  className="mt-1 w-full rounded-lg border border-edge-strong px-3 py-2 focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500 transition-colors"
+                  className={WINDOW_FIELD}
                 />
               </div>
 
               {/* Instructor License Expiration */}
               <div>
-                <label className="block text-sm font-medium text-tx-secondary">
+                <label className={WINDOW_LABEL}>
                   License Expiration
                 </label>
                 <input
@@ -396,19 +378,19 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                   value={formData.instructorLicenseExpiration}
                   onChange={handleChange}
                   autoComplete="nope"
-                  className="mt-1 w-full rounded-lg border border-edge-strong px-3 py-2 focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500 transition-colors"
+                  className={WINDOW_FIELD}
                 />
               </div>
             </div>
-          </div>
+          </WindowCard>
 
           {/* Driver Education Classroom Teacher Section */}
-          <div>
+          <WindowCard>
             <div className="flex items-center gap-2 mb-1">
-              <FileText className="h-4 w-4 text-purple-600" />
+              <FileText className="h-4 w-4 text-primary" />
               <h3 className="text-sm font-semibold text-tx-primary">Driver Education Classroom Teacher</h3>
             </div>
-            <p className="text-xs text-tx-muted mb-4">
+            <p className="text-xs text-tx-secondary mb-4">
               A separate credential from the Driving School Instructor License above - an instructor may hold either, both, or neither.
             </p>
             <div className="flex items-start gap-3 mb-4">
@@ -418,7 +400,7 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                 name="isDeTeacher"
                 checked={formData.isDeTeacher}
                 onChange={handleChange}
-                className="mt-1 h-4 w-4 rounded border-edge-strong text-purple-600 focus:ring-purple-500"
+                className="mt-1 h-4 w-4 rounded border-edge-strong text-primary focus:ring-purple-500"
               />
               <label htmlFor="instructor-is-de-teacher" className="text-sm font-medium text-tx-secondary">
                 Qualified to teach driver education classes
@@ -427,7 +409,7 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
             {formData.isDeTeacher && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="instructor-de-credential-number" className="block text-sm font-medium text-tx-secondary">
+                  <label htmlFor="instructor-de-credential-number" className={WINDOW_LABEL}>
                     Credential Number
                   </label>
                   <input
@@ -437,11 +419,11 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                     value={formData.deCredentialNumber}
                     onChange={handleChange}
                     autoComplete="nope"
-                    className="mt-1 w-full rounded-lg border border-edge-strong px-3 py-2 focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500 transition-colors"
+                    className={WINDOW_FIELD}
                   />
                 </div>
                 <div>
-                  <label htmlFor="instructor-de-credential-expiration" className="block text-sm font-medium text-tx-secondary">
+                  <label htmlFor="instructor-de-credential-expiration" className={WINDOW_LABEL}>
                     Credential Expiration
                   </label>
                   <input
@@ -451,30 +433,30 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                     value={formData.deCredentialExpiration}
                     onChange={handleChange}
                     autoComplete="nope"
-                    className="mt-1 w-full rounded-lg border border-edge-strong px-3 py-2 focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500 transition-colors"
+                    className={WINDOW_FIELD}
                   />
                 </div>
               </div>
             )}
-          </div>
+          </WindowCard>
 
           {/* Employment Section */}
-          <div>
+          <WindowCard>
             <div className="flex items-center gap-2 mb-4">
-              <Briefcase className="h-4 w-4 text-purple-600" />
+              <Briefcase className="h-4 w-4 text-primary" />
               <h3 className="text-sm font-semibold text-tx-primary">Employment Details</h3>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* Employment Type */}
               <div>
-                <label className="block text-sm font-medium text-tx-secondary">
+                <label className={WINDOW_LABEL}>
                   Employment Type
                 </label>
                 <select
                   name="employmentType"
                   value={formData.employmentType}
                   onChange={handleChange}
-                  className="mt-1 w-full rounded-lg border border-edge-strong px-3 py-2 focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500 transition-colors"
+                  className={WINDOW_FIELD}
                 >
                   <option value="w2_employee">W2 Employee</option>
                   <option value="independent_contractor">Independent Contractor</option>
@@ -483,7 +465,7 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
 
               {/* Hire Date */}
               <div>
-                <label className="block text-sm font-medium text-tx-secondary">
+                <label className={WINDOW_LABEL}>
                   Hire Date
                 </label>
                 <input
@@ -492,7 +474,7 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                   value={formData.hireDate}
                   onChange={handleChange}
                   autoComplete="nope"
-                  className="mt-1 w-full rounded-lg border border-edge-strong px-3 py-2 focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500 transition-colors"
+                  className={WINDOW_FIELD}
                 />
               </div>
 
@@ -500,11 +482,11 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                   sends it to staff nor saves it from them. */}
               {canManagePay && (
               <div>
-                <label className="block text-sm font-medium text-tx-secondary">
+                <label className={WINDOW_LABEL}>
                   Hourly Rate
                 </label>
-                <div className="mt-1 relative">
-                  <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-tx-muted" />
+                <div className="relative">
+                  <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-tx-secondary" />
                   <NumberInput
                     name="hourlyRate"
                     value={formData.hourlyRate ?? undefined}
@@ -514,25 +496,25 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                     step="0.01"
                     autoComplete="nope"
                     placeholder="35.00"
-                    className="w-full rounded-lg border border-edge-strong pl-10 pr-3 py-2 focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500 transition-colors"
+                    className={`${WINDOW_FIELD} !pl-10`}
                   />
                 </div>
-                <p className="mt-1 text-xs text-tx-muted">Leave empty if no rate is set - it shows as N/A, never $0.</p>
+                <p className="mt-1 text-xs text-tx-secondary">Leave empty if no rate is set - it shows as N/A, never $0.</p>
               </div>
               )}
             </div>
-          </div>
+          </WindowCard>
 
           {/* Address Section */}
-          <div>
+          <WindowCard>
             <div className="flex items-center gap-2 mb-4">
-              <MapPin className="h-4 w-4 text-purple-600" />
+              <MapPin className="h-4 w-4 text-primary" />
               <h3 className="text-sm font-semibold text-tx-primary">Address</h3>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* Address Line 1 */}
               <div className="col-span-1 sm:col-span-2">
-                <label className="block text-sm font-medium text-tx-secondary">
+                <label className={WINDOW_LABEL}>
                   Street Address
                 </label>
                 <input
@@ -542,13 +524,13 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                   onChange={handleChange}
                   autoComplete="nope"
                   placeholder="123 Main St"
-                  className="mt-1 w-full rounded-lg border border-edge-strong px-3 py-2 focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500 transition-colors"
+                  className={WINDOW_FIELD}
                 />
               </div>
 
               {/* Address Line 2 */}
               <div className="col-span-1 sm:col-span-2">
-                <label className="block text-sm font-medium text-tx-secondary">
+                <label className={WINDOW_LABEL}>
                   Apt, Suite, Unit (optional)
                 </label>
                 <input
@@ -558,13 +540,13 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                   onChange={handleChange}
                   autoComplete="nope"
                   placeholder="Apt 4B"
-                  className="mt-1 w-full rounded-lg border border-edge-strong px-3 py-2 focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500 transition-colors"
+                  className={WINDOW_FIELD}
                 />
               </div>
 
               {/* City */}
               <div>
-                <label className="block text-sm font-medium text-tx-secondary">
+                <label className={WINDOW_LABEL}>
                   City
                 </label>
                 <input
@@ -574,13 +556,13 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                   onChange={handleChange}
                   autoComplete="nope"
                   placeholder="San Diego"
-                  className="mt-1 w-full rounded-lg border border-edge-strong px-3 py-2 focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500 transition-colors"
+                  className={WINDOW_FIELD}
                 />
               </div>
 
               {/* State */}
               <div>
-                <label className="block text-sm font-medium text-tx-secondary">
+                <label className={WINDOW_LABEL}>
                   State
                 </label>
                 <input
@@ -590,13 +572,13 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                   onChange={handleChange}
                   autoComplete="nope"
                   placeholder="CA"
-                  className="mt-1 w-full rounded-lg border border-edge-strong px-3 py-2 focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500 transition-colors"
+                  className={WINDOW_FIELD}
                 />
               </div>
 
               {/* ZIP Code */}
               <div>
-                <label className="block text-sm font-medium text-tx-secondary">
+                <label className={WINDOW_LABEL}>
                   ZIP Code
                 </label>
                 <input
@@ -606,47 +588,47 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                   onChange={handleChange}
                   autoComplete="nope"
                   placeholder="92101"
-                  className="mt-1 w-full rounded-lg border border-edge-strong px-3 py-2 focus:border-purple-500 focus:outline-none focus:ring-1 focus:ring-purple-500 transition-colors"
+                  className={WINDOW_FIELD}
                 />
               </div>
             </div>
-          </div>
+          </WindowCard>
 
           {/* Service Area - only manageable once the instructor exists;
               owner/admin only (§72) */}
           {canManagePay && (
-          <div className="border-t border-edge pt-6">
+          <WindowCard>
             <div className="flex items-center gap-2 mb-4">
-              <MapPin className="h-4 w-4 text-purple-600" />
+              <MapPin className="h-4 w-4 text-primary" />
               <h3 className="text-sm font-semibold text-tx-primary">Service Area</h3>
             </div>
             {isEditing && instructor ? (
               <InstructorServiceAreas instructorId={instructor.id} />
             ) : (
-              <p className="text-sm text-tx-muted">
+              <p className="text-sm text-tx-secondary">
                 Service areas can be added once this instructor has been created.
               </p>
             )}
-          </div>
+          </WindowCard>
           )}
 
           {/* Calendar Feed Settings - only show when editing */}
           {isEditing && instructor && (
-            <div className="border-t border-edge pt-6">
+            <WindowCard>
               <div className="flex items-center gap-2 mb-4">
-                <Calendar className="h-4 w-4 text-purple-600" />
+                <Calendar className="h-4 w-4 text-primary" />
                 <h3 className="text-sm font-semibold text-tx-primary">Calendar Integration</h3>
               </div>
               <CalendarFeedSettings instructorId={instructor.id} />
-            </div>
+            </WindowCard>
           )}
 
           {/* App Access Integration - only show when editing; inviting a
               user is user management, owner/admin only (§72) */}
           {canManagePay && isEditing && instructor && (
-            <div className="border-t border-edge pt-6">
+            <WindowCard>
               <div className="flex items-center gap-2 mb-4">
-                <UserCheck className="h-4 w-4 text-purple-600" />
+                <UserCheck className="h-4 w-4 text-primary" />
                 <h3 className="text-sm font-semibold text-tx-primary">App Access</h3>
               </div>
               <div className="bg-purple-50 p-4 rounded-lg flex items-center justify-between">
@@ -670,34 +652,10 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                   <p className="text-sm text-status-danger-text">{missingEmailError}</p>
                 </div>
               )}
-            </div>
+            </WindowCard>
           )}
 
-          {/* Error Message */}
-          {errorMessage && (
-            <div className="bg-status-danger-bg rounded-lg px-4 py-3 flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 text-status-danger-text mt-0.5 flex-shrink-0" />
-              <p className="text-sm text-status-danger-text">{errorMessage}</p>
-            </div>
-          )}
-
-          {/* Submit Buttons */}
-          <div className="flex justify-end gap-3 pt-6 border-t border-edge">
-            <button
-              type="button"
-              onClick={close}
-              className="rounded-lg border border-edge-strong bg-surface px-4 py-2.5 text-sm font-medium text-tx-secondary hover:bg-surface2 transition-colors"
-            >
-              Cancel
-            </button>
-            <Button
-              type="submit"
-            >
-              {isEditing ? 'Update' : 'Create'} Instructor
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
+      {errorMessage && <WindowProblem>{errorMessage}</WindowProblem>}
+    </GlassWindow>
   );
 };
