@@ -6,6 +6,22 @@ on:
   pull_request:
     branches: [ main ]
 
+# A new push to a pull request stops that pull request's older run: nobody
+# needs its answer any more. A run on main is never stopped and never waits for
+# another one: each has a group of its own (its run id).
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Documents only: every job first asks .github/scripts/what-changed.sh. When a
+# pull request changes only documents and pictures, the job skips its other
+# steps and turns green under its own name. Don't use `paths:` filters for
+# this: a workflow that doesn't start never reports its checks, and the ruleset
+# on main then blocks the merge for good. When the script can't tell, or fails,
+# there is no "true" and everything runs. On main everything always runs.
+#
+# Every step after "What changed" therefore has the same `if:`.
+
 jobs:
   backend:
     name: Backend Build & Type Check
@@ -18,7 +34,7 @@ jobs:
       TZ: UTC
       # Real-Postgres tests (currently: the invite-code single-use
       # concurrency test, signupConcurrency.integration.test.ts) connect
-      # directly via these - matching the postgres: service container
+      # directly via these - matching the PostgreSQL started
       # below, not backend/.env (which doesn't exist in CI).
       TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/driving_school_test
       DB_HOST: localhost
@@ -27,29 +43,19 @@ jobs:
       DB_PASSWORD: postgres
       DB_NAME: driving_school_test
 
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: driving_school_test
-        ports:
-          - 5432:5432
-        # Waits for Postgres to actually accept connections before any
-        # step below runs - a service container starts immediately but
-        # the database inside it isn't ready the same instant.
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 2 # the merge of the PR and main before it
+
+      - name: What changed
+        id: scope
+        continue-on-error: true
+        run: bash .github/scripts/what-changed.sh "$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
+        if: steps.scope.outputs.docs_only != 'true'
         uses: actions/setup-node@v7
         with:
           # Same major as production's backend (backend/package.json
@@ -58,29 +64,38 @@ jobs:
           cache: 'npm'
           cache-dependency-path: backend/package-lock.json
 
-      - name: Install dependencies
-        working-directory: backend
-        run: npm ci
+      - name: Install dependencies and start PostgreSQL 18
+        if: steps.scope.outputs.docs_only != 'true'
+        run: |
+          bash .github/scripts/start-postgres.sh "$DB_PASSWORD" "$DB_NAME" &
+          postgres=$!
+          (cd backend && npm ci)
+          wait "$postgres"
 
-      - name: TypeScript compile check
+      # `npm run build` is `tsc`: the compile check and the build in one, so
+      # the same files aren't checked twice.
+      - name: TypeScript compile check and build
+        if: steps.scope.outputs.docs_only != 'true'
         working-directory: backend
-        run: npx tsc --noEmit
+        run: npm run build
 
       - name: Lint
+        if: steps.scope.outputs.docs_only != 'true'
         working-directory: backend
         run: npm run lint
 
       - name: Run migrations against the CI database
+        if: steps.scope.outputs.docs_only != 'true'
         working-directory: backend
         run: npm run migrate
 
+      # Every test, as `npm test` runs them, but without the coverage report
+      # that nothing here reads, and with one worker per CPU: vitest leaves one
+      # CPU free by default, which is half of a private repo's runner (2 CPUs).
       - name: Test
+        if: steps.scope.outputs.docs_only != 'true'
         working-directory: backend
-        run: npm test
-
-      - name: Build backend
-        working-directory: backend
-        run: npm run build
+        run: npx vitest run --maxWorkers=100%
 
   smoke:
     # Proves the BUILT server starts as production runs it (docs/OPERATIONS.md
@@ -106,37 +121,40 @@ jobs:
       FRONTEND_URL: http://localhost:5173
       BSV_ENABLED: 'false'
 
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: ci-only-smoke-password
-          POSTGRES_DB: bdp_smoke
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d bdp_smoke"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 2 # the merge of the PR and main before it
+
+      - name: What changed
+        id: scope
+        continue-on-error: true
+        run: bash .github/scripts/what-changed.sh "$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"
+
+      # This job has the most time to spare within its minute.
+      - name: Test the script that decides what runs
+        if: steps.scope.outputs.docs_only != 'true'
+        run: bash .github/scripts/what-changed.test.sh
 
       - name: Setup Node.js
+        if: steps.scope.outputs.docs_only != 'true'
         uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'npm'
           cache-dependency-path: backend/package-lock.json
 
-      - name: Install dependencies
-        working-directory: backend
-        run: npm ci
+      - name: Install dependencies and start PostgreSQL 18
+        if: steps.scope.outputs.docs_only != 'true'
+        run: |
+          bash .github/scripts/start-postgres.sh "$DB_PASSWORD" "$DB_NAME" &
+          postgres=$!
+          (cd backend && npm ci)
+          wait "$postgres"
 
       - name: Build backend
+        if: steps.scope.outputs.docs_only != 'true'
         working-directory: backend
         run: npm run build
 
@@ -144,6 +162,7 @@ jobs:
       # production) so env.ts's startup checks for it run too; nothing calls
       # Google during a start. Email stays off (no SMTP_*), as in staging.
       - name: Make throwaway secrets
+        if: steps.scope.outputs.docs_only != 'true'
         run: |
           set -euo pipefail
           for name in JWT_SECRET GOOGLE_OAUTH_CLIENT_SECRET GOOGLE_OAUTH_STATE_SECRET GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY; do
@@ -157,6 +176,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Run migrations
+        if: steps.scope.outputs.docs_only != 'true'
         working-directory: backend
         env:
           NODE_ENV: production
@@ -164,6 +184,7 @@ jobs:
         run: npm run migrate
 
       - name: Start the built server and check /health
+        if: steps.scope.outputs.docs_only != 'true'
         working-directory: backend
         env:
           NODE_ENV: production
@@ -177,8 +198,16 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 2 # the merge of the PR and main before it
+
+      - name: What changed
+        id: scope
+        continue-on-error: true
+        run: bash .github/scripts/what-changed.sh "$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
+        if: steps.scope.outputs.docs_only != 'true'
         uses: actions/setup-node@v7
         with:
           # Same major as production's frontend build (frontend/package.json
@@ -188,30 +217,33 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
+        if: steps.scope.outputs.docs_only != 'true'
         working-directory: frontend
         run: npm ci
 
-      - name: TypeScript compile check
+      # `npm run build` is `tsc && vite build`: the compile check comes with it.
+      - name: TypeScript compile check and build
+        if: steps.scope.outputs.docs_only != 'true'
         working-directory: frontend
-        run: npx tsc --noEmit
+        run: npm run build
 
       - name: Lint
+        if: steps.scope.outputs.docs_only != 'true'
         working-directory: frontend
         run: npm run lint
 
+      # The same tests as `npm test`; see the backend's Test step.
       - name: Test
+        if: steps.scope.outputs.docs_only != 'true'
         working-directory: frontend
-        run: npm test
-
-      - name: Build frontend
-        working-directory: frontend
-        run: npm run build
+        run: npx vitest run --maxWorkers=100%
 
       # Serves the build with frontend/Caddyfile, as production does
       # (docs/ARCHITECTURE.md §79), and checks fallback, caching and headers.
       # Caddy comes from its official release and is checked against the
       # published SHA-512 before use.
       - name: Serve build with Caddy and check it
+        if: steps.scope.outputs.docs_only != 'true'
         working-directory: frontend
         env:
           CADDY_VERSION: '2.11.9'
@@ -258,51 +290,56 @@ jobs:
       DB_USER: postgres
       DB_PASSWORD: ci-only-test-password
 
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: ci-only-test-password
-          POSTGRES_DB: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 2 # the merge of the PR and main before it
+
+      - name: What changed
+        id: scope
+        continue-on-error: true
+        run: bash .github/scripts/what-changed.sh "$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"
 
       - name: ShellCheck
+        if: steps.scope.outputs.docs_only != 'true'
         run: |
           shellcheck --version
-          shellcheck -x ops/backup/backup.sh ops/backup/lib.sh ops/backup/test/*.sh
+          shellcheck -x ops/backup/backup.sh ops/backup/lib.sh ops/backup/test/*.sh .github/scripts/*.sh
 
       - name: Setup Node.js
+        if: steps.scope.outputs.docs_only != 'true'
         uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'npm'
           cache-dependency-path: backend/package-lock.json
 
-      - name: Install backend dependencies (for migrate + seed only)
-        working-directory: backend
-        run: npm ci
+      # Four things that don't wait for each other: PostgreSQL 18, the backend's
+      # packages (for migrate + seed only), the image under test, and the
+      # PostgreSQL 17 that the version test needs later.
+      - name: Install dependencies, build backup image and start PostgreSQL 18
+        if: steps.scope.outputs.docs_only != 'true'
+        run: |
+          bash .github/scripts/start-postgres.sh "$CI_PG_PASSWORD" postgres &
+          postgres=$!
+          docker build --pull -t bdp-backup:ci ops/backup > "$RUNNER_TEMP/build.log" 2>&1 &
+          image=$!
+          docker pull --quiet postgres:17-alpine &
+          (cd backend && npm ci)
+          wait "$postgres"
+          wait "$image" || { cat "$RUNNER_TEMP/build.log"; exit 1; }
+          cat "$RUNNER_TEMP/build.log"
 
       - name: Create test databases (migrated + seeded, and migrated only)
+        if: steps.scope.outputs.docs_only != 'true'
         working-directory: backend
         run: |
-          docker exec ${{ job.services.postgres.id }} psql -U postgres -c "CREATE DATABASE bdp_src" -c "CREATE DATABASE bdp_schema"
+          docker exec ci-postgres psql -U postgres -c "CREATE DATABASE bdp_src" -c "CREATE DATABASE bdp_schema"
           DB_NAME=bdp_src npm run migrate
           DB_NAME=bdp_src npm run seed
           DB_NAME=bdp_schema npm run migrate
 
-      - name: Build backup image
-        run: docker build --pull -t bdp-backup:ci ops/backup
-
       - name: Dry run and failure tests
+        if: steps.scope.outputs.docs_only != 'true'
         run: bash ops/backup/test/run-tests.sh bdp-backup:ci

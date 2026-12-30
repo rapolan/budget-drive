@@ -3581,6 +3581,8 @@ See `docs/ARCHITECTURE.md` §94.
 
 A fourth CI job, **Backend Smoke Start** (`smoke` in `.github/workflows/ci.yml`), proves on every PR that the built server starts as production runs it (OPERATIONS §11.1).
 
+It also runs `.github/scripts/what-changed.test.sh`: 24 small throwaway pull requests that show when a PR counts as "documents only" (OPERATIONS §11.1) and that everything else, anything unclear included, runs in full.
+
 **What it runs:**
 
 1. A PostgreSQL 18 service container, `npm ci`, and `npm run build`.

@@ -752,6 +752,13 @@ A minor/patch PR changes only `package-lock.json`. A major PR also changes `pack
 | Backup Image Dry Run | the nightly backup image works (§8.6) |
 | **Backend Smoke Start** | the **built** backend actually starts as production runs it: fresh PostgreSQL 18, migrations, `node dist/index.js` with `NODE_ENV=production`; `/health` answers 200 within 60 s; nothing printed to stderr; clean shutdown. About 1 minute |
 
+**What saves minutes** (a private repository has a monthly limit, and GitHub rounds every job up to a whole minute):
+
+- A new push to a PR stops that PR's older run. A run on `main` is never stopped, and on `main` everything always runs.
+- A PR that changes only `*.md` files and pictures (in `docs/`, or the Playwright screenshots) still reports all four checks, green within a minute, without testing the same code again. The first step of each job, **What changed**, says why it did or didn't run everything. `.github/scripts/what-changed.sh` decides; when it isn't sure, everything runs. A document that a test reads counts as code; in `ARCHITECTURE.md` that is only the query in §121.
+- Never add `paths:` or `paths-ignore:` to `ci.yml`: the checks would then never report, and such a PR could never be merged.
+- CI runs every test, without the coverage report (`npm test` on your own computer still makes it).
+
 **If Backend Smoke Start is red:** open the check → **Start the built server and check /health**. The log says `SMOKE START FAILED:` and the reason (didn't answer in 60 s, exited early, printed to stderr, or didn't shut down), followed by everything the server printed. Typical causes: a dependency update that breaks loading, a new startup warning, or a migration that fails on a fresh database. Don't merge; ask for it to be looked at. It uses no repository secrets: the database password is a fixed test value and the other secrets are random for each run.
 
 **Making it required (once, after the PR that adds it is merged):**
