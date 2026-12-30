@@ -24,12 +24,13 @@ vi.mock('@/api', async () => {
 });
 
 let mockEnableBlockchainPayments = false;
+let mockBsvEnabled = true;
 let mockTenantNowToday = '2026-11-27';
 vi.mock('@/contexts/TenantContext', () => ({
   useTenant: () => ({
     tenant: null,
     tenantType: 'school',
-    settings: { enableBlockchainPayments: mockEnableBlockchainPayments },
+    settings: { enableBlockchainPayments: mockEnableBlockchainPayments, bsvEnabled: mockBsvEnabled },
     tenantNow: { today: mockTenantNowToday, monthBoundaries: { start: '2026-11-01', end: '2026-11-30' } },
     loading: false,
     error: null,
@@ -74,6 +75,7 @@ function renderModal(props: Partial<React.ComponentProps<typeof PaymentModal>> =
 beforeEach(() => {
   vi.clearAllMocks();
   mockEnableBlockchainPayments = false;
+  mockBsvEnabled = true;
   mockTenantNowToday = '2026-11-27';
   (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
   (paymentsApi.getQuickAmounts as ReturnType<typeof vi.fn>).mockResolvedValue({ data: EMPTY_QUICK_AMOUNTS });
@@ -126,6 +128,14 @@ describe('PaymentModal - payment method (no default)', () => {
     await screen.findByRole('button', { name: 'Cash' });
     expect(screen.queryByRole('button', { name: /bsv/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /mnee/i })).not.toBeInTheDocument();
+  });
+
+  it('hides them while BSV is off at the server, whatever the school had switched on (§23)', async () => {
+    mockEnableBlockchainPayments = true;
+    mockBsvEnabled = false;
+    renderModal();
+    expect(await screen.findByRole('button', { name: /cash/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /bsv|mnee/i })).not.toBeInTheDocument();
   });
 
   it('shows BSV/MNEE chips, selectable, when blockchain payments are enabled', async () => {

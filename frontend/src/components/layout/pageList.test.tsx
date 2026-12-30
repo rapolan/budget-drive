@@ -284,6 +284,7 @@ describe('links by role (viewer sees only what it can open)', () => {
     ...baseSettings,
     enableCertificates: true,
     enableBlockchainPayments: true,
+    bsvEnabled: true,
     enableDriverEducation: true,
   } as unknown as TenantSettings;
   const OFFICE_LINKS = ['Students', 'Instructors', 'Vehicles', 'Lessons', 'Scheduling', 'Payments', 'Notifications', 'Notification History', 'Certificates', 'Classroom', 'Archive', 'Approvals'];

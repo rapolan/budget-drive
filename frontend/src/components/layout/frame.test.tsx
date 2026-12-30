@@ -50,7 +50,7 @@ const realMatchMedia = window.matchMedia;
 beforeEach(() => {
   Object.assign(state, {
     role: 'owner', tenantType: 'school', wide: true, theme: 'light', tenant: null, approvals: { waiting: 0, myPending: 0 },
-    settings: { businessName: 'Riverside Driving School', enableCertificates: true, enableDriverEducation: true, enableBlockchainPayments: true },
+    settings: { businessName: 'Riverside Driving School', enableCertificates: true, enableDriverEducation: true, enableBlockchainPayments: true, bsvEnabled: true },
   });
   summary.mockImplementation(async () => state.approvals);
   window.matchMedia = ((query: string) => ({
@@ -102,6 +102,7 @@ describe('every page a person could reach from the old menus', () => {
       enableCertificates: flags.includes('certificates'),
       enableDriverEducation: flags.includes('classroom'),
       enableBlockchainPayments: flags.includes('treasury'),
+      bsvEnabled: true,
     };
     const expected = before.filter((href) => !(deadBell(role) && href === '/notifications'));
     const u = user();

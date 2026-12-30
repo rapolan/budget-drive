@@ -282,7 +282,7 @@ describe('Archive - sealed archive tab', () => {
     expect(screen.getByText(new RegExp(`sealed ${sealed}`))).toBeInTheDocument();
   });
 
-  it('shows "hash recorded - not yet anchored" for a sealed record with no ledger txid', async () => {
+  it('shows "hash recorded" for a sealed record, and nothing about anchoring (§23)', async () => {
     const { default: userEvent } = await import('@testing-library/user-event');
     (studentsApi.getArchiveWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
     (studentsApi.getArchived as ReturnType<typeof vi.fn>).mockResolvedValue({
@@ -292,7 +292,7 @@ describe('Archive - sealed archive tab', () => {
     renderArchivePage();
     await userEvent.click(screen.getByRole('tab', { name: /sealed archive/i }));
 
-    expect(await screen.findByText(/hash recorded - not yet anchored/i)).toBeInTheDocument();
+    expect(await screen.findByText('Hash recorded')).toBeInTheDocument();
   });
 
   it('restoring a sealed record is confirm-guarded and calls restore only after confirming', async () => {

@@ -94,14 +94,6 @@ function getBaseStyles(): string {
         background: #d1fae5;
         border-left: 4px solid #10b981;
       }
-      .bdp-notice {
-        background: #dbeafe;
-        border-left: 4px solid #3b82f6;
-        padding: 12px;
-        margin: 20px 0;
-        border-radius: 4px;
-        font-size: 12px;
-      }
     </style>
   `;
 }
@@ -176,12 +168,6 @@ export function generate24HourReminderEmail(lesson: LessonDetails, _recipientEma
 
         <p>See you tomorrow!<br>
         <strong>${config.from.name}</strong></p>
-
-        <div class="bdp-notice">
-          <strong>💎 Powered by Budget Drive Protocol (BDP)</strong><br>
-          This notification was sent using the BSV blockchain micropayment system.
-          Cost: 1 satoshi (~$0.0000005 USD) • Transparent • Scalable
-        </div>
       </div>
 
       <div class="footer">
@@ -220,9 +206,6 @@ If you need to cancel or reschedule, please contact us as soon as possible.
 See you tomorrow!
 ${config.from.name}
 ${config.from.email}
-
----
-Powered by Budget Drive Protocol (BDP) • 1 satoshi per notification
   `;
 
   return { subject, html, text };
@@ -289,7 +272,6 @@ export function generate1HourReminderEmail(lesson: LessonDetails, _recipientEmai
       <div class="footer">
         <p>${config.from.name}<br>
         Email: ${config.from.email}</p>
-        <p style="margin-top: 10px;">Powered by Budget Drive Protocol (BDP) • BSV Blockchain</p>
       </div>
     </body>
     </html>
@@ -406,12 +388,6 @@ export function generateBookingConfirmationEmail(lesson: LessonDetails, _recipie
 
         <p>Best regards,<br>
         <strong>${config.from.name}</strong></p>
-
-        <div class="bdp-notice">
-          <strong>💎 Powered by Budget Drive Protocol (BDP)</strong><br>
-          This booking generated a 5 satoshi fee on the BSV blockchain.
-          Transparent • Scalable • No middlemen
-        </div>
       </div>
 
       <div class="footer">
@@ -453,9 +429,6 @@ We're excited to help you on your journey to becoming a confident driver!
 Best regards,
 ${config.from.name}
 ${config.from.email}
-
----
-Powered by Budget Drive Protocol (BDP) • 5 sats per booking • BSV Blockchain
   `;
 
   return { subject, html, text };

@@ -3,6 +3,8 @@ import { PageHeader } from '@/components/common';
 import { useQuery } from '@tanstack/react-query';
 import { DollarSign, TrendingUp, Calendar, Award, AlertTriangle } from 'lucide-react';
 import { instructorsApi, feeFlagsApi } from '@/api';
+import { useTenant } from '@/contexts/TenantContext';
+import { isBsvOn } from '@/utils/bsv';
 
 /**
  * Read-only list of fee flags sourced from this instructor's lessons -
@@ -39,6 +41,7 @@ const OutstandingFeesForInstructor: React.FC<{ instructorId: string }> = ({ inst
 
 export const InstructorEarningsPage: React.FC = () => {
   const [selectedInstructorId, setSelectedInstructorId] = useState<string>('');
+  const bsvOn = isBsvOn(useTenant().settings);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
@@ -65,7 +68,7 @@ export const InstructorEarningsPage: React.FC = () => {
       {/* "Revenue from lessons", not "Earnings" (§72): these are lesson
           prices, not what the instructor is paid - a real pay
           calculation is a later PR. */}
-      <PageHeader title="Revenue from lessons" subtitle="Lesson revenue per instructor and Budget Drive Protocol fees" />
+      <PageHeader title="Revenue from lessons" subtitle="Lesson revenue per instructor" />
 
       {/* Filters */}
       <div className="page-card p-6">
@@ -157,7 +160,7 @@ export const InstructorEarningsPage: React.FC = () => {
               <p className="text-tx-muted">Loading earnings...</p>
             </div>
           ) : earnings ? (
-            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+            <div className={`grid gap-6 md:grid-cols-2 ${bsvOn ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
               {/* Total Lessons */}
               <div className="page-card p-6">
                 <div className="flex items-center justify-between">
@@ -184,8 +187,8 @@ export const InstructorEarningsPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* BDP Fees */}
-              <div className="page-card p-6">
+              {/* BDP Fees: always 0 while BSV is off (instructorService), so not shown (§23) */}
+              {bsvOn && <div className="page-card p-6">
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-sm font-medium text-tx-secondary">BDP Fees</p>
@@ -198,7 +201,7 @@ export const InstructorEarningsPage: React.FC = () => {
                   </div>
                   <TrendingUp className="h-12 w-12 text-status-warning-text" />
                 </div>
-              </div>
+              </div>}
 
               {/* Net Earnings */}
               <div className="rounded-lg bg-accent-soft p-6 shadow">
@@ -208,9 +211,7 @@ export const InstructorEarningsPage: React.FC = () => {
                     <p className="mt-2 text-3xl font-bold text-primary">
                       ${earnings.netEarnings.toFixed(2)}
                     </p>
-                    <p className="mt-1 text-xs text-tx-secondary">
-                      After BDP fees
-                    </p>
+                    {bsvOn && <p className="mt-1 text-xs text-tx-secondary">After BDP fees</p>}
                   </div>
                   <DollarSign className="h-12 w-12 text-primary" />
                 </div>
@@ -218,28 +219,9 @@ export const InstructorEarningsPage: React.FC = () => {
             </div>
           ) : null}
 
-          {/* Explanation */}
           {earnings && (
-            <div className="mt-6 rounded-lg bg-surface2 p-6">
-              <h3 className="mb-3 font-semibold text-tx-primary">
-                Budget Drive Protocol (BDP) Fee Model
-              </h3>
-              <div className="space-y-2 text-sm text-tx-secondary">
-                <p>
-                  <strong>Gross Earnings:</strong> Total amount from all completed lessons
-                </p>
-                <p>
-                  <strong>BDP Fees:</strong> Satoshi-level blockchain fees (5 sats per booking = ~$0.00000235 USD)
-                </p>
-                <p>
-                  <strong>Net Earnings:</strong> Amount instructor receives after tiny BDP fees
-                </p>
-                <p className="mt-4 rounded border-l-4 border-primary bg-status-info-bg p-3">
-                  <strong>Why satoshi-level fees?</strong> Unlike traditional platforms that charge
-                  10-30% commission, Budget Drive Protocol uses cost-based fees aligned with Craig Wright's
-                  Bitcoin philosophy. Instructors keep 99.999%+ of their earnings.
-                </p>
-              </div>
+            <div className="mt-6 rounded-lg bg-surface2 p-6 text-sm text-tx-secondary">
+              <strong>Gross Earnings:</strong> Total amount from all completed lessons
             </div>
           )}
 

@@ -634,6 +634,21 @@ The old script photographed steps that are gone. Pictures of the new form at six
 
 **Do not do this against a real/shared environment** — this test is about confirming the *refusal to start* and the *absence of a logged key*, not about actually running with BSV enabled. See `docs/ARCHITECTURE.md` §23.
 
+### 2.52a Nothing says BSV is on while it is off (fix/only-what-is-true)
+
+**Automated:**
+```bash
+cd backend && npx vitest run src/__tests__/onlyWhatIsTrue
+cd frontend && npx vitest run src/onlyWhatIsTrue.test.tsx
+```
+They render every email, the calendar file, and every page for each role, with BSV off and the school's old BSV switches on. The words looked for: blockchain, on-chain, BSV, satoshi, sats, MNEE, "Protocol (BDP)".
+
+**By hand** (`npm run local-env`, as the owner):
+- Settings → Features: no BSV part and no "Power User Mode" switch. The staff certificates switch and Calendar Sync are there.
+- Open `/treasury`: it goes to Home. More has no Treasury.
+- Revenue from lessons, pick an instructor: three tiles (lessons, gross, net) with the same amounts as before.
+- Vehicles: add two cars with only an owner, then edit each and save. **Pass:** both save. Give one a registration date, save, clear it, save: the date is gone.
+
 ### 2.53 Google Calendar sync for instructors
 
 **Requires one-time operator setup before this is runnable** — a Google Cloud OAuth client published to **"In production"** status (not left in "Testing," which issues refresh tokens that silently expire after 7 days), plus `GOOGLE_OAUTH_CLIENT_ID`/`GOOGLE_OAUTH_CLIENT_SECRET`/`GOOGLE_OAUTH_REDIRECT_URI`/`GOOGLE_OAUTH_STATE_SECRET`/`GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY` configured in the backend environment. See `docs/ARCHITECTURE.md` §29. **This full walkthrough has not yet been performed against a real Google account** — the steps below are what to run once setup is complete, not a confirmed-passing result.
@@ -2021,7 +2036,7 @@ TZ=UTC TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwawa
 
 **Proof:** with main's `instructorService.ts`/`instructorController.ts`, all 6 fail with a 500 caused by `relation "treasury_transactions" does not exist`.
 
-**Manual:** on a freshly migrated database (e.g. `npm run local-env`), open `/instructor-earnings` and pick an instructor. **Pass:** the four tiles load, with "BDP Fees" showing $0.00000000 and Net equal to Gross.
+**Manual:** on a freshly migrated database (e.g. `npm run local-env`), open `/instructor-earnings` and pick an instructor. **Pass:** the tiles load (while BSV is off there is no "BDP Fees" tile, §2.52a) and Net equal to Gross.
 
 ### 2.97 Student delete never destroys records (fix/student-delete-safe)
 

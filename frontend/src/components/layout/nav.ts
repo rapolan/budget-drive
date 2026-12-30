@@ -17,6 +17,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { Tenant, TenantSettings, TenantType } from '@/types';
+import { isBsvOn } from '@/utils/bsv';
 
 /**
  * Every page in the menus, once (docs/ARCHITECTURE.md section 103). The rail,
@@ -34,6 +35,8 @@ export interface NavItem {
   group: NavGroup;
   /** Shown only while the school has this switched on. */
   featureFlag?: FeatureFlag;
+  /** Shown only while BSV is on at the server (§23). */
+  needsBsv?: boolean;
   /** Absent: both kinds of tenant. */
   tenantTypes?: TenantType[];
   /** Absent: every role. */
@@ -68,7 +71,7 @@ const OFFICE_PAGES: NavItem[] = [
   { name: 'Payments', href: '/payments', icon: CreditCard, roles: OFFICE_ROLES, group: 'financial' },
   // Section 73: staff see their own requests; owner/admin what waits.
   { name: 'Approvals', href: '/approvals', icon: Users, roles: OFFICE_ROLES, group: 'financial' },
-  { name: 'Treasury', href: '/treasury', icon: Coins, featureFlag: 'enableBlockchainPayments', roles: ADMIN_ROLES, group: 'financial' },
+  { name: 'Treasury', href: '/treasury', icon: Coins, featureFlag: 'enableBlockchainPayments', needsBsv: true, roles: ADMIN_ROLES, group: 'financial' },
 
   { name: 'Notifications', href: '/notifications', icon: Bell, roles: OFFICE_ROLES, group: 'communication' },
   { name: 'Notification History', href: '/notification-history', icon: History, tenantTypes: ['school'], roles: OFFICE_ROLES, group: 'communication' },
@@ -114,7 +117,8 @@ export function frameNav({ role, tenantType, settings }: Who, place: 'rail' | 'b
     (page) =>
       (!page.tenantTypes || page.tenantTypes.includes(tenantType)) &&
       (!page.roles || page.roles.includes(role ?? '')) &&
-      (!page.featureFlag || settings?.[page.featureFlag] === true)
+      (!page.featureFlag || settings?.[page.featureFlag] === true) &&
+      (!page.needsBsv || isBsvOn(settings))
   );
   if (role === 'instructor') return { main: pages, rest: [] };
 

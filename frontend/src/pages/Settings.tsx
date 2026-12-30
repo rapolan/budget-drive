@@ -7,6 +7,7 @@ import React, { useState } from 'react';
 import { PageHeader } from '@/components/common';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTenant } from '@/contexts/TenantContext';
+import { isBsvOn } from '@/utils/bsv';
 import { useAuth } from '@/contexts/AuthContext';
 import { tenantsApi, schedulingApi } from '@/api';
 import { Settings as SettingsIcon, Sparkles, Bell, Palette, Info, Calendar, Users } from 'lucide-react';
@@ -1317,9 +1318,10 @@ const SchedulingSettings: React.FC = () => {
 };
 
 /**
- * Features Settings Tab
+ * The BSV part of Features, with its switch. Only while BSV is on at the
+ * server (docs/ARCHITECTURE.md §23).
  */
-const FeaturesSettings: React.FC = () => {
+const PowerModeSetting: React.FC = () => {
   const { settings, refreshSettings } = useTenant();
   const [message, setMessage] = useState<SaveMessage>(null);
 
@@ -1347,14 +1349,7 @@ const FeaturesSettings: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-lg font-semibold text-tx-primary">Feature Toggles</h2>
-        <p className="mt-1 text-sm text-tx-muted">
-          Enable or disable optional features for your school
-        </p>
-      </div>
-
+    <>
       {/* Success/Error Message */}
       {message && (
         <div
@@ -1440,6 +1435,26 @@ const FeaturesSettings: React.FC = () => {
           </p>
         </div>
       </div>
+    </>
+  );
+};
+
+/**
+ * Features Settings Tab
+ */
+const FeaturesSettings: React.FC = () => {
+  const { settings } = useTenant();
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-lg font-semibold text-tx-primary">Feature Toggles</h2>
+        <p className="mt-1 text-sm text-tx-muted">
+          Enable or disable optional features for your school
+        </p>
+      </div>
+
+      {isBsvOn(settings) && <PowerModeSetting />}
 
       <StaffIssueCertificatesSetting />
 
