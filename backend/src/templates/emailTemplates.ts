@@ -1,4 +1,5 @@
 import { getEmailConfig } from '../config/email';
+import { lessonKindWords } from '../utils/lessonKindWords';
 import { coerceFiniteNumber, coerceWholeMinutes } from '../utils/numericCoercion';
 
 interface LessonDetails {
@@ -149,7 +150,7 @@ export function generate24HourReminderEmail(lesson: LessonDetails, _recipientEma
           </div>
           <div class="detail-row">
             <span class="detail-label">📚 Lesson Type:</span>
-            <span class="detail-value">${lesson.lessonType}</span>
+            <span class="detail-value">${lessonKindWords(lesson.lessonType)}</span>
           </div>
           ${lesson.vehicleInfo ? `
           <div class="detail-row">
@@ -204,7 +205,7 @@ LESSON DETAILS:
 - Time: ${lesson.lessonTime}
 - Duration: ${durationMinutes} minutes
 - Instructor: ${lesson.instructorName}
-- Lesson Type: ${lesson.lessonType}
+- Lesson Type: ${lessonKindWords(lesson.lessonType)}
 ${lesson.vehicleInfo ? `- Vehicle: ${lesson.vehicleInfo}` : ''}
 
 Please arrive 5-10 minutes early for a pre-lesson briefing.
@@ -371,7 +372,7 @@ export function generateBookingConfirmationEmail(lesson: LessonDetails, _recipie
           </div>
           <div class="detail-row">
             <span class="detail-label">📚 Lesson Type:</span>
-            <span class="detail-value">${lesson.lessonType}</span>
+            <span class="detail-value">${lessonKindWords(lesson.lessonType)}</span>
           </div>
           ${lesson.vehicleInfo ? `
           <div class="detail-row">
@@ -434,7 +435,7 @@ LESSON DETAILS:
 - Time: ${lesson.lessonTime}
 - Duration: ${durationMinutes} minutes
 - Instructor: ${lesson.instructorName}
-- Lesson Type: ${lesson.lessonType}
+- Lesson Type: ${lessonKindWords(lesson.lessonType)}
 ${lesson.vehicleInfo ? `- Vehicle: ${lesson.vehicleInfo}` : ''}
 ${formattedCost ? `- Cost: ${formattedCost}` : ''}
 
@@ -499,7 +500,7 @@ export function generateCancellationEmail(lesson: LessonDetails, _recipientEmail
           </div>
           <div class="detail-row">
             <span class="detail-label">📚 Lesson Type:</span>
-            <span class="detail-value">${lesson.lessonType}</span>
+            <span class="detail-value">${lessonKindWords(lesson.lessonType)}</span>
           </div>
         </div>
 
@@ -539,7 +540,7 @@ CANCELLED LESSON DETAILS:
 - Date: ${lesson.lessonDate}
 - Time: ${lesson.lessonTime}
 - Instructor: ${lesson.instructorName}
-- Lesson Type: ${lesson.lessonType}
+- Lesson Type: ${lessonKindWords(lesson.lessonType)}
 
 ${reason ? `Reason for cancellation: ${reason}` : ''}
 
