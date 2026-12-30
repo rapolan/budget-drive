@@ -152,6 +152,14 @@ router.put(
   studentController.updateStudent
 );
 
+// "Mark as contacted" (§108): the contact and the no-show alerts in one press.
+router.post(
+  '/students/:id/contacted',
+  validateUUID('id'),
+  officeWrite,
+  studentController.markContacted
+);
+
 // Permanently delete a student - HARD delete, allowed only for a student
 // with no history at all; anyone with lesson/payment/certificate/etc.
 // records gets a 409 and must be archived instead (docs/ARCHITECTURE.md

@@ -20,11 +20,11 @@ import type {
   StudentStepFields,
 } from '../types';
 import { createLogger } from '../utils/logger';
-import { resolveTenantTimezone, tenantLocalDateSql, tenantToday, zonedWallClockToUtc } from '../utils/tenantTime';
+import { addTenantDays, resolveTenantTimezone, tenantLocalDateSql, tenantToday, zonedWallClockToUtc } from '../utils/tenantTime';
 import { countsAsDrivingSql } from '../utils/drivingLessons';
 import { isUpcomingSql } from '../utils/upcomingLessons';
 import { dateOnly } from '../utils/instructorStudentView';
-import { LessonFacts, NextStepResult, nextStepFor, NO_LESSONS } from '../utils/studentNextStep';
+import { contactedLately, LessonFacts, NextCall, nextCallOf, NextStepFacts, NextStepResult, nextStepFor, NO_LESSONS } from '../utils/studentNextStep';
 import { poolQueryable } from './balanceService';
 import { studentLifecycleSql } from './closeOutRecords';
 import { getStudentsWithActiveNoShowAlert } from './dashboardService';
@@ -61,6 +61,9 @@ export interface StudentOverview {
   counts: StudentOverviewCounts;
 }
 
+/** The step, and the day they were contacted while the 7 days run (§108). */
+type StepNow = NextStepResult & { contactedOn: string | null };
+
 /** What the sorts need, also for a student not fully loaded yet. */
 interface Entry {
   id: string;
@@ -71,7 +74,7 @@ interface Entry {
   lastCompleted: string | null;
   percentComplete: number;
   student?: Student;
-  step?: NextStepResult;
+  step?: StepNow;
   nextLesson?: StudentNextLesson | null;
 }
 
@@ -308,14 +311,14 @@ async function loadStepFacts(tenantId: string, { instructor }: OverviewViewer, s
     alerts.map((a) => [a.studentId, { notificationId: a.notificationId, date: dateOnly(a.noShowDate)! }])
   );
 
-  const stepOf = (student: Student): NextStepResult | undefined => {
+  const factsOf = (student: Student): NextStepFacts | undefined => {
     if (student.lifecycleStatus !== 'active') return undefined;
     const { activeEnrollment: btw, deEnrollment: de, progress } = student;
     const fee =
       !instructor && student.hasOutstandingFee
         ? { amount: Number(student.outstandingFeeAmount), since: feeDays.get(student.id) ?? today }
         : null;
-    return nextStepFor({
+    return {
       today,
       todayStart,
       hasBirthDate: instructor ? true : !!student.dateOfBirth,
@@ -341,7 +344,22 @@ async function loadStepFacts(tenantId: string, { instructor }: OverviewViewer, s
       owed: instructor ? 0 : (student.balance?.owed ?? 0),
       fee,
       noShowFollowUp: alertOf.get(student.id)?.date ?? null,
-    });
+    };
+  };
+  const stepOf = (student: Student): StepNow | undefined => {
+    const now = factsOf(student);
+    if (!now) return undefined;
+    return { ...nextStepFor(now), contactedOn: contactedLately(now) ? tenantToday(timezone, new Date(now.lastContactedAt!)) : null };
+  };
+  /** When they are to call again if nothing else happens (§108). */
+  const nextCall = (student: Student): NextCall | null => {
+    const now = factsOf(student);
+    return now
+      ? nextCallOf(now, (days) => {
+          const day = addTenantDays(today, days, timezone);
+          return { today: day, todayStart: zonedWallClockToUtc(day, '00:00', timezone) };
+        })
+      : null;
   };
 
   /** An instructor sees their own lessons only. */
@@ -351,7 +369,7 @@ async function loadStepFacts(tenantId: string, { instructor }: OverviewViewer, s
   };
 
   /** The step fields of a row. Only an active student has a step. */
-  const fieldsOf = (id: string, step: NextStepResult | undefined): StudentStepFields => ({
+  const fieldsOf = (id: string, step: StepNow | undefined): StudentStepFields => ({
     nextStep: step?.nextStep ?? null,
     attention: step?.attention ?? false,
     reason: step?.reason ?? null,
@@ -360,9 +378,11 @@ async function loadStepFacts(tenantId: string, { instructor }: OverviewViewer, s
     scheduledLessons: lessonFacts.get(id)?.scheduled ?? 0,
     scheduledDrivingLessons: lessonFacts.get(id)?.drivingScheduled ?? 0,
     noShowAlert: alertOf.get(id) ?? null,
+    // An instructor doesn't hear whom the office called.
+    ...(!instructor && { contactedOn: step?.contactedOn ?? null }),
   });
 
-  return { timezone, lessonFacts, alertOf, stepOf, nextLessonOf, fieldsOf };
+  return { timezone, lessonFacts, alertOf, stepOf, nextCall, nextLessonOf, fieldsOf };
 }
 
 /** Of an instructor, or of the school. */
@@ -388,6 +408,18 @@ export async function getOverviewOfStudent(
     loadCanDelete(tenantId, viewer, [studentId]),
   ]);
   return { student, step: { ...fieldsOf(studentId, stepOf(student)), ...canDeleteOf(studentId) } };
+}
+
+/**
+ * Is the student still to call, and if not, when again (§108)? By the rule of
+ * the page. null: not in this school (any more).
+ */
+export async function whenToCall(tenantId: string, studentId: string): Promise<{ onList: boolean; back: NextCall | null } | null> {
+  const student = (await loadStudents(tenantId, {}, { ids: [studentId] })).find((s) => s.id === studentId);
+  if (!student) return null;
+  const { stepOf, nextCall } = await loadStepFacts(tenantId, {}, studentId);
+  const onList = stepOf(student)?.nextStep === 'call';
+  return { onList, back: onList ? null : nextCall(student) };
 }
 
 export async function getStudentOverview(

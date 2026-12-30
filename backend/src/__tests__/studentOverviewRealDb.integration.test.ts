@@ -660,7 +660,7 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
     const rows = await everyPage(big, '', 100);
     expect(rows).toHaveLength(byId.size);
     for (const row of rows) {
-      const { nextStep: _1, attention: _2, reason: _3, nextLesson: _4, group: _5, noShowAlert: _6, scheduledLessons: _7, scheduledDrivingLessons: _8, canDelete: _9, ...rest } = row;
+      const { nextStep: _1, attention: _2, reason: _3, nextLesson: _4, group: _5, noShowAlert: _6, scheduledLessons: _7, scheduledDrivingLessons: _8, canDelete: _9, contactedOn: _10, ...rest } = row;
       expect(rest).toEqual(byId.get(row.id));
     }
   });
@@ -670,7 +670,7 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
     const res = await get(big, '?page=1&limit=50&status=active');
     expect(Object.keys(res.body).sort()).toEqual(['data', 'pagination', 'statusCounts', 'success']);
     expect(res.body.data).toHaveLength(50);
-    for (const field of ['nextStep', 'attention', 'reason', 'nextLesson', 'group', 'noShowAlert', 'scheduledLessons', 'scheduledDrivingLessons']) {
+    for (const field of ['nextStep', 'attention', 'reason', 'nextLesson', 'group', 'noShowAlert', 'scheduledLessons', 'scheduledDrivingLessons', 'contactedOn']) {
       expect(res.body.data[0]).not.toHaveProperty(field);
     }
     const created = res.body.data.map((r: Row) => r.createdAt as string);

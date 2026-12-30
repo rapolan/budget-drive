@@ -165,8 +165,8 @@ const start = () => ({
   beside: {} as Record<string, object>,
   /** Holds a request back until it settles. */
   holdWhen: (() => undefined) as (call: string, query: Record<string, string>) => Promise<void> | undefined,
-  /** What a save changes: "METHOD /path" to what the server then does. */
-  after: {} as Record<string, (body: any) => void>,
+  /** What a save changes: "METHOD /path" to what the server then does, and answers. */
+  after: {} as Record<string, (body: any) => unknown>,
   calls: [] as { call: string; query: Record<string, string>; body: any }[],
   refused: [] as string[],
 });
@@ -242,8 +242,7 @@ const adapter: AxiosAdapter = async (config) => {
     });
   }
   if (school.after[called]) {
-    school.after[called](body);
-    return done({});
+    return done(school.after[called](body) ?? {});
   }
   if (called in school.answers) {
     const answer = school.answers[called];

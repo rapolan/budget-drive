@@ -6,6 +6,7 @@
 import { Request, Response } from 'express';
 import { asyncHandler } from '../middleware/errorHandler';
 import * as studentService from '../services/studentService';
+import * as studentContactService from '../services/studentContactService';
 import * as studentOverviewService from '../services/studentOverviewService';
 import * as pageNumbersService from '../services/pageNumbersService';
 import * as studentGuardianService from '../services/studentGuardianService';
@@ -312,6 +313,17 @@ export const updateStudent = asyncHandler(async (req: Request, res: Response) =>
     data: student,
     message: 'Student updated successfully',
   });
+});
+
+/**
+ * @route   POST /api/v1/students/:id/contacted
+ * @desc    The office spoke to them: saves the contact and closes their
+ *          no-show alerts, both or neither (docs/ARCHITECTURE.md §108)
+ * @access  Private (owner, admin, staff)
+ */
+export const markContacted = asyncHandler(async (req: Request, res: Response) => {
+  const when = await studentContactService.markContacted(getTenantId(req), req.params.id, req.user?.userId);
+  res.json({ success: true, data: when, message: 'Student marked as contacted' });
 });
 
 /**

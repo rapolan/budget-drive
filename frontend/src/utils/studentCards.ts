@@ -4,7 +4,7 @@
  * here, for the cards, the list and the Call panel. Nothing is worked out
  * again: not the step, not the balance, not the progress.
  */
-import type { OverviewStudent, StudentNextStep, StudentReason } from '@/api/students';
+import type { Contacted, OverviewStudent, StudentNextStep, StudentReason } from '@/api/students';
 import type { FeeFlagHistoryEntry } from '@/api/feeFlags';
 import type { Lesson, Student, RingProgress } from '@/types';
 import { calculateAge } from './age';
@@ -276,13 +276,30 @@ export function completedWords({ progress, deEnrollment }: OverviewStudent, prog
   return { title: deEnrollment?.deDeliveryMode === 'online' ? online : 'All class days attended', of: 'Driver education' };
 }
 
-/** After marking as contacted: what still keeps the reason there. */
-export const contactedWords = (student: OverviewStudent): string =>
-  student.noShowAlert
-    ? 'Marked as contacted. Dismiss the no-show follow-up too to take this student off the list.'
-    : student.reason?.code === 'permit_expired'
-      ? 'Marked as contacted. This student stays on the list until the permit date is updated.'
-      : 'Marked as contacted.';
+/** Nothing more to press for the rest of the 7 days, unless they missed a lesson since (§108). */
+export const mayMarkContacted = ({ contactedOn, noShowAlert }: OverviewStudent): boolean => !contactedOn || Boolean(noShowAlert);
+
+/** Why to call: "No-show Dec 24". An expired permit stays, so it also says what was done: "Permit expired Dec 12. Contacted today." */
+export function callWords({ reason, contactedOn, noShowAlert }: OverviewStudent, today: string): string {
+  if (!reason) return '';
+  const why = reasonWords(reason, today);
+  if (reason.code !== 'permit_expired') return why;
+  if (noShowAlert) return `${why}. ${reasonWords({ code: 'no_show', date: noShowAlert.date }, today)}.`;
+  if (!contactedOn) return why;
+  const on = contactedOn === today ? 'today' : contactedOn === addCalendarDays(today, -1) ? 'yesterday' : dayWords(contactedOn, today);
+  return `${why}. Contacted ${on}.`;
+}
+
+/** After "Mark as contacted": what comes next, as the server worked it out, and nothing when nothing does. */
+export function contactedMessage(student: OverviewStudent, answer: Contacted, today: string): string {
+  const name = student.firstName || student.fullName;
+  const saved = `${name} marked as contacted.`;
+  if (answer?.onList) return `${saved} ${name} stays on the list until the permit date is updated.`;
+  if (!answer?.back) return saved;
+  const back = `${name} is back on the list on ${dayWords(answer.back.date, today)}.`;
+  // An expired permit asks for a call whether a lesson is booked or not.
+  return answer.back.reason === 'permit_expired' ? `${saved} The permit runs out, so ${back}` : `${saved} If no lesson is booked, ${back}`;
+}
 
 /** Whose guardians to show with their numbers. Without a birth date: also. */
 export const mayHaveGuardians = (student: Student, today: string): boolean => (calculateAge(student.dateOfBirth, today) ?? 0) < 18;

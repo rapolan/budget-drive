@@ -210,7 +210,7 @@ Work through these in order — later steps assume earlier ones passed. Use the 
 
 **Also check, short lessons:** three 90-minute lessons for a minor, all `completed`: "4.5 of 6 hours", "3 lessons done, 1 to go", and no Finish (ARCHITECTURE.md §122).
 
-**Also check — no-show follow-up:** Mark a scheduled lesson as `no_show` (via its lesson actions). Home's "Needs you" should show a "No-show follow-up" row for that student, with a Dismiss button. Dismissing it removes the row. Separately, booking that student a new lesson should also clear the alert automatically (refresh the Dashboard to confirm) without needing to dismiss it manually.
+**Also check — no-show follow-up:** Mark a scheduled lesson as `no_show` (via its lesson actions). Home's "Needs you" should show a "No-show follow-up" row for that student, with a Dismiss button. Dismissing it removes the row. So does "Mark as contacted" on the student's page (§2.149). Separately, booking that student a new lesson should also clear the alert automatically (refresh the Dashboard to confirm) without needing to dismiss it manually.
 
 **Also check — completion:** Use the "Mark program complete" action (requires a non-empty reason) on any student. The student's status becomes `completed` and they still appear in bookable lists. This is a manual admin decision — there is no automatic hours-threshold completion.
 
@@ -4239,11 +4239,27 @@ It sets the pictures' day of 18 lessons with the school's clock in the morning, 
 **By hand** (local fake data, more than 50 active students):
 1. Open Students. **Pass looks like:** cards, amber ones first, and at 1366x768 three rows of four.
 2. Click "To pay". **Pass looks like:** the list has as many students as the number on the button.
-3. Press **Call** on a no-show. **Pass looks like:** for a minor the guardian's number is first. Mark as contacted, then dismiss the follow-up: the card moves without a reload.
+3. Press **Call** on a no-show. **Pass looks like:** for a minor the guardian's number is first, and there is no "Dismiss". Press "Mark as contacted": the panel closes, the card moves without a reload, and a message says when the student is back on the list.
 4. Press **Pay**, record the full amount, Done. **Pass looks like:** the card is under "On track" and says "Paid".
 5. Press **Finish**. **Pass looks like:** nothing happens until you confirm.
 6. Choose List, leave the page and come back. **Pass looks like:** still the list. On a phone there is no switch, only cards.
 7. Click anywhere else on a card, close the student. **Pass looks like:** the same place on the page.
+
+**"Mark as contacted" clears the notice (fix/contacted-clears-notice)**
+
+`cd backend && TZ=UTC TEST_DATABASE_URL=... npx vitest run studentContactedRealDb`: a no-show 0, 3 and 13 days ago with no, one and two alerts, before and after the 7 days, with a lesson booked; the other reasons; expired permit; unpaid fee; a save that fails halfway saves nothing; another school, viewer and instructor; around midnight and the clock change in Los Angeles. With the old button 20 of the 31 fail.
+
+In a real browser, on a local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env -- --keep`). It **writes**, and puts its own ten fake students back before each test (`contacted-fill.sql`):
+
+```bash
+cd frontend && PGPASSWORD=<your local password> npx playwright test -c playwright.contacted.config.ts --trace off
+```
+
+**Pass looks like:** 75 passed: owner, admin and staff at 390 and 1366px, each press compared with the database.
+
+By hand:
+1. Mark a lesson as a no-show and open that student. Press "Mark as contacted" once. **Pass looks like:** the amber line is gone, also after a reload, and the student is gone from "Follow up" and from Home.
+2. Do the same for a student with an expired permit. **Pass looks like:** "Permit expired … Contacted today." without a button, also after a reload.
 
 ---
 
@@ -4255,7 +4271,7 @@ It sets the pictures' day of 18 lessons with the school's clock in the morning, 
 
 **Automated, frontend:** `cd frontend && npx vitest run src/pages/Students.cards src/components/students/StudentModal`
 
-- A double click sends one request for "Confirm complete" (all three places), "Mark as contacted" and "Dismiss no-show follow-up", and after a failed request the button works again. Both clicks are sent inside one `act`, before React redraws: with two separate clicks the old code passes too.
+- A double click sends one request for "Confirm complete" (all three places), "Mark as contacted" and "Dismiss no-show follow-up" (from the "…" menu), and after a failed request the button works again. Both clicks are sent inside one `act`, before React redraws: with two separate clicks the old code passes too.
 
 **By hand** (local fake data, as owner):
 1. Open Students in two tabs. In both, press **Finish** on the same student, so both ask to confirm. Confirm in the first, then in the second. **Pass looks like:** both close without an error, and the completion on the student's Enrollments tab is still the first one.

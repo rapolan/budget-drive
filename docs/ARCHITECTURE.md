@@ -121,7 +121,7 @@ Progress is derived live, never stored as a running total. `enrollments` has no 
 - **Completion**: `enrollments.completed`/`completed_at`/`completed_by`/`completion_reason` are the sole source of truth for program completion on that enrollment — not an hours-threshold auto-derivation. `POST /api/v1/enrollments/:id/complete` sets these columns and computes `completion_hash` (see §12). The minor-needs-guardian gate (§8) still evaluates against the **person**, resolved from the enrollment's `student_id`.
 - **Reopen is a guarded write**, not a plain undo: `POST /api/v1/enrollments/:id/reopen` requires a non-empty `reason` in the body and is restricted to `owner`/`admin` roles (`requireRole`). It records `reopened_at`/`reopened_by`/`reopened_reason` — a new event, not an erasure — and deliberately never clears `completion_hash`, since the historical fact "a completion occurred" must survive a later reopen. It returns `certificateExists: boolean` (a lookup against `certificates.student_id` — see the TODO in §11 on why this is person-scoped, not yet enrollment-scoped) so the caller can warn the user; the endpoint itself does not touch the certificate row.
 - **Read-path attachment**: every student list/detail read (`getAllStudents`, `getStudentById`, `getStudentsByInstructor`) attaches a `progress` object derived from that student's **active** `driver_training` enrollment, via one batched query (not N+1). A student with no active `driver_training` enrollment (their prior one completed and no new one has started — a legitimate, common state, not an error) gets `progress: undefined`; `StudentProgressBar` renders "No active enrollment" for it, distinct from the zero-progress state.
-- **Notifications**: the `notifications` table (fully defined in the baseline schema, previously unused) is now live. `backend/src/services/notificationService.ts` creates a `follow_up_due` notification when a lesson is marked `no_show`, auto-dismissed when that student's next lesson is booked. `backend/src/services/dashboardService.ts` — the first dedicated backend aggregation service — joins `lessons.status='no_show'` against active notifications to surface a no-show follow-up alert list.
+- **Notifications**: the `notifications` table (fully defined in the baseline schema, previously unused) is now live. `backend/src/services/notificationService.ts` creates a `follow_up_due` notification when a lesson is marked `no_show`, auto-dismissed when that student's next lesson is booked, or when the office marks the student as contacted (§108). `backend/src/services/dashboardService.ts` — the first dedicated backend aggregation service — joins `lessons.status='no_show'` against active notifications to surface a no-show follow-up alert list.
 - **New endpoints**: `POST /api/v1/enrollments/:id/complete`, `POST /api/v1/enrollments/:id/reopen`, `GET /api/v1/dashboard/no-show-alerts`, `POST /api/v1/dashboard/alerts/:notificationId/dismiss`.
 
 ---
@@ -4524,7 +4524,7 @@ The same for money: one line in `audit_log` for each event, on the same client a
 
 | | Step | When |
 |---|---|---|
-| 1 | call, attention | what `studentNeedsFollowup` finds (permit expired, no lesson 7 days after enrolling (not once every hour was done at another school, §123), a cancelled lesson or no-show in the last 14 days with nothing new, 14 to 60 days without a lesson; 7 days' grace after "contacted"), or a no-show follow-up nobody dismissed |
+| 1 | call, attention | what `studentNeedsFollowup` finds (permit expired, no lesson 7 days after enrolling (not once every hour was done at another school, §123), a cancelled lesson or no-show in the last 14 days with nothing new, 14 to 60 days without a lesson; 7 days' grace after "contacted", which an expired permit doesn't get), or an open no-show alert |
 | 2 | pay, attention | an unpaid fee, or money owed with a lesson today or already taken |
 | 3 | book | active behind-the-wheel program, no upcoming driving lesson (§121) |
 | 4 | pay | money owed, only upcoming lessons |
@@ -4538,6 +4538,29 @@ The same for money: one line in `audit_log` for each event, on the same client a
 - **Money** is `student.balance` from `balanceService` and the outstanding fee, never worked out here. `balance.unknown` gives no pay step of its own.
 
 `computeStudentStatus` (`frontend/src/utils/studentStatus.ts`) still serves Home and the student's record. `backend/src/__tests__/fixtures/nextStepCases.json` is **one table of cases that runs against both**. Change a follow-up or quiet rule in both, and in the table, or CI fails.
+
+### "Mark as contacted" (fix/contacted-clears-notice)
+
+**Before:** a no-show makes two reminders: the lesson itself, and an alert in `notifications`. "Mark as contacted" quieted only the first, so rule 1 still answered "call" and the notice stayed. After a reload the button was back, as if nothing was saved.
+
+**Now** one press does both. `POST /api/v1/students/:id/contacted`, no body, office only (owner, admin, staff). `studentContactService.ts` saves `last_contacted_at` (the server's clock) and closes every open no-show alert of that student, in one transaction: both or neither. A no-show marked later makes a new alert.
+
+It answers `{ onList, back }`:
+
+| | |
+|---|---|
+| `onList: true` | still to call: the permit is expired |
+| `back: { date, reason }` | the first day `nextStepFor` answers "call" again if nothing else happens. `nextCallOf` asks the rule itself for each of the next 14 school days, so the message can't say another day than the page |
+| `back: null` | nobody comes back in that time, for example because a lesson is booked |
+| `data: null` | saved, but the day couldn't be worked out. The page then leaves that sentence out |
+
+- **The day.** The 7 days are measured at the start of the school's day. Contacted on December 30 in the afternoon, a student is back on January 7: at the start of January 6 it is not 7 days yet.
+- **`contactedOn`** on a row of the overview and on the student's page is the school's day of the contact, while the 7 days run; otherwise `null`. An instructor's rows don't have it.
+- **An expired permit** stays, because a call doesn't solve it. The line says "Permit expired Dec 12. Contacted today." without a button for the rest of the 7 days. A no-show since then brings the button back, and the line names both.
+- **Dismissing alone** is left where nothing else is offered: Home, and "No-show follow-up" in the "…" menu (§126).
+- **Not changed:** `PUT /students/:id` still takes `lastContactedAt`, for a page that was open before the update; it closes no alert. A contact writes no line in `audit_log`, as before.
+
+Pictures: [phone](screenshots/contacted-phone-before-after.webp), [laptop](screenshots/contacted-laptop-before-after.webp).
 
 ### `GET /api/v1/students/overview`
 
@@ -4555,7 +4578,7 @@ Read-only. Same roles as `GET /students`, which is unchanged. An instructor gets
 
 Anything else is a 400, as is `step` or `group` with a status other than active. `step=pay` from a role that sees no money is a 403.
 
-A row is the row of `GET /students` plus `nextStep`, `attention`, `reason`, `nextLesson`, `group`, `noShowAlert`, `scheduledLessons` and `scheduledDrivingLessons` (of those, the ones that count as driving, §121). `counts` has the lifecycle, `toBook`, `toPay` (`null` without money), `followUp` and the group sizes. They count the whole school, not the page; all but the group sizes follow only `program`, the group sizes follow every filter.
+A row is the row of `GET /students` plus `nextStep`, `attention`, `reason`, `nextLesson`, `group`, `noShowAlert`, `contactedOn` (above), `scheduledLessons` and `scheduledDrivingLessons` (of those, the ones that count as driving, §121). `counts` has the lifecycle, `toBook`, `toPay` (`null` without money), `followUp` and the group sizes. They count the whole school, not the page; all but the group sizes follow only `program`, the group sizes follow every filter.
 
 Order: call then pay with attention, each by the oldest reason; then book, pay, add, finish; On track by next lesson; Quiet by name. Always the id last, so no student is skipped or repeated between pages. "Today" comes from `tenantTime.ts`.
 
@@ -4668,7 +4691,7 @@ The student as above, and with `useStudentParts` (`components/students/page/useS
 | | |
 |---|---|
 | `components/students/overview/useStudentForms.tsx` | every form and dialog of a student, one at a time, and what is in the "…" menu (`menuFor`; the menu itself is `StudentMenu`, §126) |
-| `hooks/useFollowUp.ts` | "Mark as contacted" and "Dismiss no-show follow-up", one request each |
+| `hooks/useFollowUp.ts` | "Mark as contacted", which closes the no-show alerts too, and "Dismiss no-show follow-up", one request each. It remembers nothing: whether somebody was contacted is `contactedOn` of the student (§108) |
 | `utils/studentCards.ts` | the ring, the balance, the reason, the days: the same words as on the cards. New: `whoWords`, `balanceWords`, `unpaidFeeWords`, `lessonToBook`. Counted hours have a line of their own (§122) |
 | `utils/balanceText.ts` | `creditCanBeRefunded`, `debtCanBeWrittenOff`, also used by the Balance box |
 
@@ -4679,6 +4702,8 @@ The student as above, and with `useStudentParts` (`components/students/page/useS
 From 1024px: a glass card with the name and three answers (next lesson, balance, who to call), then two columns with every part open. Below it: the three answers, then a row per part with a short answer. A row opens its part over the whole screen (`useBackCloses`), and the phone's Back closes it.
 
 On a phone "Take payment" and "Book a lesson" take the place of the usual bottom bar. A page asks for that with `PageBar` and `PageCorner` (`layout/pageBar.tsx`, `layout/pageFrame.ts`); the usual bar and avatar come back when the page goes. An archived student has neither button, so the usual bar stays.
+
+The amber line above the answers says why to call, with one button, "Mark as contacted" (§108). A viewer sees the reason only. What was saved, and when the student is back, is a message on the screen for 8 seconds, the same from the Call panel.
 
 Who to call is the primary guardian for a minor and the student for an adult. Without a birth date nobody knows, so it is the student.
 
@@ -5420,7 +5445,7 @@ A part with nothing in it isn't drawn.
 | Leaving | "Drop student" (§67), "Delete" (owner, admin, and `canDelete`) |
 
 - **Nothing is saved from the menu.** Every button opens the panel or dialog that existed. The menu gives the focus back to the dots first, so whatever opens next gives it back there too.
-- **"No-show follow-up"** opens the Call panel with "Dismiss no-show follow-up". It took the place of "Call, text or email" for that one thing. It is there for owner, admin and staff when there is a follow-up and Call isn't the next step; when it is, the button is in the Call panel and on the student's page.
+- **"No-show follow-up"** opens the Call panel with "Dismiss no-show follow-up". It took the place of "Call, text or email" for that one thing. It is there for owner, admin and staff when there is a follow-up and Call isn't the next step; when it is, "Mark as contacted" in the Call panel and on the student's page closes the alert too (§108).
 - **Calling** is `tel:`, `sms:` and `mailto:`, as in the Call panel. On a laptop the number is large and can be selected, with "Copy"; a refusal by the browser is said in words.
 - Guardians are asked for when the menu opens, by the student's id, so one student's menu can't show another's people. The student's own row doesn't wait for them.
 

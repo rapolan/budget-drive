@@ -36,7 +36,7 @@ import type { Lesson } from '@/types';
 import { notCounted } from '@/utils/lessonKind';
 import { canReschedule, longDay, stateOn } from '@/utils/lessonsCalendar';
 import { creditCanBeRefunded, debtCanBeWrittenOff } from '@/utils/balanceText';
-import { cardView, isMinor, programWords, reasonWords, whoWords, type Viewer } from '@/utils/studentCards';
+import { cardView, isMinor, programWords, whoWords, type Viewer } from '@/utils/studentCards';
 import { homeAddress } from '@/utils/studentPickupAddress';
 import { DEFAULT_TENANT_TIMEZONE, toDateOnlyString } from '@/utils/timeFormat';
 import { needsTurning18Alert } from '@/utils/turning18';
@@ -345,7 +345,7 @@ const Loaded: React.FC<Pick<StudentRecordProps, 'back' | 'beside' | 'onDeleted'>
     />
   );
   const attention = student.nextStep === 'call' && student.reason && (
-    <AttentionLine key={JSON.stringify(student.reason)} student={student} words={reasonWords(student.reason, today)} canWrite={canWrite} onSaved={forms.announce} />
+    <AttentionLine key={JSON.stringify(student.reason)} student={student} today={today} canWrite={canWrite} onSaved={forms.say} />
   );
   const who = (
     <div className={`flex min-w-0 flex-1 items-center gap-3.5 ${beside ? 'basis-[230px]' : ''}`}>

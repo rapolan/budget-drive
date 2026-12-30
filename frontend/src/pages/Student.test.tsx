@@ -264,24 +264,84 @@ describe('what needs attention', () => {
     fireEvent.click(mark);
     fireEvent.click(mark);
     await waitFor(() => expect(sent('GET /students/s-nora-hayes/overview').length).toBeGreaterThan(before));
-    expect(writes()).toEqual(['PUT /students/s-nora-hayes']);
-    expect(Object.keys(sent('PUT /students/s-nora-hayes')[0])).toEqual(['lastContactedAt']);
+    expect(writes()).toEqual(['POST /students/s-nora-hayes/contacted']);
   });
 
-  it('a no-show follow-up can be dismissed too, once', async () => {
-    await open(nora(call({ code: 'no_show', date: '2026-12-24' }, { noShowAlert: { notificationId: 'n-1', date: '2026-12-24' } })));
-    const off = within(screen.getByTestId('attention')).getByRole('button', { name: 'Dismiss no-show follow-up' });
-    fireEvent.click(off);
-    fireEvent.click(off);
-    await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(writes()[0]).toContain('n-1');
+  const openAlert = { noShowAlert: { notificationId: 'n-1', date: '2026-12-24' } };
+  const CONTACTED = 'POST /students/s-nora-hayes/contacted';
+  const noraIs = (over: object) => (school.rows = [nora(over)]);
+
+  it('a no-show with its alert: one button, one press, and the line is gone, also after a reload', async () => {
+    school.after[CONTACTED] = () => {
+      noraIs({ contactedOn: '2026-12-24' });
+      return { onList: false, back: { date: '2027-01-01', reason: 'no_show' } };
+    };
+    await open(nora(call({ code: 'no_show', date: '2026-12-24' }, openAlert)));
+    expect(within(screen.getByTestId('attention')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Mark as contacted']);
+    await press(button('Mark as contacted'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nora marked as contacted. If no lesson is booked, Nora is back on the list on Jan 1, 2027.');
+    expect(screen.queryByTestId('attention')).toBeNull();
+    expect(writes()).toEqual([CONTACTED]);
+    cleanup();
+    await open(school.rows[0]);
+    expect(screen.queryByTestId('attention')).toBeNull();
+  });
+
+  it.each([
+    ['nothing would bring them back', { onList: false, back: null }, 'Nora marked as contacted.'],
+    ['the server could not say', null, 'Nora marked as contacted.'],
+    ['the permit expires first', { onList: false, back: { date: '2026-12-29', reason: 'permit_expired' } }, 'Nora marked as contacted. The permit runs out, so Nora is back on the list on Dec 29.'],
+    ['the permit has expired', { onList: true, back: null }, 'Nora marked as contacted. Nora stays on the list until the permit date is updated.'],
+  ])('the message says only what is true: %s', async (_what, answer, words) => {
+    school.answers[CONTACTED] = answer;
+    await open(nora(call({ code: 'cancelled', date: '2026-12-20' })));
+    await press(button('Mark as contacted'));
+    expect((await screen.findByRole('alert')).querySelector('p')!.textContent).toBe(words);
+  });
+
+  describe('an expired permit', () => {
+    const expired = (over: object = {}) => nora(call({ code: 'permit_expired', date: '2026-12-12' }, over));
+    const line = () => screen.getByTestId('attention');
+
+    it('stays, says that they were contacted, and has no button, also after a reload', async () => {
+      school.after[CONTACTED] = () => {
+        school.rows = [expired({ contactedOn: '2026-12-24' })];
+        return { onList: true, back: null };
+      };
+      await open(expired());
+      await press(button('Mark as contacted'));
+      await waitFor(() => expect(line()).toHaveTextContent('Permit expired Dec 12. Contacted today.'));
+      expect(within(line()).queryByRole('button')).toBeNull();
+      cleanup();
+      await open(school.rows[0]);
+      expect(line()).toHaveTextContent(/^Permit expired Dec 12\. Contacted today\.$/);
+      expect(within(line()).queryByRole('button')).toBeNull();
+    });
+
+    it.each([['2026-12-23', 'yesterday'], ['2026-12-19', 'Dec 19']])('contacted on %s: %s', async (contactedOn, words) => {
+      await open(expired({ contactedOn }));
+      expect(line()).toHaveTextContent(`Permit expired Dec 12. Contacted ${words}.`);
+    });
+
+    it('a no-show since then: said, and the button is back, because its alert is open', async () => {
+      await open(expired({ contactedOn: '2026-12-19', ...openAlert }));
+      expect(line()).toHaveTextContent('Permit expired Dec 12. No-show today.');
+      expect(within(line()).getByRole('button', { name: 'Mark as contacted' })).toBeEnabled();
+    });
+
+    it('a viewer sees what they saw, and no button', async () => {
+      school.role = 'viewer';
+      await open(expired({ contactedOn: '2026-12-24' }));
+      expect(line()).toHaveTextContent(/^Permit expired Dec 12$/);
+    });
   });
 
   it('a save that fails is said', async () => {
-    school.fail['PUT /students/s-nora-hayes'] = 500;
+    school.fail['POST /students/s-nora-hayes/contacted'] = 500;
     await open(nora(call({ code: 'lesson_gap', date: '2026-12-01', days: 23 })));
     await press(button('Mark as contacted'));
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent("The server had a problem, so this didn't save. Try again.");
+    expect(screen.getByTestId('attention')).toHaveTextContent('No lesson for 23 days');
     expect(button('Mark as contacted')).toBeEnabled();
   });
 

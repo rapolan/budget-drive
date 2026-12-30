@@ -11,6 +11,7 @@
  */
 
 import { query } from '../config/database';
+import { poolQueryable, type Queryable } from './balanceService';
 import { Notification } from '../types';
 import { keysToCamel } from '../utils/caseConversion';
 import { createLogger } from '../utils/logger';
@@ -58,14 +59,16 @@ export const dismissNotification = async (id: string, tenantId: string): Promise
 
 /**
  * Marks any active undismissed no-show notification for a student as read.
- * Called when a new lesson is booked for that student - the sole clearing
- * mechanism for this alert, alongside manual dismissal.
+ * Called when a new lesson is booked for that student, and by "Mark as
+ * contacted" (studentContactService), which passes its own transaction. The
+ * only other way out is dismissing one by hand.
  */
 export const dismissNoShowNotificationsForStudent = async (
   tenantId: string,
-  studentId: string
+  studentId: string,
+  db: Queryable = poolQueryable
 ): Promise<void> => {
-  await query(
+  await db.query(
     `UPDATE notifications SET is_read = true, read_at = NOW()
      WHERE tenant_id = $1 AND related_entity_type = 'student' AND related_entity_id = $2
        AND type = 'follow_up_due' AND is_read = false`,
