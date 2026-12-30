@@ -46,6 +46,6 @@ export const LessonRow: React.FC<{ lesson: Lesson; line?: React.ReactNode; extra
       {line && <p className="line-clamp-2 break-words text-[0.9375rem] leading-5 text-tx-secondary [overflow-wrap:anywhere]">{line}</p>}
       {extra}
     </div>
-    {children && <div className="ml-auto flex shrink-0 items-center gap-1">{children}</div>}
+    {children && <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1">{children}</div>}
   </li>
 );
