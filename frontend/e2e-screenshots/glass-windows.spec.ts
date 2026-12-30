@@ -127,7 +127,7 @@ for (const [width, height] of SIZES)
         expect((await problems(page, '.window-glass')).filter((p) => !p.startsWith('small target: ')), name).toEqual([]);
         await shot(page, `${name}-${width}x${height}${bar ? '-bar' : ''}`);
         if (!phone) continue;
-        for (const field of await page.locator('.window-glass').locator('textarea, input:not([type=checkbox]):not([type=radio])').all()) {
+        for (const field of await page.locator('.window-glass').locator('textarea, input:not([type=checkbox]):not([type=radio]):not([type=hidden])').all()) {
           await field.focus();
           await keyboard(page, 300);
           expect(await bad(page, 300), `${name}, with the keyboard`).toEqual([]);

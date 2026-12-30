@@ -70,10 +70,10 @@ export const GuardianSubPanel: React.FC<GuardianSubPanelProps> = ({
                 onClick={() => onSetPrimary(g.key)}
                 disabled={g.isPrimary}
                 title={g.isPrimary ? 'Primary guardian' : 'Set as primary guardian'}
-                className="flex-shrink-0 disabled:cursor-default"
+                className="-mx-3.5 grid h-11 w-11 flex-shrink-0 place-items-center rounded-lg disabled:cursor-default"
               >
                 <Star
-                  className={`h-4 w-4 ${g.isPrimary ? 'text-status-warning-text' : 'text-tx-muted hover:text-status-warning-text'}`}
+                  className={`h-4 w-4 ${g.isPrimary ? 'text-status-warning-text' : 'text-tx-secondary hover:text-status-warning-text'}`}
                   fill={g.isPrimary ? 'currentColor' : 'none'}
                 />
               </button>
@@ -81,33 +81,33 @@ export const GuardianSubPanel: React.FC<GuardianSubPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => onViewGuardian(g.key)}
-                  className="font-medium text-tx-primary truncate max-w-full hover:text-primary hover:underline text-left"
+                  className="min-h-[44px] font-medium text-tx-primary max-w-full break-words [overflow-wrap:anywhere] hover:text-primary hover:underline text-left"
                   title="View guardian details"
                 >
                   {name}
                 </button>
               ) : (
-                <span className="font-medium text-tx-primary truncate max-w-full">{name}</span>
+                <span className="font-medium text-tx-primary max-w-full break-words [overflow-wrap:anywhere]">{name}</span>
               )}
               {g.email && (
-                <span className="text-xs text-tx-muted flex items-center gap-1 min-w-0 max-w-full" title={g.email}>
+                <span className="text-xs text-tx-secondary flex items-center gap-1 min-w-0 max-w-full" title={g.email}>
                   <Mail className="h-3 w-3 flex-shrink-0" />
-                  <span className="truncate">{g.email}</span>
+                  <span className="min-w-0 break-words [overflow-wrap:anywhere]">{g.email}</span>
                 </span>
               )}
               {g.phone && (
-                <span className="text-xs text-tx-muted flex items-center gap-1 whitespace-nowrap">
+                <span className="text-xs text-tx-secondary flex items-center gap-1 whitespace-nowrap">
                   <Phone className="h-3 w-3 flex-shrink-0" />
                   {g.phone}
                 </span>
               )}
             </div>
 
-            <div className="flex items-center gap-2 flex-shrink-0 ml-auto">
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 ml-auto">
             <select
               value={g.relationship ?? ''}
               onChange={(e) => onChangeRelationship(g.key, (e.target.value || null) as GuardianRelationship | null)}
-              className="text-xs px-2 py-1.5 border border-edge-strong rounded-lg bg-surface focus:ring-2 focus:ring-primary focus:border-primary flex-shrink-0"
+              className="min-h-[44px] min-w-0 text-base lg:text-xs px-2 py-1.5 border border-edge-strong rounded-lg bg-surface focus:ring-2 focus:ring-primary focus:border-primary flex-shrink-0"
             >
               <option value="">Relationship...</option>
               {RELATIONSHIPS.map((opt) => (
@@ -124,7 +124,7 @@ export const GuardianSubPanel: React.FC<GuardianSubPanelProps> = ({
                   ? 'This minor must have at least one linked guardian - link another guardian before removing this one'
                   : 'Unlink guardian'
               }
-              className="text-xs px-2 py-1.5 rounded-lg text-status-danger-text hover:bg-status-danger-bg disabled:text-tx-muted disabled:hover:bg-transparent disabled:cursor-not-allowed flex-shrink-0"
+              className="min-h-[44px] text-xs px-2 py-1.5 rounded-lg text-status-danger-text hover:bg-status-danger-bg disabled:text-tx-muted disabled:hover:bg-transparent disabled:cursor-not-allowed flex-shrink-0"
             >
               Unlink
             </button>
@@ -134,14 +134,14 @@ export const GuardianSubPanel: React.FC<GuardianSubPanelProps> = ({
       })}
 
       {guardians.length === 0 && (
-        <p className="text-sm text-tx-muted italic">No guardians linked yet.</p>
+        <p className="text-sm text-tx-secondary italic">No guardians linked yet.</p>
       )}
 
       {!isAddingGuardian && (
         <button
           type="button"
           onClick={onAddClick}
-          className="flex items-center gap-1.5 text-sm text-primary hover:text-primary font-medium pt-1"
+          className="min-h-[44px] flex items-center gap-1.5 text-sm text-primary hover:text-primary font-medium pt-1"
         >
           <Plus className="h-4 w-4" />
           Add guardian

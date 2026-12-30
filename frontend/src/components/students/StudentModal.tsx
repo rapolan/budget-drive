@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useId, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient, useQuery, useQueries } from '@tanstack/react-query';
 import {
@@ -23,7 +23,8 @@ import { DuplicateGuardianConfirm } from '@/components/guardians/DuplicateGuardi
 import { COULD_NOT_ADD, createGuardian, guardiansLike, useGuardianHints, useGuardianSearch } from '@/components/guardians/addGuardian';
 import { MarkFeesPaidDialog } from '@/components/fees/MarkFeesPaidDialog';
 import { StudentFeeHistory } from '@/components/fees/StudentFeeHistory';
-import { ModalShell } from '@/components/common/ModalShell';
+import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
+import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { Button } from '@/components/common/Button';
 import { NumberInput } from '@/components/common/NumberInput';
 import { useTenant } from '@/contexts/TenantContext';
@@ -126,6 +127,7 @@ interface StudentModalProps {
 export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, onBookLesson, initialEnrollmentPreset, prefillFromGuardian, onViewGuardian, initialTab, canCloseOut = false, canSeeMoney = false, fallbackRef, leaveRef }) => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const formId = useId();
   const { settings, tenantNow } = useTenant();
   // Same tenant-resolved "now" pattern as Students.tsx's statusNow -
   // getNeedsAttentionReasons/computeStudentStatus require an explicit
@@ -151,7 +153,6 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   // manually. scrolledSectionsRef tracks which transitions already fired
   // so re-editing a field after the fact never re-triggers a jump - this
   // is what keeps it from ever fighting the user's own scrolling.
-  const scrollContainerRef = React.useRef<HTMLDivElement>(null);
   const addressSectionRef = React.useRef<HTMLDivElement>(null);
   const guardianSectionRef = React.useRef<HTMLDivElement>(null);
   const dobFieldRef = React.useRef<HTMLDivElement>(null);
@@ -168,7 +169,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     // container reports a real (non-zero) layout height - unlaid-out
     // environments (e.g. jsdom in tests) report an all-zero rect, which
     // would otherwise look "already visible" and silently skip every scroll.
-    const container = scrollContainerRef.current;
+    const container = ref.current.closest('[data-scrolls]');
     if (container && container.getBoundingClientRect().height > 0) {
       const containerRect = container.getBoundingClientRect();
       const targetRect = ref.current.getBoundingClientRect();
@@ -1318,7 +1319,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
         certificateIssueDate !== (enrollments.find((e) => e.id === recordingCertificateEnrollmentId)?.completionDate ?? ''))) ||
     (isEditingExternalDe && isChanged({ externalDeCompleted, externalDeCompletedDate, externalDeProvider }, externalDeOnFile));
 
-  const { close, leaveFor, dialog } = useFormDialog({
+  const { close, leaveFor, form } = useFormDialog({
     label: student ? `Full record of ${student.fullName}` : 'Add a student',
     // Added: what is on the screen is saved.
     dirty: isEditing
@@ -1542,41 +1543,89 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     successBlockRef.current?.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'end' });
   }, [createdStudent]);
 
-  return dialog(
-    <ModalShell maxWidth="max-w-2xl" contentRef={scrollContainerRef}>
-        {/* Header - Clean & Minimal. No backdrop-blur-xl here - a sticky
-            header pinned over scrolling content keeps a live composited
-            blur surface that costs a recomposite every scroll frame; see
-            the lesson-edit-redesign investigation (ModalShell.tsx). */}
-        <div className="sticky top-0 bg-surface/95 border-b border-edge-glass/40 px-6 py-4 z-10">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="h-12 w-12 rounded-full bg-accent-soft text-primary flex items-center justify-center font-semibold text-lg flex-shrink-0">
-                {isEditing && student
-                  ? student.fullName.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()
-                  : <User className="h-5 w-5" />
-                }
-              </div>
-              <div className="min-w-0">
-                <h2 className="text-xl font-semibold text-tx-primary truncate">
-                  {isEditing && student ? student.fullName : 'New Student'}
-                </h2>
-                {!isEditing && (
-                  <p className="text-sm text-tx-muted">Fill in the details below</p>
-                )}
-                {isEditing && student?.email && (
-                  <p className="text-sm text-tx-muted truncate">{student.email}</p>
-                )}
-              </div>
-            </div>
-            <div className="flex items-center gap-2 flex-shrink-0">
+  // The buttons below belong to the Details form. The small forms of the other
+  // tabs, and the question about a guardian on file, have their own.
+  const footer = activeTab !== 'details' || showDuplicateConfirm ? undefined : !createdStudent ? (
+    <>
+      <Button type="button" variant="secondary" disabled={form.saving} onClick={close}>
+        Cancel
+      </Button>
+                  <Button
+                    type="submit"
+                    form={formId}
+                    disabled={createMutation.isPending || createWithGuardianMutation.isPending || updateMutation.isPending || joinCohortAfterCreateMutation.isPending || !formData.firstName || !formData.lastName || !hasRequiredContact || (isAdult && !formData.email)}
+                  >
+                    {createMutation.isPending || createWithGuardianMutation.isPending || updateMutation.isPending || joinCohortAfterCreateMutation.isPending
+                      ? 'Saving...'
+                      : isEditing
+                      ? 'Save Changes'
+                      : !isEditing && initialProgramType === 'driver_education' && initialDeliveryMode === 'classroom' && initialCohortId
+                      ? `Create & enroll in ${joinableCohortsForCreate.find((c) => c.id === initialCohortId)?.name ?? 'class'}`
+                      : !isEditing && initialProgramType === 'driver_education'
+                      ? 'Create & enroll'
+                      : 'Create Student'}
+                  </Button>
+    </>
+  ) : (
+    <>
+      <Button type="button" variant="secondary" disabled={form.saving} onClick={close}>
+        Close
+      </Button>
+                    {/* Program-aware: a Driver Education student doesn't
+                        book lessons, so "Book Lesson" only ever applies
+                        to a Behind-the-Wheel creation. DE with no cohort
+                        picked at creation still needs a class assigned -
+                        "Go to Classroom" sends the admin there directly.
+                        DE WITH a cohort already picked is fully done in
+                        one step (creation + enrollment + join all
+                        already happened) - no further action needed
+                        beyond Close. */}
+                    {initialProgramType === 'driver_training' && onBookLesson && (
+                      <Button
+                        type="button"
+                        onClick={() => {
+                          onBookLesson(createdStudent, null);
+                          onClose();
+                        }}
+                      >
+                        <Plus className="h-4 w-4" />
+                        Book Lesson
+                      </Button>
+                    )}
+                    {initialProgramType === 'driver_education' && !initialCohortId && (
+                      <Button
+                        type="button"
+                        onClick={() => {
+                          navigate('/classroom');
+                          onClose();
+                        }}
+                      >
+                        <GraduationCap className="h-4 w-4" />
+                        Go to Classroom
+                      </Button>
+                    )}
+    </>
+  );
+
+  return (
+    <GlassWindow
+      title={isEditing && student ? student.fullName : 'New Student'}
+      line={isEditing ? student?.email || undefined : 'Fill in the details below'}
+      closeLabel="Close modal"
+      width="2xl"
+      form={form}
+      footer={footer}
+    >
+        {isEditing && student && (
+          <WindowCard className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2 empty:hidden">
               {/* Book Lesson - single entry point. When this student has a
                   prior lesson, the booking form is prefilled from it
                   (duration/pickup, never the instructor: §130), and
                   all of it can still be changed; with no history
                   it opens a plain blank booking. Not gated on mostRecentLesson
                   - always shown once onBookLesson is provided. */}
-              {isEditing && student && onBookLesson && (
+              {onBookLesson && (
                 <Button
                   type="button"
                   onClick={() =>
@@ -1595,33 +1644,22 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   server says it is available for this student (the same
                   rule it enforces: never for a completed, dropped or
                   archived student). */}
-              {isEditing && student && canCloseOut && closeOutAvailable && (
+              {canCloseOut && closeOutAvailable && (
                 <Button type="button" variant="secondary" onClick={() => setIsClosingOut(true)}>
                   <LogOut className="h-4 w-4" aria-hidden="true" />
                   <span className="hidden sm:inline">Drop student</span>
                   <span className="sr-only sm:hidden">Drop student</span>
                 </Button>
               )}
-              <button
-                type="button"
-                onClick={close}
-                className="p-2 text-tx-muted hover:text-tx-secondary hover:bg-surface2 rounded-lg transition-all"
-                aria-label="Close modal"
-              >
-                <X className="h-5 w-5" />
-              </button>
             </div>
-          </div>
           {/* Chip row: the lifecycle status (every role), the Balance chip
               (roles that see money; it jumps to the Balance box on the
               Enrollments tab), then the needs-attention summary - same
               reasons/labels as the Students list row flag (studentStatus.ts's
               getNeedsAttentionReasons), surfaced here instead of only a hover
-              tooltip. Its own full-width line under the name row, so on a
-              phone the header buttons never cover it (indented under the
-              name from sm up). Renders nothing when there is no chip. */}
-          {isEditing && student && (headerLifecycle || showBalanceChip || attentionReasons.length > 0) && (
-            <div className="flex flex-wrap items-center gap-1.5 mt-2 sm:pl-[60px]">
+              tooltip. Renders nothing when there is no chip. */}
+          {(headerLifecycle || showBalanceChip || attentionReasons.length > 0) && (
+            <div className="flex flex-wrap items-center gap-1.5">
               <LifecycleStatusChip status={headerLifecycle} />
               {showBalanceChip && (
                 <BalanceChip balance={headerStudent?.balance} lifecycleStatus={headerLifecycle} onOpen={openBalanceBox} />
@@ -1645,16 +1683,12 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
               })}
             </div>
           )}
-        </div>
-
-        {/* Tabs - Only show for existing students - Minimal pill style */}
-        {isEditing && (
-          <div className="px-6 py-3 bg-surface/20 border-b border-edge-glass/30 backdrop-blur-sm">
-            <nav className="flex gap-1 bg-surface/40 border border-edge-glass/50 p-1 rounded-xl" aria-label="Tabs">
+            {/* Tabs - Only show for existing students - Minimal pill style */}
+            <nav className="grid grid-cols-2 gap-1 rounded-xl border border-edge bg-surface2 p-1 min-[480px]:grid-cols-4" aria-label="Tabs">
               <button
                 type="button"
                 onClick={() => setActiveTab('details')}
-                className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-md font-medium text-sm transition-all ${
+                className={`min-h-[44px] flex items-center justify-center gap-2 py-2 px-3 rounded-md font-medium text-sm transition-all ${
                   activeTab === 'details'
                     ? 'bg-surface text-tx-primary shadow-sm'
                     : 'text-tx-secondary hover:text-tx-primary'
@@ -1666,7 +1700,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
               <button
                 type="button"
                 onClick={() => setActiveTab('progress')}
-                className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-md font-medium text-sm transition-all ${
+                className={`min-h-[44px] flex items-center justify-center gap-2 py-2 px-3 rounded-md font-medium text-sm transition-all ${
                   activeTab === 'progress'
                     ? 'bg-surface text-tx-primary shadow-sm'
                     : 'text-tx-secondary hover:text-tx-primary'
@@ -1678,7 +1712,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
               <button
                 type="button"
                 onClick={() => setActiveTab('enrollments')}
-                className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-md font-medium text-sm transition-all ${
+                className={`min-h-[44px] flex items-center justify-center gap-2 py-2 px-3 rounded-md font-medium text-sm transition-all ${
                   activeTab === 'enrollments'
                     ? 'bg-surface text-tx-primary shadow-sm'
                     : 'text-tx-secondary hover:text-tx-primary'
@@ -1690,7 +1724,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
               <button
                 type="button"
                 onClick={() => setActiveTab('history')}
-                className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-md font-medium text-sm transition-all ${
+                className={`min-h-[44px] flex items-center justify-center gap-2 py-2 px-3 rounded-md font-medium text-sm transition-all ${
                   activeTab === 'history'
                     ? 'bg-surface text-tx-primary shadow-sm'
                     : 'text-tx-secondary hover:text-tx-primary'
@@ -1700,15 +1734,15 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                 History
               </button>
             </nav>
-          </div>
+          </WindowCard>
         )}
 
         {/* Persistent actions bar (Item 2) - Mark Complete and the fee
             Paid/Waive actions, visible regardless of which tab is active.
             "Edit" isn't included here - this whole modal already IS the
             edit surface, so a separate Edit action would be redundant.
-            "Book Lesson" already lives in the header above, always
-            visible - not duplicated here. Mark Complete routes to the
+            "Book Lesson" is already on the card above - not
+            duplicated here. Mark Complete routes to the
             existing Enrollments-tab confirm flow (switches tabs and
             opens it) rather than acting instantly or rebuilding that
             flow inline - completion is an audit-recorded compliance
@@ -1721,7 +1755,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
             (feeFlagsApi.markStudentFeesPaid) as the Students list - one
             source of truth for what each action does and when it shows. */}
         {isEditing && student && (isReadyToMarkComplete(student, studentLessons) || outstandingFeeFlags.length > 0) && (
-          <div className="px-6 py-3 bg-surface2/40 border-b border-edge-glass/30 flex flex-wrap items-center gap-2">
+          <WindowCard className="flex flex-wrap items-center gap-2">
             {isReadyToMarkComplete(student, studentLessons) && (
               <button
                 type="button"
@@ -1731,7 +1765,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     setCompletingEnrollmentId(student.activeEnrollment.id);
                   }
                 }}
-                className={`flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg ${MARK_COMPLETE_BUTTON_CLASSES}`}
+                className={`min-h-[44px] flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg ${MARK_COMPLETE_BUTTON_CLASSES}`}
               >
                 <GraduationCap className="h-4 w-4" />
                 Mark Complete
@@ -1745,18 +1779,18 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   {' '}(${outstandingFeeFlags.reduce((sum, f) => sum + Number(f.amount), 0).toFixed(2)})
                 </span>
                 {canTakeFees && (
-                  <Button type="button" size="sm" onClick={() => setMarkingFeesPaid(true)}>
+                  <Button type="button" onClick={() => setMarkingFeesPaid(true)}>
                     Mark Paid
                   </Button>
                 )}
                 {canManageFees && (
-                  <Button type="button" size="sm" variant="secondary" onClick={() => setActiveTab('progress')}>
+                  <Button type="button" variant="secondary" onClick={() => setActiveTab('progress')}>
                     Waive
                   </Button>
                 )}
               </>
             )}
-          </div>
+          </WindowCard>
         )}
         {markingFeesPaid && student && (
           <MarkFeesPaidDialog
@@ -1767,26 +1801,27 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
         )}
 
         {/* Tab Content */}
-        <div className="p-6">
           {/* Details Tab */}
           {activeTab === 'details' && showDuplicateConfirm && (
-            <DuplicateGuardianConfirm
-              matches={duplicateMatches}
-              onLinkExisting={handleLinkExistingFromDuplicate}
-              onCreateSeparate={handleCreateSeparateFromDuplicate}
-              onCancel={() => setShowDuplicateConfirm(false)}
-            />
+            <WindowCard>
+              <DuplicateGuardianConfirm
+                matches={duplicateMatches}
+                onLinkExisting={handleLinkExistingFromDuplicate}
+                onCreateSeparate={handleCreateSeparateFromDuplicate}
+                onCancel={() => setShowDuplicateConfirm(false)}
+              />
+            </WindowCard>
           )}
 
           {activeTab === 'details' && !showDuplicateConfirm && (
-            <form onSubmit={handleSubmit} className="space-y-6" autoComplete="off" data-lpignore="true" data-form-type="other">
+            <form id={formId} onSubmit={handleSubmit} className="space-y-3" autoComplete="off" data-lpignore="true" data-form-type="other">
 
               {/* Program toggle - create mode only. Sets up the student's
                   FIRST enrollment in this same step; the enrollment
                   sub-panel's "add another enrollment later" stays
                   available for the other program afterward. */}
               {!isEditing && (
-                <div className="space-y-3">
+                <WindowCard className="space-y-3">
                   <div>
                     <span id="initial-program-type-label" className="block text-sm font-semibold text-tx-primary uppercase tracking-wide mb-1.5">
                       Enrolling in
@@ -1809,7 +1844,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                               setInitialDeliveryMode('classroom');
                             }
                           }}
-                          className={`px-3 py-1.5 text-sm rounded-full border transition-colors ${
+                          className={`min-h-[44px] px-3 py-1.5 text-sm rounded-full border transition-colors ${
                             initialProgramType === option.value
                               ? 'bg-accent-soft text-primary border-primary'
                               : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
@@ -1837,7 +1872,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                 setInitialDeliveryMode(mode);
                                 setInitialCohortId('');
                               }}
-                              className={`px-3 py-1.5 text-xs rounded-full border transition-colors capitalize ${
+                              className={`min-h-[44px] px-3 py-1.5 text-sm rounded-full border transition-colors capitalize ${
                                 initialDeliveryMode === mode
                                   ? 'bg-accent-soft text-primary border-primary'
                                   : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
@@ -1856,7 +1891,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           </label>
                           <div className="relative">
                             <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
-                              <DollarSign className="h-4 w-4 text-tx-muted" />
+                              <DollarSign className="h-4 w-4 text-tx-secondary" />
                             </div>
                             <input
                               id="initial-de-cost"
@@ -1868,7 +1903,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                 setInitialDeCostTouched(true);
                                 setInitialDeCost(e.target.value);
                               }}
-                              className="w-full pl-8 pr-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+                              className={`${WINDOW_FIELD} !pl-8`}
                               placeholder="150.00"
                             />
                           </div>
@@ -1881,7 +1916,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                             Class (optional - assign later if undecided)
                           </label>
                           {joinableCohortsForCreate.length === 0 ? (
-                            <p className="text-xs text-tx-muted italic">
+                            <p className="text-xs text-tx-secondary italic">
                               No upcoming classes yet. Create one from the Classroom page, or leave unassigned for now.
                             </p>
                           ) : (
@@ -1901,7 +1936,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                     type="button"
                                     disabled={isFull}
                                     onClick={() => setInitialCohortId(initialCohortId === c.id ? '' : c.id)}
-                                    className={`w-full text-left px-3 py-2 rounded-lg border text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                                    className={`min-h-[44px] w-full text-left px-3 py-2 rounded-lg border text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                                       initialCohortId === c.id
                                         ? 'border-primary bg-status-info-bg'
                                         : 'border-edge-strong bg-surface hover:bg-surface2'
@@ -1915,7 +1950,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                       </span>
                                     </div>
                                     {c.sessions.length > 0 && (
-                                      <p className="text-xs text-tx-muted mt-0.5">
+                                      <p className="text-xs text-tx-secondary mt-0.5">
                                         {formatShortDate(c.sessions[0].sessionDate)} - {formatShortDate(c.sessions[c.sessions.length - 1].sessionDate)}
                                         {c.teacherInstructorId ? '' : ' - no teacher assigned yet'}
                                       </p>
@@ -1929,19 +1964,19 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       )}
                     </div>
                   )}
-                </div>
+                </WindowCard>
               )}
 
               {/* Section 1: Basic Info */}
-              <div className="space-y-4">
+              <WindowCard className="space-y-4">
                 <h3 className="text-sm font-semibold text-tx-primary uppercase tracking-wide">Basic Info</h3>
 
                 {/* Name */}
                 <div>
-                  <label className="block text-sm font-medium text-tx-secondary mb-1.5">
+                  <label className={WINDOW_LABEL}>
                     Full Name <span className="text-status-danger-text">*</span>
                   </label>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                     <input
                       type="text"
                       name="student_firstname_input"
@@ -1949,7 +1984,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       onChange={(e) => setFormData(prev => ({ ...prev, firstName: e.target.value }))}
                       required
                       autoComplete="given-name"
-                      className="px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                      className={WINDOW_FIELD}
                       placeholder="First"
                     />
                     <input
@@ -1958,7 +1993,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       value={formData.middleName || ''}
                       onChange={(e) => setFormData(prev => ({ ...prev, middleName: e.target.value }))}
                       autoComplete="additional-name"
-                      className="px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                      className={WINDOW_FIELD}
                       placeholder="Middle"
                     />
                     <input
@@ -1968,21 +2003,21 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       onChange={(e) => setFormData(prev => ({ ...prev, lastName: e.target.value }))}
                       required
                       autoComplete="family-name"
-                      className="px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                      className={WINDOW_FIELD}
                       placeholder="Last"
                     />
                   </div>
                 </div>
 
                 {/* Email & Phone */}
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="block text-sm font-medium text-tx-secondary mb-1.5">
+                    <label className={WINDOW_LABEL}>
                       Email{' '}
                       {isAdult ? (
                         <span className="text-status-danger-text">*</span>
                       ) : (
-                        <span className="text-xs font-normal text-tx-muted">(optional for minors)</span>
+                        <span className="text-xs font-normal text-tx-secondary">(optional for minors)</span>
                       )}
                     </label>
                     <input
@@ -1992,12 +2027,12 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       onChange={(e) => setFormData(prev => ({ ...prev, email: e.target.value }))}
                       required={isAdult}
                       autoComplete="new-password"
-                      className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                      className={WINDOW_FIELD}
                       placeholder={isAdult ? 'email@example.com' : "email@example.com (or use guardian's email below)"}
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-tx-secondary mb-1.5">
+                    <label className={WINDOW_LABEL}>
                       Phone
                     </label>
                     <input
@@ -2006,16 +2041,16 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       value={formData.phone || ''}
                       onChange={(e) => setFormData(prev => ({ ...prev, phone: formatPhoneNumber(e.target.value) }))}
                       autoComplete="new-password"
-                      className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                      className={WINDOW_FIELD}
                       placeholder="(555) 123-4567"
                     />
                   </div>
                 </div>
 
                 {/* DOB & Hours */}
-                <div ref={dobFieldRef} className="grid grid-cols-2 gap-3">
+                <div ref={dobFieldRef} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="block text-sm font-medium text-tx-secondary mb-1.5">
+                    <label className={WINDOW_LABEL}>
                       Date of Birth
                     </label>
                     <input
@@ -2025,7 +2060,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       onChange={(e) => setFormData(prev => ({ ...prev, dateOfBirth: e.target.value }))}
                       title="Date of Birth"
                       autoComplete="new-password"
-                      className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                      className={WINDOW_FIELD}
                     />
                   </div>
                   <div>
@@ -2037,7 +2072,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         input. */}
                     {isDriverEducationCreate ? (
                       studentAge !== null && (
-                        <div className="flex items-center h-full pt-6">
+                        <div className="flex items-center h-full sm:pt-6">
                           <span className={`text-xs px-2 py-1 rounded ${isAdult ? 'bg-status-info-bg text-status-info-text' : 'bg-status-warning-bg text-status-warning-text'}`}>
                             {isAdult ? `Adult (${studentAge})` : `Minor (${studentAge})`}
                           </span>
@@ -2045,7 +2080,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       )
                     ) : (
                       <>
-                        <label className="block text-sm font-medium text-tx-secondary mb-1.5">Training Hours</label>
+                        <label className={WINDOW_LABEL}>Training Hours</label>
                         <div className="flex items-center gap-2">
                           <NumberInput
                             name="hoursRequired"
@@ -2054,9 +2089,9 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                             onValueChange={(hoursRequired) => setFormData(prev => ({ ...prev, hoursRequired }))}
                             min="0"
                             step="0.5"
-                            className="w-20 px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                            className={`${WINDOW_FIELD} !w-24`}
                           />
-                          <span className="text-sm text-tx-muted">hrs</span>
+                          <span className="text-sm text-tx-secondary">hrs</span>
                           {studentAge !== null && (
                             <span className={`text-xs px-2 py-1 rounded ${isAdult ? 'bg-status-info-bg text-status-info-text' : 'bg-status-warning-bg text-status-warning-text'}`}>
                               {isAdult ? `Adult (${studentAge})` : `Minor (${studentAge})`}
@@ -2067,7 +2102,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     )}
                   </div>
                 </div>
-              </div>
+              </WindowCard>
 
               {/* Section 2: Address. Not required to submit on either
                   program (matches existing behavior - no required
@@ -2077,12 +2112,12 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   a DE admin can safely skip it rather than wonder. Still
                   fully present and fillable for DE - recorded if known,
                   just never blocking submission. */}
-              <div ref={addressSectionRef} className="space-y-4 pt-4 border-t border-edge">
+              <WindowCard ref={addressSectionRef} className="space-y-4">
                 <h3 className="text-sm font-semibold text-tx-primary uppercase tracking-wide flex items-center gap-2">
-                  <MapPin className="h-4 w-4 text-tx-muted" />
+                  <MapPin className="h-4 w-4 text-tx-secondary" />
                   Home Address
                   {isDriverEducationCreate && (
-                    <span className="text-xs font-normal text-tx-muted normal-case">(optional)</span>
+                    <span className="text-xs font-normal text-tx-secondary normal-case">(optional)</span>
                   )}
                 </h3>
 
@@ -2093,7 +2128,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     value={formData.addressLine1}
                     onChange={(e) => setFormData(prev => ({ ...prev, addressLine1: e.target.value }))}
                     autoComplete="new-password"
-                    className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                    className={WINDOW_FIELD}
                     placeholder="Street address"
                   />
                   <input
@@ -2102,7 +2137,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     value={formData.addressLine2}
                     onChange={(e) => setFormData(prev => ({ ...prev, addressLine2: e.target.value }))}
                     autoComplete="new-password"
-                    className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                    className={WINDOW_FIELD}
                     placeholder="Apt, Suite, Unit (optional)"
                   />
                   <div className="grid grid-cols-6 gap-2">
@@ -2112,7 +2147,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       value={formData.city}
                       onChange={(e) => setFormData(prev => ({ ...prev, city: e.target.value }))}
                       autoComplete="new-password"
-                      className="col-span-3 px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                      className={`${WINDOW_FIELD} col-span-6 sm:col-span-3`}
                       placeholder="City"
                     />
                     <input
@@ -2121,7 +2156,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       value={formData.state}
                       onChange={(e) => setFormData(prev => ({ ...prev, state: e.target.value }))}
                       autoComplete="new-password"
-                      className="col-span-1 px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm text-center"
+                      className={`${WINDOW_FIELD} col-span-2 sm:col-span-1 text-center`}
                       placeholder="CA"
                       maxLength={2}
                     />
@@ -2131,7 +2166,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       value={formData.zipCode}
                       onChange={(e) => setFormData(prev => ({ ...prev, zipCode: e.target.value }))}
                       autoComplete="new-password"
-                      className="col-span-2 px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                      className={`${WINDOW_FIELD} col-span-4 sm:col-span-2`}
                       placeholder="ZIP"
                       maxLength={10}
                     />
@@ -2144,7 +2179,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     unchanged from before this feature. On reveals a
                     separate structured pickup address that populates the
                     wizard's pickup location for this student instead. */}
-                <label className="flex items-center gap-2 text-sm text-tx-secondary cursor-pointer">
+                <label className="min-h-[44px] flex items-center gap-2 text-sm text-tx-secondary cursor-pointer">
                   <input
                     type="checkbox"
                     checked={formData.pickupAddressDifferentFromHome ?? false}
@@ -2162,7 +2197,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       value={formData.pickupAddressLine1 || ''}
                       onChange={(e) => setFormData(prev => ({ ...prev, pickupAddressLine1: e.target.value }))}
                       autoComplete="new-password"
-                      className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                      className={WINDOW_FIELD}
                       placeholder="Pickup street address"
                     />
                     <input
@@ -2171,7 +2206,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       value={formData.pickupAddressLine2 || ''}
                       onChange={(e) => setFormData(prev => ({ ...prev, pickupAddressLine2: e.target.value }))}
                       autoComplete="new-password"
-                      className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                      className={WINDOW_FIELD}
                       placeholder="Apt, Suite, Unit (optional)"
                     />
                     <div className="grid grid-cols-6 gap-2">
@@ -2181,7 +2216,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         value={formData.pickupCity || ''}
                         onChange={(e) => setFormData(prev => ({ ...prev, pickupCity: e.target.value }))}
                         autoComplete="new-password"
-                        className="col-span-3 px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                        className={`${WINDOW_FIELD} col-span-6 sm:col-span-3`}
                         placeholder="City"
                       />
                       <input
@@ -2190,7 +2225,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         value={formData.pickupState || ''}
                         onChange={(e) => setFormData(prev => ({ ...prev, pickupState: e.target.value }))}
                         autoComplete="new-password"
-                        className="col-span-1 px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm text-center"
+                        className={`${WINDOW_FIELD} col-span-2 sm:col-span-1 text-center`}
                         placeholder="CA"
                         maxLength={2}
                       />
@@ -2200,19 +2235,19 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         value={formData.pickupZipCode || ''}
                         onChange={(e) => setFormData(prev => ({ ...prev, pickupZipCode: e.target.value }))}
                         autoComplete="new-password"
-                        className="col-span-2 px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                        className={`${WINDOW_FIELD} col-span-4 sm:col-span-2`}
                         placeholder="ZIP"
                         maxLength={10}
                       />
                     </div>
                   </div>
                 )}
-              </div>
+              </WindowCard>
 
               {/* Section 3: Guardian (structured, linked record) */}
-              <div ref={guardianSectionRef} className="space-y-4 pt-4 border-t border-edge">
+              <WindowCard ref={guardianSectionRef} className="space-y-4">
                 <h3 className="text-sm font-semibold text-tx-primary uppercase tracking-wide flex items-center gap-2">
-                  <Users className="h-4 w-4 text-tx-muted" />
+                  <Users className="h-4 w-4 text-tx-secondary" />
                   Guardian
                   {/* Red asterisk ONLY for a minor (required before program
                       completion) - never shown for an adult, where a
@@ -2294,7 +2329,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       <button
                         type="button"
                         onClick={() => { setIsAddingGuardian(false); handleResetGuardianSelection(); }}
-                        className="text-xs text-tx-muted hover:text-tx-secondary"
+                        className="min-h-[44px] text-xs text-tx-secondary hover:text-tx-primary"
                       >
                         Cancel
                       </button>
@@ -2303,14 +2338,14 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     {guardianMode === 'search' && (
                       <div className="space-y-2">
                         <div className="flex items-center rounded-lg border border-edge-strong bg-surface px-3 py-2">
-                          <Search className="h-4 w-4 text-tx-muted flex-shrink-0" />
+                          <Search className="h-4 w-4 text-tx-secondary flex-shrink-0" />
                           <input
                             type="text"
                             name="guardian_search_input"
                             value={guardianQuery}
                             onChange={(e) => setGuardianQuery(e.target.value)}
                             autoComplete="off"
-                            className="ml-2 flex-1 border-none bg-transparent outline-none text-sm text-tx-primary placeholder-gray-400"
+                            className="ml-2 flex-1 border-none bg-transparent outline-none text-sm text-tx-primary placeholder:text-tx-secondary"
                             placeholder="Search by name, email, or phone..."
                           />
                         </div>
@@ -2322,17 +2357,17 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                 type="button"
                                 key={candidate.id}
                                 onClick={() => handleSelectCandidate(candidate)}
-                                className="w-full text-left px-3 py-2 bg-surface2 rounded-lg hover:bg-surface3 transition-colors"
+                                className="min-h-[44px] w-full text-left px-3 py-2 bg-surface2 rounded-lg hover:bg-surface3 transition-colors"
                               >
                                 <div className="text-sm font-medium text-tx-primary">
                                   {candidate.firstName} {candidate.lastName}
                                   {' · '}
-                                  <span className="text-tx-muted font-normal">
+                                  <span className="text-tx-secondary font-normal">
                                     {candidate.email || candidate.phone}
                                   </span>
                                 </div>
                                 {candidate.linkedStudentNames.length > 0 && (
-                                  <div className="text-xs text-tx-muted mt-0.5">
+                                  <div className="text-xs text-tx-secondary mt-0.5">
                                     Parent of: {candidate.linkedStudentNames.join(', ')}
                                   </div>
                                 )}
@@ -2344,7 +2379,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         <button
                           type="button"
                           onClick={handleUseFields}
-                          className="w-full text-left px-3 py-2 border border-dashed border-edge-strong rounded-lg text-sm text-primary hover:bg-surface2 transition-colors flex items-center gap-2"
+                          className="min-h-[44px] w-full text-left px-3 py-2 border border-dashed border-edge-strong rounded-lg text-sm text-primary hover:bg-surface2 transition-colors flex items-center gap-2"
                         >
                           <Plus className="h-4 w-4" />
                           Create new guardian instead
@@ -2358,14 +2393,14 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           <span className="font-medium">
                             {selectedGuardian.firstName} {selectedGuardian.lastName}
                           </span>{' '}
-                          <span className="text-tx-muted">
+                          <span className="text-tx-secondary">
                             {selectedGuardian.email || selectedGuardian.phone}
                           </span>
                         </div>
                         <button
                           type="button"
                           onClick={handleResetGuardianSelection}
-                          className="text-xs text-primary hover:text-primary flex-shrink-0"
+                          className="min-h-[44px] text-xs text-primary hover:text-primary flex-shrink-0"
                         >
                           Change
                         </button>
@@ -2374,7 +2409,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
 
                     {(guardianMode === 'selected-existing' || guardianMode === 'fields') && (
                       <div>
-                        <label className="block text-sm font-medium text-tx-secondary mb-1.5">Relationship</label>
+                        <label className={WINDOW_LABEL}>Relationship</label>
                         <select
                           value={guardianMode === 'fields' ? newGuardianFields.relationship : guardianRelationship}
                           onChange={(e) => {
@@ -2385,7 +2420,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                               setGuardianRelationship(value);
                             }
                           }}
-                          className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm bg-surface"
+                          className={WINDOW_FIELD}
                         >
                           <option value="">Select relationship...</option>
                           {RELATIONSHIPS.map((opt) => (
@@ -2402,7 +2437,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           <button
                             type="button"
                             onClick={handleLinkExistingGuardian}
-                            className="flex items-center gap-1.5 text-xs text-primary hover:text-primary"
+                            className="min-h-[44px] flex items-center gap-1.5 text-xs text-primary hover:text-primary"
                           >
                             <Search className="h-3.5 w-3.5" />
                             Link existing guardian
@@ -2414,7 +2449,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                             value={newGuardianFields.firstName}
                             onChange={(e) => setNewGuardianFields(prev => ({ ...prev, firstName: e.target.value }))}
                             autoComplete="new-password"
-                            className="px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                            className={WINDOW_FIELD}
                             placeholder="First"
                           />
                           <input
@@ -2422,7 +2457,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                             value={newGuardianFields.lastName}
                             onChange={(e) => setNewGuardianFields(prev => ({ ...prev, lastName: e.target.value }))}
                             autoComplete="new-password"
-                            className="px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                            className={WINDOW_FIELD}
                             placeholder="Last"
                           />
                         </div>
@@ -2451,7 +2486,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                 value={newGuardianFields.email}
                                 onChange={(e) => setNewGuardianFields(prev => ({ ...prev, email: e.target.value }))}
                                 autoComplete="new-password"
-                                className="px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                                className={WINDOW_FIELD}
                                 placeholder="email@example.com"
                               />
                               <input
@@ -2459,7 +2494,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                 value={newGuardianFields.phone}
                                 onChange={(e) => setNewGuardianFields(prev => ({ ...prev, phone: formatPhoneNumber(e.target.value) }))}
                                 autoComplete="new-password"
-                                className="px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                                className={WINDOW_FIELD}
                                 placeholder="(555) 123-4567"
                               />
                             </div>
@@ -2479,7 +2514,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                 type="button"
                                 key={candidate.id}
                                 onClick={() => handleSelectCandidate(candidate)}
-                                className="w-full text-left px-2 py-1.5 rounded-md text-xs text-tx-secondary hover:bg-surface3 transition-colors"
+                                className="min-h-[44px] w-full text-left px-2 py-1.5 rounded-md text-xs text-tx-secondary hover:bg-surface3 transition-colors"
                               >
                                 <span className="font-medium text-tx-primary">
                                   {candidate.firstName} {candidate.lastName}
@@ -2513,7 +2548,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         type="button"
                         onClick={() => (isEditing ? submitGuardianForEdit() : stageGuardian())}
                         disabled={linkGuardianMutation.isPending}
-                        size="sm" className="w-full"
+                        className="w-full"
                       >
                         {linkGuardianMutation.isPending ? 'Adding...' : 'Add Guardian'}
                       </Button>
@@ -2527,16 +2562,16 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     {siblings.map(s => s.fullName).join(', ')}
                   </p>
                 )}
-              </div>
+              </WindowCard>
 
               {/* Section 3b: Emergency Contact - structurally separate
                   free-text fields, distinct from a linked guardian record.
                   Progressive disclosure: collapsed behind a checkbox unless
                   data already exists, so an empty form doesn't front-load
                   fields most students won't need. */}
-              <div className="space-y-4 pt-4 border-t border-edge">
+              <WindowCard className="space-y-4">
                 <h3 className="text-sm font-semibold text-tx-primary uppercase tracking-wide flex items-center gap-2">
-                  <Users className="h-4 w-4 text-tx-muted" />
+                  <Users className="h-4 w-4 text-tx-secondary" />
                   Emergency Contact
                   {!hasRequiredContact && (
                     <span className="text-xs font-normal text-status-danger-text normal-case">
@@ -2547,7 +2582,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   )}
                 </h3>
 
-                <label className="flex items-center gap-2 text-sm text-tx-secondary">
+                <label className="min-h-[44px] flex items-center gap-2 text-sm text-tx-secondary">
                   <input
                     type="checkbox"
                     checked={emergencyContactEnabled}
@@ -2561,7 +2596,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   <>
                     {availableGuardiansForCopy.length > 0 && (
                       <div className="space-y-2">
-                        <label className="flex items-center gap-2 text-sm text-tx-secondary">
+                        <label className="min-h-[44px] flex items-center gap-2 text-sm text-tx-secondary">
                           <input
                             type="checkbox"
                             checked={sameAsGuardian}
@@ -2574,7 +2609,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         {sameAsGuardian && availableGuardiansForCopy.length > 1 && (
                           <div className="pl-6 space-y-1.5">
                             {availableGuardiansForCopy.map(g => (
-                              <label key={g.key} className="flex items-center gap-2 text-sm text-tx-secondary">
+                              <label key={g.key} className="min-h-[44px] flex items-center gap-2 text-sm text-tx-secondary">
                                 <input
                                   type="radio"
                                   name="same_as_guardian_choice"
@@ -2592,7 +2627,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     )}
 
                     <div>
-                      <label className="block text-sm font-medium text-tx-secondary mb-1.5">Name</label>
+                      <label className={WINDOW_LABEL}>Name</label>
                       <div className="grid grid-cols-2 gap-2">
                         <input
                           type="text"
@@ -2600,7 +2635,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           value={formData.emergencyContactFirstName}
                           onChange={(e) => setFormData(prev => ({ ...prev, emergencyContactFirstName: e.target.value }))}
                           autoComplete="new-password"
-                          className="px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                          className={WINDOW_FIELD}
                           placeholder="First"
                         />
                         <input
@@ -2609,20 +2644,20 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           value={formData.emergencyContactLastName}
                           onChange={(e) => setFormData(prev => ({ ...prev, emergencyContactLastName: e.target.value }))}
                           autoComplete="new-password"
-                          className="px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                          className={WINDOW_FIELD}
                           placeholder="Last"
                         />
                       </div>
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-tx-secondary mb-1.5">Phone</label>
+                      <label className={WINDOW_LABEL}>Phone</label>
                       <input
                         type="tel"
                         name="guardian_phone_input"
                         value={formData.emergencyContactPhone}
                         onChange={(e) => setFormData(prev => ({ ...prev, emergencyContactPhone: formatPhoneNumber(e.target.value) }))}
                         autoComplete="new-password"
-                        className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                        className={WINDOW_FIELD}
                         placeholder="(555) 123-4567"
                       />
                     </div>
@@ -2632,7 +2667,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     {(formData.emergencyContact2FirstName || formData.emergencyContact2LastName || formData.emergencyContact2Phone) ? (
                       <div className="space-y-3">
                         <div>
-                          <label className="block text-sm font-medium text-tx-secondary mb-1.5">Secondary Contact Name</label>
+                          <label className={WINDOW_LABEL}>Secondary Contact Name</label>
                           <div className="grid grid-cols-2 gap-2">
                             <input
                               type="text"
@@ -2640,7 +2675,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                               value={formData.emergencyContact2FirstName}
                               onChange={(e) => setFormData(prev => ({ ...prev, emergencyContact2FirstName: e.target.value }))}
                               autoComplete="new-password"
-                              className="px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                              className={WINDOW_FIELD}
                               placeholder="First"
                             />
                             <input
@@ -2649,20 +2684,20 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                               value={formData.emergencyContact2LastName}
                               onChange={(e) => setFormData(prev => ({ ...prev, emergencyContact2LastName: e.target.value }))}
                               autoComplete="new-password"
-                              className="px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                              className={WINDOW_FIELD}
                               placeholder="Last"
                             />
                           </div>
                         </div>
                         <div>
-                          <label className="block text-sm font-medium text-tx-secondary mb-1.5">Secondary Contact Phone</label>
+                          <label className={WINDOW_LABEL}>Secondary Contact Phone</label>
                           <input
                             type="tel"
                             name="guardian2_phone_input"
                             value={formData.emergencyContact2Phone}
                             onChange={(e) => setFormData(prev => ({ ...prev, emergencyContact2Phone: formatPhoneNumber(e.target.value) }))}
                             autoComplete="new-password"
-                            className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                            className={WINDOW_FIELD}
                             placeholder="(555) 123-4567"
                           />
                         </div>
@@ -2672,7 +2707,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         <button
                           type="button"
                           onClick={() => setFormData(prev => ({ ...prev, emergencyContact2FirstName: ' ' }))}
-                          className="text-sm text-primary hover:text-primary"
+                          className="min-h-[44px] text-sm text-primary hover:text-primary"
                         >
                           + Add secondary contact
                         </button>
@@ -2680,7 +2715,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     )}
                   </>
                 )}
-              </div>
+              </WindowCard>
 
               {/* Section 4: Permit & Notes. The learner's-permit fields are
                   a Behind-the-Wheel concept - a Driver Education student
@@ -2692,13 +2727,13 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   adds a BTW enrollment from the enrollment sub-panel, that
                   flow is where the permit gets captured - not here. Notes
                   stays visible for both programs. */}
-              <div className="space-y-4 pt-4 border-t border-edge">
+              <WindowCard className="space-y-4">
                 {!isDriverEducationCreate && (
                   <>
                     <h3 className="text-sm font-semibold text-tx-primary uppercase tracking-wide flex items-center gap-2">
-                      <FileText className="h-4 w-4 text-tx-muted" />
+                      <FileText className="h-4 w-4 text-tx-secondary" />
                       Learner's Permit
-                      <span className="text-xs font-normal text-tx-muted normal-case">(optional)</span>
+                      <span className="text-xs font-normal text-tx-secondary normal-case">(optional)</span>
                     </h3>
 
                     {/* items-start: Issue date/Expiration are each wrapped in a
@@ -2707,14 +2742,14 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         default align-items: stretch stretches the Permit #
                         input's height to match those taller cells, making it
                         look oversized next to its own sibling date fields. */}
-                    <div className="grid grid-cols-3 gap-2 items-start">
+                    <div className="grid grid-cols-1 gap-2 items-start sm:grid-cols-3">
                       <input
                         type="text"
                         name="permit_number_input"
                         value={formData.learnerPermitNumber}
                         onChange={(e) => setFormData(prev => ({ ...prev, learnerPermitNumber: e.target.value }))}
                         autoComplete="new-password"
-                        className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                        className={WINDOW_FIELD}
                         placeholder="Permit #"
                       />
                       <div>
@@ -2725,9 +2760,9 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           onChange={(e) => setFormData(prev => ({ ...prev, learnerPermitIssueDate: e.target.value }))}
                           title="Issue Date"
                           autoComplete="new-password"
-                          className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                          className={WINDOW_FIELD}
                         />
-                        <span className="text-xs text-tx-muted">Issue date</span>
+                        <span className="text-xs text-tx-secondary">Issue date</span>
                       </div>
                       <div>
                         <input
@@ -2737,64 +2772,34 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           onChange={(e) => setFormData(prev => ({ ...prev, learnerPermitExpiration: e.target.value }))}
                           title="Expiration Date"
                           autoComplete="new-password"
-                          className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+                          className={WINDOW_FIELD}
                         />
-                        <span className="text-xs text-tx-muted">Expiration</span>
+                        <span className="text-xs text-tx-secondary">Expiration</span>
                       </div>
                     </div>
                   </>
                 )}
 
                 <div>
-                  <label className="block text-sm font-medium text-tx-secondary mb-1.5">Notes</label>
+                  <label className={WINDOW_LABEL}>Notes</label>
                   <textarea
                     name="student_notes_input"
                     value={formData.notes}
                     onChange={(e) => setFormData(prev => ({ ...prev, notes: e.target.value }))}
                     rows={2}
                     autoComplete="new-password"
-                    className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm resize-none"
+                    className={`${WINDOW_FIELD} resize-none`}
                     placeholder="Learning preferences, special requirements..."
                   />
                 </div>
-              </div>
+              </WindowCard>
 
               {/* Error Message */}
-              {errorMessage && (
-                <div className="bg-status-danger-bg rounded-lg px-4 py-3 flex items-start gap-2">
-                  <AlertCircle className="h-4 w-4 text-status-danger-text mt-0.5 flex-shrink-0" />
-                  <p className="text-sm text-status-danger-text">{errorMessage}</p>
-                </div>
-              )}
+              {errorMessage && <WindowProblem>{errorMessage}</WindowProblem>}
 
-              {/* Actions */}
-              {!createdStudent ? (
-                <div className="flex items-center justify-end gap-3 pt-4 border-t border-edge">
-                  <button
-                    type="button"
-                    onClick={close}
-                    className="px-4 py-2.5 text-sm font-medium text-tx-secondary border border-edge rounded-lg hover:bg-surface2 transition-all"
-                  >
-                    Cancel
-                  </button>
-                  <Button
-                    type="submit"
-                    disabled={createMutation.isPending || createWithGuardianMutation.isPending || updateMutation.isPending || joinCohortAfterCreateMutation.isPending || !formData.firstName || !formData.lastName || !hasRequiredContact || (isAdult && !formData.email)}
-                  >
-                    {createMutation.isPending || createWithGuardianMutation.isPending || updateMutation.isPending || joinCohortAfterCreateMutation.isPending
-                      ? 'Saving...'
-                      : isEditing
-                      ? 'Save Changes'
-                      : !isEditing && initialProgramType === 'driver_education' && initialDeliveryMode === 'classroom' && initialCohortId
-                      ? `Create & enroll in ${joinableCohortsForCreate.find((c) => c.id === initialCohortId)?.name ?? 'class'}`
-                      : !isEditing && initialProgramType === 'driver_education'
-                      ? 'Create & enroll'
-                      : 'Create Student'}
-                  </Button>
-                </div>
-              ) : (
-                <div ref={successBlockRef} className="pt-4 border-t border-edge">
-                  <div className="bg-status-success-bg border border-status-success-border rounded-xl p-4 mb-4">
+              {createdStudent && (
+                <WindowCard ref={successBlockRef} className="space-y-4">
+                  <div className="bg-status-success-bg border border-status-success-border rounded-xl p-4">
                     <div className="flex items-center gap-3">
                       <div className="p-2 bg-status-success-bg rounded-full">
                         <CheckCircle className="h-5 w-5 text-status-success-text" />
@@ -2812,7 +2817,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     </div>
                   </div>
                   {joinCohortAfterCreateMutation.isError && !showRetryClassPicker && (
-                    <div className="bg-status-danger-bg rounded-lg px-4 py-3 mb-4 space-y-2">
+                    <div className="bg-status-danger-bg rounded-lg px-4 py-3 space-y-2">
                       <div className="flex items-start gap-2">
                         <AlertCircle className="h-4 w-4 text-status-danger-text mt-0.5 flex-shrink-0" />
                         <p className="text-sm text-status-danger-text">
@@ -2828,7 +2833,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       <button
                         type="button"
                         onClick={() => setShowRetryClassPicker(true)}
-                        className="text-sm font-medium text-status-danger-text underline hover:no-underline"
+                        className="min-h-[44px] text-sm font-medium text-status-danger-text underline hover:no-underline"
                       >
                         Try a different class
                       </button>
@@ -2836,10 +2841,10 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   )}
 
                   {showRetryClassPicker && (
-                    <div className="bg-surface2 border border-edge-strong rounded-lg p-4 mb-4 space-y-2">
+                    <div className="bg-surface2 border border-edge-strong rounded-lg p-4 space-y-2">
                       <p className="text-sm font-medium text-tx-primary">Pick a different class</p>
                       {joinableCohortsForCreate.length === 0 ? (
-                        <p className="text-xs text-tx-muted">No other classes with room right now.</p>
+                        <p className="text-xs text-tx-secondary">No other classes with room right now.</p>
                       ) : (
                         <div className="space-y-1.5">
                           {joinableCohortsForCreate
@@ -2856,10 +2861,10 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                     { onSuccess: () => setShowRetryClassPicker(false) }
                                   );
                                 }}
-                                className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-sm border border-edge-strong rounded-lg bg-surface hover:bg-surface2 transition-colors disabled:opacity-50"
+                                className="min-h-[44px] w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-sm border border-edge-strong rounded-lg bg-surface hover:bg-surface2 transition-colors disabled:opacity-50"
                               >
                                 <span>{c.name}</span>
-                                <span className="text-xs text-tx-muted">{c.enrolledCount}/{c.capacity}</span>
+                                <span className="text-xs text-tx-secondary">{c.enrolledCount}/{c.capacity}</span>
                               </button>
                             ))}
                         </div>
@@ -2867,62 +2872,20 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       <button
                         type="button"
                         onClick={() => setShowRetryClassPicker(false)}
-                        className="text-xs text-tx-muted hover:text-tx-secondary"
+                        className="min-h-[44px] text-xs text-tx-secondary hover:text-tx-primary"
                       >
                         Cancel
                       </button>
                     </div>
                   )}
-                  <div className="flex justify-end gap-3">
-                    <button
-                      type="button"
-                      onClick={close}
-                      className="px-4 py-2.5 text-sm font-medium text-tx-secondary border border-edge rounded-lg hover:bg-surface2 transition-all"
-                    >
-                      Close
-                    </button>
-                    {/* Program-aware: a Driver Education student doesn't
-                        book lessons, so "Book Lesson" only ever applies
-                        to a Behind-the-Wheel creation. DE with no cohort
-                        picked at creation still needs a class assigned -
-                        "Go to Classroom" sends the admin there directly.
-                        DE WITH a cohort already picked is fully done in
-                        one step (creation + enrollment + join all
-                        already happened) - no further action needed
-                        beyond Close. */}
-                    {initialProgramType === 'driver_training' && onBookLesson && (
-                      <Button
-                        type="button"
-                        onClick={() => {
-                          onBookLesson(createdStudent, null);
-                          onClose();
-                        }}
-                      >
-                        <Plus className="h-4 w-4" />
-                        Book Lesson
-                      </Button>
-                    )}
-                    {initialProgramType === 'driver_education' && !initialCohortId && (
-                      <Button
-                        type="button"
-                        onClick={() => {
-                          navigate('/classroom');
-                          onClose();
-                        }}
-                      >
-                        <GraduationCap className="h-4 w-4" />
-                        Go to Classroom
-                      </Button>
-                    )}
-                  </div>
-                </div>
+                </WindowCard>
               )}
             </form>
           )}
 
           {/* Progress Tab */}
           {activeTab === 'progress' && isEditing && student && (
-            <div className="space-y-6">
+            <WindowCard className="space-y-6">
               <StudentProgressCard student={student} lessons={studentLessons} elsewhere={entriesOf(student, enrollments)} today={tenantNow?.today ?? ''} />
 
               {/* Turning-18 admin actions - only shown when the student is
@@ -2938,7 +2901,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         type="button"
                         onClick={() => trackOverrideMutation.mutate('hours')}
                         disabled={trackOverrideMutation.isPending}
-                        className="px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors disabled:opacity-50"
+                        className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors disabled:opacity-50"
                       >
                         Keep on hours track
                       </button>
@@ -2946,14 +2909,14 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         type="button"
                         onClick={() => trackOverrideMutation.mutate('lessons')}
                         disabled={trackOverrideMutation.isPending}
-                        className="px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors disabled:opacity-50"
+                        className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors disabled:opacity-50"
                       >
                         Switch to lessons track
                       </button>
                       <button
                         type="button"
                         onClick={() => setShowCompletionPrompt(true)}
-                        className="px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors"
+                        className="min-h-[44px] px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors"
                       >
                         Mark program complete
                       </button>
@@ -3008,7 +2971,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       <button
                         type="button"
                         onClick={startEditingExternalDe}
-                        className="text-sm font-medium text-primary hover:underline"
+                        className="min-h-[44px] min-w-[44px] text-sm font-medium text-primary hover:underline"
                       >
                         Edit
                       </button>
@@ -3033,7 +2996,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     </p>
                   ) : (
                     <div className="space-y-3">
-                      <label className="flex items-center gap-2 text-sm text-tx-primary">
+                      <label className="min-h-[44px] flex items-center gap-2 text-sm text-tx-primary">
                         <input
                           type="checkbox"
                           checked={externalDeCompleted}
@@ -3051,7 +3014,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                               type="date"
                               value={externalDeCompletedDate}
                               onChange={(e) => setExternalDeCompletedDate(e.target.value)}
-                              className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+                              className={WINDOW_FIELD}
                             />
                           </div>
                           <div>
@@ -3062,7 +3025,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                               value={externalDeProvider}
                               onChange={(e) => setExternalDeProvider(e.target.value)}
                               placeholder="e.g. Acme Driving School"
-                              className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+                              className={WINDOW_FIELD}
                             />
                           </div>
                         </div>
@@ -3071,7 +3034,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         <button
                           type="button"
                           onClick={() => setIsEditingExternalDe(false)}
-                          className="px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
+                          className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
                         >
                           Cancel
                         </button>
@@ -3079,7 +3042,6 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           type="button"
                           onClick={() => externalDeMutation.mutate()}
                           disabled={externalDeMutation.isPending}
-                          size="sm"
                         >
                           {externalDeMutation.isPending ? 'Saving...' : 'Save'}
                         </Button>
@@ -3100,12 +3062,12 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   <div className="space-y-2">
                     {outstandingFeeFlags.map((flag) => (
                       <div key={flag.id} className="bg-surface rounded-lg p-3 space-y-2">
-                        <div className="flex items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                           <div>
                             <p className="text-sm font-medium text-tx-primary">
                               ${Number(flag.amount).toFixed(2)} - {flag.reason}
                             </p>
-                            <p className="text-xs text-tx-muted">
+                            <p className="text-xs text-tx-secondary">
                               {new Date(flag.createdAt).toLocaleDateString('en-US', {
                                 month: 'short',
                                 day: 'numeric',
@@ -3113,7 +3075,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                               })}
                             </p>
                           </div>
-                          <div className="flex items-center gap-2 flex-shrink-0">
+                          <div className="flex flex-wrap items-center gap-2">
                             {/* The flag's own payee, fixed when it was
                                 created - never the current setting (§72). */}
                             {canTakeFees && flag.payee === 'school' && (
@@ -3121,7 +3083,6 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                 type="button"
                                 onClick={() => recordFeeFlagPaymentMutation.mutate(flag.id)}
                                 disabled={recordFeeFlagPaymentMutation.isPending}
-                                size="sm"
                               >
                                 Record payment
                               </Button>
@@ -3133,18 +3094,17 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                   setWaivingFeeFlagId(flag.id);
                                   setWaiveReason('');
                                 }}
-                                className="px-3 py-1.5 text-xs font-medium bg-surface2 text-tx-secondary rounded-lg hover:bg-surface3 transition-colors"
+                                className="min-h-[44px] px-3 py-1.5 text-xs font-medium bg-surface2 text-tx-secondary rounded-lg hover:bg-surface3 transition-colors"
                               >
                                 Waive
                               </button>
                             )}
                             {canRequestWaiver && flag.payee === 'school' && waivingFeeFlagId !== flag.id && (
                               waiveRequestSent === flag.id ? (
-                                <span className="text-xs text-tx-muted">Waiver requested</span>
+                                <span className="text-xs text-tx-secondary">Waiver requested</span>
                               ) : (
                                 <Button
                                   type="button"
-                                  size="sm"
                                   variant="secondary"
                                   onClick={() => {
                                     setWaivingFeeFlagId(flag.id);
@@ -3167,14 +3127,14 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                               type="text"
                               value={waiveReason}
                               onChange={(e) => setWaiveReason(e.target.value)}
-                              className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+                              className={WINDOW_FIELD}
                               placeholder="e.g. first offense, goodwill"
                             />
                             <div className="flex gap-2">
                               <button
                                 type="button"
                                 onClick={() => setWaivingFeeFlagId(null)}
-                                className="px-3 py-1.5 text-xs font-medium bg-surface2 text-tx-secondary rounded-lg hover:bg-surface3 transition-colors"
+                                className="min-h-[44px] px-3 py-1.5 text-xs font-medium bg-surface2 text-tx-secondary rounded-lg hover:bg-surface3 transition-colors"
                               >
                                 Cancel
                               </button>
@@ -3186,14 +3146,13 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                     setWaivingFeeFlagId(null);
                                   }}
                                   disabled={!waiveReason.trim() || waiveFeeFlagMutation.isPending}
-                                  className="px-3 py-1.5 text-xs font-medium bg-status-danger-strong text-on-status-danger-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
+                                  className="min-h-[44px] px-3 py-1.5 text-xs font-medium bg-status-danger-strong text-on-status-danger-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                                 >
                                   Confirm Waive
                                 </button>
                               ) : (
                                 <Button
                                   type="button"
-                                  size="sm"
                                   variant="primary"
                                   disabled={!waiveReason.trim()}
                                   loading={requestWaiverMutation.isPending}
@@ -3209,7 +3168,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                               )}
                             </div>
                             {!canManageFees && (
-                              <p className="text-xs text-tx-muted">An owner or admin approves this before anything changes.</p>
+                              <p className="text-xs text-tx-secondary">An owner or admin approves this before anything changes.</p>
                             )}
                             {requestWaiverMutation.isError && (
                               <p role="alert" className="text-xs text-status-danger-text">
@@ -3235,7 +3194,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                 {student.phone && (
                   <a
                     href={`tel:${student.phone}`}
-                    className="flex items-center gap-2 px-4 py-2.5 bg-surface2 text-tx-secondary rounded-lg hover:bg-surface3 transition-colors text-sm font-medium"
+                    className="min-h-[44px] flex items-center gap-2 px-4 py-2.5 bg-surface2 text-tx-secondary rounded-lg hover:bg-surface3 transition-colors text-sm font-medium"
                   >
                     <Phone className="h-4 w-4 text-green-600" />
                     Call
@@ -3243,7 +3202,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                 )}
                 <a
                   href={`mailto:${student.email}`}
-                  className="flex items-center gap-2 px-4 py-2.5 bg-surface2 text-tx-secondary rounded-lg hover:bg-surface3 transition-colors text-sm font-medium"
+                  className="min-h-[44px] flex items-center gap-2 px-4 py-2.5 bg-surface2 text-tx-secondary rounded-lg hover:bg-surface3 transition-colors text-sm font-medium"
                 >
                   <Mail className="h-4 w-4 text-primary" />
                   Email
@@ -3253,7 +3212,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(student.addressLine1 || student.address || '')}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-center gap-2 px-4 py-2.5 bg-surface2 text-tx-secondary rounded-lg hover:bg-surface3 transition-colors text-sm font-medium"
+                    className="min-h-[44px] flex items-center gap-2 px-4 py-2.5 bg-surface2 text-tx-secondary rounded-lg hover:bg-surface3 transition-colors text-sm font-medium"
                   >
                     <MapPin className="h-4 w-4 text-purple-600" />
                     Map
@@ -3279,7 +3238,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         type="button"
                         onClick={() => clearArchiveHoldMutation.mutate()}
                         disabled={clearArchiveHoldMutation.isPending}
-                        className="px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors disabled:opacity-50"
+                        className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors disabled:opacity-50"
                       >
                         Clear hold
                       </button>
@@ -3291,14 +3250,14 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           <button
                             type="button"
                             onClick={() => setShowArchiveEarlyConfirm(true)}
-                            className="px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
+                            className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
                           >
                             Archive early
                           </button>
                           <button
                             type="button"
                             onClick={() => setShowArchiveHoldForm(true)}
-                            className="px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
+                            className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
                           >
                             Hold active
                           </button>
@@ -3315,7 +3274,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                             <button
                               type="button"
                               onClick={() => setShowArchiveEarlyConfirm(false)}
-                              className="px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
+                              className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
                             >
                               Cancel
                             </button>
@@ -3323,7 +3282,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                               type="button"
                               onClick={() => leaveFor(() => archiveEarlyMutation.mutate())}
                               disabled={archiveEarlyMutation.isPending}
-                              className="px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
+                              className="min-h-[44px] px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                             >
                               {archiveEarlyMutation.isPending ? 'Archiving...' : 'Confirm archive'}
                             </button>
@@ -3342,7 +3301,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                             value={archiveHoldReason}
                             onChange={(e) => setArchiveHoldReason(e.target.value)}
                             placeholder="e.g. Family said they're returning in the fall"
-                            className="w-full px-3 py-2 border border-status-warning-border rounded-lg text-sm bg-surface"
+                            className="w-full min-h-[48px] px-3.5 py-2.5 border border-status-warning-border rounded-2xl text-base bg-surface"
                           />
                           <div className="flex gap-2">
                             <button
@@ -3351,7 +3310,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                 setShowArchiveHoldForm(false);
                                 setArchiveHoldReason('');
                               }}
-                              className="px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
+                              className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
                             >
                               Cancel
                             </button>
@@ -3359,7 +3318,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                               type="button"
                               onClick={() => archiveHoldMutation.mutate()}
                               disabled={!archiveHoldReason.trim() || archiveHoldMutation.isPending}
-                              className="px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
+                              className="min-h-[44px] px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                             >
                               Confirm hold
                             </button>
@@ -3370,14 +3329,14 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   )}
                 </div>
               )}
-            </div>
+            </WindowCard>
           )}
 
           {/* Enrollments Tab (Item 4) - the person's enrollments list, each
               with its own progress/status, plus explicit add/complete/reopen
               actions on the shared sub-panel. */}
           {activeTab === 'enrollments' && isEditing && student && (
-            <div className="space-y-4">
+            <WindowCard className="space-y-4">
               {/* The Balance box (§67) - first on this tab, above the
                   enrollment cards, for any student with money history. The
                   header's Balance chip scrolls to and focuses it. */}
@@ -3404,7 +3363,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     <button
                       type="button"
                       onClick={() => setReopenedCertificateNotice(null)}
-                      className="text-status-warning-text hover:opacity-70 flex-shrink-0"
+                      className="min-h-[44px] text-status-warning-text hover:opacity-70 flex-shrink-0"
                     >
                       <X className="h-4 w-4" />
                     </button>
@@ -3533,7 +3492,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     type="text"
                     value={reopenReason}
                     onChange={(e) => setReopenReason(e.target.value)}
-                    className="w-full px-3 py-2 border border-status-warning-border rounded-lg text-sm bg-surface"
+                    className="w-full min-h-[48px] px-3.5 py-2.5 border border-status-warning-border rounded-2xl text-base bg-surface"
                     placeholder="e.g. Marked complete by mistake"
                   />
                   <div className="flex gap-2">
@@ -3543,7 +3502,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         setReopeningEnrollmentId(null);
                         setReopenReason('');
                       }}
-                      className="px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
+                      className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
                     >
                       Cancel
                     </button>
@@ -3551,7 +3510,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       type="button"
                       onClick={() => reopenEnrollmentMutation.mutate({ id: reopeningEnrollmentId, reason: reopenReason })}
                       disabled={!reopenReason.trim() || reopenEnrollmentMutation.isPending}
-                      className="px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
+                      className="min-h-[44px] px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                     >
                       {reopenEnrollmentMutation.isPending ? 'Reopening...' : 'Confirm reopen'}
                     </button>
@@ -3583,7 +3542,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     type="text"
                     value={withdrawReason}
                     onChange={(e) => setWithdrawReason(e.target.value)}
-                    className="w-full px-3 py-2 border border-status-danger-border rounded-lg text-sm bg-surface"
+                    className="w-full min-h-[48px] px-3.5 py-2.5 border border-status-danger-border rounded-2xl text-base bg-surface"
                     placeholder="e.g. Moved out of state"
                   />
                   <div className="flex gap-2">
@@ -3593,7 +3552,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         setWithdrawingEnrollmentId(null);
                         setWithdrawReason('');
                       }}
-                      className="px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
+                      className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
                     >
                       Cancel
                     </button>
@@ -3601,7 +3560,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       type="button"
                       onClick={() => withdrawEnrollmentMutation.mutate({ id: withdrawingEnrollmentId, reason: withdrawReason })}
                       disabled={!withdrawReason.trim() || withdrawEnrollmentMutation.isPending}
-                      className="px-3 py-2 text-sm font-medium bg-status-danger-strong text-on-status-danger-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
+                      className="min-h-[44px] px-3 py-2 text-sm font-medium bg-status-danger-strong text-on-status-danger-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                     >
                       {withdrawEnrollmentMutation.isPending ? 'Withdrawing...' : 'Confirm withdraw'}
                     </button>
@@ -3633,7 +3592,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         type="text"
                         value={certificateSerialNumber}
                         onChange={(e) => setCertificateSerialNumber(e.target.value)}
-                        className="w-full px-3 py-2 border border-status-warning-border rounded-lg text-sm bg-surface"
+                        className="w-full min-h-[48px] px-3.5 py-2.5 border border-status-warning-border rounded-2xl text-base bg-surface"
                         placeholder="CS7218767"
                       />
                     </div>
@@ -3645,7 +3604,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         type="date"
                         value={certificateIssueDate}
                         onChange={(e) => setCertificateIssueDate(e.target.value)}
-                        className="w-full px-3 py-2 border border-status-warning-border rounded-lg text-sm bg-surface"
+                        className="w-full min-h-[48px] px-3.5 py-2.5 border border-status-warning-border rounded-2xl text-base bg-surface"
                       />
                     </div>
                   </div>
@@ -3657,7 +3616,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         setCertificateSerialNumber('');
                         setCertificateIssueDate('');
                       }}
-                      className="px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
+                      className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
                     >
                       Cancel
                     </button>
@@ -3671,37 +3630,36 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         })
                       }
                       disabled={!certificateSerialNumber.trim() || !certificateIssueDate || recordCertificateMutation.isPending}
-                      className="px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
+                      className="min-h-[44px] px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                     >
                       {recordCertificateMutation.isPending ? 'Recording...' : 'Record certificate'}
                     </button>
                   </div>
                 </div>
               )}
-            </div>
+            </WindowCard>
           )}
 
           {/* History Tab */}
           {activeTab === 'history' && isEditing && student && (
-            <div className="space-y-4">
+            <WindowCard className="space-y-4">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-lg font-semibold text-tx-primary">Lesson History</h3>
-                <span className="text-sm text-tx-muted">
+                <span className="text-sm text-tx-secondary">
                   {studentLessons.length} total lesson{studentLessons.length !== 1 ? 's' : ''}
                 </span>
               </div>
               <LessonHistoryTimeline lessons={studentLessons} instructors={instructors} />
-            </div>
+            </WindowCard>
           )}
-        </div>
 
-        {/* Drop student (§67), opened from the header's Drop student button. */}
+        {/* Drop student (§67), opened from the Drop student button. */}
         {isEditing && student && (
           <DropStudentDialog
             student={isClosingOut ? { id: student.id, fullName: student.fullName } : null}
             onClose={() => setIsClosingOut(false)}
           />
         )}
-    </ModalShell>
+    </GlassWindow>
   );
 };

@@ -1,24 +1,23 @@
 import React from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { X, UserPlus } from 'lucide-react';
+import { UserPlus } from 'lucide-react';
 import { classroomApi } from '@/api';
 import type { DeCohort, RosterAddCandidate } from '@/api/classroom';
-import { ModalShell, LoadingSpinner } from '@/components/common';
+import { LoadingSpinner } from '@/components/common';
 import { useDebounce } from '@/hooks/useDebounce';
 import { Button } from '@/components/common/Button';
+import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
+import { WINDOW_FIELD } from '@/components/common/windowLook';
+import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface AddStudentPanelProps {
   cohort: DeCohort;
   onClose: () => void;
   onAdded: () => void;
   // Switching to the "New student" tab hands off to the caller instead of
-  // rendering StudentModal in here - StudentModal has its own ModalShell
-  // (max-w-2xl, sized for the full create form), and nesting it inside
-  // this panel's own smaller ModalShell (max-w-lg, sized for the search
-  // picker) clamped the create form to the picker's width. Exactly one
-  // ModalShell may be mounted for the create form, so the caller (which
-  // owns this panel's mount point) closes this panel and opens
-  // StudentModal as a sibling, not a child.
+  // rendering StudentModal in here: it is a window of its own, so the caller
+  // (which owns this panel's mount point) closes this one and opens
+  // StudentModal in its place, not over it.
   onSwitchToNewStudent: () => void;
 }
 
@@ -35,16 +34,40 @@ export const AddStudentPanel: React.FC<AddStudentPanelProps> = ({ cohort, onClos
   const remainingSpots = cohort.capacity - cohort.enrolledCount;
   const isFull = remainingSpots <= 0;
 
+  const queryClient = useQueryClient();
+  const [search, setSearch] = React.useState('');
+  const debouncedSearch = useDebounce(search, 300);
+  // Not autoFocus: the window has to see first what had the focus, to give it back.
+  const searchRef = React.useRef<HTMLInputElement>(null);
+  React.useEffect(() => searchRef.current?.focus(), []);
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['classroom', 'roster-candidates', cohort.id, debouncedSearch],
+    queryFn: () => classroomApi.searchRosterAddCandidates(cohort.id, debouncedSearch),
+  });
+  const candidates = data?.data || [];
+
+  const sendOnce = useSendOnce();
+  const addMutation = useMutation({
+    mutationFn: (enrollmentId: string) => classroomApi.joinCohort(cohort.id, enrollmentId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['classroom', 'roster-candidates', cohort.id] });
+      onAdded();
+    },
+  });
+  const saving = addMutation.isPending;
+
   return (
-    <ModalShell maxWidth="max-w-lg">
-      <div className="p-6">
-        <div className="flex items-center justify-between mb-1">
-          <h2 className="text-lg font-semibold text-tx-primary">Add student to {cohort.name}</h2>
-          <button type="button" onClick={onClose} className="p-1 text-tx-muted hover:text-tx-secondary" aria-label="Close">
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-        <p className={`text-xs mb-4 ${isFull ? 'text-status-danger-text' : 'text-tx-muted'}`}>
+    <GlassWindow
+      title={`Add student to ${cohort.name}`}
+      closeLabel="Close modal"
+      width="lg"
+      onClose={onClose}
+      saving={saving}
+      footer={<Button variant="secondary" disabled={saving} onClick={onClose}>Close</Button>}
+    >
+      <WindowCard>
+        <p className={`mb-3 text-sm ${isFull ? 'text-status-danger-text' : 'text-tx-secondary'}`}>
           {isFull
             ? `This class is at capacity (${cohort.enrolledCount}/${cohort.capacity}).`
             : `${remainingSpots} spot${remainingSpots === 1 ? '' : 's'} remaining (${cohort.enrolledCount}/${cohort.capacity}).`}
@@ -53,106 +76,65 @@ export const AddStudentPanel: React.FC<AddStudentPanelProps> = ({ cohort, onClos
         <div className="flex gap-1 border-b border-edge mb-4">
           <button
             type="button"
-            className="px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors border-primary text-primary"
+            className="min-h-11 px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors border-primary text-primary"
           >
             Existing student
           </button>
           <button
             type="button"
             onClick={onSwitchToNewStudent}
-            disabled={isFull}
-            className="px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors border-transparent text-tx-muted hover:text-tx-secondary disabled:opacity-50 disabled:cursor-not-allowed"
+            disabled={isFull || saving}
+            className="min-h-11 px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors border-transparent text-tx-secondary hover:text-tx-primary disabled:opacity-50 disabled:cursor-not-allowed"
           >
             New student
           </button>
         </div>
 
-        <ExistingStudentTab cohort={cohort} isFull={isFull} onAdded={onAdded} onClose={onClose} />
-      </div>
-    </ModalShell>
-  );
-};
+        <input
+          ref={searchRef}
+          type="text"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search students by name or email..."
+          className={`${WINDOW_FIELD} mb-3`}
+        />
 
-interface TabProps {
-  cohort: DeCohort;
-  isFull: boolean;
-  onAdded: () => void;
-  onClose: () => void;
-}
+        {isLoading && (
+          <div className="flex justify-center py-6">
+            <LoadingSpinner />
+          </div>
+        )}
 
-const ExistingStudentTab: React.FC<TabProps> = ({ cohort, isFull, onAdded, onClose }) => {
-  const queryClient = useQueryClient();
-  const [search, setSearch] = React.useState('');
-  const debouncedSearch = useDebounce(search, 300);
+        {!isLoading && candidates.length === 0 && (
+          <p className="text-sm text-tx-secondary italic py-2">
+            {search ? 'No matching students.' : 'Type to search the tenant’s students.'}
+          </p>
+        )}
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['classroom', 'roster-candidates', cohort.id, debouncedSearch],
-    queryFn: () => classroomApi.searchRosterAddCandidates(cohort.id, debouncedSearch),
-  });
-  const candidates = data?.data || [];
-
-  const addMutation = useMutation({
-    mutationFn: (enrollmentId: string) => classroomApi.joinCohort(cohort.id, enrollmentId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['classroom', 'roster-candidates', cohort.id] });
-      onAdded();
-    },
-  });
-
-  return (
-    <div>
-      <input
-        type="text"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        placeholder="Search students by name or email..."
-        autoFocus
-        className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface mb-3"
-      />
-
+        {!isLoading && candidates.length > 0 && (
+          <ul className="space-y-2">
+            {candidates.map((candidate) => (
+              <CandidateRow
+                key={candidate.studentId}
+                candidate={candidate}
+                disabled={isFull}
+                isPending={saving}
+                onAdd={() => {
+                  const { enrollmentId } = candidate;
+                  if (enrollmentId) sendOnce(() => addMutation.mutateAsync(enrollmentId));
+                }}
+              />
+            ))}
+          </ul>
+        )}
+      </WindowCard>
       {addMutation.isError && (
-        <p className="text-xs text-status-danger-text mb-3">
+        <WindowProblem>
           {(addMutation.error as Error & { response?: { data?: { error?: string } } })?.response?.data?.error
             || 'Could not add this student.'}
-        </p>
+        </WindowProblem>
       )}
-
-      {isLoading && (
-        <div className="flex justify-center py-6">
-          <LoadingSpinner />
-        </div>
-      )}
-
-      {!isLoading && candidates.length === 0 && (
-        <p className="text-sm text-tx-muted italic py-2">
-          {search ? 'No matching students.' : 'Type to search the tenant’s students.'}
-        </p>
-      )}
-
-      {!isLoading && candidates.length > 0 && (
-        <ul className="space-y-2 max-h-80 overflow-y-auto overscroll-contain">
-          {candidates.map((candidate) => (
-            <CandidateRow
-              key={candidate.studentId}
-              candidate={candidate}
-              disabled={isFull}
-              isPending={addMutation.isPending}
-              onAdd={() => candidate.enrollmentId && addMutation.mutate(candidate.enrollmentId)}
-            />
-          ))}
-        </ul>
-      )}
-
-      <div className="flex justify-end pt-4 mt-2 border-t border-edge">
-        <button
-          type="button"
-          onClick={onClose}
-          className="px-4 py-2 text-sm font-medium text-tx-secondary border border-edge rounded-lg hover:bg-surface2 transition-all"
-        >
-          Close
-        </button>
-      </div>
-    </div>
+    </GlassWindow>
   );
 };
 
@@ -168,7 +150,7 @@ const CandidateRow: React.FC<{
   let addable = false;
   switch (candidate.status) {
     case 'this_cohort':
-      statusNode = <span className="text-xs text-tx-muted">Enrolled</span>;
+      statusNode = <span className="text-xs text-tx-secondary">Enrolled</span>;
       break;
     case 'other_cohort':
       statusNode = (
@@ -183,22 +165,22 @@ const CandidateRow: React.FC<{
       break;
     case 'none':
     default:
-      statusNode = <span className="text-xs text-tx-muted">No driver education enrollment yet</span>;
+      statusNode = <span className="text-xs text-tx-secondary">No driver education enrollment yet</span>;
       break;
   }
 
   return (
-    <li className="flex items-center justify-between gap-3 rounded-lg border border-edge bg-surface px-3 py-2">
+    <li className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-edge bg-surface px-3 py-2">
       <div className="min-w-0">
-        <p className="text-sm text-tx-primary truncate">{candidate.studentName}</p>
-        <p className="text-xs text-tx-muted">{ageLabel}</p>
+        <p className="text-sm text-tx-primary break-words [overflow-wrap:anywhere]">{candidate.studentName}</p>
+        <p className="text-xs text-tx-secondary">{ageLabel}</p>
         <div className="mt-0.5">{statusNode}</div>
       </div>
       <Button
         type="button"
         onClick={onAdd}
         disabled={!addable || disabled || isPending}
-        size="sm" className="flex-shrink-0"
+        className="flex-shrink-0"
       >
         <UserPlus className="h-3.5 w-3.5" />
         Add to class

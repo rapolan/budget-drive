@@ -18,20 +18,24 @@ import { PaidToMeDialog } from '@/components/instructors/PaidToMeDialog';
 import { CorrectionDialog } from '@/components/payments/CorrectionDialog';
 import { PaymentArrangementDialog } from '@/components/payments/PaymentArrangementDialog';
 import { PaymentHistoryModal } from '@/components/payments/PaymentHistoryModal';
+import { PaymentModal } from '@/components/payments/PaymentModal';
 import { PaymentRowActionsSheet } from '@/components/payments/PaymentRowActionsSheet';
 import { RefundCreditDialog } from '@/components/payments/RefundCreditDialog';
 import { RefundDialog } from '@/components/payments/RefundDialog';
 import { VoidDialog } from '@/components/payments/VoidDialog';
 import { DeleteStudentDialog } from '@/components/students/DeleteStudentDialog';
 import { DropStudentDialog } from '@/components/students/DropStudentDialog';
+import { StudentModal } from '@/components/students/StudentModal';
 import { WriteOffDialog } from '@/components/students/WriteOffDialog';
 import { VehicleModal } from '@/components/vehicles/VehicleModal';
 import * as history from '@/hooks/useBackCloses';
 import { InstructorsPage } from '@/pages/Instructors';
 import { InstructorMyTodayPage } from '@/pages/instructor/MyToday';
+import { AddStudentPanel } from '@/components/classroom/AddStudentPanel';
 import { ChangeRoleModal, InviteModal, RemoveUserModal } from '@/pages/TeamSettings';
 import { VehiclesPage } from '@/pages/Vehicles';
 import { feeFlag, installSchool, removeSchool, row, school, TODAY, writes } from '@/test/studentsPage';
+import type { DeCohort } from '@/api/classroom';
 import type { Guardian, Instructor, Lesson, Payment, Student, Vehicle } from '@/types';
 import type { HomeLesson } from '@/utils/homeDay';
 
@@ -73,6 +77,8 @@ interface Case {
   asks?: boolean;
   /** Saved, it goes on with this title and "Done". */
   after?: string;
+  /** Saved, it says this in the window, and the button with this name closes it. */
+  then?: [words: string, close: string];
   /** It only shows something: a press beside it closes it. */
   justShows?: boolean;
   /** Red: can't be undone. */
@@ -104,6 +110,13 @@ const car = { id: 'v-1', make: 'Toyota', model: 'Corolla', year: 2022, licensePl
 const dana = { id: 'i-dana', fullName: 'Dana Kim', email: 'dana@example.com', phone: '(555) 010-0003', employmentType: 'w2_employee', hourlyRate: '35.00', hireDate: '2025-01-15T00:00:00.000Z', dateOfBirth: '1985-02-03T00:00:00.000Z', instructorLicenseExpiration: '2027-05-05T00:00:00.000Z', status: 'active' } as unknown as Instructor;
 const bert = { id: 'g-1', firstName: 'Bert', lastName: 'Lee', email: 'bert@example.com', phone: '(555) 010-0008' } as unknown as Guardian;
 const at9 = { ...lessonToday, startTime: '09:00:00', endTime: '11:00:00', cost: '150.00', enrollmentId: 'btw-1', pickupAddress: '1240 Test Ave', notes: 'Side gate', instructorNote: null, lessonNumber: 2 } as unknown as Lesson;
+const owing = { ...sam, email: 'sam@example.com', phone: '(555) 010-0001', paymentSummary: { totalPaid: 150, outstandingBalance: 200, creditBalance: 0 } } as unknown as Student;
+const onRecord = row('Sam Student', { id: 's-sam', city: 'Testville', addressLine1: '1240 Test Ave', state: 'CA', zipCode: '90001', hoursRequired: 6 }) as unknown as Student;
+const winter = { id: 'c-1', name: 'Winter class', capacity: 20, enrolledCount: 5, status: 'scheduled', sessions: [] } as unknown as DeCohort;
+const candidates = [
+  { studentId: 's-sam', studentName: 'Sam Student', age: 19, isMinor: false, enrollmentId: 'de-1', status: 'joinable', otherCohortName: null },
+  { studentId: 's-bo', studentName: 'Bo Other', age: 16, isMinor: true, enrollmentId: 'de-2', status: 'other_cohort', otherCohortName: 'Autumn class' },
+];
 const byName = (name: string) => document.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
 const put = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
 const details = (lesson: Partial<Lesson>) => (close: () => void) => (
@@ -191,6 +204,42 @@ const WINDOWS: Record<string, Case> = {
     drawn: (close) => <RemoveUserModal userId="u-2" userLabel="Kim Office" onClose={close} />,
     name: 'Remove Kim Office from the team?', cancel: 'Cancel', save: 'Remove', red: true, says: ['They will immediately lose access', 'so they can be re-invited later if needed.'],
     request: ['DELETE /users/u-2', undefined],
+  },
+  'Take a payment': {
+    drawn: (close) => <PaymentModal isOpen onClose={close} student={owing} />,
+    name: 'Take a payment from Sam Student', save: 'Record Payment', after: 'Payment recorded',
+    says: ['Record Payment', 'Sam Student · sam@example.com', 'Method *', 'Date', 'Notes (optional)', 'New balance after this payment', '$200.00'],
+    edit: () => { put(byName('amount'), '85.5'); fireEvent.click(button('Zelle')); put(byName('notes'), 'By phone'); },
+    kept: () => { expect(byName('amount')).toHaveValue(85.5); expect(button('Zelle')).toHaveAttribute('aria-pressed', 'true'); expect(byName('notes')).toHaveValue('By phone'); },
+    request: ['POST /payments', { studentId: 's-sam', amount: 85.5, paymentMethod: 'zelle', paymentType: 'lesson_payment', date: TODAY, status: 'confirmed', notes: 'By phone', referenceNumber: '' }],
+  },
+  'Take a payment, from anybody': {
+    before: () => { school.rows = [row('Sam Student', { id: 's-sam' })]; },
+    drawn: (close) => <PaymentModal isOpen onClose={close} student={null} />,
+    name: /^Take a payment/, save: 'Record Payment', after: 'Payment recorded', ready: () => screen.findByRole('option', { name: /Sam Student/ }), says: ['Student *', '-- Choose a student --'],
+    edit: () => { put(byName('studentId'), 's-sam'); put(byName('amount'), '40'); fireEvent.click(button('Cash')); }, kept: () => { expect(byName('studentId')).toHaveValue('s-sam'); expect(byName('amount')).toHaveValue(40); },
+    request: ['POST /payments', { studentId: 's-sam', amount: 40, paymentMethod: 'cash', paymentType: 'lesson_payment', date: TODAY, status: 'confirmed', notes: '', referenceNumber: '' }],
+  },
+  'Add a student': {
+    before: () => { school.answers['POST /students'] = { id: 's-new', fullName: 'Ann Newman' }; },
+    drawn: (close) => <StudentModal student={null} onClose={close} onBookLesson={nothing} />,
+    name: 'Add a student', cancel: 'Cancel', save: 'Create Student', asks: true, then: ['Student Added!', 'Close'],
+    says: ['New Student', 'Fill in the details below', 'Enrolling in', 'Basic Info', 'Home Address', 'Guardian', 'Emergency Contact', "Learner's Permit", 'Notes'],
+    edit: () => { put(byName('student_firstname_input'), 'Ann'); put(byName('student_lastname_input'), 'Newman'); put(byName('student_email_input'), 'ann@example.com'); put(byName('student_dob_input'), '1990-05-05'); put(byName('student_phone_input'), '5550100021'); put(byName('student_street_input'), '1 Test Way'); },
+    kept: () => { expect(byName('student_phone_input')).toHaveValue('(555) 010-0021'); expect(byName('student_street_input')).toHaveValue('1 Test Way'); },
+    request: ['POST /students', { fullName: 'Ann Newman', firstName: 'Ann', lastName: 'Newman', middleName: '', email: 'ann@example.com', phone: '(555) 010-0021', dateOfBirth: '1990-05-05', address: '', addressLine1: '1 Test Way', addressLine2: '', city: '', state: '', zipCode: '', pickupAddressDifferentFromHome: false, pickupAddressLine1: '', pickupAddressLine2: '', pickupCity: '', pickupState: '', pickupZipCode: '', emergencyContactFirstName: '', emergencyContactLastName: '', emergencyContactPhone: '', emergencyContact2FirstName: '', emergencyContact2LastName: '', emergencyContact2Phone: '', hoursRequired: 2, learnerPermitNumber: '', learnerPermitIssueDate: '', learnerPermitExpiration: '', notes: '', initialEnrollment: { programType: 'driver_training' } }],
+  },
+  'Full record': {
+    drawn: (close) => <StudentModal student={onRecord} onClose={close} onBookLesson={nothing} canCloseOut canSeeMoney />,
+    name: 'Full record of Sam Student', cancel: 'Cancel', save: 'Save Changes', asks: true, says: ['sam@example.com', 'Book Lesson', 'Details', 'Progress', 'Enrollments', 'History'],
+    edit: () => put(byName('student_city_input'), 'Othertown'), kept: () => expect(byName('student_city_input')).toHaveValue('Othertown'),
+    request: ['PUT /students/s-sam', { city: 'Othertown' }],
+  },
+  'Add to a class': {
+    before: () => { school.answers['GET /classroom/cohorts/c-1/roster-candidates'] = candidates; },
+    drawn: (close) => <AddStudentPanel cohort={winter} onClose={close} onAdded={nothing} onSwitchToNewStudent={nothing} />,
+    name: 'Add student to Winter class', cancel: 'Close', ready: () => screen.findByText('Sam Student'),
+    says: ['15 spots remaining (5/20).', 'Existing student', 'New student', 'No home cohort yet', 'Already enrolled in Autumn class'],
   },
   Ask: {
     drawn: (close) => <Ask question="Remove it?" no="Keep" yes="Remove" onNo={close} onYes={close} fallbackRef={nowhere}>It is gone then.</Ask>,
@@ -396,6 +445,12 @@ const doneWith = async (name: string) => {
     expect(await screen.findByRole('dialog', { name: after })).toBeInTheDocument();
     await look();
     fireEvent.click(button('Done'));
+  }
+  const { then } = WINDOWS[name];
+  if (then) {
+    expect(await screen.findByText(then[0])).toBeInTheDocument();
+    await look();
+    fireEvent.click(button(then[1]));
   }
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 };

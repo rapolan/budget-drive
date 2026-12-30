@@ -29,8 +29,8 @@ export const StudentProgressCard: React.FC<StudentProgressCardProps> = ({ studen
 
   if (!progress) {
     return (
-      <div className="bg-surface rounded-lg shadow-sm border border-edge p-6">
-        <p className="text-sm text-tx-muted">Progress unavailable.</p>
+      <div className="bg-surface rounded-lg border border-edge p-6 max-sm:border-0 max-sm:p-0">
+        <p className="text-sm text-tx-secondary">Progress unavailable.</p>
       </div>
     );
   }
@@ -38,7 +38,7 @@ export const StudentProgressCard: React.FC<StudentProgressCardProps> = ({ studen
   const progressPercentage = progress.percentComplete;
 
   return (
-    <div className="bg-surface rounded-lg shadow-sm border border-edge p-6 space-y-6">
+    <div className="bg-surface rounded-lg border border-edge p-6 space-y-6 max-sm:border-0 max-sm:p-0">
       {progress.needsDateOfBirth && (
         <div className="bg-status-warning-bg border border-status-warning-border rounded-lg p-3 flex items-center gap-2">
           <AlertCircle className="h-4 w-4 text-status-warning-text flex-shrink-0" />
@@ -87,7 +87,7 @@ export const StudentProgressCard: React.FC<StudentProgressCardProps> = ({ studen
             <span className="text-sm font-medium text-status-info-text">Required Hours</span>
             <span className="text-sm font-semibold text-status-info-text">{hoursLine(progress)}</span>
           </div>
-          <p className="mt-1 text-xs text-tx-muted">
+          <p className="mt-1 text-xs text-tx-secondary">
             California requires {formatHours(progress.hoursRequired)} behind-the-wheel hours for minors - this is the legally required figure.
           </p>
         </div>
@@ -107,16 +107,16 @@ export const StudentProgressCard: React.FC<StudentProgressCardProps> = ({ studen
       )}
 
       {/* Stats Grid */}
-      <div className="grid grid-cols-3 gap-4">
-        <div className="text-center p-3 bg-status-success-bg rounded-lg">
+      <div className="grid grid-cols-3 gap-2 sm:gap-4">
+        <div className="text-center px-1 py-3 sm:p-3 bg-status-success-bg rounded-lg">
           <div className="text-2xl font-bold text-status-success-text">{completedLessons}</div>
           <div className="text-xs text-status-success-text mt-1">Completed</div>
         </div>
-        <div className="text-center p-3 bg-status-info-bg rounded-lg">
+        <div className="text-center px-1 py-3 sm:p-3 bg-status-info-bg rounded-lg">
           <div className="text-2xl font-bold text-status-info-text">{scheduledLessons}</div>
           <div className="text-xs text-status-info-text mt-1">Scheduled</div>
         </div>
-        <div className="text-center p-3 bg-purple-50 rounded-lg">
+        <div className="text-center px-1 py-3 sm:p-3 bg-purple-50 rounded-lg">
           <div className="text-2xl font-bold text-purple-700">{totalLessons}</div>
           <div className="text-xs text-purple-600 mt-1">Total</div>
         </div>

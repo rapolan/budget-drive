@@ -1,4 +1,4 @@
-// The windows of part 2a that the table of everyWindow.test.tsx doesn't fit (docs/ARCHITECTURE.md §133).
+// The windows of parts 2a and 2b that the table of everyWindow.test.tsx doesn't fit (docs/ARCHITECTURE.md §133).
 import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -6,10 +6,14 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InstructorModal } from '@/components/instructors/InstructorModal';
 import { LessonDetailsPanel } from '@/components/lessons/LessonDetailsPanel';
+import { CohortRoster } from '@/components/classroom/CohortRoster';
 import { PaymentHistoryModal } from '@/components/payments/PaymentHistoryModal';
+import { PaymentModal } from '@/components/payments/PaymentModal';
+import { StudentModal } from '@/components/students/StudentModal';
 import * as history from '@/hooks/useBackCloses';
 import { ResendInviteModal, ResetPasswordModal } from '@/pages/TeamSettings';
-import { installSchool, removeSchool, school, setWidth, TODAY, writes } from '@/test/studentsPage';
+import type { DeCohort } from '@/api/classroom';
+import { feeFlag, installSchool, removeSchool, row, school, setWidth, TODAY, writes } from '@/test/studentsPage';
 import type { Instructor, Lesson, Student } from '@/types';
 
 vi.mock('@/contexts/AuthContext', async () => (await import('@/test/studentsPage')).authContext);
@@ -191,4 +195,194 @@ it('a ZIP code typed for an instructor is asked about too', async () => {
   await pressBack();
   expect(names()).toEqual(['Edit instructor', 'Leave without saving?']);
   await waitFor(() => expect(writes()).toEqual([]));
+});
+
+// ---- Part 2b: money and student records --------------------------------------------
+
+const name = (of: string) => document.querySelector<HTMLInputElement>(`[role="dialog"] [name="${of}"]`)!;
+const put = async (el: HTMLElement, value: string) => {
+  fireEvent.change(el, { target: { value } });
+  await settle();
+};
+const below = (button: string | RegExp) => screen.getAllByRole('button', { name: button }).filter((b) => b.closest('[data-buttons]'));
+
+describe('taking a payment', () => {
+  const pay = (close: () => void) => <PaymentModal isOpen student={sam} onClose={close} />;
+  const RECORDED = 'Payment recorded';
+  const chosen = () => within(screen.getByRole('group', { name: 'Payment method' })).getAllByRole('button').filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent);
+
+  it('starts at the amount, with no method chosen, and is not saved without one', async () => {
+    await open(pay);
+    expect(name('amount')).toHaveFocus();
+    expect(name('amount')).toHaveValue(null);
+    expect(chosen()).toEqual([]);
+    await put(name('amount'), '40');
+    await press('Record Payment');
+    expect(screen.getByText('Please choose a payment method')).toBeInTheDocument();
+    expect(writes()).toEqual([]);
+  });
+
+  it('saved: the amount and the method, then the same again from the beginning, or done', async () => {
+    school.answers['POST /payments'] = { id: 'p-9', amount: '40.00', paymentMethod: 'zelle' };
+    const printed = vi.spyOn(window, 'open').mockReturnValue(null);
+    const opener = await open(pay);
+    await put(name('amount'), '40');
+    await press('Zelle');
+    await press('Record Payment');
+    expect(names()).toEqual([RECORDED]);
+    expect(screen.getByText('$40.00').closest('.window-card')).toHaveTextContent('Zelle');
+    expect(['Print receipt', 'Record another', 'Done'].map((b) => below(b).length)).toEqual([1, 1, 1]);
+    await press('Print receipt');
+    expect(printed).toHaveBeenCalledWith('/payments/p-9/receipt', '_blank', 'noopener');
+
+    await press('Record another');
+    expect(names()).toEqual(['Take a payment from Sam Student']);
+    expect(name('amount')).toHaveFocus();
+    expect(name('amount')).toHaveValue(null);
+    expect(chosen()).toEqual([]);
+
+    // Saved again: Back closes it without a question, and takes nothing back.
+    await put(name('amount'), '15');
+    await press('Cash');
+    await press('Record Payment');
+    await pressBack();
+    expect(names()).toEqual([]);
+    expect(opener).toHaveFocus();
+    expect(at).toBe('/here');
+    expect(writes()).toEqual(['POST /payments', 'POST /payments']);
+  });
+});
+
+describe('the form of a student', () => {
+  const RECORD = 'Full record of Sam Student';
+  const record = (tab?: 'progress' | 'enrollments' | 'history') => (close: () => void) => (
+    <StudentModal student={school.rows[0] as unknown as Student} initialTab={tab} onClose={close} onBookLesson={() => {}} canCloseOut canSeeMoney />
+  );
+  beforeEach(() => {
+    school.rows = [row('Sam Student', { id: 's-sam', hasOutstandingFee: true, outstandingFeeAmount: 50 })];
+    school.answers['GET /students/s-sam/fee-flags'] = [feeFlag(50, { payee: 'school', createdAt: '2026-12-14T00:00:00.000Z' })];
+    school.answers['GET /students/s-sam/close-out'] = { studentId: 's-sam', studentName: 'Sam Student', available: true, enrollmentsToWithdraw: [], pastLessonsKept: 0, futureLessons: [], lateWindowHours: 24, lateFeeAmount: 50, totalOwed: 0, totalCredit: 0, balanceUnknown: false, owedByEnrollment: [], canNotifyStudent: false };
+  });
+
+  it.each([[/Drop student/, 'Drop Sam Student'], ['Mark Paid', 'Mark fees paid']])('%s opens over it; every Back closes one', async (what, title) => {
+    const opener = await open(record());
+    await press(what);
+    expect(names()).toEqual([RECORD, title]);
+    await pressBack();
+    expect(names()).toEqual([RECORD]);
+    await pressBack();
+    expect(names()).toEqual([]);
+    expect(opener).toHaveFocus();
+    expect(at).toBe('/here');
+    expect(writes()).toEqual([]);
+  });
+
+  it('taking a payment from its Balance box: the payment closes first, and asks about what was typed', async () => {
+    await open(record('enrollments'));
+    await press(/record payment|take a payment/i);
+    expect(names()).toEqual([RECORD, 'Take a payment from Sam Student']);
+    await put(name('amount'), '40');
+    await pressBack();
+    expect(names()).toEqual([RECORD, 'Take a payment from Sam Student', 'Leave without saving?']);
+    await press('Leave');
+    expect(names()).toEqual([RECORD]);
+    await pressBack();
+    expect(names()).toEqual([]);
+  });
+
+  it('Save Changes is only there where it saves; Enter in a small form of another tab sends nothing', async () => {
+    await open(record());
+    expect(below('Save Changes')).toHaveLength(1);
+    for (const tab of ['Progress', 'Enrollments', 'History']) {
+      await press(tab);
+      expect(screen.queryByRole('button', { name: 'Save Changes' })).toBeNull();
+      expect(document.querySelector('[role="dialog"] form')).toBeNull();
+    }
+    await press('Details');
+    expect(below('Save Changes')).toHaveLength(1);
+  });
+
+  it('what was typed on Details, and a reason typed on another tab, are both asked about and both kept', async () => {
+    await open(record());
+    await put(name('student_city_input'), 'Othertown');
+    await press('Progress');
+    await press('Waive', screen.getByText('Outstanding fee').parentElement!);
+    await put(screen.getByPlaceholderText(/first offense/), 'Goodwill');
+    fireEvent.click(screen.getByRole('button', { name: 'Close modal' }));
+    await settle();
+    expect(names()).toEqual([RECORD, 'Leave without saving?']);
+    await pressBack();
+    expect(screen.getByPlaceholderText(/first offense/)).toHaveValue('Goodwill');
+    await press('Details');
+    expect(name('student_city_input')).toHaveValue('Othertown');
+    expect(writes()).toEqual([]);
+  });
+
+  it('Create Student waits for a name and a way to reach them', async () => {
+    await open((close) => <StudentModal student={null} onClose={close} />);
+    expect(below('Create Student')[0]).toBeDisabled();
+    await put(name('student_firstname_input'), 'Ann');
+    await put(name('student_lastname_input'), 'Newman');
+    expect(below('Create Student')[0]).toBeDisabled();
+    await put(name('student_phone_input'), '5550100021');
+    expect(below('Create Student')[0]).toBeEnabled();
+  });
+});
+
+describe('the classroom', () => {
+  const winter = { id: 'c-1', name: 'Winter class', capacity: 20, enrolledCount: 5, status: 'scheduled', sessions: [] } as unknown as DeCohort;
+  const roster = () => <CohortRoster cohort={winter} onCohortUpdated={() => {}} />;
+  const ADD = 'Add student to Winter class';
+  const JOIN = 'POST /classroom/cohorts/c-1/join';
+  beforeEach(() => {
+    school.answers['GET /classroom/cohorts/c-1/roster'] = { sessions: [], students: [] };
+    school.answers['GET /classroom/cohorts/c-1/roster-candidates'] = [{ studentId: 's-sam', studentName: 'Sam Student', age: 19, isMinor: false, enrollmentId: 'de-1', status: 'joinable', otherCohortName: null }];
+  });
+  const openAdd = async () => {
+    await open(roster);
+    await press('Add student');
+    await screen.findByRole('button', { name: 'Add to class' });
+  };
+
+  it('starts in the search; a double press adds once, and nothing closes it meanwhile', async () => {
+    await openAdd();
+    expect(screen.getByPlaceholderText(/^Search students/)).toHaveFocus();
+    let release = () => {};
+    school.holdWhen = (c) => (c === JOIN ? new Promise((ready) => (release = ready)) : undefined);
+    const add = screen.getByRole('button', { name: 'Add to class' });
+    act(() => {
+      fireEvent.click(add);
+      fireEvent.click(add);
+    });
+    await settle();
+    await pressBack();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.getByRole('button', { name: 'New student' })).toBeDisabled();
+    expect(names()).toEqual([ADD]);
+    await act(async () => release());
+    await settle();
+    expect(school.calls.filter((c) => c.call === JOIN).map((c) => c.body)).toEqual([{ enrollmentId: 'de-1' }]);
+    // It stays open for the next one.
+    expect(names()).toEqual([ADD]);
+  });
+
+  it('refused: it says why in the window', async () => {
+    school.fail[JOIN] = 409;
+    await openAdd();
+    await press('Add to class');
+    expect(within(screen.getByRole('dialog', { name: ADD })).getByRole('alert')).toHaveTextContent('Refused 409');
+  });
+
+  it('New student comes in its place, for this class; one Back closes it', async () => {
+    school.answers['GET /classroom/cohorts'] = [winter];
+    await openAdd();
+    await press('New student');
+    expect(names()).toEqual(['Add a student']);
+    expect(await screen.findByRole('button', { name: 'Create & enroll in Winter class' })).toBeDisabled();
+    await pressBack();
+    expect(names()).toEqual([]);
+    expect(at).toBe('/here');
+    await pressBack();
+    expect(at).toBe('/before');
+  });
 });
