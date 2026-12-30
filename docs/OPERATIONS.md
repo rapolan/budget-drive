@@ -1034,7 +1034,7 @@ Staging follows `main` like production, so a merge deploys to both. To try a pul
 2. Finish today's lesson (**Finish lesson**, or **Mark** once it has ended) and write a note for next time.
 3. Write a note on a lesson from last week (Recently completed).
 4. Cancel a lesson and choose the reason.
-5. Open **My Students** and a student's progress.
+5. Open **Students** and one of them: progress, the next lesson and the last note.
 6. **My Certificates**: the blank forms you're holding (Maria holds TD000103-TD000110).
 7. **My Profile** → **Connect Google Calendar** with your own Google account (if you're on the list). Check the "[TEST]" lessons in Google Calendar, then **Disconnect**.
 

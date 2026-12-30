@@ -5,10 +5,10 @@ import { callsFor, mapsLink } from '@/utils/instructorDay';
 import { digits } from '@/utils/people';
 import type { Lesson } from '@/types';
 import { callItems } from './menuItems';
+import { SOFT_LINK } from './softLink';
 
 const PILL = '!min-h-[44px] min-w-0 flex-1 basis-32 gap-2 !px-3 !text-[0.9375rem] !font-semibold';
-/** A link that looks like Button's `soft`. */
-const LINK = `inline-flex items-center justify-center rounded-full bg-accent-soft py-2 text-center text-primary transition-all hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${PILL}`;
+const LINK = `${SOFT_LINK} ${PILL}`;
 const icon = 'h-[18px] w-[18px] shrink-0';
 
 /** The two big buttons of the card. With one number to call it says whose it is; with two it asks. */

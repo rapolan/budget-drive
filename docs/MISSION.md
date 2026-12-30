@@ -46,7 +46,7 @@ Budget Drive Protocol (BDP) is software for driving schools. It runs the school'
 - **Archive:** Student record archiving with a stored hash of the archived state.
 - **Payments Tracking:** Recording and reporting on payments received.
 - **Google Calendar Sync:** Each instructor can connect their own Google account; lessons sync in real time to a dedicated calendar (built; awaiting live verification against a production Google OAuth app).
-- **Dedicated Instructor Experience:** A focused My Schedule / My Students / My Profile shell, scoped to each instructor's own data.
+- **Dedicated Instructor Experience:** A focused Today / Students / Certificates / Profile shell, scoped to each instructor's own data.
 
 ### Blockchain Integration (groundwork in place, not yet live)
 

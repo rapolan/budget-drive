@@ -2,7 +2,7 @@ import { test, expect, type Page, type Browser } from '@playwright/test';
 
 /**
  * fix/instructor-data-leaks (docs/ARCHITECTURE.md "Instructor data access"):
- * an instructor's own screens (Today, My Students, Profile) still work at
+ * an instructor's own screens (Today, Students, Profile) still work at
  * phone (375) and desktop (1280) after the server stopped sending them
  * enrollment money and refusing unassigned students' enrollments. Every API
  * call those screens make must succeed, and no money is shown.
@@ -80,7 +80,7 @@ async function noMoneyButOwnFees(page: Page) {
     const main = document.querySelector('main')?.cloneNode(true) as HTMLElement | undefined;
     if (!main) return '';
     main.querySelectorAll('[aria-labelledby="owed-to-you-heading"]').forEach((el) => el.remove());
-    return (main.textContent ?? '').replace(/Owes you \$\d+(\.\d{2})?/g, 'Owes you');
+    return (main.textContent ?? '').replace(/owes you \$\d+(\.\d{2})?/gi, 'Owes you');
   });
   expect(text, 'no money outside the instructor\'s own fees').not.toContain('$');
 }
@@ -93,7 +93,7 @@ async function noHorizontalScroll(page: Page) {
 for (const width of [375, 1280]) {
   const vp = width === 375 ? 'phone' : 'desktop';
 
-  test(`${vp} / instructor: Today, My Students (Active + History, expanded) and Profile load with no failed calls and no money`, async ({ browser }) => {
+  test(`${vp} / instructor: Today, Students (one of them, and Past students) and Profile load with no failed calls and no money`, async ({ browser }) => {
     const { page, failures } = await openAs(browser, INSTRUCTOR.email, width, '/my/today');
     await expect(page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible();
     await page.waitForLoadState('networkidle');
@@ -110,21 +110,24 @@ for (const width of [375, 1280]) {
     await shot(page, `today-${vp}`);
 
     await page.goto('/my/students');
-    await expect(page.getByRole('heading', { name: 'My Students' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Students', level: 1 })).toBeVisible();
     await page.waitForLoadState('networkidle');
     // Marcus has assigned students in the fake data: open the first one.
-    const firstStudent = page.locator('main button').filter({ hasText: /lessons|hours|enrollment/i }).first();
-    await expect(firstStudent).toBeVisible();
+    const firstStudent = page.getByRole('region', { name: 'Your students' }).locator('[data-student]').first();
+    const name = (await firstStudent.textContent()) ?? '';
     await firstStudent.click();
-    await expect(page.locator('main').getByText(/driver training|driver education/i).first()).toBeVisible();
+    await expect(page).toHaveURL(/\/my\/students\/[0-9a-f-]{36}$/);
+    await expect(page.getByRole('region', { name: name.trim() })).toBeVisible();
     await noMoneyButOwnFees(page);
     await noHorizontalScroll(page);
-    await shot(page, `students-active-${vp}`);
+    await shot(page, `students-one-${vp}`);
 
-    await page.getByRole('tab', { name: 'History' }).click();
+    await page.goto('/my/students/past');
+    await expect(page.getByRole('heading', { name: 'Past students', level: 1 })).toBeVisible();
     await page.waitForLoadState('networkidle');
     await noMoneyButOwnFees(page);
-    await shot(page, `students-history-${vp}`);
+    await noHorizontalScroll(page);
+    await shot(page, `students-past-${vp}`);
 
     await page.goto('/my/profile');
     await page.waitForLoadState('networkidle');

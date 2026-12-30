@@ -242,7 +242,7 @@ export function AppRoutes() {
         }
       />
       <Route
-        path="/my/students"
+        path="/my/students/:id?"
         element={
           <ProtectedRoute>
             <RequireRole allow={['instructor']}>

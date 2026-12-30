@@ -2344,7 +2344,7 @@ cd frontend && npx playwright test --config=playwright.instructor-access.config.
 
 - **Instructor Marcus Webb:**
   - My Schedule: opens today's lesson details.
-  - My Students: opens his first student, then the History tab.
+  - Students: opens his first student, then Past students.
   - My Profile.
   - Every API call succeeds, nothing calls `/students/status/`, no `$` appears, and there's no sideways scroll at 375px.
 - **Owner:** Ava Mitchell's Enrollments tab loads with no failed calls.
@@ -2369,6 +2369,24 @@ By hand, on a phone (390) and a laptop (1366), as an instructor with a lesson th
 5. **Mark** on the amber lessons: Didn't show up asks first; Cancel lesson needs a reason.
 6. Press another day, **Next week** and **This week**.
 7. As the owner, open the same instructor's schedule: nothing there has changed.
+
+**Students, and one student (feat/instructor-students, docs/ARCHITECTURE.md §28).**
+
+```
+cd frontend && npx vitest run src/pages/instructor/MyStudents.test.tsx
+```
+
+50 tests: the list, the next lesson, who can be called, Past students, every fact that was on the page before (a current and a past student), each permit state, what is left out when it isn't known, somebody else's student, the laptop, fees and Paid to me, and that the requests are the ones of before. On the code before this change 49 fail; the one that passes says that nothing is asked for without an instructor record.
+
+By hand, on a phone (390) and a laptop (1366), as an instructor with a student under 18, an adult and a past student:
+
+1. **Students** lists yours, each with the next lesson with you, or "No lesson with you booked".
+2. Open one. Press Back: the list is where it was. Reload on the student: the same student.
+3. **Call** in the list asks who, for a student under 18. **Directions** opens the maps app.
+4. **Past students**, open one, Back twice.
+5. Sign in as another instructor and open the address of that first student: "This student isn't on your list".
+6. **Paid to me** on a fee: it moves to **Settled fees**. As the owner, undo it on the student's page: it is owed again.
+7. On the laptop, choose another student with the keyboard: they open beside the list.
 
 ---
 
@@ -2674,7 +2692,7 @@ By hand: as the instructor, change a note twice and clear it. As staff, open tha
 
 **Frontend (Vitest, in UTC and America/Los_Angeles):**
 
-- `MyStudents.test.tsx`:
+- `MyStudents.test.tsx` (rewritten since for the new page, §2.101):
   - the SHOW/HIDE fields;
   - the owes-you line and the Paid to me dialog (method required, sends `{ method, paidOn }`);
   - fee history labels;

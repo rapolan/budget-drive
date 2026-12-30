@@ -606,7 +606,7 @@ What the audit found was **not fully applied everywhere it should have been**:
 
 New endpoint: **`GET /instructors/me`** - resolves the caller's own instructor record server-side from `req.user.instructorId` (403 if none linked), reusing `instructorService.getInstructorById` unchanged. Registered before `GET /instructors/:id` (same route-ordering convention `studentRoutes.ts` already documents for its own `/instructor/:instructorId` vs `/:id`).
 
-`GET /students/instructor/:instructorId` gained a role-aware stripping branch (not a second route) - when the caller is `role === 'instructor'`, `paymentSummary`/`hasOutstandingFee`/`outstandingFeeAmount` are omitted from each returned student via destructuring, since payment/balance data stays admin-only. It also gained an `includeHistory` query flag, which drops the service's hardcoded `e.status = 'active'` filter (and the query gained `DISTINCT`, since a student can have more than one `driver_training` enrollment ever assigned to the same instructor once history is included) - powers the instructor My Students page's Active/History tabs.
+`GET /students/instructor/:instructorId` gained a role-aware stripping branch (not a second route) - when the caller is `role === 'instructor'`, `paymentSummary`/`hasOutstandingFee`/`outstandingFeeAmount` are omitted from each returned student via destructuring, since payment/balance data stays admin-only. It also gained an `includeHistory` query flag, which drops the service's hardcoded `e.status = 'active'` filter (and the query gained `DISTINCT`, since a student can have more than one `driver_training` enrollment ever assigned to the same instructor once history is included) - powers the instructor's Students page (Your students and Past students; Active and History until feat/instructor-students).
 
 No migrations. No new columns or tables - every field this needed (`instructor_id`, `assigned_instructor_id`, `role`) already existed.
 
@@ -656,6 +656,25 @@ What is sent is unchanged: complete with the note or `null`, no-show, cancel wit
 - Where the student is on the instructor's roster, the page uses the roster.
 
 The page never works out by itself who may be called: it offers the numbers it got. One number is a button with the name on it, two open a small menu, a missing one isn't offered. Directions is a link to Google Maps with the pickup address, which a phone opens in its maps app; no key.
+
+### Students, and one student (feat/instructor-students)
+
+`/my/students` was a list of cards that opened in place, with Active and History. It is now a list and a page for each student (`pages/instructor/MyStudents.tsx`, parts in `components/instructors/students/`, words in `utils/instructorStudents.ts`). No migration, no new dependency, no change to the server.
+
+| Address | Shows |
+|---|---|
+| `/my/students` | Fees owed to them (§72), "Your students", a link to Past students |
+| `/my/students/past` | Everyone ever assigned, today's students included: what History showed |
+| `/my/students/:id` | One student |
+
+- **From 1024px** a list has the student beside it (`side-by-side`, §115). At `/my/students` that is the first one, without changing the address.
+- **A student is found in what the lists have, and never asked for by id.** Not among today's students: the page asks for the list with history, as Past students does. Not there either: "This student isn't on your list". So the id of a colleague's student shows nothing, and the server isn't asked about it. If a list failed to load, the page says that instead.
+- **The requests are those of before,** plus `GET /lessons/instructor/:id`, the same one as Today and with the same query key.
+- **The next lesson** is the first of the instructor's own `scheduled` lessons that hasn't ended. The server doesn't tell them about a colleague's lesson, so without one it says "No lesson with you booked". If the lessons didn't load, nothing is said. Past students has no line about lessons, as before.
+- **An adult's number of lessons is no goal** (§122): every driving lesson that wasn't cancelled counts, a no-show too. So it says "2 of 3 lessons done", never "1 to go".
+- **Call** follows the rule of Today above. If only the guardian has a number, the button says "Call guardian".
+- **A program** has a line only when it is something other than a current behind-the-wheel one: "Driver education", "Behind the wheel, completed".
+- **Coming back** puts the list where it was, with the focus on the student that was opened (`useSamePlace`). A student opened on a phone starts at the top with the focus on the name.
 
 ---
 
@@ -2831,8 +2850,9 @@ The five roles, each enforced per route (`requireRole` / `allowRoles` on the rou
 
 **Instructor screens.**
 
-- **My Students → "Owed to you"** (top of the page): every fee owed to the instructor, outstanding first. Each row: name, lesson date, fee type, amount, status, the phone while outstanding, and "Paid to me" while outstanding. Nothing else about the student and no link to their record; an off-roster student (a substitute lesson, an unassigned enrollment) stays 403. Settled rows read "Paid to you Dec 5 (Zelle)", "Waived Dec 4", "Cleared (assumed paid)".
-- **My Students roster rows:** "Owes you $50 - late cancel, Dec 3" under the name; expanded, each outstanding fee with "Paid to me", then that student's fee history.
+- **Since feat/instructor-students (§28) the page is called Students.** On top, only what is still owed: "Diego Fuentes owes you $50", "No-show, Dec 21", the phone and "Paid to me". The settled ones of the next line are behind "Settled fees", at the bottom, with the same facts. A student's own page has their fees with "Paid to me" and the fee history. Undo is still only the owner's and an admin's, on the student's page in the office.
+- **My Students → "Owed to you"** (top of the page), until then: every fee owed to the instructor, outstanding first. Each row: name, lesson date, fee type, amount, status, the phone while outstanding, and "Paid to me" while outstanding. Nothing else about the student and no link to their record; an off-roster student (a substitute lesson, an unassigned enrollment) stays 403. Settled rows read "Paid to you Dec 5 (Zelle)", "Waived Dec 4", "Cleared (assumed paid)".
+- **My Students roster rows,** until then: "Owes you $50 - late cancel, Dec 3" under the name; expanded, each outstanding fee with "Paid to me", then that student's fee history.
 - **Since feat/instructor-today (§28):** for a lesson they teach, also one they only cover, an instructor gets the student's phone, and for a student under 18 the main guardian's name and phone. Since feat/note-history also that student's last after-lesson note with its date, and the hours done and needed. Nothing else about a student who isn't assigned to them.
 - **My Schedule** (Today since then, with new words): the owes-you line on that student's *next* scheduled lesson card only. Complete opens `CompleteLessonDialog` (optional note, "You can edit this for 7 days.", "Not yet" / "Mark completed"). Completed lessons can be opened from Completed Today, and a "Recently completed" card lists earlier completed lessons whose note is still editable. Both are new UI beyond the spec, added because otherwise a note couldn't be reached after the day of the lesson.
 

@@ -5,7 +5,7 @@ import { callsFor, mapsLink } from '@/utils/instructorDay';
 import { digits } from '@/utils/people';
 
 /** Whom to call, as the lines of a menu: for one of two, with who they are. */
-export function callItems(lesson: Lesson, inMenu = false): ActionMenuItem[] {
+export function callItems(lesson: Pick<Lesson, 'contact' | 'studentName'>, inMenu = false): ActionMenuItem[] {
   return callsFor(lesson).map(({ key, name, who, phone }) => ({
     key: `call-${key}`,
     label: inMenu ? `Call ${name}` : name,

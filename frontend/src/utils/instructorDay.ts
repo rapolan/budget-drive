@@ -12,7 +12,7 @@ import { notCounted } from './lessonKind';
  */
 export const dayOf = (lesson: Pick<Lesson, 'date'>): string => toDateOnlyString(lesson.date);
 const startOf = (lesson: Lesson) => `${dayOf(lesson)} ${lesson.startTime}`;
-const inOrder = (a: Lesson, b: Lesson) => startOf(a).localeCompare(startOf(b)) || a.id.localeCompare(b.id);
+export const inOrder = (a: Lesson, b: Lesson) => startOf(a).localeCompare(startOf(b)) || a.id.localeCompare(b.id);
 
 /** "7:00 to 9:00 PM", "11:00 AM to 1:00 PM". */
 export function hoursOf({ startTime, endTime }: Pick<Lesson, 'startTime' | 'endTime'>): string {

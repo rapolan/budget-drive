@@ -54,7 +54,7 @@ describe('nothing navigates from a touch', () => {
   });
 
   it('only the known Back helpers go back', () => {
-    expect(having(GOES_BACK)).toEqual(['components/common/BackButton.tsx', 'hooks/useBackCloses.ts', 'pages/Student.tsx']);
+    expect(having(GOES_BACK)).toEqual(['components/common/BackButton.tsx', 'hooks/useBackCloses.ts', 'pages/Student.tsx', 'pages/instructor/MyStudents.tsx']);
   });
 });
 
