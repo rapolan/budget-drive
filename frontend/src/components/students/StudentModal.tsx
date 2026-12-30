@@ -3311,10 +3311,18 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                             Seal {student.fullName}'s record now? This removes them from the working Students list -
                             fully reversible via Restore on the Archive page.
                           </p>
+                          {archiveEarlyMutation.isError && (
+                            <p role="alert" className="text-sm font-medium text-status-danger-text">
+                              {apiErrorMessage(archiveEarlyMutation.error, 'Could not archive this student. Please try again.')}
+                            </p>
+                          )}
                           <div className="flex gap-2">
                             <button
                               type="button"
-                              onClick={() => setShowArchiveEarlyConfirm(false)}
+                              onClick={() => {
+                                setShowArchiveEarlyConfirm(false);
+                                archiveEarlyMutation.reset();
+                              }}
                               className="px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
                             >
                               Cancel

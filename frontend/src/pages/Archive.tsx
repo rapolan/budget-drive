@@ -10,7 +10,7 @@ import { DEFAULT_TENANT_TIMEZONE, formatShortDate, schoolDayOf } from '@/utils/t
 import { useTenant } from '@/contexts/TenantContext';
 import { useSessionState } from '@/hooks/useSessionState';
 import { archiveReasonText } from '@/utils/archiveReasonText';
-import { apiErrorCode } from '@/utils/apiErrorMessage';
+import { apiErrorCode, apiErrorMessage } from '@/utils/apiErrorMessage';
 
 type ArchiveTab = 'worklist' | 'held' | 'sealed';
 const isArchiveTab = (v: string): v is ArchiveTab => v === 'worklist' || v === 'held' || v === 'sealed';
@@ -88,8 +88,15 @@ export const ArchivePage: React.FC = () => {
     queryClient.invalidateQueries({ queryKey: ['students'] });
   };
 
+  /** Who could not be archived, and why. */
+  const [notArchived, setNotArchived] = React.useState<string | null>(null);
+  const sayWhy = (entry: ArchiveReadyEntry, error: unknown) =>
+    setNotArchived(`${entry.studentName} was not archived. ${apiErrorMessage(error, 'Please try again.')}`);
+
   const archiveMutation = useMutation({
-    mutationFn: (studentId: string) => studentsApi.archive(studentId),
+    mutationFn: (entry: ArchiveReadyEntry) => studentsApi.archive(entry.studentId),
+    onMutate: () => setNotArchived(null),
+    onError: (error, entry) => sayWhy(entry, error),
     // Also after a refusal: somebody else may have archived them just now.
     onSettled: () => invalidate(),
   });
@@ -124,10 +131,14 @@ export const ArchivePage: React.FC = () => {
         } catch (error) {
           // Archived by somebody else since this list was loaded: already as
           // asked, so the others go on. Anything else stops here.
-          if (apiErrorCode(error) !== 'STUDENT_ALREADY_ARCHIVED') throw error;
+          if (apiErrorCode(error) !== 'STUDENT_ALREADY_ARCHIVED') {
+            sayWhy(entry, error);
+            throw error;
+          }
         }
       }
     },
+    onMutate: () => setNotArchived(null),
     onSettled: () => invalidate(),
   });
 
@@ -189,6 +200,10 @@ export const ArchivePage: React.FC = () => {
             )}
           </div>
 
+          {notArchived && (
+            <p role="alert" className="mb-3 rounded-lg bg-status-danger-bg px-4 py-3 text-sm text-status-danger-text">{notArchived}</p>
+          )}
+
           {worklistLoading && (
             <div className="flex justify-center py-12">
               <LoadingSpinner />
@@ -236,7 +251,7 @@ export const ArchivePage: React.FC = () => {
                   onStartHold={() => setHoldingStudentId(entry.studentId)}
                   onCancelHold={() => setHoldingStudentId(null)}
                   onConfirmHold={(reason) => holdMutation.mutate({ studentId: entry.studentId, reason })}
-                  onArchive={() => archiveMutation.mutate(entry.studentId)}
+                  onArchive={() => archiveMutation.mutate(entry)}
                   isPending={archiveMutation.isPending || holdMutation.isPending}
                 />
               ))}

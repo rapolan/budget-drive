@@ -3242,6 +3242,35 @@ describe('StudentModal - Archive manual overrides (Progress tab)', () => {
     await waitFor(() => expect(studentsApi.archive).toHaveBeenCalledWith('student-1'));
   });
 
+  it('archiving that fails says why, keeps the window open, and can be tried again', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    (enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [{ id: 'enrollment-1', programType: 'driver_training', completed: true } as Enrollment],
+    });
+    const refused = Object.assign(new Error('Request failed'), {
+      isAxiosError: true, response: { status: 409, data: { success: false, error: 'This student still has an open balance.' } },
+    });
+    (studentsApi.archive as ReturnType<typeof vi.fn>).mockRejectedValueOnce(refused).mockRejectedValueOnce(new Error('Network Error')).mockResolvedValue({ data: {} });
+    const onClose = vi.fn();
+    renderModal(editableStudent({ id: 'student-1' }), { initialTab: 'progress', onClose });
+
+    await userEvent.click(await screen.findByRole('button', { name: /archive early/i }));
+    await userEvent.click(screen.getByRole('button', { name: /confirm archive/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('This student still has an open balance.');
+    expect(onClose).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: /confirm archive/i }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Could not archive this student. Please try again.'));
+
+    // Gone with Cancel, so that it doesn't stand there next time.
+    await userEvent.click(screen.getAllByRole('button', { name: /^cancel$/i })[0]);
+    await userEvent.click(screen.getByRole('button', { name: /archive early/i }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /confirm archive/i }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(studentsApi.archive).toHaveBeenCalledTimes(3);
+  });
+
   it('"Hold active" requires a reason before the confirm button is enabled', async () => {
     const { default: userEvent } = await import('@testing-library/user-event');
     (enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({

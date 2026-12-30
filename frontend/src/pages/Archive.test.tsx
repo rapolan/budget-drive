@@ -113,6 +113,28 @@ describe('Archive - eligibility worklist', () => {
     await waitFor(() => expect(screen.queryByText('Ada Chen')).not.toBeInTheDocument());
   });
 
+  it.each([
+    ['one student', /^archive$/i],
+    ['all of them', /^archive all 2 eligible$/i],
+  ])('archiving %s that fails says who and why, and they stay in the list', async (_, button) => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    (studentsApi.getArchiveWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [worklistEntry(), worklistEntry({ studentId: 'student-9', studentName: 'Bo Other' })] });
+    (studentsApi.archive as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      Object.assign(new Error('Request failed'), { isAxiosError: true, response: { status: 500, data: { success: false, error: 'The record could not be sealed.' } } })
+    ).mockResolvedValue({ data: {} });
+    renderArchivePage();
+    await waitFor(() => expect(screen.getByText('Ada Chen')).toBeInTheDocument());
+
+    await userEvent.click(screen.getAllByRole('button', { name: button })[0]);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Ada Chen was not archived. The record could not be sealed.');
+    expect(screen.getByText('Ada Chen')).toBeInTheDocument();
+    expect(studentsApi.archive).toHaveBeenCalledTimes(1);
+
+    // Gone as soon as it is tried again.
+    await userEvent.click(screen.getAllByRole('button', { name: button })[0]);
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+
   it('holding a student requires a reason and calls archiveHold with it', async () => {
     const { default: userEvent } = await import('@testing-library/user-event');
     (studentsApi.getArchiveWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({
