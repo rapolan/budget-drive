@@ -10,12 +10,13 @@ import { useFormDialog } from '@/hooks/useFormDialog';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useSchoolClock } from '@/hooks/useSchoolClock';
 import { roomFor, useStillPage, useVisibleArea } from '@/hooks/useVisibleArea';
-import type { Instructor, Lesson, LessonPaymentInput, Student } from '@/types';
+import type { Instructor, Lesson, LessonPaymentInput, RankedTimeSlot, Student } from '@/types';
 import { apiErrorCode, apiErrorMessage, apiErrorMeta } from '@/utils/apiErrorMessage';
 import { distanceWords, lengthWords, lessonWords, listed, permitWarning, shortAddress, slotKey, type StartTime } from '@/utils/bookingTimes';
 import { refusedTimeMessage, refusedTimesMessage } from '@/utils/conflictMessages';
 import { notCounted } from '@/utils/lessonKind';
 import { covers, datesOf, dayNumber, dayTitle, monthDay, shortWeekday, weekdayAndDay, weekOf, weekTitle } from '@/utils/lessonsCalendar';
+import { toMinutes } from '@/utils/homeDay';
 import { formatMoney } from '@/utils/moneyFormat';
 import { extraWords, lessonsLeft, lessonsWords, toBookWords } from '@/utils/drivingHours';
 import { getPaymentMethodLabel } from '@/utils/paymentMethods';
@@ -24,7 +25,7 @@ import { dollars, studentName } from '@/utils/studentCards';
 import { ignoreSecondTap } from '@/utils/secondTap';
 import { startPageOver } from '@/utils/startOfPage';
 import { homeAddress, ownPickupAddress, resolvePickupZip, startingPickup, type Pickup } from '@/utils/studentPickupAddress';
-import { format12Hour, formatLocalDate, toDateOnlyString } from '@/utils/timeFormat';
+import { format12Hour, toDateOnlyString } from '@/utils/timeFormat';
 import { BIG, Booked, BookedButtons, InstructorChoice, LessonRows, NotBooked, NoteForInstructor, PermitWarning } from './Check';
 import { findSaved, lessonsOf, paymentsOf, type Attempt, type Saved } from './attempts';
 import { LessonChange } from './LessonChange';
@@ -33,29 +34,33 @@ import { LessonPayment, LessonPaymentButtons, UnpaidFeeNote } from './LessonPaym
 import { InstructorMenu, LINK, WRAP } from './parts';
 import { byDate, idOf, MOST_AT_ONCE, sameOptions, slotOf, usePickedDays, type Picked } from './picks';
 import { DayTimes, WeekNav, WeekTimes } from './Times';
+import { teacherFor } from './teacher';
 import { WhoTeaches } from './WhoTeaches';
 import { useBookingTimes, type Search } from './useBookingTimes';
 import { useLessonPayment } from './useLessonPayment';
 import { WhoStep } from './WhoStep';
 
-interface SmartBookingFormProps {
+interface EveryForm {
   /** Without one it asks first. */
   preselectedStudent?: Student;
-  /** A time clicked on Home or the Lessons calendar, with these three: straight to "Check and book". */
-  preselectedInstructor?: Instructor;
-  preselectedDate?: Date;
-  preselectedTime?: { start: string; end: string };
-  /** From another lesson ("Book again", moving) or the clicked time: what the form starts with. */
-  prefilledInstructorId?: string;
-  prefilledDuration?: number;
-  prefilledPickupAddress?: string;
-  /** Moves this lesson, in place of booking a new one. */
-  existingLesson?: Lesson;
   onBookingComplete?: (lessonId: string) => void;
   onCancel?: () => void;
   /** Gets the focus when the button that opened the form is gone. */
   fallbackRef?: React.RefObject<HTMLElement | null>;
 }
+/** What a new lesson starts with from the student's last one: how long and where. Not who (§130). */
+export type LastLesson = Pick<Lesson, 'id' | 'duration' | 'pickupAddress'>;
+/**
+ * How the form is opened (§130). Only a time that was clicked in the calendar comes with
+ * an instructor: whose row it was in. A lesson that is moved has its own.
+ */
+export type BookingStart =
+  | { lastLesson?: LastLesson | null; clicked?: never; existingLesson?: never }
+  /** Straight to "Check and book". */
+  | { clicked: { instructor: Instructor; date: string; start: string; end: string }; lastLesson?: never; existingLesson?: never }
+  /** Moves this lesson, in place of booking a new one. */
+  | { existingLesson: Lesson; lastLesson?: never; clicked?: never };
+export type SmartBookingFormProps = EveryForm & BookingStart;
 
 /** The server refused a time. It is said until another one is picked (§118). */
 interface Refusal {
@@ -70,7 +75,7 @@ interface Refusal {
 }
 
 // A time the calendar named, not one the search found: 0 is no distance.
-const clickedTime = (instructor: Instructor, date: string, { start, end }: { start: string; end: string }): Picked => ({
+const clickedTime = ({ instructor, date, start, end }: NonNullable<BookingStart['clicked']>): Picked => ({
   date,
   start,
   options: [{
@@ -78,7 +83,6 @@ const clickedTime = (instructor: Instructor, date: string, { start, end }: { sta
     proximityScore: 0, instructorName: instructor.fullName, instructorZip: instructor.zipCode || null, comingFrom: 'home', outsideServiceArea: false,
   }],
   instructorId: instructor.id,
-  byHand: true,
   foundWith: null,
 });
 
@@ -104,8 +108,7 @@ const PILL = '!px-4 !text-sm !font-semibold !text-tx-primary';
  * booked together (§128, §129).
  */
 export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
-  preselectedStudent, preselectedInstructor, preselectedDate, preselectedTime, prefilledInstructorId, prefilledDuration, prefilledPickupAddress,
-  existingLesson, onBookingComplete, onCancel, fallbackRef,
+  preselectedStudent, lastLesson, clicked, existingLesson, onBookingComplete, onCancel, fallbackRef,
 }) => {
   const moving = Boolean(existingLesson);
   const queryClient = useQueryClient();
@@ -129,15 +132,15 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
 
   const [pickup, setPickup] = useState<Pickup | null>(null);
   // Numeric columns arrive as strings ("60.00"), and the server adds with it.
-  const [ownLength] = useState(Number(prefilledDuration) || 120);
+  const from = existingLesson ?? lastLesson;
+  const [ownLength] = useState((clicked ? toMinutes(clicked.end) - toMinutes(clicked.start) : Number(from?.duration)) || 120);
   const [duration, setDuration] = useState(ownLength);
-  const [instructorId, setInstructorId] = useState(prefilledInstructorId ?? preselectedInstructor?.id ?? '');
+  /** Who is in the menu: whoever a person chose there. Only a lesson that is moved starts with somebody, its own (§130). */
+  const ownInstructor = existingLesson?.instructorId ?? '';
+  const [instructorId, setInstructorId] = useState(ownInstructor);
   const [notes, setNotes] = useState('');
-  const clickedOn = preselectedDate && formatLocalDate(preselectedDate);
   /** In the order they were pressed. */
-  const [picks, setPicks] = useState<Picked[]>(() =>
-    preselectedInstructor && clickedOn && preselectedTime ? [clickedTime(preselectedInstructor, clickedOn, preselectedTime)] : []
-  );
+  const [picks, setPicks] = useState<Picked[]>(() => (clicked ? [clickedTime(clicked)] : []));
   /** Lesson 1, 2, 3. */
   const ordered = useMemo(() => [...picks].sort(byDate), [picks]);
   const several = picks.length > 1;
@@ -157,18 +160,23 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   });
   const lessons = lessonsQuery.data && (lessonsQuery.data.data ?? []);
   const counted = lessons?.filter((l) => l.status === 'completed' || l.status === 'scheduled');
+  // The lesson that the length and the address came from; else the newest one that is loaded. One that didn't take place wasn't taught.
+  const inTime = (l: Lesson) => toDateOnlyString(l.date) + l.startTime;
+  const taughtLast = lastLesson ? lessons?.find((l) => l.id === lastLesson.id) : lessons && [...lessons].sort((a, b) => inTime(b).localeCompare(inTime(a)))[0];
+  /** Who has this lesson now, or had the last one. Only said in "Who teaches?" (§130). */
+  const teacherBefore = moving ? ownInstructor : taughtLast && counted?.includes(taughtLast) ? taughtLast.instructorId : null;
   // Only drives are planned lessons, so only they are counted (§121).
   const drives = counted?.filter((l) => !notCounted(l));
   const nextNumber = drives ? drives.length + 1 : null;
   const number = typedNumber ? typedNumber.value : nextNumber;
 
   // What it starts with follows the student when they are loaded again; what somebody chose doesn't.
-  const starting = student && startingPickup(student, prefilledPickupAddress);
+  const starting = student && startingPickup(student, from?.pickupAddress || undefined);
   /** Of every lesson that has no place of its own. */
   const common = pickup ?? starting;
   // One that is left of several keeps its own.
   const at = picked?.pickup ?? common;
-  const latest = counted?.filter((l) => l.pickupAddress?.trim()).sort((a, b) => (toDateOnlyString(b.date) + b.startTime).localeCompare(toDateOnlyString(a.date) + a.startTime))[0];
+  const latest = counted?.filter((l) => l.pickupAddress?.trim()).sort((a, b) => inTime(b).localeCompare(inTime(a)))[0];
   const lastAddress =
     [at?.place === 'last' && at.address, starting?.place === 'last' && starting.address, !moving && latest?.pickupAddress].find(
       (address) => address && student && address !== homeAddress(student) && address !== ownPickupAddress(student)
@@ -274,7 +282,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     refused,
     excludeLessonId: existingLesson?.id,
     clock,
-    startOn: clickedOn,
+    startOn: clicked?.date,
     enabled: looksUp && (!instructorId || !instructorsQuery.isPending),
   });
   const { shown } = times;
@@ -290,37 +298,51 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   /** One lesson looks like several: a row, with who and where in its "Change" (§129, §130). Not a clicked time on a laptop. */
   const oneRow = !moving && (wide || !roomForWeek);
   /** Every one was open with exactly these details. */
-  const ready = picks.length > 0 && (isClicked || picks.every((p) => p.foundWith === keyOf(p)));
+  const ready = picks.length > 0 && picks.every(slotOf) && (isClicked || picks.every((p) => p.foundWith === keyOf(p)));
   const tell = (words: string) => setNotice((before) => (before?.includes(words) ? before : [before, words].filter(Boolean).join(' ')));
-  const isnFree = (pick: Picked, now: Picked['options']) => `${slotOf(pick)?.instructorName} isn't free then any more. ${now[0].instructorName} is.`;
+  const nameOf = (id: string) => everyone?.find((i) => i.id === id)?.fullName;
+  /** Nobody else is put in their place (§130). With somebody in the menu, the time isn't on the screen for the others. */
+  const notFree = (pick: Picked) => `${slotOf(pick)?.instructorName} isn't free on ${when(pick)} any more`;
+  const whoElse = askFor ? 'Choose "Any instructor" to see who is.' : 'Press the time to choose somebody else.';
+  /** Nothing is picked any more: back to the times, with the day of the last one. What was said about the booking goes with it, as the button it stood at is gone. */
+  const noneLeft = (of: Picked) => {
+    if (step !== 'times') {
+      setDay(of.date);
+      times.goTo(of.date);
+    }
+    setStep('times');
+    setProblem(null);
+  };
 
   // Every new answer is held against the time that is picked.
   useEffect(() => {
     if (!picked || !onScreen || isClicked || !times.answered || !shown || !covers(shown.range, { start: picked.date, end: picked.date })) return;
     const now = shown.times.find((t) => idOf(t) === idOf(picked));
-    if (!now) {
-      setPicks([]);
-      setStep('times');
-      // What was said about the booking goes with it: the button it stood at is gone.
-      setNotice([problem, `${when(picked)} isn't open any more. Pick another time.`].filter(Boolean).join(' '));
-      setProblem(null);
+    // Moving is for whoever is in the menu, once somebody is.
+    const chosen = (moving && askFor) || picked.instructorId;
+    const teacher = teacherFor(now?.options ?? [], chosen);
+    if (now && teacher !== 'ask') {
+      if (now.options === picked.options && picked.foundWith === keyOf(picked)) return;
+      setPicks([{ ...picked, options: now.options, instructorId: teacher.instructorId, foundWith: keyOf(picked) }]);
       return;
     }
-    if (now.options === picked.options && picked.foundWith === keyOf(picked)) return;
-    // A new lesson never goes to somebody else without a word (§130).
-    const held = !moving || picked.byHand;
-    const kept = held && now.options.some((o) => o.instructorId === picked.instructorId);
-    if (held && !kept) setNotice(isnFree(picked, now.options));
-    setPicks([{ ...picked, options: now.options, instructorId: kept ? picked.instructorId : now.options[0].instructorId, byHand: kept, foundWith: keyOf(picked) }]);
+    const why =
+      chosen !== picked.instructorId ? `${nameOf(chosen)} isn't free on ${when(picked)}. ${whoElse}`
+      : now || (moving && askFor) ? `${notFree(picked)}. ${whoElse}`
+      : `${when(picked)} isn't open any more. Pick another time.`;
+    setPicks([]);
+    tell([problem, why].filter(Boolean).join(' '));
+    noneLeft(picked);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new answer, or other details, can change it
   }, [shown, times.answered, searchKey, picked, onScreen]);
 
-  // The same for several, a day at a time: each is judged by the server next to the others.
+  // The same for several, a day at a time: each is judged by the server next to the others. Whoever
+  // isn't free any more is taken off with that lesson, and the others stay as they are.
   useEffect(() => {
     if (!together || !looksUp || onScreen) return;
     let next = picks;
     for (const date of new Set(picks.map((p) => p.date))) {
-      const gone: Picked[] = [];
+      const gone: { pick: Picked; open: boolean }[] = [];
       for (const pick of picks.filter((p) => p.date === date)) {
         const [shared, own] = [days.ofDay(date), days.from(date, zipOf(pick))];
         if (!shared.answered || !own.answered) continue;
@@ -328,25 +350,26 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
         const [near, all] = [own.times?.find(same)?.options ?? [], shared.times?.find(same)?.options ?? []];
         // Another place changes who is close, not who is free: nobody is lost by it.
         const options = [...near, ...all.filter((o) => !near.some((n) => n.instructorId === o.instructorId))];
-        if (options.length === 0) {
-          gone.push(pick);
+        const teacher = teacherFor(options, pick.instructorId);
+        if (teacher === 'ask') {
+          gone.push({ pick, open: options.length > 0 });
           continue;
         }
         const right = keyOf(pick);
         if (pick.foundWith === right && sameOptions(options, pick.options)) continue;
-        const kept = options.some((o) => o.instructorId === pick.instructorId);
-        if (!kept) tell(isnFree(pick, options));
-        next = next.map((p) => (p === pick ? { ...pick, options, instructorId: kept ? pick.instructorId : options[0].instructorId, foundWith: right } : p));
+        next = next.map((p) => (p === pick ? { ...pick, options, instructorId: teacher.instructorId, foundWith: right } : p));
       }
       // Two that are in each other's way are both gone: without the last one, the other may be fine.
+      // Until that is known, nothing is booked with it.
       const last = gone[gone.length - 1];
       if (last) {
-        next = next.filter((p) => idOf(p) !== idOf(last));
-        tell(`${when(last)} isn't open any more${next.length > 0 ? ', so it was taken off.' : '. Pick another time.'}`);
-        if (next.length === 0) {
-          setStep('times');
-          setProblem(null);
-        }
+        next = next.filter((p) => p !== last.pick).map((p) => (gone.some((g) => g.pick === p) ? { ...p, foundWith: '' } : p));
+        const more = next.length > 0;
+        tell(
+          last.open ? `${notFree(last.pick)}${more ? ', so that lesson was taken off' : ''}. ${whoElse}`
+          : `${when(last.pick)} isn't open any more${more ? ', so it was taken off.' : '. Pick another time.'}`
+        );
+        if (!more) noneLeft(last.pick);
       }
     }
     if (next !== picks) setPicks(next);
@@ -401,8 +424,14 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   };
 
   const pickAt = (time: { date: string; start: string }) => picks.find((p) => idOf(p) === idOf(time));
-  /** With several to choose from, nobody is chosen by the form (§130). A picked one is asked about only when somebody else is free too. */
-  const asks = (time: StartTime) => !moving && !unanswered && (pickAt(time)?.options ?? (picks.length < MOST_AT_ONCE ? time.options : [])).length > 1;
+  /** Who a press on a time picks: whoever a person chose in the menu, or the only one who is free (§130). */
+  const teacherAt = (time: StartTime) => teacherFor(time.options, askFor || null);
+  /** A picked one is asked about only when somebody else is free too. */
+  const asks = (time: StartTime) => {
+    if (unanswered) return false;
+    const there = pickAt(time);
+    return there ? there.options.length > 1 : (moving || picks.length < MOST_AT_ONCE) && teacherAt(time) === 'ask';
+  };
   /** Something is picked, changed or taken off: what was said before is over. */
   const nowPicked = (next: Picked[], date: string) => {
     setPicks(next);
@@ -412,8 +441,8 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     setProblem(null);
     setRefusal(null);
   };
-  const pickWith = ({ date, start, options }: StartTime, instructorId: string) => {
-    const time: Picked = { date, start, options, instructorId, byHand: false, foundWith: moving ? searchKey : keyWith(pickupZip) };
+  const pickWith = ({ date, start, options }: StartTime, { instructorId }: RankedTimeSlot) => {
+    const time: Picked = { date, start, options, instructorId, foundWith: moving ? searchKey : keyWith(pickupZip) };
     nowPicked(moving ? [time] : [...picks, time], date);
   };
   const takeOff = (time: { date: string; start: string }) => nowPicked(picks.filter((p) => idOf(p) !== idOf(time)), time.date);
@@ -421,6 +450,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     if (unanswered) return;
     setAdding(null);
     const { date, start } = time;
+    const teacher = teacherAt(time);
     if (asks(time)) {
       ignoreSecondTap(event.nativeEvent);
       // A tap gives a button no focus on an iPhone, and it comes back here when the window closes.
@@ -428,9 +458,14 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
       setAsking({ date, start, picked: pickAt(time) !== undefined });
     } else if (!moving && pickAt(time)) takeOff(time);
     else if (!moving && picks.length >= MOST_AT_ONCE) setFull(true);
-    else pickWith(time, time.options[0].instructorId);
+    else if (teacher !== 'ask') pickWith(time, teacher);
   };
-  const chooseInstructor = (id: string) => setPicks((now) => now.map((p) => ({ ...p, instructorId: id, byHand: true })));
+  /** Somebody's name was pressed for a lesson that is picked. */
+  const withTeacher = (pick: Picked, id: string): Picked => {
+    const teacher = teacherFor(pick.options, id);
+    return teacher === 'ask' ? pick : { ...pick, instructorId: teacher.instructorId };
+  };
+  const chooseInstructor = (id: string) => setPicks((now) => now.map((p) => withTeacher(p, id)));
   const changeOne = (id: string, more: Partial<Picked>) => setPicks((now) => now.map((p) => (idOf(p) === id ? { ...p, ...more } : p)));
 
   // A ref, not state: the second click of a fast double click comes before the
@@ -630,15 +665,19 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   };
   const finishChange = (one: Picked, id: string, where: Pickup) => {
     setChanging(null);
+    const pressed = withTeacher(one, id);
+    // They were free when their name was pressed, and "Change" was still open when they weren't any more.
+    const stays = pressed.instructorId !== id;
+    if (stays) setNotice(`${nameOf(id)} isn't free on ${when(one)} any more. The lesson is still with ${slotOf(one)?.instructorName}.`);
     const blank = where.place === 'other' && !where.address.trim();
     if (!several && !one.pickup) {
       // The only one: its place is the place of all lessons, as in the lesson details, so the next one that is added has it too.
-      if (id !== one.instructorId) chooseInstructor(id);
+      chooseInstructor(id);
       if (blank || (where.place === at?.place && where.address === address)) return;
       if (where.address !== address) setRefused([]);
       setPickup(where);
       if (student && resolvePickupZip(where.address, student) === pickupZip) return;
-      setNotice(null);
+      if (!stays) setNotice(null);
       times.goTo(one.date);
       // A clicked time is looked up like any other from here on.
       if (isClicked) changeOne(idOf(one), { foundWith: '' });
@@ -646,7 +685,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     }
     const own = blank ? one.pickup : where.place === common?.place && where.address === common.address ? undefined : where;
     // The time stays: another place only asks again who is close.
-    changeOne(idOf(one), { pickup: own, ...(id !== one.instructorId && { instructorId: id, byHand: true }) });
+    changeOne(idOf(one), { pickup: own, instructorId: pressed.instructorId });
   };
   /** What gets the focus once a row is gone: the row after it, or the heading. */
   const focusNext = useRef<string | null>(null);
@@ -673,7 +712,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   const now = { studentId: student?.id ?? '', address: common?.address ?? '', duration, instructorId, notes: notes.trim(), cost };
   const [kept, setKept] = useState<typeof now | null>(null);
   const opened = kept ?? {
-    studentId: preselectedStudent?.id ?? '', address: starting?.address ?? '', duration: ownLength, instructorId: prefilledInstructorId ?? preselectedInstructor?.id ?? '', notes: '', cost: ownPrice,
+    studentId: preselectedStudent?.id ?? '', address: starting?.address ?? '', duration: ownLength, instructorId: ownInstructor, notes: '', cost: ownPrice,
   };
   const changed =
     (Object.keys(now) as (keyof typeof now)[]).some((key) => now[key] !== opened[key]) ||
@@ -880,30 +919,34 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   }, [notice, asking]);
   const chooseAsked = (id: string) => {
     setAsking(null);
-    if (askedTime) return pickWith(askedTime, id);
+    if (askedTime) {
+      const teacher = teacherFor(askedTime.options, id);
+      return teacher === 'ask' ? undefined : pickWith(askedTime, teacher);
+    }
     if (!askedPick || askedPick.instructorId === id) return;
-    changeOne(idOf(askedPick), { instructorId: id, byHand: true });
+    changeOne(idOf(askedPick), withTeacher(askedPick, id));
     setNotice(null);
     setFull(false);
   };
   const whoTeaches = asking && asked && !askedInVain && (
     <WhoTeaches
-      title={askedPick ? `Lesson ${ordered.indexOf(askedPick) + 1}` : 'Who teaches?'}
+      title={askedPick && !moving ? `Lesson ${ordered.indexOf(askedPick) + 1}` : 'Who teaches?'}
       when={when(asking)}
       timeId={idOf(asking)}
       wide={wide}
       options={asked.options}
       chosen={askedPick?.instructorId}
-      teaches={(id) => ordered.flatMap((p, i) => (p.instructorId === id && p !== askedPick ? [i + 1] : []))}
+      teaches={(id) => (moving ? [] : ordered.flatMap((p, i) => (p.instructorId === id && p !== askedPick ? [i + 1] : [])))}
+      known={(id) => (id !== teacherBefore ? null : moving ? 'teaches it now' : 'taught last time')}
       busy={times.busy || (!askedPick && shut.includes(asking.date))}
       fallbackRef={heading}
       onChoose={chooseAsked}
-      onRemove={askedPick && (() => { setAsking(null); takeOff(askedPick); })}
+      onRemove={askedPick && !moving ? () => { setAsking(null); takeOff(askedPick); } : undefined}
       onClose={() => setAsking(null)}
     />
   );
   /** For the times on the screen: each picked one says who it is with. */
-  const pickedTimes = moving ? ordered : ordered.map((p) => ({ date: p.date, start: p.start, who: slotOf(p)?.instructorName }));
+  const pickedTimes = ordered.map((p) => ({ date: p.date, start: p.start, who: slotOf(p)?.instructorName }));
 
   const shownTitle = shown && today ? (shown.week ? weekTitle(shown.week.start, shown.week.end, today) : weekTitle(shown.range.start, shown.range.end, today)) : '';
   const shownDay =

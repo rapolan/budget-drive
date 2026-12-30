@@ -3,9 +3,9 @@ import { expect, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
-import { SmartBookingForm } from '@/components/scheduling/SmartBookingForm';
+import { SmartBookingForm, type SmartBookingFormProps } from '@/components/scheduling/SmartBookingForm';
 import * as history from '@/hooks/useBackCloses';
-import type { Student } from '@/types';
+import type { Instructor, Student } from '@/types';
 import { minor, row, school, sent } from './studentsPage';
 
 /** The booking form over the fake school: its open times, and how the tests go through it. */
@@ -53,7 +53,7 @@ let navigate: ReturnType<typeof useNavigate>;
 /** The phone's own Back button. */
 export const phoneBack = () => act(async () => navigate(-1));
 
-const Host: React.FC<{ props: Partial<React.ComponentProps<typeof SmartBookingForm>> }> = ({ props }) => {
+const Host: React.FC<{ props: SmartBookingFormProps }> = ({ props }) => {
   const [open, setOpen] = useState(false);
   history.useFollowHistory?.();
   navigate = useNavigate();
@@ -68,7 +68,7 @@ const Host: React.FC<{ props: Partial<React.ComponentProps<typeof SmartBookingFo
 };
 
 export const settle = (ms = 20) => act(async () => { await new Promise((ready) => setTimeout(ready, ms)); });
-export async function openForm(props: Partial<React.ComponentProps<typeof SmartBookingForm>> = {}) {
+export async function openForm(props: SmartBookingFormProps = {}) {
   done.mockClear();
   cancelled.mockClear();
   render(
@@ -115,3 +115,5 @@ export const daySearches = () => sent(SLOTS).filter((s) => s.picked);
 export const details = () => screen.getByRole('dialog', { name: 'Lesson details' });
 /** What a screen reader is told: loading, results, a notice. */
 export const status = () => screen.getAllByRole('status', { hidden: true }).map((el) => el.textContent).join(' ').trim();
+/** A time in somebody's row of the calendar, as Home and Lessons hand it to the form. */
+export const clickedAt = (id: string, fullName: string, date: string, start: string, end: string) => ({ clicked: { instructor: { id, fullName } as Instructor, date, start, end } });

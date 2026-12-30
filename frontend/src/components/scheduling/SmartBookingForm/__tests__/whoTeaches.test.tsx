@@ -1,8 +1,7 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { at, cancelled, chooseInstructor, daySearches, details, HOME, INSTRUCTORS, mia, openForm, phoneBack, press, setOpen, settle, SLOTS, status, times, type } from '@/test/booking';
+import { at, cancelled, chooseInstructor, clickedAt, daySearches, details, HOME, INSTRUCTORS, mia, openForm, phoneBack, press, setOpen, settle, SLOTS, status, times, type } from '@/test/booking';
 import { hours, installSchool, lesson, removeSchool, school, sent, setWidth, TENANT_NOW } from '@/test/studentsPage';
-import type { Instructor } from '@/types';
 
 /** "Who teaches?" (docs/ARCHITECTURE.md §130): a time with several instructors asks, and never picks one by itself. */
 vi.mock('@/contexts/AuthContext', async () => (await import('@/test/studentsPage')).authContext);
@@ -199,12 +198,12 @@ describe.each(BOTH)('picked at once, at %ipx', (width) => {
     expect(names(changes()!)).toEqual(['Dana Kim, Closest', 'Cleo Park, Nearby, chosen', 'Ben Ortiz, A bit further, outside usual area']);
   });
 
-  it('moving a lesson: picked with the first one, and no window', async () => {
+  it('moving a lesson: picked with its own instructor, who is in the menu, and no window', async () => {
     const existingLesson = lesson('2027-01-04', 'scheduled') as never;
     await open({ existingLesson });
     await tap(TUE, '10:00');
     expect(asks()).toBeNull();
-    expect(said(`${TUE} 10:00`)).toBe('10:00 AM, 3 instructors, picked');
+    expect(said(`${TUE} 10:00`)).toBe('10:00 AM, Dana Kim, picked');
     await tap(TUE, '10:00');
     expect(changes()).toBeNull();
     expect(pickedOnes()).toHaveLength(1);
@@ -396,7 +395,7 @@ describe.each(BOTH)('the times are loaded again, at %ipx', (width) => {
   });
 });
 
-describe('never somebody else without saying who', () => {
+describe('never somebody else', () => {
   const shorter = async () => { await press('Change the lesson details'); await act(async () => fireEvent.click(screen.getByRole('radio', { name: '1 hour' }))); await press('Show times'); await settle(); await settle(); };
   beforeEach(() => at_(PHONE));
 
@@ -406,8 +405,8 @@ describe('never somebody else without saying who', () => {
     await say(/^Cleo Park/);
     setOpen(WEEK.filter((o) => o.who !== 'cleo'));
     await shorter();
-    expect(screen.getByTestId('booking-notice')).toHaveTextContent("Cleo Park isn't free then any more. Dana Kim is.");
-    expect(said(`${TUE} 10:00`)).toBe('10:00 AM, picked, lesson 1, Dana Kim');
+    expect(screen.getByTestId('booking-notice')).toHaveTextContent("Cleo Park isn't free on Tue, Dec 29, 10:00 AM any more. Press the time to choose somebody else.");
+    expect(said(`${TUE} 10:00`)).toBe('10:00 AM, 2 instructors');
   });
 
   it('the only one at first: kept while they are free, though somebody else is closer now; and said when they are not', async () => {
@@ -422,7 +421,8 @@ describe('never somebody else without saying who', () => {
     await act(async () => fireEvent.click(screen.getByRole('radio', { name: '1.5 hours' })));
     await press('Show times');
     await settle();
-    expect(screen.getByTestId('booking-notice')).toHaveTextContent("Ben Ortiz isn't free then any more. Dana Kim is.");
+    expect(screen.getByTestId('booking-notice')).toHaveTextContent("Ben Ortiz isn't free on Tue, Dec 29, 2:00 PM any more. Press the time to choose somebody else.");
+    expect(said(`${TUE} 14:00`)).toBe('2:00 PM, Dana Kim');
   });
 });
 
@@ -463,7 +463,7 @@ describe('the panel on a laptop', () => {
   });
 
   it('a time clicked in the calendar is as it was: no row, its instructor below', async () => {
-    await open({ preselectedInstructor: { id: 'i-dana', fullName: 'Dana Kim' } as Instructor, preselectedDate: new Date(2026, 11, 29), preselectedTime: { start: '13:15', end: '15:15' } });
+    await open(clickedAt('i-dana', 'Dana Kim', TUE, '13:15', '15:15'));
     expect(screen.queryByRole('list', { name: 'Lessons' })).toBeNull();
     expect(screen.getByRole('group', { name: 'Instructor' })).toHaveTextContent('Dana Kim');
     expect(TENANT_NOW.today).toBe('2026-12-24');

@@ -22,8 +22,8 @@ vi.mock('@/components/students/StudentModal', () => ({
   ),
 }));
 vi.mock('@/components/scheduling/SmartBookingForm', () => ({
-  SmartBookingForm: ({ preselectedStudent, existingLesson, prefilledInstructorId, prefilledDuration, onBookingComplete, onCancel }: Record<string, any>) => (
-    <div data-testid="booking" data-lesson={existingLesson?.id} data-prefilled={JSON.stringify([prefilledInstructorId, prefilledDuration])}>
+  SmartBookingForm: ({ preselectedStudent, existingLesson, lastLesson, onBookingComplete, onCancel }: Record<string, any>) => (
+    <div data-testid="booking" data-lesson={existingLesson?.id} data-prefilled={JSON.stringify([lastLesson?.id, lastLesson?.duration])}>
       <p>Booking for {preselectedStudent?.fullName}</p>
       <button type="button" onClick={() => onBookingComplete('l-new')}>Book it</button>
       <button type="button" onClick={onCancel}>Cancel booking</button>
@@ -306,8 +306,8 @@ describe('Lessons', () => {
     expect(await screen.findByTestId('booking')).toHaveAttribute('data-lesson', 'l-2026-12-26');
     await press(button('Cancel booking'));
     await press(within(part('Lessons')).getByRole('button', { name: 'Book lesson 3' }));
-    // From the student's last lesson, with its length as a number.
-    expect((await screen.findByTestId('booking')).dataset.prefilled).toBe('["i-dana",120]');
+    // From the student's last lesson.
+    expect((await screen.findByTestId('booking')).dataset.prefilled).toBe('["l-2026-12-26","120.00"]');
   });
 
   it('an older lesson of another kind says so; a normal one says nothing (§119)', async () => {

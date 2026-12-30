@@ -23,7 +23,7 @@ import { ToMark } from '@/components/home/ToMark';
 import { isOffice } from '@/components/layout/nav';
 import { LessonDetailsPanel } from '@/components/lessons/LessonDetailsPanel';
 import { PaymentModal } from '@/components/payments/PaymentModal';
-import { SmartBookingForm } from '@/components/scheduling/SmartBookingForm';
+import { SmartBookingForm, type BookingStart } from '@/components/scheduling/SmartBookingForm';
 import { StudentModal } from '@/components/students/StudentModal';
 import { useAuth } from '@/contexts/AuthContext';
 import { useBackCloses } from '@/hooks/useBackCloses';
@@ -33,7 +33,7 @@ import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useNeedsYou } from '@/hooks/useNeedsYou';
 import { useOpenTimes } from '@/hooks/useOpenTimes';
 import { useSchoolClock } from '@/hooks/useSchoolClock';
-import { layoutDay, toMinutes, type DayLayout, type HomeLesson } from '@/utils/homeDay';
+import { layoutDay, type DayLayout, type HomeLesson } from '@/utils/homeDay';
 import { canReschedule, longDay, stateOn, takesPlace, weekOf, type OpenTime } from '@/utils/lessonsCalendar';
 import { addCalendarDays, formatShortDate, parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
 
@@ -192,6 +192,11 @@ export const DashboardPage: React.FC = () => {
   const book = () => setBooking({ kind: 'new' });
   const endBooking = () => setBooking(null);
   const bookedTime = booking?.kind === 'new' ? booking.time : undefined;
+  const rowOf = bookedTime && instructors?.find((i) => i.id === bookedTime.instructorId);
+  const start: BookingStart =
+    booking?.kind === 'reschedule' ? { existingLesson: booking.lesson }
+    : bookedTime && rowOf ? { clicked: { instructor: rowOf, date: bookedTime.date, start: bookedTime.start, end: bookedTime.end } }
+    : {};
 
   /** Of a day that has nothing at all to draw. */
   const emptyDay = (date: string, inCard = false) => (
@@ -498,18 +503,7 @@ export const DashboardPage: React.FC = () => {
         <SmartBookingForm
           fallbackRef={pageRef}
           preselectedStudent={booking.kind === 'new' ? booking.student : bookedStudent.data?.data}
-          {...(bookedTime && {
-            preselectedInstructor: instructors?.find((i) => i.id === bookedTime.instructorId),
-            preselectedDate: parseLocalDate(bookedTime.date),
-            preselectedTime: { start: bookedTime.start, end: bookedTime.end },
-            prefilledDuration: toMinutes(bookedTime.end) - toMinutes(bookedTime.start),
-          })}
-          {...(booking.kind === 'reschedule' && {
-            existingLesson: booking.lesson,
-            prefilledInstructorId: booking.lesson.instructorId,
-            prefilledDuration: Number(booking.lesson.duration),
-            prefilledPickupAddress: booking.lesson.pickupAddress || undefined,
-          })}
+          {...start}
           onBookingComplete={() => {
             endBooking();
             queryClient.invalidateQueries({ queryKey: ['lessons'] });

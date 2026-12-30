@@ -1,8 +1,8 @@
 import { act, cleanup, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { at, choose, details, INSTRUCTORS, mia, openForm, pick, press, searches, setOpen, settle, type, chooseInstructor } from '@/test/booking';
+import { at, choose, clickedAt, details, INSTRUCTORS, mia, openForm, pick, press, searches, setOpen, settle, type, chooseInstructor } from '@/test/booking';
 import { installSchool, lesson, removeSchool, school, sent, setWidth } from '@/test/studentsPage';
-import type { Instructor, Lesson } from '@/types';
+import type { Lesson } from '@/types';
 
 vi.mock('@/contexts/AuthContext', async () => (await import('@/test/studentsPage')).authContext);
 vi.mock('@/contexts/TenantContext', async () => (await import('@/test/studentsPage')).tenantContext);
@@ -32,7 +32,8 @@ const BEFORE = {
     sent: { instructorId: "i-dana", vehicleId: null, date: "2026-12-29", startTime: "10:00:00", endTime: "12:00:00", duration: 120, lessonType: "behind_wheel", cost: 0, pickupAddress: "342 Test Ave, San Diego, CA, 92101", studentId: "s-mia-minor", lessonNumber: null },
   },
   'again': {
-    search: { studentId: "s-mia-minor", pickupZip: "92102", duration: 90, instructorId: "i-dana" },
+    // Everybody's times since §130: the last lesson no longer brings its instructor.
+    search: { studentId: "s-mia-minor", pickupZip: "92102", duration: 90 },
     sent: { instructorId: "i-dana", vehicleId: null, date: "2026-12-29", startTime: "10:00:00", endTime: "11:30:00", duration: 90, lessonType: "behind_wheel", cost: 150, pickupAddress: "9 School Rd, San Diego, CA 92102", studentId: "s-mia-minor", lessonNumber: 2 },
   },
   'clicked': {
@@ -52,9 +53,9 @@ const BEFORE = {
 } as const;
 
 const student = () => mia();
-const clicked = { preselectedInstructor: { id: 'i-dana', fullName: 'Dana Kim' } as Instructor, preselectedDate: new Date(2026, 11, 29), preselectedTime: { start: '13:15', end: '14:30' }, prefilledDuration: 75 };
-const moved = { prefilledInstructorId: 'i-dana', prefilledDuration: 90, prefilledPickupAddress: '9 School Rd, San Diego, CA 92102' };
-const existing = (over: object = {}) => lesson('2026-12-30', 'scheduled', { cost: '75.00', duration: '90.00', lessonType: 'classroom', lessonNumber: 3, vehicleId: 'v-9', pickupAddress: moved.prefilledPickupAddress, ...over }) as unknown as Lesson;
+const clicked = clickedAt('i-dana', 'Dana Kim', '2026-12-29', '13:15', '14:30');
+const SCHOOL = '9 School Rd, San Diego, CA 92102';
+const existing = (over: object = {}) => lesson('2026-12-30', 'scheduled', { cost: '75.00', duration: '90.00', lessonType: 'classroom', lessonNumber: 3, vehicleId: 'v-9', pickupAddress: SCHOOL, ...over }) as unknown as Lesson;
 
 const WIDTHS = [375, 1366];
 let wide = false;
@@ -124,7 +125,7 @@ const WAYS: Record<keyof typeof BEFORE, () => Promise<void>> = {
     await goOn();
   },
   again: async () => {
-    await openForm({ preselectedStudent: student(), ...moved });
+    await openForm({ preselectedStudent: student(), lastLesson: existing() });
     await time();
     await goOn();
   },
@@ -138,12 +139,12 @@ const WAYS: Record<keyof typeof BEFORE, () => Promise<void>> = {
     await settle();
   },
   moved: async () => {
-    await openForm({ preselectedStudent: student(), ...moved, existingLesson: existing() });
+    await openForm({ preselectedStudent: student(), existingLesson: existing() });
     await time();
   },
   'moved with changes': async () => {
     // Everything that can be changed.
-    await openForm({ preselectedStudent: student(), ...moved, existingLesson: existing({ lessonType: 'behind_wheel' }) });
+    await openForm({ preselectedStudent: student(), existingLesson: existing({ lessonType: 'behind_wheel' }) });
     await open();
     await choose(/^Home/);
     await choose('2 hours');

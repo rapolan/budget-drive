@@ -14,7 +14,7 @@ vi.mock('@/components/scheduling/SmartBookingForm', () => ({
   SmartBookingForm: (props: Record<string, unknown>) => (
     <div
       data-testid="smart-booking-form"
-      data-prefilled={JSON.stringify([props.prefilledInstructorId, props.prefilledDuration, props.prefilledPickupAddress])}
+      data-prefilled={JSON.stringify(props.lastLesson)}
     />
   ),
 }));
@@ -130,8 +130,8 @@ describe('search', () => {
 });
 
 describe('the record', () => {
-  // A numeric column arrives as "60.00", and the form adds with it.
-  it('Book Lesson in it starts from the last lesson, its duration as a number', async () => {
+  // The form makes a number of "60.00" itself (bookingForm.test.tsx).
+  it('Book Lesson in it starts from the last lesson', async () => {
     school.answers['GET /lessons/student/s-jessica-park/most-recent'] = {
       id: 'lesson-1', instructorId: 'instructor-1', duration: '60.00', lessonType: 'behind_wheel', startTime: '09:00:00', pickupAddress: '123 Main St',
     };
@@ -142,8 +142,8 @@ describe('the record', () => {
     const record = (await screen.findByLabelText('Close modal')).closest('div')!.parentElement!;
     await waitFor(() => expect(sent('GET /lessons/student/s-jessica-park/most-recent')).toHaveLength(1));
     await press(await within(record).findByRole('button', { name: /book lesson/i }));
-    const [instructor, duration, address] = JSON.parse((await screen.findByTestId('smart-booking-form')).dataset.prefilled!);
-    expect([instructor, duration, address]).toEqual(['instructor-1', 60, '123 Main St']);
+    const last = JSON.parse((await screen.findByTestId('smart-booking-form')).dataset.prefilled!);
+    expect(last).toMatchObject({ id: 'lesson-1', duration: '60.00', pickupAddress: '123 Main St' });
   });
 
   it.each([

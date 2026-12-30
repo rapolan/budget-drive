@@ -191,7 +191,7 @@ describe.each(BOTH)('picking times, at %ipx', (width) => {
 
   it('a longer one makes two of them overlap: the last one that was pressed goes', async () => {
     setOpen([at('2026-12-29', '10:00'), at('2026-12-29', '11:00'), at('2026-12-31', '11:00')]);
-    await open(mia(hours(0, 6, 3)), { prefilledDuration: 60 });
+    await open(mia(hours(0, 6, 3)), { lastLesson: { id: 'l-1', duration: 60, pickupAddress: null } });
     await press_(TUE, /11:00 AM/);
     await press_(TUE, /10:00 AM/);
     await press_(THU, /11:00 AM/);
@@ -206,7 +206,7 @@ describe.each(BOTH)('picking times, at %ipx', (width) => {
   });
 
   it('a longer length leaves fewer to book: all stay, and what is extra is said (§129)', async () => {
-    await open(mia(hours(2, 6, 1)), { prefilledDuration: 60 });
+    await open(mia(hours(2, 6, 1)), { lastLesson: { id: 'l-1', duration: 60, pickupAddress: null } });
     await pickTwo();
     await press_(WED, /5:00 PM/);
     await press(wide ? /^Lesson details/ : 'Change the lesson details');
@@ -676,7 +676,7 @@ describe.each(BOTH)('no answer came back, at %ipx', (width) => {
 });
 
 it('moving a lesson: one time, and another press is another time', async () => {
-  await openForm({ preselectedStudent: mia(), existingLesson: lesson('2026-12-28', 'scheduled') as never, prefilledInstructorId: 'i-dana' });
+  await openForm({ preselectedStudent: mia(), existingLesson: lesson('2026-12-28', 'scheduled') as never });
   await pick(/10:00 AM/);
   await pick(/11:00 AM/);
   expect(times().filter((t) => /picked/.test(t!))).toEqual(['11:00 AM, Dana Kim, picked']);
