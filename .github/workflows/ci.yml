@@ -232,11 +232,13 @@ jobs:
         working-directory: frontend
         run: npm run lint
 
-      # The same tests as `npm test`; see the backend's Test step.
+      # The same tests as `npm test`; see the backend's Test step. The time a test
+      # may take is 20 s here and not 5: a slow runner once needed 5.1 s for a
+      # test that only calculates colors. The backend has 30 s in its own config.
       - name: Test
         if: steps.scope.outputs.docs_only != 'true'
         working-directory: frontend
-        run: npx vitest run --maxWorkers=100%
+        run: npx vitest run --maxWorkers=100% --testTimeout=20000
 
       # Serves the build with frontend/Caddyfile, as production does
       # (docs/ARCHITECTURE.md §79), and checks fallback, caching and headers.
