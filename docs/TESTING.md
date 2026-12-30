@@ -4681,9 +4681,9 @@ At 390x664, 420x912, 375x667, 1280x593, 1366x641, 1920x945 and 2560x1300, light 
 
 ---
 
-### 2.175 Windows in glass, parts 1 and 2a (feat/glass-windows-1, feat/glass-windows-2a)
+### 2.175 Windows in glass, parts 1, 2a and 2b (feat/glass-windows-1, feat/glass-windows-2a, feat/glass-windows-2b)
 
-**Automated:** `cd frontend && npx vitest run everyWindow moreWindows noBrowserQuestions tokens useBackCloses`, in both time zones. `everyWindow.test.tsx` has one table with every window of docs/ARCHITECTURE.md §133 and does the same with each: it opens, with its words; X, Cancel, Escape and Back close it and nothing else, and leave nothing in the history; a press beside it; the question before something typed is lost, and Back out of that question; a fast double press sends once and nothing closes it meanwhile; a failed save keeps the window and the words, and can be tried again; the focus goes back. "What is sent is what was sent before" compares method, address and body; it passes on the code before §133 too. `noBrowserQuestions.test.ts` fails when `confirm`, `alert` or `prompt` is used again. `moreWindows.test.tsx` has what that table can't: Refund, Void and Correct opened from payment history, on a phone and on a laptop, each closed by one Back; payment history with 0, 1 and 60 payments; a password or link that is being made; and every button of lesson details that leads elsewhere, with and without a typed note.
+**Automated:** `cd frontend && npx vitest run everyWindow moreWindows noBrowserQuestions tokens useBackCloses`, in both time zones. `everyWindow.test.tsx` has one table with every window of docs/ARCHITECTURE.md §133 and does the same with each: it opens, with its words; X, Cancel, Escape and Back close it and nothing else, and leave nothing in the history; a press beside it; the question before something typed is lost, and Back out of that question; a fast double press sends once and nothing closes it meanwhile; a failed save keeps the window and the words, and can be tried again; the focus goes back. "What is sent is what was sent before" compares method, address and body; it passes on the code before §133 too. `noBrowserQuestions.test.ts` fails when `confirm`, `alert` or `prompt` is used again. `moreWindows.test.tsx` has what that table can't: Refund, Void and Correct opened from payment history, on a phone and on a laptop, each closed by one Back; payment history with 0, 1 and 60 payments; a password or link that is being made; and every button of lesson details that leads elsewhere, with and without a typed note. For part 2b: no method chosen and no payment without one, "Record another" from the beginning, the windows over a student's record each closed by one Back, Save Changes only on Details, and adding to a class: once for a double press, why it was refused, and "New student" in its place.
 
 **In a real browser**, on a local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`):
 ```
@@ -4705,6 +4705,10 @@ npx playwright test -c playwright.glass-windows.config.ts --trace off
 10. Lessons, a lesson, on a phone. Type in "Note for the instructor" and press "Reschedule". **Pass looks like:** it asks first. On a laptop the same details are still beside the calendar.
 11. Settings, Team, "Invite User". **Pass looks like:** the link stays until "Done" or X; a press beside it does nothing.
 12. Turn on "Reduce motion" on the phone and open a window. **Pass looks like:** it is there at once.
+13. A student, "Take a payment". **Pass looks like:** no method is chosen. Type an amount, choose one, and press Record Payment twice fast. **Pass looks like:** "Payment recorded" with that amount and method, and one new payment in the history. Print receipt has the same amount.
+14. Students, "Add a student". Type a name, then Back. **Pass looks like:** "Leave without saving?". Stay, and fill in the rest: Create Student is in sight all the time, also above the phone's keyboard.
+15. A student's "…", Full record. Change the phone number, look at Progress, and come back to Details. **Pass looks like:** the new number is still there. Save Changes, and open it again: it is saved.
+16. Classroom, a class, "Add student". **Pass looks like:** the search can be typed in at once. Add someone twice fast: they are in the class once. "New student" shows the student's form for this class.
 
 ### 2.176 Only a person chooses the instructor (fix/only-a-person-chooses)
 
