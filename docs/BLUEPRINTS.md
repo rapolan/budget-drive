@@ -431,6 +431,8 @@ BDP is **Capacity-Based** within an explicit time window: admins set both a star
 
 ## 2. Merkle Tree Micropayment Aggregation
 
+> **Replaced (December 29, 2026).** One proof per school per day takes the place of fees and batches per action: [BLOCKCHAIN.md](BLOCKCHAIN.md#the-record-rules). What follows is the earlier idea, and its figures were never measured in this app.
+
 To enable sustainable micropayments (1-10 satoshis) without losing revenue to miner fees, BDP utilizes **Merkle Batching**.
 
 ### The Innovation

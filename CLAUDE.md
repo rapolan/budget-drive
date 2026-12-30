@@ -21,6 +21,17 @@ BSV blockchain integration exists but is **currently disabled** behind a feature
 - Treasury routes return `501 Not Implemented` while the flag is off. Do not remove them.
 - Never write personal data to the chain in any form (including encrypted); only salted fingerprints / Merkle roots. See docs/research/bsv-anchoring-research.md §5.
 
+## Record rules (IMPORTANT)
+
+Decided by Rob, 2026-12-29. In full, with what is locked today: docs/BLOCKCHAIN.md § The record rules. What a school pays: docs/research/bsv-business-model.md.
+
+1. The database keeps the records; BSV later only proves nobody changed them.
+2. Add, never change: a correction, refund, void or cancellation is a new line.
+3. Every important event writes a line in `audit_log`, in the same transaction. **A PR that adds or changes an important event writes that line, with a test.** `audit_log` can't be deleted, so never put a name, phone, address or note text in it.
+4. One chain, over `audit_log`. No other chain or hash system per table; certificates keep their own fingerprint.
+5. Names, phones, addresses, notes, open hours and settings stay editable and deletable.
+6. The app never says "verified" or "on BSV" until BSV is really on.
+
 ## Commands
 
 - Backend dev: `cd backend && npm run dev`
