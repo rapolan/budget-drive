@@ -7,6 +7,7 @@ import { Request, Response } from 'express';
 import { asyncHandler, AppError } from '../middleware/errorHandler';
 import { isCalendarDate } from '../utils/studentDateRules';
 import * as lessonService from '../services/lessonService';
+import * as pageNumbersService from '../services/pageNumbersService';
 import * as studentService from '../services/studentService';
 import { isAssignedInstructor } from '../utils/instructorStudentView';
 import type { CancelReason } from '../utils/cancelReasons';
@@ -159,6 +160,18 @@ export const searchLessons = asyncHandler(async (req: Request, res: Response) =>
     pagination,
     counts,
   });
+});
+
+/**
+ * @route   GET /api/v1/lessons/numbers
+ * @desc    Lessons today, this week and done this month, of the whole school or
+ *          of one instructor (docs/ARCHITECTURE.md §132)
+ * @access  Private (Owner/Admin/Staff)
+ */
+export const getLessonNumbers = asyncHandler(async (req: Request, res: Response) => {
+  // Checked by the route.
+  const { instructorId } = req.query as { instructorId?: string };
+  res.json({ success: true, data: await pageNumbersService.getLessonNumbers(getTenantId(req), instructorId) });
 });
 
 /**

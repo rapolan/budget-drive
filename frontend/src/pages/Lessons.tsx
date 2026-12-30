@@ -5,6 +5,7 @@ import { Search } from 'lucide-react';
 import { instructorsApi, schedulingApi, studentsApi } from '@/api';
 import type { Lesson } from '@/types';
 import { DateNav, DayPicker, InstructorFilter, LessonsLoading, ViewSwitch } from '@/components/calendar/CalendarControls';
+import { LessonNumbers } from '@/components/calendar/LessonNumbers';
 import { LessonsList } from '@/components/calendar/LessonsList';
 import { NO_FILTERS, type ListFilters } from '@/components/calendar/listFilters';
 import { MonthView } from '@/components/calendar/MonthView';
@@ -267,6 +268,14 @@ export const LessonsPage: React.FC = () => {
       }}
     />
   );
+  // Six weeks need the height (§131). Only for whoever the server answers.
+  const numbers = view !== 'month' && canWrite && (
+    <LessonNumbers
+      today={today}
+      instructor={instructor === ALL ? undefined : { id: instructor, name: names.get(instructor) ?? '' }}
+      enabled={instructor === ALL || Boolean(instructors) || instructorsQuery.isError}
+    />
+  );
   const pickView = (next: CalendarView) => go({ view: next });
   /** A calendar on a laptop: the page is as high as the window (§131). */
   const fits = wide && dated;
@@ -388,6 +397,7 @@ export const LessonsPage: React.FC = () => {
         ) : (
           <>
             <PageHeader title="Lessons" />
+            {numbers}
             <ViewSwitch view={view} views={PHONE} onChange={pickView} />
             {dateNav}
             {view === 'day' && shown && (
@@ -409,6 +419,7 @@ export const LessonsPage: React.FC = () => {
             </div>
           </>
         )}
+        {wide && numbers}
         <p role="status" className="sr-only !mt-0">{announcement}</p>
 
         {view === 'list' ? (

@@ -151,7 +151,9 @@ describe('Lessons - hostile clock (tenant America/Los_Angeles, browser America/N
     renderLessons();
 
     await waitFor(() => {
-      expect(screen.getByRole('listitem')).toHaveTextContent('Mon, Mar 2, 10:00 AM');
+      const row = screen.getAllByRole('listitem').filter((li) => !li.closest('[aria-label="Lessons in numbers"]'));
+      expect(row).toHaveLength(1);
+      expect(row[0]).toHaveTextContent('Mon, Mar 2, 10:00 AM');
     });
     expect(screen.queryByText(/Mar 1/)).not.toBeInTheDocument();
   });

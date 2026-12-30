@@ -4178,7 +4178,7 @@ Tests: TESTING.md §2.142, phone §2.148.
 | Month | `MonthView`: whole weeks, with lessons, to mark and open times for each day | the same table: number, lessons, a dot when something is to mark, a bar for how full the day is |
 | List | `LessonsList`: every lesson, searched by the server, in a table | the same as rows, no table |
 
-**The switch on a phone** (fix/phone-lessons-switch): below 1024px `ViewSwitch` (Days, Month, List) stands under the title and above the dates in all three views, also while the lessons load and when they didn't. Always draw it, in that place: it then is the same element in every view, so it doesn't move and keeps the keyboard focus. Anything only one view has goes below it. Before, Days hid it, and the only way to Month was the search button. That button is still in Days and opens List.
+**The switch on a phone** (fix/phone-lessons-switch): below 1024px `ViewSwitch` (Days, Month, List) stands under the title and above the dates in all three views, also while the lessons load and when they didn't. Always draw it, in that place: it then is the same element in every view, so it keeps the keyboard focus. Days and List have the number cards (§132) between the title and the switch and Month doesn't, so in Month it stands that much higher; between Days and List it doesn't move. Anything only one view has goes below it. Before, Days hid it, and the only way to Month was the search button. That button is still in Days and opens List.
 
 The view and the instructor are kept for the session (`lessons-view-mode`, `lessons-calendar-instructor-filter`). Old values are converted by `savedView`: table and cards open List, calendar opens Month, weekly opens Week, anything else Week.
 
@@ -4188,7 +4188,7 @@ The view and the instructor are kept for the session (`lessons-view-mode`, `less
 
 **date-range is exact.** `getLessonsByDateRange` compares with `$2::date`/`$3::date` and returns `l.date::text`. Before, the dates went through a JS `Date`, so a server not running in UTC answered for the wrong days. A parameter that is not a calendar date is a 400.
 
-**Cache.** Keys: `['lessons','range',start,end]`, `['lessons','search',search,today]`, `['availability','all']`, `['availability','open-times',...]`. They don't carry the person or the school: §101 empties the whole cache on any change of either (`App.sharedBrowser.test.tsx`).
+**Cache.** Keys: `['lessons','range',start,end]`, `['lessons','search',search,today]`, `['lessons','numbers',instructor,today]` (§132), `['availability','all']`, `['availability','open-times',...]`. They don't carry the person or the school: §101 empties the whole cache on any change of either (`App.sharedBrowser.test.tsx`).
 
 **States** are Home's (§104) on today. On another day a scheduled lesson is "Mark this" if the day is over, else upcoming (`stateOn`). The number on a heading leaves out cancelled lessons and says so.
 
@@ -5533,6 +5533,58 @@ Before and after, with the TEST bar: [Month 1280x593](screenshots/fit-month-1280
 **Not changed:** counts, words, open times, what a press does, amounts, payment methods and their order, what is sent, permissions. No migration, no new dependency, nothing on the server.
 
 Tests: TESTING.md §2.173.
+
+---
+
+## 132. Number cards on Students and Lessons (feat/number-cards)
+
+Three small cards under the title of each page. Before the redesign there were bigger ones, which counted only the students or lessons the page had loaded. These count the whole school, on the server.
+
+### What each number means
+
+"Today", "this week" and "this month" are the school's own (`tenantTime.ts`). A timestamp is turned into the school's date in SQL (`tenantLocalDateSql`) before it is compared.
+
+| Card (on a phone) | Counts | Doesn't count |
+|---|---|---|
+| **New this month** (New) | students whose `created_at` is in this month, whatever their status is now, archived too | |
+| **Lesson booked** (Booked) | active students (`studentLifecycleSql`, as "Active" in §108) with a scheduled lesson from today on, of any kind | archived, dropped or finished students |
+| **Finished this month** (Finished) | students with a program completed this month by `enrollments.completed_at`. Two programs are one student. Archived later still counts | a completion that was undone; one without a completion time; a student who is dropped |
+| **Today** | lessons today, no-shows too | cancelled lessons |
+| **This week** | the same from Sunday to Saturday (`tenantWeekBoundaries`, the week of the calendar) | cancelled lessons |
+| **Done this month** (Done) | lessons with status completed in this month, of any kind, and their hours from start and end time, not from `duration` | every other status |
+
+- **"Upcoming" has one meaning**, `isUpcomingSql` (`utils/upcomingLessons.ts`): scheduled, today or later, also a lesson earlier today that nobody marked. The overview (§108) uses the same function; its rule didn't change.
+- **Dropped has not finished.** Somebody is dropped when they left a program and have no active one. So who finished driver education and then dropped driving isn't in "Finished", also after they are archived. Who finished one program and is active in another is.
+- **Against last month** ("+5 on last month"): New and Finished up to today, against last month up to the same day (`tenantMonthSoFar`). When last month is shorter, its last day counts as the same day: on March 30 it is compared with the whole of February. A minus is in the same grey, and no difference shows nothing.
+- They are always about now, whatever dates the calendar shows and whatever is searched or filtered on Students.
+- Lessons follows the menu "All instructors". The menu is the same choice in every view.
+
+### The two routes
+
+`GET /api/v1/students/numbers` and `GET /api/v1/lessons/numbers?instructorId=`, both in `services/pageNumbersService.ts`. Read-only, for owner, admin and staff, who are the ones who can open these pages; a viewer and an instructor get a 403. The answers are counts, and minutes for the hours: no names, no money. A malformed `instructorId` is a 400 and one of another school finds nothing, as in `/lessons/search`.
+
+- **Why not what was there:** the counts of `/students/overview` follow the program filter and have none of these three numbers, and every request works out all active students. `/lessons/date-range` would load every lesson of a month, with names, to count them.
+- **Cost.** One query for each kind of number: three for Students, one for Lessons. With 2,000 students and 20,000 lessons, on a development machine: Students 14 ms (slowest of 29: 22 ms), Lessons 5 ms (9 ms), one instructor 5 ms (14 ms). No index was needed.
+
+### On the page
+
+- `common/NumberCards.tsx` draws them for any page. It gets finished words (`value`, `extra`, `sentence`) and a `state`, so amounts such as "$12,345" work too. `StudentNumbers` and `LessonNumbers` make the words.
+- **A phone** (below 1024px): label above number, 58px high, 8px apart. **From 1024px**: icon, number, label and extra on one line, 56px high, 12px apart. These are least heights and all text is in rem: with larger text, a narrow screen or a big number the extra goes below, the card grows, or the cards go below each other. Nothing is cut off.
+- **They only show.** Solid (`page-card`), no hover, no focus stop, no animation of the number. A screen reader hears a list with a name and one sentence for each card.
+- **Loading** is the same cards with a quiet block. `room` is an extra that always comes (the hours): on a phone its place is kept from the start, so the page doesn't move at 320px either. **Failed** is a dash, never a 0, and the rest of the page works. An answer with a number missing is a failure too (`api/pageNumbers.ts`).
+- On a phone the hours are whole from 100 lessons or 100 hours on ("104 206 hrs"), because one decimal more doesn't fit beside the number. The sentence and the laptop have the decimal. From 375px all of this fits beside each other; on a narrower phone, or from 1,000 on, the extra goes below, and then the card grows when the numbers arrive.
+- **Right without a reload:** the keys are `['students','numbers',today]` and `['lessons','numbers',instructor,today]`, so whatever refreshes the students or the lessons refreshes them. Another instructor shows the quiet blocks until their own numbers are there, never the last one's.
+- **Not in Month** (six weeks must fit, §131), **not in Side by side** (§115: the two lists need the height), and not on the Guardians list. One student's page, Home and the instructor's pages have none.
+
+### Fit the screen (§131)
+
+The cards take their height in `.fit-page` and the calendar gets the rest, so Week and Day still end inside the screen at every size of TESTING.md §2.173, with the TEST bar too. The calendar has a least height (320px in Week). A window 1366px wide starts to scroll below 522px high, and below 540px with the TEST bar.
+
+**Not changed:** what is saved, permissions, statuses, the rules of the overview. No migration, no new dependency.
+
+Pictures: [Students](screenshots/number-cards-students.webp), [Lessons](screenshots/number-cards-lessons.webp), [a phone](screenshots/number-cards-phone.webp).
+
+Tests: TESTING.md §2.174.
 
 ---
 

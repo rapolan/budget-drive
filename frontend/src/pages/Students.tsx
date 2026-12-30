@@ -16,6 +16,7 @@ import { StudentRecord } from '@/components/students/page/StudentRecord';
 import { FilterPanel } from '@/components/students/overview/FilterPanel';
 import { SideKeys, SideRows } from '@/components/students/overview/SideList';
 import { StudentCard, StudentRow, type ListActions, type ShownStudent } from '@/components/students/overview/StudentCard';
+import { StudentNumbers } from '@/components/students/overview/StudentNumbers';
 import { StudentTable } from '@/components/students/overview/StudentTable';
 import {
   chosenWords, inSections, LINKS, listName, NO_FILTERS, queryOf, readFilters, STEPS, type StudentFilters,
@@ -538,6 +539,7 @@ const StudentList: React.FC = () => {
 
         {side ? sideBySide() : (
           <>
+            {!guardians && canWrite && <StudentNumbers today={today} />}
             {controls}
             {forms.problem}
             {results}

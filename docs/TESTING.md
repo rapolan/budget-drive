@@ -4504,7 +4504,7 @@ npx playwright test -c playwright.hours-elsewhere.config.ts --trace off
 cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c playwright.new-lessons.config.ts --trace off --workers 1 --timeout 240000 --grep "phone switch"
 ```
 
-**Pass looks like:** 6 passed. At 320, 375 and 768px, light and dark, with 100% and 200% text, the title, the switch and its three buttons are at the same place on the screen in every view, to a tenth of a pixel, with the focus on the button that was pressed; no sideways scroll at 100% text; the same place while loading and after a failed load; Back leaves Lessons as before. Pictures: `e2e-screenshots/__screenshots__/new-lessons/switch-*.png`.
+**Pass looks like:** 6 passed. At 320, 375 and 768px, light and dark, with 100% and 200% text, the title, the switch and its three buttons are at the same place on the screen in Days and List, to a tenth of a pixel, and at one place in Month (higher, because Month has no number cards, §2.174), with the focus on the button that was pressed; no sideways scroll at 100% text; the same place while loading and after a failed load; Back leaves Lessons as before. Pictures: `e2e-screenshots/__screenshots__/new-lessons/switch-*.png`.
 
 Known, and older than this: the seven day buttons are 37px wide at 320px (62px high), and with 200% text the row of dates is wider than a phone.
 
@@ -4653,6 +4653,31 @@ Measured positions at 1280x593, 1366x641, 1440x789, 1536x730, 1920x945, 2560x130
 5. Home on a laptop. **Pass looks like:** today, "To mark" and "Needs you" are all in view, and a long list scrolls in its own card.
 6. "Book a lesson" on a laptop, and pick three times. **Pass looks like:** the amounts, all six ways to pay and both buttons are there without scrolling.
 7. Month on an iPhone, and scroll to the end. **Pass looks like:** the last week is above the floating bar.
+
+---
+
+### 2.174 Number cards on Students and Lessons (feat/number-cards)
+
+**Automated, server:** `cd backend && TZ=UTC npx vitest run pageNumbers tenantTime. apiRoutePermissions`. `pageNumbersRealDb` runs on the test database with a clock of its own: the first and last day of a month, a shorter last month, January, 9:30 PM in Los Angeles that is the next day in UTC, Saturday to Sunday, cancelled and no-show lessons, two programs, dropped, archived and undone students, two schools, every role, one instructor, and more than 50 of each.
+
+**Automated, app:** `cd frontend && npx vitest run numbers NumberCards`, in both time zones: loading, failure, zero, minus, the words that are seen and heard, one instructor, where the cards are not, a viewer, and the numbers after a change without a reload.
+
+**In a real browser**, on a local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`):
+```
+cd frontend
+psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/number-cards-fill.sql
+E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c playwright.number-cards.config.ts --trace off
+```
+At 390x664, 420x912, 375x667, 1280x593, 1366x641, 1920x945 and 2560x1300, light and dark: size, gaps and place of the cards by measured positions, and the numbers held against the database, where the spec counts them in another way than the server. Also 320px, 200% text and very big numbers; that nothing moves when the numbers arrive or fail; the lowest window in which Week and Day still fit; and all five roles. The two tests called "writes" come last: they book, move, mark and cancel a lesson, add a student and finish another, and compare after each step. `E2E_SHOTS=<folder>` saves pictures.
+
+**By hand**, as the owner, on staging and after a release in production:
+1. Students. **Pass looks like:** three cards under the title. "New this month" is the number of students added this month.
+2. Add a student. **Pass looks like:** "New this month" is one more, without a reload.
+3. Lessons, Week. **Pass looks like:** the cards are above the calendar, and the calendar still ends inside the screen.
+4. Choose one instructor. **Pass looks like:** the numbers are that instructor's. "Next week" doesn't change them.
+5. Mark a lesson completed. **Pass looks like:** "Done this month" is one more, with its hours.
+6. Month, and on Students Side by side. **Pass looks like:** no cards.
+7. The same pages on a phone. **Pass looks like:** three small cards beside each other under the title.
 
 ---
 

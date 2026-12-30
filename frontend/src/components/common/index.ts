@@ -17,6 +17,8 @@ export { ModalShell } from './ModalShell';
 export { PageHeader } from './PageHeader';
 export { GlassInput } from './GlassInput';
 export { GlassSelect } from './GlassSelect';
+export { NumberCards } from './NumberCards';
+export type { NumberCard } from './NumberCards';
 export { NumberInput } from './NumberInput';
 export { blankWhenZero } from './blankWhenZero';
 export type { NumberInputProps } from './NumberInput';

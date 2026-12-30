@@ -193,6 +193,25 @@ export function tenantNextMonthBoundaries(
 }
 
 /**
+ * This month so far and last month up to the same day, for "+5 on last month"
+ * (docs/ARCHITECTURE.md §132), as YYYY-MM-DD strings, both ends included. A
+ * day last month doesn't have is its last day: on March 31, February 1 to 28.
+ */
+export function tenantMonthSoFar(
+  timezone: string,
+  reference: Date = new Date()
+): { thisMonth: { start: string; end: string }; lastMonth: { start: string; end: string } } {
+  const today = tenantToday(timezone, reference);
+  const { start } = tenantMonthBoundaries(timezone, reference);
+  const lastDay = addTenantDays(start, -1, timezone);
+  const sameDay = `${lastDay.slice(0, 7)}${today.slice(7)}`;
+  return {
+    thisMonth: { start, end: today },
+    lastMonth: { start: `${lastDay.slice(0, 7)}-01`, end: sameDay < lastDay ? sameDay : lastDay },
+  };
+}
+
+/**
  * Start/end of the reference week (default: tenant "now") as YYYY-MM-DD
  * strings, in the tenant's timezone. Sunday-start is a convention, not a
  * law - this may need to become a tenant setting later (mirroring

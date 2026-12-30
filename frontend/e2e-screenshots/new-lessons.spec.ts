@@ -165,8 +165,11 @@ for (const scheme of ['light', 'dark'] as const) {
             await expect(page.locator('td').getByText('Now', { exact: true }).first()).toBeVisible();
           }
           if (view === 'Week' && size === 1366) {
-            const inside = await page.locator('table').evaluate((t) => t.parentElement!.scrollHeight <= t.parentElement!.clientHeight && document.querySelector('.frame-main')!.scrollHeight <= document.querySelector('.frame-main')!.clientHeight);
-            expect(inside, 'a normal week fits without scrolling').toBe(true);
+            // The number cards take 74px of it (§132), so the last rows can be further down in the card; the page itself never scrolls.
+            const down = await page.locator('.frame-main').evaluate((m) => m.scrollHeight - m.clientHeight);
+            expect(down, 'a normal week fits without scrolling the page').toBe(0);
+            await page.getByRole('rowheader').last().scrollIntoViewIfNeeded();
+            await expect(page.getByRole('rowheader').last()).toBeInViewport({ ratio: 1 });
           }
           if (view === 'Day' && size >= 1024) {
             await lessonOn(page, 'Priya Shah').click();
@@ -382,13 +385,17 @@ for (const scheme of ['light', 'dark'] as const) {
         }
         expect(shown.y).toBeGreaterThan((await page.getByRole('heading', { level: 1 }).boundingBox())!.y);
         expect(shown.y + shown.height).toBeLessThan((await page.getByTestId('shown-dates').boundingBox())!.y);
+        // Month has no number cards above the switch (§132), so there it stands higher, at one place too.
+        let inMonth: string[] | undefined;
         for (const view of ['Month', 'List', 'Days', 'List', 'Month', 'Days']) {
           await viewButton(page, view).focus();
           await page.keyboard.press('Enter');
           await expect(chosenView(page)).toHaveText(view);
-          expect.soft(await switchPlace(page), `${size} ${view}, at once`).toEqual(place);
+          if (view === 'Month') inMonth ??= await switchPlace(page);
+          const expected = view === 'Month' ? inMonth : place;
+          expect.soft(await switchPlace(page), `${size} ${view}, at once`).toEqual(expected);
           await settle(page);
-          expect.soft(await switchPlace(page), `${size} ${view}`).toEqual(place);
+          expect.soft(await switchPlace(page), `${size} ${view}`).toEqual(expected);
           await expect.soft(viewButton(page, view), `${size} ${view}`).toBeFocused();
           // At 200% the row of dates is wider than a phone, as it was before.
           // Seven day buttons of 44px don't fit in 320px either; they are 62px high.
