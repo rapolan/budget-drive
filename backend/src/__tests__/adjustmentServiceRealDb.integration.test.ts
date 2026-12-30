@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { Pool } from 'pg';
+import { removePayments } from './fixtures/removePayments';
 
 /**
  * Real-Postgres proof of payments-adjustments' core rules - a mocked test
@@ -88,57 +89,16 @@ describe('real-Postgres: payment_adjustments (payments-adjustments)', () => {
     );
   });
 
-  // Test-cleanup-only helper: payment_adjustments is deliberately
-  // append-only at the database level (migration 007's own trigger,
-  // proven to actually block UPDATE/DELETE in its own test below) - a
-  // plain DELETE from test teardown is rejected exactly like it would be
-  // from anywhere else, which is correct, intended behavior, not a bug to
-  // work around in the trigger itself. Disabling triggers for the
-  // duration of ONE cleanup statement is standard practice for tearing
-  // down an append-only table's test data; ordinary application code
-  // never does this.
-  // Runs disable/delete/enable as one transaction on one dedicated
-  // client, not three separate pool.query() calls (each of which could
-  // land on a different pooled connection) - DISABLE/ENABLE TRIGGER is a
-  // persistent catalog change, not scoped to a connection or session, so
-  // three separate calls are unsafe the moment another
-  // *RealDb.integration.test.ts file is running concurrently against the
-  // same shared dev database (vitest's default file-level parallelism) -
-  // confirmed by direct reproduction once a second file
-  // (paymentDatesHostileClockRealDb.integration.test.ts) started doing
-  // the same disable/enable dance: a "payment_adjustments is append-only:
-  // UPDATE is not permitted" error fired because this file's own cleanup
-  // re-enabled the trigger mid-sequence. A single transaction on one
-  // client lets Postgres's own DDL locking serialize two concurrent
-  // disable/enable sequences correctly instead.
-  async function deleteAdjustmentsForTenant(tenantId: string) {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      await client.query('ALTER TABLE payment_adjustments DISABLE TRIGGER ALL');
-      await client.query('DELETE FROM payment_adjustments WHERE tenant_id = $1', [tenantId]);
-      await client.query('ALTER TABLE payment_adjustments ENABLE TRIGGER ALL');
-      await client.query('COMMIT');
-    } catch (err) {
-      await client.query('ROLLBACK');
-      throw err;
-    } finally {
-      client.release();
-    }
-  }
-
   afterAll(async () => {
     if (!TEST_DATABASE_URL) return;
     if (realTenantId) {
-      await deleteAdjustmentsForTenant(realTenantId);
-      await pool.query('DELETE FROM payments WHERE tenant_id = $1', [realTenantId]);
+      await removePayments(pool, realTenantId);
       await pool.query('DELETE FROM enrollments WHERE tenant_id = $1', [realTenantId]);
       await pool.query('DELETE FROM students WHERE tenant_id = $1', [realTenantId]);
       await pool.query('DELETE FROM user_tenant_memberships WHERE tenant_id = $1', [realTenantId]);
     }
     if (otherTenantId) {
-      await deleteAdjustmentsForTenant(otherTenantId);
-      await pool.query('DELETE FROM payments WHERE tenant_id = $1', [otherTenantId]);
+      await removePayments(pool, otherTenantId);
       await pool.query('DELETE FROM enrollments WHERE tenant_id = $1', [otherTenantId]);
       await pool.query('DELETE FROM students WHERE tenant_id = $1', [otherTenantId]);
     }
@@ -152,13 +112,12 @@ describe('real-Postgres: payment_adjustments (payments-adjustments)', () => {
 
   afterEach(async () => {
     if (!TEST_DATABASE_URL) return;
-    await deleteAdjustmentsForTenant(realTenantId);
-    await pool.query('DELETE FROM payments WHERE tenant_id = $1', [realTenantId]);
+    await removePayments(pool, realTenantId);
     await pool.query('DELETE FROM enrollments WHERE tenant_id = $1', [realTenantId]);
     await pool.query('DELETE FROM students WHERE tenant_id = $1', [realTenantId]);
   });
 
-  async function makeStudentEnrollmentPayment(tenantId: string, totalCost: number, paidAmount: number) {
+  async function makeStudentEnrollmentPayment(tenantId: string, totalCost: number, paidAmount: number, status?: 'refunded') {
     const studentResult = await pool.query(
       `INSERT INTO students (tenant_id, full_name, first_name, last_name, date_of_birth)
        VALUES ($1, 'Adjustments Test Student', 'Adjustments', 'Test', '1995-01-01')
@@ -179,6 +138,7 @@ describe('real-Postgres: payment_adjustments (payments-adjustments)', () => {
       studentId,
       amount: paidAmount,
       paymentMethod: 'cash',
+      status,
     });
 
     return { studentId, enrollmentId, paymentId: payment.id };
@@ -387,11 +347,10 @@ describe('real-Postgres: payment_adjustments (payments-adjustments)', () => {
   it('a legacy status=refunded payment (pre-migration flow) is still treated as fully refunded with no adjustment row', async () => {
     if (!TEST_DATABASE_URL) return;
 
-    const { studentId, paymentId } = await makeStudentEnrollmentPayment(realTenantId, 300, 100);
-    // Simulate what the OLD flow already did to a real row before this
-    // migration - directly flip status, no adjustment row, exactly as
-    // migration 007's own comment describes for pre-existing data.
-    await pool.query(`UPDATE payments SET status = 'refunded' WHERE id = $1`, [paymentId]);
+    // What the OLD flow left behind - status 'refunded', no adjustment row,
+    // exactly as migration 007's own comment describes for pre-existing data.
+    // (Flipping the status of a confirmed payment is refused since migration 019.)
+    const { studentId } = await makeStudentEnrollmentPayment(realTenantId, 300, 100, 'refunded');
 
     const studentResult = await pool.query(`SELECT date_of_birth FROM students WHERE id = $1`, [studentId]);
     const enrollments = await enrollmentService.getEnrollmentsForStudent(studentId, realTenantId, {

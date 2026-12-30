@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { Pool, type PoolClient } from 'pg';
+import { removePayments } from './fixtures/removePayments';
 import crypto from 'crypto';
 import { readFileSync, readdirSync, statSync } from 'fs';
 import { join } from 'path';
@@ -281,9 +282,10 @@ describe('real-Postgres: approvals (feat/approvals, §73)', () => {
         for (const table of guarded) await client.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [tid]);
       }
     });
+    for (const tid of tenants) await removePayments(pool, tid);
     await inTransaction(async (client) => {
       for (const tid of tenants) {
-        for (const table of ['notification_queue', 'fee_flags', 'payments', 'lessons', 'students', 'instructors', 'user_tenant_memberships', 'scheduling_settings', 'tenant_settings']) {
+        for (const table of ['notification_queue', 'fee_flags', 'lessons', 'students', 'instructors', 'user_tenant_memberships', 'scheduling_settings', 'tenant_settings']) {
           await client.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [tid]);
         }
         await client.query('DELETE FROM tenants WHERE id = $1', [tid]);

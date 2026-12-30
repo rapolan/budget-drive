@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { Pool } from 'pg';
+import { removePayments } from './fixtures/removePayments';
 
 /**
  * Real-Postgres proof of the 4 balance/credit scenarios the payments-phase1
@@ -91,7 +92,7 @@ describe('real-Postgres: payments-phase1 balance/credit scenarios', () => {
   afterAll(async () => {
     if (!TEST_DATABASE_URL) return;
     if (realTenantId) {
-      await pool.query('DELETE FROM payments WHERE tenant_id = $1', [realTenantId]);
+      await removePayments(pool, realTenantId);
       await pool.query('DELETE FROM lessons WHERE tenant_id = $1', [realTenantId]);
       await pool.query('DELETE FROM enrollments WHERE tenant_id = $1', [realTenantId]);
       await pool.query('DELETE FROM students WHERE tenant_id = $1', [realTenantId]);
@@ -107,7 +108,7 @@ describe('real-Postgres: payments-phase1 balance/credit scenarios', () => {
   // here from the start rather than patched after the fact.
   afterEach(async () => {
     if (!TEST_DATABASE_URL) return;
-    await pool.query('DELETE FROM payments WHERE tenant_id = $1', [realTenantId]);
+    await removePayments(pool, realTenantId);
     await pool.query('DELETE FROM lessons WHERE tenant_id = $1', [realTenantId]);
   });
 

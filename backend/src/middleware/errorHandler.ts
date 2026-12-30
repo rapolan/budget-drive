@@ -6,6 +6,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { SchedulingConflict } from '../types';
 import { createLogger } from '../utils/logger';
+import { isPaymentLockError, PAYMENT_LOCKED_MESSAGE } from '../utils/paymentLock';
 import { logPath } from '../utils/redact';
 import { setLogDetails, requestIdentity } from './loggingMiddleware';
 
@@ -85,6 +86,12 @@ export const errorHandler = (
     // and expose: true. Without this they all reached clients as 500.
     statusCode = err.status;
     message = err.message;
+    isOperational = true;
+  } else if (isPaymentLockError(err)) {
+    // The database refused to change or delete a confirmed payment, whatever
+    // the app was doing (migration 019).
+    statusCode = 409;
+    message = PAYMENT_LOCKED_MESSAGE;
     isOperational = true;
   }
 

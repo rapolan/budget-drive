@@ -53,6 +53,7 @@ import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone, tenantLocalDateSql, tenantToday } from '../utils/tenantTime';
 import { recordAudit } from './auditService';
 import * as paymentService from './paymentService';
+import { withTransactionAndAfter, type OpenTransaction } from './transaction';
 
 const logger = createLogger('FeeFlagService');
 
@@ -497,13 +498,14 @@ export const recordPaymentForFeeFlag = async (
   id: string,
   tenantId: string,
   userId: string | undefined,
-  // Optional transactional client - see paymentService.createPayment's own
-  // doc comment. Defaults to the module-level query so every existing
-  // caller (the single-flag detail-page action) is unaffected.
-  dbQuery: typeof query = query
+  // The caller's transaction, or its own: the payment and the flag are saved
+  // together, and a second press waits and then finds the fee already paid.
+  tx?: OpenTransaction
 ): Promise<FeeFlag> => {
-  const flagResult = await dbQuery(
-    `SELECT * FROM fee_flags WHERE id = $1 AND tenant_id = $2 AND status = 'outstanding'`,
+  if (!tx) return withTransactionAndAfter((own) => recordPaymentForFeeFlag(id, tenantId, userId, own));
+  const { db } = tx;
+  const flagResult = await db.query(
+    `SELECT * FROM fee_flags WHERE id = $1 AND tenant_id = $2 AND status = 'outstanding' FOR UPDATE`,
     [id, tenantId]
   );
   if (flagResult.rows.length === 0) {
@@ -527,10 +529,10 @@ export const recordPaymentForFeeFlag = async (
       notes: flag.reason,
     },
     userId,
-    dbQuery
+    tx
   );
 
-  const result = await dbQuery(
+  const result = await db.query(
     `UPDATE fee_flags
      SET status = 'paid', paid_payment_id = $1, paid_at = NOW()
      WHERE id = $2 AND tenant_id = $3
@@ -568,9 +570,8 @@ export const recordPaymentForFeeFlag = async (
  * a partial failure with two payments created and a third flag still
  * outstanding is an inconsistent state that has to reconcile for a
  * school's books, and a retry would double-pay the already-recorded
- * flags). paymentService.createPayment and recordPaymentForFeeFlag both
- * accept the transactional client so every insert/update in this batch
- * participates in the same transaction.
+ * flags). recordPaymentForFeeFlag and paymentService.createPayment both take
+ * part in this transaction.
  */
 export const markStudentFeesPaid = async (
   tenantId: string,
@@ -578,19 +579,12 @@ export const markStudentFeesPaid = async (
   userId: string | undefined,
   instructorPaid?: Partial<InstructorPaidInput>
 ): Promise<FeeFlag[]> => {
-  const client = await getClient();
-  try {
-    await client.query('BEGIN');
-    const dbQuery = client.query.bind(client) as typeof query;
-
-    const outstanding = await dbQuery(
+  return withTransactionAndAfter(async (tx) => {
+    const outstanding = await tx.db.query(
       `SELECT * FROM fee_flags WHERE tenant_id = $1 AND student_id = $2 AND status = 'outstanding' ORDER BY id FOR UPDATE`,
       [tenantId, studentId]
     );
-    if (outstanding.rows.length === 0) {
-      await client.query('ROLLBACK');
-      return [];
-    }
+    if (outstanding.rows.length === 0) return [];
 
     const flags = outstanding.rows.map((row) => keysToCamel(row) as FeeFlag);
     // Method and date are asked only when a flag is owed to the instructor.
@@ -601,15 +595,14 @@ export const markStudentFeesPaid = async (
     const resolved: FeeFlag[] = [];
     for (const flag of flags) {
       if (flag.payee === 'school') {
-        resolved.push(await recordPaymentForFeeFlag(flag.id, tenantId, userId, dbQuery));
+        resolved.push(await recordPaymentForFeeFlag(flag.id, tenantId, userId, tx));
       } else {
-        const marked = await markFlagPaidToInstructor(client, flag.id, tenantId, userId, paidToInstructor!);
+        const marked = await markFlagPaidToInstructor(tx.db, flag.id, tenantId, userId, paidToInstructor!);
         if (!marked) throw new AppError('A fee changed while it was being marked - try again', 409);
         resolved.push(marked);
       }
     }
 
-    await client.query('COMMIT');
     logger.info('Marked all of a student\'s outstanding fees paid', {
       tenantId,
       studentId,
@@ -618,10 +611,5 @@ export const markStudentFeesPaid = async (
       toInstructor: flags.filter((flag) => flag.payee === 'instructor').length,
     });
     return resolved;
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    client.release();
-  }
+  });
 };

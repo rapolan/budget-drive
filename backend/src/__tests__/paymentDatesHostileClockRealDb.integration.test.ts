@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { Pool } from 'pg';
+import { removePayments } from './fixtures/removePayments';
 
 /**
  * Real-Postgres proof that receipt dates, CSV export dates, and
@@ -119,32 +120,10 @@ describe('real-Postgres: receipt/export/who-owes-you dates agree with the tenant
     vehicleId = vehicleResult.rows[0].id;
   });
 
-  // Runs disable/delete/enable as one transaction on one dedicated
-  // client - see setAdjustmentCreatedAt's own comment below for why this
-  // matters once more than one *RealDb.integration.test.ts file touches
-  // payment_adjustments' triggers concurrently (vitest's default
-  // file-level parallelism).
-  async function deleteAdjustmentsForTenant(tenantId: string) {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      await client.query('ALTER TABLE payment_adjustments DISABLE TRIGGER ALL');
-      await client.query('DELETE FROM payment_adjustments WHERE tenant_id = $1', [tenantId]);
-      await client.query('ALTER TABLE payment_adjustments ENABLE TRIGGER ALL');
-      await client.query('COMMIT');
-    } catch (err) {
-      await client.query('ROLLBACK');
-      throw err;
-    } finally {
-      client.release();
-    }
-  }
-
   afterAll(async () => {
     if (!TEST_DATABASE_URL) return;
     if (realTenantId) {
-      await deleteAdjustmentsForTenant(realTenantId);
-      await pool.query('DELETE FROM payments WHERE tenant_id = $1', [realTenantId]);
+      await removePayments(pool, realTenantId);
       await pool.query('DELETE FROM lessons WHERE tenant_id = $1', [realTenantId]);
       await pool.query('DELETE FROM enrollments WHERE tenant_id = $1', [realTenantId]);
       await pool.query('DELETE FROM students WHERE tenant_id = $1', [realTenantId]);
@@ -161,8 +140,7 @@ describe('real-Postgres: receipt/export/who-owes-you dates agree with the tenant
 
   afterEach(async () => {
     if (!TEST_DATABASE_URL) return;
-    await deleteAdjustmentsForTenant(realTenantId);
-    await pool.query('DELETE FROM payments WHERE tenant_id = $1', [realTenantId]);
+    await removePayments(pool, realTenantId);
     await pool.query('DELETE FROM lessons WHERE tenant_id = $1', [realTenantId]);
     await pool.query('DELETE FROM enrollments WHERE tenant_id = $1', [realTenantId]);
     await pool.query('DELETE FROM students WHERE tenant_id = $1', [realTenantId]);

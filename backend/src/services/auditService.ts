@@ -33,14 +33,18 @@ export type AuditAction =
   | 'lesson.no_show'
   | 'lesson.cancelled'
   | 'lesson.corrected'
-  // Approvals (§73): every request, decision and what it did.
-  | 'approval.requested'
-  | 'approval.approved'
-  | 'approval.declined'
+  // Every payment (§107), written by paymentAudit.ts: facts only.
+  | 'payment.recorded'
+  | 'payment.received'
+  | 'payment.details_changed'
   | 'payment.refunded'
   | 'payment.voided'
   | 'payment.corrected'
   | 'credit.refunded'
+  // Approvals (§73): every request, decision and what it did.
+  | 'approval.requested'
+  | 'approval.approved'
+  | 'approval.declined'
   | 'balance.written_off'
   | 'fee_flag.waived'
   // With the version and the facts of its fingerprint (§125).

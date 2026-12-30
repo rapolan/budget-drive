@@ -21,15 +21,15 @@ Decided by Rob, December 29, 2026, for the whole app.
 | Records | Today |
 |---|---|
 | `audit_log`, `role_history`, `approval_requests`, `payment_adjustments`, `student_close_outs`, `balance_write_offs`, `certificates`, `other_school_hours`, `lesson_note_versions`, certificate stock | Locked by the database: triggers refuse a change or a delete. Where a record has a next step (a request is decided, a role ends, a certificate is voided, an entry is removed, the text of a note is removed, a serial is handed out), only that step is allowed |
-| Payments | Locked only by the app: amount, date, method, status and transaction id of a confirmed payment can't be edited. A new payment writes no `audit_log` line |
-| Lessons | Marking, correcting, moving and cancelling write no `audit_log` line, and `PUT /lessons/:id` still accepts changes to a finished lesson. In progress |
+| Payments | Locked by the database once confirmed (migration 019): no change of the amount, date, method, status or anything else but the notes, the reference number, the receipt's own fields and who edited last, and no delete. Every payment recorded, received, edited, refunded, voided or corrected writes one `audit_log` line. Payments from before that have no line for what happened to them earlier |
+| Lessons | Booking, moving, editing, marking and correcting write one `audit_log` line each ([ARCHITECTURE.md](ARCHITECTURE.md) §107). A finished lesson is closed by the app, not by the database |
 | `enrollments.completion_hash`, `students.archive_hash` | No salt |
 | `lesson.instructor_note` lines in `audit_log` | Answered by Rob: new lines have no note text, only that a note was written, changed, cleared or removed. The texts are in `lesson_note_versions`, where the owner can remove one. Lines from before that keep the text: they can't be changed or deleted. A chain over `audit_log` includes them, so only their salted fingerprint may ever leave the database (rule 5) |
 
 ### Planned, not built
 
-- a. Lessons in the logbook (in progress).
-- b. A database lock on confirmed payments, and an `audit_log` line for each new one.
+- a. Done: lessons in the logbook.
+- b. Done: a database lock on confirmed payments, and an `audit_log` line for each new one ([ARCHITECTURE.md](ARCHITECTURE.md) §73, §107). The lock also covers `bsv_transaction_id`, so a proof can't be written on a confirmed payment later: keep it in a table of its own (d).
 - c. The chain over `audit_log`, older lines included, and salt for completions and archive seals.
 - d. After launch: one proof per school per day on BSV, behind `BSV_ENABLED`.
 

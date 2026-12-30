@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
+import { mockPaymentGetClient, mockQuery, resetMockQuery, queryResult } from './mocks/database';
 
-vi.mock('../config/database', () => ({ query: mockQuery }));
+vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockPaymentGetClient }));
 vi.mock('../services/Ledger', () => ({
   ledger: {
     enabled: false,
@@ -155,7 +155,9 @@ describe('paymentService - keysToCamel applied at every return site', () => {
     // notes stays editable on a confirmed payment (payments-adjustments) -
     // amount/date/paymentMethod/status/bsvTransactionId do not, and are
     // covered separately in paymentUpdateImmutability.test.ts.
-    mockQuery.mockResolvedValueOnce(queryResult([rawPaymentRow]));
+    mockQuery
+      .mockResolvedValueOnce(queryResult([rawPaymentRow])) // read with its row locked
+      .mockResolvedValueOnce(queryResult([rawPaymentRow])); // UPDATE ... RETURNING
 
     const payment = await updatePayment(PAYMENT_ID, TENANT_ID, { notes: 'Paid in person' }, 'user-1');
     expectCamelCasePayment(payment);
@@ -164,7 +166,9 @@ describe('paymentService - keysToCamel applied at every return site', () => {
   it('markPaymentAsReceived returns a camelCase Payment object', async () => {
     const { markPaymentAsReceived } = await import('../services/paymentService');
 
-    mockQuery.mockResolvedValueOnce(queryResult([{ ...rawPaymentRow, status: 'confirmed' }]));
+    mockQuery
+      .mockResolvedValueOnce(queryResult([{ ...rawPaymentRow, status: 'pending' }])) // read with its row locked
+      .mockResolvedValueOnce(queryResult([{ ...rawPaymentRow, status: 'confirmed' }])); // UPDATE ... RETURNING
 
     const payment = await markPaymentAsReceived(PAYMENT_ID, TENANT_ID);
     expectCamelCasePayment(payment);

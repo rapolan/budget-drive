@@ -960,7 +960,7 @@ TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/driving_school \
 - The period summary's "Refunded" figure is counted by the ADJUSTMENT's own date, not the original payment's date — proven under a hostile clock (`TZ=Pacific/Kiritimati`, UTC+14), **and now at 5 different faked UTC hours** (02:00, 09:30, 10:30, 16:50, 23:50 — see "CI flake fixed" below for why the hour matters).
 - The CSV export includes both the payment row and its adjustment row, with the adjustment row carrying the ORIGINAL payment's receipt number (an adjustment has no receipt number of its own).
 
-Test cleanup for this one table has to work around the very trigger being tested: the file's own `deleteAdjustmentsForTenant` helper wraps its single teardown `DELETE` in `ALTER TABLE payment_adjustments DISABLE TRIGGER ALL` / `ENABLE TRIGGER ALL`. This is test-infrastructure-only — no application code does this anywhere, since the trigger's whole purpose is to block exactly this from everywhere else.
+Test cleanup for this one table has to work around the very trigger being tested: `fixtures/removePayments.ts` (since feat/payments-locked, §2.177) turns the triggers off for its own transaction only, with `SET LOCAL session_replication_role = 'replica'`, and no lock on the table. This is test-infrastructure-only — no application code does this anywhere, since the trigger's whole purpose is to block exactly this from everywhere else.
 
 **CI flake fixed: the hostile-clock test itself was comparing two differently-shifted clocks.** The original test computed `adjustmentDateIso` via `new Date(adjustment.createdAt).toISOString().slice(0, 10)` and compared it against `getPaymentPeriodSummary`'s own Postgres-side `created_at::date` filter, expecting them to always agree. They don't, for a subtle reason specific to how `node-postgres` handles a `timestamp without time zone` column (`payment_adjustments.created_at`) under a hostile `process.env.TZ`:
 
@@ -4793,6 +4793,37 @@ npx playwright test -c playwright.only-a-person.config.ts --trace off
 3. Press the last name. In a second window book that instructor at that time for somebody else. In the first, change the length and press "Show times". **Pass looks like:** the name, the day and time, "any more", and "Press the time to choose somebody else." Nothing is picked and nothing can be booked.
 4. Reschedule a lesson. **Pass looks like:** its own instructor is in the menu. Choose "Any instructor" and press a time with several. **Pass looks like:** it asks, with "teaches it now" at that instructor.
 5. On Lessons, press an open time in an instructor's row. **Pass looks like:** that instructor, and no question.
+
+### 2.177 A confirmed payment is locked, and every payment is in the logbook (feat/payments-locked)
+
+See `docs/ARCHITECTURE.md` §73 (the lock) and §107 (the logbook).
+
+```
+cd backend && TZ=UTC TEST_DATABASE_URL=... npx vitest run paymentsLocked paymentLogbook paymentWrites
+```
+
+- `paymentsLockedRealDb`: plain SQL, no app. Every column of a confirmed and of a refunded payment, one at a time; what may change; pending to confirmed; delete, cascade, `TRUNCATE`; a deleted user. It also runs the migration file in a schema of its own, with a column added later. **It fails when `payments` gets a column that isn't in one of its two lists.**
+- `paymentLogbookRealDb`: every way to record, receive, edit, refund, void, correct and pay back credit, also through an approval: exactly one right line each. A line that can't be written saves nothing. Marked texts are in no line. Two people at once, and another school.
+- `paymentWrites`: every INSERT, UPDATE and DELETE on payments in the source. **It fails for a new one: write its line in `audit_log`, then add it to the list.**
+
+**Cleaning up a test school that has payments:** `await removePayments(pool, tenantId)` (`fixtures/removePayments.ts`) before its enrollments and students. A plain `DELETE FROM payments` is refused.
+
+**By hand, in the database** (the second line changes nothing: it is refused, and rolled back):
+```sql
+SELECT tgname FROM pg_trigger WHERE tgrelid = 'payments'::regclass AND NOT tgisinternal ORDER BY 1;
+BEGIN; UPDATE payments SET amount = amount + 1 WHERE id = (SELECT id FROM payments WHERE status = 'confirmed' LIMIT 1); ROLLBACK;
+```
+**Pass looks like:** `payments_guard`, `payments_no_truncate`, `update_payments_updated_at`; then `ERROR: a confirmed payment never changes: use Refund, Void or Correct`.
+
+**In a real browser**, on a local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`), after `payments-locked-fill.sql`:
+```
+cd frontend
+npx playwright test -c playwright.payments-locked.config.ts --trace off
+```
+12 tests, as owner, admin and staff at 390 and 1366px. They **write**: a payment, a fee paid, one while booking, a refund, a void, a correction and a refund of credit; staff ask, and the owner approves. For a second run start the local copy again.
+
+**By hand, in the app**, as the owner: record a payment, refund a part, void the rest. **Pass looks like:** everything as before. Then
+`SELECT action, new_value FROM audit_log WHERE action LIKE 'payment.%' ORDER BY created_at DESC LIMIT 3;` has one line for each, without a name, note or check number.
 
 ---
 

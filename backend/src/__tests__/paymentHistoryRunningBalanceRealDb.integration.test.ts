@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { Pool } from 'pg';
+import { removePayments } from './fixtures/removePayments';
 
 /**
  * Real-Postgres proof of the Payment History running balance
@@ -93,15 +94,13 @@ describe('real-Postgres: Payment History running balance (payments-list-and-hist
   afterAll(async () => {
     if (!TEST_DATABASE_URL) return;
     if (realTenantId) {
-      await deleteAdjustmentsForTenant(realTenantId);
-      await pool.query('DELETE FROM payments WHERE tenant_id = $1', [realTenantId]);
+      await removePayments(pool, realTenantId);
       await pool.query('DELETE FROM enrollments WHERE tenant_id = $1', [realTenantId]);
       await pool.query('DELETE FROM students WHERE tenant_id = $1', [realTenantId]);
       await pool.query('DELETE FROM tenants WHERE id = $1', [realTenantId]);
     }
     if (otherTenantId) {
-      await deleteAdjustmentsForTenant(otherTenantId);
-      await pool.query('DELETE FROM payments WHERE tenant_id = $1', [otherTenantId]);
+      await removePayments(pool, otherTenantId);
       await pool.query('DELETE FROM enrollments WHERE tenant_id = $1', [otherTenantId]);
       await pool.query('DELETE FROM students WHERE tenant_id = $1', [otherTenantId]);
       await pool.query('DELETE FROM tenants WHERE id = $1', [otherTenantId]);
@@ -109,31 +108,9 @@ describe('real-Postgres: Payment History running balance (payments-list-and-hist
     await pool.end();
   });
 
-  // payment_adjustments is append-only at the database level (migration
-  // 007's trigger) - disable/delete/enable as ONE transaction on ONE
-  // dedicated client, matching adjustmentServiceRealDb.integration.test.ts's
-  // own established fix for cross-file-concurrency safety (see that file's
-  // comment for the full why).
-  async function deleteAdjustmentsForTenant(tenantId: string) {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      await client.query('ALTER TABLE payment_adjustments DISABLE TRIGGER ALL');
-      await client.query('DELETE FROM payment_adjustments WHERE tenant_id = $1', [tenantId]);
-      await client.query('ALTER TABLE payment_adjustments ENABLE TRIGGER ALL');
-      await client.query('COMMIT');
-    } catch (err) {
-      await client.query('ROLLBACK');
-      throw err;
-    } finally {
-      client.release();
-    }
-  }
-
   afterEach(async () => {
     if (!TEST_DATABASE_URL) return;
-    await deleteAdjustmentsForTenant(realTenantId);
-    await pool.query('DELETE FROM payments WHERE tenant_id = $1', [realTenantId]);
+    await removePayments(pool, realTenantId);
     await pool.query('DELETE FROM enrollments WHERE tenant_id = $1', [realTenantId]);
     await pool.query('DELETE FROM students WHERE tenant_id = $1', [realTenantId]);
   });

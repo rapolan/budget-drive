@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { Pool } from 'pg';
+import { removePayments } from './fixtures/removePayments';
 import crypto from 'crypto';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
@@ -303,6 +304,7 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
   const UPCOMING = [{ day: 2, status: 'scheduled' }];
 
   async function cleanTenant(tid: string) {
+    await removePayments(pool, tid);
     const client = await pool.connect();
     try {
       await client.query('BEGIN');

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { Pool } from 'pg';
+import { removePayments } from './fixtures/removePayments';
 
 /**
  * Real-Postgres proof of payment-reminder-only's core decision: booking a
@@ -119,7 +120,7 @@ describe('real-Postgres: payment-reminder-only - a booking is never refused for 
     for (const tid of [realTenantId, otherTenantId]) {
       if (!tid) continue;
       await pool.query('DELETE FROM lessons WHERE tenant_id = $1', [tid]);
-      await pool.query('DELETE FROM payments WHERE tenant_id = $1', [tid]);
+      await removePayments(pool, tid);
       await pool.query('DELETE FROM enrollments WHERE tenant_id = $1', [tid]);
       await pool.query('DELETE FROM students WHERE tenant_id = $1', [tid]);
       await pool.query('DELETE FROM tenants WHERE id = $1', [tid]);
@@ -130,7 +131,7 @@ describe('real-Postgres: payment-reminder-only - a booking is never refused for 
   afterEach(async () => {
     if (!TEST_DATABASE_URL) return;
     await pool.query('DELETE FROM lessons WHERE tenant_id = $1', [realTenantId]);
-    await pool.query('DELETE FROM payments WHERE tenant_id = $1', [realTenantId]);
+    await removePayments(pool, realTenantId);
     await pool.query('DELETE FROM enrollments WHERE tenant_id = $1', [realTenantId]);
     await pool.query('DELETE FROM students WHERE tenant_id = $1', [realTenantId]);
   });
@@ -333,7 +334,7 @@ describe('real-Postgres: payment-reminder-only - a booking is never refused for 
     const statusA = await paymentStatusService.checkPaymentStatus(realTenantId, enrollmentA, 100);
     expect(statusA.covered).toBe(false);
 
-    await pool.query('DELETE FROM payments WHERE enrollment_id = $1', [enrollmentB]);
+    await removePayments(pool, otherTenantId);
     await pool.query('DELETE FROM enrollments WHERE id = $1', [enrollmentB]);
     await pool.query('DELETE FROM students WHERE id = $1', [studentB]);
   });

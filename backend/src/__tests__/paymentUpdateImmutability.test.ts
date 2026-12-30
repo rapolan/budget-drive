@@ -5,9 +5,10 @@ import {
   mockQuery,
   resetMockQuery,
   queryResult,
+  mockPaymentGetClient,
 } from './mocks/database';
 
-vi.mock('../config/database', () => ({ query: mockQuery }));
+vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockPaymentGetClient }));
 
 const JWT_SECRET = 'test-jwt-secret-at-least-32-characters-long';
 const TENANT_ID = 'tenant-abc-123';
@@ -146,7 +147,7 @@ describe('PUT /payments/:id - locked fields are immutable once confirmed', () =>
     const { default: app } = await import('../app');
     const token = signToken('admin-1', 'admin');
     asRole('admin');
-    // notes never triggers the pre-check SELECT - a single UPDATE query.
+    mockQuery.mockResolvedValueOnce(queryResult([{ status: 'confirmed' }])); // read with its row locked
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: PAYMENT_ID, tenant_id: TENANT_ID, status: 'confirmed', notes: 'Paid via Venmo' }])
     );
@@ -164,6 +165,7 @@ describe('PUT /payments/:id - locked fields are immutable once confirmed', () =>
     const { default: app } = await import('../app');
     const token = signToken('admin-1', 'admin');
     asRole('admin');
+    mockQuery.mockResolvedValueOnce(queryResult([{ status: 'confirmed' }])); // read with its row locked
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: PAYMENT_ID, tenant_id: TENANT_ID, status: 'confirmed', reference_number: 'CHK-100' }])
     );

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { mockQuery, resetMockQuery, queryResult, mockGetClient, mockClientQuery, mockClientRelease, resetMockClient, mockBookingGetClient } from './mocks/database';
+import { mockQuery, resetMockQuery, queryResult, mockGetClient, mockClientQuery, mockClientRelease, resetMockClient, mockBookingGetClient, mockPaymentGetClient } from './mocks/database';
 
 vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockGetClient }));
 
@@ -131,6 +131,7 @@ describe('feeFlagService', () => {
     it('throws 403 and creates no payment when the flag is owed to the instructor', async () => {
       const { recordPaymentForFeeFlag } = await import('../services/feeFlagService');
 
+      mockGetClient.mockImplementationOnce(mockPaymentGetClient as never);
       mockQuery.mockResolvedValueOnce(queryResult([feeFlagRow({ payee: 'instructor' })])); // outstanding flag lookup
 
       await expect(recordPaymentForFeeFlag('flag-1', TENANT_ID, USER_ID)).rejects.toMatchObject({
@@ -144,6 +145,7 @@ describe('feeFlagService', () => {
     it('creates exactly one payment and marks the flag paid when the flag is owed to the school', async () => {
       const { recordPaymentForFeeFlag } = await import('../services/feeFlagService');
 
+      mockGetClient.mockImplementationOnce(mockPaymentGetClient as never);
       mockQuery
         .mockResolvedValueOnce(queryResult([feeFlagRow({ payee: 'school' })])) // outstanding flag lookup
         .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID }])) // paymentService.createPayment's student check
@@ -253,6 +255,7 @@ describe('feeFlagService', () => {
         .mockResolvedValueOnce(
           queryResult([{ id: 'payment-1', tenant_id: TENANT_ID, student_id: STUDENT_ID, amount: 50, payment_type: 'cancellation_fee', status: 'confirmed' }])
         ) // INSERT INTO payments
+        .mockResolvedValueOnce(queryResult([])) // audit_log: payment.recorded
         .mockResolvedValueOnce(queryResult([feeFlagRow({ id: 'flag-1', status: 'paid', paid_payment_id: 'payment-1' })])) // UPDATE fee_flags -> paid
         .mockResolvedValueOnce(queryResult([])); // COMMIT
 
@@ -292,20 +295,21 @@ describe('feeFlagService', () => {
       expect(mockClientRelease).toHaveBeenCalledTimes(1);
     });
 
-    it('returns an empty array and rolls back cleanly when the student has no outstanding fees', async () => {
+    it('returns an empty array and writes nothing when the student has no outstanding fees', async () => {
       const { markStudentFeesPaid } = await import('../services/feeFlagService');
 
       mockClientQuery
         .mockResolvedValueOnce(queryResult([])) // BEGIN
         .mockResolvedValueOnce(queryResult([])) // outstanding flags for student - none
-        .mockResolvedValueOnce(queryResult([])); // ROLLBACK
+        .mockResolvedValueOnce(queryResult([])); // COMMIT
 
       const flags = await markStudentFeesPaid(TENANT_ID, STUDENT_ID, USER_ID);
 
       expect(flags).toEqual([]);
-      const clientCalls = mockClientQuery.mock.calls.map(([sql]) => sql);
-      expect(clientCalls).toContain('ROLLBACK');
-      expect(clientCalls).not.toContain('COMMIT');
+      const clientCalls = mockClientQuery.mock.calls.map(([sql]) => String(sql));
+      expect(clientCalls).toHaveLength(3);
+      expect(clientCalls[1]).toMatch(/^SELECT/);
+      expect(clientCalls[2]).toBe('COMMIT');
     });
   });
 });

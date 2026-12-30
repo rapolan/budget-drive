@@ -26,6 +26,7 @@ import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone, tenantLocalDateSql } from '../utils/tenantTime';
 import { PAYMENT_METHODS, PaymentMethod, isPaymentMethod } from '../utils/paymentMethods';
 import type { Queryable } from './balanceService';
+import { logPaymentAdjusted, PAYMENT_DATE_TEXT_SQL, type PaymentRow } from './paymentAudit';
 
 const logger = createLogger('AdjustmentService');
 
@@ -309,7 +310,8 @@ export async function createAdjustment(
 /**
  * createAdjustment's body, on the caller's open transaction (approvals,
  * docs/ARCHITECTURE.md §73: the adjustment, the approval decision and the
- * audit lines commit together or not at all). Locks the payment itself.
+ * audit lines commit together or not at all). Locks the payment itself, and
+ * writes the line in audit_log.
  */
 export async function createAdjustmentTx(
   client: Queryable,
@@ -318,10 +320,26 @@ export async function createAdjustmentTx(
   userId: string,
   input: CreateAdjustmentInput
 ): Promise<PaymentAdjustment> {
+  const { adjustment, payment } = await saveAdjustmentTx(client, tenantId, paymentId, userId, input);
+  await logPaymentAdjusted(client, tenantId, userId, input.adjustmentType, payment, adjustment);
+  return adjustment;
+}
+
+/**
+ * The same without the line, for a correction: its void and its new payment
+ * are one event, with one line (paymentAudit.logPaymentCorrected).
+ */
+export async function saveAdjustmentTx(
+  client: Queryable,
+  tenantId: string,
+  paymentId: string,
+  userId: string,
+  input: CreateAdjustmentInput
+): Promise<{ adjustment: PaymentAdjustment; payment: PaymentRow }> {
   assertAdjustmentFields(input);
   {
     const lockedPayment = await client.query(
-      `SELECT id, tenant_id, amount, status
+      `SELECT id, tenant_id, amount, status, enrollment_id, payment_method, payment_type, ${PAYMENT_DATE_TEXT_SQL}
        FROM payments
        WHERE id = $1 AND tenant_id = $2
        FOR UPDATE`,
@@ -330,7 +348,7 @@ export async function createAdjustmentTx(
     if (lockedPayment.rows.length === 0) {
       throw new AppError('Payment not found', 404);
     }
-    const payment = lockedPayment.rows[0];
+    const payment: PaymentRow = lockedPayment.rows[0];
     if (payment.status !== 'confirmed') {
       throw new AppError('Only a confirmed payment can be adjusted', 400);
     }
@@ -341,7 +359,7 @@ export async function createAdjustmentTx(
        WHERE payment_id = $1 AND tenant_id = $2`,
       [paymentId, tenantId]
     );
-    const paymentAmount = round2(parseFloat(payment.amount));
+    const paymentAmount = round2(Number(payment.amount));
     const totalAdjusted = round2(parseFloat(existingAdjustmentsResult.rows[0].total_adjusted));
     const remaining = round2(paymentAmount - totalAdjusted);
 
@@ -416,7 +434,7 @@ export async function createAdjustmentTx(
       amount: adjustmentAmount,
     });
 
-    return adjustment;
+    return { adjustment, payment };
   }
 }
 

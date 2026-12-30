@@ -13,10 +13,38 @@ import { getActiveDriverTrainingEnrollment, getEnrollmentById } from './enrollme
 import { computePaymentSummary, loadEnrollmentBalances, Queryable } from './balanceService';
 import { keysToCamel } from '../utils/caseConversion';
 import { isStudentCostCountedStatus } from '../utils/lessonCostFilter';
+import { logPaymentChanged, logPaymentRecorded, PAYMENT_DATE_TEXT_SQL, type PaymentRow } from './paymentAudit';
 import { getTenantSettings } from './tenantService';
+import { isLockedPayment, PAYMENT_LOCKED_MESSAGE } from '../utils/paymentLock';
 import { resolveTenantTimezone, tenantToday } from '../utils/tenantTime';
+import { withTransactionAndAfter, type AfterCommit, type OpenTransaction } from './transaction';
 
 const logger = createLogger('PaymentService');
+
+/** A row read with PAYMENT_DATE_TEXT_SQL: the payment as the app answers it, and the row for the logbook. */
+const toAudited = (row: PaymentRow) => {
+  const { date_text: _onlyForTheLogbook, ...columns } = row;
+  return { payment: keysToCamel(columns) as Payment, row };
+};
+
+/** Anchors BDP_PAY through the ledger seam (noop unless BSV_ENABLED), once the payment is saved. */
+const recordInLedger = (tenantId: string, payment: Payment, afterCommit: AfterCommit): void =>
+  afterCommit(async () => {
+    try {
+      await ledger.recordPayment({
+        tenantId,
+        paymentId: payment.id,
+        amountCents: Math.round(Number(payment.amount) * 100),
+        method: payment.paymentMethod,
+      });
+    } catch (ledgerError) {
+      logger.warn('Ledger anchor failed (non-blocking)', {
+        tenantId,
+        paymentId: payment.id,
+        error: ledgerError instanceof Error ? ledgerError.message : String(ledgerError),
+      });
+    }
+  });
 
 export const getAllPayments = async (
   tenantId: string,
@@ -491,31 +519,33 @@ export async function checkDuplicatePayment(
   return { isDuplicate: true, amount: parseFloat(result.rows[0].amount) };
 }
 
-/**
- * For a payment saved in the transaction of its lesson (docs/ARCHITECTURE.md
- * §127). Its own argument and not part of `data`, which POST /payments fills
- * from the request.
- */
-export interface PaymentInBooking {
+/** The caller's open transaction, for a payment that is saved together with something else (§127). */
+export interface PaymentInTransaction extends OpenTransaction {
   /** The lesson's own program, so both always go to the same one. */
   enrollmentId?: string;
-  /** Takes the ledger's work: a payment that is rolled back must leave no trace there. */
-  afterCommit?: (work: () => Promise<void>) => void;
 }
 
+/**
+ * Records a payment, with its line in audit_log (§107): both or neither. On
+ * the caller's transaction when there is one, else on its own. Everything is
+ * read and written through that one client.
+ */
 export const createPayment = async (
   tenantId: string,
   data: any,
   userId?: string,
-  // Optional transactional client - defaults to the module-level query
-  // function, so every existing caller is unaffected (same behavior, no
-  // signature break). Only a caller that needs this insert to participate
-  // in a wider BEGIN/COMMIT (e.g. feeFlagService's batch-paid action)
-  // passes its own client here. Everything below then reads and writes
-  // through that client only (§127).
-  dbQuery: typeof query = query,
-  inBooking: PaymentInBooking = {}
+  // Its own argument and not part of `data`, which POST /payments fills from the request.
+  tx?: PaymentInTransaction
+): Promise<Payment> =>
+  tx ? insertPayment(tenantId, data, userId, tx) : withTransactionAndAfter((own) => insertPayment(tenantId, data, userId, own));
+
+const insertPayment = async (
+  tenantId: string,
+  data: any,
+  userId: string | undefined,
+  { db, enrollmentId, afterCommit }: PaymentInTransaction
 ): Promise<Payment> => {
+  const dbQuery = db.query.bind(db) as unknown as typeof query;
   logger.info('Creating new payment', {
     tenantId,
     studentId: data.studentId,
@@ -537,7 +567,7 @@ export const createPayment = async (
       throw new AppError('Student not found or does not belong to this organization', 404);
     }
 
-    const targetEnrollmentId = inBooking.enrollmentId ?? await resolveTargetEnrollmentForPayment(
+    const targetEnrollmentId = enrollmentId ?? await resolveTargetEnrollmentForPayment(
       tenantId,
       data.studentId,
       Boolean(data.lessonId),
@@ -575,7 +605,7 @@ export const createPayment = async (
     // this fallback exists only for callers that omit it entirely (e.g.
     // this file's own tests, or a future direct API caller).
     const paymentDate = data.date || await (async () => {
-      const tenantSettings = await getTenantSettings(tenantId, { query: dbQuery } as unknown as Queryable);
+      const tenantSettings = await getTenantSettings(tenantId, db);
       return tenantToday(resolveTenantTimezone(tenantSettings?.timezone));
     })();
 
@@ -584,7 +614,7 @@ export const createPayment = async (
         tenant_id, enrollment_id, amount, payment_method, payment_type,
         date, status, bsv_transaction_id, notes, reference_number, created_by, updated_by
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)
-      RETURNING *, $12 AS student_id`,
+      RETURNING *, ${PAYMENT_DATE_TEXT_SQL}, $12 AS student_id`,
       [
         tenantId,
         targetEnrollmentId,
@@ -601,7 +631,8 @@ export const createPayment = async (
       ]
     );
 
-    const payment = keysToCamel(result.rows[0]) as Payment;
+    const { payment, row } = toAudited(result.rows[0]);
+    await logPaymentRecorded(db, tenantId, userId, row);
     logger.info('Successfully created payment', {
       tenantId,
       paymentId: payment.id,
@@ -609,25 +640,7 @@ export const createPayment = async (
       status: payment.status,
     });
 
-    // Anchor BDP_PAY action through the ledger seam (noop unless BSV_ENABLED)
-    const anchor = async () => {
-      try {
-        await ledger.recordPayment({
-          tenantId,
-          paymentId: payment.id,
-          amountCents: Math.round(payment.amount * 100),
-          method: payment.paymentMethod,
-        });
-      } catch (ledgerError) {
-        logger.warn('Ledger anchor failed (non-blocking)', {
-          tenantId,
-          paymentId: payment.id,
-          error: ledgerError instanceof Error ? ledgerError.message : String(ledgerError),
-        });
-      }
-    };
-    if (inBooking.afterCommit) inBooking.afterCommit(anchor);
-    else await anchor();
+    recordInLedger(tenantId, payment, afterCommit);
 
     return payment;
   } catch (error) {
@@ -660,6 +673,19 @@ const IMMUTABLE_ONCE_CONFIRMED_FIELDS: (keyof Payment)[] = [
   'bsvTransactionId',
 ];
 
+/** The payment as it is, with its row locked until the transaction ends. */
+const lockPayment = async (db: Queryable, id: string, tenantId: string): Promise<PaymentRow> => {
+  const { rows } = await db.query(
+    `SELECT *, ${PAYMENT_DATE_TEXT_SQL} FROM payments WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+    [id, tenantId]
+  );
+  if (rows.length === 0) {
+    logger.warn('Payment not found', { tenantId, paymentId: id });
+    throw new AppError('Payment not found', 404);
+  }
+  return rows[0];
+};
+
 export const updatePayment = async (
   id: string,
   tenantId: string,
@@ -673,36 +699,6 @@ export const updatePayment = async (
   });
 
   try {
-    const lockedFieldRequested = IMMUTABLE_ONCE_CONFIRMED_FIELDS.some(
-      (field) => data[field] !== undefined
-    );
-
-    if (lockedFieldRequested) {
-      const existingResult = await query(
-        'SELECT status FROM payments WHERE id = $1 AND tenant_id = $2',
-        [id, tenantId]
-      );
-
-      if (existingResult.rows.length === 0) {
-        logger.warn('Payment not found for update', { tenantId, paymentId: id });
-        throw new AppError('Payment not found', 404);
-      }
-
-      if (existingResult.rows[0].status === 'confirmed') {
-        logger.warn('Rejected attempt to edit a locked field on a confirmed payment', {
-          tenantId,
-          paymentId: id,
-          requestedFields: Object.keys(data),
-        });
-        throw new AppError(
-          data.amount !== undefined
-            ? "A confirmed payment's amount cannot be changed. Record a new payment for the correct amount, and use Void or Refund to correct this one."
-            : "A confirmed payment's date, method, status, and transaction ID cannot be changed once confirmed. Use Void or Refund to correct it.",
-          409
-        );
-      }
-    }
-
     const fields: string[] = [];
     const values: any[] = [];
     let paramCount = 1;
@@ -747,25 +743,42 @@ export const updatePayment = async (
 
     values.push(id, tenantId);
 
-    const result = await query(
-      `UPDATE payments SET ${fields.join(', ')}
-       WHERE id = $${paramCount} AND tenant_id = $${paramCount + 1}
-       RETURNING *, (SELECT e.student_id FROM enrollments e WHERE e.id = payments.enrollment_id) AS student_id`,
-      values
-    );
+    // Read with the row locked, so nobody can confirm the payment between the
+    // check and the save. The database refuses it too (migration 019).
+    return await withTransactionAndAfter(async ({ db }) => {
+      const before = await lockPayment(db, id, tenantId);
+      const lockedFieldRequested = IMMUTABLE_ONCE_CONFIRMED_FIELDS.some((field) => data[field] !== undefined);
+      if (lockedFieldRequested && isLockedPayment(before.status)) {
+        logger.warn('Rejected attempt to edit a locked field on a confirmed payment', {
+          tenantId,
+          paymentId: id,
+          requestedFields: Object.keys(data),
+        });
+        if (before.status !== 'confirmed') throw new AppError(PAYMENT_LOCKED_MESSAGE, 409);
+        throw new AppError(
+          data.amount !== undefined
+            ? "A confirmed payment's amount cannot be changed. Record a new payment for the correct amount, and use Void or Refund to correct this one."
+            : "A confirmed payment's date, method, status, and transaction ID cannot be changed once confirmed. Use Void or Refund to correct it.",
+          409
+        );
+      }
 
-    if (result.rows.length === 0) {
-      logger.warn('Payment not found for update', { tenantId, paymentId: id });
-      throw new AppError('Payment not found', 404);
-    }
+      const result = await db.query(
+        `UPDATE payments SET ${fields.join(', ')}
+         WHERE id = $${paramCount} AND tenant_id = $${paramCount + 1}
+         RETURNING *, ${PAYMENT_DATE_TEXT_SQL}, (SELECT e.student_id FROM enrollments e WHERE e.id = payments.enrollment_id) AS student_id`,
+        values
+      );
+      const { payment, row } = toAudited(result.rows[0]);
+      await logPaymentChanged(db, tenantId, userId, before, row);
 
-    logger.info('Payment updated successfully', {
-      tenantId,
-      paymentId: id,
-      updatedFields: Object.keys(data),
+      logger.info('Payment updated successfully', {
+        tenantId,
+        paymentId: id,
+        updatedFields: Object.keys(data),
+      });
+      return payment;
     });
-
-    return keysToCamel(result.rows[0]) as Payment;
   } catch (error) {
     logger.error('Failed to update payment', error as Error, {
       tenantId,
@@ -775,10 +788,12 @@ export const updatePayment = async (
   }
 };
 
+/** Pending to confirmed, once. Two people at the same moment: one does it, the other gets the 409. */
 export const markPaymentAsReceived = async (
   id: string,
   tenantId: string,
-  bsvTransactionId?: string
+  bsvTransactionId?: string,
+  userId?: string
 ): Promise<Payment> => {
   logger.info('Marking payment as received', {
     tenantId,
@@ -786,33 +801,33 @@ export const markPaymentAsReceived = async (
     bsvTransactionId: bsvTransactionId || 'none',
   });
 
-  const fields: string[] = ['status = $3', 'confirmation_date = NOW()'];
-  const values: any[] = [id, tenantId, 'confirmed'];
-  let paramCount = 4;
+  return withTransactionAndAfter(async ({ db }) => {
+    const before = await lockPayment(db, id, tenantId);
+    if (before.status !== 'pending') {
+      throw new AppError(
+        before.status === 'confirmed'
+          ? 'This payment was already marked as received. Nothing was changed.'
+          : `This payment is ${before.status}. Only a pending payment can be marked as received.`,
+        409
+      );
+    }
 
-  if (bsvTransactionId) {
-    fields.push(`bsv_transaction_id = $${paramCount++}`);
-    values.push(bsvTransactionId);
-  }
+    const result = await db.query(
+      `UPDATE payments
+          SET status = 'confirmed', confirmation_date = NOW(), bsv_transaction_id = COALESCE($3, bsv_transaction_id)
+        WHERE id = $1 AND tenant_id = $2
+        RETURNING *, ${PAYMENT_DATE_TEXT_SQL}, (SELECT e.student_id FROM enrollments e WHERE e.id = payments.enrollment_id) AS student_id`,
+      [id, tenantId, bsvTransactionId || null]
+    );
+    const { payment, row } = toAudited(result.rows[0]);
+    await logPaymentChanged(db, tenantId, userId, before, row);
 
-  const result = await query(
-    `UPDATE payments SET ${fields.join(', ')}
-     WHERE id = $1 AND tenant_id = $2
-     RETURNING *, (SELECT e.student_id FROM enrollments e WHERE e.id = payments.enrollment_id) AS student_id`,
-    values
-  );
-
-  if (result.rows.length === 0) {
-    logger.warn('Payment not found for marking as received', { tenantId, paymentId: id });
-    throw new AppError('Payment not found', 404);
-  }
-
-  logger.info('Payment marked as received successfully', {
-    tenantId,
-    paymentId: id,
+    logger.info('Payment marked as received successfully', {
+      tenantId,
+      paymentId: id,
+    });
+    return payment;
   });
-
-  return keysToCamel(result.rows[0]) as Payment;
 };
 
 // refundPayment (flipped payments.status to 'refunded' in place) was
@@ -830,21 +845,22 @@ export const markPaymentAsReceived = async (
  * transaction: a NEW confirmed payment on the SAME enrollment as the
  * original, pointing back at it (corrects_payment_id). The caller voids the
  * original in the same transaction - the original row itself is never
- * edited. Ledger seam as createPayment (noop while BSV_ENABLED=false).
+ * edited, and writes the one line for both (logPaymentCorrected).
  */
 export async function insertCorrectedPaymentTx(
   db: Queryable,
   tenantId: string,
   original: { id: string; enrollmentId: string; paymentType: string | null; notes: string | null },
   corrected: { amount: number; date: string; paymentMethod: string; referenceNumber: string | null },
-  userId: string
-): Promise<Payment> {
+  userId: string,
+  afterCommit: AfterCommit
+): Promise<{ payment: Payment; row: PaymentRow }> {
   const result = await db.query(
     `INSERT INTO payments (
        tenant_id, enrollment_id, amount, payment_method, payment_type, date, status,
        notes, reference_number, created_by, updated_by, corrects_payment_id
      ) VALUES ($1, $2, $3, $4, $5, $6, 'confirmed', $7, $8, $9, $9, $10)
-     RETURNING *, (SELECT e.student_id FROM enrollments e WHERE e.id = payments.enrollment_id) AS student_id`,
+     RETURNING *, ${PAYMENT_DATE_TEXT_SQL}, (SELECT e.student_id FROM enrollments e WHERE e.id = payments.enrollment_id) AS student_id`,
     [
       tenantId,
       original.enrollmentId,
@@ -858,22 +874,9 @@ export async function insertCorrectedPaymentTx(
       original.id,
     ]
   );
-  const payment = keysToCamel(result.rows[0]) as Payment;
-  try {
-    await ledger.recordPayment({
-      tenantId,
-      paymentId: payment.id,
-      amountCents: Math.round(Number(payment.amount) * 100),
-      method: payment.paymentMethod,
-    });
-  } catch (ledgerError) {
-    logger.warn('Ledger anchor failed (non-blocking)', {
-      tenantId,
-      paymentId: payment.id,
-      error: ledgerError instanceof Error ? ledgerError.message : String(ledgerError),
-    });
-  }
-  return payment;
+  const saved = toAudited(result.rows[0]);
+  recordInLedger(tenantId, saved.payment, afterCommit);
+  return saved;
 }
 
 /**

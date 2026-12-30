@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { Pool } from 'pg';
+import { removePayments } from './fixtures/removePayments';
 import crypto from 'crypto';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
@@ -268,6 +269,7 @@ describe('real-Postgres: Close out student (§67)', () => {
   }
 
   async function cleanTenant(tid: string) {
+    await removePayments(pool, tid);
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
