@@ -1,8 +1,8 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { at, cancelled, choose, details, done, INSTRUCTORS, mia, openForm, phoneBack, pick, press, searches, setOpen, settle, SLOTS, status, times, type, openDetails, chooseInstructor } from '@/test/booking';
+import { at, cancelled, choose, clickedAt, details, done, INSTRUCTORS, mia, openForm, phoneBack, pick, press, searches, setOpen, settle, SLOTS, status, times, type, openDetails, chooseInstructor } from '@/test/booking';
 import { btw, hours, installSchool, lesson, money, removeSchool, row, school, sent, setWidth, TENANT_NOW, writes } from '@/test/studentsPage';
-import type { Instructor, Lesson, Student } from '@/types';
+import type { Lesson, Student } from '@/types';
 
 vi.mock('@/contexts/AuthContext', async () => (await import('@/test/studentsPage')).authContext);
 vi.mock('@/contexts/TenantContext', async () => (await import('@/test/studentsPage')).tenantContext);
@@ -353,7 +353,7 @@ describe('lesson details', () => {
   });
 
   it('another address without a ZIP: the one on file, never the one of the address before', async () => {
-    await openForm({ preselectedStudent: mia(), prefilledPickupAddress: '9 School Rd, San Diego, CA 92102' });
+    await openForm({ preselectedStudent: mia(), lastLesson: { id: 'l-1', duration: 120, pickupAddress: '9 School Rd, San Diego, CA 92102' } });
     expect(searches()[0]).toMatchObject({ pickupZip: '92102' });
     await change();
     await choose(/^Another place/);
@@ -405,11 +405,13 @@ describe('lesson details', () => {
     await change();
     await choose('1 hour');
     await showTimes();
-    expect(screen.getByTestId('booking-notice')).toHaveTextContent("Ben Ortiz isn't free then any more. Dana Kim is.");
+    expect(screen.getByTestId('booking-notice')).toHaveTextContent("Ben Ortiz isn't free on Tue, Dec 29, 10:00 AM any more. Press the time to choose somebody else.");
+    // Dana is the only one left, and still nobody is on the lesson (§130).
+    expect(times()).toEqual(['10:00 AM, Dana Kim']);
   });
 
   it('a length of its own stays as a choice and is what is booked', async () => {
-    await openForm({ preselectedStudent: mia(), prefilledDuration: '75.00' as never });
+    await openForm({ preselectedStudent: mia(), lastLesson: { id: 'l-1', duration: '75.00' as never, pickupAddress: null } });
     expect(searches()[0].duration).toBe(75);
     await change();
     expect(within(details()).getByRole('radio', { name: '75 minutes' })).toBeChecked();
@@ -453,8 +455,7 @@ describe('one kind of lesson (§119)', () => {
 const moving = (over: object = {}, student: Student = mia()) => {
   const existingLesson = lesson('2026-12-28', 'scheduled', { studentId: student.id, instructorName: 'Dana Kim', pickupAddress: '342 Test Ave, San Diego, CA, 92101', ...over }) as unknown as Lesson;
   return {
-    preselectedStudent: student, existingLesson, prefilledInstructorId: existingLesson.instructorId, prefilledDuration: Number(existingLesson.duration),
-    prefilledPickupAddress: existingLesson.pickupAddress ?? undefined,
+    preselectedStudent: student, existingLesson,
   };
 };
 
@@ -721,7 +722,7 @@ describe('the server refuses a time', () => {
     setWidth(width);
     setOpen([at('2026-12-30', '13:15', 'ben'), at('2026-12-30', '15:00', 'ben')]);
     await openForm({
-      preselectedStudent: mia(), preselectedInstructor: { id: 'i-ben', fullName: 'Ben Ortiz' } as Instructor, preselectedDate: new Date(2026, 11, 30), preselectedTime: { start: '13:15', end: '14:30' }, prefilledDuration: 75,
+      preselectedStudent: mia(), ...clickedAt('i-ben', 'Ben Ortiz', '2026-12-30', '13:15', '14:30'),
     });
     refuse('outside_working_hours');
     listen();
@@ -806,14 +807,16 @@ describe('booked', () => {
 
   it('another one: the same student and details, on times after the one just booked', async () => {
     setOpen([...WEEK, at('2027-01-05', '08:00')]);
-    await openForm({ preselectedStudent: mia(), prefilledDuration: 90, prefilledInstructorId: 'i-dana' });
+    await openForm({ preselectedStudent: mia(), lastLesson: { id: 'l-1', duration: 90, pickupAddress: null } });
+    await type(screen.getByRole('combobox', { name: 'Instructor' }), 'i-dana');
+    await settle();
     await toCheck();
     await type(await openNote(), 'Only this time');
     await act(async () => book().click());
     await settle();
     await press('Book another');
     await settle();
-    expect(searches()[1]).toMatchObject({ duration: 90, instructorId: 'i-dana', startDate: '2026-12-27' });
+    expect(searches().slice(-1)[0]).toMatchObject({ duration: 90, instructorId: 'i-dana', startDate: '2026-12-27' });
     // December 30 is the first one after December 29.
     expect(times()).toEqual(['5:00 PM, Dana Kim']);
     await toCheck(/^5:00/);
@@ -949,7 +952,7 @@ describe('moving', () => {
 });
 
 describe('a time that was clicked', () => {
-  const clicked = { preselectedInstructor: { id: 'i-ben', fullName: 'Ben Ortiz' } as Instructor, preselectedDate: new Date(2026, 11, 30), preselectedTime: { start: '13:15', end: '14:30' }, prefilledDuration: 75 };
+  const clicked = clickedAt('i-ben', 'Ben Ortiz', '2026-12-30', '13:15', '14:30');
 
   it.each([PHONE, LAPTOP])('at %ipx: straight to checking, with no search', async (width) => {
     setWidth(width);
@@ -964,10 +967,12 @@ describe('a time that was clicked', () => {
 
   it('"Find another time" goes to the week of that day', async () => {
     setOpen([...WEEK, at('2027-01-12', '08:00', 'ben')]);
-    await openForm({ ...clicked, preselectedDate: new Date(2027, 0, 13), preselectedStudent: mia() });
+    await openForm({ ...clickedAt('i-ben', 'Ben Ortiz', '2027-01-13', '13:15', '14:30'), preselectedStudent: mia() });
     await press('Find another time');
     await settle();
-    expect(searches()).toEqual([expect.objectContaining({ startDate: '2027-01-10', endDate: '2027-01-16', instructorId: 'i-ben', duration: 75 })]);
+    expect(searches()).toEqual([expect.objectContaining({ startDate: '2027-01-10', endDate: '2027-01-16', duration: 75 })]);
+    // The row that was clicked was for the clicked time only (§130).
+    expect(searches()[0]).not.toHaveProperty('instructorId');
     expect(times()).toEqual(['8:00 AM, Ben Ortiz']);
   });
 

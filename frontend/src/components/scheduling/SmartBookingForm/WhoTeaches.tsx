@@ -63,6 +63,8 @@ interface Props {
   chosen?: string;
   /** The numbers of the other picked lessons that somebody teaches. */
   teaches: (instructorId: string) => number[];
+  /** "taught last time", "teaches it now": what is known of somebody besides how far they come from. */
+  known?: (instructorId: string) => string | null;
   /** Newer times are on their way: who is free isn't known until then. */
   busy: boolean;
   fallbackRef: React.RefObject<HTMLElement | null>;
@@ -72,7 +74,7 @@ interface Props {
 }
 
 /** Asks who teaches when several could, or changes it for a time that is picked (docs/ARCHITECTURE.md §130). */
-export const WhoTeaches: React.FC<Props> = ({ title, when, timeId, wide, options, chosen, teaches, busy, fallbackRef, onChoose, onRemove, onClose }) => {
+export const WhoTeaches: React.FC<Props> = ({ title, when, timeId, wide, options, chosen, teaches, known, busy, fallbackRef, onChoose, onRemove, onClose }) => {
   const panelId = useId();
   const place = usePlace(panelId, timeId, wide, [busy, chosen, ...options.map((o) => o.instructorId)].join());
   // The phone's Back closes this and nothing else.
@@ -113,7 +115,7 @@ export const WhoTeaches: React.FC<Props> = ({ title, when, timeId, wide, options
           {options.map((slot) => {
             const { instructorId: id, instructorName: name } = slot;
             const numbers = teaches(id);
-            const more = [howFar(slot, options), numbers.length > 0 && `teaches ${numbers.length === 1 ? 'lesson' : 'lessons'} ${listed(numbers.map(String))}`].filter(Boolean).join(', ');
+            const more = [howFar(slot, options), known?.(id), numbers.length > 0 && `teaches ${numbers.length === 1 ? 'lesson' : 'lessons'} ${listed(numbers.map(String))}`].filter(Boolean).join(', ');
             return (
               <li key={id} className="border-t border-edge-strong/30 first:border-t-0">
                 <Button

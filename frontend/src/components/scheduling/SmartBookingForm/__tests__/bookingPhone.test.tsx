@@ -407,7 +407,7 @@ describe('up to three lessons', () => {
   it('a longer length takes nothing off', async () => {
     // 2 of 6 hours to book: two lessons of an hour, or one of two.
     school.rows = [mia(hours(4, 6, 2)) as never];
-    await openForm({ preselectedStudent: mia(hours(4, 6, 2)), prefilledDuration: 60 });
+    await openForm({ preselectedStudent: mia(hours(4, 6, 2)), lastLesson: { id: 'l-1', duration: 60, pickupAddress: null } });
     await pick(/^10:00 AM/);
     await day(/December 29/);
     await pick(/^10:00 AM/);
@@ -483,7 +483,7 @@ describe('"Check and book" on a phone', () => {
 });
 
 it('moving a lesson: no numbers, no "Add lesson", the card stays', async () => {
-  await openForm({ preselectedStudent: mia(), existingLesson: lesson('2027-01-04', 'scheduled') as never, prefilledInstructorId: 'i-dana' });
+  await openForm({ preselectedStudent: mia(), existingLesson: lesson('2027-01-04', 'scheduled') as never });
   await pick(/^10:00 AM/);
   expect(picked()).toEqual(['10:00 AM, Dana Kim, picked']);
   expect(screen.queryByRole('button', { name: /^Add lesson/ })).toBeNull();

@@ -12,7 +12,7 @@ import { MarkLessonDialog, type MarkRequest } from '@/components/home/MarkLesson
 import { PaymentHistoryModal } from '@/components/payments/PaymentHistoryModal';
 import { PaymentModal } from '@/components/payments/PaymentModal';
 import { RefundCreditDialog } from '@/components/payments/RefundCreditDialog';
-import { SmartBookingForm } from '@/components/scheduling/SmartBookingForm';
+import { SmartBookingForm, type BookingStart } from '@/components/scheduling/SmartBookingForm';
 import { DeleteStudentDialog } from '@/components/students/DeleteStudentDialog';
 import { DropStudentDialog } from '@/components/students/DropStudentDialog';
 import { StudentEditPanel, type EditPart } from '@/components/students/edit/StudentEditPanel';
@@ -33,13 +33,6 @@ import { RemoveHoursDialog } from './RemoveHoursDialog';
 
 export type RecordTab = 'details' | 'progress' | 'enrollments';
 
-/** What the booking form starts from. */
-interface Prefill {
-  prefilledInstructorId: string;
-  prefilledDuration: number;
-  prefilledPickupAddress: string;
-}
-
 /** One of these at a time; the record and a guardian can be open under them. */
 export type Panel =
   | { kind: 'filters' }
@@ -48,16 +41,10 @@ export type Panel =
   | { kind: 'finish'; student: Student; enrollmentId: string; program?: string }
   | { kind: 'addHours'; student: OverviewStudent; enrollmentId: string }
   | { kind: 'removeHours'; student: OverviewStudent; enrollmentId: string; entry: OtherSchoolHours }
-  | { kind: 'book'; student: Student; from?: Prefill; moving?: Lesson }
+  | { kind: 'book'; student: Student; start: BookingStart }
   | { kind: 'lesson'; student: Student; lesson: Lesson }
   | { kind: 'mark'; student: Student; request: MarkRequest };
 
-const from = (lesson: Lesson): Prefill => ({
-  prefilledInstructorId: lesson.instructorId,
-  // Numeric columns arrive as strings ("60.00"); the form adds with it.
-  prefilledDuration: Number(lesson.duration),
-  prefilledPickupAddress: lesson.pickupAddress || '',
-});
 const isArchived = (student: OverviewStudent) => Boolean(student.archivedAt) || student.lifecycleStatus === 'archived';
 
 interface Options {
@@ -145,10 +132,9 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
     onSuccess: ({ data }) => data && openGuardian(data),
   });
 
-  /** From the record it starts from the student's last lesson; a card starts empty. */
-  const bookLesson = (student: Student, last: Lesson | null) =>
-    show({ kind: 'book', student, ...(last && { from: from(last) }) });
-  const moveLesson = (student: Student, lesson: Lesson) => show({ kind: 'book', student, from: from(lesson), moving: lesson });
+  /** From the record it starts with the length and the address of the student's last lesson, never with who taught it (§130); a card starts empty. */
+  const bookLesson = (student: Student, last: Lesson | null) => show({ kind: 'book', student, start: { lastLesson: last } });
+  const moveLesson = (student: Student, lesson: Lesson) => show({ kind: 'book', student, start: { existingLesson: lesson } });
 
   /** Guardian first: the name and the address come over, nothing of the brother or sister themselves. */
   const enrollAnother = (of: Guardian, primary: LinkedStudent | null) => {
@@ -352,15 +338,14 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
         <SmartBookingForm
           fallbackRef={pageRef}
           preselectedStudent={panel.student}
-          existingLesson={panel.moving}
-          {...panel.from}
+          {...panel.start}
           onBookingComplete={() => {
             queryClient.invalidateQueries({ queryKey: ['lessons'] });
             queryClient.invalidateQueries({ queryKey: ['availability'] });
             queryClient.invalidateQueries({ queryKey: ['students'] });
             // A new booking clears the student's no-show alert.
             queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-            setAnnouncement(panel.moving ? 'Lesson rescheduled' : 'Lesson booked');
+            setAnnouncement(panel.start.existingLesson ? 'Lesson rescheduled' : 'Lesson booked');
             close();
           }}
           onCancel={close}

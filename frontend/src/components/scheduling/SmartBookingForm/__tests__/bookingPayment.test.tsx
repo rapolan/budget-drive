@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { at, choose, details, INSTRUCTORS, mia, openForm, phoneBack, pick, press, setOpen, settle, type, openDetails } from '@/test/booking';
+import { at, choose, clickedAt, details, INSTRUCTORS, mia, openForm, phoneBack, pick, press, setOpen, settle, type, openDetails } from '@/test/booking';
 import { installSchool, lesson, lessonNumbers, removeSchool, row, school, sent, setWidth, writes } from '@/test/studentsPage';
 import type { Lesson } from '@/types';
 
@@ -324,7 +324,7 @@ describe('the numbers', () => {
 });
 
 describe('unsaved work (§116)', () => {
-  const clicked = { preselectedInstructor: { id: 'i-dana', fullName: 'Dana Kim' } as never, preselectedDate: new Date(2026, 11, 29), preselectedTime: { start: '13:15', end: '15:15' } };
+  const clicked = clickedAt('i-dana', 'Dana Kim', '2026-12-29', '13:15', '15:15');
   const asks = async () => {
     await phoneBack();
     await settle();
@@ -570,7 +570,7 @@ describe('when something goes wrong', () => {
 
 it('moving a lesson shows no payment and sends none', async () => {
   const existing = lesson('2026-12-28', 'scheduled', { cost: '150.00', instructorId: 'i-dana' }) as unknown as Lesson;
-  await openForm({ preselectedStudent: mia(), existingLesson: existing, prefilledInstructorId: 'i-dana' });
+  await openForm({ preselectedStudent: mia(), existingLesson: existing });
   await pick(/^10:00 AM/);
   expect(form()).not.toHaveTextContent(/payment|lesson price/i);
   expect(count(NUMBERS)).toBe(0);

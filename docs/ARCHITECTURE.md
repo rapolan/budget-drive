@@ -4776,7 +4776,7 @@ Everything is in `components/scheduling/SmartBookingForm/`.
 
 ### Which instructor
 
-- One entry for each start time, holding everyone who is free then **in the server's order**. There is no second ranking. With several of them the form asks who teaches (§130; it was the first one, unasked). Moving a lesson still chooses the first one.
+- One entry for each start time, holding everyone who is free then **in the server's order**. There is no second ranking. With several of them the form asks who teaches (§130), also when moving a lesson. No code takes the first one.
 - The words come from the server's `proximityScore`: **Closest** only for one person whose score is higher than everybody else's at that time, else **Nearby** (70 and over), **A bit further** (50 and over), **Far**. With no ZIP on file for the instructor: "Distance not known". `outsideServiceArea` adds "outside usual area".
 - The score is of regions, not of streets. That is why equal scores are both "Nearby".
 
@@ -5435,32 +5435,84 @@ Use them, with `--env-banner-h`, instead of `env(safe-area-inset-top)`.
 
 Tests: TESTING.md §2.171.
 
-## 130. "Who teaches?" (fix/who-teaches)
+## 130. Only a person chooses the instructor (fix/who-teaches, fix/only-a-person-chooses)
 
-**Before:** with "Any instructor" a press on a time with "3 instructors" picked it with the first one. Nothing asked, nothing said who, and the time still said "3 instructors". On a phone the choice was behind "Continue" and "Change"; on a laptop the list on the right was gone with the second lesson.
+**THE RULE.** An instructor gets on a lesson only because a person
 
-**Now** the form never chooses between several people for a new lesson. Moving a lesson, and a time clicked in the calendar, are as they were.
+1. pressed that name in "Who teaches?" or in "Change",
+2. chose it in the instructor menu,
+3. pressed a time in that instructor's own row of the calendar, or
+4. pressed a time that exactly one person is free for at that moment.
+
+In every other case the form asks. It never replaces one instructor with another, also not with a notice, and also not when only one other person is left.
+
+**Why it is written down like this.** fix/who-teaches (#187) let the form ask at one place. Four others still chose: the student's page put the last lesson's instructor in the menu, moving with "Any instructor" took the first one, and the two effects that hold a pick against a new search took the first of those who were left. Two picks in each other's way could even be swapped without an end.
+
+### One function decides
+
+`teacherFor(options, chosen)` in `SmartBookingForm/teacher.ts`: who is free, and what a person chose, gives one of the options or `'ask'`.
+
+| Free | Chosen | Answer |
+|---|---|---|
+| Nobody | Anybody or nobody | ask |
+| One | Nobody | that one |
+| Several | Nobody | ask |
+| Any number | Somebody who is free | that one |
+| Any number | Somebody who isn't free (any more) | ask |
+
+**Nothing else in the folder may take an instructor out of a list of options.** `teacher.test.ts` reads the source and fails on `options[0]` and the like. Rows that only draw a name are listed there by hand.
+
+### What the form can be given
+
+`BookingStart` in `SmartBookingForm/index.tsx` has three shapes, and a mix of them doesn't compile:
+
+| Shape | Props | Instructor |
+|---|---|---|
+| A new lesson | `lastLesson?` (its id, length and pickup address) | None. The menu says "Any instructor" |
+| A clicked time | `clicked` (instructor, date, start and end, together) | Whose row it was in, for that time only |
+| Moving | `existingLesson` | Its own, in the menu |
+
+### Every place that opens it
+
+| Place | File | Shape |
+|---|---|---|
+| "Book" in the bar of a phone | `components/layout/AppLayout.tsx` | new |
+| Home: Book a lesson, Book Again, Book Lesson after "Add a student" | `pages/Dashboard.tsx` | new |
+| Home: an open time in the calendar | `pages/Dashboard.tsx` | clicked time |
+| Home: Reschedule | `pages/Dashboard.tsx` | moving |
+| Lessons: Book a lesson, a link that opens it, Book Again | `pages/Lessons.tsx` | new |
+| Lessons: an open time in the calendar | `pages/Lessons.tsx` | clicked time |
+| Lessons: Reschedule | `pages/Lessons.tsx` | moving |
+| A student's page, also beside the list: Book, Book Again | `students/overview/useStudentForms.tsx` | new, with the last lesson |
+| A student's page: Reschedule | `students/overview/useStudentForms.tsx` | moving |
+| Students: the next step of a card, the "…" menu, Book Lesson in the full record and after "Add a student" | `students/overview/useStudentForms.tsx` | new |
+
+`pages/everyBookingForm.test.tsx` has the same table and does the same with each: with three free, nobody is on the lesson until a name is pressed, and the pressed one is saved. **A new place that uses `<SmartBookingForm` fails there until it is in that table.** Add it here too.
 
 ### When it asks
 
 | The time | A press |
 |---|---|
-| Several are free | "Who teaches?" opens. Nothing is picked until a name is pressed |
+| Several are free | "Who teaches?" opens. Nothing is picked until a name is pressed. Also when moving |
 | One is free, or one is chosen in the menu | Picked at once |
-| Picked, and somebody else is free too | "Lesson 2": the one who has it is checked, "Remove this lesson" under the list |
-| Picked, and nobody else is free | Taken off |
+| Picked, and somebody else is free too | "Lesson 2" (moving: "Who teaches?"): the one who has it is checked. For a new lesson "Remove this lesson" is under the list |
+| Picked, and nobody else is free | Taken off (moving: it stays) |
 | A fourth one | "Three lessons at once...", as before |
 
-- `asks` in `SmartBookingForm/index.tsx` is this rule. `WhoTeaches.tsx` draws the window and knows nothing about picks.
-- The rows are everyone who is free then, in the server's order, with the words of `howFar` (§117). There are no minutes or miles, because the server gives none. "teaches lesson 1" is about the other picks.
+- `asks` in `SmartBookingForm/index.tsx` is this table. `WhoTeaches.tsx` draws the window and knows nothing about picks.
+- The rows are everyone who is free then, in the server's order, with the words of `howFar` (§117). There are no minutes or miles, because the server gives none. Nobody is preselected.
+- **"taught last time"** stands behind the distance words of whoever has the student's last lesson, for a screen reader too. It is the lesson that length and address come from; opened without one, the newest of the student's lessons that the form has loaded anyway. No request is made for it. Nothing is said when that person isn't free then or has left, or when that lesson was cancelled. When moving it is **"teaches it now"**, at the lesson's own instructor. "teaches lesson 1" is about the other picks.
 - Who else is free at a picked time comes from `usePickedDays`, which asks for everybody. So with one chosen in the menu, a second press on a time can still offer the others.
 - A picked time says its instructor, on the time and in the bar of a phone. A screen reader hears "10:00 AM, picked, lesson 1, Renee Okafor".
 
-### Nobody is switched without a word
+### When the chosen one isn't free any more
 
-- A new lesson keeps its instructor for as long as they are free then, also when a new search puts somebody else first. Before, one that the form had chosen could go to the new first one in silence.
-- When they are no longer free, the rule of §117 stays (the first of those who are), and the notice names both.
-- While the times load, the window stays and the names can't be pressed. If its time is gone, it closes and the notice says so, scrolled into view.
+- A new search takes **that pick** off: "Renee Okafor isn't free on Wed, Dec 30, 9:00 AM any more. Press the time to choose somebody else." With others left it adds that the lesson was taken off. With somebody in the menu it says to choose "Any instructor", because the time isn't on the screen for the others then.
+- The other picks, the note, the price and what was chosen for the payment stay. "Check and book" counts what is left; with nothing left it goes back to the times, on that day.
+- A pick counts as bookable only after it was found with exactly the details that are on the screen. Of two lost on one day the last one is taken off first, as without it the other may be fine; until that is known nothing can be booked.
+- Another pickup address changes who is close, not who is free: that alone takes nobody off.
+- When moving, choosing somebody in the menu puts them on the picked time if they are free then; if not, the time is taken off and the notice says so.
+- While the times load, the window stays and the names can't be pressed. If its time is gone, it closes and the notice says so, scrolled into view. A name chosen in "Change" that is no longer free changes nothing, and it says who the lesson is still with.
 
 ### The window
 
@@ -5476,7 +5528,7 @@ The list of instructors in the panel on the right is gone. One lesson is a row l
 
 **Not changed:** which times are open, their order, prices, payments, roles, and what is sent for the same choice (`whoTeaches.test.tsx` and `requestBodies.test.tsx` hold it). No migration, no new dependency, nothing on the server.
 
-Tests: TESTING.md §2.172.
+Tests: TESTING.md §2.172 and §2.176. Pictures: `docs/screenshots/only-a-person-phone.webp`, `only-a-person-laptop.webp`.
 
 ---
 

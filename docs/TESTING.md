@@ -4702,6 +4702,27 @@ npx playwright test -c playwright.glass-windows.config.ts --trace off
 7. Vehicles, delete. **Pass looks like:** "Are you sure you want to delete this vehicle?" in a window of the app. Cancel.
 8. Turn on "Reduce motion" on the phone and open a window. **Pass looks like:** it is there at once.
 
+### 2.176 Only a person chooses the instructor (fix/only-a-person-chooses)
+
+**Automated:** `cd frontend && npx vitest run teacher onlyAPerson everyBookingForm whoTeaches bookingForm bookingSeveral`, in both time zones (`TZ=UTC`, `TZ=America/Los_Angeles`).
+- `teacher.test.ts`: every case of the one function that decides, and that no other file of the form takes an instructor out of a list of options.
+- `everyBookingForm.test.tsx`: one table with every place that opens the form (docs/ARCHITECTURE.md §130). With three instructors free, nobody is on the lesson until a name is pressed, and the last name of the list is who is saved. A clicked time keeps its row's instructor; a lesson that is moved starts with its own. **It fails when `<SmartBookingForm` is used in a file that isn't in the table: add the place there.**
+- `onlyAPerson.test.tsx`: the chosen one isn't free any more, with one, two and three lessons and when moving; the message, the count, the total, and what stays; "taught last time" and "teaches it now". The wrong ways to call the form are in it for `tsc`: each must not compile.
+
+**In a real browser**, on a local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`), after `booking-phone-fill.sql` and `only-a-person-fill.sql`:
+```
+cd frontend
+npx playwright test -c playwright.only-a-person.config.ts --trace off
+```
+16 tests, as owner and staff at 390 and 1366px. They **write**: a lesson from the student's page and one from the Book button, three together, and a $70 lesson that is moved, each with the last name of the list and held against what was saved; and the chosen instructor's time booked by somebody else before the search is repeated. For a second run start the local copy again.
+
+**By hand**, as the owner, for a student whose last lesson is done, at a school with several instructors:
+1. Open the student and press "Book a lesson". **Pass looks like:** the menu says "Any instructor"; the length and the pickup are those of the last lesson.
+2. Press a time that says "3 instructors". **Pass looks like:** "Who teaches?", nobody checked, and "taught last time" behind the words of whoever taught the last lesson.
+3. Press the last name. In a second window book that instructor at that time for somebody else. In the first, change the length and press "Show times". **Pass looks like:** the name, the day and time, "any more", and "Press the time to choose somebody else." Nothing is picked and nothing can be booked.
+4. Reschedule a lesson. **Pass looks like:** its own instructor is in the menu. Choose "Any instructor" and press a time with several. **Pass looks like:** it asks, with "teaches it now" at that instructor.
+5. On Lessons, press an open time in an instructor's row. **Pass looks like:** that instructor, and no question.
+
 ---
 
 ## 3. Known issues to route around

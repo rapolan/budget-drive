@@ -21,7 +21,7 @@ import { MarkLessonDialog, type MarkRequest } from '@/components/home/MarkLesson
 import { TodayList } from '@/components/home/TodayList';
 import { isOffice } from '@/components/layout/nav';
 import { LessonDetailsPanel } from '@/components/lessons/LessonDetailsPanel';
-import { SmartBookingForm } from '@/components/scheduling/SmartBookingForm';
+import { SmartBookingForm, type BookingStart } from '@/components/scheduling/SmartBookingForm';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCalendarKeys } from '@/hooks/useCalendarKeys';
 import { useLessonsRange } from '@/hooks/useLessonsRange';
@@ -36,7 +36,7 @@ import {
   canReschedule, covers, datesOf, dayNumber, dayTitle, longDay, monthName, monthSheet, savedView, shortWeekday, stateOn, weekday, weekOf, weekTitle,
   type CalendarView, type DateRange, type OpenTime,
 } from '@/utils/lessonsCalendar';
-import { addCalendarDays, getMonthBoundaries, parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
+import { addCalendarDays, getMonthBoundaries, toDateOnlyString } from '@/utils/timeFormat';
 
 type Booking = { kind: 'new'; time?: OpenTime } | { kind: 'reschedule' | 'again'; lesson: Lesson };
 
@@ -52,7 +52,6 @@ interface Kept {
   filters: ListFilters;
 }
 const NOTHING_KEPT: Kept = { picked: null, monthLeft: null, filters: NO_FILTERS };
-const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 
 /**
  * Lessons (docs/ARCHITECTURE.md §105): a week, a day or a month of lessons read
@@ -374,6 +373,11 @@ export const LessonsPage: React.FC = () => {
   );
 
   const time = booking?.kind === 'new' ? booking.time : undefined;
+  const rowOf = time && instructors?.find((i) => i.id === time.instructorId);
+  const start: BookingStart =
+    booking?.kind === 'reschedule' ? { existingLesson: booking.lesson }
+    : time && rowOf ? { clicked: { instructor: rowOf, date: time.date, start: time.start, end: time.end } }
+    : {};
 
   return (
     <>
@@ -488,18 +492,7 @@ export const LessonsPage: React.FC = () => {
         <SmartBookingForm
           fallbackRef={pageRef}
           preselectedStudent={bookedStudent.data?.data}
-          {...(time && {
-            preselectedInstructor: instructors?.find((i) => i.id === time.instructorId),
-            preselectedDate: parseLocalDate(time.date),
-            preselectedTime: { start: time.start, end: time.end },
-            prefilledDuration: minutesOf(time.end) - minutesOf(time.start),
-          })}
-          {...(booking.kind === 'reschedule' && {
-            existingLesson: booking.lesson,
-            prefilledInstructorId: booking.lesson.instructorId,
-            prefilledDuration: Number(booking.lesson.duration),
-            prefilledPickupAddress: booking.lesson.pickupAddress || undefined,
-          })}
+          {...start}
           onBookingComplete={() => {
             const moved = booking.kind === 'reschedule';
             setBooking(null);
