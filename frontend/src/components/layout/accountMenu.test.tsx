@@ -191,7 +191,10 @@ describe.each([['rail', true], ['phone and tablet', false]] as const)('%s', (_pl
     expect(screen.getByText(/add your name so your team can recognize you/i)).toBeInTheDocument();
     expect(screen.getByText('page body')).toBeInTheDocument();
 
+    // Their one profile (section 28); the note about the name opens its window there.
+    expect(screen.getByRole('link', { name: 'Go to My profile' })).toHaveAttribute('href', '/my/profile#name-and-password');
     await userEvent.click(avatar());
-    expect(item('My profile', 'link')).toHaveAttribute('href', '/profile');
+    expect(item('My profile', 'link')).toHaveAttribute('href', '/my/profile');
+    expect(item('My look', 'link')).toHaveAttribute('href', '/my/profile#my-look');
   });
 });

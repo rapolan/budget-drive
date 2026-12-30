@@ -626,6 +626,28 @@ New shared `UserRole` type (`frontend/src/types/roles.ts`), matching the backend
 
 Against real seeded dev data (a real `instructors` row plus a hand-signed JWT matching a real `user_tenant_memberships` row with `role='instructor'`, `status='active'`): `GET /instructors/me` returned the real instructor record; `GET /lessons/instructor/:id` and calendar feed status returned this instructor's real data; requesting a *different* instructor's lessons via `GET /lessons/instructor/:id` returned 403; `GET /payments`, `PUT /tenant/settings`, and `GET /users` all returned 403 for the same real instructor token, each via `requireRole`'s fresh (not JWT-cached) membership lookup.
 
+### One profile, and certificates (feat/instructor-profile)
+
+An instructor had two profiles: `/my/profile` (their record, calendars) and `/profile` (name, password, look). They have one now, `/my/profile` (`pages/instructor/MyProfile.tsx`, parts in `components/instructors/profile/`). No migration, no new dependency, no change to the server. My certificates is in §74.
+
+| Part | What it is |
+|---|---|
+| Top | The school's record from `GET /instructors/me`: initials, name, phone, email, address if there is one. Only the office changes it |
+| License, credential | Number and expiry date. Amber within 30 days, red when it has expired or is missing (`utils/licenseWords.ts`). The credential only for an instructor who teaches driver education |
+| Google Calendar | `GoogleCalendar.tsx`: everything of §29's screen, in a window |
+| Other calendar apps | `CalendarLink.tsx`: the calendar feed. The private link is only in that window, never on the page or in the address |
+| Look | `MyLookCard` (§100) in a window |
+| Name and password | `DetailsForm` and `PasswordForm` (`components/profile/AccountForms.tsx`), the same two that `/profile` shows |
+| Sign out | `logout()`, as in the account menu |
+
+- **`/profile` is for every other role, unchanged.** For an instructor `ProfileRoute` leads to `/my/profile` and keeps the query and the `#` part. `profilePathForRole` (`utils/roleRouting.ts`) gives the links of the account menu and of the name banner.
+- **`#my-look` and `#name-and-password` open that window.** The `#` part then leaves the address, so a reload doesn't open it again and the same link works twice.
+- **Two names.** The sign-in's name (`users`) and the record's name (`instructors`) are separate, and the window says so.
+- **The server's day decides** what is expired. Without it the page says "Expiry date", and nothing about valid or not.
+- **"Last sync 5 minutes ago"** is a length of time, so no timezone is needed (`utils/howLongAgo.ts`). `last_sync_at` is also set by a sync that failed; then the page says that it failed.
+- **Back from Google** lands on `/my/profile?googleCalendar=...`. The page says how it went and cleans the address. "Connected" is only said when the server says so too.
+- **A sign-in without an instructor record** sees that, and can still change its look and password and sign out.
+
 ### The Today page and who an instructor can call (feat/instructor-today)
 
 `/my/today` was the office's `TodaysScheduleWidget` under a strip of days. It is now a page of its own (`pages/instructor/MyToday.tsx`, parts in `components/instructors/today/`), for a phone between two lessons. No migration, no new dependency, no new route.
@@ -679,7 +701,7 @@ The OAuth client must be published to **"In production"** status in Google Cloud
 
 **Registration order matters, and this route was briefly broken in production because of it.** This route must be registered in `app.ts` *above* every `app.use(API_PREFIX, ...)` router mount. Several of those routers (`studentRoutes`, `vehicleRoutes`, `lessonRoutes`, `instructorRoutes`, and most others) call `router.use(authenticate)` as a blanket with no path argument - that middleware runs for *every* request under `/api/v1` that reaches it, rejecting with 401 before Express ever checks whether the path matches one of that router's own routes. A request simply never "falls through" past a blanket `router.use(authenticate)` to try the next router; the middleware sends the 401 response itself and never calls `next()`. This route previously sat below several such routers and was rejected with 401 before its own handler ever ran - reproduced live in production (instructor approves on Google's consent screen, lands on a raw `{"success":false,"error":"Authentication required. No token provided."}` JSON response instead of being redirected back to the app). Fixed by moving the registration up next to the ICS feed and signup routes; `googleCalendarRoutes` (the authenticated connect/status/disconnect/resync router) stays in its original, later position - only the one public callback route needed to move. A regression test (`googleOAuthCallbackRouteOrdering.test.ts`) asserts against the real mounted Express app (supertest, no Authorization header) that this route never returns 401, specifically to catch this class of bug if the ordering ever regresses.
 
-The redirect target was also wrong independently of the ordering bug: all three redirect branches (`denied`, `error`, `connected`) pointed at `/profile`, which is not a route this app has ever had - the instructor's profile page is `/my/profile` (see `App.tsx`). `GoogleCalendarSync.tsx` (which reads `?googleCalendar=...`) is mounted on `/my/profile`, so even with the 401 fixed, a real user would have landed on this app's 404 page and never seen the connection result. Fixed by changing all three `res.redirect(...)` calls to target `/my/profile`.
+The redirect target was also wrong independently of the ordering bug: all three redirect branches (`denied`, `error`, `connected`) pointed at `/profile`, which is not a route this app has ever had - the instructor's profile page is `/my/profile` (see `App.tsx`). The part that reads `?googleCalendar=...` is on `/my/profile`, so even with the 401 fixed, a real user would have landed on this app's 404 page and never seen the connection result. Fixed by changing all three `res.redirect(...)` calls to target `/my/profile`.
 
 ### Token storage and refresh
 
@@ -703,11 +725,11 @@ A lesson reassigned from instructor A to instructor B removes the event from A's
 
 ### Frontend
 
-`GoogleCalendarSync.tsx` is mounted on the instructor's My Profile page directly below the existing `CalendarFeedSettings`. States: not-connected (a Connect button that explains the dedicated-calendar and overwrite-on-sync behavior up front, before the instructor clicks through to Google), connected (Resync now / Disconnect, plus a failure notice if `last_sync_error` is set), and reconnect-required (a Reconnect action in place of Resync now). The OAuth callback's `?googleCalendar=connected|denied|error` redirect param is read once into local state (so the banner survives the same effect that strips it from the URL) and shown as a one-time banner.
+`components/instructors/profile/GoogleCalendar.tsx` is a row of the instructor's Profile, with a window (§28; until feat/instructor-profile it was the card `GoogleCalendarSync.tsx`). States: not-connected (a Connect button that explains the dedicated-calendar and overwrite-on-sync behavior up front, before the instructor clicks through to Google), connected (Resync now / Disconnect, plus a failure notice if `last_sync_error` is set), and reconnect-required (a Reconnect action in place of Resync now). The OAuth callback's `?googleCalendar=connected|denied|error` redirect param is read once into local state (so the banner survives the same effect that strips it from the URL) and shown as a one-time banner.
 
 ### Pending: live verification against a real Google account
 
-Everything above is covered by unit/integration tests against mocked Google API clients (`googleCalendarService.test.ts`, `googleCalendarSyncService.test.ts`, `googleCalendarController.test.ts`, `GoogleCalendarSync.test.tsx`) and the full existing test suite stays green throughout. **Live verification against a real, published-to-production Google OAuth app has not yet been performed** - this requires the one-time operator setup described above (Google Cloud project, OAuth consent screen, publishing to production) before it can happen. Once available: connect, backfill-on-connect, a new lesson syncing, an update/move syncing, an A→B→A reassignment, a cancel syncing, a manual Google-side edit being overwritten on the next sync, revoke-access producing the reconnect-required state while lesson changes still succeed, reconnect + resync-now, a hanging Google call not delaying a booking, and disconnect actually removing the real calendar should all be walked through end-to-end and this section updated with the result.
+Everything above is covered by unit/integration tests against mocked Google API clients (`googleCalendarService.test.ts`, `googleCalendarSyncService.test.ts`, `googleCalendarController.test.ts`, `pages/instructor/MyProfile.test.tsx`) and the full existing test suite stays green throughout. **Live verification against a real, published-to-production Google OAuth app has not yet been performed** - this requires the one-time operator setup described above (Google Cloud project, OAuth consent screen, publishing to production) before it can happen. Once available: connect, backfill-on-connect, a new lesson syncing, an update/move syncing, an A→B→A reassignment, a cancel syncing, a manual Google-side edit being overwritten on the next sync, revoke-access producing the reconnect-required state while lesson changes still succeed, reconnect + resync-now, a hanging Google call not delaying a booking, and disconnect actually removing the real calendar should all be walked through end-to-end and this section updated with the result.
 
 ---
 
@@ -1635,7 +1657,7 @@ No migration: `users.full_name` and `users.phone` already exist (`full_name` nul
 
 ### My profile (`/profile`, `pages/Profile.tsx`)
 
-One route for every role - no `RequireRole`, because it is the user's own account. `ProfileRoute` in `App.tsx` only chooses the shell: `InstructorLayout` for instructors, `AppLayout` for everyone else. Editable: full name (max 100) and phone (max 20). Read-only: email, role, school name. A **Change password** section calls the *existing* `POST /auth/change-password` (client-side: min 8 characters, confirmation must match). Saving calls `authApi.updateProfile` and then `useAuth().refreshUser()`, so the header changes immediately. This page is the sign-in *account*; an instructor's own record (license, contact info, calendar feed) stays at `/my/profile` and is untouched.
+One route for every role - no `RequireRole`, because it is the user's own account. `ProfileRoute` in `App.tsx` shows it in `AppLayout`; an instructor is led to `/my/profile`, which has the same forms in a window (§28). Editable: full name (max 100) and phone (max 20). Read-only: email, role, school name. A **Change password** section calls the *existing* `POST /auth/change-password` (client-side: min 8 characters, confirmation must match). Saving calls `authApi.updateProfile` and then `useAuth().refreshUser()`, so the header changes immediately. This page is the sign-in *account*; an instructor's own record (license, contact info) is separate, and changing one doesn't change the other.
 
 **Session-preservation wrinkle in `authApi.changePassword`:** the endpoint answers a wrong *current* password with `401`, and the shared axios interceptor treats every 401 as an expired session and deletes the stored token - a typo would silently log the user out. `changePassword` now captures the token/tenant id first and restores them for that one case (a `401` whose message is "Current password is incorrect"); any other 401 (a genuinely expired token) is left to log out as before. The backend status code was deliberately not changed (existing endpoint, backward compatible) - see follow-ups. *(Since §64: the interceptor itself skips that one 401, so the restore is now belt and braces. A successful change returns a fresh token, which `changePassword` stores.)*
 
@@ -3083,7 +3105,11 @@ Only DL 400D forms are ever handed out (400 for B/C; also a CHECK). DL 400B/C st
 - **Record from worksheet**: instructor picker, held forms with Issued / Voided / Still with instructor, student search (active students only), DOB and permit details from the record (blank = input, filled = value + Edit, saved on the student) with the tick, errors shown on the form they belong to, the hours warning, "Enter another serial", and a disabled "Worksheet scan · coming soon" box (no upload code).
 - **DL 803**: `/certificate-stock/batches/:id/dl803`, a bare print page with a CSV button.
 - **Viewer**: "Certificate stock" sidebar item (`/certificate-stock`), read-only, no student data.
-- **Instructor**: "My Certificates" (`/my/certificates`), read-only, with a disabled "Scan · coming soon" button.
+- **Instructor**: "Certificates" (`/my/certificates`), read-only, from `GET /certificate-stock/mine` alone.
+  - "Forms you hold": those held too long first (the server's `heldTooLong`), in amber, "Held for 46 days. Please hand in your worksheet." While one waits for approval the worksheet is already in, so it says "Waiting for approval" instead.
+  - "Handed in": the student's name for an issued form, else the serial number; the state in the server's words (`stateLabel`), the date and the note.
+  - Serial numbers are read out digit by digit (`sr-only`).
+  - The page has no buttons. The disabled "Scan · coming soon" is gone since feat/instructor-profile.
 - **Home**: the held-too-long row under "Needs you" (§104).
 
 See TESTING.md §2.107.
@@ -3999,7 +4025,7 @@ The school color itself is not remembered, so someone on School color still sees
 
 **Printing** uses the light tokens (§99) and the **school's** color, never a personal one: a receipt goes to a customer. `applyAccent()` writes the pair `--accent-print-*` for this.
 
-**Card.** `components/profile/MyLookCard.tsx` on `/profile`, below "Your details": two native radio groups and a color picker, each choice saved at once. The account menu's "My look" goes to `/profile#my-look`; `ProfileRoute` scrolls to it and moves focus to its heading. The account menu and the phone sheet (§103) have a one-tap light/dark switch: the same setting as the card.
+**Card.** `components/profile/MyLookCard.tsx` on `/profile`, below "Your details": two native radio groups and a color picker, each choice saved at once. The account menu's "My look" goes to `/profile#my-look`; `ProfileRoute` scrolls to it and moves focus to its heading. An instructor's goes to `/my/profile#my-look`, which opens it in a window (§28). The account menu and the phone sheet (§103) have a one-tap light/dark switch: the same setting as the card.
 
 **Branding** (§99) stays owner-only and sets the starting color. The presets are shared (`utils/colorPresets.ts`). If the owner has a color of their own, the success message says their own screen keeps it.
 

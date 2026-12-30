@@ -367,10 +367,10 @@ for (const { size, width } of [{ size: 'phone', width: 375 }, { size: 'desktop',
     await page.context().close();
   });
 
-  test(`${size} / instructor: My Certificates, with the disabled Scan button`, async ({ browser }) => {
+  test(`${size} / instructor: Certificates, with nothing to press`, async ({ browser }) => {
     const { page, failures } = await open(browser, 'instructor', width, '/my/certificates');
-    await expect(page.getByRole('heading', { name: 'My certificates' })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Scan · coming soon/ })).toBeDisabled();
+    await expect(page.getByRole('heading', { name: 'Certificates', level: 1 })).toBeVisible();
+    await expect(page.getByRole('main').getByRole('button')).toHaveCount(0);
     await expect(page.getByText('CS7000005').first()).toBeVisible();
     await expect(page.getByText('CS7000003').first()).toBeVisible();
     await expect(page.getByText(/Date of birth|Permit/)).toHaveCount(0);

@@ -4,6 +4,7 @@ import { LogOut, Moon, Palette, Sun, UserCircle } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { getDisplayName, hasFullName } from '@/utils/userDisplay';
+import { profilePathForRole } from '@/utils/roleRouting';
 import { opensElsewhere } from './useReturnFocus';
 import { rowClasses } from './navStyles';
 
@@ -33,19 +34,22 @@ interface ItemsProps {
 
 const icon = { className: 'h-5 w-5 shrink-0', strokeWidth: 1.9, 'aria-hidden': true } as const;
 
-export const ProfileLinks: React.FC<ItemsProps> = ({ role, onChoose }) => (
+export const ProfileLinks: React.FC<ItemsProps> = ({ role, onChoose }) => {
+  const profile = profilePathForRole(useAuth().user?.role);
+  return (
   <>
-    <Link to="/profile" role={role} onClick={(e) => opensElsewhere(e) || onChoose(true)} className={rowClasses()}>
+    <Link to={profile} role={role} onClick={(e) => opensElsewhere(e) || onChoose(true)} className={rowClasses()}>
       <UserCircle {...icon} />
       My profile
     </Link>
-    {/* /profile puts the focus on the My look card (ProfileRoute in App.tsx). */}
-    <Link to="/profile#my-look" role={role} onClick={(e) => opensElsewhere(e) || onChoose(false)} className={rowClasses()}>
+    {/* /profile puts the focus on the My look card (ProfileRoute in App.tsx); an instructor's opens its window. */}
+    <Link to={`${profile}#my-look`} role={role} onClick={(e) => opensElsewhere(e) || onChoose(false)} className={rowClasses()}>
       <Palette {...icon} />
       My look
     </Link>
   </>
-);
+  );
+};
 
 /** The same setting as Light and Dark in My look. The menu stays open, so it can be put back. */
 export const ThemeSwitch: React.FC<Pick<ItemsProps, 'role'>> = ({ role }) => {

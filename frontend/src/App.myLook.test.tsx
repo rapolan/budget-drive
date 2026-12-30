@@ -311,7 +311,27 @@ describe('what is stored', () => {
 });
 
 describe('the My look card', () => {
-  it.each(PEOPLE.map((p) => [p.role, p] as const))('is there for the %s, with a menu link to it', async (_, p) => {
+  it('is in a window of the instructor\'s own profile, with a menu link to it', async () => {
+    const instructor = PEOPLE.find((p) => p.role === 'instructor')!;
+    haveSession(instructor);
+    openApp('/profile');
+    await signedIn(instructor);
+    expect(window.location.pathname).toBe('/my/profile');
+    const user = userEvent.setup();
+    // Twice: the second click works too.
+    for (let i = 0; i < 2; i++) {
+      await user.click(screen.getByRole('button', { name: 'Account menu' }));
+      await user.click(screen.getByRole('menuitem', { name: 'My look' }));
+      const at = await screen.findByRole('dialog', { name: 'Look' });
+      expect(within(at).getAllByRole('radio')).toHaveLength(11);
+      expect(at).toContainElement(document.activeElement as HTMLElement);
+      await user.click(within(at).getByRole('button', { name: 'Close' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(window.location.hash).toBe('');
+    }
+  });
+
+  it.each(PEOPLE.filter((p) => p.role !== 'instructor').map((p) => [p.role, p] as const))('is there for the %s, with a menu link to it', async (_, p) => {
     const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
     haveSession(p);
     openApp();

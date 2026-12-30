@@ -653,9 +653,9 @@ They render every email, the calendar file, and every page for each role, with B
 
 **Requires one-time operator setup before this is runnable** — a Google Cloud OAuth client published to **"In production"** status (not left in "Testing," which issues refresh tokens that silently expire after 7 days), plus `GOOGLE_OAUTH_CLIENT_ID`/`GOOGLE_OAUTH_CLIENT_SECRET`/`GOOGLE_OAUTH_REDIRECT_URI`/`GOOGLE_OAUTH_STATE_SECRET`/`GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY` configured in the backend environment. See `docs/ARCHITECTURE.md` §29. **This full walkthrough has not yet been performed against a real Google account** — the steps below are what to run once setup is complete, not a confirmed-passing result.
 
-**Route registration order, and the redirect target, matter here and have broken this flow in production before.** `GET /api/v1/google-calendar/oauth-callback` must be registered in `app.ts` *above* every `app.use(API_PREFIX, ...)` router mount — several of those routers apply `authenticate` as a blanket with no path argument, which rejects every request under `/api/v1` that reaches it with a 401 before Express checks whether the path matches anything in that router, regardless of what sits below it. If a future change moves this route below one of those routers again, the symptom is exactly what was reported and reproduced in production: the instructor approves on Google's consent screen, then the browser lands on a raw `{"success":false,"error":"Authentication required. No token provided."}` response instead of being redirected back into the app. `googleOAuthCallbackRouteOrdering.test.ts` is a regression test against the real mounted Express app (supertest, no Authorization header) that fails if this ever regresses — it should stay green. Separately, the callback's redirect target is `/my/profile` (the instructor's real profile route, where `GoogleCalendarSync.tsx` reads `?googleCalendar=connected|denied|error`) — not `/profile`, which this app has never had a route for.
+**Route registration order, and the redirect target, matter here and have broken this flow in production before.** `GET /api/v1/google-calendar/oauth-callback` must be registered in `app.ts` *above* every `app.use(API_PREFIX, ...)` router mount — several of those routers apply `authenticate` as a blanket with no path argument, which rejects every request under `/api/v1` that reaches it with a 401 before Express checks whether the path matches anything in that router, regardless of what sits below it. If a future change moves this route below one of those routers again, the symptom is exactly what was reported and reproduced in production: the instructor approves on Google's consent screen, then the browser lands on a raw `{"success":false,"error":"Authentication required. No token provided."}` response instead of being redirected back into the app. `googleOAuthCallbackRouteOrdering.test.ts` is a regression test against the real mounted Express app (supertest, no Authorization header) that fails if this ever regresses — it should stay green. Separately, the callback's redirect target is `/my/profile` (the instructor's real profile route, where `instructors/profile/GoogleCalendar.tsx` reads `?googleCalendar=connected|denied|error`) — not `/profile`, which this app has never had a route for.
 
-**Do:** As an instructor with some upcoming lessons already booked, open **My Profile** and click **Connect Google Calendar**. Complete the real Google sign-in/consent screen. After the redirect back, book a new lesson for this instructor, then edit it (date/time or reassign to a different instructor), mark one lesson completed/no-show, and cancel another. Check the instructor's actual Google Calendar after each action. Also try: revoking the app's access from Google's own "Manage third-party access" page, then changing a lesson again; reconnecting afterward; clicking **Resync now**; editing an event's time directly in Google Calendar and then changing that same lesson in this app; and finally **Disconnect**.
+**Do:** As an instructor with some upcoming lessons already booked, open **Profile**, press **Connect** next to Google Calendar and then **Connect Google Calendar**. Complete the real Google sign-in/consent screen. After the redirect back, book a new lesson for this instructor, then edit it (date/time or reassign to a different instructor), mark one lesson completed/no-show, and cancel another. Check the instructor's actual Google Calendar after each action. Also try: revoking the app's access from Google's own "Manage third-party access" page, then changing a lesson again; reconnecting afterward; clicking **Resync now**; editing an event's time directly in Google Calendar and then changing that same lesson in this app; and finally **Disconnect**.
 
 **Pass looks like:** A dedicated "Driving Lessons" calendar appears in the instructor's Google account (separate from their primary calendar) containing every upcoming lesson that existed before connecting (the backfill). A new booking appears on that calendar within moments, not after a long delay. An edit updates the same event in place rather than creating a duplicate; reassigning to a different instructor removes it from the old instructor's calendar and adds it to the new one. Completing/no-showing a lesson leaves its event visibly unchanged (still a normal confirmed event); cancelling marks the Google event cancelled. After revoking access, the next lesson change does not error out or fail the booking — My Profile shows a "Reconnect needed" state instead. Reconnecting resumes syncing. "Resync now" re-pushes every upcoming lesson and reports completion. An edit made directly in Google Calendar is silently overwritten the next time that same lesson changes in this app — this is expected, one-directional behavior, not a bug. Disconnecting removes the dedicated calendar from the instructor's real Google account.
 
@@ -2351,6 +2351,23 @@ cd frontend && npx playwright test --config=playwright.instructor-access.config.
 
 **Pass:** 4 passed. §2.102 extended this spec. It now runs 6 tests, and the owner test also covers staff.
 
+**One profile (feat/instructor-profile, docs/ARCHITECTURE.md §28).**
+
+```
+cd frontend && npx vitest run src/pages/instructor/MyProfile.test.tsx src/pages/Profile.test.tsx src/App.routes.test.tsx
+```
+
+`MyProfile.test.tsx` has 43 tests: the school's record, each state of the license and the credential, everything Google Calendar and the calendar link can do and say, the look, the name and the password, that X, Escape and Back ask before something typed is lost, and that the link and a password are never in a log, an address or on the page. On the code before this change 42 fail. `App.routes.test.tsx` has `/profile` for each role.
+
+By hand, on a phone (390) and a laptop (1366), as an instructor:
+
+1. The round button, **My profile**: the same page as the **Profile** tab. **My look** opens the look there. The address `/profile` leads there too.
+2. **Name and password**: type something, then press X, Escape and Back. Each asks. Change the password: this device stays signed in, another one is signed out.
+3. **Other calendar apps**: make a link, copy it, make a new one (it asks). The old link stops working.
+4. Google Calendar needs the setup of §2.53. Cancel on Google's page: you are back on Profile, and it says so.
+5. **Sign out**.
+6. As the owner, a staff member and a viewer, open **My profile**: nothing has changed.
+
 **The Today page and who can be called (feat/instructor-today, docs/ARCHITECTURE.md §28).**
 
 ```
@@ -2831,7 +2848,7 @@ See `docs/ARCHITECTURE.md` §74. Backend real-database tests use `TEST_DATABASE_
 - `api/certificateStock.test.ts`: numeric fields are coerced, and the worksheet payload carries every key (explicit `null`s).
 - `CertificateStockSection.test.tsx`: the reconcile line and "Adds up". The held-too-long banner and day chips. Receive shows the count before saving. Hand out and return send `expectedVersion`. Lost/stolen is owner only. The Student column shows only when the key is present.
 - `WorksheetSection.test.tsx`: Issued / Voided / Still. DOB and permit are read-only and need the tick. The hours warning. "Enter another serial" asks to confirm a form not held by this instructor. The scan box is disabled.
-- `MyCertificates.test.tsx`: own forms with days held, and the disabled "Scan · coming soon" button.
+- `MyCertificates.test.tsx`: the forms they hold, held too long first and in amber, waiting for approval, each recorded state, no forms, serial numbers digit by digit, and that the page has nothing to press.
 - `HeldTooLongAlert.test.tsx`: the office alert links to the Stock tab. The viewer's links to `/certificate-stock`.
 - `Certificates.test.tsx`, `Sidebar.test.tsx`, `Header.test.tsx`, `scrollModel.test.tsx`: router and tenant wrappers, plus the viewer "Certificate stock" item.
 
@@ -2866,7 +2883,7 @@ tsc and both builds are clean. Lint has 0 errors, and its warnings equal main's 
 - **admin:** Receive and Hand out, the Student column, no lost/stolen checkboxes.
 - **staff:** Hand out and no Receive. The worksheet says Issued goes for approval and voids are recorded straight away.
 - **viewer:** the row on Home opens `/certificate-stock`. It is read-only, with no buttons, no Student column and no student names.
-- **instructor:** My certificates shows forms held, with "50 days - over 45 days" and what the office recorded. The "Scan · coming soon" button is disabled, and no DOB or permit is shown.
+- **instructor:** Certificates shows the forms held, "Held for 50 days. Please hand in your worksheet." and what the office recorded. There is no button, and no DOB or permit is shown.
 - Every API call succeeds, and nothing scrolls sideways at 375px.
 
 The first run's screenshots showed two display bugs, now fixed and covered by tests:

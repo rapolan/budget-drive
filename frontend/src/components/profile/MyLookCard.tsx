@@ -56,8 +56,9 @@ const Swatch: React.FC<{ color: string }> = ({ color }) => (
  * "My look" on My profile, for every role: light or dark and a color, for the
  * signed-in person only (docs/ARCHITECTURE.md section 100). Each choice applies
  * and is saved in this browser at once; nothing is sent to the server.
+ * `inWindow`: on the instructor's Profile, in a window that has the title.
  */
-export const MyLookCard: React.FC = () => {
+export const MyLookCard: React.FC<{ inWindow?: boolean }> = ({ inWindow }) => {
   const { look, saved, device, schoolColor, color } = useMyLook();
   const id = useId();
   const [chosen, setChosen] = useState<{ look: Look; name: string } | null>(null);
@@ -82,15 +83,16 @@ export const MyLookCard: React.FC = () => {
 
   return (
     <section
-      id="my-look"
-      aria-labelledby={`${id}-heading`}
-      className="page-card scroll-mt-4 space-y-5 p-4 sm:p-6"
+      {...(inWindow ? { 'aria-label': 'Look' } : { id: 'my-look', 'aria-labelledby': `${id}-heading` })}
+      className={inWindow ? 'window-card space-y-5 rounded-[22px] p-4' : 'page-card scroll-mt-4 space-y-5 p-4 sm:p-6'}
     >
       <div>
-        <h2 id={`${id}-heading`} tabIndex={-1} className="text-sm font-semibold text-tx-primary">
-          My look
-        </h2>
-        <p className="mt-1 text-sm text-tx-muted">Only you see this.{saved && ' Saved on this device.'}</p>
+        {!inWindow && (
+          <h2 id={`${id}-heading`} tabIndex={-1} className="text-sm font-semibold text-tx-primary">
+            My look
+          </h2>
+        )}
+        <p className={inWindow ? 'text-[0.9375rem] leading-5 text-tx-secondary' : 'mt-1 text-sm text-tx-muted'}>Only you see this.{saved && ' Saved on this device.'}</p>
       </div>
 
       <fieldset className="min-w-0">

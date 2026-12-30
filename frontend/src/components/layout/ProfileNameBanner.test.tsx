@@ -32,6 +32,13 @@ describe('ProfileNameBanner', () => {
     expect(screen.getByRole('link', { name: /my profile/i })).toHaveAttribute('href', '/profile');
   });
 
+  it('leads an instructor to the window with the name, also from their profile (section 28)', () => {
+    mockUser = { ...mockUser, role: 'instructor' };
+    renderBanner('/my/profile');
+
+    expect(screen.getByRole('link', { name: /my profile/i })).toHaveAttribute('href', '/my/profile#name-and-password');
+  });
+
   it.each([null, '', '   '])('shows for an empty name (%j)', (fullName) => {
     mockUser = { ...mockUser, fullName };
 
