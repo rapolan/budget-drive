@@ -165,8 +165,11 @@ for (const scheme of ['light', 'dark'] as const) {
             await expect(page.locator('td').getByText('Now', { exact: true }).first()).toBeVisible();
           }
           if (view === 'Week' && size === 1366) {
-            const inside = await page.locator('table').evaluate((t) => t.parentElement!.scrollHeight <= t.parentElement!.clientHeight && document.querySelector('.frame-main')!.scrollHeight <= document.querySelector('.frame-main')!.clientHeight);
-            expect(inside, 'a normal week fits without scrolling').toBe(true);
+            // The number cards take 74px of it (§132), so the last rows can be further down in the card; the page itself never scrolls.
+            const down = await page.locator('.frame-main').evaluate((m) => m.scrollHeight - m.clientHeight);
+            expect(down, 'a normal week fits without scrolling the page').toBe(0);
+            await page.getByRole('rowheader').last().scrollIntoViewIfNeeded();
+            await expect(page.getByRole('rowheader').last()).toBeInViewport({ ratio: 1 });
           }
           if (view === 'Day' && size >= 1024) {
             await lessonOn(page, 'Priya Shah').click();
