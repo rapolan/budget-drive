@@ -783,3 +783,42 @@ for (const zone of [
     });
   });
 }
+
+// A button can't hold another one: the student and the button beside them are
+// two, and both open and close the form, by mouse and by keyboard.
+describe('Certificates - the two buttons of a worklist row', () => {
+  it.each([
+    ['behind the wheel', 'Leo Whitfield', /record certificate/i],
+    ['drivers ed', 'Mia Torres', /complete & issue certificate/i],
+  ])('%s: apart from each other, both reached with Tab, both open and close the form', async (kind, student, action) => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    (certificatesApi.getWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [worklistEntry({ studentName: 'Leo Whitfield' })] });
+    (certificatesApi.getDeWorklist as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [deWorklistEntry({ studentName: 'Mia Torres' })] });
+    (certificatesApi.getLog as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    const user = userEvent.setup();
+    renderCertificatesPage();
+    if (kind === 'drivers ed') await user.click(screen.getByRole('tab', { name: /driver education/i }));
+
+    const row = await screen.findByRole('button', { name: new RegExp(`^${student}`) });
+    const beside = screen.getAllByRole('button', { name: action }).find((b) => b !== row)!;
+    expect(document.querySelector('button button')).toBeNull();
+    expect(row.parentElement).toBe(beside.parentElement);
+    // Only the student is read out for the row, not the button beside them.
+    expect(row).not.toHaveAccessibleName(action);
+
+    row.focus();
+    await user.tab();
+    expect(beside).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(row).toHaveFocus();
+
+    for (const button of [row, beside]) {
+      button.focus();
+      await user.keyboard('{Enter}');
+      expect(screen.getByLabelText(/serial number/i)).toBeInTheDocument();
+      expect(button).toHaveAttribute('aria-expanded', 'true');
+      await user.keyboard(' ');
+      expect(screen.queryByLabelText(/serial number/i)).not.toBeInTheDocument();
+    }
+  });
+});
