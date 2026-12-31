@@ -235,7 +235,8 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
         pickupAddress: fields.pickupAddress || null,
         vehicleId: fields.vehicleId || null,
         notes: fields.notes,
-        lessonNumber: fields.lessonNumber,
+        // An emptied box is no number, not the text ''.
+        lessonNumber: fields.lessonNumber || null,
       });
     } catch (err: any) {
       const conflictType = err.response?.data?.conflictType;
