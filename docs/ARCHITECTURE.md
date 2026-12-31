@@ -4457,6 +4457,7 @@ Tests: TESTING.md §2.143, List §2.145, Month §2.147. The switch on a phone §
 - Without a chosen car the server picks a free one under the locks (§118), so every car it may pick is locked for that day. Two bookings then get two cars. Moving a lesson does the same.
 - **Inside the callback use only the `db` it gives you.** Asking the pool for a second connection while holding a lock can leave every connection waiting. The check and what it reads (`validateLessonBooking`, `getTenantSettings`, `getSchedulingSettings`, `hasCompletedInternalDriverEducation`) take `db` as the last argument.
 - **Email, calendar sync, invites and the ledger run after the commit**, never for a refused booking.
+- **The program is looked at once more, and held until the commit** (`holdProgramToBookOn`, `FOR SHARE`; fix/drop-while-booking). A drop, a withdrawal or a completion at the same moment waits for the booking, or the booking waits for it and is refused as for any student without an active program. Before, a student dropped in that instant kept the new lesson.
 - An edit works out the new time from the stored lesson, so after the locks it reads the row again (`FOR UPDATE`). If someone else moved the lesson meanwhile, it starts over from what is stored now.
 - Edits that touch none of these (notes, a status) take no lock and run no check, as before. Since §107 a cancelled or no-show lesson that comes back does.
 

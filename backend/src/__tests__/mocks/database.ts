@@ -98,6 +98,8 @@ export const mockRecordGetClient = async () => ({ query: mockRecordQuery, releas
 export const mockBookingGetClient = async () => ({
   query: async (sql: string, params?: unknown[]) => {
     if (/^(BEGIN|COMMIT|ROLLBACK)$|SAVEPOINT|pg_advisory_xact_lock|FOR KEY SHARE$|INSERT INTO audit_log/.test(sql)) return queryResult([]);
+    // The program is still active when the booking looks once more (§106).
+    if (/^SELECT status FROM enrollments .* FOR SHARE$/.test(sql)) return queryResult([{ status: 'active' }]);
     if (/FOR UPDATE OF l$/.test(sql.trim())) {
       const firstRead = mockQuery.mock.calls.findLastIndex(([text]) => String(text).includes('existing_date_text'));
       return mockQuery.mock.results[firstRead].value;
