@@ -10,6 +10,7 @@ import type {
   ApiResponse,
   PaginatedResponse,
   StudentLifecycleStatus,
+  StudentBadge,
 } from '@/types';
 
 // Refund credit (Balance box, §67): RefundCreditDialog's body. One row per
@@ -242,6 +243,12 @@ export const studentsApi = {
   getOverviewOf: async (id: string) => {
     const response = await apiClient.get<ApiResponse<OverviewStudent>>(`/students/${encodeURIComponent(id)}/overview`);
     return withNumbers(response.data.data!);
+  },
+
+  // Mile One, Cali Cruiser and the Golden Ticket (§122); none for driver education only.
+  getBadges: async (id: string) => {
+    const response = await apiClient.get<ApiResponse<StudentBadge[]>>(`/students/${encodeURIComponent(id)}/badges`);
+    return response.data.data ?? [];
   },
 
   // `lessonMinutes`: with what is still to book in lessons of that length (§128).

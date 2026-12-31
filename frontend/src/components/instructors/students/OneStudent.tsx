@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import type { FeeFlagForInstructor } from '@/api/feeFlags';
+import { BadgesCard } from '@/components/badges/BadgesCard';
 import { InstructorStudentFees } from '@/components/instructors/InstructorStudentFees';
 import { ROW_PILL, SOFT_LINK } from '@/components/instructors/today/softLink';
 import { HeadingsDown } from '@/components/students/page/headingsDown';
@@ -73,6 +74,8 @@ export const OneStudent: React.FC<OneStudentProps> = ({ student, next, fees, tod
           <ProgressRing ring={ring} size="large" />
           {alone ? <div className="min-w-0 flex-1 basis-40"><Progress line={line} next={next} /></div> : name}
         </div>
+
+        <BadgesCard studentId={student.id} today={today} drives={Boolean(student.progress)} />
 
         <dl className="page-card divide-y divide-edge">
           {student.phone && <Row name={first} action={<CallLink phone={student.phone} name={first} />}>{formatPhoneNumber(student.phone)}</Row>}

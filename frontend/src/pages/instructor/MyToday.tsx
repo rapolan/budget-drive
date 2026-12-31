@@ -13,6 +13,7 @@ import { lessonItems } from '@/components/instructors/today/menuItems';
 import { NextLesson } from '@/components/instructors/today/NextLesson';
 import { CancelLessonDialog } from '@/components/lessons/CancelLessonDialog';
 import { CompleteLessonDialog } from '@/components/lessons/CompleteLessonDialog';
+import { useBadgeMoment } from '@/contexts/badgeMoment';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLessonStatusActions } from '@/hooks/useLessonStatusActions';
 import { useFeesToCollect } from '@/hooks/useFeesToCollect';
@@ -56,6 +57,7 @@ export const InstructorMyTodayPage: React.FC = () => {
   const feeFlags = useMyFeeFlagsByStudent(instructorId);
   // A colleague's, by lesson. Without it the page works: the lesson has no such line.
   const toCollect = useFeesToCollect(instructorId, today);
+  const { celebrate } = useBadgeMoment();
   const { markLesson, cancelLessonWithReason, completeLessonWithNote } = useLessonStatusActions();
 
   /** null: today, also after midnight. */
@@ -97,12 +99,13 @@ export const InstructorMyTodayPage: React.FC = () => {
   };
   const close = () => setOpen(null);
   /** Sends it, and closes the window only once it is saved. */
-  const send = async (save: () => Promise<unknown>, failed: string) => {
+  const send = async <T,>(save: () => Promise<T>, failed: string, then?: (answer: T) => void) => {
     setSaving(true);
     setProblem(null);
     try {
-      await save();
+      const answer = await save();
       setOpen(null);
+      then?.(answer);
     } catch (error) {
       setProblem(apiErrorMessage(error, failed));
     } finally {
@@ -247,7 +250,7 @@ export const InstructorMyTodayPage: React.FC = () => {
       {selected === today ? todayView() : otherDay()}
 
       {shown && shared && open.window === 'finish' && (
-        <CompleteLessonDialog {...shared} onConfirm={(note) => send(() => completeLessonWithNote(shown.id, note), "Couldn't complete the lesson. Try again.")} />
+        <CompleteLessonDialog {...shared} onConfirm={(note) => send(() => completeLessonWithNote(shown.id, note), "Couldn't complete the lesson. Try again.", celebrate)} />
       )}
       {shown && shared && open.window === 'cancel' && (
         <CancelLessonDialog {...shared} onConfirm={(reason) => send(() => cancelLessonWithReason(shown.id, reason, open.correction), "Couldn't cancel the lesson. Try again.")} />

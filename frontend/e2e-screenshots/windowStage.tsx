@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { AddStudentPanel } from '@/components/classroom/AddStudentPanel';
+import { BadgesEarnedWindow } from '@/components/badges/BadgesEarnedWindow';
 import { Ask } from '@/components/common/Ask';
 import { KeyboardShortcutsHelp } from '@/components/common/KeyboardShortcutsHelp';
 import { MarkFeesPaidDialog } from '@/components/fees/MarkFeesPaidDialog';
@@ -61,6 +62,8 @@ const onRecord = {
 } as any;
 const program = (id: string, over: object) => ({ id, studentId: 's-long', programType: 'driver_training', status: 'active', enrollmentDate: '2026-12-01T00:00:00.000Z', hoursRequired: '6.00', completed: false, completionReason: null, withdrawnReason: null, externalDeCompleted: false, deDeliveryMode: null, completionDate: null, ...over });
 const record = (tab: 'details' | 'progress' | 'enrollments' | 'history') => <StudentModal student={onRecord} initialTab={tab} onClose={nothing} onBookLesson={nothing} onViewGuardian={nothing} canCloseOut canSeeMoney />;
+const earnedBy = (firstName: string, n: number) =>
+  ({ studentId: 's-long', firstName, hoursRequired: 6, badges: [{ badge: 'mile_one', how: 'first_lesson' }, { badge: 'cali_cruiser', how: 'half_hours' }, { badge: 'golden_ticket', how: 'all_hours' }].slice(0, n), textTo: { who: 'guardian', firstName: 'Featherstonehaugh', phone: '(555) 010-0008' } }) as any;
 const cohort = { id: 'c-long', name: 'Winter weekend class at the National City library', capacity: 20, enrolledCount: 18, status: 'scheduled', sessions: [] } as any;
 const clock = { today: '2026-12-30', minutes: 720, now: 720 } as any;
 const none = { current: null };
@@ -116,6 +119,8 @@ export const WINDOWS: Record<string, React.ReactElement> = {
   correction: <CorrectionDialog isOpen onClose={nothing} payment={payment} mode="request" />,
   arrangement: <PaymentArrangementDialog isOpen onClose={nothing} enrollmentId="e-long" current={{ enrollmentId: 'e-long', setAt: '2026-12-01T00:00:00.000Z', setBy: 'u', setByName: TEACHER, note: 'Pays $50 every month, the first Friday, until the balance is gone. '.repeat(4) }} />,
   'row-actions': <PaymentRowActionsSheet student={student} onClose={nothing} onAddPayment={nothing} onViewHistory={nothing} />,
+  badge: <BadgesEarnedWindow all={[earnedBy('Maximiliana-Alexandra', 2)]} onClose={nothing} />,
+  'badges-of-several': <BadgesEarnedWindow all={[earnedBy('Maximiliana-Alexandra', 3), { ...earnedBy('Bartholomew-Christopher', 1), studentId: 's-other' }]} onClose={nothing} />,
   shortcuts: <KeyboardShortcutsHelp isOpen onClose={nothing} />,
 };
 

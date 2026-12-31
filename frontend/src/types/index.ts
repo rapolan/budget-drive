@@ -210,6 +210,35 @@ export type RingProgress = Pick<
   'track' | 'hoursCompleted' | 'hoursRequired' | 'lessonsCompleted' | 'lessonsToDo' | 'lessonsRequired' | 'percentComplete'
 >;
 
+/** One of a student's three badges (docs/ARCHITECTURE.md §122): all the server says about it. */
+export interface StudentBadge {
+  badge: 'mile_one' | 'cali_cruiser' | 'golden_ticket';
+  earned: boolean;
+  /** The school's day, YYYY-MM-DD. null: not earned, or it can't be known. */
+  earnedOn: string | null;
+  /**
+   * Of the next one the number of lessons; `completion`: with the program, not
+   * with lessons; `later`: after the next one. null: earned, or the program is over.
+   */
+  toGo: number | 'completion' | 'later' | null;
+}
+
+export interface EarnedBadge {
+  badge: StudentBadge['badge'];
+  how: 'first_lesson' | 'second_lesson' | 'half_hours' | 'all_hours' | 'program';
+}
+
+/** What marking a lesson or a program completed earned: `badges` beside `data` in that answer, and only when there are any. */
+export interface BadgesEarned {
+  studentId: string;
+  firstName: string;
+  /** null when the program isn't counted in hours. */
+  hoursRequired: number | null;
+  badges: EarnedBadge[];
+  /** null: nobody to text, or no number. */
+  textTo: { who: 'student' | 'guardian'; firstName: string | null; phone: string } | null;
+}
+
 // A student as an INSTRUCTOR sees one (§72) - the backend's whitelist
 // (backend/src/utils/instructorStudentView.ts), for their assigned students
 // only. No email, date of birth, home address (unless it is the pickup),
@@ -1036,6 +1065,11 @@ export interface ApiResponse<T> {
   data?: T;
   error?: string;
   message?: string;
+}
+
+/** The answer of an action that can earn a badge (docs/ARCHITECTURE.md §122). */
+export interface CanEarnBadges<T> extends ApiResponse<T> {
+  badges?: BadgesEarned[];
 }
 
 export interface PaginatedResponse<T> {

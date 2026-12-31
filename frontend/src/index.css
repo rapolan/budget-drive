@@ -472,14 +472,14 @@ body {
   background-color: var(--window-strip);
 }
 /* The main button is the last one and takes the room that is left. */
-.window-buttons > button {
+.window-buttons > :is(button, a) {
   flex: 1 1 auto;
   min-height: 48px;
   font-size: 1rem;
   line-height: 1.25rem;
   font-weight: 600;
 }
-.window-buttons > button:last-child { flex-grow: 6; }
+.window-buttons > :is(button, a):last-child { flex-grow: 6; }
 .window-buttons button.bg-surface { color: var(--text-primary); }
 @media (prefers-reduced-motion: no-preference) {
   @keyframes window-in {

@@ -4929,6 +4929,27 @@ cd frontend && PGPASSWORD=<your local password> npx playwright test -c playwrigh
 3. The second instructor, after a reload. **Pass looks like:** the line is gone.
 4. The student's page in the office. **Pass looks like:** History says "Paid to" with the first instructor's name.
 
+### 2.179 Badges (feat/student-badges)
+
+See `docs/ARCHITECTURE.md` §122, Badges.
+
+```
+cd backend && TZ=UTC TEST_DATABASE_URL=... npx vitest run studentBadges apiRoutePermissions
+cd frontend && npx vitest run src/components/badges everyWindow StudentProgressCard
+```
+
+- `studentBadges`: the rule, row by row, with the day of each badge and what is to go.
+- `studentBadgesRealDb`: what each role gets, field by field, who is refused, and what marking a lesson, a program or a whole day answers, once.
+- `badgeMoment`: the window for the right action, a series, a failed save, a double press; the ready text and "Copy text".
+- `badgesOnPages`: where the card stands, and the page without it.
+
+**In a real browser**, on a local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`). It **writes**, and puts its own fake students back before each test (`student-badges-fill.sql`):
+```
+cd frontend && PGPASSWORD=<your local password> npx playwright test -c playwright.student-badges.config.ts --trace off
+```
+
+**By hand**, on a real phone: finish a student's last lesson as their instructor. **Pass looks like:** "Lesson completed" with the Golden Ticket, and "Text ..." opens Messages with the whole text, names with an apostrophe or an accent included. Nothing is sent until you send it.
+
 ---
 
 ## 3. Known issues to route around

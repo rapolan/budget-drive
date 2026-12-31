@@ -317,7 +317,7 @@ describe('One student', () => {
     await heading('Jordan Vance');
     expect(screen.getAllByRole('term').map((t) => t.textContent)).toEqual(['Permit']);
     expect(screen.queryByText('Under 18')).toBeNull();
-    expect(screen.queryByRole('heading', { level: 2 })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 2 })).toBeNull());
     expect(screen.queryByRole('link')).toBeNull();
   });
 

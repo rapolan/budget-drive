@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { ReviewQueueLesson } from '@/api/dashboard';
+import { useHoldBadges } from '@/contexts/badgeMoment';
 import { markedWords, type MarkAction } from '@/hooks/useLessonStatusActions';
 import type { SchoolClock } from '@/hooks/useSchoolClock';
 import { MarkLessonDialog, type MarkableLesson } from './MarkLessonDialog';
@@ -28,6 +29,8 @@ const noLonger = (names: string[]) =>
  * is next. Every step of marking one is MarkLessonDialog's.
  */
 export const MarkLessons: React.FC<MarkLessonsProps> = ({ lessons, waiting, readAt, left, clock, busyRef, fallbackRef, onMarked, onClose }) => {
+  // The badges they earn come together, at the end.
+  useHoldBadges();
   const [list] = useState(lessons);
   const [at, setAt] = useState(0);
   const [note, setNote] = useState('');

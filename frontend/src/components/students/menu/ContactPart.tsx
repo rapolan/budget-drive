@@ -1,9 +1,10 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useId, useState } from 'react';
 import { Check, Copy, Mail, MessageCircle, Phone, type LucideIcon } from 'lucide-react';
 import type { OverviewStudent } from '@/api/students';
 import { Button } from '@/components/common/Button';
 import { LoadError } from '@/components/home/ListCard';
 import { useContacts, type Person } from '@/components/students/overview/useContacts';
+import { useCopy } from '@/hooks/useCopy';
 import { digits } from '@/utils/people';
 import { ignoreSecondTap } from '@/utils/secondTap';
 
@@ -17,28 +18,10 @@ const WAYS: Record<Way, { icon: LucideIcon; of: 'phone' | 'email'; what: string;
 const FOCUS = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface';
 const FILLED = `flex shrink-0 items-center justify-center rounded-full bg-primary font-semibold text-surface hover:brightness-90 ${FOCUS}`;
 
-/** Offices with a desk phone copy the number, or dial it by hand. */
-const useCopy = (words: string) => {
-  const [state, setState] = useState<'copied' | 'refused' | null>(null);
-  useEffect(() => {
-    if (state !== 'copied') return;
-    const over = setTimeout(() => setState(null), 2500);
-    return () => clearTimeout(over);
-  }, [state]);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(words);
-      setState('copied');
-    } catch {
-      setState('refused');
-    }
-  };
-  return { state, copy };
-};
-
 const PersonRow: React.FC<{ person: Person; shownName: string; way: Way; wide: boolean }> = ({ person, shownName, way, wide }) => {
   const { icon: Icon, of, what, href } = WAYS[way];
   const to = person[of];
+  // Offices with a desk phone copy the number, or dial it by hand.
   const { state, copy } = useCopy(to ?? '');
   const link = to && (
     <a href={href(to)} aria-label={`${way} ${person.name}`} className={`${FILLED} ${wide ? 'min-h-[40px] gap-1.5 px-3.5 text-sm' : 'h-[46px] w-[46px]'}`}>

@@ -9,6 +9,7 @@ import * as studentService from '../services/studentService';
 import * as studentContactService from '../services/studentContactService';
 import * as studentOverviewService from '../services/studentOverviewService';
 import * as pageNumbersService from '../services/pageNumbersService';
+import * as studentBadgeService from '../services/studentBadgeService';
 import * as studentGuardianService from '../services/studentGuardianService';
 import * as enrollmentService from '../services/enrollmentService';
 import * as paymentReportingService from '../services/paymentReportingService';
@@ -244,6 +245,28 @@ export const getStudent = asyncHandler(async (req: Request, res: Response) => {
     success: true,
     data: lessonMinutes !== undefined && student.progress ? { ...student, progress: withLessonsOfLength(student.progress, Number(lessonMinutes)) } : student,
   });
+});
+
+/**
+ * @route   GET /api/v1/students/:id/badges
+ * @desc    Mile One, Cali Cruiser and the Golden Ticket (docs/ARCHITECTURE.md
+ *          §122): of each which one, earned or not, the day and what is to go.
+ *          An empty list for driver education only.
+ * @access  Private (whoever may open the student: the same rule as getStudent)
+ */
+export const getStudentBadges = asyncHandler(async (req: Request, res: Response) => {
+  const tenantId = getTenantId(req);
+  const { id } = req.params;
+  if (req.user?.role === 'instructor') {
+    const student = await studentService.getStudentById(id, tenantId);
+    if (!student) throw new AppError('Student not found', 404);
+    if (!isAssignedInstructor(student, req.user.instructorId)) {
+      throw new AppError('Access denied: You can only view your own assigned students', 403);
+    }
+  }
+  const badges = await studentBadgeService.getStudentBadges(tenantId, id);
+  if (!badges) throw new AppError('Student not found', 404);
+  res.json({ success: true, data: badges });
 });
 
 /**

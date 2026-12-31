@@ -1,7 +1,7 @@
 import React from 'react';
 import { Clock, AlertCircle } from 'lucide-react';
-import type { Student, Lesson, OtherSchoolHours } from '@/types';
-import { AchievementBadges } from './AchievementBadges';
+import type { Student, Lesson, OtherSchoolHours, StudentBadge } from '@/types';
+import { Badges } from '@/components/badges/Badges';
 import { hoursLine, hoursWords, lessonsLine } from '@/utils/drivingHours';
 import { formatHours } from '@/utils/formatHours';
 import { proofOf, whereWords } from '@/utils/hoursElsewhere';
@@ -13,9 +13,11 @@ interface StudentProgressCardProps {
   /** Hours from another school (§123): read only here, so that the hours add up. */
   elsewhere: OtherSchoolHours[];
   today: string;
+  /** Absent: there are none, or they didn't load. */
+  badges?: StudentBadge[];
 }
 
-export const StudentProgressCard: React.FC<StudentProgressCardProps> = ({ student, lessons, elsewhere, today }) => {
+export const StudentProgressCard: React.FC<StudentProgressCardProps> = ({ student, lessons, elsewhere, today, badges }) => {
   const progress = student.progress;
 
   // Lesson-count stats (Completed/Scheduled/Total) are a plain count of the
@@ -122,10 +124,12 @@ export const StudentProgressCard: React.FC<StudentProgressCardProps> = ({ studen
         </div>
       </div>
 
-      {/* Achievement Badges - a rewards display, not a progress readout (no
-          percentage here; see the Training Progress bar above for that).
-          Same three badges regardless of track/age. */}
-      <AchievementBadges lessonsCompleted={completedLessons} />
+      {badges && badges.length > 0 && (
+        <div>
+          <h3 className="mb-3 text-sm font-medium text-tx-secondary">Badges</h3>
+          <Badges badges={badges} today={today} />
+        </div>
+      )}
 
       {/* Next Lesson Indicator */}
       {scheduledLessons > 0 && (

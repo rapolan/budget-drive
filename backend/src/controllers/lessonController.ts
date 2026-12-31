@@ -10,6 +10,7 @@ import * as lessonService from '../services/lessonService';
 import * as lessonNoteVersions from '../services/lessonNoteVersions';
 import type { NoteRemovalReason } from '../services/lessonNoteVersions';
 import * as pageNumbersService from '../services/pageNumbersService';
+import { badgesEarnedByLesson } from '../services/studentBadgeService';
 import * as studentService from '../services/studentService';
 import { isAssignedInstructor } from '../utils/instructorStudentView';
 import type { CancelReason } from '../utils/cancelReasons';
@@ -502,7 +503,8 @@ export const completeLesson = asyncHandler(async (req: Request, res: Response) =
     return;
   }
 
-  let lesson = await lessonService.completeLesson(id, tenantId, userId, allowCorrection, waiveFeeAs);
+  const { lesson: marked, changed } = await lessonService.completeLessonOnce(id, tenantId, userId, allowCorrection, waiveFeeAs);
+  let lesson = marked;
 
   if (isInstructor && instructorNote != null) {
     const saved = await lessonService.writeInstructorNote(
@@ -514,9 +516,11 @@ export const completeLesson = asyncHandler(async (req: Request, res: Response) =
     lesson = { ...lesson, instructorNote: saved.instructorNote, instructorNoteUpdatedAt: saved.instructorNoteUpdatedAt };
   }
 
+  const badges = changed ? await badgesEarnedByLesson(tenantId, lesson) : [];
   res.json({
     success: true,
     data: lessonForCaller(req, lesson),
+    ...(badges.length > 0 && { badges }),
     message: 'Lesson marked as completed',
   });
 });

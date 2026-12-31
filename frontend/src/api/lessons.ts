@@ -4,6 +4,7 @@ import type {
   Lesson,
   CreateLessonInput,
   ApiResponse,
+  CanEarnBadges,
   BookedLesson,
   BookedSeveral,
   CreateSeveralLessonsInput,
@@ -151,7 +152,7 @@ export const lessonsApi = {
       ...(instructorNote !== undefined && { instructorNote }),
       ...(waiveFee !== undefined && { waiveFee }),
     };
-    const response = await apiClient.post<ApiResponse<Lesson>>(`/lessons/${id}/complete`, body);
+    const response = await apiClient.post<CanEarnBadges<Lesson>>(`/lessons/${id}/complete`, body);
     return response.data;
   },
 

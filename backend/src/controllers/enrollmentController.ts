@@ -8,6 +8,7 @@
 
 import { Request, Response } from 'express';
 import { asyncHandler, AppError } from '../middleware/errorHandler';
+import { badgesEarnedByProgram } from '../services/studentBadgeService';
 import * as enrollmentService from '../services/enrollmentService';
 import * as studentService from '../services/studentService';
 import * as transcriptService from '../services/transcriptService';
@@ -76,9 +77,11 @@ export const completeEnrollment = asyncHandler(async (req: Request, res: Respons
 
   const { enrollment, alreadyComplete } = await enrollmentService.markEnrollmentCompleted(id, tenantId, req.body, userId);
 
+  const badges = alreadyComplete ? [] : await badgesEarnedByProgram(tenantId, enrollment);
   res.json({
     success: true,
     data: enrollment,
+    ...(badges.length > 0 && { badges }),
     message: alreadyComplete ? 'Already marked complete' : 'Enrollment marked complete',
   });
 });

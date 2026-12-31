@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { studentsApi } from '@/api';
 import type { OverviewStudent } from '@/api/students';
+import { BadgesCard } from '@/components/badges/BadgesCard';
 import { Button } from '@/components/common/Button';
 import { Skeleton } from '@/components/common/Skeleton';
 import { FocusTrap } from '@/components/home/FocusTrap';
@@ -344,6 +345,7 @@ const Loaded: React.FC<Pick<StudentRecordProps, 'back' | 'beside' | 'onDeleted'>
       onAddGuardian={() => openPart(student, 'contact', { addGuardian: true })}
     />
   );
+  const badges = <BadgesCard studentId={student.id} today={today} drives={Boolean(student.progress)} className={beside ? 'order-first' : ''} />;
   const attention = student.nextStep === 'call' && student.reason && (
     <AttentionLine key={JSON.stringify(student.reason)} student={student} today={today} canWrite={canWrite} onSaved={forms.say} />
   );
@@ -389,9 +391,13 @@ const Loaded: React.FC<Pick<StudentRecordProps, 'back' | 'beside' | 'onDeleted'>
             </div>
             {/* Beside the list the room there is decides, not the window. */}
             <div className={beside ? '[container-type:inline-size]' : ''}>
-              <div className={`grid items-start ${beside ? 'gap-3.5 [@container(min-width:700px)]:grid-cols-2' : 'grid-cols-[minmax(0,5fr)_minmax(0,4fr)] gap-4'}`}>
+              <div className={`${beside ? 'flex flex-col gap-3.5 [@container(min-width:700px)]:grid [@container(min-width:700px)]:grid-cols-2 [@container(min-width:700px)]:items-start' : 'grid grid-cols-[minmax(0,5fr)_minmax(0,4fr)] items-start gap-4'}`}>
                 <div className="min-w-0 space-y-3.5">{shown.filter((part) => !RIGHT.includes(part)).map(card)}</div>
-                <div className="min-w-0 space-y-3.5">{RIGHT.map(card)}</div>
+                {/* In one column it has no box of its own, and the badges are right under the answers. */}
+                <div className={beside ? 'contents min-w-0 flex-col gap-3.5 [@container(min-width:700px)]:flex' : 'min-w-0 space-y-3.5'}>
+                  {badges}
+                  {RIGHT.map(card)}
+                </div>
               </div>
             </div>
           </div>
@@ -404,6 +410,7 @@ const Loaded: React.FC<Pick<StudentRecordProps, 'back' | 'beside' | 'onDeleted'>
             {who}
             {attention}
             <div className="page-card">{answers}</div>
+            {badges}
             <ul aria-label={`More about ${name}`} className="page-card divide-y divide-edge">
               {shown.map((part) => (
                 <li key={part}>
