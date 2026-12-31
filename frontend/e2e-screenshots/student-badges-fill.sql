@@ -35,7 +35,7 @@ insert into student_guardians (tenant_id, student_id, guardian_id, relationship,
 insert into enrollments (tenant_id, student_id, program_type, status, hours_required, enrollment_date)
  select :'tenant', id, 'driver_training', 'active', 6, today - 40 from s, d where not exists (select 1 from enrollments e where e.student_id=s.id);
 -- Back to the start, on every run.
-update enrollments e set status='active', completed=false, completed_at=null, completion_reason=null, assigned_instructor_id=i.id from s, instructors i where e.student_id=s.id and i.tenant_id=:'tenant' and i.email='tina.badges@example.com';
+update enrollments e set status='active', completed=false, completed_at=null, completion_reason=null, assigned_instructor_id=null from s where e.student_id=s.id;
 delete from fee_flags using s where student_id=s.id;
 delete from lessons l using enrollments e, s where l.enrollment_id=e.id and e.student_id=s.id;
 insert into lessons (tenant_id, instructor_id, enrollment_id, date, start_time, end_time, duration, lesson_type, cost, status)

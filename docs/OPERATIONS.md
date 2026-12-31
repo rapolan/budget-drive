@@ -1017,7 +1017,7 @@ Staging follows `main` like production, so a merge deploys to both. To try a pul
 **TEST or LIVE?** The practice copy always has a **yellow "TEST ENVIRONMENT — practice data only" bar** at the top and **[TEST]** at the start of the tab title. The live app has neither. Practice addresses end in the staging address you were given; the live app is `budget-drive-production.up.railway.app`. If you don't see the yellow bar, **stop: you are in the live app.** Practice students are made up (Ava Thompson, Ben Ortiz, ...) and every email ends in `@example.test`. No email or text is ever sent from the practice copy.
 
 **Office (owner, admin, staff)** — try these:
-1. Book a lesson for **Kai Patel** (new student, nothing booked yet).
+1. Book a lesson for **Kai Patel** (new student, nothing booked yet). Then sign in as that instructor: Kai is in **Students**.
 2. Take a payment from Kai, then print the receipt.
 3. Find **Ben Ortiz**: he owes money. Take a payment for what he owes.
 4. **Chloe Park** has paid ahead: find where her credit shows.

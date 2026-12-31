@@ -240,8 +240,8 @@ export interface BadgesEarned {
 }
 
 // A student as an INSTRUCTOR sees one (§72) - the backend's whitelist
-// (backend/src/utils/instructorStudentView.ts), for their assigned students
-// only. No email, date of birth, home address (unless it is the pickup),
+// (backend/src/utils/instructorStudentView.ts), for the students they teach
+// or taught in the last 12 months (§28) only. No email, date of birth, home address (unless it is the pickup),
 // permit number, office note or money.
 export type InstructorPermitStatus = 'none' | 'valid' | 'expiring' | 'expired';
 export interface InstructorStudent {
@@ -251,15 +251,20 @@ export interface InstructorStudent {
   lastName: string | null;
   phone: string | null;
   pickupAddress: { line1: string | null; line2: string | null; city: string | null; state: string | null; zipCode: string | null } | null;
-  permitStatus: InstructorPermitStatus;
+  permitStatus: InstructorPermitStatus | null; // null when contactOpen is false
   permitExpiration: string | null; // YYYY-MM-DD
   isMinor: boolean | null; // null = no date of birth on file
   primaryGuardian: { firstName: string | null; lastName: string | null; phone: string | null } | null;
   progress: StudentProgress | null;
   activeEnrollment: { id: string; programType: string; status: string } | null;
   enrollments: { id: string; studentId: string | null; programType: string; status: string; assignedInstructorId: string | null; progress: StudentProgress | null }[];
-  // The last completed lesson's after-lesson note (school-local date).
+  // The last completed lesson's after-lesson note (school-local date); of a
+  // past student only the instructor's own.
   lastLessonNote: { date: string; note: string } | null;
+  /** YYYY-MM-DD of the last driving lesson this instructor taught them. */
+  lastLessonWithYou: string | null;
+  /** false: more than 90 days ago, so the server sent no phone, guardian, pickup address or permit. */
+  contactOpen: boolean;
 }
 
 export interface Student {

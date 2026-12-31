@@ -446,11 +446,11 @@ describe('real-Postgres: roles model (feat/roles-model, §72)', () => {
 
   // ---------------------------------------------------------------------
   describe('instructor view of a student (whitelist, any depth)', () => {
-    const SHOW = ['id', 'fullName', 'firstName', 'lastName', 'phone', 'pickupAddress', 'permitStatus', 'permitExpiration', 'isMinor', 'primaryGuardian', 'progress', 'activeEnrollment', 'enrollments', 'lastLessonNote'].sort();
+    const SHOW = ['id', 'fullName', 'firstName', 'lastName', 'phone', 'pickupAddress', 'permitStatus', 'permitExpiration', 'isMinor', 'primaryGuardian', 'progress', 'activeEnrollment', 'enrollments', 'lastLessonNote', 'lastLessonWithYou', 'contactOpen'].sort();
     const HIDDEN_KEYS = ['email', 'dateOfBirth', 'addressLine1', 'learnerPermitNumber', 'notes', 'emergencyContactPhone', 'emergencyContactFirstName', 'balance', 'paymentSummary', 'totalCost', 'cost', 'amount', 'hasOutstandingFee', 'outstandingFeeAmount'];
     const HIDDEN_VALUES = ['12 Home St', 'PERMIT-SECRET-1', 'OFFICE-ONLY NOTE', '2010-05-05', '555-0177', '@example.com'];
 
-    it('assigned student: exactly the SHOW fields; no email, date of birth, home address, permit number, office note or money anywhere', async () => {
+    it('their own student (a lesson booked): exactly the SHOW fields; no email, date of birth, home address, permit number, office note or money anywhere', async () => {
       if (!TEST_DATABASE_URL) return;
       for (const path of [`/students/${s.assigned.studentId}`, '/students', `/students/instructor/${s.mine}`]) {
         const res = await call('get', path, s.instructorUser, 'instructor');
@@ -474,7 +474,7 @@ describe('real-Postgres: roles model (feat/roles-model, §72)', () => {
         expect(HIDDEN_VALUES.filter((v) => amyText.includes(v)), path).toEqual([]);
         const body = JSON.stringify(res.body);
         expect(['PERMIT-SECRET-1', 'OFFICE-ONLY NOTE', '2010-05-05', '555-0177', '@example.com'].filter((v) => body.includes(v)), path).toEqual([]);
-        // Only their assigned students are listed.
+        // Only their own students are listed.
         expect(body, path).not.toContain('Uma Unassigned');
       }
     });
@@ -495,7 +495,7 @@ describe('real-Postgres: roles model (feat/roles-model, §72)', () => {
       expect(Object.keys(enrollments.body.data[0]).sort()).toEqual(['assignedInstructorId', 'id', 'programType', 'progress', 'status', 'studentId']);
     });
 
-    it('an unassigned student: 403 on the record, guardians and enrollments', async () => {
+    it('a student they don\'t teach: 403 on the record, guardians and enrollments', async () => {
       if (!TEST_DATABASE_URL) return;
       for (const path of [`/students/${s.unassigned.studentId}`, `/students/${s.unassigned.studentId}/guardians`, `/students/${s.unassigned.studentId}/enrollments`]) {
         const res = await call('get', path, s.instructorUser, 'instructor');

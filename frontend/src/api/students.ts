@@ -291,12 +291,9 @@ export const studentsApi = {
     return response.data;
   },
 
-  // This instructor's own assigned students (via their active
-  // driver_training enrollment). For an instructor-role caller this is
-  // ownership-checked server-side and never includes payment/balance
-  // fields. `includeHistory` widens the result to every enrollment status
-  // ever assigned to this instructor, not just active - powers the
-  // instructor My Students page's History tab.
+  // For the office: the students assigned to an instructor (via their active
+  // driver_training enrollment); `includeHistory` widens it to every
+  // enrollment status. An instructor gets another answer, below.
   getByInstructor: async (instructorId: string, options?: { includeHistory?: boolean }) => {
     const qs = options?.includeHistory ? '?includeHistory=true' : '';
     const response = await apiClient.get<ApiResponse<Student[]>>(`/students/instructor/${instructorId}${qs}`);
@@ -304,7 +301,9 @@ export const studentsApi = {
   },
 
   // The same endpoint called BY the instructor themself: the server sends
-  // the instructor's whitelisted view (§72), not a full Student.
+  // the instructor's whitelisted view (§72), not a full Student, of the
+  // students they teach (§28); with `includeHistory` their past students,
+  // the last 12 months, and nobody who is in the first list.
   getMyStudentsAsInstructor: async (instructorId: string, options?: { includeHistory?: boolean }) => {
     const qs = options?.includeHistory ? '?includeHistory=true' : '';
     const response = await apiClient.get<ApiResponse<InstructorStudent[]>>(`/students/instructor/${instructorId}${qs}`);

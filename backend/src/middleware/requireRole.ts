@@ -70,7 +70,7 @@ export const requireRole = (...roles: UserRole[]): RoleRuleMiddleware => {
 
 /**
  * Every role that can sign in. For a route instructors may call, the
- * controller then narrows an instructor to their own assigned students and
+ * controller then narrows an instructor to their own students (§28) and
  * strips money (studentController).
  */
 export const ANY_ROLE: readonly UserRole[] = ['owner', 'admin', 'staff', 'viewer', 'instructor'];

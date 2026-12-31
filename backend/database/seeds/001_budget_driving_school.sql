@@ -285,66 +285,68 @@ INSERT INTO student_guardians (id, tenant_id, student_id, guardian_id, relations
 -- =====================================================
 -- ENROLLMENTS - one driver_training enrollment per student, hours_required
 -- = 6 (the California behind-the-wheel minimum this tenant uses).
+-- No assigned_instructor_id, as in the app: who teaches a student is said by
+-- the lessons below (docs/ARCHITECTURE.md §28).
 -- =====================================================
 
 INSERT INTO enrollments (
     id, tenant_id, student_id, program_type, status, enrollment_date,
-    hours_required, license_type, assigned_instructor_id,
+    hours_required, license_type,
     completed, completed_at, completion_reason,
     withdrawn_at, withdrawn_reason
 ) VALUES
 (
     '40000000-0000-0000-0000-000000000001', '55654b9d-6d7f-46e0-ade2-be606abfe00a', '20000000-0000-0000-0000-000000000001',
     'driver_training', 'active', CURRENT_DATE - INTERVAL '2 days',
-    6.0, 'car', '10000000-0000-0000-0000-00000000000a',
+    6.0, 'car',
     false, NULL, NULL, NULL, NULL
 ),
 (
     '40000000-0000-0000-0000-000000000002', '55654b9d-6d7f-46e0-ade2-be606abfe00a', '20000000-0000-0000-0000-000000000002',
     'driver_training', 'active', CURRENT_DATE - INTERVAL '1 days',
-    6.0, 'car', '10000000-0000-0000-0000-00000000000b',
+    6.0, 'car',
     false, NULL, NULL, NULL, NULL
 ),
 (
     '40000000-0000-0000-0000-000000000003', '55654b9d-6d7f-46e0-ade2-be606abfe00a', '20000000-0000-0000-0000-000000000003',
     'driver_training', 'active', CURRENT_DATE - INTERVAL '20 days',
-    6.0, 'car', '10000000-0000-0000-0000-00000000000a',
+    6.0, 'car',
     false, NULL, NULL, NULL, NULL
 ),
 (
     '40000000-0000-0000-0000-000000000004', '55654b9d-6d7f-46e0-ade2-be606abfe00a', '20000000-0000-0000-0000-000000000004',
     'driver_training', 'active', CURRENT_DATE - INTERVAL '35 days',
-    6.0, 'car', '10000000-0000-0000-0000-00000000000c',
+    6.0, 'car',
     false, NULL, NULL, NULL, NULL
 ),
 (
     '40000000-0000-0000-0000-000000000005', '55654b9d-6d7f-46e0-ade2-be606abfe00a', '20000000-0000-0000-0000-000000000005',
     'driver_training', 'completed', CURRENT_DATE - INTERVAL '60 days',
-    6.0, 'car', '10000000-0000-0000-0000-00000000000a',
+    6.0, 'car',
     true, CURRENT_DATE - INTERVAL '10 days', 'All required hours completed', NULL, NULL
 ),
 (
     '40000000-0000-0000-0000-000000000006', '55654b9d-6d7f-46e0-ade2-be606abfe00a', '20000000-0000-0000-0000-000000000006',
     'driver_training', 'withdrawn', CURRENT_DATE - INTERVAL '40 days',
-    6.0, 'car', '10000000-0000-0000-0000-00000000000c',
+    6.0, 'car',
     false, NULL, NULL, CURRENT_DATE - INTERVAL '5 days', 'Moved out of state'
 ),
 (
     '40000000-0000-0000-0000-000000000007', '55654b9d-6d7f-46e0-ade2-be606abfe00a', '20000000-0000-0000-0000-000000000007',
     'driver_training', 'active', CURRENT_DATE - INTERVAL '15 days',
-    6.0, 'car', '10000000-0000-0000-0000-00000000000b',
+    6.0, 'car',
     false, NULL, NULL, NULL, NULL
 ),
 (
     '40000000-0000-0000-0000-000000000008', '55654b9d-6d7f-46e0-ade2-be606abfe00a', '20000000-0000-0000-0000-000000000008',
     'driver_training', 'active', CURRENT_DATE - INTERVAL '25 days',
-    6.0, 'car', '10000000-0000-0000-0000-00000000000a',
+    6.0, 'car',
     false, NULL, NULL, NULL, NULL
 ),
 (
     '40000000-0000-0000-0000-000000000009', '55654b9d-6d7f-46e0-ade2-be606abfe00a', '20000000-0000-0000-0000-000000000009',
     'driver_training', 'completed', CURRENT_DATE - INTERVAL '90 days',
-    6.0, 'car', '10000000-0000-0000-0000-00000000000b',
+    6.0, 'car',
     true, CURRENT_DATE - INTERVAL '20 days', 'Completed lesson requirement', NULL, NULL
 );
 

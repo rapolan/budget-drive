@@ -360,6 +360,8 @@ async function seed(s: PracticeSettings, password: string): Promise<SeedSummary>
   };
 
   const instructors: Record<'maria' | 'james' | 'priya', string> = { maria: '', james: '', priya: '' };
+  /** By instructor: their login. */
+  const instructorUsers: Record<string, string> = {};
   const instructorSpecs = [
     ['maria', 'Maria Lopez (TEST)', '(213) 555-0111'],
     ['james', 'James Carter (TEST)', '(213) 555-0112'],
@@ -382,6 +384,7 @@ async function seed(s: PracticeSettings, password: string): Promise<SeedSummary>
     );
     instructors[key] = instructor.id;
     const userId = await addLogin('instructor', local, fullName);
+    instructorUsers[instructor.id] = userId;
     await userService.updateUserMembership(userId, tenantId, { instructorId: instructor.id }, ownerId, 'owner');
     // Mon-Sat 7am-8pm, so "earlier today" and "later today" fit any weekday.
     await availabilityService.setInstructorSchedule(
@@ -506,6 +509,11 @@ async function seed(s: PracticeSettings, password: string): Promise<SeedSummary>
   const complete = async (lesson: { id: string } | null) => {
     if (lesson) await lessonService.completeLesson(lesson.id, tenantId, ownerId);
   };
+  /** Done, with the after-lesson note its instructor wrote (§72). */
+  const completeWithNote = async (lesson: { id: string } | null, instructorId: string, note: string) => {
+    await complete(lesson);
+    if (lesson) await lessonService.writeInstructorNote(lesson.id, tenantId, { userId: instructorUsers[instructorId], instructorId }, note);
+  };
   // Past weeks fall on a weekday-ish hour; today's lessons sit around "now".
   const { maria, james, priya } = instructors;
   const cost = s.lessonCost;
@@ -627,9 +635,28 @@ async function seed(s: PracticeSettings, password: string): Promise<SeedSummary>
     details: { amount: cost, date: today, paymentMethod: 'cash', referenceNumber: null },
   });
 
+  // An instructor's Past students (docs/ARCHITECTURE.md section 28), by the
+  // lessons they taught. Lena: finished lately, so Maria still has her phone
+  // number; James taught her once too. Milo: Maria's last lesson is more than
+  // 90 days ago, so no contact, though his program is still active. Nina: more
+  // than 12 months ago, on no instructor's list any more.
+  const lena = await minor('Lena', 'Ortega', 17);
+  await complete(await book(lena, -70, 9, maria));
+  await completeWithNote(await book(lena, -55, 9, maria), maria, 'Calm in traffic. Practise parallel parking.');
+  await completeWithNote(await book(lena, -48, 9, james), james, 'Ready for the test.');
+  await pay(lena, cost * 3, 'cash');
+  await enrollmentService.markEnrollmentCompleted(await btwEnrollment(lena), tenantId, {}, ownerId);
+  const milo = await minor('Milo', 'Hart', 16);
+  await complete(await book(milo, -130, 9, maria));
+  await completeWithNote(await book(milo, -120, 9, maria), maria, 'Good freeway merge.');
+  await pay(milo, cost * 2, 'cash');
+  const nina = await adult('Nina', 'Flores', 22);
+  await complete(await book(nina, -400, 9, maria));
+  await pay(nina, cost, 'cash');
+
   // Kai: brand new, nothing booked - practise a first booking and payment.
   await adult('Kai', 'Patel', 18);
-  say('Students: lessons earlier/later today, tomorrow, this week, past weeks; balance owed, credit, late cancel, pending refund, certificate-ready, withdrawn, refund, correction');
+  say('Students: lessons earlier/later today, tomorrow, this week, past weeks; balance owed, credit, late cancel, pending refund, certificate-ready, withdrawn, refund, correction; past students of Maria with and without contact');
 
   // ---- Certificate forms (DL 400D with instructors, DL 400B batch) --------
   const versions = async (serials: string[]) =>

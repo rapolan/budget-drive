@@ -105,7 +105,7 @@ Five roles (§72): **owner**, **admin**, **staff**, **instructor**, **viewer**. 
 - **Owner:** everything, including school settings, user management and marking certificate forms lost or stolen (§74).
 - **Admin:** the office plus money and certificate decisions (refunds, write-offs, approvals, certificate issue/void, receiving certificate stock); not school settings.
 - **Staff:** day-to-day office work; money and certificate changes are requests an owner/admin approves (§73), unless the owner turns on "Staff can issue certificates".
-- **Instructor:** their own schedule, assigned students, own fee flags and earnings, and their own certificate forms (§74), enforced server-side (§28, §69).
+- **Instructor:** their own schedule, the students they teach (§28), own fee flags and earnings, and their own certificate forms (§74), enforced server-side (§28, §69).
 - **Viewer:** read-only; no payments and no student personal fields (§70, §71); certificate stock without student data (§74).
 
 ---
@@ -663,22 +663,44 @@ An instructor had two profiles: `/my/profile` (their record, calendars) and `/pr
 
 What is sent is unchanged: complete with the note or `null`, no-show, cancel with its required reason (§71), and `allowCorrection: true` only from a lesson completed today. "Correct → Completed" is gone: it sent an empty note over the one that was there. "Didn't show up" asks in the app's own window in place of the browser's.
 
-**Who they can call.** `GET /lessons/instructor/:instructorId` gives an instructor, for their own lessons, a `contact` with each: `{ studentPhone, guardian: { firstName, lastName, phone } | null }`. Until now only the students assigned to them had a number (§72); now it goes with teaching the lesson, also when covering for a colleague.
+**Who they can call.** `GET /lessons/instructor/:instructorId` gives an instructor, for their own lessons, a `contact` with each: `{ studentPhone, guardian: { firstName, lastName, phone } | null }`. It goes with teaching the lesson, also when covering for a colleague.
 
 - A whitelist (`lessonContactForInstructor` in `utils/instructorStudentView.ts`): a new column can't slip through.
 - The main guardian only for a student under 18, in the school's time zone. No date of birth counts as under 18, as everywhere else. An adult's guardian is never sent.
-- Only while the lesson is `scheduled`, or `completed` and its note can still be edited (the same SQL, `instructorNoteWindowOpenSql`). Otherwise `contact` is `null`: cancelled, no-show, or older.
+- Only while the lesson is `scheduled`, or `completed` while the instructor's last lesson with that student is at most 90 days ago (`lessonHasContact`, "Whose students they are" below). Otherwise `contact` is `null`: cancelled, no-show, or longer ago. The pickup address and the office's booking note go with it: without `contact` they are `null` too, also in the answer to marking a lesson.
 - `getStudentsOfOwnLessons` asks for `instructor_id = the caller`, after the controller's 403 for anybody else's list. A lesson given to somebody else takes the number with it.
 - The office's answer from the same route has no `contact`; every other route is as it was.
 
-**What they know of the student (feat/note-history, agreed by Rob).** With `contact`, and within the same limits, comes `training: { progress, lastLessonNote: { date, note } | null }`, so an instructor who covers a lesson sees what the student's own instructor sees on Today: the ring, "Lesson 2 of 3" and "Last time".
+**What they know of the student (feat/note-history, agreed by Rob).** While a lesson is `scheduled`, or `completed` and its note can still be edited (`instructorNoteWindowOpenSql`), it also comes with `training: { progress, lastLessonNote: { date, note } | null }`, so an instructor who covers a lesson sees what the student's own instructor sees on Today: the ring, "Lesson 2 of 3" and "Last time".
 
 - A whitelist too (`lessonTrainingForInstructor`): of the progress only what a ring is drawn from. Still never: money, email, date of birth, permit number, the office's notes, or an older version of a note (§72).
 - The numbers are the ones of My Students (`getTrainingProgress` uses the same `attachProgress`). A lesson outside the student's current program has no ring.
-- `GET /lessons/student/:studentId/last-completed-note` ("Last time" in the lesson's window) answers a covering instructor too, when `excludeLessonId` is their own lesson of that student within the same limits (`teachesInOpenLesson`). Otherwise 403, as before.
+- `GET /lessons/student/:studentId/last-completed-note` ("Last time" in the lesson's window) answers a covering instructor too, when `excludeLessonId` is their own lesson of that student within the same limits (`openLessonStatus`). Otherwise 403, as before.
+- After a completed lesson with somebody who isn't their student now, `lastLessonNote` is only the instructor's own, as in Past students.
 - Where the student is on the instructor's roster, the page uses the roster.
 
 The page never works out by itself who may be called: it offers the numbers it got. One number is a button with the name on it, two open a small menu, a missing one isn't offered. Directions is a link to Google Maps with the pickup address, which a phone opens in its maps app; no key.
+
+### Whose students they are (fix/instructor-students-by-lessons)
+
+By the lessons they teach. One place decides it, for every answer to an instructor: `backend/src/services/instructorStudents.ts`. Until then it went by `enrollments.assigned_instructor_id`, which no screen sets, so both lists were empty. That column stays for what else uses it (the instructor suggested on a certificate, §13, and the office's own list of an instructor's students), and decides nothing about what an instructor sees.
+
+"Last lesson" is this instructor's latest `completed` driving lesson with the student (`countsAsDrivingSql`), in this school. Days are the school's own (§7), both ends included.
+
+| | Who | Phone, guardian, pickup address, permit |
+|---|---|---|
+| **Students** | An active behind-the-wheel program, and a lesson booked with them (also one that is over and not marked) or a last lesson at most 90 days ago | Yes |
+| **Past students** | Not in Students, and a last lesson at most 12 months (365 days) ago | While the last lesson is at most 90 days ago |
+| **Older** | On no list. The page, guardians, enrollments, badges and last note are refused as for a stranger. The office keeps everything | No |
+
+- **Once is enough,** also as a substitute. Cancelled lessons and no-shows don't count. A corrected lesson, or one given to somebody else, takes the student with it, because nothing is stored: it is worked out from the lessons on every request.
+- **Two instructors** can both have the same student, each by their own lessons.
+- `GET /students/instructor/:id` answers an instructor with Students, and with `includeHistory=true` with Past students, newest last lesson first. `GET /students` is of Students, `/students/:id`, `/enrollments`, `/badges` of both, `/overview` of Students only. The office's answers are as they were.
+- Each student has `lastLessonWithYou` (a day, or `null`) and `contactOpen`. When that is `false` the four are `null`, and `/students/:id/guardians` is 403.
+- **The last note** is the newest one of any instructor for Students, and only the instructor's own for Past students.
+- One query finds everyone (`getStandings`), whatever their number; `idx_lessons_instructor` serves it.
+- An unpaid fee owed to the instructor keeps its phone number while it is unpaid (§72), on a list or not.
+- **Calendars.** In the calendar link ("Other calendar apps", §7) a cancelled lesson and a no-show have no phone, guardian, pickup or notes. Google Calendar events (§29) are unchanged.
 
 ### Students, and one student (feat/instructor-students)
 
@@ -687,14 +709,16 @@ The page never works out by itself who may be called: it offers the numbers it g
 | Address | Shows |
 |---|---|
 | `/my/students` | Fees owed to them (§72), "Your students", a link to Past students |
-| `/my/students/past` | Everyone ever assigned, today's students included: what History showed |
+| `/my/students/past` | Those they taught in the last 12 months who aren't in Students, each with "Last lesson with you Dec 12" |
 | `/my/students/:id` | One student |
 
 - **Badges** (§122) are a card under the progress, on every width.
+- **Lessons with you** (`LessonsWithYou.tsx`) comes after it: day, time and hours of this instructor's completed driving lessons, newest first, the latest five and then "All lessons". They come from the lessons that are loaded anyway.
+- **More than 90 days ago** the contact card is one line, "Ask the office for contact details."; the student isn't said to be under 18 either. A past student's note is headed "Your last note", and nothing is "to go" with this instructor.
 - **From 1024px** a list has the student beside it (`side-by-side`, §115). At `/my/students` that is the first one, without changing the address.
-- **A student is found in what the lists have, and never asked for by id.** Not among today's students: the page asks for the list with history, as Past students does. Not there either: "This student isn't on your list". So the id of a colleague's student shows nothing, and the server isn't asked about it. If a list failed to load, the page says that instead.
+- **A student is found in what the lists have, and never asked for by id.** Not among today's students: the page asks for the past ones, as Past students does. Not there either: "This student isn't on your list". So the id of a colleague's student shows nothing, and the server isn't asked about it. If a list failed to load, the page says that instead.
 - **The requests are those of before,** plus `GET /lessons/instructor/:id`, the same one as Today and with the same query key.
-- **The next lesson** is the first of the instructor's own `scheduled` lessons that hasn't ended. The server doesn't tell them about a colleague's lesson, so without one it says "No lesson with you booked". If the lessons didn't load, nothing is said. Past students has no line about lessons, as before.
+- **The next lesson** is the first of the instructor's own `scheduled` lessons that hasn't ended. The server doesn't tell them about a colleague's lesson, so without one it says "No lesson with you booked". If the lessons didn't load, nothing is said. A past student has the last lesson with them in its place.
 - **An adult's number of lessons is no goal** (§122): every driving lesson that wasn't cancelled counts, a no-show too. So it says "2 of 3 lessons done", never "1 to go".
 - **Call** follows the rule of Today above. If only the guardian has a number, the button says "Call guardian".
 - **A program** has a line only when it is something other than a current behind-the-wheel one: "Driver education", "Behind the wheel, completed".
@@ -2618,7 +2642,7 @@ Two student routes gave instructors data they must not have. Fixed in `studentCo
 | Route | Before | After |
 |---|---|---|
 | `GET /students/status/:status` | No role handling: an instructor got every student with that enrollment status, money included. Nothing called it (the frontend's `studentsApi.getByStatus` was never used). | **Removed**, with its handler, `studentService.getStudentsByStatus`, its tenant-isolation unit test and the unused frontend API function. The path now answers 404. |
-| `GET /students/:id/enrollments` | Any instructor could read any student's enrollments, with price (`totalCost`), balance (`paymentSummary`) and the payment arrangement. | **Instructors:** only students they are assigned to (at least one enrollment names them; an instructor login not linked to an instructor record is assigned to no one), otherwise **403**, the same as `GET /students/:id`. The response has no `totalCost`, `paymentSummary` or `paymentArrangement*` (`enrollmentWithoutMoney`). **Owner, admin and staff:** unchanged. Another school's student id is 404 for every role. |
+| `GET /students/:id/enrollments` | Any instructor could read any student's enrollments, with price (`totalCost`), balance (`paymentSummary`) and the payment arrangement. | **Instructors:** only their own students (by the lessons they teach, §28; an instructor login not linked to an instructor record has none), otherwise **403**, the same as `GET /students/:id`. The response has no `totalCost`, `paymentSummary` or `paymentArrangement*` (`enrollmentWithoutMoney`). **Owner, admin and staff:** unchanged. Another school's student id is 404 for every role. |
 
 The instructor's own screens (Today, My Students, Profile) never call either route; they use `GET /students/instructor/:id` and lessons. A click-through confirms they are unchanged.
 
@@ -2650,13 +2674,13 @@ See TESTING.md §2.101.
 
 ## 69. Instructor permissions: deny by default on /students (fix/instructor-permissions)
 
-**Rule.** An instructor sees only the students assigned to them, never money, and changes no student, guardian, enrollment, archive or fee record. Owner, admin and staff are unchanged. Everything stays tenant-scoped: another school's id is still 404.
+**Rule.** An instructor sees only their own students (by the lessons they teach, §28), never money, and changes no student, guardian, enrollment, archive or fee record. Owner, admin and staff are unchanged. Everything stays tenant-scoped: another school's id is still 404.
 
 **Mechanism (`middleware/requireRole.ts`).**
 
 - `requireRole(...roles)` now returns a middleware tagged with `allowedRoles`, so a test can read each route's rule from the router.
 - `NOT_INSTRUCTOR` = owner, admin, staff, viewer. A route gated with `requireRole(...NOT_INSTRUCTOR)` refuses an instructor with **403 before any handler runs**, so nothing is written.
-- `allowAnyRole()` is the explicit "every signed-in role" rule for the five reads instructors may call. It makes no database query; `authenticate()` has already loaded the current role. The controller then narrows an instructor to their own assigned students and strips money.
+- `allowAnyRole()` is the explicit "every signed-in role" rule for the five reads instructors may call. It makes no database query; `authenticate()` has already loaded the current role. The controller then narrows an instructor to their own students (§28) and strips money.
 - **Deny by default:** `studentRoutePermissions.test.ts` walks every route the running app registers. It fails CI if any `/students*` route has no rule, or a rule placed after the handler. It also fails if instructors can reach any `/students*` route outside the five reads in the table below. A route added later without a rule fails CI.
 - **Viewer is unchanged.** It is in `NOT_INSTRUCTOR`, so it keeps whatever it could do before, writes included. Tightening viewer is a separate decision. *(Superseded by §70: viewer is now read-only, and the meta-test, renamed `apiRoutePermissions.test.ts`, covers every router.)*
 
@@ -2674,7 +2698,7 @@ See TESTING.md §2.101.
 | `POST /students/:studentId/fee-flags/mark-paid`, `POST /fee-flags/:id/waive`, `POST /fee-flags/:id/record-payment` | allowed | 403 |
 | `GET /students/archive`, `/archive-held`, `/archive-worklist` | the whole school's lists | 403 |
 | `GET /students/:studentId/fee-flags` | any student's fee amounts | 403 |
-| `GET /students/:id/guardians` | any student's guardians | own assigned students only, else 403; another school's student 404 |
+| `GET /students/:id/guardians` | any student's guardians | own students only (§28), and not when the last lesson is more than 90 days ago, else 403; another school's student 404 |
 | `GET /students`, `GET /students/:id` (and `/students/instructor/:id`, `/students/:id/enrollments`) | `totalCost` and `paymentArrangement{SetAt,SetBy,SetByName,Note}` on `activeEnrollment` and `enrollments[]` | none of those, at any depth (`enrollmentWithoutMoney`, `withoutMoney`) |
 
 **Instructor screens make no blocked call.** My Schedule, lesson details, My Students (Active and History), and My Profile only read: `/auth/me`, `/tenant/*`, `/instructors/me`, `/lessons/instructor/:id`, `/students/instructor/:id`, and the calendar feed and Google status. Their writes are lesson complete, no-show and cancel, calendar feed setup, Google connect, and logout. None is on the list above.
@@ -2693,7 +2717,7 @@ See TESTING.md §2.102.
 **Rule.**
 
 - **Owner, admin, staff:** unchanged.
-- **Instructor:** reaches only what an instructor screen calls. Those routes are narrowed to their own lessons, their assigned students, and their own profile, calendar feed and Google connection, with no money at any depth. Everything else is 403 before any handler runs, so nothing changes.
+- **Instructor:** reaches only what an instructor screen calls. Those routes are narrowed to their own lessons, their own students (§28), and their own profile, calendar feed and Google connection, with no money at any depth. Everything else is 403 before any handler runs, so nothing changes.
 - **Viewer:** read-only. Every write is 403 and the database is unchanged. The exceptions are their own account (log out, own name and phone, own password) and four booking-check POSTs that compute and change nothing. Viewer still reads what it read before, money included.
 - Everything stays tenant-scoped: another school's id is still 404.
 
@@ -2853,14 +2877,14 @@ The five roles, each enforced per route (`requireRole` / `allowRoles` on the rou
 | Owner | Everything. Only the owner changes school settings (`PUT /tenant/settings`), finishes onboarding (`POST /onboarding/complete`), and creates, changes, suspends, removes or invites an owner or admin. | Remove or demote the last active owner (unchanged). |
 | Admin | Everything else: users below admin, instructors (incl. pay, create/delete, service areas), waivers, refunds/write-offs, undo "Paid to instructor", certificate issue/void, payment edits, treasury reads, availability settings, notification test/retry. | Settings/billing/onboarding; anything on an owner's or another admin's account (change, suspend, reset password, resend invite, remove); inviting or promoting to admin. 403, nothing written. |
 | Staff | Students, enrollments, booking, cancels, payments taken, per-student fees (`/students/:id/fee-flags`, history, Mark paid), vehicles, classroom, certificate reads and prepare, instructor contact/schedule/availability. | Users (`/users` → 403), settings, onboarding, instructor pay fields/create/delete/service areas, `GET /instructors/:id/fee-flags`, earnings, waivers, refunds, write-offs, undo, certificate issue/void, payment edit/delete, treasury. (Waivers and refunds become "request" in PR D.) |
-| Instructor | Own lessons only: complete (with an optional after-lesson note), no-show, cancel (with reason, §71). Students on their own roster: the whitelisted view below. Their own fees: read, and "Paid to me". What to collect for a colleague, with their own lessons: read only. | Any other money, any other instructor's lessons or list of fees, an unassigned student's record (403). |
+| Instructor | Own lessons only: complete (with an optional after-lesson note), no-show, cancel (with reason, §71). Students on their own roster: the whitelisted view below. Their own fees: read, and "Paid to me". What to collect for a colleague, with their own lessons: read only. | Any other money, any other instructor's lessons or list of fees, the record of a student who isn't theirs (§28; 403). |
 | Viewer | Read-only, unchanged from §70/§71. | Every write except their own account. |
 
 **Instructor's view of a student** (`utils/instructorStudentView.ts`, applied at any depth, including guardians and enrollments):
 
-- **Shown:** name, phone, pickup address (the home address only when it *is* the pickup), permit status and expiry, minor flag, primary guardian's name and phone, training progress, the last completed lesson's after-lesson note (the newest version only).
+- **Shown:** name, phone, pickup address (the home address only when it *is* the pickup), permit status and expiry, minor flag, primary guardian's name and phone, training progress, the last completed lesson's after-lesson note (the newest version only; of a past student only their own), the day of their last lesson with the student. More than 90 days after it: no phone, pickup address, permit or guardian (§28).
 - **Hidden:** email, date of birth, home address, permit number, the office's `students.notes`, all money.
-- An unassigned student → 403 on the record, guardians and enrollments.
+- A student who isn't theirs by the lessons they teach (§28) → 403 on the record, guardians and enrollments.
 
 **Fee flags.**
 
@@ -2902,10 +2926,10 @@ The five roles, each enforced per route (`requireRole` / `allowRoles` on the rou
 - **Since feat/instructor-students (§28) the page is called Students.** On top, only what is still owed: "Diego Fuentes owes you $50", "No-show, Dec 21", the phone and "Paid to me". The settled ones of the next line are behind "Settled fees", at the bottom, with the same facts. A student's own page has their fees with "Paid to me" and the fee history. Undo is still only the owner's and an admin's, on the student's page in the office.
 - **My Students → "Owed to you"** (top of the page), until then: every fee owed to the instructor, outstanding first. Each row: name, lesson date, fee type, amount, status, the phone while outstanding, and "Paid to me" while outstanding. Nothing else about the student and no link to their record; an off-roster student (a substitute lesson, an unassigned enrollment) stays 403. Settled rows read "Paid to you Dec 5 (Zelle)", "Waived Dec 4", "Cleared (assumed paid)".
 - **My Students roster rows,** until then: "Owes you $50 - late cancel, Dec 3" under the name; expanded, each outstanding fee with "Paid to me", then that student's fee history.
-- **Since feat/instructor-today (§28):** for a lesson they teach, also one they only cover, an instructor gets the student's phone, and for a student under 18 the main guardian's name and phone. Since feat/note-history also that student's last after-lesson note with its date, and the hours done and needed. Nothing else about a student who isn't assigned to them.
+- **Since feat/instructor-today (§28):** for a lesson they teach, also one they only cover, an instructor gets the student's phone, and for a student under 18 the main guardian's name and phone. Since feat/note-history also that student's last after-lesson note with its date, and the hours done and needed. Since fix/instructor-students-by-lessons that student is on their list too, because a lesson is booked.
 - **My Schedule** (Today since then, with new words): "Owes you $50" on that student's *next* scheduled lesson card only; a colleague's fee with every lesson the server names (above). Complete opens `CompleteLessonDialog` (optional note, "You can edit this for 7 days.", "Not yet" / "Mark completed"). Completed lessons can be opened from Completed Today, and a "Recently completed" card lists earlier completed lessons whose note is still editable. Both are new UI beyond the spec, added because otherwise a note couldn't be reached after the day of the lesson.
 
-**After-lesson note** (`lessons.instructor_note`, migration 013): written by the instructor on completing their own lesson (`POST /lessons/:id/complete { instructorNote }`) or with `PATCH /lessons/:id/instructor-note` within 7 days of `reviewed_at` in the school's time zone, only while the lesson is completed. Anyone else, or after the window → 403. Every write is a new version and one line in `audit_log`, without the text (see below). `lessons.notes` stays the office's booking note. The office sees the current lesson's note and the previous lesson's note in the lesson details panel. The instructor sees the last note on the next lesson, also one they cover (§28), and in My Students (assigned students only).
+**After-lesson note** (`lessons.instructor_note`, migration 013): written by the instructor on completing their own lesson (`POST /lessons/:id/complete { instructorNote }`) or with `PATCH /lessons/:id/instructor-note` within 7 days of `reviewed_at` in the school's time zone, only while the lesson is completed. Anyone else, or after the window → 403. Every write is a new version and one line in `audit_log`, without the text (see below). `lessons.notes` stays the office's booking note. The office sees the current lesson's note and the previous lesson's note in the lesson details panel. The instructor sees the last note on the next lesson, also one they cover (§28), and on the student's page (§28).
 
 **Every version of that note is kept** (feat/note-history, migration `018_lesson_note_versions.sql`). `lessons.instructor_note` is still the newest text, and what everything else reads. The table `lesson_note_versions` has each version: school, lesson, number, text (`NULL`: cleared), who and when; and for a removed text when, by whom and why. The code is `lessonNoteVersions.ts`.
 
@@ -3644,7 +3668,8 @@ A second Railway environment, `staging`, runs the same code from `main` against 
   - money: balance owed, credit, a refund, a corrected payment, a pending refund approval;
   - lessons: a late cancel with a fee owed to the instructor;
   - certificates: a student with hours complete and their DL 400D waiting in Maria's hands for the worksheet; blank forms held by two instructors; one form issued and one voided through the worksheet; a DL 400B batch in the office;
-  - students: a withdrawn student, and a new one with nothing booked.
+  - students: a withdrawn student, and a new one with nothing booked;
+  - an instructor's lists (§28), all by lessons: Maria's past students with contact (Lena Ortega) and without (Milo Hart), and one of more than 12 months ago (Nina Flores), who is on no list.
 - **Safety: four independent layers** (`stagingSeedGuard.ts`, pure and unit-tested), all checked before any write:
   1. `APP_ENV` is exactly `staging`.
   2. Inside Railway, `RAILWAY_ENVIRONMENT_NAME` (set by Railway, not by us) is `staging`.
@@ -5303,9 +5328,9 @@ The worksheet, the certificate checklist and the transcript add up our driving h
 - **The day** is that of the lesson that earned it, or of completing. It is `null` when it can't be known: hours from elsewhere reached it by themselves, or their proof is dated after our lesson, so nobody knows which came first.
 - It is of the program progress shows (`getDisplayDriverTrainingEnrollmentsBatch`). Driver education only: an empty list.
 
-`GET /students/:id/badges` (`studentBadgeService`), for whoever may open the student: an instructor only their own (403), another school 404. Of each badge `badge`, `earned`, `earnedOn` and `toGo`: a number of lessons for the next one, `later`, `completion`, or `null`. Nothing else.
+`GET /students/:id/badges` (`studentBadgeService`), for whoever may open the student: an instructor only those of Students and Past students (§28; otherwise 403), another school 404. Of each badge `badge`, `earned`, `earnedOn` and `toGo`: a number of lessons for the next one, `later`, `completion`, or `null`. Nothing else.
 
-**The moment.** Completing a lesson, a program, or a day in the Review Queue answers `badges` beside `data`, only when that request itself changed something and earned one: what there is now, less what there would be without it. A second press earns nothing. Each entry has the student's first name and `textTo`: under 18 the primary guardian, else the student (also without a birth date, §111), and `null` without a number. An instructor completes only their own lessons, and has these numbers with them (§28). It is worked out after the save; when that fails it is logged, and the save stands.
+**The moment.** Completing a lesson, a program, or a day in the Review Queue answers `badges` beside `data`, only when that request itself changed something and earned one: what there is now, less what there would be without it. A second press earns nothing. Each entry has the student's first name and `textTo`: under 18 the primary guardian, else the student (also without a birth date, §111), and `null` without a number. An instructor completes only their own lessons, and has these numbers with them (§28); when the lesson was more than 90 days ago `textTo` is `null`. It is worked out after the save; when that fails it is logged, and the save stands.
 
 **On the screen.** `Badges` (`components/badges/`) only draws what the server sends, and knows no role or page, so a student portal can use it. `BadgesCard` is the card on the pages (§28, §111); without badges, or when they don't load, there is no card. `BadgeMomentProvider`, above the pages, shows `BadgesEarnedWindow` once the window that did the marking has closed; whoever completes something calls `celebrate(answer)`. `useHoldBadges` keeps it away while lessons are marked one after another (§104).
 

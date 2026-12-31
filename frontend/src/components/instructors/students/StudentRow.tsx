@@ -7,7 +7,8 @@ import { CallStudent } from './CallStudent';
 
 interface StudentRowProps {
   student: InstructorStudent;
-  /** The next lesson, or that there is none; null when that isn't known. */
+  past: boolean;
+  /** The next lesson, or that there is none; of a past student the last one. null when that isn't known. */
   next: string | null;
   /** Open beside the list. */
   open: boolean;
@@ -16,8 +17,8 @@ interface StudentRowProps {
 }
 
 /** One student in the list. The whole card opens them; Call is a button of its own on it. */
-export const StudentRow: React.FC<StudentRowProps> = ({ student, next, open, state, onOpen }) => {
-  const { ring, line } = progressWords(student.progress);
+export const StudentRow: React.FC<StudentRowProps> = ({ student, past, next, open, state, onOpen }) => {
+  const { ring, line } = progressWords(student.progress, past);
   return (
     <li className={`page-card flex flex-wrap items-center gap-x-3.5 gap-y-2 py-3 pl-3.5 pr-3 ${open ? 'shadow-[0_0_0_2px_var(--color-primary)]' : ''}`}>
       <ProgressRing ring={ring} />
@@ -34,8 +35,8 @@ export const StudentRow: React.FC<StudentRowProps> = ({ student, next, open, sta
             {student.fullName}
           </Link>
         </h3>
-        <p className="break-words text-[0.9375rem] leading-5 text-tx-secondary">{line}</p>
-        {next && <p className="break-words text-[0.9375rem] leading-5 text-tx-secondary">{next}</p>}
+        <p className="break-words text-sm leading-5 text-tx-secondary">{line}</p>
+        {next && <p className="break-words text-sm leading-5 text-tx-secondary">{next}</p>}
       </div>
       <div className="relative z-[1] ml-auto empty:hidden"><CallStudent student={student} /></div>
     </li>

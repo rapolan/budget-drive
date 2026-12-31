@@ -12,7 +12,8 @@ import type { NoteRemovalReason } from '../services/lessonNoteVersions';
 import * as pageNumbersService from '../services/pageNumbersService';
 import { badgesEarnedByLesson } from '../services/studentBadgeService';
 import * as studentService from '../services/studentService';
-import { isAssignedInstructor } from '../utils/instructorStudentView';
+import { getStandingOf, lessonHasContact } from '../services/instructorStudents';
+import type { Lesson } from '../types';
 import type { CancelReason } from '../utils/cancelReasons';
 import { getTenantId } from '../middleware/tenantContext';
 import { createLogger } from '../utils/logger';
@@ -29,6 +30,21 @@ function lessonForCaller<T extends object>(req: Request, lesson: T): T | Omit<T,
   if (req.user?.role !== 'instructor') return lesson;
   const { cost: _cost, deDiscountApplied: _discount, ...rest } = lesson as T & { cost?: unknown; deDiscountApplied?: unknown };
   return rest as Omit<T, 'cost' | 'deDiscountApplied'>;
+}
+
+/** The office's note and the pickup address go with the contact (§28). */
+const withoutContact = <T extends object>(lesson: T) => ({ ...lesson, pickupAddress: null, notes: null });
+
+/**
+ * The answer to a mark: for its instructor as the lesson list has it now that
+ * it is marked. `contact`: may they have the student's contact with it?
+ */
+async function markedForCaller(req: Request, lesson: Lesson, studentId: string) {
+  if (req.user?.role !== 'instructor') return { lesson, contact: true };
+  const standing = lesson.status === 'completed' ? await getStandingOf(getTenantId(req), req.user.instructorId, studentId) : undefined;
+  const contact = lessonHasContact(lesson.status, standing);
+  const shown = lessonForCaller(req, lesson);
+  return { lesson: contact ? shown : withoutContact(shown), contact };
 }
 
 /**
@@ -277,7 +293,8 @@ export const cancelLesson = asyncHandler(async (req: Request, res: Response) => 
   const cancelReason = (req.body?.cancelReason ?? null) as CancelReason | null;
   const waiveFeeAs = feeWaiverFrom(req, allowCorrection);
 
-  if (!(await loadLessonForOwnerCheck(req, res, id, tenantId))) {
+  const before = await loadLessonForOwnerCheck(req, res, id, tenantId);
+  if (!before) {
     return;
   }
 
@@ -293,7 +310,7 @@ export const cancelLesson = asyncHandler(async (req: Request, res: Response) => 
 
   res.json({
     success: true,
-    data: lessonForCaller(req, lesson),
+    data: (await markedForCaller(req, lesson, before.studentId)).lesson,
     message: 'Lesson cancelled successfully',
   });
 });
@@ -350,20 +367,21 @@ export const getLastCompletedLessonNoteByStudent = asyncHandler(async (req: Requ
   const excludeLessonId = req.query.excludeLessonId as string;
 
   if (req.user?.role === 'instructor') {
-    // Instructors see the last note only for their assigned students (§72)
-    // and for a lesson they teach, also when covering (§28), and only the
-    // after-lesson note - never the booking note.
+    // Instructors see the last note of their students and for a lesson they
+    // are to teach, also when covering, and only their own of a past student
+    // (§28). Only the after-lesson note - never the booking note.
     const student = await studentService.getStudentById(studentId, tenantId);
     if (!student) {
       throw new AppError('Student not found', 404);
     }
-    if (
-      !isAssignedInstructor(student, req.user.instructorId) &&
-      !(await lessonService.teachesInOpenLesson(tenantId, req.user.instructorId, excludeLessonId, studentId))
-    ) {
+    const { instructorId } = req.user;
+    const list = (await getStandingOf(tenantId, instructorId, studentId))?.list;
+    const teaches = list === 'now' ? null : await lessonService.openLessonStatus(tenantId, instructorId, excludeLessonId, studentId);
+    if (!list && !teaches) {
       throw new AppError('Access denied: not one of your students', 403);
     }
-    const note = await lessonService.getLastCompletedLessonNoteForStudent(tenantId, studentId, excludeLessonId);
+    const anyNote = list === 'now' || teaches === 'scheduled';
+    const note = await lessonService.getLastCompletedLessonNoteForStudent(tenantId, studentId, excludeLessonId, anyNote ? undefined : instructorId);
     res.json({
       success: true,
       data: note ? { date: note.date, instructorNote: note.instructorNote } : null,
@@ -404,11 +422,11 @@ export const getLessonsByInstructor = asyncHandler(async (req: Request, res: Res
     const students = await lessonService.getStudentsOfOwnLessons(tenantId, instructorId);
     res.json({
       success: true,
-      data: lessons.map((lesson) => ({
-        ...lessonForCaller(req, lesson),
-        contact: students.get(lesson.id)?.contact ?? null,
-        training: students.get(lesson.id)?.training ?? null,
-      })),
+      data: lessons.map((lesson) => {
+        const { contact = null, training = null } = students.get(lesson.id) ?? {};
+        const shown = lessonForCaller(req, lesson);
+        return { ...(contact ? shown : withoutContact(shown)), contact, training };
+      }),
       count: lessons.length,
     });
     return;
@@ -499,7 +517,8 @@ export const completeLesson = asyncHandler(async (req: Request, res: Response) =
     throw new AppError('Only the lesson\'s instructor can write the after-lesson note', 403);
   }
 
-  if (!(await loadLessonForOwnerCheck(req, res, id, tenantId))) {
+  const before = await loadLessonForOwnerCheck(req, res, id, tenantId);
+  if (!before) {
     return;
   }
 
@@ -517,10 +536,11 @@ export const completeLesson = asyncHandler(async (req: Request, res: Response) =
   }
 
   const badges = changed ? await badgesEarnedByLesson(tenantId, lesson) : [];
+  const { lesson: shown, contact } = await markedForCaller(req, lesson, before.studentId);
   res.json({
     success: true,
-    data: lessonForCaller(req, lesson),
-    ...(badges.length > 0 && { badges }),
+    data: shown,
+    ...(badges.length > 0 && { badges: contact ? badges : badges.map((badge) => ({ ...badge, textTo: null })) }),
     message: 'Lesson marked as completed',
   });
 });
@@ -589,7 +609,8 @@ export const noShowLesson = asyncHandler(async (req: Request, res: Response) => 
   const { id } = req.params;
   const allowCorrection = req.body?.allowCorrection === true;
 
-  if (!(await loadLessonForOwnerCheck(req, res, id, tenantId))) {
+  const before = await loadLessonForOwnerCheck(req, res, id, tenantId);
+  if (!before) {
     return;
   }
 
@@ -597,7 +618,7 @@ export const noShowLesson = asyncHandler(async (req: Request, res: Response) => 
 
   res.json({
     success: true,
-    data: lessonForCaller(req, lesson),
+    data: (await markedForCaller(req, lesson, before.studentId)).lesson,
     message: 'Lesson marked as no-show',
   });
 });

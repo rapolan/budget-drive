@@ -109,6 +109,7 @@ describe('real-Postgres: the second emergency contact (§113)', () => {
     const { updated_at: _u, updated_by: _b, ...rest } = (await pool.query('SELECT * FROM students WHERE id = $1', [id])).rows[0];
     return rest;
   };
+  /** For the office's list of one instructor, which goes by assignment. */
   const assign = (id: string) => pool.query('UPDATE enrollments SET assigned_instructor_id = $1 WHERE student_id = $2', [instructors[tid], id]);
   /** What an answer says of the contact, and that the wrong names are gone from all of it. */
   const expectSecond = (what: string, body: unknown, student: Record<string, unknown> | undefined) => {
@@ -294,7 +295,6 @@ describe('real-Postgres: the second emergency contact (§113)', () => {
     it('an instructor, on every route open to them: no name, no phone, no such field, old or new', async () => {
       if (!TEST_DATABASE_URL) return;
       const id = await create(SECOND);
-      await assign(id);
       const lessons = [await lesson(id, '2026-01-05'), await lesson(id, '2026-01-06'), await lesson(id, '2026-01-07')];
       const seen: Record<string, number> = {};
       const check = (what: string, res: { status: number; body: unknown; text?: string }) => {
@@ -327,7 +327,6 @@ describe('real-Postgres: the second emergency contact (§113)', () => {
     it('the calendar of an instructor: never the second contact', async () => {
       if (!TEST_DATABASE_URL) return;
       const id = await create(SECOND);
-      await assign(id);
       const tomorrow = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
       await lesson(id, tomorrow);
       const { body } = await ask('post', `/calendar-feed/feed/setup/${instructors[tid]}`, {}, 'instructor');

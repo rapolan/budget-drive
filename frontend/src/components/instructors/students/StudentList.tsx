@@ -35,7 +35,7 @@ interface StudentListProps {
   beside?: React.ReactNode;
 }
 
-/** The instructor's students, now or ever (docs/ARCHITECTURE.md §28). From 1024px with one of them beside it. */
+/** The instructor's students, or the past ones (docs/ARCHITECTURE.md §28). From 1024px with one of them beside it. */
 export const StudentList: React.FC<StudentListProps> = ({ past, students, instead, nextOf, fees, today, linkState, onBack, openId, beside }) => {
   const pageRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLDivElement>(null);
@@ -69,21 +69,24 @@ export const StudentList: React.FC<StudentListProps> = ({ past, students, instea
   }, [openId, loaded]);
 
   const opened = (what: string) => setKept({ opened: what });
-  const name = past ? 'All students so far' : 'Your students';
+  const name = past ? 'Your past students' : 'Your students';
   const list = (
     <div className="space-y-5">
+      {past && <p className="break-words text-sm leading-5 text-tx-secondary">Your lessons of the last 12 months. For older ones, ask the office.</p>}
       <OwedToYou flags={fees} today={today} />
       {students?.length === 0 && (
-        <p className="page-card px-[18px] py-6 text-lg font-semibold text-tx-primary">{past ? 'No students yet.' : 'No students are assigned to you right now.'}</p>
+        <p className="page-card px-[18px] py-6 text-lg font-semibold text-tx-primary">
+          {past ? 'No past students yet.' : 'No students right now. Students show here when a lesson with you is booked.'}
+        </p>
       )}
       {students && students.length > 0 && (
         <section aria-label={name}>
-          <h2 className="mb-2.5 text-lg font-semibold tracking-[-0.01em] text-tx-primary">
+          <h2 className={past ? 'sr-only' : 'mb-2.5 text-lg font-semibold tracking-[-0.01em] text-tx-primary'}>
             {name} <span className="font-normal text-tx-secondary">{students.length}</span>
           </h2>
           <ul className="space-y-2.5">
             {students.map((student) => (
-              <StudentRow key={student.id} student={student} next={nextOf(student)} open={student.id === openId} state={linkState} onOpen={() => opened(student.id)} />
+              <StudentRow key={student.id} student={student} past={past} next={nextOf(student)} open={student.id === openId} state={linkState} onOpen={() => opened(student.id)} />
             ))}
           </ul>
         </section>

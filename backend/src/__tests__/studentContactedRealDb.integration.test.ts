@@ -277,7 +277,8 @@ describe('real-Postgres: "Mark as contacted" clears the notice (§108)', () => {
     it('is said on the lists too, and not to an instructor', async () => {
       if (!TEST_DATABASE_URL) return;
       clock(NOON);
-      const id = await seed(shared, { permit: -10 });
+      // A lesson still to be marked makes them the instructor's student (§28).
+      const id = await seed(shared, { permit: -10, lessons: [[-1, 'scheduled']] });
       await pressed(shared, id);
       const row = async (role: Role) =>
         (await as(shared, role, request(app).get(`${API}/students/overview?limit=100`))).body.data.find((r: { id: string }) => r.id === id);
