@@ -5070,6 +5070,7 @@ The rule is `carsFor` and `carIsOut` in `utils/bookingRules.ts`; the reading is 
 - Only `status = 'active'` counts. Leased cars are never picked by the server, only by hand.
 - A car is out while **any** lesson that holds its time has it, whoever teaches it, also an inactive instructor. Cancelled and no-show lessons hold nothing. End to start is fine; the buffer is about instructors, not cars.
 - `checkSchedulingConflicts` looks at every car that is named, whoever owns it. Before, it skipped cars that belong to an instructor. One exception: an edit that moves nothing (a note, say) on a lesson whose own car is in two lessons already can still be saved.
+- Who owns a car can be changed later (fix/vehicle-owner-saved): `PUT /vehicles/:id` saves `ownershipType` and `ownerInstructorId` together. Before, it ignored both and said the vehicle was updated. An instructor's car must name an instructor of the school; any other car names nobody. A change counts for the next booking; lessons that already have a car keep it. Test: `vehicleOwnerRealDb`.
 
 ### The search
 

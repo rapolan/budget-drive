@@ -155,6 +155,20 @@ export const updateVehicle = async (
     const values: any[] = [];
     let paramCount = 1;
 
+    if (data.ownershipType !== undefined) {
+      // Who owns the car goes together: an instructor's car names one of this
+      // school's instructors, any other car names nobody.
+      const owner = data.ownershipType === 'instructor_owned' ? data.ownerInstructorId : null;
+      if (data.ownershipType === 'instructor_owned') {
+        if (!owner) {
+          throw new AppError('ownerInstructorId is required when ownershipType is instructor_owned', 400);
+        }
+        const found = await query('SELECT id FROM instructors WHERE id = $1 AND tenant_id = $2', [owner, tenantId]);
+        if (found.rows.length === 0) throw new AppError('Instructor not found', 404);
+      }
+      fields.push(`ownership_type = $${paramCount++}`, `owner_instructor_id = $${paramCount++}`);
+      values.push(data.ownershipType, owner);
+    }
     if (data.make !== undefined) {
       fields.push(`make = $${paramCount++}`);
       values.push(data.make);
