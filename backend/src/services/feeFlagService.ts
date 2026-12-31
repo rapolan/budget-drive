@@ -53,6 +53,9 @@ import { keysToCamel } from '../utils/caseConversion';
 import { createLogger } from '../utils/logger';
 import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone, tenantLocalDateSql, tenantToday } from '../utils/tenantTime';
+import { feeKindSql, type FeeKind } from '../utils/feeKind';
+import { EVERYDAY_PAYMENT_METHODS, isValidUUID } from '../middleware/validate';
+import { isCalendarDate } from '../utils/studentDateRules';
 import { recordAudit } from './auditService';
 import * as paymentService from './paymentService';
 import { withTransactionAndAfter, type OpenTransaction } from './transaction';
@@ -89,8 +92,13 @@ export interface FeeFlag {
   updatedAt: Date;
 }
 
-/** An unpaid flag as the office reads it: with whose money it is. */
+/** An unpaid flag as the office reads it: what it is for, and whose money it is. */
 export interface OutstandingFeeFlag extends FeeFlag {
+  kind: FeeKind;
+  // The day of the missed lesson, YYYY-MM-DD.
+  lessonDate: string;
+  // Tells two instructors with the same name apart.
+  owedToId: string | null;
   // The instructor of the missed lesson, also one who left; null for a fee owed to the school.
   owedToName: string | null;
 }
@@ -102,7 +110,6 @@ export interface FeeFlagWithContext extends OutstandingFeeFlag {
   // own YYYY-MM-DD (resolved in SQL in the tenant's timezone, §7).
   // paidOn = the school payment's day ('paid') or the day the instructor
   // was paid ('paid_to_instructor').
-  lessonDate: string;
   waivedOn: string | null;
   paidOn: string | null;
   // Who marked it: waived -> who waived; paid -> who recorded the payment;
@@ -125,8 +132,10 @@ const markerInFlagTenantSql = `
   (EXISTS (SELECT 1 FROM user_tenant_memberships m WHERE m.user_id = u.id AND m.tenant_id = ff.tenant_id)
    OR EXISTS (SELECT 1 FROM role_history rh WHERE rh.user_id = u.id AND rh.tenant_id = ff.tenant_id))`;
 
-/** Who an instructor's fee is owed to: whoever the missed lesson `l` is with. No status is asked for, so one who left keeps their name. */
-const owedToNameSql = `
+/** What a fee is for, its lesson's day, and who an instructor's fee is owed to: whoever the missed lesson `l` is with. No status is asked for, so one who left keeps their name. */
+const officeColumnsSql = `
+  ${feeKindSql('ff.reason')} AS kind, l.date::text AS "lessonDate",
+  CASE WHEN ff.payee = 'instructor' THEN l.instructor_id END AS "owedToId",
   CASE WHEN ff.payee = 'instructor' THEN (SELECT i.full_name FROM instructors i
                                            WHERE i.id = l.instructor_id AND i.tenant_id = ff.tenant_id) END AS "owedToName"`;
 
@@ -135,13 +144,13 @@ const owedToNameSql = `
  * (lessons), `s` (students), and the timezone at $tzParam.
  */
 const withContextColumns = (tzParam: number) => `
-  ff.*, s.full_name AS "studentName", ${owedToNameSql},
-  l.date::text AS "lessonDate",
+  ff.*, s.full_name AS "studentName", ${officeColumnsSql},
   CASE WHEN ff.waived_at IS NULL THEN NULL ELSE ${tenantLocalDateSql('ff.waived_at', tzParam)} END AS "waivedOn",
   CASE
     WHEN ff.status = 'paid_to_instructor' THEN ff.instructor_paid_on::text
     WHEN ff.paid_at IS NULL THEN NULL
-    ELSE ${tenantLocalDateSql('ff.paid_at', tzParam)}
+    ELSE COALESCE((SELECT p.date::text FROM payments p WHERE p.id = ff.paid_payment_id AND p.tenant_id = ff.tenant_id),
+                  ${tenantLocalDateSql('ff.paid_at', tzParam)})
   END AS "paidOn",
   CASE ff.status
     WHEN 'waived' THEN (SELECT u.full_name FROM users u WHERE u.id = ff.waived_by AND ${markerInFlagTenantSql})
@@ -207,7 +216,7 @@ export const getOutstandingFlagsForStudent = async (
   studentId: string
 ): Promise<OutstandingFeeFlag[]> => {
   const result = await query(
-    `SELECT ff.*, ${owedToNameSql}
+    `SELECT ff.*, ${officeColumnsSql}
      FROM fee_flags ff
      LEFT JOIN lessons l ON l.id = ff.lesson_id AND l.tenant_id = ff.tenant_id
      WHERE ff.tenant_id = $1 AND ff.student_id = $2 AND ff.status = 'outstanding'
@@ -233,7 +242,7 @@ export const getOutstandingFlagsForStudentsBatch = async (
   if (studentIds.length === 0) return byStudent;
 
   const result = await query(
-    `SELECT ff.*, ${owedToNameSql}
+    `SELECT ff.*, ${officeColumnsSql}
      FROM fee_flags ff
      LEFT JOIN lessons l ON l.id = ff.lesson_id AND l.tenant_id = ff.tenant_id
      WHERE ff.tenant_id = $1 AND ff.student_id = ANY($2::uuid[]) AND ff.status = 'outstanding'
@@ -288,7 +297,7 @@ export interface FeeToCollect {
   lessonId: string;
   amount: number;
   /** Never the flag's text: after a drop that also says why the student left. */
-  kind: 'no_show' | 'late_cancellation';
+  kind: FeeKind;
   /** The day of the missed lesson, YYYY-MM-DD. */
   missedOn: string;
   owedToName: string;
@@ -306,7 +315,7 @@ export const getFeesToCollect = async (tenantId: string, instructorId: string): 
   const today = tenantToday(await tenantTimezone(tenantId));
   const { rows } = await query(
     `SELECT mine.id AS lesson_id, ff.amount, missed.date::text AS missed_on, i.full_name AS owed_to_name,
-            CASE WHEN ff.reason ILIKE '%cancel%' THEN 'late_cancellation' ELSE 'no_show' END AS kind
+            ${feeKindSql('ff.reason')} AS kind
      FROM lessons mine
      JOIN enrollments e ON e.id = mine.enrollment_id AND e.tenant_id = mine.tenant_id
      JOIN fee_flags ff ON ff.student_id = e.student_id AND ff.tenant_id = mine.tenant_id
@@ -350,31 +359,41 @@ export const getFeeHistoryForStudent = async (
   return result.rows.map(keysToCamel) as FeeFlagWithContext[];
 };
 
-/** How a fee was paid to the instructor, as given by whoever marks it. */
-export interface InstructorPaidInput {
-  method: InstructorPaidMethod;
+/** How and when a fee was paid, as given by whoever marks it. */
+interface PaidInput<Method extends string = string> {
+  method: Method;
   paidOn: string; // YYYY-MM-DD, the school's own calendar day
 }
+export type InstructorPaidInput = PaidInput<InstructorPaidMethod>;
+/** The same two things before they are checked: a request can hold anything. */
+export interface UncheckedPaid { method?: unknown; paidOn?: unknown }
 
-/**
- * Checks a "paid to instructor" method and date: method from the closed
- * list, a real calendar date, not after today in the school's time zone.
- */
-const assertInstructorPaidInput = (input: Partial<InstructorPaidInput> | undefined, timezone: string): InstructorPaidInput => {
-  const method = input?.method;
-  const paidOn = input?.paidOn;
-  if (!method || !(INSTRUCTOR_PAID_METHODS as readonly string[]).includes(method)) {
-    throw new AppError(`Choose how it was paid: ${INSTRUCTOR_PAID_METHODS.join(', ')}`, 400);
+/** A page that was open before an update asks in a way that no longer says enough. */
+const PAGE_IS_OLD = 'Reload the page and try again.';
+
+/** What the office can say of a fee owed to each: an instructor's four, or the school's six of Record Payment. */
+const PAID_METHODS: Record<FeePayee, { known: readonly string[]; words: string }> = {
+  instructor: { known: INSTRUCTOR_PAID_METHODS, words: INSTRUCTOR_PAID_METHODS.join(', ') },
+  school: { known: EVERYDAY_PAYMENT_METHODS, words: 'cash, check, card, Zelle, Venmo or PayPal' },
+};
+
+/** A method from the payee's closed list, and a real calendar date, not after today in the school's time zone (400). */
+function assertPaid(payee: 'instructor', input: UncheckedPaid | undefined, timezone: string): InstructorPaidInput;
+function assertPaid(payee: FeePayee, input: UncheckedPaid | undefined, timezone: string): PaidInput;
+function assertPaid(payee: FeePayee, input: UncheckedPaid | undefined, timezone: string): PaidInput {
+  const { method, paidOn } = input ?? {};
+  const { known, words } = PAID_METHODS[payee];
+  if (typeof method !== 'string' || !known.includes(method)) {
+    throw new AppError(`Choose how it was paid: ${words}`, 400);
   }
-  if (!paidOn || !/^\d{4}-\d{2}-\d{2}$/.test(paidOn) || Number.isNaN(Date.parse(`${paidOn}T00:00:00Z`))
-      || new Date(`${paidOn}T00:00:00Z`).toISOString().slice(0, 10) !== paidOn) {
+  if (typeof paidOn !== 'string' || !isCalendarDate(paidOn)) {
     throw new AppError('Enter the date it was paid (YYYY-MM-DD)', 400);
   }
   if (paidOn > tenantToday(timezone)) {
     throw new AppError('The paid date cannot be in the future', 400);
   }
   return { method, paidOn };
-};
+}
 
 /**
  * Marks ONE outstanding, instructor-payee flag paid to the instructor, in
@@ -425,7 +444,7 @@ export const markPaidToMe = async (
   flagId: string,
   tenantId: string,
   caller: { userId: string | undefined; instructorId: string | undefined },
-  input: Partial<InstructorPaidInput> | undefined
+  input: UncheckedPaid | undefined
 ): Promise<FeeFlag> => {
   const found = await query(
     `SELECT ff.status, ff.payee, l.instructor_id
@@ -443,7 +462,7 @@ export const markPaidToMe = async (
     throw new AppError('This fee is no longer outstanding', 409);
   }
 
-  const paid = assertInstructorPaidInput(input, await tenantTimezone(tenantId));
+  const paid = assertPaid('instructor', input, await tenantTimezone(tenantId));
   const client = await getClient();
   try {
     await client.query('BEGIN');
@@ -554,17 +573,20 @@ export const waiveFeeFlag = async (
  * the SCHOOL (the flag's own payee, §72 - never the current setting),
  * re-checked here server-side (not just hidden client-side). A flag owed to
  * the instructor gets 403 and no payment record is ever created: the money
- * never reaches the school.
+ * never reaches the school. The office says how and when it was paid: nothing
+ * is ever filled in. The payment goes to the fee's own program, also after a
+ * drop, and is not lesson money (balanceService, feePaymentsSql).
  */
 export const recordPaymentForFeeFlag = async (
   id: string,
   tenantId: string,
   userId: string | undefined,
+  input?: UncheckedPaid,
   // The caller's transaction, or its own: the payment and the flag are saved
   // together, and a second press waits and then finds the fee already paid.
   tx?: OpenTransaction
 ): Promise<FeeFlag> => {
-  if (!tx) return withTransactionAndAfter((own) => recordPaymentForFeeFlag(id, tenantId, userId, own));
+  if (!tx) return withTransactionAndAfter((own) => recordPaymentForFeeFlag(id, tenantId, userId, input, own));
   const { db } = tx;
   const flagResult = await db.query(
     `SELECT * FROM fee_flags WHERE id = $1 AND tenant_id = $2 AND status = 'outstanding' FOR UPDATE`,
@@ -581,6 +603,9 @@ export const recordPaymentForFeeFlag = async (
     );
   }
 
+  // Neither: a page from before it was asked.
+  if ((input?.method ?? null) === null && (input?.paidOn ?? null) === null) throw new AppError(PAGE_IS_OLD, 400);
+  const paid = assertPaid('school', input, await tenantTimezone(tenantId));
   const payment = await paymentService.createPayment(
     tenantId,
     {
@@ -588,10 +613,12 @@ export const recordPaymentForFeeFlag = async (
       lessonId: flag.lessonId,
       amount: flag.amount,
       paymentType: 'cancellation_fee',
+      paymentMethod: paid.method,
+      date: paid.paidOn,
       notes: flag.reason,
     },
     userId,
-    tx
+    { ...tx, enrollmentId: flag.enrollmentId }
   );
 
   const result = await db.query(
@@ -605,67 +632,85 @@ export const recordPaymentForFeeFlag = async (
   return keysToCamel(result.rows[0]) as FeeFlag;
 };
 
+/** One fee the office chose, with how and when it was paid. */
+export interface ChosenFee extends UncheckedPaid { id: string }
+
+/** The request's list of fees: at least one, each once (400). */
+const assertChosen = (fees: unknown): ChosenFee[] => {
+  if (!Array.isArray(fees) || fees.length === 0 || !fees.every((fee) => typeof fee?.id === 'string' && isValidUUID(fee.id))) {
+    throw new AppError('Choose which fee was paid.', 400);
+  }
+  if (new Set(fees.map((fee: ChosenFee) => fee.id.toLowerCase())).size !== fees.length) {
+    throw new AppError('Choose each fee once.', 400);
+  }
+  return fees.map((fee: ChosenFee) => ({ ...fee, id: fee.id.toLowerCase() }));
+};
+
 /**
- * One-click "Paid" for every outstanding fee flag a student currently has -
- * the Students list's per-row fee action (and reused by the detail page's
- * actions area, per Constraint A: one source of truth). Marking a fee paid
- * is a single fact, not a partial one, so this always resolves the
- * student's ENTIRE outstanding set, not one flag at a time.
+ * "Mark paid": the fees the office chose, and no other (§72). Each must be an
+ * unpaid fee of this student in this school; when one isn't (somebody else
+ * marked or waived it meanwhile, or it was never theirs), nothing is saved and
+ * the answer is the same 409.
  *
- * Payee-aware per flag, by each flag's OWN payee (§72), exactly matching
- * what each flag's own action would do individually:
- *   - 'school' payee: mirrors recordPaymentForFeeFlag exactly (a real
- *     payments row per flag, flag -> 'paid') - this is real school
- *     revenue, so clearing without a payment record would misstate the
- *     books. The list and the detail page's per-flag Paid action must
- *     produce identical payment records for the same flag - this function
- *     calls recordPaymentForFeeFlag itself for each flag rather than
- *     reimplementing payment creation.
- *   - 'instructor' payee: marked paid to the instructor (flag ->
- *     'paid_to_instructor', no payment row) with the method and date the
- *     office gives - both required (400 without them) - recorded as marked
- *     by the caller and logged in audit_log. The instructor collected the
- *     money and it never reaches the school; a payment record here would
- *     put phantom revenue on the school's books.
+ * By each flag's OWN payee, never the current setting:
+ *   - 'school': recordPaymentForFeeFlag, a real payment of the school;
+ *   - 'instructor': marked paid to them, with a line in audit_log and no
+ *     payment - the money never reaches the school, and a payment would put
+ *     phantom revenue on its books.
  *
- * Wrapped in one real BEGIN/COMMIT (a genuine multi-row money operation -
- * a partial failure with two payments created and a third flag still
- * outstanding is an inconsistent state that has to reconcile for a
- * school's books, and a retry would double-pay the already-recorded
- * flags). recordPaymentForFeeFlag and paymentService.createPayment both take
- * part in this transaction.
+ * All in one transaction: a retry after a half-saved one would record a
+ * payment twice.
+ *
+ * Without `fees`: a page that was open before the office could choose. It marks
+ * everything with one method, so only when all of it is owed to one instructor;
+ * else it is refused, because nobody said which fee it was or how the school
+ * was paid.
  */
 export const markStudentFeesPaid = async (
   tenantId: string,
   studentId: string,
   userId: string | undefined,
-  instructorPaid?: Partial<InstructorPaidInput>
+  request: UncheckedPaid & { fees?: unknown } = {}
 ): Promise<FeeFlag[]> => {
+  const chosen = request.fees === undefined ? null : assertChosen(request.fees);
+  const timezone = await tenantTimezone(tenantId);
   return withTransactionAndAfter(async (tx) => {
-    const outstanding = await tx.db.query(
-      `SELECT * FROM fee_flags WHERE tenant_id = $1 AND student_id = $2 AND status = 'outstanding' ORDER BY id FOR UPDATE`,
-      [tenantId, studentId]
+    // Always in id order, so two people marking the same fees wait for each other.
+    const { rows } = await tx.db.query(
+      `SELECT ff.*, l.instructor_id AS "owedToId"
+         FROM fee_flags ff
+         JOIN lessons l ON l.id = ff.lesson_id AND l.tenant_id = ff.tenant_id
+        WHERE ff.tenant_id = $1 AND ff.student_id = $2 AND ff.status = 'outstanding'
+          ${chosen ? 'AND ff.id = ANY($3::uuid[])' : ''}
+        ORDER BY ff.id FOR UPDATE OF ff`,
+      chosen ? [tenantId, studentId, chosen.map((fee) => fee.id)] : [tenantId, studentId]
     );
-    if (outstanding.rows.length === 0) return [];
-
-    const flags = outstanding.rows.map((row) => keysToCamel(row) as FeeFlag);
-    // Method and date are asked only when a flag is owed to the instructor.
-    const paidToInstructor = flags.some((flag) => flag.payee === 'instructor')
-      ? assertInstructorPaidInput(instructorPaid, await tenantTimezone(tenantId))
-      : null;
+    const flags = rows.map((row) => keysToCamel(row) as FeeFlag & { owedToId: string });
+    if (chosen && flags.length !== chosen.length) {
+      throw new AppError(
+        chosen.length === 1
+          ? "This fee isn't unpaid any more. Nothing was saved. Look at the fees again."
+          : "One of these fees isn't unpaid any more. Nothing was saved. Look at the fees again.",
+        409
+      );
+    }
+    if (!chosen && (flags.some((flag) => flag.payee === 'school') || new Set(flags.map((flag) => flag.owedToId)).size > 1)) {
+      throw new AppError(PAGE_IS_OLD, 409);
+    }
 
     const resolved: FeeFlag[] = [];
     for (const flag of flags) {
+      const paid = chosen?.find((fee) => fee.id === flag.id) ?? request;
       if (flag.payee === 'school') {
-        resolved.push(await recordPaymentForFeeFlag(flag.id, tenantId, userId, tx));
+        resolved.push(await recordPaymentForFeeFlag(flag.id, tenantId, userId, paid, tx));
       } else {
-        const marked = await markFlagPaidToInstructor(tx.db, flag.id, tenantId, userId, paidToInstructor!);
+        const marked = await markFlagPaidToInstructor(tx.db, flag.id, tenantId, userId, assertPaid('instructor', paid, timezone));
         if (!marked) throw new AppError('A fee changed while it was being marked - try again', 409);
         resolved.push(marked);
       }
     }
 
-    logger.info('Marked all of a student\'s outstanding fees paid', {
+    logger.info("Marked a student's fees paid", {
       tenantId,
       studentId,
       count: resolved.length,

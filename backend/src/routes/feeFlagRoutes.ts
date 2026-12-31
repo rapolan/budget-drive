@@ -74,13 +74,12 @@ router.post(
   feeFlagController.recordPaymentForFeeFlag
 );
 
-// method + paidOn are needed only when a flag is owed to the instructor;
-// the service asks for them then (400 without).
+// Which methods are right depends on who each fee is owed to, so the service
+// checks them, with the ids and the dates (400).
 router.post(
   '/students/:studentId/fee-flags/mark-paid',
   validateUUID('studentId'),
   officeWrite,
-  validateOneOf('method', INSTRUCTOR_PAID_METHODS, { required: false }),
   feeFlagController.markStudentFeesPaid
 );
 

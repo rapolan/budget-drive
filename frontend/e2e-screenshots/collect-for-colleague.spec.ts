@@ -168,7 +168,7 @@ for (const width of [390, 1366]) for (const dark of [false, true]) {
     await expect(page.getByText("Ava also has an unpaid $50 no-show fee owed to Maria Lopez. This payment doesn't clear it.")).toBeVisible();
     await shot(page, `${who}-record-payment-${at}`);
     await dialog(page).getByRole('button', { name: 'See fee' }).click();
-    await expect(page.getByText('$50.00 is owed to Maria Lopez. How and when were they paid?')).toBeVisible();
+    await expect(page.getByText('How was it paid?')).toBeVisible();
     await shot(page, `${who}-mark-paid-${at}`);
     await dialog(page, 'Mark fees paid').getByText('Zelle', { exact: true }).click();
     await dialog(page, 'Mark fees paid').getByRole('button', { name: 'Mark paid' }).click();

@@ -256,7 +256,7 @@ const adapter: AxiosAdapter = async (config) => {
   const fees = called.match(/^GET \/students\/([^/]+)\/fee-flags$/);
   if (fees) {
     const of = rows.find((r) => r.id === fees[1]);
-    return done(of?.hasOutstandingFee ? [{ id: 'fee-1', amount: of.outstandingFeeAmount, payee: 'school', status: 'outstanding' }] : []);
+    return done(of?.hasOutstandingFee ? [feeFlag(Number(of.outstandingFeeAmount))] : []);
   }
   const person = called.match(/^GET \/students\/([^/]+)$/);
   if (person) {
@@ -378,9 +378,10 @@ export const payment = (date: string, amount: number, over: object = {}) => ({
   id: `p-${date}`, date: `${date}T00:00:00.000Z`, amount: amount.toFixed(2), paymentMethod: 'zelle', paymentType: 'lesson_payment',
   status: 'confirmed', displayStatus: 'paid', createdAt: `${date}T18:00:00.000Z`, programType: 'driver_training', ...over,
 });
-/** As the server sends it: an instructor's fee has the name of who it is owed to, the school's has none. */
+/** As the server sends it: an instructor's fee has the name of who it is owed to, the school's has none; the kind follows from `reason`. */
 export const feeFlag = (amount: number, over: { payee?: 'school' | 'instructor'; [field: string]: unknown } = {}) => ({
-  owedToName: over.payee === 'instructor' ? 'Maria Lopez' : null, id: 'fee-1', amount: amount.toFixed(2), reason: 'no_show', status: 'outstanding', payee: 'school', lessonDate: '2026-12-14', waivedOn: null, paidOn: null, markedByName: null, ...over,
+  owedToName: over.payee === 'instructor' ? 'Maria Lopez' : null, owedToId: over.payee === 'instructor' ? `i-${over.owedToName ?? 'Maria Lopez'}` : null,
+  kind: /cancel/i.test(String(over.reason)) ? 'late_cancellation' : 'no_show', id: 'fee-1', amount: amount.toFixed(2), reason: 'no_show', status: 'outstanding', payee: 'school', lessonDate: '2026-12-14', waivedOn: null, paidOn: null, markedByName: null, ...over,
 });
 export const enrollment = (over: object = {}) => ({
   id: 'btw-1', programType: 'driver_training', status: 'active', enrollmentDate: '2026-12-01T00:00:00.000Z', hoursRequired: '6.00', completed: false,
