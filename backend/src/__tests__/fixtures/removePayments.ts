@@ -1,4 +1,15 @@
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
+
+/**
+ * Test cleanup and back-dating only: the triggers and foreign keys are off for
+ * `work`, on this connection and in its open transaction. No lock on the table,
+ * unlike ALTER TABLE ... DISABLE TRIGGER, which holds up every other test file.
+ */
+export async function withoutTriggers(client: PoolClient, work: () => Promise<unknown>): Promise<void> {
+  await client.query("SET LOCAL session_replication_role = 'replica'");
+  await work();
+  await client.query("SET LOCAL session_replication_role = 'origin'");
+}
 
 /**
  * Test cleanup only: removes a fake school's payments, with their refunds and

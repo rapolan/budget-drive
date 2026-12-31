@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { Pool } from 'pg';
-import { removePayments } from './fixtures/removePayments';
+import { removePayments, withoutTriggers } from './fixtures/removePayments';
 
 /**
  * Real-Postgres proof that receipt dates, CSV export dates, and
@@ -195,32 +195,16 @@ describe('real-Postgres: receipt/export/who-owes-you dates agree with the tenant
   // so prove the READ-path tenant-local resolution, not just "does the
   // write path still work"), this test needs direct control over the
   // stored instant - a one-time, test-only UPDATE on an append-only
-  // table, same disable-trigger pattern deleteAdjustmentsForTenant
-  // already uses for cleanup.
+  // table.
   //
-  // DISABLE/ENABLE TRIGGER is a persistent catalog change, NOT scoped to
-  // a connection or session - running the disable/update/enable sequence
-  // as three separate pool.query() calls (each potentially checking out
-  // a DIFFERENT pooled connection) is unsafe the moment another test
-  // FILE is running concurrently against the same shared dev database
-  // (vitest's default file-level parallelism runs multiple
-  // *RealDb.integration.test.ts files at once) - confirmed by direct
-  // reproduction: adjustmentServiceRealDb.integration.test.ts's own
-  // cleanup re-enabling the trigger mid-sequence here caused a real
-  // "payment_adjustments is append-only: UPDATE is not permitted" error.
-  // Fixed by running all three statements on ONE dedicated client inside
-  // an explicit transaction - confirmed by direct probe that Postgres's
-  // own DDL locking then correctly serializes two concurrent
-  // disable/enable sequences against each other (one fully commits,
-  // including its own re-enable, before the other can even acquire its
-  // lock to disable), eliminating the race entirely.
+  // withoutTriggers, never ALTER TABLE ... DISABLE TRIGGER: that is a change
+  // of the table itself, for every connection, and locks it for every other
+  // test file that runs at the same moment.
   async function setAdjustmentCreatedAt(adjustmentId: string, utcInstant: string) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query('ALTER TABLE payment_adjustments DISABLE TRIGGER ALL');
-      await client.query('UPDATE payment_adjustments SET created_at = $2 WHERE id = $1', [adjustmentId, utcInstant]);
-      await client.query('ALTER TABLE payment_adjustments ENABLE TRIGGER ALL');
+      await withoutTriggers(client, () => client.query('UPDATE payment_adjustments SET created_at = $2 WHERE id = $1', [adjustmentId, utcInstant]));
       await client.query('COMMIT');
     } catch (err) {
       await client.query('ROLLBACK');

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
 import { Pool } from 'pg';
 import { createBookingSchool, parseDbUrl, type BookingSchool } from './fixtures/bookingSchool';
+import { ownDatabase, type OwnDatabase } from './fixtures/ownDatabase';
 
 /**
  * Real-Postgres proof that two bookings sent at the same moment can never both
@@ -22,6 +23,7 @@ vi.mock('../services/googleCalendarSyncService', () => ({
 const day = (n: number) => new Date(Date.UTC(2027, 5, 1 + n)).toISOString().slice(0, 10);
 
 describe.runIf(TEST_DATABASE_URL)('real-Postgres: bookings at the same moment', () => {
+  let own: OwnDatabase;
   let pool: Pool;
   let appPool: Pool;
   let lessons: typeof import('../services/lessonService');
@@ -33,11 +35,12 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: bookings at the same moment', 
   };
 
   beforeAll(async () => {
-    Object.assign(process.env, parseDbUrl(TEST_DATABASE_URL!));
+    own = await ownDatabase();
+    Object.assign(process.env, parseDbUrl(own.url));
     vi.resetModules();
     lessons = await import('../services/lessonService');
     appPool = (await import('../config/database')).default;
-    pool = new Pool({ connectionString: TEST_DATABASE_URL });
+    pool = new Pool({ connectionString: own.url });
   });
 
   beforeEach(() => {
@@ -48,6 +51,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: bookings at the same moment', 
     for (const s of schools) await s.remove();
     await pool.end();
     await appPool.end();
+    await own.drop();
   });
 
   const book = (s: BookingSchool, b: { instructorId: string; studentId: string; vehicleId?: string | null; date: string; from?: string; to?: string; more?: object }) =>

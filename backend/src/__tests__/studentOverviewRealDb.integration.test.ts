@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { Pool } from 'pg';
-import { removePayments } from './fixtures/removePayments';
+import { removePayments, withoutTriggers } from './fixtures/removePayments';
 import crypto from 'crypto';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
@@ -308,14 +308,10 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query("SET LOCAL session_replication_role = 'replica'");
-      await client.query('DELETE FROM other_school_hours WHERE tenant_id = $1', [tid]);
-      await client.query("SET LOCAL session_replication_role = 'origin'");
-      // Append-only: its guard is off for this one teardown transaction only
-      // (as in closeOutRealDb.integration.test.ts).
-      await client.query('ALTER TABLE student_close_outs DISABLE TRIGGER USER');
-      await client.query('DELETE FROM student_close_outs WHERE tenant_id = $1', [tid]);
-      await client.query('ALTER TABLE student_close_outs ENABLE TRIGGER USER');
+      // Append-only: they refuse deletes everywhere else.
+      await withoutTriggers(client, async () => {
+        for (const table of ['other_school_hours', 'student_close_outs']) await client.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [tid]);
+      });
       for (const table of ['fee_flags', 'payments', 'students', 'guardians', 'de_cohorts', 'instructors', 'notifications', 'user_tenant_memberships', 'tenant_settings']) {
         await client.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [tid]);
       }

@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { afterAll, beforeAll, describe, it, expect } from 'vitest';
 import { Pool, type PoolClient } from 'pg';
+import { ownDatabase, type OwnDatabase } from './fixtures/ownDatabase';
 
 /**
  * Real-Postgres proof that migration 006's backfill UPDATE actually
@@ -27,6 +28,9 @@ import { Pool, type PoolClient } from 'pg';
  * statement runs exactly as written, the assertions read inside the same
  * transaction, and no other connection ever sees a change. Nothing is
  * committed, so there is nothing to clean up.
+ * And all of it in a database of its own (fixtures/ownDatabase.ts): until the
+ * rollback the statement holds the settings of every school it touched, and
+ * another file that changes one of them would wait for it.
  *
  * Gated behind TEST_DATABASE_URL via it.skipIf, same convention as
  * signupConcurrency.integration.test.ts - an absent env var shows as an
@@ -34,6 +38,7 @@ import { Pool, type PoolClient } from 'pg';
  * already applied to the target database (run `npm run migrate` first).
  */
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
+let own: OwnDatabase;
 
 // The EXACT statement from migration 006's own file.
 const MIGRATION_006_BACKFILL = `UPDATE tenant_settings SET onboarding_completed_at = NOW()
@@ -41,7 +46,7 @@ const MIGRATION_006_BACKFILL = `UPDATE tenant_settings SET onboarding_completed_
 
 /** Runs `body` in a transaction that is always rolled back. */
 async function inRolledBackTransaction(body: (client: PoolClient) => Promise<void>) {
-  const pool = new Pool({ connectionString: TEST_DATABASE_URL });
+  const pool = new Pool({ connectionString: own.url });
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -73,6 +78,9 @@ const completedAt = async (client: PoolClient, tenantId: string) =>
     .onboarding_completed_at;
 
 describe('real-Postgres proof: migration 006 backfill actually sets onboarding_completed_at', () => {
+  beforeAll(async () => { if (TEST_DATABASE_URL) own = await ownDatabase(); });
+  afterAll(async () => { if (TEST_DATABASE_URL) await own.drop(); });
+
   it.skipIf(!TEST_DATABASE_URL)(
     'every pre-existing tenant_settings row ends up with a non-null onboarding_completed_at after the backfill UPDATE runs',
     async () => {
@@ -104,7 +112,7 @@ describe('real-Postgres proof: migration 006 backfill actually sets onboarding_c
   it.skipIf(!TEST_DATABASE_URL)(
     'isolation: another connection never sees the backfill touch a school that is not onboarded yet',
     async () => {
-      const outside = new Pool({ connectionString: TEST_DATABASE_URL });
+      const outside = new Pool({ connectionString: own.url });
       let bystander = '';
       try {
         // A committed, not-yet-onboarded school, as another test file would have.

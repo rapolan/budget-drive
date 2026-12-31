@@ -7,6 +7,7 @@ import jwt from 'jsonwebtoken';
 import { Pool } from 'pg';
 import request from 'supertest';
 import { parseDbUrl } from './fixtures/bookingSchool';
+import { ownDatabase, type OwnDatabase } from './fixtures/ownDatabase';
 
 /**
  * Real-Postgres proof of docs/ARCHITECTURE.md §123: hours a student drove at
@@ -39,6 +40,7 @@ interface School { tid: string; users: Record<Role, string>; instructorId: strin
 interface Seeded { school: School; studentId: string; enrollmentId: string; lessonIds: string[] }
 
 describe.runIf(TEST_DATABASE_URL)('real-Postgres: hours from another school', () => {
+  let own: OwnDatabase;
   let pool: Pool;
   let appPool: Pool;
   let app: Express;
@@ -145,11 +147,12 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: hours from another school', ()
   const reopen = (s: Seeded) => post(s.school, `/enrollments/${s.enrollmentId}/reopen`, { reason: 'Wrong hours' });
 
   beforeAll(async () => {
-    Object.assign(process.env, parseDbUrl(TEST_DATABASE_URL!), { RATE_LIMIT_MAX_REQUESTS: '100000' });
+    own = await ownDatabase();
+    Object.assign(process.env, parseDbUrl(own.url), { RATE_LIMIT_MAX_REQUESTS: '100000' });
     vi.resetModules();
     app = (await import('../app')).default;
     appPool = (await import('../config/database')).default;
-    pool = new Pool({ connectionString: TEST_DATABASE_URL, options: '-c timezone=UTC' });
+    pool = new Pool({ connectionString: own.url, options: '-c timezone=UTC' });
     [school, other] = [await makeSchool(), await makeSchool()];
   });
 
@@ -168,6 +171,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: hours from another school', ()
     await pool.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [users]);
     await pool.end();
     await appPool.end();
+    await own.drop();
   });
 
   describe('what they do to the hours', () => {

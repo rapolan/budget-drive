@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vites
 import { Pool } from 'pg';
 import { parseDbUrl } from './fixtures/bookingSchool';
 import { createCorrectionSchool, type CorrectionSchool, type Role } from './fixtures/correctionSchool';
+import { ownDatabase, type OwnDatabase } from './fixtures/ownDatabase';
 
 /**
  * Real-Postgres proof of the logbook of lessons (docs/ARCHITECTURE.md §107):
@@ -26,6 +27,7 @@ const SECRET = { address: '77 Zebrawood Lane, Chula Vista', note: 'Xylophone gat
 interface Line { action: string; actor_user_id: string | null; subject_id: string; old_value: Record<string, unknown> | null; new_value: Record<string, unknown> }
 
 describe.runIf(TEST_DATABASE_URL)('real-Postgres: the logbook of lessons', () => {
+  let own: OwnDatabase;
   let pool: Pool;
   let appPool: Pool;
   let app: import('express').Express;
@@ -38,12 +40,13 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: the logbook of lessons', () =>
   };
 
   beforeAll(async () => {
-    Object.assign(process.env, parseDbUrl(TEST_DATABASE_URL!));
+    own = await ownDatabase();
+    Object.assign(process.env, parseDbUrl(own.url));
     vi.resetModules();
     app = (await import('../app')).default;
     lessons = await import('../services/lessonService');
     appPool = (await import('../config/database')).default;
-    pool = new Pool({ connectionString: TEST_DATABASE_URL });
+    pool = new Pool({ connectionString: own.url });
   });
   beforeEach(async () => { await pool.query('DROP TRIGGER IF EXISTS test_refuse_audit ON audit_log'); });
   afterAll(async () => {
@@ -52,6 +55,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: the logbook of lessons', () =>
     for (const s of schools) await s.removeAll();
     await pool.end();
     await appPool.end();
+    await own.drop();
   });
 
   /** Lines about lessons, oldest first. */

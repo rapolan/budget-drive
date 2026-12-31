@@ -273,19 +273,16 @@ describe('real-Postgres: certificate inventory (feat/certificate-inventory, §74
     // clears this file's rows with triggers off for THIS transaction only.
     const guarded = ['certificate_stock_serials', 'certificate_stock_batches', 'certificates', 'approval_requests', 'audit_log'];
     const inTransaction = async (work: (c: PoolClient) => Promise<void>) => {
-      for (let attempt = 1; ; attempt++) {
-        const client = await pool.connect();
-        try {
-          await client.query('BEGIN');
-          await work(client);
-          await client.query('COMMIT');
-          return;
-        } catch (err) {
-          await client.query('ROLLBACK');
-          if ((err as { code?: string }).code !== '40P01' || attempt >= 5) throw err;
-        } finally {
-          client.release();
-        }
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await work(client);
+        await client.query('COMMIT');
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
       }
     };
     await inTransaction(async (client) => {

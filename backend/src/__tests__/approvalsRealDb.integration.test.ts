@@ -256,24 +256,18 @@ describe('real-Postgres: approvals (feat/approvals, §73)', () => {
     // never ALTER TABLE ... DISABLE TRIGGER, whose exclusive table locks
     // deadlocked against other real-DB files running in parallel. Phase 2
     // deletes the rest normally, cascades and guards back on.
-    // balance_write_offs before payment_adjustments: the same order the
-    // older close-out teardowns lock them in, so the two can't cross. Any
-    // remaining deadlock (Postgres picks one victim, 40P01) just retries.
     const guarded = ['certificates', 'approval_requests', 'audit_log', 'balance_write_offs', 'payment_adjustments'];
     const inTransaction = async (work: (c: PoolClient) => Promise<void>) => {
-      for (let attempt = 1; ; attempt++) {
-        const client = await pool.connect();
-        try {
-          await client.query('BEGIN');
-          await work(client);
-          await client.query('COMMIT');
-          return;
-        } catch (err) {
-          await client.query('ROLLBACK');
-          if ((err as { code?: string }).code !== '40P01' || attempt >= 5) throw err;
-        } finally {
-          client.release();
-        }
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await work(client);
+        await client.query('COMMIT');
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
       }
     };
     await inTransaction(async (client) => {

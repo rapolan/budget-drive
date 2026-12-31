@@ -3,6 +3,7 @@ import { Pool, PoolClient } from 'pg';
 import crypto from 'crypto';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { ownDatabase, type OwnDatabase } from './fixtures/ownDatabase';
 
 /**
  * Real-Postgres proof of feat/roles-model's database rules
@@ -18,6 +19,10 @@ import { join } from 'path';
  *   - fee_flags.payee: the backfill rule in 014 (a flag with a school
  *     payment record -> 'school'; otherwise the school's setting).
  *
+ * In a database of its own (fixtures/ownDatabase.ts): the backfill below locks
+ * fee_flags and writes to every row of it, which deadlocked with another file
+ * that corrected a lesson at that moment.
+ *
  * Gated behind TEST_DATABASE_URL (early return per test). Fake data only.
  */
 
@@ -25,6 +30,7 @@ const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 const PASSWORD_HASH = '$2b$10$' + 'x'.repeat(53);
 
 describe('real-Postgres: roles model schema rules (§72)', () => {
+  let own: OwnDatabase;
   let pool: Pool;
   const stamp = Date.now();
   let tid: string;
@@ -77,7 +83,8 @@ describe('real-Postgres: roles model schema rules (§72)', () => {
 
   beforeAll(async () => {
     if (!TEST_DATABASE_URL) return;
-    pool = new Pool({ connectionString: TEST_DATABASE_URL });
+    own = await ownDatabase();
+    pool = new Pool({ connectionString: own.url });
     tid = (
       await pool.query(
         `INSERT INTO tenants (name, slug, email, status, plan_tier) VALUES ('Schema School', $1, $2, 'active', 'basic') RETURNING id`,
@@ -101,6 +108,7 @@ describe('real-Postgres: roles model schema rules (§72)', () => {
     await pool.query('DELETE FROM tenants WHERE id = $1', [tid]);
     await pool.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [[ownerId, userId]]);
     await pool.end();
+    await own.drop();
   });
 
   describe('role_history', () => {
