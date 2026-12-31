@@ -13,7 +13,7 @@ import { pressTime } from './whoTeaches';
  * Runs against `npm run local-env` only, started with
  * RATE_LIMIT_MAX_REQUESTS=100000. WRITES: one student and one lesson each time.
  *
- *   npx playwright test -c playwright.new-booking.config.ts moved-price --trace off
+ *   npx playwright test moved-price --trace off
  */
 const OUT = 'e2e-screenshots/__screenshots__/moved-price';
 const API = process.env.E2E_API_URL || 'http://127.0.0.1:4100/api/v1';

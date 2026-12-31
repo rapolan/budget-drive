@@ -4,8 +4,8 @@ import { test, expect, type Page } from '@playwright/test';
  * Screenshots the Instructors page's "Licenses Expiring Soon" summary card
  * (replacing the old, non-actionable "Avg Hourly Rate" card) in both light
  * and dark theme, and confirms clicking it filters the list. Requires both
- * dev servers already running (backend :4000, frontend :5173 - see
- * docs/TESTING.md §1) and the repo's seed data loaded (expired-license
+ * dev servers already running (backend :4100, frontend :5273 - see
+ * docs/TESTING.md §2.94) and the repo's seed data loaded (expired-license
  * instructors from last session's work).
  */
 

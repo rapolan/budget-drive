@@ -8,7 +8,7 @@ import { execSync } from 'child_process';
  * checks body-text contrast on each new surface against WCAG AA's 4.5:1
  * minimum - not just a visual spot-check.
  *
- * Requires: backend on :4000, frontend on :5173 (see docs/TESTING.md §1).
+ * Requires: backend on :4100, frontend on :5273 (see docs/TESTING.md §2.94).
  */
 
 const DB_NAME = process.env.E2E_DB_NAME || 'polish_visual_test';
@@ -16,7 +16,7 @@ const DB_NAME = process.env.E2E_DB_NAME || 'polish_visual_test';
 function generateInviteCode(): string {
   const output = execSync(
     `npm run signup:invite -- generate --label "Visual refresh spec run"`,
-    { cwd: '../backend', env: { ...process.env, DB_NAME, FRONTEND_URL: 'http://localhost:5173' } }
+    { cwd: '../backend', env: { ...process.env, DB_NAME, FRONTEND_URL: 'http://localhost:5273' } }
   ).toString();
   const match = output.match(/code=([a-f0-9]+)/);
   if (!match) throw new Error(`Could not extract invite code from CLI output:\n${output}`);

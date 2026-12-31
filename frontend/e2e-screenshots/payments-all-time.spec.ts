@@ -14,7 +14,7 @@ import path from 'path';
  * see TESTING.md §2.136. Signs in as the local owner; the password is read
  * from the launcher's own summary file, never written here.
  *
- *   npx playwright test -c playwright.payments-all-time.config.ts
+ *   npx playwright test payments-all-time
  */
 
 const OUT = 'e2e-screenshots/__screenshots__/payments-all-time';
@@ -107,7 +107,7 @@ for (const [label, viewport] of [
       await openPayments(page);
 
       // Opens on This Month; All Time is not asked for on the way.
-      await expect(chip(page, 'This Month')).toHaveClass(/bg-primary/);
+      await expect(chip(page, 'This Month')).toHaveClass(/bg-accent-soft/);
       const month = await screenTotals(page);
       expect(asked.some((q) => q.includes('all='))).toBe(false);
       await shot(page, 'this-month');

@@ -19,7 +19,7 @@ import { test, type Page } from '@playwright/test';
  *
  * Not a general E2E suite: no visual-regression assertions, just a visible
  * sanity check per screenshot. Requires both dev servers already running
- * (backend :4000, frontend :5173 - see docs/TESTING.md §1) and this
+ * (backend :4100, frontend :5273 - see docs/TESTING.md §2.94) and this
  * tenant's existing seed data, which already has real students with a
  * positive credit balance (e.g. Ava Mitchell, Marcus Lee, Ethan Brooks -
  * paid with no lessons booked yet) and a real outstanding balance

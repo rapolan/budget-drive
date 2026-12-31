@@ -13,7 +13,7 @@ import { pressTime } from './whoTeaches';
  * RATE_LIMIT_MAX_REQUESTS=100000. WRITES: students until there are 60 to book
  * for, and one or two lessons for each test, so give it a fresh copy.
  *
- *   npx playwright test -c playwright.start-of-page.config.ts --project chromium --trace off
+ *   npx playwright test --project start-of-page --trace off
  */
 const API = process.env.E2E_API_URL || 'http://127.0.0.1:4100/api/v1';
 const MANY = 60;

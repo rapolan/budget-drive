@@ -11,7 +11,7 @@ import { problems as lookProblems } from './lookProblems';
  * Runs against `npm run local-env` only, started with
  * RATE_LIMIT_MAX_REQUESTS=100000. One test saves a note and puts it back.
  *
- *   npx playwright test -c playwright.side-by-side.config.ts --trace off
+ *   npx playwright test side-by-side --trace off
  */
 const API = process.env.E2E_API_URL || 'http://127.0.0.1:4100/api/v1';
 const OUT = 'e2e-screenshots/__screenshots__/side-by-side';

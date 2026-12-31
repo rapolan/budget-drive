@@ -13,7 +13,7 @@ import { problems } from './lookProblems';
  * Runs against `npm run local-env` only, started with RATE_LIMIT_MAX_REQUESTS=100000,
  * after number-cards-fill.sql. E2E_DB_URL must point at bdp_local_test:
  *   psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/number-cards-fill.sql
- *   npx playwright test -c playwright.number-cards.config.ts --trace off
+ *   npx playwright test number-cards --trace off
  * The tests called "writes" come last: they add a student and book, move, mark and
  * cancel lessons. E2E_SHOTS=<folder> also saves pictures.
  */

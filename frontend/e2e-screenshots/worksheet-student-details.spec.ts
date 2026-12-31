@@ -13,7 +13,7 @@ import { test, expect, type Browser, type Page } from '@playwright/test';
  *   - viewer and instructor: never see the worksheet or these fields.
  * Every API call must succeed except the one expected 400.
  *
- * Runs against `npm run local-env` only (playwright.worksheet-student-details.config.ts,
+ * Runs against `npm run local-env` only (npx playwright test worksheet-student-details,
  * docs/TESTING.md §2.108). WRITES - restart local-env before running again.
  */
 

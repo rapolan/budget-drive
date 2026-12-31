@@ -6,8 +6,8 @@ import { test, type Page } from '@playwright/test';
  * column and the row icons this file also covered are gone since redesign PR 5b:
  * new-lessons.spec.ts ("List") checks what replaced them.
  *
- * Requires both dev servers already running (backend :4000, frontend :5173 -
- * see docs/TESTING.md §1) and the repo's seed data loaded.
+ * Requires both dev servers already running (backend :4100, frontend :5273 -
+ * see docs/TESTING.md §2.94) and the repo's seed data loaded.
  */
 
 async function setTheme(page: Page, theme: 'light' | 'dark') {

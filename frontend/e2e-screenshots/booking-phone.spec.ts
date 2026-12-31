@@ -15,7 +15,7 @@ import { asks, changes, enterOnTime, people, pressTime } from './whoTeaches';
  * Runs against `npm run local-env` only, started with RATE_LIMIT_MAX_REQUESTS=100000,
  * after booking-phone-fill.sql:
  *   psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/booking-phone-fill.sql
- *   npx playwright test -c playwright.booking-phone.config.ts --trace off
+ *   npx playwright test booking-phone --trace off
  * WRITES: students of its own, with their lessons and payments. For a second run
  * start the local copy again. E2E_SHOTS=<folder> saves pictures.
  */

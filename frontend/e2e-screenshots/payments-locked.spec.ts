@@ -14,7 +14,7 @@ import { pressTime } from './whoTeaches';
  * Runs against `npm run local-env` only, started with RATE_LIMIT_MAX_REQUESTS=100000,
  * after payments-locked-fill.sql:
  *   psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/payments-locked-fill.sql
- *   npx playwright test -c playwright.payments-locked.config.ts --trace off
+ *   npx playwright test payments-locked --trace off
  * WRITES: start the local copy again for a second run.
  * E2E_SHOTS=<folder> also saves pictures. The rows and lines it leaves are the
  * same on the code before and after (but for the lines that are new).
@@ -105,6 +105,7 @@ for (const [i, role] of (['owner', 'admin', 'staff'] as const).entries())
         await button(page, 'Check').click();
         await page.locator('[name=notes]').fill('Marked note');
         await shot(page, `${who}-1-record`);
+        await page.waitForTimeout(420); // this button is where the one was that opened the window: as in choose()
         await save(page, 'Record Payment', /\/payments$/, true);
         await expect(page.getByText('Payment recorded').first()).toBeVisible();
         await shot(page, `${who}-2-recorded`);

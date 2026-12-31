@@ -15,7 +15,7 @@ import { test, expect, type Browser, type Page } from '@playwright/test';
  * run first; the Month tests at the end also run lessons-month-fill.sql. WRITES. Once in 15 minutes (--grep "^List" is a run of its own), or after restarting the backend: a second run passes the API's
  * 500 requests per user, and pages stay empty.
  *
- *   npx playwright test -c playwright.new-lessons.config.ts --trace off
+ *   npx playwright test new-lessons --trace off
  */
 const OUT = 'e2e-screenshots/__screenshots__/new-lessons';
 const API = process.env.E2E_API_URL || 'http://127.0.0.1:4100/api/v1';

@@ -10,7 +10,7 @@ import { test, expect, type Page, type Browser } from '@playwright/test';
  * still get the students list, a student's fee flags and Enrollments tab,
  * and every Archive tab, each call answered 200 (unchanged).
  *
- * Runs against `npm run local-env` only (playwright.instructor-access.config.ts,
+ * Runs against `npm run local-env` only (npx playwright test instructor-access,
  * docs/TESTING.md section 2.101). Uses its fake instructor Marcus Webb.
  * Read-only.
  * feat/roles-model (§72): the instructor now sees their OWN fees ("Owed to
@@ -143,13 +143,12 @@ for (const width of [375, 1280]) {
   for (const office of [OWNER, STAFF]) {
     const who = office === OWNER ? 'owner' : 'staff';
 
-    test(`${vp} / ${who}: students, a student's fee flags and Enrollments tab, and every Archive tab still work (unchanged)`, async ({ browser }) => {
+    test(`${vp} / ${who}: students, a student's page with their fees and programs, and every Archive tab still work (unchanged)`, async ({ browser }) => {
       const { page, failures } = await openAs(browser, office.email, width, '/students');
       const ok = okCalls(page);
-      await expect(page.getByRole('group', { name: 'Student status' })).toBeVisible();
+      await expect(page.getByRole('group', { name: 'Show' })).toBeVisible();
       await page.getByText('Ava Mitchell', { exact: true }).first().click();
-      await page.getByRole('navigation', { name: 'Tabs' }).getByRole('button', { name: 'Enrollments' }).click();
-      await expect(page.getByText(/Driver Training|Behind-the-wheel/i).first()).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Ava Mitchell' }).first()).toBeVisible();
       await page.waitForLoadState('networkidle');
       await shot(page, `${who}-enrollments-${vp}`);
 
@@ -162,7 +161,7 @@ for (const width of [375, 1280]) {
         await shot(page, `${who}-archive-${tab.replace(/ /g, '-').toLowerCase()}-${vp}`);
       }
 
-      for (const call of [/\/students$|\/students\?/, /\/students\/[^/]+\/fee-flags$/, /\/students\/[^/]+\/enrollments$/,
+      for (const call of [/\/students\/[^/]+$/,
         /\/students\/archive-worklist$/, /\/students\/archive-held$/, /\/students\/archive$/]) {
         expect(ok.some((u) => call.test(u)), `${who} got 200 for ${call}`).toBeTruthy();
       }
@@ -187,7 +186,7 @@ for (const width of [375, 1280]) {
         await page.context().close();
         return;
       }
-      await expect(page.getByRole('heading', { name: 'Needs you' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: /^(Needs you|To do)/ })).toBeVisible();
       await page.waitForLoadState('networkidle');
       // Below 1024px, booking is the bar's own "Book" (§103).
       for (const name of ['Add a student', 'Take a payment', width < 1024 ? 'Book' : 'Book a lesson']) {
@@ -206,7 +205,7 @@ for (const width of [375, 1280]) {
   test(`${vp} / viewer: Dashboard and Profile load with no failed calls and no write buttons`, async ({ browser }) => {
     const { page, failures } = await openAs(browser, VIEWER.email, width, '/');
     const ok = okCalls(page);
-    await expect(page.getByRole('heading', { name: 'Needs you' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^(Needs you|To do)/ })).toBeVisible();
     await page.waitForLoadState('networkidle');
     for (const name of [/^add a student$/i, /^book( a lesson)?$/i, /^take a payment$/i, /^mark /i, /^(completed|no-show|cancel)\b/i, /dismiss/i]) {
       await expect(page.getByRole('button', { name }), `viewer sees no ${name} button`).toHaveCount(0);

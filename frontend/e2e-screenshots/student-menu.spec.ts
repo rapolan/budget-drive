@@ -11,7 +11,7 @@ import { test, expect, type Browser, type Page } from '@playwright/test';
  * Runs against `npm run local-env` only, started with
  * RATE_LIMIT_MAX_REQUESTS=100000, after student-menu-fill.sql:
  *   psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/student-menu-fill.sql
- *   npx playwright test -c playwright.student-menu.config.ts --trace off
+ *   npx playwright test student-menu --trace off
  * Saves nothing. E2E_SHOTS=<folder> also saves pictures.
  */
 const API = process.env.E2E_API_URL || 'http://127.0.0.1:4100/api/v1';

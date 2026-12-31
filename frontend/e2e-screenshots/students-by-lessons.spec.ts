@@ -9,7 +9,7 @@ import { test, expect, type APIRequestContext, type Browser, type Page } from '@
  *
  * Runs against `npm run local-env` only, started with RATE_LIMIT_MAX_REQUESTS=100000.
  * It loads students-by-lessons-fill.sql itself with psql, before every test: PGPASSWORD must be set.
- *   npx playwright test -c playwright.students-by-lessons.config.ts --trace off
+ *   npx playwright test students-by-lessons --trace off
  * E2E_SHOTS=<folder> also saves pictures.
  */
 const API = process.env.E2E_API_URL || 'http://localhost:4100/api/v1';

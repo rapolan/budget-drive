@@ -4,8 +4,8 @@ import { test, expect, type Page } from '@playwright/test';
  * Screenshots the Dashboard's "Instructor Licenses" alert tile and the
  * Instructors list showing per-instructor license expiry status, in both
  * light and dark theme. Not a general E2E suite: no visual-regression
- * assertions. Requires both dev servers already running (backend :4000,
- * frontend :5173 - see docs/TESTING.md §1) and the repo's seed data loaded.
+ * assertions. Requires both dev servers already running (backend :4100,
+ * frontend :5273 - see docs/TESTING.md §2.94) and the repo's seed data loaded.
  *
  * Uses the seeded data as-is (John Smith and Maria Rodriguez both have a
  * past instructor_license_expiration; Roberto Alejandro Polan's is far in

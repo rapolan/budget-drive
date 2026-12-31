@@ -12,7 +12,7 @@ import { test, expect, type Browser, type Locator, type Page } from '@playwright
  *
  * Runs against `npm run local-env` only, started with RATE_LIMIT_MAX_REQUESTS=100000.
  * It loads student-badges-fill.sql itself with psql, before every test: PGPASSWORD must be set.
- *   npx playwright test -c playwright.student-badges.config.ts --trace off
+ *   npx playwright test student-badges --trace off
  * E2E_SHOTS=<folder> also saves pictures.
  */
 const API = process.env.E2E_API_URL || 'http://localhost:4100/api/v1';

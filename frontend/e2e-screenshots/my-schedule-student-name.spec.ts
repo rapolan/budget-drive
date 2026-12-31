@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
 
+const API = process.env.E2E_API_URL || 'http://localhost:4100/api/v1';
+
 /**
  * Screenshots the fix for "Unknown Student" on the instructor's My
  * Schedule page (/my/today): the roster-based student lookup
@@ -23,11 +25,11 @@ import { test, expect } from '@playwright/test';
  * appears on /my/today, not "Unknown Student".
  *
  * Not part of the general suite. Requires both dev servers already
- * running (backend :4000, frontend :5173 - see docs/TESTING.md §1). Uses
+ * running (backend :4100, frontend :5273 - see docs/TESTING.md §2.94). Uses
  * direct API calls (not the shared admin.json storageState the other
  * screenshot specs use) since it needs to log in as a different role
  * (instructor) partway through - same technique as
- * reset-password-flow.spec.ts's staff-session swap, and the same
+ * a staff-session swap, and the same
  * invite+accept API sequence invite-flow-end-to-end.spec.ts uses.
  */
 
@@ -37,7 +39,7 @@ const COVERING_INSTRUCTOR_EMAIL = `covering-instructor-${Date.now()}@example.com
 const COVERING_INSTRUCTOR_PASSWORD = 'CoveringInstructor123!';
 
 test('Today shows the real student name for a lesson outside the instructor\'s roster (covering/reassigned)', async ({ page, request }) => {
-  const adminLoginRes = await request.post('/api/v1/auth/login', {
+  const adminLoginRes = await request.post(API + '/auth/login', {
     data: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
   });
   expect(adminLoginRes.ok()).toBe(true);
@@ -47,7 +49,7 @@ test('Today shows the real student name for a lesson outside the instructor\'s r
 
   // Two fresh throwaway instructors - never touches the real seeded
   // instructor's own account, login, or availability schedule.
-  const coveringInstructorRes = await request.post('/api/v1/instructors', {
+  const coveringInstructorRes = await request.post(API + '/instructors', {
     headers: authHeaders,
     data: {
       fullName: 'Covering Instructor E2E',
@@ -67,7 +69,7 @@ test('Today shows the real student name for a lesson outside the instructor\'s r
   // unconditionally references a `notes` column that doesn't exist on
   // `instructor_availability` in this schema (a separate, pre-existing
   // bug, out of scope for this task).
-  const scheduleRes = await request.put(`/api/v1/availability/instructor/${coveringInstructor.id}/week`, {
+  const scheduleRes = await request.put(`${API}/availability/instructor/${coveringInstructor.id}/week`, {
     headers: authHeaders,
     data: {
       days: [0, 1, 2, 3, 4, 5, 6].map((dayOfWeek) => ({ dayOfWeek, isActive: true, startTime: '00:00', endTime: '23:59' })),
@@ -77,7 +79,7 @@ test('Today shows the real student name for a lesson outside the instructor\'s r
 
   // A fresh throwaway instructor, used only as the student's roster
   // assignment target - never logged into.
-  const rosterInstructorRes = await request.post('/api/v1/instructors', {
+  const rosterInstructorRes = await request.post(API + '/instructors', {
     headers: authHeaders,
     data: {
       fullName: 'Roster Instructor E2E',
@@ -92,7 +94,7 @@ test('Today shows the real student name for a lesson outside the instructor\'s r
   // A fresh minor student (avoids the adult email requirement) whose
   // enrollment is assigned to the roster instructor, NOT the covering
   // instructor who will actually give this lesson.
-  const studentRes = await request.post('/api/v1/students', {
+  const studentRes = await request.post(API + '/students', {
     headers: authHeaders,
     data: {
       fullName: 'Covering Case Student E2E',
@@ -110,13 +112,13 @@ test('Today shows the real student name for a lesson outside the instructor\'s r
   // been paid on file yet (no totalCost override to derive a credit
   // balance from). Record a payment so the lesson booked below isn't
   // rejected for an unrelated reason.
-  const paymentRes = await request.post('/api/v1/payments', {
+  const paymentRes = await request.post(API + '/payments', {
     headers: authHeaders,
     data: { studentId, amount: 100, paymentMethod: 'cash' },
   });
   expect(paymentRes.ok()).toBe(true);
 
-  const settingsRes = await request.get('/api/v1/tenant/settings', { headers: authHeaders });
+  const settingsRes = await request.get(API + '/tenant/settings', { headers: authHeaders });
   const settingsBody = await settingsRes.json();
   const lessonDate: string = settingsBody.data.tenantNow?.today ?? new Date().toISOString().split('T')[0];
 
@@ -126,7 +128,7 @@ test('Today shows the real student name for a lesson outside the instructor\'s r
   // instructor's own roster. No vehicleId - let auto-assignment pick a
   // free one, since a fixed vehicle id can collide with another lesson
   // already on the same date/time from an earlier run.
-  const lessonRes = await request.post('/api/v1/lessons', {
+  const lessonRes = await request.post(API + '/lessons', {
     headers: authHeaders,
     data: {
       studentId,
@@ -144,7 +146,7 @@ test('Today shows the real student name for a lesson outside the instructor\'s r
   // Invite a brand-new login for the covering instructor's EXISTING
   // instructor record - this test never needs or guesses that
   // instructor's real password.
-  const inviteRes = await request.post('/api/v1/users/invite', {
+  const inviteRes = await request.post(API + '/users/invite', {
     headers: authHeaders,
     data: { email: COVERING_INSTRUCTOR_EMAIL, role: 'instructor', instructorId: coveringInstructor.id },
   });
@@ -153,12 +155,12 @@ test('Today shows the real student name for a lesson outside the instructor\'s r
   const inviteToken = new URL(inviteBody.data.inviteLink).searchParams.get('token');
   expect(inviteToken).toBeTruthy();
 
-  const acceptRes = await request.post('/api/v1/auth/accept-invite', {
+  const acceptRes = await request.post(API + '/auth/accept-invite', {
     data: { token: inviteToken, password: COVERING_INSTRUCTOR_PASSWORD },
   });
   expect(acceptRes.ok()).toBe(true);
 
-  const instructorLoginRes = await request.post('/api/v1/auth/login', {
+  const instructorLoginRes = await request.post(API + '/auth/login', {
     data: { email: COVERING_INSTRUCTOR_EMAIL, password: COVERING_INSTRUCTOR_PASSWORD },
   });
   expect(instructorLoginRes.ok()).toBe(true);

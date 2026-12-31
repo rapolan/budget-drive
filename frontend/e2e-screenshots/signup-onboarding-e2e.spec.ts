@@ -12,9 +12,9 @@ import * as path from 'path';
  * and can be re-run against any throwaway DB that has migration 006
  * applied.
  *
- * Requires: backend running on :4000 against the DB named by DB_NAME
+ * Requires: backend running on :4100 against the DB named by DB_NAME
  * below (must match the backend process's own DB_NAME), frontend on
- * :5173 (see docs/TESTING.md §1), and the backend already built
+ * :5273 (see docs/TESTING.md §2.94), and the backend already built
  * (dist/scripts/signupInviteCli.js present).
  *
  * This spec is NOT part of the auth.setup.ts chromium project (it has no
@@ -30,7 +30,7 @@ const OWNER_PASSWORD = 'E2EOwnerPassword123!';
 function generateInviteCode(): string {
   const output = execSync(
     `npm run signup:invite -- generate --label "E2E spec run"`,
-    { cwd: '../backend', env: { ...process.env, DB_NAME, FRONTEND_URL: 'http://localhost:5173' } }
+    { cwd: '../backend', env: { ...process.env, DB_NAME, FRONTEND_URL: 'http://localhost:5273' } }
   ).toString();
   const match = output.match(/code=([a-f0-9]+)/);
   if (!match) throw new Error(`Could not extract invite code from CLI output:\n${output}`);

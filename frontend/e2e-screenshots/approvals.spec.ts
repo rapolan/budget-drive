@@ -14,7 +14,7 @@ import { test, expect, type Browser, type Page, type APIRequestContext } from '@
  *     bounces them).
  * Every API call must succeed, except the one expected 409 RECORD_CHANGED.
  *
- * Runs against `npm run local-env` only (playwright.approvals.config.ts,
+ * Runs against `npm run local-env` only (npx playwright test approvals,
  * docs/TESTING.md §2.106). WRITES - restart local-env before running again.
  */
 

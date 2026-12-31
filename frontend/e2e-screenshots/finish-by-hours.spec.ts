@@ -12,7 +12,7 @@ import { test, expect, type Browser, type Page } from '@playwright/test';
  * Runs against `npm run local-env` only, started with
  * RATE_LIMIT_MAX_REQUESTS=100000, after finish-by-hours-fill.sql:
  *   psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/finish-by-hours-fill.sql
- *   npx playwright test -c playwright.finish-by-hours.config.ts --trace off
+ *   npx playwright test finish-by-hours --trace off
  * Changes nothing. E2E_SHOTS=<folder> also saves pictures.
  */
 const API = process.env.E2E_API_URL || 'http://127.0.0.1:4100/api/v1';
@@ -137,7 +137,7 @@ for (const look of looks) {
     await expect(row.getByRole('button', { name: 'Book lesson 3' })).toBeVisible();
     if (look.width === 375) await shot(page, `student-lessons-${look.width}-${look.scheme}`);
     await row.getByRole('button', { name: 'Book lesson 3' }).click();
-    await expect(page.getByText('1 lesson left, 2 hours')).toBeVisible();
+    await expect(page.getByText(/^1 lesson left\./)).toBeVisible();
     await page.close();
 
     // 1.5 done and 2 booked of 6.

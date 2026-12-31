@@ -11,7 +11,7 @@ import { accountItem, accountPanel, avatar } from './frame';
  * a seeded admin invites a named staff member (accepts with a name) and a
  * nameless instructor (accepts the "old link" way, password only), plus one
  * invite left pending. Run against a local stack only - see
- * playwright.user-profile.config.ts and docs/TESTING.md section 2.81.
+ * npx playwright test user-profile-names and docs/TESTING.md section 2.81.
  */
 
 const API = process.env.E2E_API_URL || 'http://127.0.0.1:4100/api/v1';
@@ -155,8 +155,9 @@ for (const viewport of VIEWPORTS) {
         await shot(page, 'banner-instructor', viewport.name, theme);
 
         await page.getByRole('link', { name: /go to my profile/i }).click();
-        await expect(page).toHaveURL(/\/profile$/);
-        await expect(page.getByText('Add your name so your team can recognize you.')).toHaveCount(0);
+        // Their own profile page, with the window for the name open (§112).
+        await expect(page).toHaveURL(/\/my\/profile/);
+        await expect(page.getByRole('dialog')).toBeVisible();
       });
 
       test('accept-invite asks for a full name', async ({ context }) => {

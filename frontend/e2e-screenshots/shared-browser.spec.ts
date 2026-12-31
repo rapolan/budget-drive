@@ -11,7 +11,7 @@ import { accountItem, accountPanel, avatar } from './frame';
  * and changed back. Passwords come from the launcher's own summary file, never
  * from here.
  *
- *   npx playwright test -c playwright.shared-browser.config.ts --trace off
+ *   npx playwright test shared-browser --trace off
  */
 const OUT = 'e2e-screenshots/__screenshots__/shared-browser';
 const SIZES = { 375: { width: 375, height: 812 }, desktop: { width: 1366, height: 900 } } as const;
@@ -50,7 +50,8 @@ async function twoTabs(context: BrowserContext) {
 }
 
 async function fillPayment(page: Page) {
-  await page.getByRole('button', { name: 'Payment', exact: true }).click();
+  await page.goto('/payments');
+  await page.getByRole('button', { name: 'Record Payment', exact: true }).first().click();
   const form = page.locator('form').filter({ has: page.getByRole('group', { name: 'Payment method' }) });
   await form.locator('select').first().selectOption({ index: 1 });
   await form.locator('input.text-5xl').fill('80');
@@ -93,7 +94,8 @@ for (const size of Object.keys(SIZES) as unknown as (keyof typeof SIZES)[]) {
           if (told && first === 'owner') await shoot(one, `1-owner-typing-a-payment-${size}`);
 
           const writes: string[] = [];
-          one.on('request', (r) => isWrite(r.method()) && writes.push(`${r.method()} ${r.url()}`));
+          // find-slots is a POST that only reads: Home asks it for the next free times.
+          one.on('request', (r) => isWrite(r.method()) && !r.url().endsWith('/find-slots') && writes.push(`${r.method()} ${r.url()}`));
           await signIn(two, second);
           if (!told) {
             await expect(submit).toBeVisible(); // still shows the first person
@@ -127,7 +129,7 @@ for (const size of Object.keys(SIZES) as unknown as (keyof typeof SIZES)[]) {
       test(`${first} signs out, ${second} signs in on the same tab over a slow connection`, async ({ page }) => {
         await page.goto('/login');
         await signIn(page, first);
-        const list = page.waitForResponse((r) => /\/api\/v1\/students(\?|$)/.test(r.url()) && r.request().method() === 'GET');
+        const list = page.waitForResponse((r) => /\/api\/v1\/students\/overview\?/.test(r.url()) && r.request().method() === 'GET');
         await page.goto('/students');
         const names = ((await (await list).json()).data as { fullName: string }[]).map((s) => s.fullName);
         await page.waitForLoadState('networkidle');

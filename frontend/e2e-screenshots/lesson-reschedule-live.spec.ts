@@ -9,8 +9,8 @@ import { test, type Page } from '@playwright/test';
  * moving updates the SAME lesson row (not a new one), and the Lessons
  * list reflects the new date/time afterward.
  *
- * Requires both dev servers already running (backend :4000, frontend
- * :5173 - see docs/TESTING.md §1) and at least one GENUINELY FUTURE
+ * Requires both dev servers already running (backend :4100, frontend
+ * :5273 - see docs/TESTING.md §2.94) and at least one GENUINELY FUTURE
  * scheduled lesson relative to the real current date - a lesson whose
  * date/time has already passed is correctly treated as not reschedule-
  * eligible (isRescheduleEligible in Lessons.tsx), so this test will time

@@ -6,7 +6,7 @@ import { test, expect, type Page, type BrowserContext } from '@playwright/test';
  * and saved time off shows the friendly label.
  *
  * Runs against a LOCAL stack on a throwaway, seeded database only (see
- * playwright.time-off-reason.config.ts / docs/TESTING.md section 2.88). Uses
+ * npx playwright test time-off-reason-dropdown / docs/TESTING.md section 2.88). Uses
  * the seed's fake admin; creates one time-off row per run.
  *
  * Screenshots: desktop 1280x800 and phone 390x844, light and dark -

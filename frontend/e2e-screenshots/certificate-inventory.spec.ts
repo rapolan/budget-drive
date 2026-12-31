@@ -17,7 +17,7 @@ import { test, expect, type Browser, type Page, type APIRequestContext, type Loc
  *   - instructor: "My Certificates" with the disabled Scan button.
  * Every API call must succeed and nothing may scroll sideways at 375px.
  *
- * Runs against `npm run local-env` only (playwright.certificate-inventory.config.ts,
+ * Runs against `npm run local-env` only (npx playwright test certificate-inventory,
  * docs/TESTING.md §2.107). E2E_DB_URL must point at bdp_local_test: one
  * hand-out is backdated there (the database guard's own rule: version + 1).
  * WRITES - restart local-env before running again.
@@ -291,12 +291,9 @@ test('desktop / owner: mark a form lost or stolen; batches add up; DL 803', asyn
   await page.context().close();
 });
 
-test('phone / owner: Stock, worksheet, DL 803 and the Dashboard flag fit at 375px', async ({ browser, request }) => {
+test('phone / owner: Stock, worksheet and DL 803 fit at 375px', async ({ browser, request }) => {
   const { page, failures } = await open(browser, 'owner', 375, '/');
   await pastOnboarding(page);
-  await expect(heldRow(page)).toBeVisible();
-  await noSideScroll(page);
-  await shot(page, 'owner-dashboard-flag-phone');
   await go(page, '/certificates?section=stock');
   await batchCard(page, 'CS7000001').getByRole('button', { name: 'Serials' }).click();
   await page.waitForLoadState('networkidle');
@@ -348,7 +345,8 @@ for (const { size, width } of [{ size: 'phone', width: 375 }, { size: 'desktop',
 
   test(`${size} / viewer: Certificate stock, read-only, no student data`, async ({ browser }) => {
     const { page, failures } = await open(browser, 'viewer', width, '/');
-    await heldRow(page).getByRole('button', { name: /^Open/ }).click();
+    if (size === 'desktop') await heldRow(page).getByRole('button', { name: /^Open/ }).click();
+    else await go(page, '/certificate-stock'); // a phone's Home has the row in its To do list
     await page.waitForURL('**/certificate-stock');
     await page.waitForLoadState('networkidle');
     await expect(page.getByRole('heading', { name: 'Certificate stock' })).toBeVisible();

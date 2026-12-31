@@ -11,7 +11,7 @@ import { problems } from './lookProblems';
  * the scroll place, a reload, a double tap and the movement.
  *
  * Runs against `npm run local-env` only, started with RATE_LIMIT_MAX_REQUESTS=100000:
- *   npx playwright test -c playwright.glass-windows.config.ts --trace off
+ *   npx playwright test glass-windows --trace off
  * Saves nothing: whatever would is stopped on the way. E2E_SHOTS=<folder> also saves pictures.
  */
 const API = process.env.E2E_API_URL || 'http://127.0.0.1:4100/api/v1';

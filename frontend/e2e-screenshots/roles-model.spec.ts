@@ -18,8 +18,9 @@ import { openAllPages } from './frame';
  *   - viewer: read-only office screens, no Settings link.
  * Every API call must succeed (no 4xx from a screen a role can reach).
  *
- * Runs against `npm run local-env` only (playwright.roles-model.config.ts,
+ * Runs against `npm run local-env` only (npx playwright test roles-model,
  * docs/TESTING.md §2.105). Restart local-env before running it again.
+ * Marcus's lesson of today starts at 9 AM: before that he has nothing to finish.
  */
 
 const API = process.env.E2E_API_URL || 'http://127.0.0.1:4100/api/v1';

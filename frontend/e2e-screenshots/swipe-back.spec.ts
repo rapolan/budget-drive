@@ -12,12 +12,12 @@ import { test, expect, type CDPSession, type Locator, type Page } from '@playwri
  * Runs against `npm run local-env` only, started with
  * RATE_LIMIT_MAX_REQUESTS=100000. Writes nothing.
  *
- *   npx playwright test -c playwright.swipe-back.config.ts --trace off
+ *   npx playwright test swipe-back --trace off
  */
 const API = process.env.E2E_API_URL || 'http://127.0.0.1:4100/api/v1';
 const PAGES = {
   '/students': 'Students', '/lessons': 'Lessons', '/payments': 'Payments', '/instructors': 'Instructors',
-  '/vehicles': 'Vehicles', '/treasury': 'Treasury Dashboard', '/notification-history': 'Notification History',
+  '/vehicles': 'Vehicles', '/notification-history': 'Notification History',
 };
 const OWN_BACK = ['/payments', '/instructors', '/vehicles', '/notification-history'];
 let session: { token: string; tenantId: string };
@@ -64,9 +64,8 @@ for (const [width, height] of [[320, 640], [375, 812]] as const) {
 
     const open = async (page: Page, to: string) => {
       await page.goto(to);
-      // Treasury answers 501 while BSV is off, and then has no title and no Back of its own.
       const there = page.getByRole('heading', { level: 1, name: PAGES[to as keyof typeof PAGES] });
-      await expect(to === '/treasury' ? there.or(page.getByText('Error loading treasury data')) : there).toBeVisible();
+      await expect(there).toBeVisible();
       await page.waitForLoadState('networkidle');
     };
     /** Nothing went anywhere, also a moment later. */
