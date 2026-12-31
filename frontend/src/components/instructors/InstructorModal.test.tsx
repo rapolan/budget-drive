@@ -497,3 +497,10 @@ describe('InstructorModal - an empty hourly rate is "not set", never $0', () => 
     expect((instructorsApi.create as ReturnType<typeof vi.fn>).mock.calls[0][0].hourlyRate).toBeNull();
   });
 });
+
+describe('InstructorModal - hire date of a new instructor', () => {
+  it("starts as the school's day, also when the browser or UTC is already a day further", () => {
+    renderModal();
+    expect(document.querySelector<HTMLInputElement>('input[name="hireDate"]')!.value).toBe('2026-03-01');
+  });
+});

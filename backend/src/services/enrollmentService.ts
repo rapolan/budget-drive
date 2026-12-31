@@ -22,7 +22,7 @@ import { AppError } from '../middleware/errorHandler';
 import { keysToCamel } from '../utils/caseConversion';
 import { createLogger } from '../utils/logger';
 import { getTenantSettings } from './tenantService';
-import { resolveTenantTimezone, tenantLocalDateSql } from '../utils/tenantTime';
+import { resolveTenantTimezone, tenantLocalDateSql, tenantToday } from '../utils/tenantTime';
 import { computePaymentSummary, loadEnrollmentBalances, Queryable, poolQueryable } from './balanceService';
 import { requireDateOfBirth } from '../utils/dobRequired';
 import { computeStudentProgress, calculateAge } from './studentProgressService';
@@ -484,10 +484,10 @@ export const enrollInBtw = async (
     const enrollmentResult = await client.query(
       `INSERT INTO enrollments (
          tenant_id, student_id, program_type, hours_required, license_type,
-         assigned_instructor_id, created_by, updated_by
-       ) VALUES ($1, $2, 'driver_training', $3, $4, $5, $6, $6)
+         assigned_instructor_id, created_by, updated_by, enrollment_date
+       ) VALUES ($1, $2, 'driver_training', $3, $4, $5, $6, $6, $7)
        RETURNING *`,
-      [tenantId, studentId, hoursRequired, licenseType, data.assignedInstructorId || null, userId || null]
+      [tenantId, studentId, hoursRequired, licenseType, data.assignedInstructorId || null, userId || null, tenantToday(resolveTenantTimezone(tenantSettings?.timezone))]
     );
     const newEnrollment = keysToCamel(enrollmentResult.rows[0]) as Enrollment;
 
@@ -762,8 +762,8 @@ export const createEnrollment = async (
   const result = await query(
     `INSERT INTO enrollments (
        tenant_id, student_id, program_type, hours_required, license_type,
-       assigned_instructor_id, total_cost, manual_completed_hours, de_delivery_mode, created_by, updated_by
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
+       assigned_instructor_id, total_cost, manual_completed_hours, de_delivery_mode, created_by, updated_by, enrollment_date
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11)
      RETURNING *`,
     [
       tenantId,
@@ -776,6 +776,7 @@ export const createEnrollment = async (
       data.manualCompletedHours ?? null,
       data.deDeliveryMode ?? null,
       userId || null,
+      tenantToday(resolveTenantTimezone(tenantSettings?.timezone)),
     ]
   );
 

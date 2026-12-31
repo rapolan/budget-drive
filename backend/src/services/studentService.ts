@@ -765,9 +765,9 @@ export const createStudent = async (
       const licenseType = data.licenseType ?? 'car';
       await client.query(
         `INSERT INTO enrollments (
-           tenant_id, student_id, program_type, hours_required, license_type, assigned_instructor_id, created_by, updated_by
-         ) VALUES ($1, $2, 'driver_training', $3, $4, $5, $6, $6)`,
-        [tenantId, newStudent.id, hoursRequired, licenseType, data.assignedInstructorId || null, userId || null]
+           tenant_id, student_id, program_type, hours_required, license_type, assigned_instructor_id, created_by, updated_by, enrollment_date
+         ) VALUES ($1, $2, 'driver_training', $3, $4, $5, $6, $6, $7)`,
+        [tenantId, newStudent.id, hoursRequired, licenseType, data.assignedInstructorId || null, userId || null, tenantToday(resolveTenantTimezone(tenantSettings?.timezone))]
       );
     } else {
       if (initialEnrollment.totalCost !== undefined && initialEnrollment.totalCost < 0) {
@@ -783,8 +783,8 @@ export const createStudent = async (
       );
       await client.query(
         `INSERT INTO enrollments (
-           tenant_id, student_id, program_type, hours_required, license_type, de_delivery_mode, total_cost, created_by, updated_by
-         ) VALUES ($1, $2, 'driver_education', $3, $4, $5, $6, $7, $7)`,
+           tenant_id, student_id, program_type, hours_required, license_type, de_delivery_mode, total_cost, created_by, updated_by, enrollment_date
+         ) VALUES ($1, $2, 'driver_education', $3, $4, $5, $6, $7, $7, $8)`,
         [
           tenantId,
           newStudent.id,
@@ -793,6 +793,7 @@ export const createStudent = async (
           initialEnrollment.deDeliveryMode,
           deCost,
           userId || null,
+          tenantToday(resolveTenantTimezone(tenantSettings?.timezone)),
         ]
       );
     }
@@ -1043,9 +1044,9 @@ export const createStudentWithGuardian = async (
       const hoursRequired = data.hoursRequired ?? tenantSettings?.defaultHoursRequired ?? 6;
       await client.query(
         `INSERT INTO enrollments (
-           tenant_id, student_id, program_type, hours_required, license_type, assigned_instructor_id, created_by, updated_by
-         ) VALUES ($1, $2, 'driver_training', $3, $4, $5, $6, $6)`,
-        [tenantId, newStudent.id, hoursRequired, licenseType, data.assignedInstructorId || null, userId || null]
+           tenant_id, student_id, program_type, hours_required, license_type, assigned_instructor_id, created_by, updated_by, enrollment_date
+         ) VALUES ($1, $2, 'driver_training', $3, $4, $5, $6, $6, $7)`,
+        [tenantId, newStudent.id, hoursRequired, licenseType, data.assignedInstructorId || null, userId || null, tenantToday(resolveTenantTimezone(tenantSettings?.timezone))]
       );
     } else {
       if (initialEnrollment.totalCost !== undefined && initialEnrollment.totalCost < 0) {
@@ -1058,9 +1059,9 @@ export const createStudentWithGuardian = async (
       );
       await client.query(
         `INSERT INTO enrollments (
-           tenant_id, student_id, program_type, hours_required, license_type, de_delivery_mode, total_cost, created_by, updated_by
-         ) VALUES ($1, $2, 'driver_education', $3, $4, $5, $6, $7, $7)`,
-        [tenantId, newStudent.id, tenantSettings?.defaultDeHoursRequired ?? 30, licenseType, initialEnrollment.deDeliveryMode, deCost, userId || null]
+           tenant_id, student_id, program_type, hours_required, license_type, de_delivery_mode, total_cost, created_by, updated_by, enrollment_date
+         ) VALUES ($1, $2, 'driver_education', $3, $4, $5, $6, $7, $7, $8)`,
+        [tenantId, newStudent.id, tenantSettings?.defaultDeHoursRequired ?? 30, licenseType, initialEnrollment.deDeliveryMode, deCost, userId || null, tenantToday(resolveTenantTimezone(tenantSettings?.timezone))]
       );
     }
 
