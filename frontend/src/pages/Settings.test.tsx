@@ -239,6 +239,58 @@ describe('Settings - General tab timezone picker', () => {
   });
 });
 
+describe('Settings - what you typed stays while the saved settings are fetched again', () => {
+  beforeEach(() => {
+    mockTenantSettings = MOCK_SETTINGS;
+    mockSchedulingSettingsLoad();
+  });
+  afterEach(() => { mockTenantSettings = MOCK_SETTINGS; });
+
+  // A fresh page element, so that React renders it again with the mock's new settings.
+  const page = (client: QueryClient) => <QueryClientProvider client={client}><SettingsPage /></QueryClientProvider>;
+  const open = (tab: RegExp) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const { rerender } = render(page(client));
+    fireEvent.click(screen.getByRole('button', { name: tab }));
+    return (settings: Record<string, unknown>) => {
+      mockTenantSettings = settings;
+      rerender(page(client));
+    };
+  };
+  const box = (label: RegExp) => screen.getByLabelText(label) as HTMLInputElement;
+
+  it('General: the typed name stays, a box nobody touched follows the server, and Save sends what is on screen', async () => {
+    vi.mocked(tenantsApi.updateSettings).mockResolvedValue({ success: true } as never);
+    const arrives = open(/general/i);
+    fireEvent.change(box(/school name/i), { target: { value: 'New Name' } });
+    arrives({ ...MOCK_SETTINGS, city: 'Fresno' });
+
+    expect(box(/school name/i).value).toBe('New Name');
+    expect(screen.getByDisplayValue('Fresno')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: /^save/i })[0]);
+    await waitFor(() => expect(tenantsApi.updateSettings).toHaveBeenCalled());
+    expect(vi.mocked(tenantsApi.updateSettings).mock.lastCall![0]).toMatchObject({ businessName: 'New Name', city: 'Fresno' });
+  });
+
+  it('General: after a save the screen follows the server again', async () => {
+    vi.mocked(tenantsApi.updateSettings).mockResolvedValue({ success: true } as never);
+    const arrives = open(/general/i);
+    fireEvent.change(box(/school name/i), { target: { value: 'New Name ' } });
+    fireEvent.click(screen.getAllByRole('button', { name: /^save/i })[0]);
+    expect(await screen.findByText(/general settings saved/i)).toBeInTheDocument();
+    arrives({ ...MOCK_SETTINGS, businessName: 'New Name' });
+    expect(box(/school name/i).value).toBe('New Name');
+  });
+
+  it('Branding: the typed logo address stays', () => {
+    const arrives = open(/branding/i);
+    const logo = () => screen.getByPlaceholderText(/logo/i) as HTMLInputElement;
+    fireEvent.change(logo(), { target: { value: 'https://example.com/logo.png' } });
+    arrives({ ...MOCK_SETTINGS });
+    expect(logo().value).toBe('https://example.com/logo.png');
+  });
+});
+
 describe('Settings - General tab default lesson cost', () => {
   beforeEach(() => {
     vi.clearAllMocks();

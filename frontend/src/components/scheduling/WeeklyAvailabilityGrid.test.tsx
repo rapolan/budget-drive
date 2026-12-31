@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import { act, render, screen, waitFor, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { WeeklyAvailabilityGrid } from './WeeklyAvailabilityGrid';
 import { schedulingApi } from '@/api';
@@ -232,5 +232,21 @@ describe('WeeklyAvailabilityGrid - save the whole week in one request', () => {
     expect(await screen.findByText(/Day 1: startTime must be before endTime/i)).toBeInTheDocument();
     // The checkbox stays checked - nothing was lost.
     expect(mondayCheckbox).toBeChecked();
+  });
+
+  it('an answer for the instructor picked before does not replace the hours of the one picked now', async () => {
+    mockDefaults();
+    const monday = (instructorId: string, startTime: string) => [availabilityRow({ instructorId, startTime })];
+    let answerFirst!: (rows: InstructorAvailability[]) => void;
+    vi.mocked(schedulingApi.getInstructorAvailability).mockImplementation((id) =>
+      id === 'slow' ? new Promise((resolve) => { answerFirst = resolve; }) : Promise.resolve(monday('quick', '10:00:00')));
+
+    const { rerender } = render(<WeeklyAvailabilityGrid instructorId="slow" />);
+    rerender(<WeeklyAvailabilityGrid instructorId="quick" />);
+    expect(await screen.findByDisplayValue('10:00')).toBeInTheDocument();
+
+    await act(async () => answerFirst(monday('slow', '06:00:00')));
+    expect(screen.getByDisplayValue('10:00')).toBeInTheDocument();
+    expect(screen.queryByDisplayValue('06:00')).not.toBeInTheDocument();
   });
 });
