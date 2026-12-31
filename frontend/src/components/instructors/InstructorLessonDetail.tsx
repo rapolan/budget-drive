@@ -1,13 +1,13 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { lessonsApi } from '@/api';
-import type { FeeFlagForInstructor } from '@/api/feeFlags';
+import type { FeeFlagForInstructor, FeeToCollect } from '@/api/feeFlags';
 import { GlassWindow, WindowCard } from '@/components/common/GlassWindow';
 import { NoteHistory, useNoteHistory } from '@/components/lessons/NoteHistory';
 import type { Lesson } from '@/types';
 import { hoursOf } from '@/utils/instructorDay';
 import { formatShortDate } from '@/utils/timeFormat';
-import { OwesYouLines } from './InstructorStudentFees';
+import { FeeLines } from './InstructorStudentFees';
 
 interface InstructorLessonDetailProps {
   lesson: Lesson;
@@ -15,6 +15,8 @@ interface InstructorLessonDetailProps {
   // This instructor's own fee flags for the student (§72) - outstanding
   // ones show as "Owes you ..." lines.
   feeFlags?: FeeFlagForInstructor[];
+  // What to collect for a colleague, with this lesson (§72).
+  toCollect?: FeeToCollect[];
   onClose: () => void;
 }
 
@@ -31,7 +33,7 @@ const Fact: React.FC<{ name: string; children: React.ReactNode; below?: React.Re
 // Lesson details on the instructor's Today page - reuses data already fetched
 // for the day, unlike the office's LessonDetailsPanel. It only shows: the note
 // has its own window (today/LessonNoteWindow).
-export const InstructorLessonDetail: React.FC<InstructorLessonDetailProps> = ({ lesson, studentName, feeFlags, onClose }) => {
+export const InstructorLessonDetail: React.FC<InstructorLessonDetailProps> = ({ lesson, studentName, feeFlags, toCollect, onClose }) => {
   // The student's previous after-lesson note (before this lesson) - returned for
   // a student assigned to this instructor, and for a lesson they cover (§28).
   const { data: lastNoteData } = useQuery({
@@ -48,7 +50,7 @@ export const InstructorLessonDetail: React.FC<InstructorLessonDetailProps> = ({ 
     <GlassWindow title="Lesson details" onClose={onClose} justShows>
       <WindowCard>
         <p className="text-lg font-semibold leading-6 text-tx-primary [overflow-wrap:anywhere]">{studentName}</p>
-        <OwesYouLines flags={feeFlags} />
+        <FeeLines own={feeFlags} toCollect={toCollect} />
         <dl className="mt-3 space-y-2.5">
           <Fact name="When">{formatShortDate(lesson.date)}, {hoursOf(lesson)} ({Number(lesson.duration)} min)</Fact>
           {lesson.pickupAddress && <Fact name="Pickup">{lesson.pickupAddress}</Fact>}

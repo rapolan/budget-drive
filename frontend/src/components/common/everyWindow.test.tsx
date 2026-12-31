@@ -105,7 +105,7 @@ const credits = [{ studentId: sam.id, studentName: sam.fullName, credit: '80.00'
 const closeOut = {
   studentId: sam.id, studentName: sam.fullName, available: true, unavailableReason: null, enrollmentsToWithdraw: [{ id: 'btw-1', programType: 'driver_training' }], pastLessonsKept: 2,
   futureLessons: [{ id: 'l-9', date: '2026-12-25', startTime: '09:00:00', instructorName: 'Dana Kim', withinLateWindow: true }],
-  lateWindowHours: 24, lateFeeAmount: 50, totalOwed: 100, totalCredit: 0, balanceUnknown: false, owedByEnrollment: [], canNotifyStudent: true,
+  lateWindowHours: 24, lateFeeAmount: 50, lateFeePayee: 'instructor', totalOwed: 100, totalCredit: 0, balanceUnknown: false, owedByEnrollment: [], canNotifyStudent: true,
 };
 
 // ---- The forms of §116, payment history, lesson details and the team -------------------
@@ -252,7 +252,7 @@ const WINDOWS: Record<string, Case> = {
     before: () => { school.answers['GET /students/s-sam/close-out'] = closeOut; },
     drawn: (close) => <DropStudentDialog student={sam} onClose={close} />,
     name: 'Drop Sam Student', cancel: 'Cancel', save: 'Drop student', red: true,
-    says: ['This will:', 'Withdraw Behind-the-wheel enrollment', 'Cancel 1 upcoming lesson (instructors are notified, calendar events cancelled)', 'Keep 2 past lessons on record, unchanged', 'Flag late-cancellation fee for the instructor ($50.00, within 24h)', 'No fee is flagged unless you tick it.', 'Settle it any time from the Balance box.'],
+    says: ['This will:', 'Withdraw Behind-the-wheel enrollment', 'Cancel 1 upcoming lesson (instructors are notified, calendar events cancelled)', 'Keep 2 past lessons on record, unchanged', 'Flag late-cancellation fee, owed to Dana Kim ($50.00, within 24h)', 'No fee is flagged unless you tick it.', 'Settle it any time from the Balance box.'],
     ready: () => screen.findByLabelText(/Why is this student leaving/),
     edit: () => { fireEvent.change(screen.getByLabelText(/Why is this student leaving/), { target: { value: 'moved_away' } }); fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'To Oregon' } }); },
     kept: () => { expect(screen.getByLabelText(/Why is this student leaving/)).toHaveValue('moved_away'); expect(screen.getByLabelText('Note (optional)')).toHaveValue('To Oregon'); },
@@ -382,10 +382,10 @@ const WINDOWS: Record<string, Case> = {
     drawn: (close) => <KeyboardShortcutsHelp isOpen onClose={close} />,
     name: /^Keyboard shortcuts$/i, says: [], justShows: true,
   },
-  'Undo "Paid to instructor"': {
-    before: () => { school.fees['s-sam'] = [feeFlag(50, { status: 'paid_to_instructor', paidOn: '2026-12-15' })]; },
+  'Undo "Paid to Maria Lopez"': {
+    before: () => { school.fees['s-sam'] = [feeFlag(50, { status: 'paid_to_instructor', payee: 'instructor', paidOn: '2026-12-15' })]; },
     page: { of: <StudentFeeHistory studentId="s-sam" canUndo />, opener: () => screen.findByRole('button', { name: 'Undo' }) },
-    name: 'Undo "Paid to instructor"?', says: ['The fee goes back to outstanding.'], cancel: 'Cancel', save: 'Undo',
+    name: 'Undo "Paid to Maria Lopez"?', says: ['The fee goes back to outstanding.'], cancel: 'Cancel', save: 'Undo',
     request: ['POST /fee-flags/fee-1/undo-paid-to-instructor', {}],
   },
   'Delete a vehicle': {

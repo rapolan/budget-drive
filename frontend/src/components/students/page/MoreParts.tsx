@@ -5,7 +5,7 @@ import { Button } from '@/components/common/Button';
 import { SettledFees } from '@/components/fees/StudentFeeHistory';
 import type { Certificate, Enrollment, Payment } from '@/types';
 import { getCloseOutReasonLabel } from '@/utils/closeOutReasons';
-import { feeKindLabel } from '@/utils/feeFlagLabels';
+import { feeKindLabel, feeOwner, owedTo } from '@/utils/feeFlagLabels';
 import { hoursWords } from '@/utils/drivingHours';
 import { formatHours } from '@/utils/formatHours';
 import { proofOf } from '@/utils/hoursElsewhere';
@@ -58,7 +58,7 @@ export const PaymentsPart: React.FC<PartProps & { onRefund?: () => void; onWrite
             <ul className="divide-y divide-edge">
               {unpaid.map((f) => {
                 const kind = feeKindLabel(f.reason);
-                return <MoneyRow key={f.id} bold on={day(f.lessonDate, today)} amount={f.amount} what={`${kind[0].toUpperCase()}${kind.slice(1)} fee, not paid`} />;
+                return <MoneyRow key={f.id} bold on={day(f.lessonDate, today)} amount={f.amount} what={`${kind[0].toUpperCase()}${kind.slice(1)} fee, ${feeOwner(f) ? owedTo([feeOwner(f)]) : 'not paid'}`} />;
               })}
               {payments.slice(0, LATEST).map((p) => <MoneyRow key={p.id} on={day(p.date, today)} amount={Number(p.amount)} what={paymentWords(p)} />)}
             </ul>

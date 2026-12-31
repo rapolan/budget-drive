@@ -10,7 +10,8 @@ import type { Lesson, Student, RingProgress } from '@/types';
 import { calculateAge } from './age';
 import { getCloseOutReasonLabel } from './closeOutReasons';
 import { hoursCount, hoursLine, hoursReached, hoursWords, lessonsDone, lessonsLeft, lessonsLine, lessonsWords } from './drivingHours';
-import { feeKindLabel } from './feeFlagLabels';
+import { feeKindLabel, owedTo } from './feeFlagLabels';
+import { feeWithOwner } from './lessonFees';
 import { formatMoney } from './moneyFormat';
 import { isReadyToMarkComplete, isReadyToMarkDeComplete } from './studentActionEligibility';
 import { getCloseOutLabel } from './studentStatus';
@@ -107,17 +108,21 @@ export function balanceWords({ balance, hasOutstandingFee, outstandingFeeAmount 
   return balance.hasMoneyHistory ? 'Paid' : 'No payments yet';
 }
 
-/** "$50 no-show fee not paid"; null without one. The fees themselves may not have loaded. */
-export function unpaidFeeWords({ hasOutstandingFee, outstandingFeeAmount = 0 }: OverviewStudent, fees: Pick<FeeFlagHistoryEntry, 'reason' | 'amount'>[] | undefined): string | null {
-  if (!hasOutstandingFee) return null;
-  if (fees && fees.length > 1) return `${fees.length} fees not paid, ${dollars(outstandingFeeAmount)}`;
-  return `${dollars(outstandingFeeAmount)} ${fees?.length === 1 ? `${feeKindLabel(fees[0].reason)} ` : ''}fee not paid`;
+/**
+ * "$50 no-show fee not paid"; with an instructor's among them each fee and whose it is:
+ * "$50 no-show fee, owed to Maria Lopez". Nothing without one. The fees themselves may not have loaded.
+ */
+export function unpaidFeeWords({ hasOutstandingFee, outstandingFeeAmount = 0 }: OverviewStudent, fees: Pick<FeeFlagHistoryEntry, 'reason' | 'amount' | 'status' | 'payee' | 'owedToName'>[] | undefined): string[] {
+  if (!hasOutstandingFee) return [];
+  if (fees?.some((fee) => fee.payee === 'instructor')) return fees.map((fee) => (fee.payee === 'instructor' ? feeWithOwner(fee) : `${feeWithOwner(fee)}, ${owedTo([null])}`));
+  if (fees && fees.length > 1) return [`${fees.length} fees not paid, ${dollars(outstandingFeeAmount)}`];
+  return [`${dollars(outstandingFeeAmount)} ${fees?.length === 1 ? `${feeKindLabel(fees[0].reason)} ` : ''}fee not paid`];
 }
 
-/** "No-show fee", or "2 fees". */
-export function feeKindWords({ outstandingFeeReasons: reasons = [] }: OverviewStudent): string {
-  if (reasons.length > 1) return `${reasons.length} fees`;
-  return reasons[0] ? `${capital(feeKindLabel(reasons[0]))} fee` : 'Unpaid fee';
+/** "No-show fee", or "2 fees"; with whose they are when one is an instructor's: "No-show fee, owed to Maria Lopez". */
+export function feeKindWords({ outstandingFeeReasons: reasons = [], outstandingFeeOwedTo: owners = [] }: OverviewStudent): string {
+  const what = reasons.length > 1 ? `${reasons.length} fees` : reasons[0] ? `${capital(feeKindLabel(reasons[0]))} fee` : 'Unpaid fee';
+  return owners.some(Boolean) ? `${what}, ${owedTo(owners)}` : what;
 }
 
 export interface Ring {

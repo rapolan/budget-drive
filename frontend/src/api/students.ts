@@ -72,6 +72,7 @@ export interface CloseOutPreview {
   futureLessons: CloseOutFutureLesson[];
   lateWindowHours: number;
   lateFeeAmount: number;
+  lateFeePayee: 'instructor' | 'school';
   // The balance as it will stand after the drop (future lessons cancelled,
   // unknown cost counted as $0).
   totalOwed: number;

@@ -464,6 +464,7 @@ export interface Student {
   hasOutstandingFee?: boolean; // At least one 'outstanding' fee_flags row for this student
   outstandingFeeAmount?: number; // Sum of those flags' amounts - listed-then-summed here, never a stored total
   outstandingFeeReasons?: string[]; // What each of those flags is for ('no_show', 'late_cancellation'), one per flag
+  outstandingFeeOwedTo?: (string | null)[]; // Whose each of them is: the instructor's name, or null for the school's; one per flag
   // This minor's primary linked guardian (or an arbitrary one if none is
   // marked primary), for the Contact column's guardian-contact fallback
   // and the clickable-guardian-name display. undefined for adults and for

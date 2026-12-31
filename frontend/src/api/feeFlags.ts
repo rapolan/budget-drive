@@ -30,6 +30,8 @@ export interface FeeFlag {
   status: FeeFlagStatus;
   // Who it is owed to, fixed when the flag was created (§72).
   payee: FeePayee;
+  // The instructor it is owed to, also one who left; null for a fee owed to the school.
+  owedToName: string | null;
   waivedBy: string | null;
   waivedReason: string | null;
   waivedAt: string | null;
@@ -71,6 +73,16 @@ export interface FeeFlagForInstructor {
   paidMethod: InstructorPaidMethod | null;
 }
 
+// "Please collect $50 for Maria Lopez": all an instructor is told of a
+// colleague's fee (§72), and with which of their own lessons to show it.
+export interface FeeToCollect {
+  lessonId: string;
+  amount: number;
+  kind: 'no_show' | 'late_cancellation';
+  missedOn: string; // school-local YYYY-MM-DD
+  owedToName: string;
+}
+
 // The owner/admin/viewer copy of GET /instructors/:id/fee-flags carries
 // every field; instructors get FeeFlagForInstructor.
 export type InstructorFeeFlagRow = FeeFlagForInstructor & Partial<FeeFlag> & { markedByName?: string | null };
@@ -92,6 +104,12 @@ export const feeFlagsApi = {
 
   getForInstructor: async (instructorId: string) => {
     const response = await apiClient.get<ApiResponse<InstructorFeeFlagRow[]>>(`/instructors/${instructorId}/fee-flags`);
+    return { ...response.data, data: response.data.data?.map(withNumberAmount) };
+  },
+
+  // What the instructor is asked to collect for colleagues; the server picks the lessons.
+  getToCollect: async (instructorId: string) => {
+    const response = await apiClient.get<ApiResponse<FeeToCollect[]>>(`/instructors/${instructorId}/fees-to-collect`);
     return { ...response.data, data: response.data.data?.map(withNumberAmount) };
   },
 

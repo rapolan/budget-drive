@@ -328,6 +328,7 @@ async function attachProgress(students: Student[], tenantId: string): Promise<St
       hasOutstandingFee,
       outstandingFeeAmount,
       outstandingFeeReasons: outstandingFees.map((f) => f.reason),
+      outstandingFeeOwedTo: outstandingFees.map((f) => f.owedToName ?? null),
       primaryGuardian: primaryGuardian
         ? {
             id: primaryGuardian.id,
@@ -588,6 +589,7 @@ export const getStudentById = async (
     hasOutstandingFee: outstandingFees.length > 0,
     outstandingFeeAmount: outstandingFees.reduce((sum, f) => sum + Number(f.amount), 0),
     outstandingFeeReasons: outstandingFees.map((f) => f.reason),
+    outstandingFeeOwedTo: outstandingFees.map((f) => f.owedToName ?? null),
     primaryGuardian: primaryGuardianRecord
       ? {
           id: primaryGuardianRecord.id,

@@ -32,6 +32,7 @@ function request(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest {
     studentId: 'student-1',
     studentName: 'Dana Driver',
     amount: 40,
+    owedToName: null,
     reasonCode: 'duplicate_payment',
     note: null,
     details: { refundMethod: 'cash' },

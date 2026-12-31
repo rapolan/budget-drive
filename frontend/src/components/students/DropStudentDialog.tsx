@@ -10,6 +10,7 @@ import { CLOSE_OUT_REASONS, noteRequired } from '@/utils/closeOutReasons';
 import { formatShortDate, format12Hour } from '@/utils/timeFormat';
 import { formatMoney } from '@/utils/moneyFormat';
 import { dropMoneyLine } from '@/utils/balanceText';
+import { owedTo } from '@/utils/feeFlagLabels';
 import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface DropStudentDialogProps {
@@ -228,7 +229,7 @@ export const DropStudentDialog: React.FC<DropStudentDialogProps> = ({ student, o
                           checked={lateFeeLessonIds.includes(lesson.id)}
                           onChange={() => toggleLateFee(lesson.id)}
                         />
-                        Flag late-cancellation fee for the instructor ({formatMoney(preview.lateFeeAmount)}, within{' '}
+                        Flag late-cancellation fee, {owedTo([preview.lateFeePayee === 'school' ? null : lesson.instructorName || 'the instructor'])} ({formatMoney(preview.lateFeeAmount)}, within{' '}
                         {preview.lateWindowHours}h)
                       </label>
                     )}

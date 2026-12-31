@@ -293,7 +293,8 @@ describe('One student', () => {
     expect(page.getByText('Valid until Jun 1, 2027')).toBeInTheDocument();
     const note = page.getByRole('region', { name: 'Last note' });
     expect(note).toHaveTextContent('Dec 1Work on left turns');
-    await waitFor(() => expect(page.getByText('Owes you $50 - late cancel, Dec 3')).toBeInTheDocument());
+    const owes = await waitFor(() => page.getByText('Owes you $50'));
+    expect(owes.parentElement).toHaveTextContent(/^Owes you \$50Late cancel, Dec 3$/);
     expect(page.getByText('Waived').closest('li')).toHaveTextContent('$50 no-show, Dec 3 - Waived Dec 4');
     expect(Boolean(page.queryByText('Behind the wheel, withdrawn'))).toBe(!current);
     expect(document.body.textContent).not.toMatch(/example\.com|2010|payment plan|Y1234567|\$100/);

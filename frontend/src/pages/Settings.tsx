@@ -924,7 +924,9 @@ const GeneralSettings: React.FC = () => {
         <div>
           <span id="settings-cancellation-fee-payee-label" className="block text-sm font-medium text-tx-secondary mb-1">Who Collects the Fee</span>
           <p className="text-xs text-tx-muted mb-3">
-            Instructor: collected in cash and never recorded as school revenue. School: can be converted into a real payment record from the student's fee flag.
+            <span className="block">Instructor: The instructor whose lesson was missed keeps the fee. It is never counted as the school&apos;s money. Whoever teaches the student next is asked to collect it.</span>
+            <span className="block">School: The school keeps the fee and records it as a payment.</span>
+            <span className="block">Applies to new fees.</span>
           </p>
           <div role="group" aria-labelledby="settings-cancellation-fee-payee-label" className="flex gap-2">
             {(['instructor', 'school'] as const).map(payee => (

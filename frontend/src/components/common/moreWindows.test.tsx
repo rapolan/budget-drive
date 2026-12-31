@@ -261,7 +261,7 @@ describe('the form of a student', () => {
   beforeEach(() => {
     school.rows = [row('Sam Student', { id: 's-sam', hasOutstandingFee: true, outstandingFeeAmount: 50 })];
     school.answers['GET /students/s-sam/fee-flags'] = [feeFlag(50, { payee: 'school', createdAt: '2026-12-14T00:00:00.000Z' })];
-    school.answers['GET /students/s-sam/close-out'] = { studentId: 's-sam', studentName: 'Sam Student', available: true, enrollmentsToWithdraw: [], pastLessonsKept: 0, futureLessons: [], lateWindowHours: 24, lateFeeAmount: 50, totalOwed: 0, totalCredit: 0, balanceUnknown: false, owedByEnrollment: [], canNotifyStudent: false };
+    school.answers['GET /students/s-sam/close-out'] = { studentId: 's-sam', studentName: 'Sam Student', available: true, enrollmentsToWithdraw: [], pastLessonsKept: 0, futureLessons: [], lateWindowHours: 24, lateFeeAmount: 50, lateFeePayee: 'instructor', totalOwed: 0, totalCredit: 0, balanceUnknown: false, owedByEnrollment: [], canNotifyStudent: false };
   });
 
   it.each([[/Drop student/, 'Drop Sam Student'], ['Mark Paid', 'Mark fees paid']])('%s opens over it; every Back closes one', async (what, title) => {

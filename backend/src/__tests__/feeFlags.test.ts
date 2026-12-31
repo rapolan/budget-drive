@@ -77,7 +77,7 @@ describe('feeFlagService', () => {
     expect(flags).toHaveLength(1);
     const [sql] = mockQuery.mock.calls[0];
     expect(sql).toMatch(/status = 'outstanding'/);
-    expect(sql).toMatch(/ORDER BY created_at ASC/);
+    expect(sql).toMatch(/ORDER BY ff.created_at ASC/);
   });
 
   it('waiveFeeFlag records who and why, and moves status to waived', async () => {

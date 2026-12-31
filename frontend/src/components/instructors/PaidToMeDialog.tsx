@@ -6,7 +6,7 @@ import { useSendOnce } from '@/hooks/useSendOnce';
 import { PaidToInstructorFields } from '@/components/fees/PaidToInstructorFields';
 import { feeFlagsApi } from '@/api';
 import type { FeeFlagForInstructor, InstructorPaidMethod } from '@/api/feeFlags';
-import { missingToMarkPaid, owesYouLine } from '@/utils/feeFlagLabels';
+import { feeLine, missingToMarkPaid, owesYou } from '@/utils/feeFlagLabels';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { refreshFeeViews } from '@/utils/refreshFeeViews';
 import { WhyGray } from '@/components/fees/WhyGray';
@@ -62,7 +62,7 @@ export const PaidToMeDialog: React.FC<PaidToMeDialogProps> = ({ flag, today, onC
       }
     >
       <WindowCard className="!text-tx-primary">
-        {flag.studentName} · {owesYouLine(flag)}
+        {flag.studentName} · {owesYou(flag.amount)} · {feeLine(flag)}
       </WindowCard>
       <WindowCard className="space-y-4">
         <PaidToInstructorFields

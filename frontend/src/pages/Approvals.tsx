@@ -15,6 +15,7 @@ import { useTenant } from '@/contexts/TenantContext';
 import { formatMoney } from '@/utils/moneyFormat';
 import { formatShortDate } from '@/utils/timeFormat';
 import { apiErrorCode, apiErrorMessage, apiErrorMeta } from '@/utils/apiErrorMessage';
+import { owedTo } from '@/utils/feeFlagLabels';
 import { refreshFeeViews } from '@/utils/refreshFeeViews';
 import { ADJUSTMENT_REASON_LABELS } from '@/utils/adjustmentReasons';
 import { WRITE_OFF_REASONS } from '@/utils/closeOutReasons';
@@ -184,6 +185,7 @@ export const ApprovalCard: React.FC<ApprovalCardProps> = ({ request: r, canDecid
           <p className="text-sm font-semibold text-tx-primary">
             {APPROVAL_TYPE_LABELS[r.requestType]}
             {r.amount !== null && ` - ${formatMoney(r.amount)}`}
+            {r.owedToName && `, ${owedTo([r.owedToName])}`}
           </p>
           {r.studentName && <p className="text-sm text-tx-secondary truncate">{r.studentName}</p>}
           <p className="text-xs text-tx-muted">

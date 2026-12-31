@@ -313,6 +313,8 @@ export interface Student {
   outstandingFeeAmount?: number;
   // What each of those fees is for ('no_show'), one per fee.
   outstandingFeeReasons?: string[];
+  // Whose each of them is: the instructor's name, or null for the school's.
+  outstandingFeeOwedTo?: (string | null)[];
   // This minor's primary linked guardian, for the Contact column's
   // guardian-contact fallback and the clickable-guardian-name display.
   // undefined for adults and for minors with zero linked guardians.

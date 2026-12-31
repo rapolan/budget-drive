@@ -57,6 +57,7 @@ O A S V -  GET /api/v1/instructors/:id
 O A - V I  GET /api/v1/instructors/:id/earnings
 O A S V -  GET /api/v1/instructors/:id/service-areas
 O A - V I  GET /api/v1/instructors/:instructorId/fee-flags
+- - - - I  GET /api/v1/instructors/:instructorId/fees-to-collect
 O A S V I  GET /api/v1/instructors/me
 O A S V -  GET /api/v1/lessons
 O A S V -  GET /api/v1/lessons/:id

@@ -226,7 +226,7 @@ describe.each(['list', 'cards'] as const)('the "More" menu (%s)', (view) => {
 });
 
 describe('fees (§72)', () => {
-  const flag = (payee: 'school' | 'instructor') => ({ id: `flag-${payee}`, studentId: 's-fee-student', lessonId: 'lesson-1', amount: '50.00', reason: 'Late cancellation', status: 'outstanding', payee });
+  const flag = (payee: 'school' | 'instructor') => ({ id: `flag-${payee}`, studentId: 's-fee-student', lessonId: 'lesson-1', amount: '50.00', reason: 'Late cancellation', status: 'outstanding', payee, owedToName: payee === 'instructor' ? 'Maria Lopez' : null });
   const MARK = 'POST /students/s-fee-student/fee-flags/mark-paid';
   const start = async (...flags: object[]) => {
     school.rows = [row('Fee Student', fee(50))];
@@ -247,7 +247,7 @@ describe('fees (§72)', () => {
 
   it('owed to the instructor: needs how and when they were paid', async () => {
     await start(flag('instructor'), flag('school'));
-    expect(await screen.findByText(/\$50.00 is owed to the instructor/)).toBeInTheDocument();
+    expect(await screen.findByText(/\$50.00 is owed to Maria Lopez\. How and when were they paid\?/)).toBeInTheDocument();
     expect(screen.getByText(/\$50.00 owed to the school is recorded as a payment/)).toBeInTheDocument();
     expect(button('Mark paid')).toBeDisabled();
     await press(screen.getByLabelText('Cash'));
