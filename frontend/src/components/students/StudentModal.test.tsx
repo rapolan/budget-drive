@@ -47,6 +47,7 @@ vi.mock('@/api', async () => {
       update: vi.fn().mockResolvedValue({ data: {} }),
       complete: vi.fn().mockResolvedValue({ data: {} }),
       reopen: vi.fn().mockResolvedValue({ data: {} }),
+      withdraw: vi.fn().mockResolvedValue({ data: {} }),
       enrollInBtw: vi.fn().mockResolvedValue({ data: { student: {}, enrollment: { id: 'enrollment-btw-new' } } }),
       getWithdrawalTranscript: vi.fn().mockResolvedValue({ content: 'transcript text', filename: 'transcript.txt' }),
     },
@@ -2987,6 +2988,122 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
     const closeButton = dismissButtons.find(b => b.querySelector('.lucide-x') && b.closest('.bg-status-warning-bg'));
     fireEvent.click(closeButton!);
     expect(screen.queryByText(/reopening did not void, unlink/i)).not.toBeInTheDocument();
+  });
+
+  // fix/reopen-withdrawn-program (docs/ARCHITECTURE.md §11).
+  describe('reopening a withdrawn program', () => {
+    const getForStudent = enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>;
+    const reopen = enrollmentsApi.reopen as ReturnType<typeof vi.fn>;
+    const withdraw = enrollmentsApi.withdraw as ReturnType<typeof vi.fn>;
+    const WITHDRAWN = 'This makes the program active again. Lessons that were cancelled stay cancelled, and a balance that was written off stays written off.';
+    const COMPLETED = "Reopening clears this enrollment's completion status and requires re-completing it later. If a certificate was already issued for this enrollment, reopening will NOT void or unlink it - that must be handled separately.";
+    const withdrawn = { status: 'withdrawn', completed: false, withdrawnReason: 'Moved away' } as const;
+    const refused = (error: string) => ({ response: { status: 409, data: { success: false, error } } });
+    afterEach(() => {
+      authRole.role = 'owner';
+      reopen.mockReset().mockResolvedValue({ data: {} });
+      withdraw.mockReset().mockResolvedValue({ data: {} });
+    });
+
+    async function openPrograms(...programs: Partial<Enrollment>[]) {
+      getForStudent.mockResolvedValue({ data: programs.map((p) => enrollment(p)) });
+      renderModal(editableStudent({ id: 'student-1' }));
+      fireEvent.click(screen.getByRole('button', { name: /^enrollments$/i }));
+      await screen.findAllByText(/^driver training$/i);
+    }
+
+    it.each(['driver_training', 'driver_education'] as const)('%s: its own words, a required reason, and then the program is active', async (programType) => {
+      const { status, completed, withdrawnReason } = withdrawn;
+      getForStudent.mockResolvedValue({ data: [enrollment({ programType, status, completed, withdrawnReason })] });
+      reopen.mockImplementation(async () => {
+        const now = enrollment({ programType, status: 'active', completed: false, withdrawnReason });
+        getForStudent.mockResolvedValue({ data: [now] });
+        return { data: { ...now, certificateExists: false } };
+      });
+      renderModal(editableStudent({ id: 'student-1' }));
+      fireEvent.click(screen.getByRole('button', { name: /^enrollments$/i }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Reopen' }));
+      expect(screen.getByText(WITHDRAWN)).toBeInTheDocument();
+      expect(screen.queryByText(COMPLETED)).not.toBeInTheDocument();
+      const confirm = screen.getByRole('button', { name: 'Confirm reopen' });
+      expect(confirm).toBeDisabled();
+      const reason = screen.getByPlaceholderText('e.g. The student came back');
+      fireEvent.change(reason, { target: { value: '   ' } });
+      expect(confirm).toBeDisabled();
+      fireEvent.change(reason, { target: { value: 'Back in town' } });
+      fireEvent.click(confirm);
+      await waitFor(() => expect(reopen).toHaveBeenCalledWith('enrollment-1', 'Back in town'));
+      expect(await screen.findByRole('button', { name: 'Withdraw' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Reopen' })).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Withdrawn:/)).not.toBeInTheDocument();
+      expect(screen.queryByText(WITHDRAWN)).not.toBeInTheDocument();
+    });
+
+    it('a completed program keeps its own words', async () => {
+      await openPrograms({ status: 'completed', completed: true });
+      fireEvent.click(screen.getByRole('button', { name: 'Reopen' }));
+      expect(screen.getByText(COMPLETED)).toBeInTheDocument();
+      expect(screen.getByPlaceholderText('e.g. Marked complete by mistake')).toBeInTheDocument();
+      expect(screen.queryByText(WITHDRAWN)).not.toBeInTheDocument();
+    });
+
+    it('no Reopen on an active, inactive or suspended program', async () => {
+      await openPrograms({ id: 'a', status: 'active' }, { id: 'b', status: 'inactive' }, { id: 'c', status: 'suspended' });
+      expect(screen.queryByRole('button', { name: 'Reopen' })).not.toBeInTheDocument();
+    });
+
+    it.each([['owner', 1], ['admin', 1], ['staff', 0], ['viewer', 0]])('%s sees it: %d', async (role, shown) => {
+      authRole.role = role as string;
+      await openPrograms(withdrawn);
+      expect(screen.queryAllByRole('button', { name: 'Reopen' })).toHaveLength(shown as number);
+    });
+
+    it('refused: the window shows what is there now, and the message, the words and the reason stay', async () => {
+      await openPrograms(withdrawn);
+      reopen.mockImplementation(async () => {
+        getForStudent.mockResolvedValue({ data: [enrollment({ status: 'active' })] });
+        throw refused('This program is already active.');
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Reopen' }));
+      fireEvent.change(screen.getByPlaceholderText('e.g. The student came back'), { target: { value: 'Back' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm reopen' }));
+      expect(await screen.findByText('This program is already active.')).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: 'Withdraw' })).toBeInTheDocument();
+      expect(screen.getByText('This program is already active.')).toBeInTheDocument();
+      expect(screen.getByText(WITHDRAWN)).toBeInTheDocument();
+      expect(screen.getByPlaceholderText('e.g. The student came back')).toHaveValue('Back');
+    });
+
+    it('a refusal is not still there when the box is opened for another program', async () => {
+      await openPrograms({ id: 'a', ...withdrawn }, { id: 'b', status: 'completed', completed: true });
+      reopen.mockRejectedValue(refused('This student already has an active program of this kind.'));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Reopen' })[0]);
+      fireEvent.change(screen.getByPlaceholderText('e.g. The student came back'), { target: { value: 'Back' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm reopen' }));
+      await screen.findByText('This student already has an active program of this kind.');
+      fireEvent.click(screen.getAllByRole('button', { name: 'Reopen' })[1]);
+      expect(screen.queryByText('This student already has an active program of this kind.')).not.toBeInTheDocument();
+      expect(screen.getByPlaceholderText('e.g. Marked complete by mistake')).toHaveValue('');
+    });
+
+    it('Withdraw says that it can be reopened; refused, the programs are read again and the message stays', async () => {
+      const changed = 'This program changed in the meantime. Look at it again.';
+      await openPrograms({ status: 'active' });
+      withdraw.mockImplementation(async () => {
+        getForStudent.mockResolvedValue({ data: [enrollment({ status: 'completed', completed: true })] });
+        throw refused(changed);
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Withdraw' }));
+      expect(screen.getByText(
+        "Withdrawing marks this program as left before completing. An owner or admin can reopen it later, but cancelled lessons don't come back by themselves."
+      )).toBeInTheDocument();
+      expect(screen.queryByText(/cannot be undone|stays withdrawn/i)).not.toBeInTheDocument();
+      fireEvent.change(screen.getByPlaceholderText('e.g. Moved out of state'), { target: { value: 'Moved' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm withdraw' }));
+      expect(await screen.findByText(changed)).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: 'Reopen' })).toBeInTheDocument();
+      expect(screen.getByText(changed)).toBeInTheDocument();
+    });
   });
 });
 

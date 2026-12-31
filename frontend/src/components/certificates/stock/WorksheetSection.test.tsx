@@ -63,7 +63,7 @@ beforeEach(() => {
     permitIssueDate: null,
     permitExpiration: '2026-04-01',
     enrollments: [
-      { enrollmentId: 'enr-1', completed: true, completionDate: '2026-11-20', hoursCompleted: 4, hoursTotal: 4, otherSchools: [], hoursRequired: 6, underRequired: true, lessonsCompleted: 2, hasIssuedCertificate: false },
+      { enrollmentId: 'enr-1', completed: true, withdrawn: false, completionDate: '2026-11-20', hoursCompleted: 4, hoursTotal: 4, otherSchools: [], hoursRequired: 6, underRequired: true, lessonsCompleted: 2, hasIssuedCertificate: false },
     ],
   });
   vi.mocked(certificateStockApi.recordWorksheet).mockResolvedValue({ success: true, data: { results: [] } });
@@ -226,6 +226,21 @@ describe('Record from worksheet (§74)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Record worksheet' }));
     expect(await within(form).findByRole('alert')).toHaveTextContent(`${why} Nothing was saved.`);
     await waitFor(() => expect(certificateStockApi.studentBtw).toHaveBeenCalledTimes(2));
+  });
+
+  it.each([
+    ['only one training, withdrawn', [{ completed: false, withdrawn: true }], 'This program was withdrawn, so no certificate can be issued. Reopen the program first.'],
+    ['one withdrawn and one not finished', [{ completed: false, withdrawn: true }, { completed: false, withdrawn: false }], /Mark the training complete first\./],
+    ['one not finished', [{ completed: false, withdrawn: false }], /Mark the training complete first\./],
+    ['none at all', [], /Mark the training complete first\./],
+  ])('the hint under the student, %s', async (_what, trainings, words) => {
+    const now = (await certificateStockApi.studentBtw('ava'))!;
+    vi.mocked(certificateStockApi.studentBtw).mockResolvedValue({
+      ...now, enrollments: trainings.map((t, i) => ({ ...now.enrollments[0], enrollmentId: `enr-${i}`, completionDate: null, ...t })),
+    });
+    await issueToAva();
+    expect(await screen.findByText(words)).toBeInTheDocument();
+    expect(screen.queryAllByText(/^This (student has no completed|program was withdrawn)/)).toHaveLength(1);
   });
 
   it('after a save, the student details and hours are read again', async () => {

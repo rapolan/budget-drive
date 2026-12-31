@@ -118,16 +118,20 @@ describe('POST /api/v1/enrollments/:id/reopen', () => {
 
     mockQuery
       .mockResolvedValueOnce(queryResult([{ role: 'admin', status: 'active' }])) // requireRole
+      .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID, date_of_birth: null, archived_at: null }])) // the student, locked
       .mockResolvedValueOnce(
         queryResult([{
           id: ENROLLMENT_ID,
           tenant_id: TENANT_ID,
           student_id: STUDENT_ID,
+          status: 'completed',
           completed: true,
           completion_hash: 'abc123',
         }])
-      ) // getEnrollmentById
+      ) // the program, locked
+      .mockResolvedValueOnce(queryResult([])) // no other active program of this kind
       .mockResolvedValueOnce(queryResult([{ count: '0' }])) // certificate existence check
+      .mockResolvedValueOnce(queryResult([{ completed_at_iso: '2026-11-01T18:00:00.000Z' }])) // the date that is cleared
       .mockResolvedValueOnce(
         queryResult([{
           id: ENROLLMENT_ID,
@@ -173,10 +177,13 @@ describe('POST /api/v1/enrollments/:id/reopen', () => {
 
     mockQuery
       .mockResolvedValueOnce(queryResult([{ role: 'owner', status: 'active' }])) // requireRole
+      .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID, date_of_birth: null, archived_at: null }])) // the student, locked
       .mockResolvedValueOnce(
-        queryResult([{ id: ENROLLMENT_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, completed: true }])
-      ) // getEnrollmentById
+        queryResult([{ id: ENROLLMENT_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, status: 'completed', completed: true }])
+      ) // the program, locked
+      .mockResolvedValueOnce(queryResult([])) // no other active program of this kind
       .mockResolvedValueOnce(queryResult([{ count: '1' }])) // certificate exists
+      .mockResolvedValueOnce(queryResult([{ completed_at_iso: '2026-11-01T18:00:00.000Z' }])) // the date that is cleared
       .mockResolvedValueOnce(
         queryResult([{ id: ENROLLMENT_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, completed: false, status: 'active' }])
       );
@@ -231,10 +238,13 @@ describe('POST /api/v1/enrollments/:id/reopen', () => {
 
     mockQuery
       .mockResolvedValueOnce(queryResult([{ role: 'owner', status: 'active' }])) // requireRole
+      .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID, date_of_birth: null, archived_at: null }])) // the student, locked
       .mockResolvedValueOnce(
-        queryResult([{ id: ENROLLMENT_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, completed: true }])
-      ) // getEnrollmentById
+        queryResult([{ id: ENROLLMENT_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, status: 'completed', completed: true }])
+      ) // the program, locked
+      .mockResolvedValueOnce(queryResult([])) // no other active program of this kind
       .mockResolvedValueOnce(queryResult([{ count: '0' }])) // certificate check
+      .mockResolvedValueOnce(queryResult([{ completed_at_iso: '2026-11-01T18:00:00.000Z' }])) // the date that is cleared
       .mockResolvedValueOnce(
         queryResult([{ id: ENROLLMENT_ID, tenant_id: TENANT_ID, student_id: STUDENT_ID, completed: false, status: 'active' }])
       );

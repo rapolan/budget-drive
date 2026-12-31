@@ -218,6 +218,8 @@ export interface WorksheetResult {
 export interface StudentBtwEnrollment {
   enrollmentId: string;
   completed: boolean;
+  /** Left before completing (§13): never gets a certificate. */
+  withdrawn: boolean;
   completionDate: string | null;
   /** Our own hours. */
   hoursCompleted: number;

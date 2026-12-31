@@ -88,7 +88,7 @@ export const completeEnrollment = asyncHandler(async (req: Request, res: Respons
 
 /**
  * @route   POST /api/v1/enrollments/:id/reopen
- * @desc    Reverse an enrollment completion. Requires a reason (validated at
+ * @desc    Make a completed or withdrawn enrollment active again. Requires a reason (validated at
  *          the route layer) and owner/admin role (requireRole at the route
  *          layer) - this is a guarded write, not a plain undo.
  * @access  Private (owner/admin only)

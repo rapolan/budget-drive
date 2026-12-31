@@ -66,6 +66,9 @@ export type AuditAction =
   | 'student.archived'
   // A completed program (§125): its hash, the version and the facts.
   | 'enrollment.completed'
+  // A completed or withdrawn program made active again (§11): the status before
+  // and after, and the completion date that was cleared. Never the reason.
+  | 'enrollment.reopened'
   // Hours from another school (§123), with the whole entry.
   | 'other_school_hours.added'
   | 'other_school_hours.removed';

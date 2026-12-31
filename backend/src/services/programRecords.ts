@@ -23,14 +23,24 @@ export interface LockedProgram {
  * from another school, in between. Student first, then enrollment: the order
  * of studentService and closeOutService. Null when this school has no such
  * program.
+ *
+ * `studentLock`: FOR SHARE lets two programs of one student be held at once.
+ * Reopening looks at the student's other programs, so it takes FOR NO KEY
+ * UPDATE, which only one can hold. Not FOR UPDATE: a new program being saved
+ * would then wait for us, and we for it.
  */
-export async function lockProgram(db: Queryable, tenantId: string, enrollmentId: string): Promise<LockedProgram | null> {
+export async function lockProgram(
+  db: Queryable,
+  tenantId: string,
+  enrollmentId: string,
+  studentLock: 'FOR SHARE' | 'FOR NO KEY UPDATE' = 'FOR SHARE'
+): Promise<LockedProgram | null> {
   const student = await db.query(
     `SELECT s.id, s.date_of_birth, s.archived_at
        FROM students s
       WHERE s.tenant_id = $2
         AND s.id = (SELECT e.student_id FROM enrollments e WHERE e.id = $1 AND e.tenant_id = $2)
-        FOR SHARE`,
+        ${studentLock}`,
     [enrollmentId, tenantId]
   );
   const enrollment = await db.query(`SELECT * FROM enrollments WHERE id = $1 AND tenant_id = $2 FOR UPDATE`, [enrollmentId, tenantId]);

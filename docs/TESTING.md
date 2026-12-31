@@ -598,6 +598,26 @@ The old script photographed steps that are gone. Pictures of the new form at six
 
 **Pass looks like:** On the Students list, that student's progress bar reads **"No active enrollment"** (muted styling) — not blank, not a zero-percent bar, not an error. Booking a new lesson for that student is refused (a clear 400, not a crash) until a new enrollment exists. Back on the student's **Enrollments** tab, an **Add driver training enrollment** action now appears (it didn't before, while the first one was still active) — click it, fill in hours required, and confirm. The Students list now shows normal progress again for this student, resolving against the new enrollment; the completed enrollment's card is still listed above the new one, still showing `completed` and its recorded reason.
 
+### 2.45a Reopening a program (fix/reopen-withdrawn-program)
+
+See `docs/ARCHITECTURE.md` §11 "Reopening a program".
+
+```
+cd backend && TZ=UTC TEST_DATABASE_URL=... npx vitest run reopenProgram studentCompletion
+cd frontend && npx vitest run StudentModal WorksheetSection
+```
+
+- `reopenProgramRealDb` (a database of its own): Withdraw and Drop student, then reopened, with a lesson, a payment and a write-off that stay as they are; the line in the logbook; the certificate list and issuing; booking again; every refusal, checked against every row of the school; a completed program with its certificate. At the same moment, 15 rounds each: two reopens, two programs of one student, reopen and withdraw, drop, or a new driver training program. With the old service 22 of the 36 fail.
+- `StudentModal`: who sees the button, the words for each kind, and a refusal that stays while the programs are read again. `WorksheetSection`: the hint for a student whose only training was withdrawn.
+
+**By hand**, as the owner, on a phone and a computer:
+1. Full record, Enrollments, **Withdraw** a program. **Pass looks like:** the box says that an owner or admin can reopen it later. After "Confirm withdraw" the card has **Reopen**.
+2. **Reopen**. **Pass looks like:** the box says that cancelled lessons stay cancelled and a write-off stays written off; the button is gray until there is a reason. After "Confirm reopen" the card says `active`.
+3. **Drop student** with a lesson on the calendar, then reopen. **Pass looks like:** the student is under Active again, the lesson is still cancelled, and a new one can be booked.
+4. Reopen a completed program. **Pass looks like:** the words about completing it again and its certificate, as before.
+5. The same withdrawn program in two windows; reopen it in both. **Pass looks like:** the second says "This program is already active.", the card behind it says `active`, and the message stays until you close the box.
+6. As staff: no **Reopen** button.
+
 ### 2.46 Recording a certificate from the certificates worklist
 
 **Do:** Mark a minor's `driver_training` enrollment complete (§2.45, e.g. Leo Whitfield once you've completed him there). Open the **Certificates** page from the nav. Confirm the student appears in the "Awaiting certificate" worklist with their completion date. Click **Record certificate** on their row, enter a serial number (e.g. `CS7218767`) and confirm the pre-filled issue date, then submit. (**Ruby Sandoval** is seeded already past this exact step — her enrollment is `completed` with a certificate already recorded — so opening her record directly is the fastest way to see the *end state* of this flow: the gold badge on her Enrollments tab, and the Certificates page's Issued count already includes her.)
@@ -612,7 +632,7 @@ The old script photographed steps that are gone. Pictures of the new form at six
 
 *By hand*, as the owner:
 1. Classroom: a class with one student, all 4 days ticked. Certificates, Driver Education: the student is under "Ready for issuance". Full record, Enrollments, Withdraw. **Pass looks like:** the student is no longer on the list.
-2. Reopen the program. No screen has a button for this on a withdrawn program yet, so send `POST /api/v1/enrollments/<id>/reopen` with `{ "reason": "Came back" }`, signed in as the owner. **Pass looks like:** on the list again, and "Complete & issue" works.
+2. **Reopen** the program (§2.45a). **Pass looks like:** on the list again, and "Complete & issue" works.
 3. With another such student, open the row in Certificates, withdraw the program in a second window, then press "Complete & issue" in the first. **Pass looks like:** "This program was withdrawn, so no certificate can be issued. Reopen the program first." under the form. Close the row: it is gone.
 
 ### 2.47 Recording an adult's certificate directly from a completed enrollment (not in the worklist)

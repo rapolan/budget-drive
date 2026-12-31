@@ -45,7 +45,8 @@ interface EnrollmentSubPanelProps {
   // happens from here - only from the Classroom page.
   joinableCohorts: DeCohort[];
   onStartComplete: (enrollmentId: string) => void;
-  onStartReopen: (enrollmentId: string) => void;
+  // Owner/admin only, like the server; left out, the button isn't there.
+  onStartReopen?: (enrollmentId: string) => void;
   completingEnrollmentId: string | null;
   reopeningEnrollmentId: string | null;
   onStartWithdraw: (enrollmentId: string) => void;
@@ -276,7 +277,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                     Withdraw
                   </button>
                 )}
-                {enrollment.completed && (
+                {onStartReopen && (enrollment.completed || enrollment.status === 'withdrawn') && (
                   <button
                     type="button"
                     onClick={() => onStartReopen(enrollment.id)}

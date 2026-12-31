@@ -902,17 +902,26 @@ export const markEnrollmentCompleted = async (
   return result;
 };
 
+const ACTIVE_OF_THIS_KIND = 'This student already has an active program of this kind.';
+
+/** The one unique index on active programs (driver training) refused a second one. */
+const isSecondActiveProgram = (error: unknown): boolean => {
+  const { code, constraint } = (error ?? {}) as { code?: unknown; constraint?: unknown };
+  return code === '23505' && constraint === 'idx_enrollments_one_active_driver_training';
+};
+
 /**
- * Reverse an enrollment completion. Unlike the old student-level reopen,
- * this is a guarded write: requires a reason (enforced at the route layer
- * via validateRequired) and records who/when/why via reopened_at/
- * reopened_by/reopened_reason - reopening is a new event, not an erasure,
- * so completion_hash is deliberately never cleared (the historical fact
- * "a completion occurred" must survive).
+ * Makes a completed or a withdrawn program active again (docs/ARCHITECTURE.md
+ * §11). A guarded write: owner/admin and a reason (route layer), decided under
+ * the lock, with who/when/why in reopened_at/reopened_by/reopened_reason and a
+ * line in the audit log, in one transaction.
  *
- * certificateExists is scoped to THIS enrollment (certificates.enrollment_id,
- * as of migration 021) - a person with two enrollments no longer sees a
- * certificate-exists warning that actually belongs to their other one.
+ * Reopening is a new event, not an erasure: completion_hash, and of a withdrawn
+ * program withdrawn_at/_by/_reason and close_out_id, stay as they were. So
+ * whether a program is withdrawn is read from its status, never from those.
+ * Lessons, payments, write-offs and certificates are not touched.
+ *
+ * certificateExists is scoped to THIS enrollment (certificates.enrollment_id).
  */
 export const reopenEnrollment = async (
   id: string,
@@ -922,33 +931,70 @@ export const reopenEnrollment = async (
 ): Promise<Enrollment & { certificateExists: boolean }> => {
   logger.info('Reopening enrollment', { tenantId, enrollmentId: id });
 
-  const enrollment = await getEnrollmentById(id, tenantId);
-  if (!enrollment) {
-    throw new AppError('Enrollment not found', 404);
-  }
+  const reopened = await withTransaction(async (db) => {
+    const locked = await lockProgram(db, tenantId, id, 'FOR NO KEY UPDATE');
+    if (!locked) {
+      throw new AppError('Enrollment not found', 404);
+    }
+    const { student, enrollment } = locked;
+    if (enrollment.status !== 'completed' && enrollment.status !== 'withdrawn') {
+      throw new AppError(enrollment.status === 'active' ? 'This program is already active.' : "This program can't be reopened.", 409);
+    }
+    if (enrollment.status === 'withdrawn' && student.archivedAt) {
+      throw new AppError('This student is archived. Restore them first.', 409);
+    }
+    const sameKind = await db.query(
+      `SELECT 1 FROM enrollments WHERE student_id = $1 AND tenant_id = $2 AND program_type = $3 AND status = 'active' LIMIT 1`,
+      [student.id, tenantId, enrollment.programType]
+    );
+    if (sameKind.rows.length > 0) {
+      throw new AppError(ACTIVE_OF_THIS_KIND, 409);
+    }
 
-  const certCheck = await query(
-    `SELECT COUNT(*) AS count FROM certificates WHERE enrollment_id = $1 AND tenant_id = $2 AND status = 'issued'`,
-    [enrollment.id, tenantId]
-  );
-  const certificateExists = parseInt(certCheck.rows[0].count, 10) > 0;
+    const certificates = await db.query(
+      `SELECT COUNT(*) AS count FROM certificates WHERE enrollment_id = $1 AND tenant_id = $2 AND status = 'issued'`,
+      [id, tenantId]
+    );
+    // As text, in the form 'enrollment.completed' has it.
+    const before = await db.query(
+      `SELECT to_char(completed_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at_iso FROM enrollments WHERE id = $1 AND tenant_id = $2`,
+      [id, tenantId]
+    );
+    const completedAt: string | null = before.rows[0].completed_at_iso;
 
-  const result = await query(
-    `UPDATE enrollments
-     SET completed = false,
-         completed_at = NULL,
-         completed_by = NULL,
-         status = 'active',
-         reopened_at = NOW(),
-         reopened_by = $1,
-         reopened_reason = $2
-     WHERE id = $3 AND tenant_id = $4
-     RETURNING *`,
-    [userId || null, data.reason, id, tenantId]
-  );
+    const result = await db.query(
+      `UPDATE enrollments
+       SET completed = false,
+           completed_at = NULL,
+           completed_by = NULL,
+           status = 'active',
+           reopened_at = NOW(),
+           reopened_by = $1,
+           reopened_reason = $2
+       WHERE id = $3 AND tenant_id = $4
+       RETURNING *`,
+      [userId || null, data.reason, id, tenantId]
+    );
+    await recordAudit(
+      {
+        tenantId,
+        actorUserId: userId,
+        action: 'enrollment.reopened',
+        subjectType: 'enrollment',
+        subjectId: id,
+        oldValue: { status: enrollment.status, ...((enrollment.status === 'completed' || completedAt) && { completedAt }) },
+        newValue: { status: 'active' },
+      },
+      db
+    );
+    return { ...(keysToCamel(result.rows[0]) as Enrollment), certificateExists: parseInt(certificates.rows[0].count, 10) > 0 };
+  }).catch((error: unknown) => {
+    // A new driver training program was being saved at the same moment.
+    throw isSecondActiveProgram(error) ? new AppError(ACTIVE_OF_THIS_KIND, 409) : error;
+  });
 
-  logger.info('Successfully reopened enrollment', { tenantId, enrollmentId: id, certificateExists });
-  return { ...(keysToCamel(result.rows[0]) as Enrollment), certificateExists };
+  logger.info('Successfully reopened enrollment', { tenantId, enrollmentId: id, certificateExists: reopened.certificateExists });
+  return reopened;
 };
 
 /**
@@ -984,6 +1030,10 @@ export const withdrawEnrollment = async (
     reason: data.reason,
     closeOutId: null,
   });
+  // Completed, dropped or withdrawn since the look above: nothing was written.
+  if (!withdrawn) {
+    throw new AppError('This program changed in the meantime. Look at it again.', 409);
+  }
 
   logger.info('Successfully withdrew enrollment', { tenantId, enrollmentId: id });
   return withdrawn;

@@ -913,9 +913,10 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   // front (certificateExists is only known AFTER the call - the backend has
   // no pre-flight check endpoint - so the warning is stated generically in
   // the confirm step, then surfaced concretely if the response confirms a
-  // certificate exists; the endpoint does NOT touch the certificate itself,
-  // see enrollmentService.reopenEnrollment's TODO).
+  // certificate exists; the endpoint does NOT touch the certificate itself).
   const [reopeningEnrollmentId, setReopeningEnrollmentId] = useState<string | null>(null);
+  // What the box was opened for: its words stay when a refusal reads the programs again.
+  const [reopeningWithdrawn, setReopeningWithdrawn] = useState(false);
   const [reopenReason, setReopenReason] = useState('');
   const [reopenedCertificateNotice, setReopenedCertificateNotice] = useState<string | null>(null);
 
@@ -1002,6 +1003,8 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
         );
       }
     },
+    // Refused: the program is not what this window says (reopened, archived).
+    onError: invalidateEnrollmentQueries,
   });
 
   // Withdraw is a guarded write server-side (requires a reason, owner/admin
@@ -1016,6 +1019,8 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
       setWithdrawingEnrollmentId(null);
       setWithdrawReason('');
     },
+    // Refused: the program changed meanwhile.
+    onError: invalidateEnrollmentQueries,
   });
 
   // Recording a certificate has NO age check - available for any completed
@@ -3410,10 +3415,18 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                 isAddPending={createEnrollmentMutation.isPending}
                 joinableCohorts={joinableCohorts}
                 onStartComplete={(enrollmentId) => setCompletingEnrollmentId(enrollmentId)}
-                onStartReopen={(enrollmentId) => setReopeningEnrollmentId(enrollmentId)}
+                onStartReopen={canManageFees ? (enrollmentId) => {
+                  reopenEnrollmentMutation.reset();
+                  setReopenReason('');
+                  setReopeningWithdrawn(enrollments.find((e) => e.id === enrollmentId)?.status === 'withdrawn');
+                  setReopeningEnrollmentId(enrollmentId);
+                } : undefined}
                 completingEnrollmentId={completingEnrollmentId}
                 reopeningEnrollmentId={reopeningEnrollmentId}
-                onStartWithdraw={(enrollmentId) => setWithdrawingEnrollmentId(enrollmentId)}
+                onStartWithdraw={(enrollmentId) => {
+                  withdrawEnrollmentMutation.reset();
+                  setWithdrawingEnrollmentId(enrollmentId);
+                }}
                 withdrawingEnrollmentId={withdrawingEnrollmentId}
                 onStartRecordCertificate={canManageFees ? (enrollmentId) => {
                   const enrollment = enrollments.find(e => e.id === enrollmentId);
@@ -3501,9 +3514,9 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
               {reopeningEnrollmentId && (
                 <div className="bg-status-warning-bg border border-status-warning-border rounded-lg p-4 space-y-2">
                   <p className="text-sm font-medium text-status-warning-text">
-                    Reopening clears this enrollment's completion status and requires re-completing it later.
-                    If a certificate was already issued for this enrollment, reopening will NOT void or unlink
-                    it - that must be handled separately.
+                    {reopeningWithdrawn
+                      ? 'This makes the program active again. Lessons that were cancelled stay cancelled, and a balance that was written off stays written off.'
+                      : "Reopening clears this enrollment's completion status and requires re-completing it later. If a certificate was already issued for this enrollment, reopening will NOT void or unlink it - that must be handled separately."}
                   </p>
                   {reopenEnrollmentMutation.isError && (
                     <p className="text-sm text-status-danger-text">
@@ -3519,7 +3532,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     value={reopenReason}
                     onChange={(e) => setReopenReason(e.target.value)}
                     className="w-full min-h-[48px] px-3.5 py-2.5 border border-status-warning-border rounded-2xl text-base bg-surface"
-                    placeholder="e.g. Marked complete by mistake"
+                    placeholder={reopeningWithdrawn ? 'e.g. The student came back' : 'e.g. Marked complete by mistake'}
                   />
                   <div className="flex gap-2">
                     <button
@@ -3552,8 +3565,8 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
               {withdrawingEnrollmentId && (
                 <div className="bg-status-danger-bg border border-status-danger-border rounded-lg p-4 space-y-2">
                   <p className="text-sm font-medium text-status-danger-text">
-                    Withdrawing marks this enrollment as left before completing. This is separate from completion
-                    and cannot be undone through the app - a withdrawn enrollment stays withdrawn.
+                    Withdrawing marks this program as left before completing. An owner or admin can reopen it later,
+                    but cancelled lessons don't come back by themselves.
                   </p>
                   {withdrawEnrollmentMutation.isError && (
                     <p className="text-sm text-status-danger-text">

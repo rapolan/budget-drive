@@ -35,6 +35,8 @@ Completion is an explicit admin action on an enrollment (`POST /enrollments/:id/
 ### Enrollment Withdrawal
 A minor who leaves a program before completing it is entitled under 13 CCR §340.27 to a transcript of training received. `withdrawn` is a distinct enrollment status from `inactive`/`suspended` — those don't mean "the student left," this specifically does. `POST /enrollments/:id/withdraw` is a **guarded** write with the same shape as reopen: requires a non-empty reason, restricted to owner/admin, records who/when/why, and is only callable on an `active` enrollment — completion and withdrawal are mutually exclusive outcomes for one enrollment, never both.
 
+A student who comes back doesn't need a new program: an owner or admin can **reopen** a withdrawn one, with a reason. It is active again with the hours, attendance and payments it had. Lessons that were cancelled stay cancelled, and a balance that was written off stays written off. That it was withdrawn, and why, stays on record.
+
 ### Certificate Issuance Tracking
 California driving schools issue DMV certificates of completion (DL 400D for behind-the-wheel driver training; DL 400B/DL 400C for classroom/online driver education, resolved from the enrollment's delivery mode — see "Driver Education Tracking Module" below) to minors who complete their program. 13 CCR §340.27 requires each certificate recorded in numerical sequence with student name and issue date, a void/lost/stolen accounting (the DL 803 log), and — for a minor who withdraws before completing — a transcript of training received on request.
 
