@@ -5,13 +5,10 @@ import {
   SchedulingSettings,
   TimeSlot,
   RankedTimeSlot,
-  SchedulingConflict,
-  CreateAvailabilityInput,
   CreateTimeOffInput,
   FindSlotsRequest,
   FindRankedSlotsRequest,
   FindRankedSlotsResult,
-  CheckConflictsRequest,
   WeekDayAvailabilityInput,
   ApiResponse,
 } from '@/types';
@@ -46,40 +43,6 @@ export const schedulingApi = {
   },
 
   /**
-   * Create a new availability slot for an instructor
-   * Note: instructorId must be provided in the data object
-   */
-  async createAvailability(data: CreateAvailabilityInput & { instructorId: string }): Promise<InstructorAvailability> {
-    const { instructorId, ...availabilityData } = data;
-    const response = await apiClient.post<ApiResponse<InstructorAvailability>>(
-      `/availability/instructor/${instructorId}`,
-      availabilityData
-    );
-    return response.data.data!;
-  },
-
-  /**
-   * Update an existing availability slot
-   */
-  async updateAvailability(
-    id: string,
-    data: Partial<CreateAvailabilityInput>
-  ): Promise<InstructorAvailability> {
-    const response = await apiClient.put<ApiResponse<InstructorAvailability>>(
-      `/availability/${id}`,
-      data
-    );
-    return response.data.data!;
-  },
-
-  /**
-   * Delete an availability slot
-   */
-  async deleteAvailability(id: string): Promise<void> {
-    await apiClient.delete(`/availability/${id}`);
-  },
-
-  /**
    * Save a whole week of availability in one request (the weekly grid
    * editor). Upserts at most one row per day server-side; see
    * availabilityService.setWeekAvailability for the exact semantics.
@@ -106,16 +69,6 @@ export const schedulingApi = {
     const response = await apiClient.get<ApiResponse<InstructorTimeOff[]>>(
       `/availability/instructor/${instructorId}/time-off`
     );
-    return response.data.data || [];
-  },
-
-  /**
-   * Get all time off requests (admin view, optionally filtered by status)
-   * Note: This endpoint may not be implemented yet on the backend
-   */
-  async getAllTimeOff(status?: 'pending' | 'approved' | 'rejected'): Promise<InstructorTimeOff[]> {
-    const url = status ? `/availability/time-off?status=${status}` : '/availability/time-off';
-    const response = await apiClient.get<ApiResponse<InstructorTimeOff[]>>(url);
     return response.data.data || [];
   },
 
@@ -210,27 +163,4 @@ export const schedulingApi = {
     };
   },
 
-  /**
-   * Check for scheduling conflicts
-   */
-  async checkConflicts(request: CheckConflictsRequest): Promise<SchedulingConflict[]> {
-    const response = await apiClient.post<ApiResponse<SchedulingConflict[]>>(
-      '/availability/check-conflicts',
-      request
-    );
-    return response.data.data || [];
-  },
-
-  /**
-   * Validate a booking before creating a lesson
-   */
-  async validateBooking(request: CheckConflictsRequest): Promise<{
-    valid: boolean;
-    conflicts: SchedulingConflict[];
-  }> {
-    const response = await apiClient.post<
-      ApiResponse<{ valid: boolean; conflicts: SchedulingConflict[] }>
-    >('/availability/validate-booking', request);
-    return response.data.data || { valid: false, conflicts: [] };
-  },
 };

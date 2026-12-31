@@ -39,13 +39,6 @@ export interface CreateCohortInput {
   sessions: CreateCohortSessionInput[];
 }
 
-export interface UpdateCohortInput {
-  name?: string;
-  teacherInstructorId?: string | null;
-  capacity?: number;
-  status?: 'scheduled' | 'completed' | 'cancelled';
-}
-
 export interface CohortGapEntry {
   enrollmentId: string;
   studentId: string;
@@ -133,16 +126,6 @@ export const classroomApi = {
 
   getCohorts: async () => {
     const response = await apiClient.get<ApiResponse<DeCohort[]>>('/classroom/cohorts');
-    return response.data;
-  },
-
-  getCohortById: async (id: string) => {
-    const response = await apiClient.get<ApiResponse<DeCohort>>(`/classroom/cohorts/${id}`);
-    return response.data;
-  },
-
-  updateCohort: async (id: string, data: UpdateCohortInput) => {
-    const response = await apiClient.patch<ApiResponse<DeCohort>>(`/classroom/cohorts/${id}`, data);
     return response.data;
   },
 

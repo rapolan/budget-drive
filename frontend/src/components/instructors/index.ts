@@ -1,1 +1,0 @@
-export { InstructorModal } from './InstructorModal';

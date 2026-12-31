@@ -129,11 +129,6 @@ export const lessonsApi = {
     return response.data;
   },
 
-  getByStatus: async (status: 'scheduled' | 'completed' | 'cancelled' | 'no_show') => {
-    const response = await apiClient.get<ApiResponse<Lesson[]>>(`/lessons/status/${status}`);
-    return response.data;
-  },
-
   getByDateRange: async (startDate: string, endDate: string) => {
     const response = await apiClient.get<ApiResponse<Lesson[]>>(
       `/lessons/date-range?startDate=${startDate}&endDate=${endDate}`

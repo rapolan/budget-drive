@@ -1754,5 +1754,3 @@ const NotificationsSettings: React.FC = () => {
     </div>
   );
 };
-
-export default SettingsPage;

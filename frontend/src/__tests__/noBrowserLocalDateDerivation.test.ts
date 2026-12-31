@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 //   - .getFullYear() / .getMonth() / .getDate() / .getDay()  - browser-local
 //     calendar getters
 //   - .getHours() / .getMinutes()  - browser-local wall-clock getters
-//     (frontend-specific: the SmartBookingForm/TodaysScheduleWidget bug class,
+//     (frontend-specific: the SmartBookingForm bug class,
 //     not present in the backend's version of this test)
 //   - bare `new Date()` with no arguments - the browser-"now" pattern
 //
@@ -62,7 +62,6 @@ const TARGET_FILES = [
   'src/components/lessons/LessonAudit.tsx',
   'src/components/lessons/LessonBesidePanel.tsx',
   'src/utils/studentStatus.ts',
-  'src/components/lessons/TodaysScheduleWidget.tsx',
   'src/components/common/DateRangeFilter.tsx',
   'src/components/scheduling/SmartBookingForm/index.tsx',
   // fix/time-off-date-display (ARCHITECTURE section 60). Note this scan
@@ -130,7 +129,6 @@ function readSource(relativePath: string): string {
 const ALLOWLIST: Record<string, string[]> = {
   'src/pages/Lessons.tsx': [],
   'src/utils/studentStatus.ts': [],
-  'src/components/lessons/TodaysScheduleWidget.tsx': [],
   'src/components/common/DateRangeFilter.tsx': [],
   'src/components/scheduling/SmartBookingForm/index.tsx': [],
   'src/components/scheduling/TimeOffManager.tsx': [],

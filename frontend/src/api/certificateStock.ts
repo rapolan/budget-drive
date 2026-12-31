@@ -36,8 +36,6 @@ export const STATE_LABELS: Record<StockState, string> = {
 export const inSentence = (label: string): string => label.charAt(0).toLowerCase() + label.slice(1);
 
 export const SERIAL_CHANGED = 'SERIAL_CHANGED';
-export const SERIAL_NOT_ASSIGNED = 'SERIAL_NOT_ASSIGNED';
-
 /** A serial as the screen read it. */
 export interface SerialRef {
   serialNumber: string;

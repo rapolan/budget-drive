@@ -274,5 +274,3 @@ export const CalendarSync: React.FC<CalendarSyncProps> = ({ instructorId }) => {
     </div>
   );
 };
-
-export default CalendarSync;

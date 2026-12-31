@@ -223,5 +223,3 @@ export const CalendarFeedSettings: React.FC<CalendarFeedSettingsProps> = ({
     </div>
   );
 };
-
-export default CalendarFeedSettings;

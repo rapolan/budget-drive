@@ -17,8 +17,6 @@ export const TIME_OFF_REASONS = [
   { value: 'other', label: 'Other' },
 ] as const;
 
-export type TimeOffReason = (typeof TIME_OFF_REASONS)[number]['value'];
-
 /**
  * Friendly label for a stored reason ("maintenance" -> "Vehicle
  * maintenance"). An unknown value is shown as-is rather than hidden, and a

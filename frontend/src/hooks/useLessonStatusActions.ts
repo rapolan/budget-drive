@@ -20,9 +20,8 @@ export function useLessonStatusActions() {
   const queryClient = useQueryClient();
 
   // Invalidates every surface that reads lesson status - the Lessons page's
-  // table, TodaysScheduleWidget wherever it's mounted (Dashboard, this
-  // hook's own callers), and the review queue - not just one page's own
-  // query key.
+  // table, Home, the instructor's pages, and the review queue - not just one
+  // page's own query key.
   const invalidateAllLessonQueries = () => {
     queryClient.invalidateQueries({
       predicate: (query) =>

@@ -2609,7 +2609,7 @@ The viewer-reads test passes before and after. On the old code, "owner and staff
 **Frontend (Vitest):**
 
 - `Dashboard.test.tsx`: as a viewer, reads render (schedule, Completed Today, alerts), with no write button and no Revenue card. `paymentsApi.getAll`, `getPeriodSummary` and `getGettingStartedCounts` are never called. The empty day has no "Schedule a Lesson", and an admin still sees every button.
-- `TodaysScheduleWidget.test.tsx`: `readOnly` hides Complete, No-show, Cancel and Correct.
+- `TodaysScheduleWidget.test.tsx` was removed together with the widget (chore/unused-code): no page has shown it since §104 and §28 gave Home and the instructor's Today their own.
 
 Against the old `Dashboard.tsx` and `TodaysScheduleWidget.tsx`, 3 of the 4 new frontend tests fail: the two viewer Dashboard tests and the `readOnly` widget test. The admin "unchanged" test passes before and after.
 

@@ -18,8 +18,6 @@ export const CLOSE_OUT_REASONS = [
   { value: 'other', label: 'Other' },
 ] as const;
 
-export type CloseOutReason = (typeof CLOSE_OUT_REASONS)[number]['value'];
-
 export const WRITE_OFF_REASONS = [
   { value: 'uncollectable', label: 'Uncollectable' },
   { value: 'goodwill', label: 'Goodwill / waived' },
@@ -27,15 +25,11 @@ export const WRITE_OFF_REASONS = [
   { value: 'other', label: 'Other' },
 ] as const;
 
-export type WriteOffReason = (typeof WRITE_OFF_REASONS)[number]['value'];
-
 export const WRITE_OFF_REVERSAL_REASONS = [
   { value: 'written_off_by_mistake', label: 'Written off by mistake' },
   { value: 'family_paid', label: 'The family is paying after all' },
   { value: 'other', label: 'Other' },
 ] as const;
-
-export type WriteOffReversalReason = (typeof WRITE_OFF_REVERSAL_REASONS)[number]['value'];
 
 /** "Other" always needs a note; the server checks this too. */
 export function noteRequired(value: string): boolean {

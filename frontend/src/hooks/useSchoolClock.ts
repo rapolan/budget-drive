@@ -38,7 +38,7 @@ function advance({ today, time, capturedAt }: Anchor): SchoolClock {
  * The school's clock, ticking every minute between TenantContext's own
  * 5-minute refreshes. It starts again from every fresh tenantNow, which is
  * also how a daylight-saving change arrives: the zone's rules are never worked
- * out in the browser. Shared by TodaysScheduleWidget and Home.
+ * out in the browser. Shared by Home, Lessons and the instructor's pages.
  */
 export function useSchoolClock(): SchoolClock {
   const { tenantNow } = useTenant();

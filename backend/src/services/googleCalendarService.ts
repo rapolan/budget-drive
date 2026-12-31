@@ -330,16 +330,3 @@ export async function disconnect(instructorId: string, tenantId: string): Promis
 
   logger.info('Google Calendar disconnected', { tenantId, instructorId });
 }
-
-export default {
-  CALENDAR_APP_CREATED_SCOPE,
-  RECONNECT_REQUIRED_SENTINEL,
-  GOOGLE_API_TIMEOUT_MS,
-  buildConsentUrl,
-  handleOAuthCallback,
-  getStatus,
-  getConnectionRow,
-  getSyncableConnectionRow,
-  getAuthenticatedClient,
-  disconnect,
-};

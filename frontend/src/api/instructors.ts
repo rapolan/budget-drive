@@ -39,11 +39,6 @@ export const instructorsApi = {
     return response.data;
   },
 
-  getByStatus: async (status: 'active' | 'on_leave' | 'terminated') => {
-    const response = await apiClient.get<ApiResponse<Instructor[]>>(`/instructors/status/${status}`);
-    return response.data;
-  },
-
   getEarnings: async (id: string, startDate?: string, endDate?: string) => {
     const params = new URLSearchParams();
     if (startDate) params.append('startDate', startDate);

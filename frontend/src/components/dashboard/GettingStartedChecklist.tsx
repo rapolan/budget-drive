@@ -96,5 +96,3 @@ export const GettingStartedChecklist: React.FC = () => {
     </div>
   );
 };
-
-export default GettingStartedChecklist;
