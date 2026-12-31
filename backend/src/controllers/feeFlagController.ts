@@ -76,7 +76,9 @@ export function feeFlagForInstructorView(flag: feeFlagService.FeeFlagWithContext
     studentPhone: flag.status === 'outstanding' ? (flag.studentPhone ?? null) : null,
     lessonId: flag.lessonId,
     lessonDate: flag.lessonDate,
-    reason: flag.reason, // 'No-show' / 'Late cancellation' - the fee type, not a waive reason
+    kind: flag.kind,
+    // The kind again: a page that was open before `kind` came reads this name.
+    reason: flag.kind,
     amount: Number(flag.amount),
     status: flag.status,
     waivedOn: flag.waivedOn,

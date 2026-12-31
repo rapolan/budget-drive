@@ -47,7 +47,7 @@ const lesson = (more: Partial<Omit<Lesson, 'date'>> & { date?: string } = {}): L
   ({ id: 'l-1', studentId: 'mia', studentName: 'Mia Torres', enrollmentId: 'e-1', instructorId: INSTRUCTOR_ID, date: `${TODAY}T00:00:00.000Z`, startTime: '19:00', endTime: '21:00', status: 'scheduled', ...more }) as unknown as Lesson;
 
 const flag = (more: Partial<FeeFlagForInstructor> = {}): FeeFlagForInstructor => ({
-  id: 'flag-1', studentId: 'mia', studentName: 'Mia Torres', studentPhone: null, lessonId: 'lesson-1', lessonDate: '2026-12-03', reason: 'Late cancellation', amount: 50, status: 'outstanding',
+  id: 'flag-1', studentId: 'mia', studentName: 'Mia Torres', studentPhone: null, lessonId: 'lesson-1', lessonDate: '2026-12-03', kind: 'late_cancellation', amount: 50, status: 'outstanding',
   waivedOn: null, paidOn: null, paidMethod: null, ...more,
 });
 
@@ -275,7 +275,7 @@ describe('One student', () => {
   it.each([['a current', true], ['a past', false]])('%s student has every fact that was there before', async (_name, current) => {
     const leaked = { email: 'mia@example.com', dateOfBirth: '2010-01-01', notes: 'Office only: payment plan', learnerPermitNumber: 'Y1234567', paymentSummary: { outstandingBalance: 100 } };
     const who = { ...full, ...leaked, activeEnrollment: { id: 'e-1', programType: 'driver_training', status: current ? 'active' : 'withdrawn' } } as InstructorStudent;
-    server({ active: current ? [who] : [], past: current ? [] : [who], fees: [flag(), flag({ id: 'f2', status: 'waived', waivedOn: '2026-12-04', reason: 'No-show' })] });
+    server({ active: current ? [who] : [], past: current ? [] : [who], fees: [flag(), flag({ id: 'f2', status: 'waived', waivedOn: '2026-12-04', kind: 'no_show' })] });
     open('/my/students/mia');
     await heading('Mia Torres');
     const page = within(screen.getByRole('region', { name: 'Mia Torres' }));
@@ -440,7 +440,7 @@ describe('On a laptop: the student beside the list', () => {
 });
 
 describe('Fees owed to the instructor (§72)', () => {
-  const diego = flag({ id: 'f-diego', studentId: 'diego', studentName: 'Diego Fuentes', studentPhone: '2135550100', lessonDate: '2026-11-30', reason: 'No-show' });
+  const diego = flag({ id: 'f-diego', studentId: 'diego', studentName: 'Diego Fuentes', studentPhone: '2135550100', lessonDate: '2026-11-30', kind: 'no_show' });
   const owed = () => screen.findByRole('region', { name: 'Owed to you' });
 
   it.each(['/my/students', '/my/students/past'])('on top of %s: also of somebody who is not their student, and Paid to me saves it', async (path) => {
