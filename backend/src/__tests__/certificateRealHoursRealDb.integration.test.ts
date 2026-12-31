@@ -546,9 +546,10 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: certificates and completions w
 
   describe('nothing leaks, and nothing new is shown', () => {
     it('no name, contact, address, birth date, note or other school, and no salt, in the lines, the answers or the log', async () => {
+      // The zip code is a word too: five digits can turn up by chance in a random id or fingerprint.
       const words = {
         full_name: 'Zebra Quagga Okapi', first_name: 'Zebra', middle_name: 'Quagga', last_name: 'Okapi', email: 'walrus.test', phone: '555-7391',
-        address: 'Tapir Road', address_line1: 'Ibex Street', city: 'Gecko City', zip_code: '98127', notes: 'Marmot note',
+        address: 'Tapir Road', address_line1: 'Ibex Street', city: 'Gecko City', zip_code: 'Quoll', notes: 'Marmot note',
         emergency_contact_first_name: 'Puffin', emergency_contact_phone: '555-8264', learner_permit_number: 'PERMITBADGER',
       };
       const person = () => ({ ...words, email: `narwhal-${(nextSerial += 1)}@walrus.test`, date_of_birth: '1991-08-17' });
