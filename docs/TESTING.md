@@ -2777,6 +2777,19 @@ By hand: as the instructor, change a note twice and clear it. As staff, open tha
   - A new third test proves another connection never sees the change.
 - Full backend suite (TZ=UTC, real database), 3 runs in a row: 185 files and 1820 tests passed each time.
 
+**Clearing a fee says what happens (fix/clearing-fees).**
+
+```
+cd frontend && npx vitest run src/pages/clearingFees.test.tsx src/components/payments/PaymentModal.test.tsx
+```
+
+- `clearingFees.test.tsx`: waiving or paying in the open record takes "Fee due" away without closing it; every place that clears a fee has every screen that shows one read again (`refreshFeeViews`); the notice in Record Payment for one fee, two fees and either payee; who sees it; the reason under a gray "Mark paid"; a save that fails; a double press.
+- By hand, at 390px and 1366px, with a student who has an unpaid fee:
+  1. Open the record, waive the fee. "Fee due" goes at once.
+  2. Record a normal payment. The notice says the payment doesn't clear the fee. Type an amount, press "See fee", close it: the amount is still there.
+  3. In the fee's window "Mark paid" is gray and says "Choose how it was paid."
+  4. Compare `fee_flags.resolution_status` with the screen after each step.
+
 ### 2.106 Approvals: request -> approve, payments void never delete, certificates prepare -> approve (feat/approvals)
 
 See `docs/ARCHITECTURE.md` §73. Backend real-database tests use `TEST_DATABASE_URL` as in §2.99; the test database needs migration 015.

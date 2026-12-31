@@ -4,6 +4,7 @@ import { CheckCircle2, User } from 'lucide-react';
 import { paymentsApi, studentsApi } from '@/api';
 import type { CreatePaymentInput, Payment, PaymentMethod, Student } from '@/types';
 import { Button, NumberInput, blankWhenZero } from '@/components/common';
+import { UnpaidFeeNotice } from '@/components/fees/UnpaidFeeNotice';
 import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
 import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { useTenant } from '@/contexts/TenantContext';
@@ -91,7 +92,14 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   const students = studentsData?.data || [];
   const student = preselectedStudent || students.find((s) => s.id === selectedStudentId) || null;
 
-  const outstandingBalance = student?.paymentSummary?.outstandingBalance ?? 0;
+  // A fee paid to the school from here changes the balance, and `student` is from when the form opened.
+  const [feeOpened, setFeeOpened] = useState(false);
+  const { data: studentNow } = useQuery({
+    queryKey: ['students', student?.id, 'detail'],
+    queryFn: () => studentsApi.getById(student!.id),
+    enabled: Boolean(student?.id) && isOpen && feeOpened,
+  });
+  const outstandingBalance = Number(((feeOpened && studentNow?.data) || student)?.paymentSummary?.outstandingBalance ?? 0);
 
   // Quick-amount chips (item 2) - server-derived, never a second
   // definition of paid/owed, never a fixed lesson count.
@@ -131,6 +139,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
     setSelectedStudentId(preselectedStudent?.id || '');
     startWith(preselectedStudent?.id || '');
     setDuplicateDismissed(false);
+    setFeeOpened(false);
     setErrors({});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
@@ -407,6 +416,17 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
             {student.fullName}
             {student.email || student.phone ? ` · ${student.email || student.phone}` : ''}
           </p>
+        )}
+
+        {student && (
+          <UnpaidFeeNotice
+            key={student.id}
+            studentId={student.id}
+            firstName={student.firstName || studentName(student)}
+            studentName={studentName(student)}
+            onSeeFee={() => setFeeOpened(true)}
+            fallbackRef={amountInputRef}
+          />
         )}
 
         {/* Amount - the visual centerpiece */}

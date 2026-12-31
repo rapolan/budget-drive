@@ -13,6 +13,7 @@ import {
   paidMethodLabel,
 } from '@/utils/feeFlagLabels';
 import { useSendOnce } from '@/hooks/useSendOnce';
+import { refreshFeeViews } from '@/utils/refreshFeeViews';
 
 interface StudentFeeHistoryProps {
   studentId: string;
@@ -62,8 +63,7 @@ export const SettledFees: React.FC<{ history: FeeFlagHistoryEntry[]; canUndo: bo
   const undo = useMutation({
     mutationFn: (id: string) => feeFlagsApi.undoPaidToInstructor(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['fee-flags'] });
-      queryClient.invalidateQueries({ queryKey: ['students'] });
+      refreshFeeViews(queryClient);
       setUndoing(null);
     },
   });

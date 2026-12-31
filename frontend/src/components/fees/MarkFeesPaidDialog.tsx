@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/common';
 import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
@@ -6,7 +6,10 @@ import { feeFlagsApi } from '@/api';
 import type { InstructorPaidMethod } from '@/api/feeFlags';
 import { useTenant } from '@/contexts/TenantContext';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
+import { missingToMarkPaid } from '@/utils/feeFlagLabels';
+import { refreshFeeViews } from '@/utils/refreshFeeViews';
 import { PaidToInstructorFields } from './PaidToInstructorFields';
+import { WhyGray } from './WhyGray';
 import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface MarkFeesPaidDialogProps {
@@ -33,6 +36,7 @@ export const MarkFeesPaidDialog: React.FC<MarkFeesPaidDialogProps> = ({
   onClose,
   fallbackRef,
 }) => {
+  const whyId = useId();
   const queryClient = useQueryClient();
   const { tenantNow } = useTenant();
   const today = tenantNow?.today ?? '';
@@ -40,8 +44,9 @@ export const MarkFeesPaidDialog: React.FC<MarkFeesPaidDialogProps> = ({
   const [paidOn, setPaidOn] = useState(today);
   const [openedOn] = useState(today);
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['fee-flags', 'student', studentId],
+  const outstanding = ['fee-flags', 'student', studentId];
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
+    queryKey: outstanding,
     queryFn: () => feeFlagsApi.getOutstandingForStudent(studentId),
   });
   const flags = data?.data ?? [];
@@ -54,14 +59,18 @@ export const MarkFeesPaidDialog: React.FC<MarkFeesPaidDialogProps> = ({
     mutationFn: () =>
       feeFlagsApi.markStudentFeesPaid(studentId, needsInstructorDetails && method ? { method, paidOn } : undefined),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['fee-flags'] });
-      queryClient.invalidateQueries({ queryKey: ['students'] });
-      queryClient.invalidateQueries({ queryKey: ['payments'] });
+      // The server marked all of them.
+      queryClient.setQueryData<typeof data>(outstanding, (now) => now && { ...now, data: [] });
+      refreshFeeViews(queryClient);
       onClose();
     },
+    // Somebody else may have cleared one meanwhile.
+    onError: () => refreshFeeViews(queryClient),
   });
 
-  const canSubmit = flags.length > 0 && (!needsInstructorDetails || (method !== null && paidOn !== ''));
+  const missing = needsInstructorDetails ? missingToMarkPaid(method, paidOn) : null;
+  const canSubmit = flags.length > 0 && !missing;
+  const notLoaded = isError && !data;
 
   return (
     <GlassWindow
@@ -76,10 +85,11 @@ export const MarkFeesPaidDialog: React.FC<MarkFeesPaidDialogProps> = ({
       }}
       footer={
         <>
+          <WhyGray id={whyId} why={missing} />
           <Button variant="secondary" onClick={onClose} disabled={mutation.isPending}>
             Not yet
           </Button>
-          <Button type="submit" disabled={!canSubmit} loading={mutation.isPending}>
+          <Button type="submit" disabled={!canSubmit} loading={mutation.isPending} aria-describedby={missing ? whyId : undefined}>
             Mark paid
           </Button>
         </>
@@ -88,6 +98,11 @@ export const MarkFeesPaidDialog: React.FC<MarkFeesPaidDialogProps> = ({
       <WindowCard className="space-y-4">
         {isLoading ? (
           <p>Loading fees...</p>
+        ) : notLoaded ? (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p role="alert" className="text-status-danger-text">Couldn&apos;t load the fees.</p>
+            <Button variant="secondary" loading={isFetching} onClick={() => void refetch()}>Try again</Button>
+          </div>
         ) : flags.length === 0 ? (
           <p>{studentName} has no outstanding fees.</p>
         ) : (

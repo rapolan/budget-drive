@@ -1,11 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { lessonsApi } from '@/api';
 import type { CancelReason } from '@/utils/cancelReasons';
+import { refreshFeeViews } from '@/utils/refreshFeeViews';
 import { OPEN_TIMES_KEY } from './useOpenTimes';
-
-// What shows a student's fees or balance: the student page, the fee history,
-// the instructor's own fees and students, Home, Payments and the requests to waive (§107).
-const FEE_KEYS = ['fee-flags', 'instructor-fee-flags', 'instructor-students', 'students', 'student', 'payments', 'who-owes-you', 'payment-status', 'close-out-preview', 'approvals'];
 
 export type MarkAction = 'complete' | 'noShow' | 'cancel';
 
@@ -30,9 +27,10 @@ export function useLessonStatusActions() {
     queryClient.invalidateQueries({
       predicate: (query) =>
         query.queryKey[0] === 'lessons' ||
-        query.queryKey[0] === 'instructor-lessons' ||
-        FEE_KEYS.includes(String(query.queryKey[0])),
+        query.queryKey[0] === 'instructor-lessons',
     });
+    // A mark can add a fee, and a correction can waive one (§107).
+    refreshFeeViews(queryClient);
     queryClient.invalidateQueries({ queryKey: ['dashboard', 'review-queue'] });
     // A cancelled lesson's time can be booked again.
     queryClient.invalidateQueries({ queryKey: OPEN_TIMES_KEY });

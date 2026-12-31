@@ -35,6 +35,15 @@ export const staysPaid = (paid: Fee[]) =>
     ? `The ${one(paid[0])} was already paid and stays as it is.`
     : `The ${paid.length} paid fees (${total(paid)}) stay as they are.`;
 
+/** In Record Payment: "Diego also has an unpaid $50 no-show fee. This payment doesn't clear it." */
+export const paymentLeavesFees = (firstName: string, unpaid: Pick<FeeFlag, 'amount' | 'reason' | 'status' | 'payee'>[]) => {
+  const instructors = unpaid.filter((f) => f.payee === 'instructor');
+  const allTheirs = instructors.length === unpaid.length ? ' owed to the instructor' : '';
+  if (unpaid.length === 1) return `${firstName} also has an unpaid ${one(unpaid[0])}${allTheirs}. This payment doesn't clear it.`;
+  const some = !allTheirs && instructors.length > 0 ? `, ${total(instructors)} of it owed to the instructor` : '';
+  return `${firstName} also has ${unpaid.length} unpaid fees${allTheirs}, ${total(unpaid)} in total${some}. This payment doesn't clear them.`;
+};
+
 /** For a mark that would add a fee, on a lesson that already has one. */
 export const noOtherFee = ({ unpaid, paid }: LessonFees) => {
   const all = [...unpaid, ...paid];

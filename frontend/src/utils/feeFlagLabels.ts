@@ -75,4 +75,8 @@ export const instructorSettledOn = (flag: {
   return null;
 };
 
+/** What is still missing before a fee can be marked paid to the instructor. */
+export const missingToMarkPaid = (method: InstructorPaidMethod | null, paidOn: string): string | null =>
+  method === null ? 'Choose how it was paid.' : paidOn === '' ? 'Choose the date it was paid.' : null;
+
 export { money as formatFeeAmount };
