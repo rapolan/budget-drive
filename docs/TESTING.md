@@ -2688,6 +2688,12 @@ By hand: as the instructor, change a note twice and clear it. As staff, open tha
   - "every role against every route matches the pinned matrix (fixtures/routeRoleMatrix.txt)". It is the permissions matrix: for each route, whether each of the five roles passes the route's rule. A changed rule changes the fixture, so it shows up in review.
   - "the role model (§72)": owner-only settings and onboarding; staff locked out of users, settings, earnings, instructor pay/create/delete/service areas, waivers, refunds, write-offs, certificate issue/void, payment edits and treasury; staff keep the front desk; the instructor's only writes are their own lessons and their own "Paid to me".
   - The instructor allow-list gains "Paid to me" and the note edit.
+- `invitedMemberRealDb.integration.test.ts` (19, fix/team-and-calendar-answers), an invited person before they accept:
+  - the four answers have exactly the allowed fields, and the same ones for an email with an account and for a new one; no field of the invitation link in any `/users` answer; after accepting, name and phone are on the Team page;
+  - a status is refused and the row stays the same; role and instructor can change;
+  - removing the invitation or changing it leaves `token_version` and the session at the other school alone; for an active member it still goes up;
+  - at the same moment as accepting: the test holds the row while it is being accepted, for each of the four changes, and lets accepting and removing meet twenty times. With the decision taken from the read before it, three of these fail.
+  - By hand: invite somebody new and somebody from a second school (both rows show only the email), resend, change the role, remove one, accept the other. The one from the second school stays signed in there.
 - `userServiceOwnerRules.test.ts`: an admin cannot change, suspend, promote to, create or remove an admin, or touch an owner (403, no write); an admin still changes staff ↔ instructor; the owner changes an admin to staff.
 - `resetUserPassword.test.ts`, `userResendInvite.test.ts`: an admin → 403 on an owner's or another admin's account.
 - `instructorCreate.test.ts`, `paymentUpdateImmutability.test.ts`, `onboardingRoutes.test.ts`: staff → 403 on instructor create and payment edits; admin → 403 on onboarding complete.
@@ -3651,6 +3657,17 @@ Existing calendar tests were updated for the new guard name and query order. The
 - UI at 375px and 1280px, 22 of 22 pass: the lesson panel and booking Confirm step show "Note for the instructor" with the calendar hint; Marcus's Complete dialog and edit-note box show "The office and the student's next instructor see this."; there is no sideways scroll on any of these screens.
 
 Not covered locally: real Google. Check in staging (OPERATIONS §12.9).
+
+**The calendar link: who is given it, and a new one for everybody (fix/team-and-calendar-answers).**
+
+```
+cd backend && TZ=UTC TEST_DATABASE_URL=... npx vitest run src/__tests__/calendarLinkRealDb.integration.test.ts src/__tests__/calendarLinksRenewedRealDb.integration.test.ts
+```
+
+- `calendarLinkRealDb` (16): no link anywhere in the answer of the list, one record, adding, updating (with what InstructorModal sends) and `/instructors/me`, for each role that has them; the status with the address for owner, admin, staff and the instructor's own login, without it for a viewer, 403 for another instructor.
+- `calendarLinksRenewedRealDb` (3): migration 020 itself, in a database of its own (§1.10). Every link is `NULL`, and every other value of every table is as it was, `updated_at` too. The old address answers 404, a new one can be made and works, and a later change of an instructor still gets its date.
+
+By hand, at 390px and 1366px: as the instructor, Profile, "Other calendar apps", "Make my link", copy it and open it: a calendar file. As the office, the same in the instructor's window under "Calendar Integration".
 
 ---
 

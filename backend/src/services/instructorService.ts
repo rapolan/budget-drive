@@ -15,6 +15,17 @@ import { resolveTenantTimezone, tenantToday } from '../utils/tenantTime';
 
 const logger = createLogger('InstructorService');
 
+/**
+ * An instructor record as every caller gets it. The calendar link is not part
+ * of it, for no role: only calendarFeedService reads or writes that column
+ * (docs/ARCHITECTURE.md §93). Everything here that returns an instructor goes
+ * through this.
+ */
+const toInstructor = (row: Record<string, unknown>): Instructor => {
+  const { calendar_feed_token: _calendarLink, ...record } = row;
+  return keysToCamel(record) as Instructor;
+};
+
 export const getAllInstructors = async (tenantId: string): Promise<Instructor[]> => {
   logger.debug('Fetching all instructors', { tenantId });
 
@@ -28,7 +39,7 @@ export const getAllInstructors = async (tenantId: string): Promise<Instructor[]>
     count: result.rows.length,
   });
 
-  return result.rows.map(keysToCamel) as Instructor[];
+  return result.rows.map(toInstructor);
 };
 
 export const getInstructorById = async (
@@ -47,7 +58,7 @@ export const getInstructorById = async (
     return null;
   }
 
-  return keysToCamel(result.rows[0]) as Instructor;
+  return toInstructor(result.rows[0]);
 };
 
 export const createInstructor = async (
@@ -110,7 +121,7 @@ export const createInstructor = async (
       ]
     );
 
-    const instructor = keysToCamel(result.rows[0]) as Instructor;
+    const instructor = toInstructor(result.rows[0]);
     logger.info('Successfully created instructor', {
       tenantId,
       instructorId: instructor.id,
@@ -294,7 +305,7 @@ export const updateInstructor = async (
       closeCalendarsForDepartedInstructor(id, tenantId, 'instructor_status');
     }
 
-    return keysToCamel(result.rows[0]) as Instructor;
+    return toInstructor(result.rows[0]);
   } catch (error) {
     logger.error('Failed to update instructor', error as Error, {
       tenantId,
