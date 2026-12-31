@@ -7,6 +7,7 @@ import { Request, Response, NextFunction } from 'express';
 import { SchedulingConflict } from '../types';
 import { createLogger } from '../utils/logger';
 import { isPaymentLockError, PAYMENT_LOCKED_MESSAGE } from '../utils/paymentLock';
+import { duplicateMessage } from '../utils/duplicateMessages';
 import { logPath } from '../utils/redact';
 import { setLogDetails, requestIdentity } from './loggingMiddleware';
 
@@ -93,6 +94,14 @@ export const errorHandler = (
     statusCode = 409;
     message = PAYMENT_LOCKED_MESSAGE;
     isOperational = true;
+  } else {
+    // There may be only one of it, and there is one already.
+    const duplicate = duplicateMessage(err);
+    if (duplicate) {
+      statusCode = 409;
+      message = duplicate;
+      isOperational = true;
+    }
   }
 
   // Logging (docs/ARCHITECTURE.md §95). A 4xx is an expected refusal (bad

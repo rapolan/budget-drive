@@ -429,6 +429,19 @@ describe('LessonDetailsPanel - submit payload', () => {
   });
 });
 
+describe('LessonDetailsPanel - an emptied lesson number', () => {
+  it('is sent as no number (null), which the server takes, not as an empty text', async () => {
+    renderPanel({ lesson: { ...LESSON, lessonNumber: 3 } as Lesson });
+    await waitForLoaded();
+    fireEvent.click(screen.getByRole('button', { name: /admin details/i }));
+    fireEvent.change(document.querySelector('input[name="lessonNumber"]')!, { target: { value: '' } });
+    fireEvent.submit(screen.getByRole('button', { name: /save changes/i }).closest('form')!);
+
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+    expect(updateMock.mock.calls[0][1].lessonNumber).toBeNull();
+  });
+});
+
 describe('LessonDetailsPanel - action row (scheduled lessons only)', () => {
   it('shows Reschedule (left) and Complete/No-show/Cancel (right) for a scheduled lesson when canReschedule is true', async () => {
     const { onReschedule, onComplete, onNoShow, onCancel } = renderPanel({ canReschedule: true });
