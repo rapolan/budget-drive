@@ -226,7 +226,7 @@ describe.each(['list', 'cards'] as const)('the "More" menu (%s)', (view) => {
 });
 
 describe('fees (§72)', () => {
-  const flag = (payee: 'school' | 'instructor') => ({ id: `flag-${payee}`, studentId: 's-fee-student', lessonId: 'lesson-1', amount: '50.00', reason: 'Late cancellation', status: 'outstanding', payee, owedToName: payee === 'instructor' ? 'Maria Lopez' : null });
+  const flag = (payee: 'school' | 'instructor') => ({ id: `flag-${payee}`, studentId: 's-fee-student', lessonId: 'lesson-1', lessonDate: '2026-12-04', amount: '50.00', kind: 'late_cancellation', reason: 'Late cancellation', status: 'outstanding', payee, owedToName: payee === 'instructor' ? 'Maria Lopez' : null, owedToId: payee === 'instructor' ? 'i-maria' : null });
   const MARK = 'POST /students/s-fee-student/fee-flags/mark-paid';
   const start = async (...flags: object[]) => {
     school.rows = [row('Fee Student', fee(50))];
@@ -236,24 +236,25 @@ describe('fees (§72)', () => {
     await press(button('Pay Fee Student'));
   };
 
-  it('owed to the school: asks to confirm, and sends no instructor details', async () => {
+  it('owed to the school: how and when, with the six methods of Record Payment', async () => {
     await start(flag('school'));
-    expect(await screen.findByText(/Mark \$50.00 in outstanding fees as paid for Fee Student/)).toBeInTheDocument();
-    expect(screen.queryByText('How was it paid?')).toBeNull();
+    expect(await screen.findByText('$50 late cancellation, Dec 4')).toBeInTheDocument();
+    expect(screen.getByText('Owed to the school. Saved as a payment.')).toBeInTheDocument();
+    expect(screen.getAllByRole('radio').map((r) => r.closest('label')!.textContent)).toEqual(['Cash', 'Check', 'Card', 'Zelle', 'Venmo', 'PayPal']);
+    expect(button('Mark paid')).toBeDisabled();
+    await press(screen.getByLabelText('Card'));
+    fireEvent.change(screen.getByLabelText('Date paid'), { target: { value: '2026-12-08' } });
     await press(button('Mark paid'));
-    await waitFor(() => expect(writes()).toEqual([MARK]));
-    expect(sent(MARK)[0]?.instructorPayment ?? undefined).toBeUndefined();
+    await waitFor(() => expect(sent(MARK)).toEqual([{ fees: [{ id: 'flag-school', method: 'credit', paidOn: '2026-12-08' }] }]));
   });
 
-  it('owed to the instructor: needs how and when they were paid', async () => {
+  it('one to an instructor and one to the school: only the one that was chosen', async () => {
     await start(flag('instructor'), flag('school'));
-    expect(await screen.findByText(/\$50.00 is owed to Maria Lopez\. How and when were they paid\?/)).toBeInTheDocument();
-    expect(screen.getByText(/\$50.00 owed to the school is recorded as a payment/)).toBeInTheDocument();
-    expect(button('Mark paid')).toBeDisabled();
+    await press(await screen.findByRole('checkbox', { name: /Owed to Maria Lopez/ }));
     await press(screen.getByLabelText('Cash'));
     fireEvent.change(screen.getByLabelText('Date paid'), { target: { value: '2026-12-08' } });
     await press(button('Mark paid'));
-    await waitFor(() => expect(JSON.stringify(sent(MARK))).toMatch(/cash.*2026-12-08/));
+    await waitFor(() => expect(sent(MARK)).toEqual([{ fees: [{ id: 'flag-instructor', method: 'cash', paidOn: '2026-12-08' }] }]));
   });
 
   it('"Not yet" closes it, and nothing is paid', async () => {

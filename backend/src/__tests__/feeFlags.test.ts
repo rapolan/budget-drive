@@ -148,16 +148,15 @@ describe('feeFlagService', () => {
       mockGetClient.mockImplementationOnce(mockPaymentGetClient as never);
       mockQuery
         .mockResolvedValueOnce(queryResult([feeFlagRow({ payee: 'school' })])) // outstanding flag lookup
+        .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // the school's time zone, for "not a future date"
         .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID }])) // paymentService.createPayment's student check
-        .mockResolvedValueOnce(queryResult([{ id: ENROLLMENT_ID, student_id: STUDENT_ID, tenant_id: TENANT_ID, program_type: 'driver_training', status: 'active' }])) // paymentService.createPayment's active driver_training enrollment lookup
         .mockResolvedValueOnce(queryResult([{ id: LESSON_ID }])) // paymentService.createPayment's lesson check
-        .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // paymentService.createPayment's own getTenantSettings (no data.date passed)
         .mockResolvedValueOnce(
           queryResult([{ id: 'payment-1', tenant_id: TENANT_ID, student_id: STUDENT_ID, amount: 50, payment_type: 'cancellation_fee', status: 'confirmed' }])
         ) // INSERT INTO payments
         .mockResolvedValueOnce(queryResult([feeFlagRow({ status: 'paid', paid_payment_id: 'payment-1', paid_at: new Date() })])); // UPDATE fee_flags
 
-      const flag = await recordPaymentForFeeFlag('flag-1', TENANT_ID, USER_ID);
+      const flag = await recordPaymentForFeeFlag('flag-1', TENANT_ID, USER_ID, { method: 'check', paidOn: '2026-08-01' });
 
       expect(flag.status).toBe('paid');
       expect(flag.paidPaymentId).toBe('payment-1');
@@ -165,11 +164,12 @@ describe('feeFlagService', () => {
       const paymentInsertCall = mockQuery.mock.calls.find(
         ([sql]) => typeof sql === 'string' && sql.includes('INSERT INTO payments')
       );
-      expect(paymentInsertCall).toBeDefined();
+      // The fee's own program, and how and when it was paid as it was said.
+      expect(paymentInsertCall![1]!.slice(0, 6)).toEqual([TENANT_ID, ENROLLMENT_ID, '50.00', 'check', 'cancellation_fee', '2026-08-01']);
     });
   });
 
-  describe('markStudentFeesPaid - one-click "Paid" for all of a student\'s outstanding fees', () => {
+  describe('markStudentFeesPaid - the fees of a student that were chosen', () => {
     const PAID = { method: 'zelle' as const, paidOn: '2026-08-01' };
 
     it('instructor payee: each flag -> "paid to instructor" with method, date and who marked it, logged, no payment record, one transaction', async () => {
@@ -235,31 +235,29 @@ describe('feeFlagService', () => {
       }
     });
 
-    it('school payee: creates a real payment per flag (mirrors recordPaymentForFeeFlag exactly), all in one transaction; no method or date needed', async () => {
+    it('school payee: creates a real payment per flag (mirrors recordPaymentForFeeFlag exactly), all in one transaction', async () => {
+      const FLAG = '7f8d8c1e-4b1a-4a57-9f0e-2f7a1c3b5d6e';
       const { markStudentFeesPaid } = await import('../services/feeFlagService');
 
+      mockQuery.mockResolvedValue(queryResult([{ tenant_id: TENANT_ID, timezone: 'America/Los_Angeles' }])); // time zone
       // Every read and write of paymentService.createPayment goes through the
       // transaction's own client (docs/ARCHITECTURE.md §127). The payee comes
       // from the flag itself.
       mockClientQuery
         .mockResolvedValueOnce(queryResult([])) // BEGIN
-        .mockResolvedValueOnce(queryResult([feeFlagRow({ id: 'flag-1', payee: 'school' })])) // outstanding flags for student (one flag)
-        // recordPaymentForFeeFlag('flag-1', ...) internals, all on the same client:
-        .mockResolvedValueOnce(queryResult([feeFlagRow({ id: 'flag-1', payee: 'school' })])) // outstanding flag lookup
+        .mockResolvedValueOnce(queryResult([feeFlagRow({ id: FLAG, payee: 'school' })])) // outstanding flags for student (one flag)
+        // recordPaymentForFeeFlag(FLAG, ...) internals, all on the same client:
+        .mockResolvedValueOnce(queryResult([feeFlagRow({ id: FLAG, payee: 'school' })])) // outstanding flag lookup
         .mockResolvedValueOnce(queryResult([{ id: STUDENT_ID }])) // createPayment's student check
-        .mockResolvedValueOnce(
-          queryResult([{ id: ENROLLMENT_ID, student_id: STUDENT_ID, tenant_id: TENANT_ID, program_type: 'driver_training', status: 'active' }])
-        ) // createPayment's active driver_training enrollment lookup
         .mockResolvedValueOnce(queryResult([{ id: LESSON_ID }])) // createPayment's lesson check
-        .mockResolvedValueOnce(queryResult([{ timezone: 'America/Los_Angeles' }])) // createPayment's own getTenantSettings (no data.date passed)
         .mockResolvedValueOnce(
           queryResult([{ id: 'payment-1', tenant_id: TENANT_ID, student_id: STUDENT_ID, amount: 50, payment_type: 'cancellation_fee', status: 'confirmed' }])
         ) // INSERT INTO payments
         .mockResolvedValueOnce(queryResult([])) // audit_log: payment.recorded
-        .mockResolvedValueOnce(queryResult([feeFlagRow({ id: 'flag-1', status: 'paid', paid_payment_id: 'payment-1' })])) // UPDATE fee_flags -> paid
+        .mockResolvedValueOnce(queryResult([feeFlagRow({ id: FLAG, status: 'paid', paid_payment_id: 'payment-1' })])) // UPDATE fee_flags -> paid
         .mockResolvedValueOnce(queryResult([])); // COMMIT
 
-      const flags = await markStudentFeesPaid(TENANT_ID, STUDENT_ID, USER_ID);
+      const flags = await markStudentFeesPaid(TENANT_ID, STUDENT_ID, USER_ID, { fees: [{ id: FLAG, method: 'check', paidOn: '2026-08-01' }] });
 
       expect(flags).toHaveLength(1);
       expect(flags[0].status).toBe('paid');
@@ -269,7 +267,8 @@ describe('feeFlagService', () => {
       expect(clientCalls[0]).toBe('BEGIN');
       expect(clientCalls[clientCalls.length - 1]).toBe('COMMIT');
       expect(clientCalls.some(sql => typeof sql === 'string' && sql.includes('INSERT INTO payments'))).toBe(true);
-      expect(mockQuery).not.toHaveBeenCalled();
+      // Only the time zone is read outside the transaction.
+      expect(mockQuery.mock.calls.every(([sql]) => String(sql).includes('tenant_settings'))).toBe(true);
     });
 
     it('rolls back the whole transaction and creates nothing if one flag in the batch fails', async () => {
@@ -297,6 +296,7 @@ describe('feeFlagService', () => {
 
     it('returns an empty array and writes nothing when the student has no outstanding fees', async () => {
       const { markStudentFeesPaid } = await import('../services/feeFlagService');
+      mockQuery.mockResolvedValue(queryResult([{ tenant_id: TENANT_ID, timezone: 'America/Los_Angeles' }])); // time zone
 
       mockClientQuery
         .mockResolvedValueOnce(queryResult([])) // BEGIN

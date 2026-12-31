@@ -21,6 +21,8 @@
  *     refunding a payment of an enrollment with no credit would just make
  *     that enrollment owe (400);
  *   - per enrollment, the refunds add up to no more than its credit.
+ *   - a fee's payment is never credit (balanceService, feePaymentsSql): it is
+ *     refunded from the payment itself (400).
  * So two clicks, or two admins at once, can never refund more than is held.
  */
 
@@ -32,7 +34,7 @@ import { PaymentAdjustment } from '../types';
 import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone } from '../utils/tenantTime';
 import { PaymentMethod } from '../utils/paymentMethods';
-import { loadEnrollmentBalances, round2, studentMoney, Queryable } from './balanceService';
+import { feePaymentsSql, loadEnrollmentBalances, round2, studentMoney, Queryable } from './balanceService';
 import { logCreditRefunded, type PaymentRow } from './paymentAudit';
 import { AdjustmentReasonCode, assertAdjustmentFields, insertAdjustmentRow } from './adjustmentService';
 
@@ -49,6 +51,14 @@ export interface RefundCreditResult {
   totalRefunded: number;
   // The student's credit right after this refund (from balanceService).
   creditAfter: number;
+}
+
+/** Refuses a fee's payment (400): it holds no credit, and refunding it here would leave the credit as it was. */
+export async function assertNoFeePayment(db: Queryable, tenantId: string, paymentIds: string[]): Promise<void> {
+  const { rows } = await db.query(`SELECT fees.id FROM ${feePaymentsSql()} fees WHERE fees.id = ANY($2::uuid[]) LIMIT 1`, [tenantId, paymentIds]);
+  if (rows.length > 0) {
+    throw new AppError('That payment was for a fee, not for lessons. Refund it from the payment itself.', 400);
+  }
 }
 
 const cents = (n: number) => Math.round(n * 100);
@@ -175,6 +185,8 @@ export async function refundStudentCreditTx(
         throw new AppError('Only a confirmed payment can be refunded.', 400);
       }
     }
+
+    await assertNoFeePayment(client, tenantId, paymentIds);
 
     const adjustedResult = await client.query(
       `SELECT payment_id, COALESCE(SUM(amount), 0) AS total_adjusted

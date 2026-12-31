@@ -59,8 +59,9 @@ export function feeFlagForOfficeView(flag: feeFlagService.FeeFlagWithContext) {
 /**
  * What an instructor sees of a fee flag from their own lesson
  * (docs/ARCHITECTURE.md §71, §72): who, which lesson day, the fee's own
- * amount and where it stands, and - once it is paid to them - how and
- * when. Never the waive reason, who waived or marked it, the payment it
+ * kind, amount and where it stands, and - once it is paid to them - how and
+ * when. Never the flag's own text (after a drop it says why the student
+ * left), the waive reason, who waived or marked it, the payment it
  * became, or any other money. Only flags owed to the instructor ever reach
  * this (getFeeFlagsForInstructor's instructorPayeeOnly). The student's
  * phone only while the fee is outstanding - the "Owed to you" list may
@@ -75,7 +76,9 @@ export function feeFlagForInstructorView(flag: feeFlagService.FeeFlagWithContext
     studentPhone: flag.status === 'outstanding' ? (flag.studentPhone ?? null) : null,
     lessonId: flag.lessonId,
     lessonDate: flag.lessonDate,
-    reason: flag.reason, // 'No-show' / 'Late cancellation' - the fee type, not a waive reason
+    kind: flag.kind,
+    // The kind again: a page that was open before `kind` came reads this name.
+    reason: flag.kind,
     amount: Number(flag.amount),
     status: flag.status,
     waivedOn: flag.waivedOn,
@@ -209,7 +212,8 @@ export const waiveFeeFlag = asyncHandler(async (req: Request, res: Response) => 
 
 /**
  * @route   POST /api/v1/fee-flags/:id/record-payment
- * @desc    Convert a fee flag into a real payment record - school-payee only
+ * @desc    Convert a fee flag into a real payment record - school-payee only,
+ *          with the body's `method` (one of Record Payment's six) and `paidOn`
  * @access  Private
  */
 export const recordPaymentForFeeFlag = asyncHandler(async (req: Request, res: Response) => {
@@ -217,7 +221,10 @@ export const recordPaymentForFeeFlag = asyncHandler(async (req: Request, res: Re
   const userId = req.user?.userId;
   const { id } = req.params;
 
-  const flag = await feeFlagService.recordPaymentForFeeFlag(id, tenantId, userId);
+  const flag = await feeFlagService.recordPaymentForFeeFlag(id, tenantId, userId, {
+    method: req.body?.method,
+    paidOn: req.body?.paidOn,
+  });
 
   res.json({
     success: true,
@@ -228,13 +235,10 @@ export const recordPaymentForFeeFlag = asyncHandler(async (req: Request, res: Re
 
 /**
  * @route   POST /api/v1/students/:studentId/fee-flags/mark-paid
- * @desc    One-click "Paid" for ALL of a student's outstanding fee flags at
- *          once - payee-aware per flag, by each flag's own payee (§72): a
- *          real payment record for a school-payee flag; "paid to
- *          instructor" with the body's `method` and `paidOn` (both required
- *          when any flag is owed to the instructor) otherwise - all in one
- *          transaction. Used by both the Students list's per-row fee action
- *          and the student detail page's actions area.
+ * @desc    Marks the chosen fees of a student paid, all or none: the body's
+ *          `fees` is a list of `{ id, method, paidOn }` (§72). A school-payee
+ *          fee becomes a payment, an instructor's is marked paid to them.
+ *          Used by every "Mark paid" of the office.
  * @access  owner/admin/staff
  */
 export const markStudentFeesPaid = asyncHandler(async (req: Request, res: Response) => {
@@ -243,8 +247,9 @@ export const markStudentFeesPaid = asyncHandler(async (req: Request, res: Respon
   const { studentId } = req.params;
 
   const flags = await feeFlagService.markStudentFeesPaid(tenantId, studentId, userId, {
-    method: req.body?.method ?? undefined,
-    paidOn: req.body?.paidOn ?? undefined,
+    fees: req.body?.fees,
+    method: req.body?.method,
+    paidOn: req.body?.paidOn,
   });
 
   res.json({

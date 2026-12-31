@@ -16,6 +16,7 @@ const KNOWN: Record<string, string[]> = {
   'frontend/e2e-screenshots/booking-payment-fill.sql': ['INSERT'],
   'frontend/e2e-screenshots/booking-phone-fill.sql': ['INSERT'],
   'frontend/e2e-screenshots/booking-several-fill.sql': ['INSERT'],
+  'frontend/e2e-screenshots/fees-part-2-fill.sql': ['INSERT'],
   'frontend/e2e-screenshots/payments-locked-fill.sql': ['INSERT'],
 };
 

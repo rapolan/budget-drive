@@ -10,7 +10,7 @@ import { AppError } from '../middleware/errorHandler';
 import { createLogger } from '../utils/logger';
 import { ledger } from './Ledger';
 import { getActiveDriverTrainingEnrollment, getEnrollmentById } from './enrollmentService';
-import { computePaymentSummary, loadEnrollmentBalances, Queryable } from './balanceService';
+import { computePaymentSummary, feeKindJoinSql, lessonMoneySql, loadEnrollmentBalances, Queryable } from './balanceService';
 import { keysToCamel } from '../utils/caseConversion';
 import { isStudentCostCountedStatus } from '../utils/lessonCostFilter';
 import { logPaymentChanged, logPaymentRecorded, PAYMENT_DATE_TEXT_SQL, type PaymentRow } from './paymentAudit';
@@ -66,9 +66,10 @@ export const getAllPayments = async (
 
   // Get paginated payments
   const result = await query(
-    `SELECT p.*, e.student_id AS student_id
+    `SELECT p.*, fee.kind AS fee_kind, e.student_id AS student_id
      FROM payments p
      JOIN enrollments e ON e.id = p.enrollment_id
+     ${feeKindJoinSql('p.id')}
      WHERE p.tenant_id = $1
      ORDER BY ${PAYMENTS_NEWEST_FIRST_SQL}
      LIMIT $2 OFFSET $3`,
@@ -97,9 +98,10 @@ export const getPaymentById = async (
   logger.debug('Fetching payment by ID', { tenantId, paymentId: id });
 
   const result = await query(
-    `SELECT p.*, e.student_id AS student_id
+    `SELECT p.*, fee.kind AS fee_kind, e.student_id AS student_id
      FROM payments p
      JOIN enrollments e ON e.id = p.enrollment_id
+     ${feeKindJoinSql('p.id', 2)}
      WHERE p.id = $1 AND p.tenant_id = $2`,
     [id, tenantId]
   );
@@ -130,9 +132,10 @@ export const getPaymentsByStudent = async (
   // payment with no recording user attached, or a user later deleted -
   // users.id ON DELETE SET NULL).
   const result = await query(
-    `SELECT p.*, e.student_id AS student_id, e.program_type AS program_type, u.full_name AS created_by_name
+    `SELECT p.*, fee.kind AS fee_kind, e.student_id AS student_id, e.program_type AS program_type, u.full_name AS created_by_name
      FROM payments p
      JOIN enrollments e ON e.id = p.enrollment_id
+     ${feeKindJoinSql('p.id')}
      LEFT JOIN users u ON u.id = p.created_by
      WHERE p.tenant_id = $1 AND e.student_id = $2
      ORDER BY ${PAYMENTS_NEWEST_FIRST_SQL}`,
@@ -155,9 +158,10 @@ export const getPaymentsByStatus = async (
   logger.debug('Fetching payments by status', { tenantId, status });
 
   const result = await query(
-    `SELECT p.*, e.student_id AS student_id
+    `SELECT p.*, fee.kind AS fee_kind, e.student_id AS student_id
      FROM payments p
      JOIN enrollments e ON e.id = p.enrollment_id
+     ${feeKindJoinSql('p.id')}
      WHERE p.tenant_id = $1 AND p.status = $2
      ORDER BY ${PAYMENTS_NEWEST_FIRST_SQL}`,
     [tenantId, status]
@@ -179,9 +183,10 @@ export const getPaymentsByPaymentMethod = async (
   logger.debug('Fetching payments by payment method', { tenantId, paymentMethod });
 
   const result = await query(
-    `SELECT p.*, e.student_id AS student_id
+    `SELECT p.*, fee.kind AS fee_kind, e.student_id AS student_id
      FROM payments p
      JOIN enrollments e ON e.id = p.enrollment_id
+     ${feeKindJoinSql('p.id')}
      WHERE p.tenant_id = $1 AND p.payment_method = $2
      ORDER BY ${PAYMENTS_NEWEST_FIRST_SQL}`,
     [tenantId, paymentMethod]
@@ -259,6 +264,7 @@ export const resolveTargetEnrollmentForPayment = async (
                 FROM payment_adjustments GROUP BY payment_id
               ) adj ON adj.payment_id = p.id
               WHERE p.enrollment_id = e.id AND p.tenant_id = e.tenant_id AND p.status = 'confirmed'
+                AND ${lessonMoneySql('p.id', 2)}
             ), 0) AS total_paid
      FROM enrollments e
      WHERE e.student_id = $1 AND e.tenant_id = $2 AND e.program_type = 'driver_education'
@@ -270,6 +276,7 @@ export const resolveTargetEnrollmentForPayment = async (
                   FROM payment_adjustments GROUP BY payment_id
                 ) adj2 ON adj2.payment_id = p2.id
                 WHERE p2.enrollment_id = e.id AND p2.tenant_id = e.tenant_id AND p2.status = 'confirmed'
+                  AND ${lessonMoneySql('p2.id', 2)}
               ), 0)) DESC,
               e.created_at DESC
      LIMIT 1`,

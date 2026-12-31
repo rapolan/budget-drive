@@ -9,6 +9,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useTenant } from '@/contexts/TenantContext';
 import { PaymentRowMenu } from './PaymentRowMenu';
 import { RefundDialog } from './RefundDialog';
+import { FEE_NAMES } from '@/utils/feeFlagLabels';
 import { getPaymentMethodLabel as refundMethodLabel } from '@/utils/paymentMethods';
 import { VoidDialog } from './VoidDialog';
 import { CorrectionDialog } from './CorrectionDialog';
@@ -481,9 +482,9 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                                     </td>
                                     <td className="whitespace-nowrap px-4 py-3">
                                       <div className="text-sm text-tx-primary">
-                                        {getPaymentTypeLabel(payment.paymentType)}
+                                        {payment.feeKind ? FEE_NAMES[payment.feeKind] : getPaymentTypeLabel(payment.paymentType)}
                                       </div>
-                                      {payment.programType && (
+                                      {payment.programType && !payment.feeKind && (
                                         <div className="text-xs text-tx-muted capitalize">
                                           {payment.programType.replace(/_/g, ' ')}
                                         </div>
@@ -648,9 +649,9 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                             <div className="mt-2 flex items-start justify-between gap-2">
                               <div>
                                 <div className="text-sm text-tx-primary">
-                                  {getPaymentTypeLabel(payment.paymentType)}
+                                  {payment.feeKind ? FEE_NAMES[payment.feeKind] : getPaymentTypeLabel(payment.paymentType)}
                                 </div>
-                                {payment.programType && (
+                                {payment.programType && !payment.feeKind && (
                                   <div className="text-xs text-tx-muted capitalize">
                                     {payment.programType.replace(/_/g, ' ')}
                                   </div>

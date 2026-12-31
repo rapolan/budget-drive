@@ -1,6 +1,7 @@
 import { parseLocalDate } from './timeFormat';
 import { listed } from './bookingTimes';
-import { INSTRUCTOR_PAID_METHODS, type FeeFlagStatus, type FeePayee, type InstructorPaidMethod } from '@/api/feeFlags';
+import { INSTRUCTOR_PAID_METHODS, type FeeFlagStatus, type FeePayee, type InstructorPaidMethod, type PaidMethod } from '@/api/feeFlags';
+import type { FeeKind } from '@/types';
 
 /**
  * Fee flag wording (docs/ARCHITECTURE.md §72). The dates passed in are
@@ -20,6 +21,9 @@ export const feeKindLabel = (reason: string): string => {
   return r;
 };
 
+/** A payment that was for a fee: "No-show fee". */
+export const FEE_NAMES: Record<FeeKind, string> = { no_show: 'No-show fee', late_cancellation: 'Late-cancellation fee' };
+
 const money = (amount: number) => `$${Number(amount).toFixed(Number.isInteger(Number(amount)) ? 0 : 2)}`;
 
 /** An instructor's own unpaid fee: "Owes you $50". What for stands under it (feeLine). */
@@ -29,8 +33,8 @@ export const owesYou = (amount: number): string => `Owes you ${money(amount)}`;
 export const pleaseCollect = (amount: number, name: string): string => `Please collect ${money(amount)} for ${name}`;
 
 /** What a fee is for and the day of the missed lesson: "No-show, Dec 21". */
-export const feeLine = (flag: { reason: string; lessonDate: string }): string => {
-  const kind = feeKindLabel(flag.reason);
+export const feeLine = (flag: { kind: FeeKind; lessonDate: string }): string => {
+  const kind = feeKindLabel(flag.kind);
   return `${kind.charAt(0).toUpperCase()}${kind.slice(1)}, ${formatMonthDay(flag.lessonDate)}`;
 };
 
@@ -92,8 +96,8 @@ export const instructorSettledOn = (flag: {
   return null;
 };
 
-/** What is still missing before a fee can be marked paid to the instructor. */
-export const missingToMarkPaid = (method: InstructorPaidMethod | null, paidOn: string): string | null =>
+/** What is still missing before a fee can be marked paid. */
+export const missingToMarkPaid = (method: PaidMethod | null, paidOn: string): string | null =>
   method === null ? 'Choose how it was paid.' : paidOn === '' ? 'Choose the date it was paid.' : null;
 
 export { money as formatFeeAmount };

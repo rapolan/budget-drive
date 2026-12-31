@@ -1099,17 +1099,9 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     },
   });
 
-  const recordFeeFlagPaymentMutation = useMutation({
-    mutationFn: (id: string) => feeFlagsApi.recordPayment(id),
-    onSuccess: (_data, id) => feeCleared(id),
-    onError: () => refreshFeeViews(queryClient),
-  });
-
-  // "Paid" for ALL of this student's outstanding fees at once, for the
-  // persistent actions bar - the same MarkFeesPaidDialog as the Students
-  // list's per-row fee action (feeFlagService.markStudentFeesPaid is the
-  // single source of truth: payee-aware per flag, one transaction).
-  const [markingFeesPaid, setMarkingFeesPaid] = useState(false);
+  // The one "Mark fees paid" of the app: every unpaid fee from the bar above
+  // the tabs ('all'), or the one beside "Record payment".
+  const [markingFeesPaid, setMarkingFeesPaid] = useState<string | null>(null);
   // Read from the signed-in role here, not from props, so the modal behaves
   // the same wherever it is opened (Students, Dashboard, Classroom roster).
   // Waive, undoing "Paid to instructor" and issuing a certificate are
@@ -1353,7 +1345,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     saving: [
       createMutation, createWithGuardianMutation, joinCohortAfterCreateMutation, updateMutation, linkGuardianMutation, completeMutation,
       archiveEarlyMutation, archiveHoldMutation, createEnrollmentMutation, enrollInBtwMutation, completeEnrollmentMutation,
-      reopenEnrollmentMutation, withdrawEnrollmentMutation, recordCertificateMutation, waiveFeeFlagMutation, recordFeeFlagPaymentMutation, requestWaiverMutation,
+      reopenEnrollmentMutation, withdrawEnrollmentMutation, recordCertificateMutation, waiveFeeFlagMutation, requestWaiverMutation,
       externalDeMutation,
     ].some((save) => save.isPending),
     onClose,
@@ -1775,7 +1767,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
             item 1), matching the list's own guarded shape. "Waive"
             similarly routes to the Progress tab's existing
             waive-with-reason form rather than duplicating it here; only
-            "Mark Paid" acts directly, since it needs no reason. Same
+            "Mark Paid" asks here, in its own window. Same
             eligibility (isReadyToMarkComplete) and same fee endpoint
             (feeFlagsApi.markStudentFeesPaid) as the Students list - one
             source of truth for what each action does and when it shows. */}
@@ -1804,7 +1796,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   {' '}(${outstandingFeeFlags.reduce((sum, f) => sum + Number(f.amount), 0).toFixed(2)})
                 </span>
                 {canTakeFees && (
-                  <Button type="button" onClick={() => setMarkingFeesPaid(true)}>
+                  <Button type="button" onClick={() => setMarkingFeesPaid('all')}>
                     Mark Paid
                   </Button>
                 )}
@@ -1821,7 +1813,8 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
           <MarkFeesPaidDialog
             studentId={student.id}
             studentName={student.fullName}
-            onClose={() => setMarkingFeesPaid(false)}
+            feeId={markingFeesPaid === 'all' ? undefined : markingFeesPaid}
+            onClose={() => setMarkingFeesPaid(null)}
           />
         )}
 
@@ -3106,8 +3099,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                             {canTakeFees && flag.payee === 'school' && (
                               <Button
                                 type="button"
-                                onClick={() => sendFeeOnce(() => recordFeeFlagPaymentMutation.mutateAsync(flag.id))}
-                                disabled={recordFeeFlagPaymentMutation.isPending}
+                                onClick={() => setMarkingFeesPaid(flag.id)}
                               >
                                 Record payment
                               </Button>
@@ -3144,11 +3136,6 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                             )}
                           </div>
                         </div>
-                        {recordFeeFlagPaymentMutation.isError && recordFeeFlagPaymentMutation.variables === flag.id && (
-                          <p role="alert" className="text-sm text-status-danger-text">
-                            {apiErrorMessage(recordFeeFlagPaymentMutation.error, "Couldn't record the payment. Try again.")}
-                          </p>
-                        )}
                         {waivingFeeFlagId === flag.id && (
                           <div className="space-y-2 pt-2 border-t border-edge">
                             <label className="block text-xs font-medium text-tx-secondary">

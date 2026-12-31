@@ -265,7 +265,7 @@ describe('InstructorMyTodayPage', () => {
     });
     (feeFlagsApi.getForInstructor as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [
-        { id: 'f1', studentId: 'student-1', studentName: 'Jamie Learner', lessonId: 'old', lessonDate: '2026-08-03', reason: 'Late cancellation', amount: 50, status: 'outstanding', waivedOn: null, paidOn: null, paidMethod: null },
+        { id: 'f1', studentId: 'student-1', studentName: 'Jamie Learner', lessonId: 'old', lessonDate: '2026-08-03', kind: 'late_cancellation', amount: 50, status: 'outstanding', waivedOn: null, paidOn: null, paidMethod: null },
       ],
     });
 

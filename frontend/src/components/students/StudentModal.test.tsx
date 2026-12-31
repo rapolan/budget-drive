@@ -3079,7 +3079,7 @@ describe('StudentModal - persistent actions bar (Item 2)', () => {
 
   it('shows an outstanding-fee summary with Mark Paid and Waive when the student has an outstanding fee', async () => {
     (feeFlagsApi.getOutstandingForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [{ id: 'flag-1', tenantId: 'tenant-1', studentId: 'student-1', lessonId: 'lesson-1', amount: 50, reason: 'No-show', status: 'outstanding', waivedBy: null, waivedReason: null, waivedAt: null, paidPaymentId: null, paidAt: null, createdAt: '2026-01-01', updatedAt: '2026-01-01' }],
+      data: [{ id: 'flag-1', tenantId: 'tenant-1', studentId: 'student-1', lessonId: 'lesson-1', lessonDate: '2026-01-01', amount: 50, kind: 'no_show', reason: 'No-show', status: 'outstanding', waivedBy: null, waivedReason: null, waivedAt: null, paidPaymentId: null, paidAt: null, createdAt: '2026-01-01', updatedAt: '2026-01-01' }],
     });
 
     renderModal(editableStudent());
@@ -3096,28 +3096,30 @@ describe('StudentModal - persistent actions bar (Item 2)', () => {
     expect(screen.queryByText(/outstanding fee/i)).not.toBeInTheDocument();
   });
 
-  it('"Mark Paid" opens the shared Mark fees paid dialog, then calls feeFlagsApi.markStudentFeesPaid with the student id', async () => {
+  it('"Mark Paid" opens the shared Mark fees paid dialog, then calls feeFlagsApi.markStudentFeesPaid with the fee, how and when', async () => {
     const { default: userEvent } = await import('@testing-library/user-event');
     (feeFlagsApi.getOutstandingForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [{ id: 'flag-1', tenantId: 'tenant-1', studentId: 'student-1', lessonId: 'lesson-1', amount: 50, reason: 'No-show', status: 'outstanding', payee: 'school', waivedBy: null, waivedReason: null, waivedAt: null, paidPaymentId: null, paidAt: null, createdAt: '2026-01-01', updatedAt: '2026-01-01' }],
+      data: [{ id: 'flag-1', tenantId: 'tenant-1', studentId: 'student-1', lessonId: 'lesson-1', lessonDate: '2026-01-01', amount: 50, kind: 'no_show', reason: 'No-show', status: 'outstanding', payee: 'school', waivedBy: null, waivedReason: null, waivedAt: null, paidPaymentId: null, paidAt: null, createdAt: '2026-01-01', updatedAt: '2026-01-01' }],
     });
 
     renderModal(editableStudent());
     const user = userEvent.setup();
 
     await user.click(await screen.findByRole('button', { name: /^mark paid$/i }));
-    expect(await screen.findByText(/Mark \$50.00 in outstanding fees as paid/)).toBeInTheDocument();
+    expect(await screen.findByText('Owed to the school. Saved as a payment.')).toBeInTheDocument();
+    await user.click(screen.getByLabelText('Check'));
+    fireEvent.change(screen.getByLabelText('Date paid'), { target: { value: '2026-01-02' } });
     // The dialog's own confirm button (the bar's button is behind it).
     const dialogButtons = screen.getAllByRole('button', { name: /^mark paid$/i });
     await user.click(dialogButtons[dialogButtons.length - 1]);
 
-    await waitFor(() => expect(feeFlagsApi.markStudentFeesPaid).toHaveBeenCalledWith('student-1', undefined));
+    await waitFor(() => expect(feeFlagsApi.markStudentFeesPaid).toHaveBeenCalledWith('student-1', [{ id: 'flag-1', method: 'check', paidOn: '2026-01-02' }]));
   });
 
   it('staff can mark fees paid but get no Waive, on the bar or on the fee itself (§72)', async () => {
     authRole.role = 'staff';
     (feeFlagsApi.getOutstandingForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [{ id: 'flag-1', tenantId: 'tenant-1', studentId: 'student-1', lessonId: 'lesson-1', amount: 50, reason: 'No-show', status: 'outstanding', payee: 'school', waivedBy: null, waivedReason: null, waivedAt: null, paidPaymentId: null, paidAt: null, createdAt: '2026-01-01', updatedAt: '2026-01-01' }],
+      data: [{ id: 'flag-1', tenantId: 'tenant-1', studentId: 'student-1', lessonId: 'lesson-1', lessonDate: '2026-01-01', amount: 50, kind: 'no_show', reason: 'No-show', status: 'outstanding', payee: 'school', waivedBy: null, waivedReason: null, waivedAt: null, paidPaymentId: null, paidAt: null, createdAt: '2026-01-01', updatedAt: '2026-01-01' }],
     });
 
     renderModal(editableStudent(), { initialTab: 'progress' });
@@ -3131,7 +3133,7 @@ describe('StudentModal - persistent actions bar (Item 2)', () => {
 
   it('Record payment follows the flag\'s own payee: none for a fee owed to the instructor (§72)', async () => {
     (feeFlagsApi.getOutstandingForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [{ id: 'flag-1', tenantId: 'tenant-1', studentId: 'student-1', lessonId: 'lesson-1', amount: 50, reason: 'No-show', status: 'outstanding', payee: 'instructor', owedToName: 'Maria Lopez', waivedBy: null, waivedReason: null, waivedAt: null, paidPaymentId: null, paidAt: null, createdAt: '2026-01-01', updatedAt: '2026-01-01' }],
+      data: [{ id: 'flag-1', tenantId: 'tenant-1', studentId: 'student-1', lessonId: 'lesson-1', lessonDate: '2026-01-01', amount: 50, kind: 'no_show', reason: 'No-show', status: 'outstanding', payee: 'instructor', owedToName: 'Maria Lopez', waivedBy: null, waivedReason: null, waivedAt: null, paidPaymentId: null, paidAt: null, createdAt: '2026-01-01', updatedAt: '2026-01-01' }],
     });
 
     renderModal(editableStudent(), { initialTab: 'progress' });
@@ -3172,7 +3174,7 @@ describe('StudentModal - persistent actions bar (Item 2)', () => {
   it('"Waive" switches to the Progress tab, where the existing waive-with-reason form lives (no duplicate flow)', async () => {
     const { default: userEvent } = await import('@testing-library/user-event');
     (feeFlagsApi.getOutstandingForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [{ id: 'flag-1', tenantId: 'tenant-1', studentId: 'student-1', lessonId: 'lesson-1', amount: 50, reason: 'No-show', status: 'outstanding', waivedBy: null, waivedReason: null, waivedAt: null, paidPaymentId: null, paidAt: null, createdAt: '2026-01-01', updatedAt: '2026-01-01' }],
+      data: [{ id: 'flag-1', tenantId: 'tenant-1', studentId: 'student-1', lessonId: 'lesson-1', lessonDate: '2026-01-01', amount: 50, kind: 'no_show', reason: 'No-show', status: 'outstanding', waivedBy: null, waivedReason: null, waivedAt: null, paidPaymentId: null, paidAt: null, createdAt: '2026-01-01', updatedAt: '2026-01-01' }],
     });
 
     renderModal(editableStudent());
@@ -3187,7 +3189,7 @@ describe('StudentModal - persistent actions bar (Item 2)', () => {
 
   it('opening the modal with initialTab="progress" (the list\'s Waive shortcut) lands directly on the Progress tab', async () => {
     (feeFlagsApi.getOutstandingForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [{ id: 'flag-1', tenantId: 'tenant-1', studentId: 'student-1', lessonId: 'lesson-1', amount: 50, reason: 'No-show', status: 'outstanding', waivedBy: null, waivedReason: null, waivedAt: null, paidPaymentId: null, paidAt: null, createdAt: '2026-01-01', updatedAt: '2026-01-01' }],
+      data: [{ id: 'flag-1', tenantId: 'tenant-1', studentId: 'student-1', lessonId: 'lesson-1', lessonDate: '2026-01-01', amount: 50, kind: 'no_show', reason: 'No-show', status: 'outstanding', waivedBy: null, waivedReason: null, waivedAt: null, paidPaymentId: null, paidAt: null, createdAt: '2026-01-01', updatedAt: '2026-01-01' }],
     });
 
     renderModal(editableStudent(), { initialTab: 'progress' });

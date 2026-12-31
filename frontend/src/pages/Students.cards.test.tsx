@@ -680,7 +680,8 @@ describe('Pay', () => {
     open();
     await findCard('Fay Fee');
     await press(step('Pay', 'Fay Fee'));
-    expect(await screen.findByText(/Mark \$40.00 in outstanding fees as paid for Fay Fee/)).toBeInTheDocument();
+    expect(await screen.findByText(/^\$40 no-show, /)).toBeInTheDocument();
+    await press(screen.getByLabelText('Cash'));
     await press(button('Mark paid'));
     expect(await screen.findByRole('region', { name: 'On track' })).toBeInTheDocument();
     expect(inSection('On track')).toEqual(['Fay Fee']);

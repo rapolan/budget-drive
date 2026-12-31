@@ -113,6 +113,7 @@ for (const [i, role] of (['owner', 'admin', 'staff'] as const).entries())
         await page.locator('main').getByRole('button', { name: `More actions for ${student}` }).last().click();
         await page.getByRole('dialog', { name: /^More actions/ }).getByRole('button', { name: 'Mark paid' }).click();
         await expect(page.getByRole('dialog', { name: /Mark fees paid/ })).toBeVisible();
+        await page.getByRole('dialog', { name: /Mark fees paid/ }).locator('label').filter({ hasText: 'Cash' }).click();
         await shot(page, `${who}-3-fee`);
         await save(page, 'Mark paid', /\/fee-flags\/mark-paid$/);
 
