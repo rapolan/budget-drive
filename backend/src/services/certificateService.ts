@@ -58,6 +58,21 @@ export function newCertificateSalt(): string {
   return crypto.randomBytes(32).toString('hex');
 }
 
+/**
+ * A withdrawn program never gets a certificate (docs/ARCHITECTURE.md §13):
+ * whoever wants one reopens the program first. The same words everywhere.
+ */
+export function refuseIfWithdrawn(status: string | null | undefined): void {
+  if (status !== 'withdrawn') return;
+  throw new AppError('This program was withdrawn, so no certificate can be issued. Reopen the program first.', 409);
+}
+
+/** "Complete and issue" also completes the program, and only an active one can be completed. */
+export function refuseUnlessActiveForCertificate(status: string | null | undefined): void {
+  refuseIfWithdrawn(status);
+  if (status !== 'active') throw new AppError('This program is not active, so no certificate can be issued.', 409);
+}
+
 /** users.identity_id for a user id (stable, never a name); null if none. */
 async function identityIdFor(db: Queryable, userId: string | null | undefined): Promise<string | null> {
   if (!userId) return null;
@@ -95,7 +110,8 @@ async function assertSerialUnused(db: Queryable, tenantId: string, serialNumber:
  * fresh salt and its fingerprint, in a single INSERT. The caller has locked
  * the enrollment and checked that it is completed and has no issued
  * certificate; the partial unique index (one issued per enrollment) and the
- * serial's unique index are the database's own backstop.
+ * serial's unique index are the database's own backstop. The last gate for a
+ * withdrawn program is here: it is refused whatever the caller checked.
  *
  * Every certificate is issued here, so its line in the audit log is written
  * here too, with the facts that were hashed: with them and the salt the
@@ -139,12 +155,13 @@ export async function insertIssuedCertificateRow(
   // The canonical record's enrollment facts, resolved in the tenant's zone.
   const timezone = resolveTenantTimezone((await getTenantSettings(tenantId))?.timezone);
   const enrollmentFacts = await db.query(
-    `SELECT e.program_type,
+    `SELECT e.program_type, e.status,
             CASE WHEN e.completed_at IS NULL THEN NULL ELSE ${tenantLocalDateSql('e.completed_at', 3)} END AS completion_date
        FROM enrollments e WHERE e.id = $1 AND e.tenant_id = $2`,
     [data.enrollment.id, tenantId, timezone]
   );
   const program = enrollmentFacts.rows[0] ?? {};
+  refuseIfWithdrawn(program.status);
   const hours = await loadProgramHours(db, tenantId, data.enrollment);
   const preparedByIdentityId = await identityIdFor(db, data.preparedBy);
   const approvedByIdentityId =
@@ -318,6 +335,7 @@ export const getAwaitingCertificateWorklist = async (
          OR (e.program_type = 'driver_education' AND e.de_delivery_mode IS NOT NULL)
        )
        AND e.completed = true
+       AND e.status <> 'withdrawn'
        AND c.id IS NULL
      ORDER BY e.completed_at ASC`,
     [tenantId, timezone]
@@ -443,13 +461,15 @@ export const getDeReadyForIssuanceWorklist = async (
        AND e.program_type = 'driver_education'
        AND e.de_delivery_mode IS NOT NULL
        AND e.completed = true
+       AND e.status <> 'withdrawn'
        AND c.id IS NULL`,
     [tenantId, timezone]
   );
 
   // Branch 2: classroom DE enrollments with 4/4 attendance, not yet
   // completed (so NOT already covered by branch 1) - the
-  // attendance-complete case the combined action handles.
+  // attendance-complete case the combined action handles. Only active ones:
+  // that action refuses any other.
   const classroomCandidatesResult = await query(
     `SELECT
        e.id AS enrollment_id,
@@ -469,7 +489,8 @@ export const getDeReadyForIssuanceWorklist = async (
      WHERE e.tenant_id = $1
        AND e.program_type = 'driver_education'
        AND e.de_delivery_mode = 'classroom'
-       AND e.completed = false`,
+       AND e.completed = false
+       AND e.status = 'active'`,
     [tenantId]
   );
 
@@ -888,6 +909,7 @@ export const recordCertificate = async (
   }
   const enrollment = keysToCamel(enrollmentResult.rows[0]) as Enrollment;
 
+  refuseIfWithdrawn(enrollment.status);
   if (!enrollment.completed) {
     throw new AppError('Cannot record a certificate for an enrollment that is not completed', 400);
   }

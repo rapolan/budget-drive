@@ -604,6 +604,17 @@ The old script photographed steps that are gone. Pictures of the new form at six
 
 **Pass looks like:** The row disappears from the worklist immediately. The **Issued** tile's count increments by one. Reopening the student's record's **Enrollments** tab shows a gold `Award`-icon "Certificate issued" badge on that enrollment, next to its `completed` status, with the recorded serial and issue date. Recording the same serial number again anywhere in the tenant is rejected with a clear error (duplicate serial), and recording a second certificate for the same enrollment is rejected (409 — one certificate per enrollment).
 
+**A withdrawn program gets no certificate** (ARCHITECTURE §13).
+
+*Automated, server* (`TEST_DATABASE_URL` set, a real database): `cd backend && npx vitest run withdrawnNoCertificate`. Withdraw and Drop student, both lists, every way to issue, requests, the last gate, another school, and twenty rounds of withdrawing and issuing at the same moment. A refusal is checked against every row of the school: nothing is written.
+
+*Automated, app:* `cd frontend && npx vitest run Certificates WorksheetSection StudentModal`.
+
+*By hand*, as the owner:
+1. Classroom: a class with one student, all 4 days ticked. Certificates, Driver Education: the student is under "Ready for issuance". Full record, Enrollments, Withdraw. **Pass looks like:** the student is no longer on the list.
+2. Reopen the program. No screen has a button for this on a withdrawn program yet, so send `POST /api/v1/enrollments/<id>/reopen` with `{ "reason": "Came back" }`, signed in as the owner. **Pass looks like:** on the list again, and "Complete & issue" works.
+3. With another such student, open the row in Certificates, withdraw the program in a second window, then press "Complete & issue" in the first. **Pass looks like:** "This program was withdrawn, so no certificate can be issued. Reopen the program first." under the form. Close the row: it is gone.
+
 ### 2.47 Recording an adult's certificate directly from a completed enrollment (not in the worklist)
 
 **Do:** **Naomi Frasier** is seeded as a completed adult with no certificate — exactly this scenario, no setup needed. Open the **Certificates** page and confirm she does **not** appear in the worklist (minors only). Instead, open her student record, go to **Enrollments**, and click **Record certificate** directly on her completed enrollment.
@@ -2839,6 +2850,7 @@ See `docs/ARCHITECTURE.md` §73. Backend real-database tests use `TEST_DATABASE_
   - a voided payment is out of totals and balances and kept in history; no hard-delete path remains (`DELETE /payments/:id` -> 409, and a static scan finds no `DELETE FROM payments` in the services);
   - correction = void + linked new payment; write-off and credit refund requests; fee waivers (instructor-payee -> 403 for staff);
   - certificates: setting off -> staff can't issue (403) but can prepare; setting on -> staff issue, logged; only the owner can change the setting (admin -> 403);
+  - a program withdrawn while a request waits, and a request from before that rule: `withdrawnNoCertificateRealDb.integration.test.ts` (§2.46);
   - void + reissue keeps both records, the void keeps its serial and reason, the fingerprint is reproducible from salt + canonical bytes, and the database guards refuse delete, edit and a second void.
   - Teardown clears the guarded tables with `SET LOCAL session_replication_role = 'replica'` (no table lock) and does not retry: no test locks a whole table on the shared database any more (§1.10). The first version used `ALTER TABLE ... DISABLE TRIGGER` and deadlocked about 1 run in 3 in the full suite.
 - `canonicalCertificate.test.ts` (new): a pinned canonical string of version 1, SHA-256 and salted fingerprint; the same record gives the same bytes in any field-building order; repeat calls are identical; any covered field change changes the hash; NFC; a non-`YYYY-MM-DD` date throws; no field could hold personal data. Passes under `TZ=UTC` and `TZ=America/Los_Angeles`.

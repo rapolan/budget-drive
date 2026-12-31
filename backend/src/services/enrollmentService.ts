@@ -28,7 +28,7 @@ import { requireDateOfBirth } from '../utils/dobRequired';
 import { computeStudentProgress, calculateAge } from './studentProgressService';
 import { loadOtherSchoolHours, minutesThatCount } from './otherSchoolHoursReads';
 import { getClassroomAttendanceSummaries, getClassroomAttendanceSummary } from './classroomAttendanceService';
-import { insertIssuedCertificateRow, CertificateProvenance } from './certificateService';
+import { insertIssuedCertificateRow, refuseUnlessActiveForCertificate, CertificateProvenance } from './certificateService';
 import { Certificate } from '../types';
 import { recordAudit } from './auditService';
 import { withTransaction } from './bookingLocks';
@@ -574,6 +574,7 @@ export const completeAndIssueDeCertificate = async (
   if (enrollment.completed) {
     throw new AppError('This enrollment is already marked complete', 400);
   }
+  refuseUnlessActiveForCertificate(enrollment.status);
 
   const attendance = await getClassroomAttendanceSummary(enrollmentId, tenantId);
   if (!attendance.isComplete) {
@@ -643,7 +644,7 @@ export const completeAndIssueDeCertificate = async (
   }
 
   const work = async (db: Queryable) => {
-    // Re-checked under the lock: still not complete, no issued certificate.
+    // Re-checked under the lock: still not complete, and still active.
     const locked = await lockProgram(db, tenantId, enrollmentId);
     if (!locked) {
       throw new AppError('Enrollment not found', 404);
@@ -651,6 +652,7 @@ export const completeAndIssueDeCertificate = async (
     if (locked.enrollment.completed) {
       throw new AppError('This enrollment is already marked complete', 400);
     }
+    refuseUnlessActiveForCertificate(locked.enrollment.status);
     const completed = await completeLockedProgram(db, tenantId, locked.enrollment, 'All 4 curriculum days attended', userId);
 
     // The same single certificate write as recordCertificate (salt,

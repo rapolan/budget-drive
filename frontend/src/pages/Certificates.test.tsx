@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, waitFor, within, fireEvent } from '@testing-library/react';
+import { act, render, screen, cleanup, waitFor, within, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { CertificatesPage } from './Certificates';
@@ -713,6 +713,96 @@ describe('Certificates - Driver Education tab and worklist', () => {
         expect.objectContaining({ serialNumber: 'CS-DE-2', issueDate: '2026-08-05' })
       )
     );
+  });
+});
+
+// fix/no-certificate-when-withdrawn (docs/ARCHITECTURE.md §13): the program was
+// withdrawn in another window while this list was open.
+describe('Certificates - a refusal: why is readable, and the list is loaded again', () => {
+  const WITHDRAWN = 'This program was withdrawn, so no certificate can be issued. Reopen the program first.';
+  const refusal = { response: { status: 409, data: { success: false, error: WITHDRAWN } } };
+  const mocked = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
+  const issueForm = async (name: string, submit: RegExp) => {
+    fireEvent.click((await screen.findByText(name)).closest('button')!);
+    fireEvent.change(await screen.findByLabelText(/serial number/i), { target: { value: 'CS-1' } });
+    fireEvent.click(screen.getByRole('button', { name: submit }));
+  };
+
+  beforeEach(() => {
+    mocked(certificatesApi.getWorklist).mockResolvedValue({ data: [] });
+    mocked(certificatesApi.getLog).mockResolvedValue({ data: [] });
+  });
+
+  it('complete and issue: the message stays on the open row, on no other one, and the row goes when it is closed', async () => {
+    const ada = deWorklistEntry({ enrollmentId: 'de-1', studentName: 'Ada Fake' });
+    const ben = deWorklistEntry({ enrollmentId: 'de-2', studentName: 'Ben Fake' });
+    mocked(certificatesApi.getDeWorklist).mockResolvedValueOnce({ data: [ada, ben] }).mockResolvedValue({ data: [ben] });
+    mocked(certificatesApi.completeAndIssueDeCertificate).mockRejectedValue(refusal);
+    renderCertificatesPage();
+    fireEvent.click(screen.getByRole('tab', { name: /driver education/i }));
+    await issueForm('Ada Fake', /^complete & issue$/i);
+
+    expect(await screen.findByText(WITHDRAWN)).toBeInTheDocument();
+    await waitFor(() => expect(certificatesApi.getDeWorklist).toHaveBeenCalledTimes(2));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.getByText(WITHDRAWN)).toBeInTheDocument();
+    expect(screen.getByText('Ada Fake').compareDocumentPosition(screen.getByText('Ben Fake')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(screen.getByText('Ben Fake').closest('button')!);
+    expect(screen.queryByText('Ada Fake')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/serial number/i)).toHaveValue('');
+    expect(screen.queryByText(WITHDRAWN)).not.toBeInTheDocument();
+  });
+
+  it('the last row of the list: the message stays, and "Nothing ready" comes only after closing it', async () => {
+    mocked(certificatesApi.getDeWorklist)
+      .mockResolvedValueOnce({ data: [deWorklistEntry({ studentName: 'Ada Fake' })] })
+      .mockResolvedValue({ data: [] });
+    mocked(certificatesApi.completeAndIssueDeCertificate).mockRejectedValue(refusal);
+    renderCertificatesPage();
+    fireEvent.click(screen.getByRole('tab', { name: /driver education/i }));
+    await issueForm('Ada Fake', /^complete & issue$/i);
+    await waitFor(() => expect(certificatesApi.getDeWorklist).toHaveBeenCalledTimes(2));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.getByText(WITHDRAWN)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Ada Fake').closest('button')!);
+    expect(screen.getByText('Nothing ready for issuance')).toBeInTheDocument();
+  });
+
+  it('behind the wheel: the same', async () => {
+    mocked(certificatesApi.getWorklist)
+      .mockResolvedValueOnce({ data: [worklistEntry({ studentName: 'Cid Fake' })] })
+      .mockResolvedValue({ data: [] });
+    mocked(certificatesApi.record).mockRejectedValue(refusal);
+    renderCertificatesPage();
+    await issueForm('Cid Fake', /^record$/i);
+    await waitFor(() => expect(certificatesApi.getWorklist).toHaveBeenCalledTimes(2));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.getByText(WITHDRAWN)).toBeInTheDocument();
+  });
+
+  it('staff who prepare one read it too', async () => {
+    authRole.role = 'staff';
+    mocked(certificatesApi.getDeWorklist)
+      .mockResolvedValueOnce({ data: [deWorklistEntry({ studentName: 'Ada Fake' })] })
+      .mockResolvedValue({ data: [] });
+    mocked(approvalsApi.create).mockRejectedValue(refusal);
+    renderCertificatesPage();
+    fireEvent.click(screen.getByRole('tab', { name: /driver education/i }));
+    await issueForm('Ada Fake', /^send for review$/i);
+    await waitFor(() => expect(certificatesApi.getDeWorklist).toHaveBeenCalledTimes(2));
+    expect(screen.getByText(WITHDRAWN)).toBeInTheDocument();
+  });
+
+  it('issued: the row is closed and goes, as before', async () => {
+    mocked(certificatesApi.getDeWorklist)
+      .mockResolvedValueOnce({ data: [deWorklistEntry({ studentName: 'Ada Fake' })] })
+      .mockResolvedValue({ data: [] });
+    mocked(certificatesApi.completeAndIssueDeCertificate).mockResolvedValue({ data: {} });
+    renderCertificatesPage();
+    fireEvent.click(screen.getByRole('tab', { name: /driver education/i }));
+    await issueForm('Ada Fake', /^complete & issue$/i);
+    await waitFor(() => expect(screen.queryByText('Ada Fake')).not.toBeInTheDocument());
   });
 });
 

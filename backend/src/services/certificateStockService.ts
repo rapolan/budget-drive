@@ -55,7 +55,7 @@ import {
 } from './certificateStockHooks';
 import * as approvalService from './approvalService';
 import * as studentService from './studentService';
-import { getCertificateChecklist, recordVoid } from './certificateService';
+import { getCertificateChecklist, recordVoid, refuseIfWithdrawn } from './certificateService';
 import { sameSchool } from './otherSchoolHoursReads';
 import type { OtherSchoolHours } from '../types';
 import { UserRole } from '../types';
@@ -943,7 +943,7 @@ async function resolveBtwEnrollment(db: Queryable, tenantId: string, entry: Work
     throw new AppError(`${entry.serialNumber}: this student is archived. Restore them first.`, 400);
   }
   const result = await db.query(
-    `SELECT e.id, e.completed,
+    `SELECT e.id, e.status, e.completed,
             EXISTS (SELECT 1 FROM certificates c
                      WHERE c.enrollment_id = e.id AND c.tenant_id = e.tenant_id AND c.status = 'issued') AS has_certificate
        FROM enrollments e
@@ -951,18 +951,22 @@ async function resolveBtwEnrollment(db: Queryable, tenantId: string, entry: Work
       ORDER BY e.created_at`,
     [tenantId, entry.studentId]
   );
-  const rows = result.rows as { id: string; completed: boolean; has_certificate: boolean }[];
+  const rows = result.rows as { id: string; status: string; completed: boolean; has_certificate: boolean }[];
   if (entry.enrollmentId) {
     const chosen = rows.find((r) => r.id === entry.enrollmentId);
     if (!chosen) throw new AppError(`${entry.serialNumber}: that enrollment is not this student's behind-the-wheel training`, 400);
+    refuseIfWithdrawn(chosen.status);
     if (!chosen.completed) {
       throw new AppError(`${entry.serialNumber}: that behind-the-wheel training is not marked complete yet. Mark it complete first.`, 400);
     }
     return chosen.id;
   }
-  const open = rows.filter((r) => r.completed && !r.has_certificate);
+  // A withdrawn program never gets one (§13); it only counts when there is no other.
+  const others = rows.filter((r) => r.status !== 'withdrawn');
+  if (others.length === 0) refuseIfWithdrawn(rows[0]?.status);
+  const open = others.filter((r) => r.completed && !r.has_certificate);
   if (open.length === 0) {
-    const anyCompleted = rows.some((r) => r.completed);
+    const anyCompleted = others.some((r) => r.completed);
     throw new AppError(
       anyCompleted
         ? `${entry.serialNumber}: this student's completed behind-the-wheel training already has a certificate`

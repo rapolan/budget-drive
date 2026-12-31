@@ -101,7 +101,6 @@ export const CertificatesPage: React.FC = () => {
     [openRequests]
   );
   const [isVoiding, setIsVoiding] = React.useState(false);
-  const [expandedEnrollmentId, setExpandedEnrollmentId] = React.useState<string | null>(null);
   const [programTab, setProgramTab] = useSessionState<ProgramTab>('certificates-program-tab', 'btw', isProgramTab);
   // Instructor filter for the worklist - NOT a date filter (item 1). Sheets
   // arrive on no fixed schedule, so the admin needs to narrow by whose
@@ -123,8 +122,10 @@ export const CertificatesPage: React.FC = () => {
     queryFn: () => certificatesApi.getCounts(),
   });
 
-  const worklist: AwaitingCertificateEntry[] = React.useMemo(() => worklistData?.data || [], [worklistData]);
-  const deWorklist: DeReadyForIssuanceEntry[] = React.useMemo(() => deWorklistData?.data || [], [deWorklistData]);
+  const btwRows = useOpenRow<AwaitingCertificateEntry>(worklistData?.data);
+  const deRows = useOpenRow<DeReadyForIssuanceEntry>(deWorklistData?.data);
+  const worklist = btwRows.rows;
+  const deWorklist = deRows.rows;
   const counts = countsData?.data || { issued: 0, void: 0 };
 
   // Only instructors who actually have an awaiting student - never list one
@@ -252,6 +253,11 @@ export const CertificatesPage: React.FC = () => {
       })
     );
 
+  const closeRow = () => {
+    btwRows.close();
+    deRows.close();
+  };
+
   const recordMutation = useMutation({
     mutationFn: async ({ enrollmentId, serialNumber, issueDate, issuedByInstructorId }: {
       enrollmentId: string;
@@ -264,8 +270,10 @@ export const CertificatesPage: React.FC = () => {
         : certificatesApi.record(enrollmentId, { serialNumber, issueDate, issuedByInstructorId }),
     onSuccess: () => {
       invalidate();
-      setExpandedEnrollmentId(null);
+      closeRow();
     },
+    // Refused: the record is not what the list says (withdrawn, already issued).
+    onError: invalidate,
   });
 
   // Classroom DE's combined action - marks the enrollment complete and
@@ -282,9 +290,20 @@ export const CertificatesPage: React.FC = () => {
         : certificatesApi.completeAndIssueDeCertificate(enrollmentId, { serialNumber, issueDate, issuedByInstructorId }),
     onSuccess: () => {
       invalidate();
-      setExpandedEnrollmentId(null);
+      closeRow();
     },
+    // Refused: the record is not what the list says (withdrawn, already issued).
+    onError: invalidate,
   });
+
+  // Of the row it is about, and of the last try only.
+  const refusalOf = (enrollmentId: string): string | null => {
+    const refused = [recordMutation, completeAndIssueMutation].find((m) => m.isError && m.variables.enrollmentId === enrollmentId);
+    return refused ? apiErrorMessage(refused.error, 'Could not record certificate - check the serial number.') : null;
+  };
+  const clearRefusals = () => {
+    for (const m of [recordMutation, completeAndIssueMutation]) if (m.isError) m.reset();
+  };
 
   const voidMutation = useMutation({
     mutationFn: ({ serialNumber, voidReason, issueDate }: { serialNumber: string; voidReason: string; issueDate: string }) =>
@@ -418,13 +437,17 @@ export const CertificatesPage: React.FC = () => {
                   canIssue={canIssue || canPrepare}
                   prepareOnly={canPrepare}
                   pendingReview={pendingIssue.has(entry.enrollmentId)}
-                  isExpanded={expandedEnrollmentId === entry.enrollmentId}
-                  onToggle={() =>
-                    setExpandedEnrollmentId(expandedEnrollmentId === entry.enrollmentId ? null : entry.enrollmentId)
-                  }
-                  onRecord={(data) => recordMutation.mutate({ enrollmentId: entry.enrollmentId, ...data })}
+                  isExpanded={btwRows.openId === entry.enrollmentId}
+                  onToggle={() => {
+                    clearRefusals();
+                    btwRows.toggle(entry);
+                  }}
+                  onRecord={(data) => {
+                    clearRefusals();
+                    recordMutation.mutate({ enrollmentId: entry.enrollmentId, ...data });
+                  }}
                   isPending={recordMutation.isPending}
-                  error={recordMutation.isError ? apiErrorMessage(recordMutation.error, 'Could not record certificate - check the serial number.') : null}
+                  error={refusalOf(entry.enrollmentId)}
                 />
               ))}
             </div>
@@ -495,23 +518,21 @@ export const CertificatesPage: React.FC = () => {
                   canIssue={canIssue || canPrepare}
                   prepareOnly={canPrepare}
                   pendingReview={pendingIssue.has(entry.enrollmentId)}
-                  isExpanded={expandedEnrollmentId === entry.enrollmentId}
-                  onToggle={() =>
-                    setExpandedEnrollmentId(expandedEnrollmentId === entry.enrollmentId ? null : entry.enrollmentId)
-                  }
-                  onRecord={(data) => recordMutation.mutate({ enrollmentId: entry.enrollmentId, ...data })}
-                  onCompleteAndIssue={(data) =>
-                    completeAndIssueMutation.mutate({ enrollmentId: entry.enrollmentId, ...data })
-                  }
+                  isExpanded={deRows.openId === entry.enrollmentId}
+                  onToggle={() => {
+                    clearRefusals();
+                    deRows.toggle(entry);
+                  }}
+                  onRecord={(data) => {
+                    clearRefusals();
+                    recordMutation.mutate({ enrollmentId: entry.enrollmentId, ...data });
+                  }}
+                  onCompleteAndIssue={(data) => {
+                    clearRefusals();
+                    completeAndIssueMutation.mutate({ enrollmentId: entry.enrollmentId, ...data });
+                  }}
                   isPending={recordMutation.isPending || completeAndIssueMutation.isPending}
-                  error={
-                    recordMutation.isError || completeAndIssueMutation.isError
-                      ? apiErrorMessage(
-                          recordMutation.error ?? completeAndIssueMutation.error,
-                          'Could not record certificate - check the serial number.'
-                        )
-                      : null
-                  }
+                  error={refusalOf(entry.enrollmentId)}
                 />
               ))}
             </div>
@@ -930,6 +951,27 @@ const PendingReviewChip: React.FC<{ label?: string }> = ({ label = 'Waiting for 
     {label}
   </span>
 );
+
+/**
+ * The rows of a worklist, and which one is open. The open row stays where it
+ * was until it is closed, also when the list was loaded again without it: after
+ * a refusal ("This program was withdrawn...") the person can read why.
+ */
+function useOpenRow<T extends { enrollmentId: string }>(loaded: T[] | undefined) {
+  const [open, setOpen] = React.useState<{ row: T; index: number } | null>(null);
+  const rows = React.useMemo(() => {
+    const list = loaded ?? [];
+    if (!open || !loaded || list.some((r) => r.enrollmentId === open.row.enrollmentId)) return list;
+    return [...list.slice(0, open.index), open.row, ...list.slice(open.index)];
+  }, [loaded, open]);
+  const openId = open?.row.enrollmentId ?? null;
+  return {
+    rows,
+    openId,
+    toggle: (row: T) => setOpen(openId === row.enrollmentId ? null : { row, index: rows.indexOf(row) }),
+    close: () => setOpen(null),
+  };
+}
 
 interface WorklistRowTopProps {
   name: string;
