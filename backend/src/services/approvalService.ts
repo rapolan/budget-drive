@@ -57,7 +57,7 @@ import {
   saveAdjustmentTx,
   AdjustmentReasonCode,
 } from './adjustmentService';
-import { normalizeRefundCreditInput, refundStudentCreditTx } from './creditRefundService';
+import { assertNoFeePayment, normalizeRefundCreditInput, refundStudentCreditTx } from './creditRefundService';
 import { assertWriteOffInput, writeOffStudentBalanceTx } from './closeOutService';
 import { writeOffUnavailableReasonFor } from './closeOutRecords';
 import { waiveFeeFlag } from './feeFlagService';
@@ -514,13 +514,14 @@ async function loadStudentMoneySnapshot(
 
 const creditRefund: Handler = {
   subjectType: 'student',
-  async normalize(_db, _tenantId, input) {
+  async normalize(db, tenantId, input) {
     const studentId = requireUuid(input.subjectId, 'Student');
     const { note, refunds } = normalizeRefundCreditInput({
       reasonCode: input.reasonCode as string,
       note: input.note ?? null,
       refunds: (input.details?.refunds as never) ?? [],
     });
+    await assertNoFeePayment(db, tenantId, refunds.map((r) => r.paymentId));
     return {
       subjectType: 'student',
       subjectId: studentId,

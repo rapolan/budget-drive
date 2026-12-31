@@ -5,7 +5,7 @@ import { Button } from '@/components/common/Button';
 import { SettledFees } from '@/components/fees/StudentFeeHistory';
 import type { Certificate, Enrollment, Payment } from '@/types';
 import { getCloseOutReasonLabel } from '@/utils/closeOutReasons';
-import { feeKindLabel, feeOwner, owedTo } from '@/utils/feeFlagLabels';
+import { FEE_NAMES, feeKindLabel, feeOwner, owedTo } from '@/utils/feeFlagLabels';
 import { hoursWords } from '@/utils/drivingHours';
 import { formatHours } from '@/utils/formatHours';
 import { proofOf } from '@/utils/hoursElsewhere';
@@ -34,7 +34,7 @@ const LATEST = 3;
 const BECAME: Record<string, string> = { voided: 'voided', refunded: 'refunded', partly_refunded: 'partly refunded' };
 const FOR: Record<string, string> = { package_payment: 'package', registration_fee: 'registration fee', exam_fee: 'exam fee' };
 const paymentWords = (p: Payment): string =>
-  [getPaymentMethodLabel(p.paymentMethod), FOR[p.paymentType], p.status !== 'confirmed' ? p.status : p.displayStatus && BECAME[p.displayStatus]].filter(Boolean).join(', ');
+  [getPaymentMethodLabel(p.paymentMethod), p.feeKind ? FEE_NAMES[p.feeKind].toLowerCase() : FOR[p.paymentType], p.status !== 'confirmed' ? p.status : p.displayStatus && BECAME[p.displayStatus]].filter(Boolean).join(', ');
 
 const MoneyRow: React.FC<{ on: string; amount: number; what: string; bold?: boolean }> = ({ on, amount, what, bold }) => (
   <li className={`flex items-baseline gap-3 py-3 text-[15px] leading-5 ${bold ? 'font-semibold text-status-warning-text' : 'text-tx-primary'}`}>

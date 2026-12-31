@@ -65,7 +65,8 @@ export const Answers: React.FC<AnswersProps> = ({ student, view, parts, today, c
   );
 
   const unpaid = unpaidFeeWords(student, parts.fees.data?.filter((f) => f.status === 'outstanding'));
-  const paid = lastPaidWords(parts.payments.data, today);
+  // Under what lessons cost: a fee's payment is no lesson money (§67).
+  const paid = lastPaidWords(parts.payments.data?.filter((p) => !p.feeKind), today);
   const partUnknown = student.balance?.unknown && (student.balance.owed > 0 || student.balance.credit > 0);
 
   return (

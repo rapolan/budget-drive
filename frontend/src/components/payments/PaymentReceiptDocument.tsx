@@ -1,5 +1,6 @@
 import React from 'react';
 import type { PaymentReceiptData } from '@/types';
+import { FEE_NAMES } from '@/utils/feeFlagLabels';
 import { formatMoney } from '@/utils/moneyFormat';
 import { ADJUSTMENT_REASON_LABELS } from '@/utils/adjustmentReasons';
 
@@ -29,6 +30,8 @@ interface PaymentReceiptDocumentProps {
  * from the payment's own id, tenant-scoped; "Applied to" names the
  * enrollment/program only, never a specific lesson (no reliable, cheap
  * link exists today - see docs/ARCHITECTURE.md's payments-phase1 section).
+ * A fee's receipt names the fee, and leaves out the program's figures: they
+ * don't count it (§67).
  */
 export const PaymentReceiptDocument: React.FC<PaymentReceiptDocumentProps> = ({ receipt, businessName }) => {
   return (
@@ -64,7 +67,7 @@ export const PaymentReceiptDocument: React.FC<PaymentReceiptDocumentProps> = ({ 
         )}
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-tx-muted mb-1">Applied To</p>
-          <p className="text-sm text-tx-primary capitalize">{receipt.appliedToProgramType.replace(/_/g, ' ')}</p>
+          <p className={`text-sm text-tx-primary ${receipt.feeKind ? '' : 'capitalize'}`}>{receipt.feeKind ? FEE_NAMES[receipt.feeKind] : receipt.appliedToProgramType.replace(/_/g, ' ')}</p>
         </div>
       </div>
 
@@ -93,7 +96,7 @@ export const PaymentReceiptDocument: React.FC<PaymentReceiptDocumentProps> = ({ 
         </div>
       )}
 
-      <div className="border-t border-edge pt-4 space-y-1">
+      {!receipt.feeKind && <div className="border-t border-edge pt-4 space-y-1">
         <div className="flex items-center justify-between text-sm">
           <span className="text-tx-secondary">Total paid on this enrollment</span>
           <span className="text-tx-primary font-medium">{formatMoney(receipt.enrollmentTotalPaid)}</span>
@@ -112,7 +115,7 @@ export const PaymentReceiptDocument: React.FC<PaymentReceiptDocumentProps> = ({ 
             <span className="text-primary font-medium">{formatMoney(receipt.enrollmentCreditBalance)}</span>
           </div>
         )}
-      </div>
+      </div>}
 
       <p className="text-xs text-tx-muted text-center mt-8">
         Receipt {receipt.receiptNumber} - an internal digital record of this payment.

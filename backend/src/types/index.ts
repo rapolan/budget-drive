@@ -1168,6 +1168,8 @@ export interface Payment {
   amount: number;
   paymentMethod: PaymentMethod;
   paymentType: string;
+  // The fee it paid, on a payment that was read; null for lessons or a course.
+  feeKind?: 'no_show' | 'late_cancellation' | null;
 
   status: 'pending' | 'confirmed' | 'failed' | 'refunded';
   confirmationDate: Date | null;

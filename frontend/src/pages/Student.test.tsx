@@ -191,6 +191,22 @@ describe('Balance, only from student.balance', () => {
     expect(await screen.findByRole('button', { name: 'Mark paid' })).toBeInTheDocument();
   });
 
+  it('a payment that was for a fee is named as the fee, one for lessons is not', async () => {
+    school.payments['s-mia-minor'] = [payment('2026-12-04', 50, { paymentType: 'cancellation_fee', feeKind: 'late_cancellation' }), payment('2026-12-03', 90, { paymentType: 'cancellation_fee' })];
+    await open(mia());
+    await settled();
+    if (screen.queryByRole('button', { name: /^Payments/ })) await press(button(/^Payments/));
+    expect(await screen.findByText(/^Zelle, late-cancellation fee/)).toBeInTheDocument();
+    expect(screen.getAllByText(/late-cancellation fee/)).toHaveLength(1);
+  });
+
+  it('"Last paid" under the balance is the last one for lessons, not a fee', async () => {
+    school.payments['s-mia-minor'] = [payment('2026-12-04', 50, { paymentType: 'cancellation_fee', feeKind: 'no_show' }), payment('2026-12-03', 90)];
+    await open(mia());
+    await settled();
+    expect(part('Balance')).toHaveTextContent('Last paid Dec 3, $90');
+  });
+
   it('two unpaid fees are counted, not one of them named', async () => {
     school.fees['s-mia-minor'] = [feeFlag(50), feeFlag(30, { id: 'fee-2', reason: 'late_cancellation' })];
     await open(mia(fee(80)));
@@ -693,7 +709,7 @@ describe('a double click sends one request', () => {
     await open(mia(fee(50)));
     await settled();
     await press(button('See fee'));
-    await waitFor(() => expect(button('Mark paid')).toBeEnabled());
+    await press(await screen.findByLabelText('Cash'));
     expect(await twice(() => button('Mark paid'))).toEqual(['POST /students/s-mia-minor/fee-flags/mark-paid']);
   });
 
