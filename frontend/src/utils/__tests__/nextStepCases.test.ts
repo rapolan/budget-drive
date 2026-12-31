@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ActiveEnrollmentSummary, DeEnrollmentSummary, Lesson, Student } from '@/types';
 import { isReadyToMarkComplete, isReadyToMarkDeComplete } from '../studentActionEligibility';
-import { computeStudentStatus } from '../studentStatus';
+import { computeStudentStatus, isToFollowUp } from '../studentStatus';
 import { addCalendarDays, parseLocalDate } from '../timeFormat';
 
 interface Case {
@@ -43,6 +43,7 @@ function build(c: Case) {
   } as DeEnrollmentSummary);
   const student = {
     id: 's',
+    lifecycleStatus: 'active',
     activeEnrollment,
     deEnrollment,
     learnerPermitExpiration: c.permitDay === null ? null : day(c.permitDay),
@@ -57,14 +58,16 @@ function build(c: Case) {
 
 describe('the shared table of next-step cases', () => {
   it('is the table the backend runs', () => {
-    expect(CASES.length).toBeGreaterThanOrEqual(60);
+    expect(CASES.length).toBeGreaterThanOrEqual(90);
     expect(new Set(CASES.map((c) => c.name)).size).toBe(CASES.length);
   });
 
   it.each(CASES.map((c) => [c.name, c] as const))('%s', (_name, c) => {
     const { student, lessons } = build(c);
-    const { status } = computeStudentStatus(student, lessons, NOW, student.activeEnrollment ?? null);
+    const { status, displayStatus, reason: why, actionRequired } = computeStudentStatus(student, lessons, NOW, student.activeEnrollment ?? null);
     expect(status).toBe(c.status);
+    // Home's "to follow up" has exactly who the Follow up filter on Students has.
+    expect(isToFollowUp(student, lessons, NOW, c.noShowAlert)).toBe(c.expect.step === 'call');
 
     // Asking to follow up here is asking to call there, and the other way
     // round but for a no-show follow-up, which Home counts by itself.
@@ -74,7 +77,10 @@ describe('the shared table of next-step cases', () => {
     // Gone quiet there is "Inactive" here (which also stands for no program).
     if (group === 'quiet' && c.btw) expect(status).toBe('inactive');
     // A finish step only where Mark complete is offered too.
-    if (reason === 'lessons_done') expect(isReadyToMarkComplete(student, lessons)).toBe(true);
+    if (reason === 'lessons_done') {
+      expect(isReadyToMarkComplete(student, lessons)).toBe(true);
+      expect({ displayStatus, why, actionRequired }).toEqual({ displayStatus: 'All hours done', why: 'Mark the program complete', actionRequired: undefined });
+    }
     if (reason === 'class_done') expect(isReadyToMarkDeComplete(student.deEnrollment)).toBe(true);
   });
 });

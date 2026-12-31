@@ -4349,7 +4349,7 @@ Getting Started stays above it all until done or dismissed (never for a viewer).
 | Licenses, if only expiring | as above | all | Instructors |
 | No-show follow-up | `/dashboard/no-show-alerts`; Dismiss when there is one, office only | all | Students, filtered |
 | Turning 18 | `needsTurning18Alert` | all | Students, filtered |
-| Students to follow up | `computeStudentStatus` = `needs_attention` | all | Students, filtered |
+| Students to follow up | `isToFollowUp`: `needs_attention`, or an open no-show follow-up (§108) | all | Students, filtered |
 | Pending payments | `status = 'pending'`, count only | office | Payments |
 
 Between 1024 and 1600px it shows 3 rows and "2 more", which opens the rest in place. Rows marked `urgent` in `useNeedsYou` (an expired license, a form held too long) are never behind it.
@@ -4641,20 +4641,23 @@ The same for money: one line in `audit_log` for each event, on the same client a
 
 | | Step | When |
 |---|---|---|
-| 1 | call, attention | what `studentNeedsFollowup` finds (permit expired, no lesson 7 days after enrolling (not once every hour was done at another school, §123), a cancelled lesson or no-show in the last 14 days with nothing new, 14 to 60 days without a lesson; 7 days' grace after "contacted", which an expired permit doesn't get), or an open no-show alert |
+| 1 | call, attention | what `studentNeedsFollowup` finds (permit expired, no lesson 7 days after enrolling, a cancelled lesson or no-show in the last 14 days with nothing new, 14 to 60 days without a lesson; 7 days' grace after "contacted", which an expired permit doesn't get; none of these once all hours are done, below), or an open no-show alert |
 | 2 | pay, attention | an unpaid fee, or money owed with a lesson today or already taken |
 | 3 | book | active behind-the-wheel program, no upcoming driving lesson (§121) |
 | 4 | pay | money owed, only upcoming lessons |
 | 5 | add | no birth date, a minor without a guardian, no program |
-| 6 | finish | hours track at 100% with nothing scheduled, or every classroom day attended |
+| 6 | finish | all hours done (below), or every classroom day attended |
 
-- **Quiet comes before all of them:** more than 60 days without a lesson, or a suspended or inactive program. No step. No step and not quiet is **On track**.
+- **All hours done: Finish stays** until an owner or admin marks the program complete, however long it takes; the app never completes a program by itself (fix/finish-stays). It means: an active behind-the-wheel program on the hours track, every required hour reached (hours from another school count, §123), and no lesson still `scheduled`, also not an older one nobody marked. Nothing is left to book for them, so the days since a lesson, a cancelled or missed lesson and an expired permit are no reason to call or to go quiet. Before Finish come only an open no-show alert (call), money (pay) and missing details (add). `allHoursDone` in `studentNextStep.ts` is the one place that decides it, and `nextCallOf` asks the same rule, so "Mark as contacted" promises no later call. A paused program stays Quiet. Adults on the lessons track and online driver education are not in it.
+- **Quiet comes before all of them:** more than 60 days without a lesson (not once all hours are done), or a suspended or inactive program. No step. No step and not quiet is **On track**.
 - **Book steps aside for Finish.** A student with every hour done has no upcoming lesson, so rule 3 would hide rule 6 for ever. "To book" doesn't count them either.
 - **A lesson "taken"** is a completed one, or one booked for today or earlier that nobody marked yet. Cancelled and missed lessons don't count.
 - **The server never answers Finish** for adults on the lessons track or online driver education: it only knows that finishing is possible. For the adult its step stays "book", and the page offers Finish beside Book (§110). "Mark complete" is in the menu of both.
 - **Money** is `student.balance` from `balanceService` and the outstanding fee, never worked out here. `balance.unknown` gives no pay step of its own.
 
-`computeStudentStatus` (`frontend/src/utils/studentStatus.ts`) still serves Home and the student's record. `backend/src/__tests__/fixtures/nextStepCases.json` is **one table of cases that runs against both**. Change a follow-up or quiet rule in both, and in the table, or CI fails.
+`computeStudentStatus` (`frontend/src/utils/studentStatus.ts`) still serves Home and the student's record. `backend/src/__tests__/fixtures/nextStepCases.json` is **one table of cases that runs against both**. Change a follow-up or quiet rule in both, and in the table, or CI fails. A student with all hours done has status `ready_to_book` there, with the words "All hours done" and the reason "Mark the program complete"; the hours are `hoursReached` of the server's progress, never worked out again.
+
+Home's "students to follow up" (§104) are exactly the students of the Follow up filter: `isToFollowUp`, which is `needs_attention` or an open no-show alert of an active student who isn't quiet. The same table proves both sides.
 
 ### "Mark as contacted" (fix/contacted-clears-notice)
 
