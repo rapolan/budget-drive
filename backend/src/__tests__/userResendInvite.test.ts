@@ -26,7 +26,7 @@ describe('resend invite', () => {
       const userService = await import('../services/userService');
 
       mockQuery.mockResolvedValueOnce(queryResult([{ status: 'invited' }])); // existence check
-      mockQuery.mockResolvedValueOnce(queryResult([])); // the UPDATE
+      mockQuery.mockResolvedValueOnce(queryResult([{ id: 'membership-2' }])); // the UPDATE
 
       const result = await userService.resendInvite('user-2', TENANT_ID);
 
@@ -133,7 +133,7 @@ describe('resend invite', () => {
 
       mockQuery.mockResolvedValueOnce(queryResult([{ role: 'admin', status: 'active' }])); // requireRole
       mockQuery.mockResolvedValueOnce(queryResult([{ status: 'invited' }])); // existence check
-      mockQuery.mockResolvedValueOnce(queryResult([])); // UPDATE
+      mockQuery.mockResolvedValueOnce(queryResult([{ id: 'membership-2' }])); // UPDATE
 
       const res = await request(app)
         .post('/api/v1/users/user-2/resend-invite')

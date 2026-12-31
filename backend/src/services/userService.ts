@@ -12,6 +12,8 @@ import { hashPassword } from './authService';
 import { actorCte } from './auditService';
 import { closeCalendarsForDepartedInstructor } from './instructorDepartureService';
 import {
+  InvitedMember,
+  TeamMember,
   UserWithMembership,
   CreateUserInput,
   UpdateMembershipInput,
@@ -24,19 +26,27 @@ const logger = createLogger('UserService');
 const INVITE_TOKEN_TTL_DAYS = 7;
 
 /**
- * Defense-in-depth: strips password_hash (snake_case, straight off a raw
- * pg row) from any object before it's ever returned from this service.
- * Every query in this file already selects an explicit column list rather
- * than `u.*`/`SELECT *` specifically to avoid fetching this column at
- * all - this is a second, independent layer so a future accidental
- * `u.*`/`SELECT *` reintroduced anywhere in this file still can't leak a
- * real hash through a controller's res.json(...), rather than relying on
- * the SQL alone.
+ * What an answer carries about somebody who is invited and has not accepted
+ * yet: exactly these fields (docs/ARCHITECTURE.md §72). The same for an email
+ * with an account and for a new one. A field that isn't named here isn't sent;
+ * the rest of the person's details come once they have accepted.
  */
-const omitPasswordHash = <T extends Record<string, unknown>>(row: T): Omit<T, 'password_hash'> => {
-  const { password_hash: _passwordHash, ...rest } = row;
-  return rest;
-};
+const INVITED_FIELDS = [
+  'id', 'email', 'role', 'membership_id', 'membership_status', 'instructor_id', 'invited_at',
+] as const;
+
+/** Columns that never leave this service, whatever a query selects. */
+const PRIVATE_COLUMNS = ['password_hash', 'invite_token_hash', 'invite_token_expires_at'];
+
+const withoutPrivateColumns = (row: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(row).filter(([column]) => !PRIVATE_COLUMNS.includes(column)));
+
+const invitedMember = (row: Record<string, unknown>): InvitedMember =>
+  keysToCamel(Object.fromEntries(INVITED_FIELDS.map((field) => [field, row[field] ?? null])));
+
+/** A row of users joined with its membership, as every /users answer shows it. */
+const teamMember = (row: Record<string, unknown>): TeamMember =>
+  row.membership_status === 'invited' ? invitedMember(row) : keysToCamel(withoutPrivateColumns(row));
 
 /**
  * Hash an invite token for storage. Invite tokens are high-entropy random
@@ -99,7 +109,7 @@ export const getCurrentRole = async (userId: string, tenantId: string): Promise<
  */
 export const getUsersByTenant = async (
   tenantId: string
-): Promise<UserWithMembership[]> => {
+): Promise<TeamMember[]> => {
   logger.info('Fetching users for tenant', { tenantId });
 
   const result = await query(
@@ -120,7 +130,7 @@ export const getUsersByTenant = async (
     [tenantId]
   );
 
-  return result.rows.map(omitPasswordHash).map(keysToCamel) as UserWithMembership[];
+  return result.rows.map(teamMember);
 };
 
 /**
@@ -129,7 +139,7 @@ export const getUsersByTenant = async (
 export const getUserWithMembership = async (
   userId: string,
   tenantId: string
-): Promise<UserWithMembership | null> => {
+): Promise<TeamMember | null> => {
   const result = await query(
     `SELECT
        u.id, u.email, u.full_name, u.phone, u.profile_photo_url,
@@ -147,7 +157,7 @@ export const getUserWithMembership = async (
   );
 
   if (result.rows.length === 0) return null;
-  return keysToCamel(omitPasswordHash(result.rows[0])) as UserWithMembership;
+  return teamMember(result.rows[0]);
 };
 
 /**
@@ -162,7 +172,7 @@ export const createUserAndAddToTenant = async (
   role: UserRole,
   invitedBy?: string,
   callerRole?: UserRole
-): Promise<UserWithMembership> => {
+): Promise<TeamMember> => {
   // Same normalization fix as inviteUserToTenant - see its comment for
   // the reproduced bug this closes (an unnormalized stored email could
   // never match authService.login's own lowercased lookup).
@@ -218,7 +228,7 @@ export const createUserAndAddToTenant = async (
       ...insert.rows[0],
     };
 
-    return keysToCamel(omitPasswordHash(combined)) as UserWithMembership;
+    return keysToCamel(withoutPrivateColumns(combined)) as UserWithMembership;
   }
 
   // Already member — return existing joined row
@@ -242,7 +252,7 @@ export const updateUserMembership = async (
   updates: UpdateMembershipInput,
   callerId?: string,
   callerRole?: UserRole
-): Promise<UserTenantMembership> => {
+): Promise<UserTenantMembership | InvitedMember> => {
   // Whether this change cancels every token the member holds (bump of
   // users.token_version, in the same statement as the change):
   //  - deactivating (status set to anything but 'active') - yes;
@@ -253,6 +263,8 @@ export const updateUserMembership = async (
   //    on their next action instead of lingering. This can never sign out
   //    the admin making the change: changing your own role is refused
   //    below, before any write.
+  // Never for an invitation that isn't accepted yet: that person has no
+  // session at this school. The statement itself looks at the status (below).
   let revokeSessions = updates.status !== undefined && updates.status !== 'active';
 
   if (updates.role !== undefined && callerId && userId === callerId) {
@@ -262,13 +274,18 @@ export const updateUserMembership = async (
   // Every change (role, status, instructor link) to an owner or admin - and
   // giving anyone the owner or admin role - is the owner's alone (§72).
   const existing = await query(
-    `SELECT role, instructor_id FROM user_tenant_memberships WHERE user_id = $1 AND tenant_id = $2`,
+    `SELECT role, status, instructor_id FROM user_tenant_memberships WHERE user_id = $1 AND tenant_id = $2`,
     [userId, tenantId]
   );
   if (existing.rows.length === 0) throw new AppError('Membership not found', 404);
   const currentRole: UserRole = existing.rows[0].role;
   const previousInstructorId: string | null = existing.rows[0].instructor_id ?? null;
   assertCallerCanManage(callerRole, currentRole, updates.role);
+
+  // Accepting is the only way in (§72): until then the status stays as it is.
+  if (updates.status !== undefined && existing.rows[0].status === 'invited') {
+    throw new AppError("This person hasn't accepted the invitation yet.", 400);
+  }
 
   if (updates.role !== undefined) {
     // Demoting the last active owner would leave the tenant with no owner
@@ -313,26 +330,33 @@ export const updateUserMembership = async (
   const update = `UPDATE user_tenant_memberships SET ${fields.join(', ')}, updated_at = NOW()
        FROM actor
        WHERE user_id = $${userParam} AND tenant_id = $${tenantParam}
+         ${updates.status !== undefined ? "AND status IS DISTINCT FROM 'invited'" : ''}
        RETURNING user_tenant_memberships.*`;
   // One statement either way, so the change, its history and the token
   // cancellation can never be split. The bump only reaches a user this
-  // tenant-scoped UPDATE actually matched.
+  // tenant-scoped UPDATE actually matched, and never an invited one: with a
+  // new status the UPDATE left those out, and without one `updated` still has
+  // the status the row had when it was locked, also when it was accepted a
+  // moment before.
+  const whoToSignOut = updates.status !== undefined ? '' : `WHERE status IS DISTINCT FROM 'invited'`;
+  // The email is only for the answer about an invited person.
+  const answer = `SELECT updated.*, (SELECT u.email FROM users u WHERE u.id = updated.user_id) AS email FROM updated`;
   const sql = revokeSessions
     ? `WITH ${actorCte(actorParam)},
             updated AS (${update}),
             revoked AS (
               UPDATE users SET token_version = token_version + 1, updated_at = NOW()
-               WHERE id IN (SELECT user_id FROM updated)
+               WHERE id IN (SELECT user_id FROM updated ${whoToSignOut})
             )
-       SELECT * FROM updated`
-    : `WITH ${actorCte(actorParam)}, updated AS (${update}) SELECT * FROM updated`;
+       ${answer}`
+    : `WITH ${actorCte(actorParam)}, updated AS (${update}) ${answer}`;
 
   const res = await query(sql, values);
   if (res.rows.length === 0) throw new AppError('Membership not found', 404);
 
   // An instructor's login suspended (any status but active): their
   // calendars stop receiving students' details (§93). Non-blocking.
-  const updated = res.rows[0];
+  const { email, ...updated } = res.rows[0];
   if (updates.status !== undefined && updates.status !== 'active' && updated.instructor_id) {
     closeCalendarsForDepartedInstructor(updated.instructor_id, tenantId, 'membership_status');
   } else if (currentRole === 'instructor' && updated.role !== 'instructor') {
@@ -346,7 +370,10 @@ export const updateUserMembership = async (
     if (instructorId) closeCalendarsForDepartedInstructor(instructorId, tenantId, 'role_changed');
   }
 
-  return keysToCamel(updated) as UserTenantMembership;
+  if (updated.status === 'invited') {
+    return invitedMember({ ...updated, id: updated.user_id, email, membership_id: updated.id, membership_status: updated.status });
+  }
+  return keysToCamel(withoutPrivateColumns(updated)) as UserTenantMembership;
 };
 
 /**
@@ -481,15 +508,19 @@ export const removeUserFromTenant = async (
   // user, so this also signs them out of any OTHER school on every device;
   // they sign in again there, and this school's tokens stay refused anyway
   // (no membership).
+  // Only for somebody who was in: an invitation that isn't accepted yet signs
+  // nobody out. `removed` has the status of the row as it was deleted, also
+  // when it was accepted a moment before.
   // `USING actor`: the caller is recorded as who ended the role (§72).
   await query(
     `WITH ${actorCte(3)},
      removed AS (
        DELETE FROM user_tenant_memberships USING actor
-        WHERE user_id = $1 AND tenant_id = $2 RETURNING user_tenant_memberships.user_id
+        WHERE user_id = $1 AND tenant_id = $2
+        RETURNING user_tenant_memberships.user_id, user_tenant_memberships.status
      )
      UPDATE users SET token_version = token_version + 1, updated_at = NOW()
-      WHERE id IN (SELECT user_id FROM removed)`,
+      WHERE id IN (SELECT user_id FROM removed WHERE status IS DISTINCT FROM 'invited')`,
     [userId, tenantId, callerId ?? null]
   );
 
@@ -506,7 +537,7 @@ export const removeUserFromTenant = async (
  *
  * @param callerRole - role of the user making this request, required to
  *   enforce that only an existing owner can invite someone as 'owner'
- * @returns the joined user/membership row plus the RAW (unhashed) invite
+ * @returns the invited person (INVITED_FIELDS) plus the RAW (unhashed) invite
  *   token. The raw token is only ever available here, at generation time -
  *   only its hash is persisted - so the caller (controller) must build the
  *   invite link from this return value immediately.
@@ -518,7 +549,7 @@ export const inviteUserToTenant = async (
   invitedBy: string,
   instructorId?: string,
   callerRole?: UserRole
-): Promise<UserWithMembership & { inviteToken: string }> => {
+): Promise<InvitedMember & { inviteToken: string }> => {
   // Normalized the SAME way authService.login's own lookup normalizes -
   // this was a real bug (reproduced against a throwaway database before
   // this fix): an invite stored "Test@Example.com" verbatim, and login's
@@ -539,17 +570,14 @@ export const inviteUserToTenant = async (
   // password_hash; full_name is never collected there either) - both
   // columns are nullable specifically for this state (migration 002).
   //
-  // Only non-secret columns are selected/returned here - this branch also
-  // runs for RE-inviting an EXISTING user (a real, non-null password_hash
-  // in that case), which would otherwise spread their actual hash into
-  // `combined` below and out through this function's return value.
-  const userRes = await query('SELECT id, email, full_name, email_verified, created_at, updated_at FROM users WHERE email = $1', [email]);
+  // Only what the answer needs is read, also of an account that exists.
+  const userRes = await query('SELECT id, email FROM users WHERE email = $1', [email]);
   let user = null;
   if (userRes.rows.length === 0) {
     const createRes = await query(
       `INSERT INTO users (email, full_name, password_hash, email_verified, created_at, updated_at)
        VALUES ($1,$2,$3,FALSE,NOW(),NOW())
-       RETURNING id, email, full_name, email_verified, created_at, updated_at`,
+       RETURNING id, email`,
       [email, null, null]
     );
     user = createRes.rows[0];
@@ -591,21 +619,25 @@ export const inviteUserToTenant = async (
        SET role = $1, instructor_id = $2, invited_by = $3, invited_at = NOW(),
            invite_token_hash = $4, invite_token_expires_at = NOW() + INTERVAL '${INVITE_TOKEN_TTL_DAYS} days',
            updated_at = NOW()
-       WHERE user_id = $5 AND tenant_id = $6
+       WHERE user_id = $5 AND tenant_id = $6 AND status = 'invited'
        RETURNING *`,
       [role, instructorId || null, invitedBy, inviteTokenHash, user.id, tenantId]
     );
     membershipRow = update.rows[0];
-  } else {
+  }
+  // A member already, also one who accepted a moment ago.
+  if (!membershipRow) {
     throw new AppError('This user is already a member of this tenant', 409);
   }
 
-  const combined = {
-    ...user,
+  const invited = invitedMember({
     ...membershipRow,
-  };
-
-  return { ...(keysToCamel(omitPasswordHash(combined)) as UserWithMembership), inviteToken };
+    id: user.id,
+    email: user.email,
+    membership_id: membershipRow.id,
+    membership_status: membershipRow.status,
+  });
+  return { ...invited, inviteToken };
 };
 
 /**
@@ -639,14 +671,19 @@ export const resendInvite = async (
   const inviteToken = crypto.randomBytes(32).toString('hex');
   const inviteTokenHash = hashInviteToken(inviteToken);
 
-  await query(
+  const renewed = await query(
     `UPDATE user_tenant_memberships
      SET invited_at = NOW(), invite_token_hash = $1,
          invite_token_expires_at = NOW() + INTERVAL '${INVITE_TOKEN_TTL_DAYS} days',
          updated_at = NOW()
-     WHERE user_id = $2 AND tenant_id = $3`,
+     WHERE user_id = $2 AND tenant_id = $3 AND status = 'invited'
+     RETURNING id`,
     [inviteTokenHash, userId, tenantId]
   );
+  // Accepted, or removed, a moment ago.
+  if (renewed.rows.length === 0) {
+    throw new AppError('This user has already accepted their invite', 400);
+  }
 
   logger.info('Resent invite', { tenantId, userId });
 

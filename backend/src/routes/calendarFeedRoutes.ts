@@ -19,9 +19,9 @@ router.use(authenticate);
 router.use(requireTenantContext);
 
 // Every route names its rule (docs/ARCHITECTURE.md §70): status is any role
-// (an instructor only their own, isOwnFeedOrElevated below); setting up or
-// regenerating a feed is the office or the instructor themself, never
-// viewer.
+// (an instructor only their own, isOwnFeedOrElevated below), but the address
+// itself is for who may set one up; setting up or regenerating a feed is the
+// office or the instructor themself, never viewer.
 
 /**
  * Derives this server's own public base URL from the incoming request
@@ -50,9 +50,14 @@ const getBaseUrl = (req: express.Request): string => `${req.protocol}://${req.ge
 const isOwnFeedOrElevated = (req: express.Request, instructorId: string): boolean =>
   req.user?.role !== 'instructor' || instructorId === req.user?.instructorId;
 
+/** Who is given the address of a feed: the same roles that may make one. */
+const maySeeFeedUrl = (req: express.Request): boolean =>
+  OFFICE_AND_OWN_INSTRUCTOR.some((role) => role === req.user?.role);
+
 /**
  * GET /feed/status/:instructorId
- * Get the calendar feed status for an instructor
+ * Get the calendar feed status for an instructor. A viewer learns only whether
+ * there is a feed; feedUrl is then null.
  */
 router.get('/feed/status/:instructorId', allowAnyRole(), async (req, res) => {
   try {
@@ -66,6 +71,7 @@ router.get('/feed/status/:instructorId', allowAnyRole(), async (req, res) => {
     const token = await calendarFeedService.getFeedToken(instructorId, tenantId);
 
     if (token) {
+      if (!maySeeFeedUrl(req)) return res.json({ hasCalendarFeed: true, feedUrl: null });
       const feedUrl = `${getBaseUrl(req)}/api/v1/calendar-feed/${token}.ics`;
       return res.json({ hasCalendarFeed: true, feedUrl });
     }

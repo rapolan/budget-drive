@@ -222,6 +222,19 @@ export interface UserWithMembership extends User {
   acceptedAt?: Date | null;
 }
 
+/** Somebody who is invited and has not accepted yet: these fields and no more (userService). */
+export interface InvitedMember {
+  id: string;
+  email: string;
+  role: UserRole;
+  membershipId: string;
+  membershipStatus: 'invited';
+  instructorId: string | null;
+  invitedAt: Date | null;
+}
+
+export type TeamMember = UserWithMembership | InvitedMember;
+
 export interface CreateUserInput {
   email: string;
   fullName?: string;

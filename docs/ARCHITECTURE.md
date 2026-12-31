@@ -1778,16 +1778,15 @@ Why this design: it is the smallest thing that is safe. Proving ownership of an 
 | `userService.acceptInvite` | The takeover above. | **Fixed.** |
 | `userService.resetUserPassword` (admin reset of a teammate) | Tenant-scoped to "has a membership here", but the password is global: an admin could reset the password of any account that also belongs to - or is pending at - another school, once that account had a membership at the admin's school (which `POST /users` made trivial to create, next row). A **real takeover path** by itself. | **Fixed.** All the target's memberships are read; none for this tenant = 404, **any for another tenant (any status) = 403**. Teammates who belong only to this school are unaffected. Trade-off: a person who legitimately works at two schools can no longer be reset by either school's admin (there is still no self-service "forgot password"; they can change their own password while signed in). |
 | `userService.createUserAndAddToTenant` (`POST /users`) | For an existing email it silently **attached that account to the admin's school as an active member, with any role, and returned the person's name/phone** - no consent, a PII leak, and the first half of the reset chain above. | **Fixed.** An existing email now returns **409** ("invite them instead") before any write; only the id is looked up. New emails behave as before. (Nothing in the frontend calls this endpoint.) |
-| `inviteUserToTenant` | Creates a placeholder user (null password/name) for a new email; for an existing email it only adds an `invited` membership and returns the combined row. No write to the existing user. | No change needed (the dangerous step was accepting). |
+| `inviteUserToTenant` | Creates a placeholder user (null password/name) for a new email; for an existing email it only adds an `invited` membership. The answer has the same fields for both (§72 "Invited, and not accepted yet"). No write to the existing user. | No change needed (the dangerous step was accepting). |
 | `authService.changePassword` | Requires the current password. | OK. |
 | `authService.updateCurrentUserProfile` (§52) | Writes only the caller's own `full_name`/`phone`, scoped to an active membership. | OK. |
 | `tenantSignupService` | Rejects an existing email with 409 before inserting. | OK. |
-| `userService.updateUserMembership` (`PATCH /users/:id`) | Writes only membership columns, but does not validate `status`, so an admin can set an `invited` membership to `active` and bypass acceptance (attaching an existing account without its owner's consent). It cannot reach the password (the reset guard above covers that). | **Not fixed - follow-up.** |
+| `userService.updateUserMembership` (`PATCH /users/:id`) | Writes only membership columns. | A status can't be changed while the membership is `invited`: accepting is the only way in (§72 "Invited, and not accepted yet"). |
 
 ### Known follow-ups (found, not fixed)
 
 - **Placeholder accounts can still be claimed by whoever holds an invite link for them.** An email that has never registered becomes a password-less placeholder when invited. If two schools invite the same new email, either admin can accept first and set the password; likewise an admin can accept their own invite for an address they do not control (the same as before this task, "keep new-user links working exactly as before"). The real person is then locked out of that address. Closing it needs email verification (proof of mailbox), which this app does not have.
-- `PATCH /users/:id` accepting an unvalidated `status` (above).
 - No email is sent for invites yet - links are copied by hand - so possession of a link is the only proof of identity for a brand-new invitee.
 
 ---
@@ -2251,11 +2250,11 @@ What happens when the check fails, or can't run:
 | Log out (`POST /auth/logout`) | `sessionService.revokeAllSessions` | **Signs out everywhere**: every device, every school. Not just this browser. |
 | Change own password (`POST /auth/change-password`) | `authService.changePassword` (`UPDATE ... RETURNING token_version`) | Every other device is signed out. The response's `data.token` is a fresh token for *this* session (role from the database), which the frontend stores, so the person who changed it stays signed in here. |
 | Admin password reset (`POST /users/:id/reset-password`) | `userService.resetUserPassword` | The member is signed out everywhere. |
-| Deactivate (`PATCH /users/:id` with a status other than `active`) | `userService.updateUserMembership` (CTE) | The member is signed out everywhere. |
-| Remove from a school (`DELETE /users/:id`) | `userService.removeUserFromTenant` (CTE) | The member is signed out everywhere, including other schools, where they can sign in again. |
-| Role change (`PATCH /users/:id` with a **different** role) | `userService.updateUserMembership` (CTE) | The member is signed out everywhere. |
+| Deactivate a member (`PATCH /users/:id` with a status other than `active`) | `userService.updateUserMembership` (CTE) | The member is signed out everywhere. |
+| Remove a member from a school (`DELETE /users/:id`) | `userService.removeUserFromTenant` (CTE) | The member is signed out everywhere, including other schools, where they can sign in again. |
+| A member's role change (`PATCH /users/:id` with a **different** role) | `userService.updateUserMembership` (CTE) | The member is signed out everywhere. |
 
-Not bumped: re-sending the current role or `status: 'active'`, and changing only the instructor link (it is read from the database on every request anyway).
+Not bumped: re-sending the current role or `status: 'active'`, and changing only the instructor link (it is read from the database on every request anyway). **Nor is anything done to an invitation that isn't accepted yet** (removing it, or changing its role or instructor): that person isn't in this school yet, and stays signed in at their other one. The statement that makes the change looks at the status itself (§72).
 
 **Why role changes bump too:** a new role already applies instantly through the per-request check. Signing the member out as well means their open screens (menus and pages chosen for the old role) are replaced on their next action instead of lingering. This can never sign out the admin making the change: `updateUserMembership` refuses to change your own role (403) before any write. Real-DB tests confirm the admin's token and `token_version` are untouched.
 
@@ -2789,7 +2788,7 @@ A route added later without a rule fails CI.
 
 **Viewer writes closed** (viewer was in `NOT_INSTRUCTOR`, or the route had no rule): every student, guardian, student-guardian, enrollment PATCH, archive and fee-flag write from §69, plus vehicles, instructors, lessons (create, edit, complete, no-show, cancel), dashboard dismiss and complete-all, classroom writes, and calendar feed and Google changes. All are now 403 for a viewer.
 
-**What a viewer can read:** the tenant; students (list, one, by instructor, enrollments, guardians, fee flags, the three archive lists); guardians and enrollments (reads); search; instructors (list, one, earnings, service areas, own record); instructor fee flags; vehicles; every lesson read; availability settings, date presets and the booking checks; dashboard alerts and review queue; classroom reads; calendar feed and Google status; onboarding status. A viewer was refused payments, users, notifications, certificates, treasury, write-offs, close-out and getting-started counts before this change, and still is.
+**What a viewer can read:** the tenant; students (list, one, by instructor, enrollments, guardians, fee flags, the three archive lists); guardians and enrollments (reads); search; instructors (list, one, earnings, service areas, own record); instructor fee flags; vehicles; every lesson read; availability settings, date presets and the booking checks; dashboard alerts and review queue; classroom reads; whether an instructor has a calendar link (§93) and Google status; onboarding status. A viewer was refused payments, users, notifications, certificates, treasury, write-offs, close-out and getting-started counts before this change, and still is.
 
 **Instructor routes called by an instructor screen.** None of the booking helpers, `POST /lessons` or the classroom routes is called by an instructor screen (My Schedule, My Students, My Profile, lesson details), so all are 403 for instructors. The instructor's own actions keep their controller "own" checks, and each has a test that another instructor's lesson or profile gets 403:
 
@@ -2865,7 +2864,7 @@ No instructor screen calls the guardian or enrollment routes. The instructor all
 - availability settings, date presets and the booking checks;
 - dashboard alerts and review queue;
 - classroom reads;
-- calendar feed and Google status;
+- whether an instructor has a calendar link, without the address (§93), and Google status;
 - onboarding status.
 
 As before, a viewer gets 403 on payments, users, notifications, certificates, treasury, write-offs, close-out and getting-started counts, and on every write except their own account.
@@ -2892,6 +2891,14 @@ The five roles, each enforced per route (`requireRole` / `allowRoles` on the rou
 | Staff | Students, enrollments, booking, cancels, payments taken, per-student fees (`/students/:id/fee-flags`, history, Mark paid), vehicles, classroom, certificate reads and prepare, instructor contact/schedule/availability. | Users (`/users` → 403), settings, onboarding, instructor pay fields/create/delete/service areas, `GET /instructors/:id/fee-flags`, earnings, waivers, refunds, write-offs, undo, certificate issue/void, payment edit/delete, treasury. (Waivers and refunds become "request" in PR D.) |
 | Instructor | Own lessons only: complete (with an optional after-lesson note), no-show, cancel (with reason, §71). Students on their own roster: the whitelisted view below. Their own fees: read, and "Paid to me". What to collect for a colleague, with their own lessons: read only. | Any other money, any other instructor's lessons or list of fees, the record of a student who isn't theirs (§28; 403). |
 | Viewer | Read-only, unchanged from §70/§71. | Every write except their own account. |
+
+**Invited, and not accepted yet (fix/team-and-calendar-answers).** All of it is in `userService.ts`.
+
+- **What the office gets.** While a membership is `invited`, `GET /users`, `GET /users/:id`, the answer of `POST /users/invite` and that of `PATCH /users/:id` carry exactly `id` (the user's), `email`, `role`, `membershipId`, `membershipStatus`, `instructorId` and `invitedAt`. It is a list of allowed fields (`INVITED_FIELDS`), so a new column is not in it by itself. The invite answer also has `inviteLink`. The same fields for an email that has an account and for a new one. Once the person has accepted, the Team page shows their name and phone.
+- **The hash and the end date of an invitation link** are in no answer of a `/users` route, also not for an active member (`PRIVATE_COLUMNS`).
+- **Only accepting makes somebody active.** `PATCH /users/:id` with a status, whatever it is, on an invited person: 400, "This person hasn't accepted the invitation yet.", and nothing is saved. Role and linked instructor can still change, with the owner rules above.
+- **An invitation signs nobody out.** Removing it, or changing its role or instructor, leaves `users.token_version` as it is. For an active member nothing changed: removing, suspending or a new role still signs them out (§64).
+- **At the same moment.** Accepting and one of these changes can meet. So the status is looked at in the statement that makes the change, not only in the read before it: `DELETE ... RETURNING status` and `UPDATE ... RETURNING status` give the row as it was locked. Inviting again and Resend invite have `status = 'invited'` in their `WHERE`, so they change nothing of somebody who has just accepted (409 and 400).
 
 **Instructor's view of a student** (`utils/instructorStudentView.ts`, applied at any depth, including guardians and enrollments):
 
@@ -2980,7 +2987,7 @@ The five roles, each enforced per route (`requireRole` / `allowRoles` on the rou
 
 1. **`users.identity_id`:** a random UUID per user, UNIQUE, and a trigger refuses any change, so it is stable and never reused.
 2. **`role_history`** (user, school, role, `started_at`, `ended_at`, `granted_by`): the current role is the open row, enforced by a partial unique index (one open row per user per school). A trigger on `user_tenant_memberships` closes the open row and opens a new one in the same transaction as every membership change, wherever it comes from, with the actor taken from `app.actor_user_id`, which the backend sets in the same statement through `auditService`'s `actorCte` (`set_config(..., true)`). Guard triggers allow only setting `ended_at` once (NULL → a time ≥ `started_at`). Any other UPDATE, any DELETE and TRUNCATE fail. Existing active members were backfilled with one open row each.
-3. **A role change still ends all that user's sessions** (`token_version` bump, §71; the #63 test is kept).
+3. **A role change still ends all that user's sessions** (`token_version` bump, §71; the #63 test is kept). Not that of an invitation (above).
 4. **`audit_log`**: role changes, office and instructor "Paid to instructor" marks and undos, after-lesson notes (that one was written, changed, cleared or removed, without the text), and every change of a lesson (§107), each with who, what, when and old → new. UPDATE, DELETE and TRUNCATE are refused by triggers. No foreign keys, so rows outlive what they describe; `tenant_id` is on every row.
 
 **"Marked by" is tenant-scoped.** `users` is a global table, so `feeFlagService`'s `markedByName` lookups for `waived_by` and `instructor_paid_marked_by` now return a name only when that user belongs to the flag's school: a membership there (any status), or a `role_history` row there. `role_history` keeps a closed row after a removal, so a removed staff member's past marks still show their name. A user from another school gets no name. The `paid` branch was already scoped through the tenant-filtered payment.
@@ -3841,6 +3848,12 @@ Last lesson (Dec 14, James): <that lesson's after-lesson note>
 - when `updateUserMembership` changes the role from `instructor` to another role (§95).
 
 It revokes the ICS feed token (`calendar_feed_token = NULL`) and calls `googleCalendarService.disconnect`, which deletes the BDP calendar from their Google account. Separately, every Google write and delete now goes through `getSyncableConnectionRow`, which returns a connection only if the instructor is `active` **and** has an `active` membership. The ICS feed (`getInstructorByFeedToken`) is served only for an `active` instructor. So even a connection or feed left over from before this change, or one whose disconnect failed, never receives new lesson data. An instructor who comes back reconnects Google and makes a new feed address from My Profile.
+
+**The calendar link (the ICS address), and who is given it (fix/team-and-calendar-answers).** Only `calendarFeedService` reads or writes `instructors.calendar_feed_token`.
+
+- **It is not part of an instructor record.** `instructorService.toInstructor` takes the column out for everything that returns an instructor: the list, one record, `/instructors/me`, and the answers of adding and updating. For every role. A new function there that returns an instructor goes through it too.
+- **`GET /calendar-feed/feed/status/:instructorId`** gives `feedUrl` to who may make a link: the office, and the instructor's own login. A viewer gets `hasCalendarFeed`, and `feedUrl` is always `null`. Another instructor: 403, as before.
+- **Everybody gets a new link, once.** Migration `020_renew_calendar_links.sql` sets the column to `NULL` for all instructors, and changes nothing else, also not `updated_at`. The old address answers 404. The instructor makes a new one on Profile ("Make my link"), or the office in the instructor's window ("Enable Calendar Sync"), and it goes in the calendar app again. Google Calendar sync is not touched.
 
 **Link to the lesson: not added.** No frontend route opens a single lesson. `/lessons` opens its panel from in-page state, and instructors only have `/my/today`. As asked, no route was built for this.
 
