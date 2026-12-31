@@ -2550,6 +2550,24 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
       return form.querySelector('input[type="date"]') as HTMLInputElement;
     }
 
+    it('refused: shows the server\'s own words and reads the programs again', async () => {
+      const why = 'This program was withdrawn, so no certificate can be issued. Reopen the program first.';
+      (enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
+        data: [enrollment({ completed: true, status: 'completed', completedAt: EVENING_COMPLETION_UTC, completionDate: '2026-12-21' })],
+      });
+      (certificatesApi.record as ReturnType<typeof vi.fn>).mockRejectedValue({ response: { status: 409, data: { success: false, error: why } } });
+      renderModal(editableStudent({ id: 'student-1', dateOfBirth: new Date('2010-03-15') }));
+      fireEvent.click(screen.getByRole('button', { name: /^enrollments$/i }));
+      await screen.findByText(/^driver training$/i);
+      fireEvent.click(screen.getByRole('button', { name: /record certificate/i }));
+      fireEvent.change(screen.getByPlaceholderText('CS7218767'), { target: { value: 'CS123' } });
+      const reads = (enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mock.calls.length;
+      const recordButtons = screen.getAllByRole('button', { name: /record certificate/i });
+      fireEvent.click(recordButtons[recordButtons.length - 1]);
+      expect(await screen.findByText(why)).toBeInTheDocument();
+      await waitFor(() => expect((enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(reads));
+    });
+
     it('behind-the-wheel: pre-fills 2026-12-21 for an evening completion, and records that date', async () => {
       (enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
         data: [

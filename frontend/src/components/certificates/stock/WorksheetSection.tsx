@@ -104,6 +104,8 @@ export const WorksheetSection: React.FC<{ issuesDirectly: boolean }> = ({ issues
       queryClient.invalidateQueries({ queryKey: ['students'] });
     },
     onError: (err) => {
+      // A refusal can mean that a student's training changed meanwhile (withdrawn, reopened).
+      queryClient.invalidateQueries({ queryKey: ['certificate-stock', 'student-btw'] });
       if (apiErrorCode(err) === SERIAL_CHANGED) queryClient.invalidateQueries({ queryKey: ['certificate-stock', 'held', instructorId] });
     },
   });

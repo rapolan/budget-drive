@@ -217,6 +217,17 @@ describe('Record from worksheet (§74)', () => {
     expect(screen.getByLabelText('Reason (required)')).toHaveValue('Torn');
   });
 
+  it('a withdrawn program: the form says why, and the student is read again', async () => {
+    const why = 'This program was withdrawn, so no certificate can be issued. Reopen the program first.';
+    vi.mocked(certificateStockApi.recordWorksheet).mockRejectedValueOnce({
+      response: { data: { success: false, error: `CS0000001: ${why}`, meta: { serialNumber: 'CS0000001' } } },
+    });
+    const form = await issueToAva();
+    fireEvent.click(screen.getByRole('button', { name: 'Record worksheet' }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent(`${why} Nothing was saved.`);
+    await waitFor(() => expect(certificateStockApi.studentBtw).toHaveBeenCalledTimes(2));
+  });
+
   it('after a save, the student details and hours are read again', async () => {
     const form = await issueToAva();
     expect(certificateStockApi.studentBtw).toHaveBeenCalledTimes(1);

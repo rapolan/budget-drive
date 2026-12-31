@@ -1041,6 +1041,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
       setCertificateSerialNumber('');
       setCertificateIssueDate('');
     },
+    onError: invalidateEnrollmentQueries,
   });
   const recordCertificateIsDobRequired = apiErrorCode(recordCertificateMutation.error) === 'DOB_REQUIRED';
 
@@ -3603,11 +3604,13 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     Record the serial number from the student's returned paper record sheet.
                   </p>
                   {recordCertificateIsDobRequired && renderDobRequiredNotice()}
-                  {recordCertificateMutation.isError && !recordCertificateIsDobRequired && (
-                    <p className="text-sm text-status-danger-text">
-                      Could not record certificate - check the serial number.
-                    </p>
-                  )}
+                  {recordCertificateMutation.isError &&
+                    !recordCertificateIsDobRequired &&
+                    recordCertificateMutation.variables.id === recordingCertificateEnrollmentId && (
+                      <p className="text-sm text-status-danger-text">
+                        {apiErrorMessage(recordCertificateMutation.error, 'Could not record certificate - check the serial number.')}
+                      </p>
+                    )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-medium text-status-warning-text mb-1">

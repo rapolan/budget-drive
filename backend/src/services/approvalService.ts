@@ -64,6 +64,8 @@ import { waiveFeeFlag } from './feeFlagService';
 import {
   getCertificateChecklist,
   recordCertificate,
+  refuseIfWithdrawn,
+  refuseUnlessActiveForCertificate,
   voidIssuedCertificateTx,
 } from './certificateService';
 import { completeAndIssueDeCertificate } from './enrollmentService';
@@ -183,6 +185,11 @@ interface Handler {
   normalize(db: Queryable, tenantId: string, input: NewRequestInput, actor: Actor): Promise<Normalized>;
   /** The record as it stands; lock = take row locks (approval / direct). */
   snapshot(db: Queryable, tenantId: string, n: Normalized, lock: boolean): Promise<Record<string, unknown>>;
+  /**
+   * Refuse because of the program's status (409). It is read apart and never
+   * put in the snapshot: requests from before would then look changed.
+   */
+  checkProgram?(db: Queryable, tenantId: string, n: Normalized, snapshot: Record<string, unknown>): Promise<void>;
   /** Refuse a request that could never be approved as it stands (409/400). */
   checkRequestable?(snapshot: Record<string, unknown>, n: Normalized): void;
   canApprove(role: UserRole, staffCanIssueCertificates: boolean): boolean;
@@ -668,6 +675,11 @@ const feeWaiver: Handler = {
 const entryWords = ({ hours, schoolName, proofKind, proofDate, removedAt }: OtherSchoolHours): string =>
   `${hours} ${hours === 1 ? 'hour' : 'hours'} at ${schoolName}, ${proofKind === 'other' ? 'other proof' : proofKind} of ${proofDate}${removedAt ? ', removed' : ''}`;
 
+async function programStatus(db: Queryable, tenantId: string, enrollmentId: string): Promise<string | undefined> {
+  const result = await db.query(`SELECT status FROM enrollments WHERE id = $1 AND tenant_id = $2`, [enrollmentId, tenantId]);
+  return result.rows[0]?.status;
+}
+
 /**
  * Staff PREPARE: the checklist (completion, dates, hours, lessons, DOB) plus
  * the serial, date and instructor they filled in. mode 'complete_and_issue'
@@ -716,6 +728,12 @@ const certificateIssue: Handler = {
       [tenantId, n.details.serialNumber]
     );
     return { ...checklist, ...elsewhere, serialAlreadyRecorded: serialInUse.rows.length > 0 };
+  },
+  async checkProgram(db, tenantId, n, snapshot) {
+    const status = await programStatus(db, tenantId, n.subjectId);
+    // Already completed: checkRequestable answers that, as before.
+    if (n.details.mode === 'complete_and_issue' && !snapshot.completed) refuseUnlessActiveForCertificate(status);
+    else refuseIfWithdrawn(status);
   },
   checkRequestable(snapshot, n) {
     if (snapshot.issuedCertificateId) {
@@ -834,6 +852,12 @@ const certificateVoid: Handler = {
     }
     return { ...snap, reissueSerialAlreadyRecorded };
   },
+  // Only a replacement needs the program; a void alone doesn't.
+  async checkProgram(db, tenantId, n, snapshot) {
+    if (n.details.reissue && snapshot.enrollmentId) {
+      refuseIfWithdrawn(await programStatus(db, tenantId, snapshot.enrollmentId as string));
+    }
+  },
   checkRequestable(snapshot, n) {
     if (snapshot.status !== 'issued') throw new AppError('Only an issued certificate can be voided', 409);
     if (n.details.reissue) {
@@ -951,6 +975,7 @@ export async function createRequest(
   try {
     return await inTransaction(outerDb, async ({ db }) => {
       const snapshot = await handler.snapshot(db, tenantId, n, false);
+      await handler.checkProgram?.(db, tenantId, n, snapshot);
       handler.checkRequestable?.(snapshot, n);
       const inserted = await db.query(
         `INSERT INTO approval_requests (tenant_id, request_type, subject_type, subject_id, student_id, amount,
@@ -1064,6 +1089,8 @@ export async function approveRequest(
     }
     const n = normalizedFrom(request);
     const current = await handler.snapshot(db, tenantId, n, true);
+    // Before "this record changed": looking again can't make it approvable.
+    await handler.checkProgram?.(db, tenantId, n, current);
     const currentHash = snapshotHash(current);
     let reconfirmed = false;
     if (currentHash !== request.snapshotHash) {
@@ -1208,6 +1235,7 @@ export async function actDirectly(
     // actions (correct a payment, void an issued certificate) have no such
     // history, and their checks live in checkRequestable only.
     if (!PRE_73_DIRECT_TYPES.has(input.requestType)) {
+      await handler.checkProgram?.(db, tenantId, n, snapshot);
       handler.checkRequestable?.(snapshot, n);
     }
     const requestId = crypto.randomUUID();
