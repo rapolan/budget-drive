@@ -10,6 +10,8 @@ import { AppError } from '../middleware/errorHandler';
 import { keysToCamel } from '../utils/caseConversion';
 import { createLogger } from '../utils/logger';
 import { closeCalendarsForDepartedInstructor } from './instructorDepartureService';
+import { getTenantSettings } from './tenantService';
+import { resolveTenantTimezone, tenantToday } from '../utils/tenantTime';
 
 const logger = createLogger('InstructorService');
 
@@ -86,7 +88,7 @@ export const createInstructor = async (
         data.state || null,
         data.zipCode || null,
         data.employmentType || 'w2_employee',
-        data.hireDate || new Date(),
+        data.hireDate || tenantToday(resolveTenantTimezone((await getTenantSettings(tenantId))?.timezone)),
         data.terminationDate || null,
         data.hourlyRate || null,
         data.driversLicenseNumber || null,

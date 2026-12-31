@@ -128,6 +128,8 @@ Progress is derived live, never stored as a running total. `enrollments` has no 
 
 ## 7. Tenant Timezone Authority
 
+**Start dates** (fix/school-day-dates): a program's `enrollment_date` and a new instructor's hire date are the school's day (`tenantToday`), given by the service. The column's own default, `CURRENT_DATE`, is the server's day: after 4 or 5 PM in Los Angeles that is tomorrow, and on New Year's Eve next year. The Add instructor window starts with `tenantNow.today`. Rows from before keep the day they have. Test: `startDatesRealDb`.
+
 Every date, "today"/"tomorrow" calculation, wall-clock interpretation, and derived age in this codebase resolves against the **tenant's** configured timezone (`tenant_settings.timezone`) — never the server's own timezone, and never the browser's. This must hold regardless of what physical machine or region the Node process happens to run in, since the product is sold to driving schools nationwide. `timezone` is nullable and, as of migration 011, has no DB-level default — a newly created tenant starts with it genuinely unset (see "Timezone auto-detect" below); `resolveTenantTimezone` is what turns that `null` into a concrete zone for actual date math.
 
 ### Wall-clock storage, tenant-relative interpretation

@@ -59,7 +59,7 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
     deCredentialNumber: '',
     deCredentialExpiration: '',
     employmentType: 'w2_employee',
-    hireDate: new Date().toISOString().split('T')[0],
+    hireDate: tenantNow?.today ?? '',
     hourlyRate: 0,
     notes: '',
   });
