@@ -5,6 +5,7 @@ import type { Express } from 'express';
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { createBookingSchool, parseDbUrl, type BookingSchool } from './fixtures/bookingSchool';
+import { ownDatabase, type OwnDatabase } from './fixtures/ownDatabase';
 
 /**
  * Real-Postgres proof of docs/ARCHITECTURE.md §127: the payment is taken while a
@@ -34,6 +35,7 @@ const ROLES = ['owner', 'admin', 'staff', 'viewer', 'instructor'] as const;
 type Role = (typeof ROLES)[number];
 
 describe.runIf(TEST_DATABASE_URL)('real-Postgres: booking a lesson with its payment', () => {
+  let own: OwnDatabase;
   let pool: Pool;
   let appPool: Pool;
   let app: Express;
@@ -44,12 +46,13 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: booking a lesson with its paym
   const users = {} as Record<Role, string>;
 
   beforeAll(async () => {
-    Object.assign(process.env, parseDbUrl(TEST_DATABASE_URL!));
+    own = await ownDatabase();
+    Object.assign(process.env, parseDbUrl(own.url));
     vi.resetModules();
     app = (await import('../app')).default;
     appPool = (await import('../config/database')).default;
     ({ ledger } = await import('../services/Ledger'));
-    pool = new Pool({ connectionString: TEST_DATABASE_URL, options: '-c timezone=UTC' });
+    pool = new Pool({ connectionString: own.url, options: '-c timezone=UTC' });
     school = await createBookingSchool(pool, { buffer: 0, maxPerDay: 50 });
     other = await createBookingSchool(pool, { buffer: 0 });
     await pool.query('UPDATE tenant_settings SET default_lesson_cost = 150, de_discount_amount = 25 WHERE tenant_id = $1', [school.tenantId]);
@@ -89,6 +92,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: booking a lesson with its paym
     await pool.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [Object.values(users)]);
     await pool.end();
     await appPool.end();
+    await own.drop();
   });
 
   const as = (role: Role) =>

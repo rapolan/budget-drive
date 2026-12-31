@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'fs';
 import path from 'path';
 import { Pool, type PoolClient } from 'pg';
+import { ownDatabase, type OwnDatabase } from './fixtures/ownDatabase';
 
 /**
  * Real-Postgres proof of migration 018 (docs/ARCHITECTURE.md §72): what the
@@ -19,15 +20,20 @@ const OTHER_SCHOOL = '00000000-0000-4000-8000-000000000002';
 const WRITER = '00000000-0000-4000-8000-0000000000aa';
 
 describe.runIf(TEST_DATABASE_URL)('real-Postgres: migration 018 fills the versions once', () => {
+  let own: OwnDatabase;
   let pool: Pool;
   let client: PoolClient;
   let migration = '';
 
-  beforeAll(() => {
-    pool = new Pool({ connectionString: TEST_DATABASE_URL });
+  beforeAll(async () => {
+    own = await ownDatabase();
+    pool = new Pool({ connectionString: own.url });
     if (existsSync(FILE)) migration = readFileSync(FILE, 'utf8');
   });
-  afterAll(async () => { await pool.end(); });
+  afterAll(async () => {
+    await pool.end();
+    await own.drop();
+  });
 
   beforeEach(async () => {
     client = await pool.connect();

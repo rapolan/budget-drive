@@ -174,6 +174,18 @@ npm run dev
 
 ---
 
+### 1.10 Automated tests on a real database: shared, or one of their own
+
+The `*RealDb` files run when `TEST_DATABASE_URL` is set. They all run at the same time on that one database, each with its own fake schools. So a test may lock and change its own rows, but never a whole table: every other file would wait for it, or fail with "deadlock detected" although nothing is wrong with it.
+
+- **A file that needs `ALTER TABLE`, `CREATE`/`DROP TRIGGER`, `ADD CONSTRAINT`, `TRUNCATE`, an index or a migration's own SQL** gets a database of its own: `ownDatabase()` in `src/__tests__/fixtures/ownDatabase.ts`. It creates an empty one, runs every migration (about half a second) and drops it at the end. Connect only to its `url`, and close every pool before `drop()`, the app's own too.
+- **Deleting from an append-only table at the end of a file** (`audit_log`, `student_close_outs`, `payment_adjustments` ...), or back-dating a row in one: `withoutTriggers` in `fixtures/removePayments.ts`. It switches the triggers off for one transaction of one connection, without a lock on the table. Never `ALTER TABLE ... DISABLE TRIGGER`.
+- **`testTableLocks.test.ts` checks this** and needs no database. It fails with the file, the line and what to do instead. It reads the text of the tests, so it can't see an `UPDATE` without a school in its `WHERE`: that locks every school's rows and belongs in a database of its own too.
+- No retry on a deadlock in a test: it hides a real one.
+- The database user must be allowed to `CREATE DATABASE`. A run that is killed can leave one behind, named `bdp_own_...`; drop it by hand.
+
+To see who waited for whom, look in the Postgres log for `deadlock detected`: it names both statements. `log_lock_waits = on` also shows waits that ended well.
+
 ## 2. Manual test checklist
 
 Work through these in order — later steps assume earlier ones passed. Use the admin login (`admin@example.com` / `AdminPassword123!`) unless a step says otherwise.
@@ -2650,7 +2662,7 @@ cd backend && TEST_DATABASE_URL=... npx vitest run src/__tests__/noteHistoryReal
 cd frontend && npx vitest run src/components/lessons/NoteHistory.test.tsx everyWindow
 ```
 
-- `noteVersionsMigrationRealDb`: the file itself, in a schema of its own: no lesson, no note, one version, several, cleared, a deleted user, a note without a line, 4,000 lessons, a second run, and its rollback note.
+- `noteVersionsMigrationRealDb`: the file itself, in a schema of its own in a database of its own (§1.10): no lesson, no note, one version, several, cleared, a deleted user, a note without a line, 4,000 lessons, a second run, and its rollback note.
 - `noteHistoryRealDb`: what adds a version and what doesn't, two people at once, what the database refuses, each role and another school, removing a text, no text in a new `audit_log` line, and what a covering instructor sees.
 
 By hand: as the instructor, change a note twice and clear it. As staff, open that lesson: "Note cleared on ... by ...", and "Earlier versions (2)" opens below it. As a viewer: neither. As the owner, "Remove text" asks first and needs a reason; afterwards the text is gone for everybody.
@@ -2681,7 +2693,7 @@ By hand: as the instructor, change a note twice and clear it. As staff, open tha
     - removal closes the row.
   - `audit_log`: **an UPDATE fails**; DELETE and TRUNCATE fail; INSERT works.
   - `users.identity_id`: every user has one, all different; UPDATE fails; reuse fails (UNIQUE).
-  - Migration 014's backfill rule, run as written: payment-linked → school, others → the setting. Payee is required, `instructor`/`school` only, and `paid_to_instructor` is allowed only on an instructor-payee flag.
+  - Migration 014's backfill rule, run as written, in a database of its own (§1.10; on the shared one it deadlocked with a lesson that was being corrected): payment-linked → school, others → the setting. Payee is required, `instructor`/`school` only, and `paid_to_instructor` is allowed only on an instructor-payee flag.
 - `rolesModelRealDb.integration.test.ts` (new, real routes with the frontend payloads; one school with owner ×2, admin ×2, staff, viewer and two instructors, each with students):
   - **Owners and admins:** an admin cannot change, suspend, remove, reset, invite or create an owner or admin (403, every school table unchanged); the owner's change is recorded in `role_history` and logged.
   - **Settings:** admin → 403 on settings and onboarding with nothing changed; admin → 200 on availability settings (the Settings page payload) and on notification retry.
@@ -2773,7 +2785,7 @@ By hand: as the instructor, change a note twice and clear it. As staff, open tha
   - It fails without the fix: it returned the other school's user's name.
 - `migration006RealBackfill.integration.test.ts` no longer races other files.
   - The migration's unscoped `UPDATE … WHERE onboarding_completed_at IS NULL` used to commit across the whole test database. It could mark another file's not-yet-onboarded school as onboarded mid-test.
-  - Each test now runs inside one transaction that is always rolled back, so the exact statement still runs but nothing is committed.
+  - Each test now runs inside one transaction that is always rolled back, so the exact statement still runs but nothing is committed. Since fix/test-table-locks also in a database of its own (§1.10), so it holds no other file's rows either.
   - A new third test proves another connection never sees the change.
 - Full backend suite (TZ=UTC, real database), 3 runs in a row: 185 files and 1820 tests passed each time.
 
@@ -2807,7 +2819,7 @@ See `docs/ARCHITECTURE.md` §73. Backend real-database tests use `TEST_DATABASE_
   - correction = void + linked new payment; write-off and credit refund requests; fee waivers (instructor-payee -> 403 for staff);
   - certificates: setting off -> staff can't issue (403) but can prepare; setting on -> staff issue, logged; only the owner can change the setting (admin -> 403);
   - void + reissue keeps both records, the void keeps its serial and reason, the fingerprint is reproducible from salt + canonical bytes, and the database guards refuse delete, edit and a second void.
-  - Teardown clears the guarded tables with `SET LOCAL session_replication_role = 'replica'` (no table lock) in the same order the older teardowns lock them, and retries on 40P01. The first version used `ALTER TABLE ... DISABLE TRIGGER` and deadlocked about 1 run in 3 in the full suite.
+  - Teardown clears the guarded tables with `SET LOCAL session_replication_role = 'replica'` (no table lock) and does not retry: no test locks a whole table on the shared database any more (§1.10). The first version used `ALTER TABLE ... DISABLE TRIGGER` and deadlocked about 1 run in 3 in the full suite.
 - `canonicalCertificate.test.ts` (new): a pinned canonical string of version 1, SHA-256 and salted fingerprint; the same record gives the same bytes in any field-building order; repeat calls are identical; any covered field change changes the hash; NFC; a non-`YYYY-MM-DD` date throws; no field could hold personal data. Passes under `TZ=UTC` and `TZ=America/Los_Angeles`.
 - `apiRoutePermissions.test.ts` and `fixtures/routeRoleMatrix.txt`: the 6 approvals routes (O A S), certificate issue (O A S, staff gated in the service), `void-issued` and `correct` (O A).
 - `certificateService.test.ts`, `enrollmentCompleteAndIssueDeCertificate.test.ts`, `paymentAdjustmentRoutes.test.ts`, `rolesModelRealDb`, `studentDeleteRealDb`: updated for the new query order, the guarded certificates table and the direct-action path; responses and error wording unchanged.

@@ -3,7 +3,7 @@ import type { Pool } from 'pg';
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { createBookingSchool, type BookingSchool } from './bookingSchool';
-import { removePayments } from './removePayments';
+import { removePayments, withoutTriggers } from './removePayments';
 
 /** A fake school with people who can sign in, for the lesson-correction tests (docs/ARCHITECTURE.md §107). */
 export type Role = 'owner' | 'admin' | 'staff' | 'instructor' | 'viewer';
@@ -94,12 +94,7 @@ export async function createCorrectionSchool(
         for (const table of ['notifications', 'notification_queue', 'fee_flags', 'lessons', 'enrollments', 'user_tenant_memberships']) {
           await client.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [tid]);
         }
-        if ((await client.query('SELECT 1 FROM student_close_outs WHERE tenant_id = $1', [tid])).rows.length > 0) {
-          // Append-only: its guard is off for this one teardown transaction, as in closeOutRealDb.
-          await client.query('ALTER TABLE student_close_outs DISABLE TRIGGER USER');
-          await client.query('DELETE FROM student_close_outs WHERE tenant_id = $1', [tid]);
-          await client.query('ALTER TABLE student_close_outs ENABLE TRIGGER USER');
-        }
+        await withoutTriggers(client, () => client.query('DELETE FROM student_close_outs WHERE tenant_id = $1', [tid]));
         await client.query('COMMIT');
       } catch (error) {
         await client.query('ROLLBACK');

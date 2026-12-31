@@ -3,6 +3,7 @@ import { Pool } from 'pg';
 import crypto from 'crypto';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
+import { ownDatabase, type OwnDatabase } from './fixtures/ownDatabase';
 
 /**
  * Real-Postgres proof for "Mark as contacted" (docs/ARCHITECTURE.md §108):
@@ -32,6 +33,7 @@ const plus = (day: string, days: number) => {
 };
 
 describe('real-Postgres: "Mark as contacted" clears the notice (§108)', () => {
+  let own: OwnDatabase;
   let pool: Pool;
   let app: import('express').Express;
   let shared: School;
@@ -154,14 +156,15 @@ describe('real-Postgres: "Mark as contacted" clears the notice (§108)', () => {
 
   beforeAll(async () => {
     if (!TEST_DATABASE_URL) return;
-    const u = new URL(TEST_DATABASE_URL);
+    own = await ownDatabase();
+    const u = new URL(own.url);
     Object.assign(process.env, {
       DB_HOST: u.hostname, DB_PORT: u.port || '5432', DB_NAME: u.pathname.slice(1), DB_USER: decodeURIComponent(u.username), DB_PASSWORD: decodeURIComponent(u.password),
       RATE_LIMIT_MAX_REQUESTS: '100000',
     });
     vi.resetModules();
     app = (await import('../app')).default;
-    pool = new Pool({ connectionString: TEST_DATABASE_URL, options: '-c timezone=UTC' });
+    pool = new Pool({ connectionString: own.url, options: '-c timezone=UTC' });
     shared = await makeSchool('shared');
   }, 60_000);
 
@@ -179,6 +182,8 @@ describe('real-Postgres: "Mark as contacted" clears the notice (§108)', () => {
     }
     await pool.query('DELETE FROM users WHERE id = ANY($1)', [users]);
     await pool.end();
+    await (await import('../config/database')).default.end();
+    await own.drop();
   }, 60_000);
 
   describe('a no-show', () => {

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { Pool } from 'pg';
 import { parseDbUrl } from './fixtures/bookingSchool';
 import { createCorrectionSchool, type CorrectionSchool, type Role } from './fixtures/correctionSchool';
+import { ownDatabase, type OwnDatabase } from './fixtures/ownDatabase';
 
 /**
  * Real-Postgres proof of the history of after-lesson notes (docs/ARCHITECTURE.md
@@ -26,6 +27,7 @@ interface Version {
 }
 
 describe.runIf(TEST_DATABASE_URL)('real-Postgres: the history of after-lesson notes', () => {
+  let own: OwnDatabase;
   let pool: Pool;
   let app: import('express').Express;
   let school: CorrectionSchool;
@@ -33,8 +35,9 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: the history of after-lesson no
   let today = '';
 
   beforeAll(async () => {
-    Object.assign(process.env, parseDbUrl(TEST_DATABASE_URL!), { JWT_SECRET: 'test-jwt-secret-at-least-32-characters-long' });
-    pool = new Pool({ connectionString: TEST_DATABASE_URL });
+    own = await ownDatabase();
+    Object.assign(process.env, parseDbUrl(own.url), { JWT_SECRET: 'test-jwt-secret-at-least-32-characters-long' });
+    pool = new Pool({ connectionString: own.url });
     app = (await import('../app')).default;
     [school, other] = [await createCorrectionSchool(pool, app), await createCorrectionSchool(pool, app)];
     today = (await pool.query(`SELECT (now() AT TIME ZONE (SELECT timezone FROM tenant_settings WHERE tenant_id = $1))::date::text AS d`, [school.tenantId])).rows[0].d;
@@ -42,6 +45,8 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: the history of after-lesson no
   afterAll(async () => {
     for (const s of [school, other]) await s.removeAll();
     await pool.end();
+    await (await import('../config/database')).default.end();
+    await own.drop();
   });
   beforeEach(() => { resync.mockClear(); });
 

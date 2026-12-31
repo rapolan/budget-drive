@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { existsSync, readFileSync } from 'fs';
 import path from 'path';
 import { Pool, type PoolClient } from 'pg';
+import { ownDatabase, type OwnDatabase } from './fixtures/ownDatabase';
 
 /**
  * Real-Postgres proof of migration 019 (docs/ARCHITECTURE.md §73): the database
@@ -27,12 +28,19 @@ const MAY_CHANGE: Record<string, string> = {
 };
 
 describe.runIf(TEST_DATABASE_URL)('real-Postgres: a confirmed payment is locked by the database', () => {
+  let own: OwnDatabase;
   let pool: Pool;
   let client: PoolClient;
   const ids = { tenant: '', student: '', enrollment: '', first: '', second: '' };
 
-  beforeAll(() => { pool = new Pool({ connectionString: TEST_DATABASE_URL, options: '-c timezone=UTC' }); });
-  afterAll(async () => { await pool.end(); });
+  beforeAll(async () => {
+    own = await ownDatabase();
+    pool = new Pool({ connectionString: own.url, options: '-c timezone=UTC' });
+  });
+  afterAll(async () => {
+    await pool.end();
+    await own.drop();
+  });
 
   const one = async (sql: string, params: unknown[] = []) => (await client.query(sql, params)).rows[0]?.id as string;
   const school = async (slug: string) => {

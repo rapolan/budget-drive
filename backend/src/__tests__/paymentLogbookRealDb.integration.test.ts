@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } 
 import { Pool } from 'pg';
 import { parseDbUrl } from './fixtures/bookingSchool';
 import { createCorrectionSchool, type CorrectionSchool, type Role } from './fixtures/correctionSchool';
+import { ownDatabase, type OwnDatabase } from './fixtures/ownDatabase';
 
 /**
  * Real-Postgres proof of the logbook of payments (docs/ARCHITECTURE.md §107):
@@ -29,6 +30,7 @@ const LOCKED = "A confirmed or refunded payment can't be changed or deleted. Use
 interface Line { action: string; actor_user_id: string | null; subject_type: string; subject_id: string; old_value: Record<string, unknown> | null; new_value: Record<string, unknown> }
 
 describe.runIf(TEST_DATABASE_URL)('real-Postgres: the logbook of payments', () => {
+  let own: OwnDatabase;
   let pool: Pool;
   let appPool: Pool;
   let app: import('express').Express;
@@ -42,13 +44,14 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: the logbook of payments', () =
   };
 
   beforeAll(async () => {
-    Object.assign(process.env, parseDbUrl(TEST_DATABASE_URL!));
+    own = await ownDatabase();
+    Object.assign(process.env, parseDbUrl(own.url));
     vi.resetModules();
     app = (await import('../app')).default;
     payments = await import('../services/paymentService');
     ({ ledger } = await import('../services/Ledger'));
     appPool = (await import('../config/database')).default;
-    pool = new Pool({ connectionString: TEST_DATABASE_URL, options: '-c timezone=UTC' });
+    pool = new Pool({ connectionString: own.url, options: '-c timezone=UTC' });
   });
   const allowLines = () => pool.query('DROP TRIGGER IF EXISTS test_refuse_payment_line ON audit_log');
   beforeEach(allowLines);
@@ -59,6 +62,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: the logbook of payments', () =
     for (const s of schools) await s.removeAll();
     await pool.end();
     await appPool.end();
+    await own.drop();
   });
 
   /** Every line about money, oldest first. */

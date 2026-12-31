@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { Pool } from 'pg';
-import { removePayments } from './fixtures/removePayments';
+import { removePayments, withoutTriggers } from './fixtures/removePayments';
 import crypto from 'crypto';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
@@ -273,23 +273,14 @@ describe('real-Postgres: Close out student (§67)', () => {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      // Append-only tables: the guard triggers are disabled for this one
-      // teardown transaction only (same pattern as payment_adjustments in
-      // adjustmentServiceRealDb.integration.test.ts).
-      for (const table of ['balance_write_offs', 'student_close_outs', 'payment_adjustments']) {
-        await client.query(`ALTER TABLE ${table} DISABLE TRIGGER USER`);
-      }
       await client.query('DELETE FROM notification_queue WHERE tenant_id = $1', [tid]);
       await client.query('DELETE FROM fee_flags WHERE tenant_id = $1', [tid]);
-      await client.query('DELETE FROM balance_write_offs WHERE tenant_id = $1 AND reverses_id IS NOT NULL', [tid]);
-      await client.query('DELETE FROM balance_write_offs WHERE tenant_id = $1', [tid]);
       await client.query('UPDATE enrollments SET close_out_id = NULL WHERE tenant_id = $1', [tid]);
       await client.query('UPDATE lessons SET close_out_id = NULL WHERE tenant_id = $1', [tid]);
-      await client.query('DELETE FROM student_close_outs WHERE tenant_id = $1', [tid]);
-      await client.query('DELETE FROM payment_adjustments WHERE tenant_id = $1', [tid]);
-      for (const table of ['balance_write_offs', 'student_close_outs', 'payment_adjustments']) {
-        await client.query(`ALTER TABLE ${table} ENABLE TRIGGER USER`);
-      }
+      // Append-only: they refuse deletes everywhere else.
+      await withoutTriggers(client, async () => {
+        for (const table of ['balance_write_offs', 'student_close_outs', 'payment_adjustments']) await client.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [tid]);
+      });
       await client.query('DELETE FROM students WHERE tenant_id = $1', [tid]);
       await client.query('DELETE FROM guardians WHERE tenant_id = $1', [tid]);
       await client.query('DELETE FROM instructors WHERE tenant_id = $1', [tid]);

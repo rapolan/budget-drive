@@ -5,6 +5,7 @@ import type { Express } from 'express';
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { createBookingSchool, parseDbUrl, type BookingSchool } from './fixtures/bookingSchool';
+import { ownDatabase, type OwnDatabase } from './fixtures/ownDatabase';
 
 /**
  * Real-Postgres proof of docs/ARCHITECTURE.md §128: several lessons of one
@@ -33,6 +34,7 @@ type Role = (typeof ROLES)[number];
 type Time = { date: string; startTime: string; endTime: string; instructorId: string; pickupAddress: string | null };
 
 describe.runIf(TEST_DATABASE_URL)('real-Postgres: booking several lessons with one payment', () => {
+  let own: OwnDatabase;
   let pool: Pool;
   let appPool: Pool;
   let app: Express;
@@ -67,12 +69,13 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: booking several lessons with o
   };
 
   beforeAll(async () => {
-    Object.assign(process.env, parseDbUrl(TEST_DATABASE_URL!), { RATE_LIMIT_MAX_REQUESTS: '100000' });
+    own = await ownDatabase();
+    Object.assign(process.env, parseDbUrl(own.url), { RATE_LIMIT_MAX_REQUESTS: '100000' });
     vi.resetModules();
     app = (await import('../app')).default;
     appPool = (await import('../config/database')).default;
     ({ ledger } = await import('../services/Ledger'));
-    pool = new Pool({ connectionString: TEST_DATABASE_URL, options: '-c timezone=UTC' });
+    pool = new Pool({ connectionString: own.url, options: '-c timezone=UTC' });
     for (const role of ROLES) {
       users[role] = (await pool.query(`INSERT INTO users (email, password_hash, full_name) VALUES ($1, $2, 'Fake User') RETURNING id`,
         [`${role}-${crypto.randomUUID()}@example.com`, `$2b$10$${'x'.repeat(53)}`])).rows[0].id;
@@ -101,6 +104,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: booking several lessons with o
     await pool.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [Object.values(users)]);
     await pool.end();
     await appPool.end();
+    await own.drop();
   });
 
   const as = (role: Role, s = school) =>
