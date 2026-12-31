@@ -776,6 +776,19 @@ const programToBookOn = async (tenantId: string, studentId: string) => {
   return activeEnrollment;
 };
 
+/**
+ * Looks at the program once more inside the booking's transaction, and holds it
+ * until the commit (docs/ARCHITECTURE.md §106). A drop, a withdrawal or a
+ * completion at the same moment either waits for this booking, or this one
+ * waits for it and is refused.
+ */
+const holdProgramToBookOn = async (tenantId: string, enrollmentId: string, db: Queryable) => {
+  const program = await db.query('SELECT status FROM enrollments WHERE id = $1 AND tenant_id = $2 FOR SHARE', [enrollmentId, tenantId]);
+  if (program.rows[0]?.status !== 'active') {
+    throw new AppError('Student has no active driver_training enrollment', 400);
+  }
+};
+
 /** One new lesson with everything that is known before the locks: when it is, and which cars it may get. */
 const prepareLesson = async (tenantId: string, data: LessonRequest) => {
   const instructorCheck = await query(
@@ -1238,6 +1251,7 @@ export const createLesson = async (
     // `db` inside; email and calendar wait until after the commit.
     const afterCommit: Array<() => Promise<void>> = [];
     const lesson = await withBookingLocks(tenantId, prepared.lockTarget, async (db): Promise<BookedLesson> => {
+      await holdProgramToBookOn(tenantId, enrollmentId, db);
       const booked = await saveLesson(tenantId, prepared, enrollmentId, userId, db);
       if (!data.payment) return booked;
       const payment = await payWhileBooking(tenantId, data, enrollmentId, userId, db, afterCommit);
@@ -1345,6 +1359,7 @@ export const createSeveralLessons = async (
     const leftOut: LeftOutLesson[] = [];
     // Every lock of every lesson is held before the first one is looked at (§106).
     const money = await withBookingLocks(tenantId, prepared.map((p) => p.lockTarget), async (db) => {
+      await holdProgramToBookOn(tenantId, enrollment.id, db);
       const firstNumber = await nextLessonNumber(tenantId, studentId, db);
       for (const [i, from] of prepared.entries()) {
         from.data.lessonNumber = firstNumber + saved.length;

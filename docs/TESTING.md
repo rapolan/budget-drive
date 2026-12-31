@@ -4151,7 +4151,7 @@ cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c
 **Automated, backend** (needs `TEST_DATABASE_URL`, a migrated throwaway local database):
 
 ```bash
-cd backend && npx vitest run bookingRaceRealDb openTimesRealDb
+cd backend && npx vitest run bookingRaceRealDb openTimesRealDb bookingWhileDroppedRealDb
 ```
 
 - `bookingRaceRealDb.integration.test.ts`: 20 rounds each of two requests at the same moment: the same booking twice, one instructor with two students, one student with two instructors, one car (picked, or left to the server), a reschedule against a new booking, and two edits of one lesson. Always one lesson and one 409. Then: nothing shared, both booked; 30 at once without a deadlock or a used-up pool; a failure at the last step leaves no lesson, no change and no lock; a refused booking sends nothing; two schools never block or see each other.
