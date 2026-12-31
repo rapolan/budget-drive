@@ -43,6 +43,7 @@ import { shortHours } from '@/utils/drivingHours';
 import { isReadyToMarkComplete, MARK_COMPLETE_BUTTON_CLASSES } from '@/utils/studentActionEligibility';
 import { getNeedsAttentionReasons } from '@/utils/studentStatus';
 import { apiErrorCode, apiErrorMessage } from '@/utils/apiErrorMessage';
+import { refreshFeeViews } from '@/utils/refreshFeeViews';
 
 type TabType = 'details' | 'progress' | 'enrollments' | 'history';
 
@@ -397,16 +398,27 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   const studentAge = calculateAge(formData.dateOfBirth || '', tenantNow?.today);
   const isAdult = studentAge !== null && studentAge >= 18;
 
+  const { data: feeFlagsData } = useQuery({
+    queryKey: ['fee-flags', 'student', student?.id],
+    queryFn: () => feeFlagsApi.getOutstandingForStudent(student!.id),
+    enabled: !!student?.id,
+  });
+  const outstandingFeeFlags = feeFlagsData?.data || [];
+
   // Needs-attention reasons for the header summary below - the SAME
   // computation Students.tsx's row-flag tooltip reads (studentStatus.ts),
   // so the list and this detail view can never disagree about why a
   // student is flagged. Empty for a create-in-progress (no student yet).
-  const attentionReasons = useMemo(
-    () => (isEditing && student
-      ? getNeedsAttentionReasons(student, lessonsData?.data || [], attentionNow, noShowStudentIds)
-      : []),
-    [isEditing, student, lessonsData, attentionNow, noShowStudentIds]
-  );
+  // `student` is from when the record was opened: whether a fee is due comes
+  // from the fees themselves, once they are here (§72).
+  const attentionReasons = useMemo(() => {
+    if (!isEditing || !student) return [];
+    const fees = feeFlagsData?.data;
+    const now = fees
+      ? { ...student, hasOutstandingFee: fees.length > 0, outstandingFeeAmount: fees.reduce((sum, f) => sum + Number(f.amount), 0) }
+      : student;
+    return getNeedsAttentionReasons(now, lessonsData?.data || [], attentionNow, noShowStudentIds);
+  }, [isEditing, student, feeFlagsData, lessonsData, attentionNow, noShowStudentIds]);
 
   // --- Program toggle (create mode only) - sets up the student's FIRST
   // enrollment in the same step as creation. Behind-the-Wheel (default)
@@ -1050,18 +1062,21 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   });
   const generateTranscriptIsDobRequired = apiErrorCode(generateTranscriptMutation.error) === 'DOB_REQUIRED';
 
-  const { data: feeFlagsData } = useQuery({
-    queryKey: ['fee-flags', 'student', student?.id],
-    queryFn: () => feeFlagsApi.getOutstandingForStudent(student!.id),
-    enabled: !!student?.id,
-  });
-  const outstandingFeeFlags = feeFlagsData?.data || [];
 
+  /** Gone here at once, and then everything else that shows it. */
+  const feeCleared = (id: string) => {
+    queryClient.setQueryData<typeof feeFlagsData>(['fee-flags', 'student', student?.id], (now) => now && { ...now, data: now.data?.filter((f) => f.id !== id) });
+    refreshFeeViews(queryClient);
+  };
+  const sendFeeOnce = useSendOnce();
   const waiveFeeFlagMutation = useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) => feeFlagsApi.waive(id, reason),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['fee-flags', 'student', student?.id] });
+    onSuccess: (_data, { id }) => {
+      setWaivingFeeFlagId(null);
+      feeCleared(id);
     },
+    // Somebody else may have cleared it meanwhile.
+    onError: () => refreshFeeViews(queryClient),
   });
 
   // §73: staff ASK to waive a fee owed to the school; an owner/admin
@@ -1079,10 +1094,8 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
 
   const recordFeeFlagPaymentMutation = useMutation({
     mutationFn: (id: string) => feeFlagsApi.recordPayment(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['fee-flags', 'student', student?.id] });
-      queryClient.invalidateQueries({ queryKey: ['payments'] });
-    },
+    onSuccess: (_data, id) => feeCleared(id),
+    onError: () => refreshFeeViews(queryClient),
   });
 
   // "Paid" for ALL of this student's outstanding fees at once, for the
@@ -1333,7 +1346,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     saving: [
       createMutation, createWithGuardianMutation, joinCohortAfterCreateMutation, updateMutation, linkGuardianMutation, completeMutation,
       archiveEarlyMutation, archiveHoldMutation, createEnrollmentMutation, enrollInBtwMutation, completeEnrollmentMutation,
-      reopenEnrollmentMutation, withdrawEnrollmentMutation, recordCertificateMutation, waiveFeeFlagMutation, requestWaiverMutation,
+      reopenEnrollmentMutation, withdrawEnrollmentMutation, recordCertificateMutation, waiveFeeFlagMutation, recordFeeFlagPaymentMutation, requestWaiverMutation,
       externalDeMutation,
     ].some((save) => save.isPending),
     onClose,
@@ -3086,7 +3099,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                             {canTakeFees && flag.payee === 'school' && (
                               <Button
                                 type="button"
-                                onClick={() => recordFeeFlagPaymentMutation.mutate(flag.id)}
+                                onClick={() => sendFeeOnce(() => recordFeeFlagPaymentMutation.mutateAsync(flag.id))}
                                 disabled={recordFeeFlagPaymentMutation.isPending}
                               >
                                 Record payment
@@ -3098,6 +3111,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                 onClick={() => {
                                   setWaivingFeeFlagId(flag.id);
                                   setWaiveReason('');
+                                  waiveFeeFlagMutation.reset();
                                 }}
                                 className="min-h-[44px] px-3 py-1.5 text-xs font-medium bg-surface2 text-tx-secondary rounded-lg hover:bg-surface3 transition-colors"
                               >
@@ -3123,6 +3137,11 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                             )}
                           </div>
                         </div>
+                        {recordFeeFlagPaymentMutation.isError && recordFeeFlagPaymentMutation.variables === flag.id && (
+                          <p role="alert" className="text-sm text-status-danger-text">
+                            {apiErrorMessage(recordFeeFlagPaymentMutation.error, "Couldn't record the payment. Try again.")}
+                          </p>
+                        )}
                         {waivingFeeFlagId === flag.id && (
                           <div className="space-y-2 pt-2 border-t border-edge">
                             <label className="block text-xs font-medium text-tx-secondary">
@@ -3146,10 +3165,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                               {canManageFees ? (
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    waiveFeeFlagMutation.mutate({ id: flag.id, reason: waiveReason });
-                                    setWaivingFeeFlagId(null);
-                                  }}
+                                  onClick={() => sendFeeOnce(() => waiveFeeFlagMutation.mutateAsync({ id: flag.id, reason: waiveReason }))}
                                   disabled={!waiveReason.trim() || waiveFeeFlagMutation.isPending}
                                   className="min-h-[44px] px-3 py-1.5 text-xs font-medium bg-status-danger-strong text-on-status-danger-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                                 >
@@ -3174,6 +3190,11 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                             </div>
                             {!canManageFees && (
                               <p className="text-xs text-tx-secondary">An owner or admin approves this before anything changes.</p>
+                            )}
+                            {waiveFeeFlagMutation.isError && (
+                              <p role="alert" className="text-sm text-status-danger-text">
+                                {apiErrorMessage(waiveFeeFlagMutation.error, "Couldn't waive the fee. Try again.")}
+                              </p>
                             )}
                             {requestWaiverMutation.isError && (
                               <p role="alert" className="text-xs text-status-danger-text">

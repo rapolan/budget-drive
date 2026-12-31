@@ -15,6 +15,7 @@ import { useTenant } from '@/contexts/TenantContext';
 import { formatMoney } from '@/utils/moneyFormat';
 import { formatShortDate } from '@/utils/timeFormat';
 import { apiErrorCode, apiErrorMessage, apiErrorMeta } from '@/utils/apiErrorMessage';
+import { refreshFeeViews } from '@/utils/refreshFeeViews';
 import { ADJUSTMENT_REASON_LABELS } from '@/utils/adjustmentReasons';
 import { WRITE_OFF_REASONS } from '@/utils/closeOutReasons';
 import type { AdjustmentReasonCode } from '@/types';
@@ -147,9 +148,8 @@ export const ApprovalCard: React.FC<ApprovalCardProps> = ({ request: r, canDecid
 
   const invalidate = () => {
     // A decision can change payments, balances, fees and certificates.
-    for (const key of ['approvals', 'payments', 'students', 'student', 'fee-flags', 'certificates', 'archive']) {
-      queryClient.invalidateQueries({ queryKey: [key] });
-    }
+    refreshFeeViews(queryClient);
+    queryClient.invalidateQueries({ queryKey: ['certificates'] });
   };
 
   const approve = useMutation({

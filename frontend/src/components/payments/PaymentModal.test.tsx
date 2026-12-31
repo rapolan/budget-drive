@@ -20,8 +20,11 @@ vi.mock('@/api', async () => {
       ...actual.studentsApi,
       getAll: vi.fn(),
     },
+    feeFlagsApi: { ...actual.feeFlagsApi, getOutstandingForStudent: vi.fn().mockResolvedValue({ data: [] }) },
   };
 });
+
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u', role: 'staff' } }) }));
 
 let mockEnableBlockchainPayments = false;
 let mockBsvEnabled = true;

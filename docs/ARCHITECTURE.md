@@ -1372,6 +1372,10 @@ Shortly after this feature first shipped, the owner made an explicit call: a `'n
 
 The chip's underlying `payment_method` values are exactly the ones the `payments_payment_method_check` CHECK constraint allows (`backend/database/migrations/001_baseline.sql`, widened by `030_widen_payment_method_check.sql`): `cash`, `check`, `credit` (manual-entry "Card"), `zelle`, `venmo`, `paypal`, plus `bsv`/`mnee` when blockchain payments are enabled. The chip originally labeled `paypal` as "Other" - a mislabeling caught and fixed shortly after this feature first shipped, since every OTHER surface that reads the same `payment_method` column (`PaymentHistoryModal.tsx`, `PaymentPeriodSummaryPanel.tsx`, `PaymentReceiptDocument.tsx`) already correctly displayed `paypal` as "PayPal" - a payment recorded via the "Other" chip in the form would then show as "PayPal" everywhere else, with no actual "Other" value existing in the schema to back up the chip's own label. Relabeled to "PayPal" for an honest match; no new CHECK-constraint value was introduced, and no backend change was needed, since the stored value was already correct.
 
+### An unpaid fee: said, never cleared
+
+A student with an unpaid no-show or late-cancellation fee gets a notice under their name: this payment doesn't clear it. "See fee" opens the fee over the form, so nothing typed is lost. The words, who sees it and what is read again after it: §72.
+
 ### Quick-amount chips: `getPaymentQuickAmounts` (new, `paymentService.ts`)
 
 A new `GET /payments/student/:studentId/quick-amounts` endpoint (staff/admin/owner only, same `paymentsOnly` gate as every other payments-reporting route) resolves the enrollment via a newly-extracted `resolveTargetEnrollmentForPayment(tenantId, studentId, hasLessonId, amount?, dbQuery)` - the exact same resolution logic `createPayment` itself already used inline (preferring an active `driver_training` enrollment, falling back to the `driver_education` enrollment with the largest genuine outstanding balance). Extracting this into its own function means the quick-amount chips can never silently target a *different* enrollment than the one a submitted payment will actually attach to.
@@ -2867,6 +2871,14 @@ The five roles, each enforced per route (`requireRole` / `allowRoles` on the rou
   - Mark, office mark and undo are each written to `audit_log` (old → new, who, when) in the same transaction.
 - **Waive** stays owner/admin only (staff now 403). The instructor sees "Waived" and the date, never the reason or who.
 - **Labels.** Instructor: Outstanding, Paid to you, Waived, Cleared (assumed paid). Office: Outstanding, Paid, Paid to instructor, Waived, Cleared (assumed paid), each with who marked it (`GET /students/:id/fee-flags/history`, office roles).
+
+**What the screen says after a fee is cleared (fix/clearing-fees).**
+
+- **One list of what shows a fee:** `refreshFeeViews` (`utils/refreshFeeViews.ts`). Waive, Record payment, Mark paid, "Paid to me", undo, a decided request (§73) and every mark or correction of a lesson (§107) call it, so the student's page and record, the list, Home, Payments, the balance and the fee's own window are read again at once. A new screen that shows a fee under a new query key goes in that list, and in the test of it.
+- **"Fee due" in the open record** goes by the unpaid fees themselves, not by the student the record was opened with: that one is a copy and never changes while the record is open.
+- A waive or a payment of one fee that fails says why, and the form stays open with the reason that was typed. One press is one request.
+- **A payment never clears a fee by itself.** Record Payment says so (`UnpaidFeeNotice`): "Diego also has an unpaid $50 no-show fee. This payment doesn't clear it.", with "owed to the instructor" where it is, or the number and the total of several. Only for the roles that may read a student's fees; nothing is asked for otherwise. "See fee" opens `MarkFeesPaidDialog` over the payment (owner, admin and staff), so what was typed stays. After it the balance under the payment is read again.
+- **A gray "Mark paid" says why** (`WhyGray`): "Choose how it was paid." or "Choose the date it was paid.", tied to the button with `aria-describedby`. The same under the instructor's "Mark paid to me". No method is chosen beforehand.
 
 **Instructor fee reads** (`GET /instructors/:id/fee-flags`, own id only for an instructor): only flags owed to them (`payee = 'instructor'`; a school-payee flag never appears), from every lesson they taught, whether or not the student is on their roster. `feeFlagForInstructorView` sends `id`, `studentId`, `studentName`, `studentPhone`, `lessonId`, `lessonDate`, `reason`, `amount`, `status`, `waivedOn`, `paidOn`, `paidMethod`. `studentPhone` is set only while the flag is outstanding (null once paid, waived or cleared) and only on the instructor's own read; the office copy doesn't carry it.
 
@@ -4451,7 +4463,7 @@ The refusal says who and when: "Marcus Webb already has another lesson from 12:3
 
 - Correcting a no-show, owner and admin: a ticked box, "Also waive the unpaid $50 no-show fee". `waiveFee` is only sent when that box is shown. Staff read that the fee stays unpaid. A paid (or cleared) fee "stays as it is".
 - Correcting to no-show: "This adds a ... fee" only when the lesson has none.
-- After saving, `useLessonStatusActions` refreshes everything that shows a fee or a balance (`FEE_KEYS`).
+- After saving, `useLessonStatusActions` refreshes everything that shows a fee or a balance (`refreshFeeViews`, §72).
 
 My Schedule (instructors) also sends `allowCorrection: true`, but only from a completed lesson, so no fee question comes up there.
 

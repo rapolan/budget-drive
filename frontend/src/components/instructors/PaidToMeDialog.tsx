@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/common';
 import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
@@ -6,8 +6,10 @@ import { useSendOnce } from '@/hooks/useSendOnce';
 import { PaidToInstructorFields } from '@/components/fees/PaidToInstructorFields';
 import { feeFlagsApi } from '@/api';
 import type { FeeFlagForInstructor, InstructorPaidMethod } from '@/api/feeFlags';
-import { owesYouLine } from '@/utils/feeFlagLabels';
+import { missingToMarkPaid, owesYouLine } from '@/utils/feeFlagLabels';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
+import { refreshFeeViews } from '@/utils/refreshFeeViews';
+import { WhyGray } from '@/components/fees/WhyGray';
 
 interface PaidToMeDialogProps {
   flag: FeeFlagForInstructor;
@@ -26,11 +28,13 @@ export const PaidToMeDialog: React.FC<PaidToMeDialogProps> = ({ flag, today, onC
   const [paidOn, setPaidOn] = useState(today);
   const [openedOn] = useState(today);
   const sendOnce = useSendOnce();
+  const whyId = useId();
+  const missing = missingToMarkPaid(method, paidOn);
 
   const mutation = useMutation({
     mutationFn: () => feeFlagsApi.paidToMe(flag.id, { method: method!, paidOn }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['instructor-fee-flags'] });
+      refreshFeeViews(queryClient);
       onClose();
     },
   });
@@ -43,14 +47,15 @@ export const PaidToMeDialog: React.FC<PaidToMeDialogProps> = ({ flag, today, onC
       dirty={method !== null || paidOn !== openedOn}
       onSubmit={(e) => {
         e.preventDefault();
-        if (method && paidOn) sendOnce(() => mutation.mutateAsync());
+        if (!missing) sendOnce(() => mutation.mutateAsync());
       }}
       footer={
         <>
+          <WhyGray id={whyId} why={missing} />
           <Button variant="secondary" onClick={onClose} disabled={mutation.isPending}>
             Not yet
           </Button>
-          <Button type="submit" disabled={!method || !paidOn} loading={mutation.isPending}>
+          <Button type="submit" disabled={missing !== null} loading={mutation.isPending} aria-describedby={missing ? whyId : undefined}>
             Mark paid to me
           </Button>
         </>
