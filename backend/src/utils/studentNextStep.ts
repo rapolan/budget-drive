@@ -88,10 +88,20 @@ const isActive = (program: { status: string; completed: boolean } | null) =>
 const isPaused = (program: { status: string; completed: boolean } | null) =>
   program !== null && !program.completed && (program.status === 'suspended' || program.status === 'inactive');
 
-function quietReason({ btw, de, lessons, today }: NextStepFacts): StudentNextStepReason | null {
+/**
+ * Every required hour is done and no lesson is left on the calendar, also not an
+ * older one nobody marked (the conditions of isReadyToMarkComplete, hours
+ * track). Nothing is left to book for them, so neither the days since a lesson,
+ * a cancelled or missed one nor the permit is a reason to call or to go quiet:
+ * Finish stays until somebody marks the program complete.
+ */
+const allHoursDone = ({ btw, lessons }: NextStepFacts): boolean => isActive(btw) && btw!.hoursDone && lessons.scheduled === 0;
+
+function quietReason(facts: NextStepFacts): StudentNextStepReason | null {
+  const { btw, de, lessons, today } = facts;
   const paused = isPaused(btw) ? btw : !isActive(btw) && isPaused(de) ? de : null;
   if (paused) return { code: paused.status === 'suspended' ? 'suspended' : 'inactive' };
-  if (isActive(btw) && lessons.upcoming === 0 && lessons.lastPast) {
+  if (isActive(btw) && !allHoursDone(facts) && lessons.upcoming === 0 && lessons.lastPast) {
     const days = daysBetweenTenantDates(lessons.lastPast, today);
     if (days > QUIET_AFTER_DAYS) return { code: 'quiet', date: lessons.lastPast, days };
   }
@@ -105,14 +115,12 @@ export const contactedLately = ({ lastContactedAt, todayStart }: Pick<NextStepFa
 /** What studentNeedsFollowup finds, in getFollowupReason's order. */
 function followUp(facts: NextStepFacts): Dated | null {
   const { btw, lessons, today, permitExpiration } = facts;
-  if (!btw || !isActive(btw)) return null;
+  if (!btw || !isActive(btw) || allHoursDone(facts)) return null;
   if (permitExpiration && permitExpiration < today) {
     return { reason: { code: 'permit_expired', date: permitExpiration }, since: permitExpiration };
   }
   if (contactedLately(facts)) return null;
   if (lessons.total === 0) {
-    // Every hour at another school (§123): nothing to book, so nothing to call about.
-    if (btw.hoursDone) return null;
     const days = daysBetweenTenantDates(btw.enrollmentDate, today);
     return days > NEW_STUDENT_DAYS
       ? { reason: { code: 'no_lessons', date: btw.enrollmentDate, days }, since: btw.enrollmentDate }
@@ -157,9 +165,6 @@ export function nextStepFor(facts: NextStepFacts): NextStepResult {
   const call: Dated | null =
     followUp(facts) ??
     (facts.noShowFollowUp ? { reason: { code: 'no_show', date: facts.noShowFollowUp }, since: facts.noShowFollowUp } : null);
-  // Every hour done and no lesson left on the calendar: finish, not book (the
-  // conditions of isReadyToMarkComplete, hours track).
-  const lessonsDone = isActive(btw) && btw!.hoursDone && lessons.scheduled === 0;
   const classDone = isActive(de) && de!.allDaysAttended;
   // Only a drive brings the hours closer: another kind of lesson on the calendar
   // is not the one to book. It does keep Finish waiting, like any booked lesson.
@@ -189,7 +194,7 @@ export function nextStepFor(facts: NextStepFacts): NextStepResult {
   if (book) return next('book', { code: 'no_lesson_booked' });
   const lacks = missing(facts);
   if (lacks) return next('add', lacks);
-  if (lessonsDone) return next('finish', { code: 'lessons_done' });
+  if (allHoursDone(facts)) return next('finish', { code: 'lessons_done' });
   if (classDone) return next('finish', { code: 'class_done' });
   return { group: 'track', nextStep: null, attention: false, reason: null, since: null, fits };
 }

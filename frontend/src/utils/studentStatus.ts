@@ -4,7 +4,8 @@
  * Workflow-based status system for driving school management.
  * Statuses are designed around actionable workflow states:
  * - scheduled: Has upcoming lesson(s) - active learners
- * - ready_to_book: No upcoming lesson, not completed - needs scheduling
+ * - ready_to_book: No upcoming lesson, not completed - needs scheduling, or all
+ *   hours done and only to be marked complete
  * - needs_attention: Issues requiring admin action (permit expired, no-shows, long gaps)
  * - completed: Finished all required hours
  * - inactive: Dropped, suspended, or 60+ days no activity
@@ -80,6 +81,24 @@ export function getCloseOutLabel(student: Pick<Student, 'closeOut' | 'paymentSum
   return `Dropped - ${getCloseOutReasonLabel(student.closeOut.reasonCode)}`;
 }
 
+const MARK_COMPLETE = 'Mark the program complete';
+
+/**
+ * Every required hour is done and no lesson is left on the calendar, also not an
+ * older one nobody marked: only to be marked complete, so never inactive and
+ * nothing to call about, however long it takes (docs/ARCHITECTURE.md §108; on
+ * the server allHoursDone in studentNextStep.ts). The hours come from the server.
+ */
+function allHoursDone(student: Student, studentLessons: Lesson[], enrollment: ActiveEnrollmentSummary | null): boolean {
+  return (
+    enrollment?.status === 'active' &&
+    !enrollment.completed &&
+    !!student.progress &&
+    hoursReached(student.progress) &&
+    !studentLessons.some((l) => l.status === 'scheduled')
+  );
+}
+
 export interface StatusInfo {
   status: ComputedStatus;
   displayStatus: string; // Human-readable status for UI
@@ -99,11 +118,12 @@ export interface StatusInfo {
  * 1. Dropped (withdrawn) / Suspended / Inactive (enrollment.status) - archive
  * 2. No active enrollment at all
  * 3. Completed - explicit admin-verified completion
- * 4. 60+ days no activity (only reachable for an enrollment still active
+ * 4. All hours done - nothing left to book, only to be marked complete
+ * 5. 60+ days no activity (only reachable for an enrollment still active
  *    and not completed - every terminal state above already returned)
- * 5. Needs Attention - issues requiring action
- * 6. Scheduled - has upcoming lessons
- * 7. Ready to Book - no upcoming lessons, needs scheduling
+ * 6. Needs Attention - issues requiring action
+ * 7. Scheduled - has upcoming lessons
+ * 8. Ready to Book - no upcoming lessons, needs scheduling
  *
  * `now` is REQUIRED, never defaulted - callers must pass a tenant-resolved
  * instant (e.g. parseLocalDate(tenantNow.today) from TenantContext), never
@@ -210,6 +230,11 @@ export function computeStudentStatus(
     };
   }
 
+  // Before every rule that counts days: nothing is left to book for them.
+  if (allHoursDone(student, studentLessons, activeEnrollment)) {
+    return { status: 'ready_to_book', displayStatus: 'All hours done', reason: MARK_COMPLETE };
+  }
+
   // Check for 60+ days of inactivity (no lessons at all, or last lesson was
   // 60+ days ago) - only reachable here, for an enrollment that is still
   // active (every terminal status - withdrawn/suspended/inactive/completed -
@@ -286,6 +311,8 @@ export function computeStudentStatus(
  * - Recent cancelled/no-show lessons
  * - No lessons booked for 7+ days after enrollment
  *
+ * Never for a student with all hours done: there is nothing left to book.
+ *
  * Note: Students with no upcoming lessons but otherwise OK go to "Ready to Book"
  */
 export function studentNeedsFollowup(
@@ -298,6 +325,7 @@ export function studentNeedsFollowup(
   if (!activeEnrollment || activeEnrollment.completed || ['withdrawn', 'inactive', 'suspended'].includes(activeEnrollment.status)) {
     return false;
   }
+  if (allHoursDone(student, studentLessons, activeEnrollment)) return false;
 
   const todayStr = formatLocalDate(now);
 
@@ -314,9 +342,8 @@ export function studentNeedsFollowup(
     }
   }
 
-  // 2. New student with no lessons for 7+ days, unless every hour was at another school
+  // 2. New student with no lessons for 7+ days
   if (studentLessons.length === 0) {
-    if (student.progress && hoursReached(student.progress)) return false;
     return daysSinceDate(activeEnrollment.enrollmentDate, todayStr) > 7;
   }
 
@@ -354,6 +381,16 @@ export function studentNeedsFollowup(
 }
 
 /**
+ * Who Home counts as "to follow up": exactly the students of the Follow up
+ * filter on Students (docs/ARCHITECTURE.md §108), so a no-show follow-up nobody
+ * dismissed counts too (`noShowOpen`). Not for who has gone quiet or has left.
+ */
+export function isToFollowUp(student: Student, lessons: Lesson[], now: Date, noShowOpen: boolean): boolean {
+  const { status } = computeStudentStatus(student, lessons, now, student.activeEnrollment ?? null);
+  return status === 'needs_attention' || (noShowOpen && status !== 'inactive' && student.lifecycleStatus === 'active');
+}
+
+/**
  * Get reason why student needs follow-up
  */
 export function getFollowupReason(
@@ -363,6 +400,7 @@ export function getFollowupReason(
   activeEnrollment: ActiveEnrollmentSummary | null
 ): string {
   const studentLessons = lessons.filter(l => l.studentId === student.id);
+  if (allHoursDone(student, studentLessons, activeEnrollment)) return MARK_COMPLETE;
   const todayStr = formatLocalDate(now);
 
   // 1. Permit expired (valid through its expiration date)

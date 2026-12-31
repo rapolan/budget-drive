@@ -5,7 +5,7 @@ import type { Lesson } from '@/types';
 import { isOffice } from '@/components/layout/nav';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTenant } from '@/contexts/TenantContext';
-import { computeStudentStatus } from '@/utils/studentStatus';
+import { isToFollowUp } from '@/utils/studentStatus';
 import { addCalendarDays, parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
 import { needsTurning18Alert } from '@/utils/turning18';
 
@@ -81,6 +81,7 @@ export function useNeedsYou(today: string | null, lessonsQuery: UseQueryResult<{
   });
 
   const roster = students.data?.data;
+  const noShowAlerts = noShows.data?.data;
   const fromStudents = useMemo(() => {
     if (!roster || !today) return null;
     const now = parseLocalDate(today);
@@ -91,9 +92,10 @@ export function useNeedsYou(today: string | null, lessonsQuery: UseQueryResult<{
       if (own) own.push(lesson);
       else lessonsOf.set(lesson.studentId, [lesson]);
     }
+    const noShowOpen = new Set(noShowAlerts?.map((a) => a.studentId));
     return {
       followUp: lessons
-        ? roster.filter((s) => computeStudentStatus(s, lessonsOf.get(s.id) ?? [], now, s.activeEnrollment ?? null).status === 'needs_attention')
+        ? roster.filter((s) => isToFollowUp(s, lessonsOf.get(s.id) ?? [], now, noShowOpen.has(s.id)))
         : [],
       permits: roster.filter((s) => {
         if (!s.learnerPermitExpiration) return false;
@@ -102,7 +104,7 @@ export function useNeedsYou(today: string | null, lessonsQuery: UseQueryResult<{
       }),
       turning18: roster.filter((s) => needsTurning18Alert(s, today)),
     };
-  }, [roster, lessons, today]);
+  }, [roster, lessons, today, noShowAlerts]);
 
   const rows: NeedsYouRow[] = [];
 
@@ -165,8 +167,7 @@ export function useNeedsYou(today: string | null, lessonsQuery: UseQueryResult<{
 
   if (licenseAlerts.length > 0 && expired.length === 0) rows.push(licenseRow);
 
-  const noShowAlerts = noShows.data?.data ?? [];
-  if (noShowAlerts.length > 0) {
+  if (noShowAlerts && noShowAlerts.length > 0) {
     rows.push({
       key: 'no-shows',
       title: noShowAlerts.length === 1 ? 'No-show follow-up' : `${noShowAlerts.length} no-shows to follow up`,

@@ -386,6 +386,39 @@ describe('getNeedsAttentionReasons', () => {
   });
 });
 
+// Finish stays until the program is marked complete (docs/ARCHITECTURE.md §108).
+// Every single situation is in backend/src/__tests__/fixtures/nextStepCases.json.
+describe('all hours done and nothing on the calendar', () => {
+  const progress = (percentComplete: number, track = 'hours') => ({ track, percentComplete, lessonsCompleted: 3 }) as unknown as Student['progress'];
+  const allDone: Student = { ...BASE_STUDENT, activeEnrollment: BASE_ENROLLMENT, progress: progress(100), learnerPermitExpiration: daysAgo(30) };
+  const ended = (days: number, more: Lesson[] = []) => [lesson({ id: 'l1', date: daysAgo(days), status: 'completed' }), ...more];
+  const FINISH = { status: 'ready_to_book', displayStatus: 'All hours done', reason: 'Mark the program complete' };
+
+  it.each([0, 13, 14, 60, 61, 200])('%i days after the last lesson, with an expired permit: nothing to call about, never inactive', (days) => {
+    const lessons = ended(days, [lesson({ id: 'l2', date: daysAgo(Math.min(days, 3)), status: 'no_show' })]);
+    expect(computeStudentStatus(allDone, lessons, NOW, BASE_ENROLLMENT)).toEqual(FINISH);
+    expect(studentNeedsFollowup(allDone, lessons, NOW, BASE_ENROLLMENT)).toBe(false);
+    expect(getFollowupReason(allDone, lessons, NOW, BASE_ENROLLMENT)).toBe('Mark the program complete');
+    expect(getNeedsAttentionReasons(allDone, lessons, NOW, new Set())).toEqual([]);
+  });
+
+  it('a lesson of somebody else does not count, one of their own does', () => {
+    const theirs = lesson({ id: 'l3', studentId: 'student-2', date: daysFromNow(2), status: 'scheduled' });
+    expect(computeStudentStatus(allDone, ended(61, [theirs]), NOW, BASE_ENROLLMENT)).toEqual(FINISH);
+    expect(computeStudentStatus(allDone, ended(61, [{ ...theirs, studentId: 'student-1' }]), NOW, BASE_ENROLLMENT).displayStatus).toBe('Needs Attention');
+  });
+
+  it.each([['an hour short', progress(99)], ['an adult on the lessons track', progress(100, 'lessons')], ['no progress loaded', undefined]])('%s: as before', (_who, own) => {
+    const student = { ...allDone, learnerPermitExpiration: undefined, progress: own };
+    expect(computeStudentStatus(student, ended(14), NOW, BASE_ENROLLMENT).status).toBe('needs_attention');
+    expect(computeStudentStatus(student, ended(61), NOW, BASE_ENROLLMENT)).toMatchObject({ status: 'inactive', displayStatus: 'Inactive' });
+  });
+
+  it.each(['suspended', 'inactive', 'withdrawn'] as const)('a %s program: as before', (status) => {
+    expect(computeStudentStatus(allDone, ended(61), NOW, { ...BASE_ENROLLMENT, status }).status).toBe('inactive');
+  });
+});
+
 describe('getCloseOutLabel - Drop student (docs/ARCHITECTURE.md section 67)', () => {
   const closeOut = {
     id: 'co-1',

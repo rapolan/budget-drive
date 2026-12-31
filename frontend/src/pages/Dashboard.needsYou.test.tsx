@@ -161,6 +161,18 @@ describe('Needs you', () => {
     await waitFor(async () => expect(await rows()).toEqual([['1 student to follow up', 'Fay Forgotten']]));
   });
 
+  it('all hours done: not to follow up, whatever the last lesson or the permit; with a no-show follow-up they are, until it is dismissed (§108)', async () => {
+    const allDone = { ...forgotten, lifecycleStatus: 'active', progress: { ...underBooked.progress, hoursCompleted: 6, hoursToBook: 0, percentComplete: 100 }, learnerPermitExpiration: '2026-08-01' };
+    home.students = [student('Fay Finished', allDone), student('Nia Noshow', allDone)];
+    book(...['Fay Finished', 'Nia Noshow'].flatMap((name) => ['2026-05-01', '2026-08-03'].map((date) => lessonAt(name, '09:00', '11:00', { date, status: 'completed' }))));
+    book(lessonAt('Nia Noshow', '09:00', '11:00', { date: '2026-08-10', status: 'no_show' }));
+    home.noShows = [{ studentId: 's-Nia Noshow', studentName: 'Nia Noshow', noShowDate: '2026-08-10', notificationId: 'n1' }];
+    renderHome(<DashboardPage />);
+    await waitFor(async () => expect(await rows()).toEqual([['No-show follow-up', 'Nia Noshow'], ['1 student to follow up', 'Nia Noshow']]));
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss no-show alert' }));
+    expect(await screen.findByText('Nothing needs you right now')).toBeInTheDocument();
+  });
+
   it('several no-shows are followed up on the list, not dismissed from here', async () => {
     home.noShows = ['Jane', 'June', 'Jill'].map((studentName, i) => ({ studentId: `${i}`, studentName, noShowDate: '', notificationId: `n${i}` }));
     renderHome(<DashboardPage />);

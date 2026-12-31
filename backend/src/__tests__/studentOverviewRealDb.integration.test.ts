@@ -395,6 +395,14 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
     });
   });
 
+  it('"Follow up" has as many as Home counts, by the same table (nextStepCases.test.ts proves Home\'s side)', async () => {
+    if (!TEST_DATABASE_URL) return;
+    const home = nextStepCases.filter((c) => c.status === 'needs_attention' || (c.noShowAlert && c.status !== 'inactive')).map((c) => c.name);
+    const { counts } = await overview(table);
+    expect(counts.followUp).toBe(home.length);
+    expect((await everyPage(table, '&step=call', 100)).map((r) => r.fullName).sort()).toEqual([...home].sort());
+  });
+
   it('the reason carries its numbers, the next lesson its time and instructor, and a no-show its follow-up', async () => {
     if (!TEST_DATABASE_URL) return;
     const row = (name: string) => tableRows.get(name)!;
@@ -469,7 +477,9 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
         expect(filtered.counts.toBook, 'the counts stay the school’s while a filter is on').toBe(counts.toBook);
       }
       // A student can need a call, a lesson and a payment all at once.
-      expect(counts.toBook + counts.toPay! + counts.followUp).toBeGreaterThan(counts.groups.next);
+      const needing = new Set<string>();
+      for (const step of ['book', 'pay', 'call']) for (const r of await everyPage(big, `&step=${step}`, 100)) needing.add(r.id);
+      expect(counts.toBook + counts.toPay! + counts.followUp).toBeGreaterThan(needing.size);
       // "To pay" is any money owed, quiet students too.
       const owing = all.filter((r) => (r.balance as { owed: number }).owed > 0 || r.hasOutstandingFee);
       expect(counts.toPay).toBe(owing.length);

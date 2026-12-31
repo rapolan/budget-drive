@@ -4358,6 +4358,7 @@ It sets the pictures' day of 18 lessons with the school's clock in the morning, 
 
 **Automated, frontend:** `cd frontend && npx vitest run src/pages/Students nextStepCases` (also with `TZ=America/Los_Angeles`)
 
+- `studentNextStep.test.ts` (backend, no database): Finish on each of 400 days after the last lesson, and no later call from `nextCallOf`.
 - `Students.cards.test.tsx`: each button and color with its words, the Call panel, filters, sections, Show more, links from Home, List, the remembered view, roles, empty and failed, browsers in other time zones, focus. `Students.test.tsx`: every older action. `nextStepCases.test.ts`: the same cases against `computeStudentStatus`.
 
 **By hand** (local fake data, more than 50 active students):
@@ -4368,6 +4369,17 @@ It sets the pictures' day of 18 lessons with the school's clock in the morning, 
 5. Press **Finish**. **Pass looks like:** nothing happens until you confirm.
 6. Choose List, leave the page and come back. **Pass looks like:** still the list. On a phone there is no switch, only cards.
 7. Click anywhere else on a card, close the student. **Pass looks like:** the same place on the page.
+
+**Finish stays until the program is marked complete (fix/finish-stays)**
+
+`cd backend && TZ=UTC TEST_DATABASE_URL=... npx vitest run finishStays studentNextStep studentOverviewRealDb`, and `cd frontend && npx vitest run nextStepCases studentStatus Dashboard.needsYou`. The situations (13, 14, 60, 61 and 200 days; permit; cancelled; missed; owes; fee; missing details; another school; an hour short; an adult; suspended) are "all hours done ..." and the lines after it in `fixtures/nextStepCases.json`, for both sides. `finishStaysRealDb`: dismissing, "Mark as contacted", paying, marking complete and reopening through the routes, and the numbers against the lists.
+
+By hand, as the owner, with a 16-year-old who has a guardian, owes nothing and has 6 of 6 hours, the last lesson more than 60 days ago:
+1. Open Students. **Pass looks like:** the card is under "Next step", says "All hours done" in plain words, and the button is a green **Finish**. Not in "Quiet", not in "Follow up", also with an expired permit.
+2. Open Home. **Pass looks like:** the student is not under "to follow up", and the number there is the number on "Follow up" in Students.
+3. Press **Finish** and confirm. **Pass looks like:** gone from Active, listed under Completed.
+4. Reopen the program in the full record. **Pass looks like:** **Finish** is back.
+5. The same with a no-show follow-up open. **Pass looks like:** **Call**; after "Mark as contacted", **Finish**, and the message names no day.
 
 **"Mark as contacted" clears the notice (fix/contacted-clears-notice)**
 
