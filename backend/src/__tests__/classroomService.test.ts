@@ -79,8 +79,11 @@ describe('classroomService.createCohort', () => {
   it('creates a cohort with its 4 sessions, sorted by curriculum day', async () => {
     const { createCohort } = await import('../services/classroomService');
 
-    mockQuery
-      .mockResolvedValueOnce(queryResult([{ id: INSTRUCTOR_ID }])) // teacher check passes
+    mockQuery.mockResolvedValueOnce(queryResult([{ id: INSTRUCTOR_ID }])); // teacher check passes
+    // The class and its days, in one transaction.
+    resetMockClient();
+    mockClientQuery
+      .mockResolvedValueOnce(queryResult([])) // BEGIN
       .mockResolvedValueOnce(
         queryResult([{
           id: COHORT_ID, tenant_id: TENANT_ID, name: 'Fall Weekend',
@@ -92,7 +95,8 @@ describe('classroomService.createCohort', () => {
       .mockResolvedValueOnce(queryResult([{ id: 's1', tenant_id: TENANT_ID, cohort_id: COHORT_ID, curriculum_day: 1, session_date: '2026-10-03', start_time: '08:00', end_time: '14:00' }]))
       .mockResolvedValueOnce(queryResult([{ id: 's2', tenant_id: TENANT_ID, cohort_id: COHORT_ID, curriculum_day: 2, session_date: '2026-10-04', start_time: '08:00', end_time: '14:00' }]))
       .mockResolvedValueOnce(queryResult([{ id: 's3', tenant_id: TENANT_ID, cohort_id: COHORT_ID, curriculum_day: 3, session_date: '2026-10-10', start_time: '08:00', end_time: '14:00' }]))
-      .mockResolvedValueOnce(queryResult([{ id: 's4', tenant_id: TENANT_ID, cohort_id: COHORT_ID, curriculum_day: 4, session_date: '2026-10-11', start_time: '08:00', end_time: '14:00' }]));
+      .mockResolvedValueOnce(queryResult([{ id: 's4', tenant_id: TENANT_ID, cohort_id: COHORT_ID, curriculum_day: 4, session_date: '2026-10-11', start_time: '08:00', end_time: '14:00' }]))
+      .mockResolvedValueOnce(queryResult([])); // COMMIT
 
     const cohort = await createCohort(TENANT_ID, {
       name: 'Fall Weekend',

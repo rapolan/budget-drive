@@ -17,6 +17,8 @@ import { createLogger } from '../utils/logger';
 import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone, tenantLocalDateSql } from '../utils/tenantTime';
 import { calculateAge } from './studentProgressService';
+import { withTransaction } from './bookingLocks';
+import { isCalendarDate } from '../utils/studentDateRules';
 
 const logger = createLogger('ClassroomService');
 
@@ -47,6 +49,10 @@ function validateSessions(sessions: CreateCohortSessionInput[]): void {
   if (JSON.stringify(days) !== JSON.stringify([1, 2, 3, 4])) {
     throw new AppError('Cohort sessions must cover curriculum days 1, 2, 3, and 4 exactly once each', 400);
   }
+  const wrong = sessions.find((s) => !isCalendarDate(s.sessionDate));
+  if (wrong) {
+    throw new AppError(`Day ${wrong.curriculumDay} needs a real date (YYYY-MM-DD)`, 400);
+  }
 }
 
 export const createCohort = async (
@@ -71,31 +77,35 @@ export const createCohort = async (
     }
   }
 
-  const cohortResult = await query(
-    `INSERT INTO de_cohorts (tenant_id, name, teacher_instructor_id, capacity, created_by)
-     VALUES ($1, $2, $3, $4, $5)
-     RETURNING *`,
-    [tenantId, data.name, data.teacherInstructorId || null, data.capacity, userId || null]
-  );
-  const cohort = keysToCamel(cohortResult.rows[0]) as DeCohort;
-
-  const sessions: DeCohortSession[] = [];
-  for (const session of data.sessions) {
-    const sessionResult = await query(
-      `INSERT INTO de_cohort_sessions (tenant_id, cohort_id, curriculum_day, session_date, start_time, end_time)
-       VALUES ($1, $2, $3, $4, $5, $6)
+  // The class and its four days are saved together, or not at all.
+  const { cohort, sessions } = await withTransaction(async (db) => {
+    const cohortResult = await db.query(
+      `INSERT INTO de_cohorts (tenant_id, name, teacher_instructor_id, capacity, created_by)
+       VALUES ($1, $2, $3, $4, $5)
        RETURNING *`,
-      [
-        tenantId,
-        cohort.id,
-        session.curriculumDay,
-        session.sessionDate,
-        session.startTime || '08:00',
-        session.endTime || '14:00',
-      ]
+      [tenantId, data.name, data.teacherInstructorId || null, data.capacity, userId || null]
     );
-    sessions.push(keysToCamel(sessionResult.rows[0]) as DeCohortSession);
-  }
+    const cohort = keysToCamel(cohortResult.rows[0]) as DeCohort;
+
+    const sessions: DeCohortSession[] = [];
+    for (const session of data.sessions) {
+      const sessionResult = await db.query(
+        `INSERT INTO de_cohort_sessions (tenant_id, cohort_id, curriculum_day, session_date, start_time, end_time)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING *`,
+        [
+          tenantId,
+          cohort.id,
+          session.curriculumDay,
+          session.sessionDate,
+          session.startTime || '08:00',
+          session.endTime || '14:00',
+        ]
+      );
+      sessions.push(keysToCamel(sessionResult.rows[0]) as DeCohortSession);
+    }
+    return { cohort, sessions };
+  });
 
   sessions.sort((a, b) => a.curriculumDay - b.curriculumDay);
 
