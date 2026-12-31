@@ -690,6 +690,7 @@ The page never works out by itself who may be called: it offers the numbers it g
 | `/my/students/past` | Everyone ever assigned, today's students included: what History showed |
 | `/my/students/:id` | One student |
 
+- **Badges** (§122) are a card under the progress, on every width.
 - **From 1024px** a list has the student beside it (`side-by-side`, §115). At `/my/students` that is the first one, without changing the address.
 - **A student is found in what the lists have, and never asked for by id.** Not among today's students: the page asks for the list with history, as Past students does. Not there either: "This student isn't on your list". So the id of a colleague's student shows nothing, and the server isn't asked about it. If a list failed to load, the page says that instead.
 - **The requests are those of before,** plus `GET /lessons/instructor/:id`, the same one as Today and with the same query key.
@@ -4285,7 +4286,7 @@ Between 1024 and 1600px it shows 3 rows and "2 more", which opens the rest in pl
 - *The same place:* `useSamePlace` keeps in memory how far down the page was and which lines were open. It is used with Back, and with a link to Home from the page that was opened from Home. Any other way in starts at the top. Cleared when the browser changes hands (§101). Each page (by its address) has a memory of its own: what Students kept is never given to Payments, and a visit to Payments doesn't push it out (§115). What scrolls is `<main>`, or the part of the page marked `data-keeps-place`.
 - *Find a student* is `StudentSearch` with `screen`: the same box, rules and results, over the whole screen, in the part the on-screen keyboard leaves free (`visualViewport`).
 
-**Marking one after another** (`MarkLessons`, from Mark in To do): the lessons of the review queue, in its order, fixed when the panel opens. `MarkLessons` only decides which lesson is next; every step is `MarkLessonDialog` with `series`, so the confirmation, fee sentences and errors are the ones used everywhere.
+**Marking one after another** (`MarkLessons`, from Mark in To do): the lessons of the review queue, in its order, fixed when the panel opens. `MarkLessons` only decides which lesson is next; every step is `MarkLessonDialog` with `series`, so the confirmation, fee sentences and errors are the ones used everywhere. The badges they earned (§122) come together when the panel closes, never in between.
 
 - The panel stays; the confirmation takes the place of the buttons in it. The next lesson comes only after the server has answered.
 - The queue is read again when the panel opens and after every save. A lesson no longer in it is passed over with a line that says so. If the page didn't know yet, the server refuses the second mark (409, §107), the queue is read again, and it is passed over then.
@@ -4727,6 +4728,8 @@ The student as above, and with `useStudentParts` (`components/students/page/useS
 ### Layout
 
 From 1024px: a glass card with the name and three answers (next lesson, balance, who to call), then two columns with every part open. Below it: the three answers, then a row per part with a short answer. A row opens its part over the whole screen (`useBackCloses`), and the phone's Back closes it.
+
+**Badges** (§122): on a phone a card between the answers and the rows; from 1024px first in the right column. In Side by side the same with two columns, and with one right under the answers.
 
 On a phone "Take payment" and "Book a lesson" take the place of the usual bottom bar. A page asks for that with `PageBar` and `PageCorner` (`layout/pageBar.tsx`, `layout/pageFrame.ts`); the usual bar and avatar come back when the page goes. An archived student has neither button, so the usual bar stays.
 
@@ -5283,6 +5286,32 @@ Driver education has no driving hours and no warning: the Classroom page, the En
 **The lesson invite** worked out its total as hours / 2. It uses the school's standard lesson length now ("Lesson: 2 of 6" with 1-hour lessons). With 2-hour lessons the text is the same.
 
 The worksheet, the certificate checklist and the transcript add up our driving hours in their own queries (same lessons, same hours). Hours from another school stand beside them there (§123).
+
+### Badges: Mile One, Cali Cruiser, Golden Ticket (feat/student-badges)
+
+`computeStudentBadges`, beside `computeStudentProgress`, is the one rule. Before, the browser counted 1, 2 and 3 lessons for everybody, only in Full record.
+
+| | Counted in hours | Counted in lessons |
+|---|---|---|
+| Mile One | first driving lesson completed here | first driving lesson completed |
+| Cali Cruiser | half of the required hours done | second driving lesson completed |
+| Golden Ticket | all required hours done | program marked completed |
+
+- "Done" is `minutesDone`, which progress uses too: our drives (§121) and the hours from another school (§123). Hours or lessons is `progressTrackOf`, live, so somebody who turns 18 before finishing moves to the right column, with progress. For a program that is over it is as of that day: a later birthday takes nothing back.
+- Without required hours the last two come only with the program. A completed program has all three. One that was dropped, or a student who is archived, keeps what was earned, with nothing "to go".
+- **Nothing is stored.** Correct a lesson, and the badge follows.
+- **The day** is that of the lesson that earned it, or of completing. It is `null` when it can't be known: hours from elsewhere reached it by themselves, or their proof is dated after our lesson, so nobody knows which came first.
+- It is of the program progress shows (`getDisplayDriverTrainingEnrollmentsBatch`). Driver education only: an empty list.
+
+`GET /students/:id/badges` (`studentBadgeService`), for whoever may open the student: an instructor only their own (403), another school 404. Of each badge `badge`, `earned`, `earnedOn` and `toGo`: a number of lessons for the next one, `later`, `completion`, or `null`. Nothing else.
+
+**The moment.** Completing a lesson, a program, or a day in the Review Queue answers `badges` beside `data`, only when that request itself changed something and earned one: what there is now, less what there would be without it. A second press earns nothing. Each entry has the student's first name and `textTo`: under 18 the primary guardian, else the student (also without a birth date, §111), and `null` without a number. An instructor completes only their own lessons, and has these numbers with them (§28). It is worked out after the save; when that fails it is logged, and the save stands.
+
+**On the screen.** `Badges` (`components/badges/`) only draws what the server sends, and knows no role or page, so a student portal can use it. `BadgesCard` is the card on the pages (§28, §111); without badges, or when they don't load, there is no card. `BadgeMomentProvider`, above the pages, shows `BadgesEarnedWindow` once the window that did the marking has closed; whoever completes something calls `celebrate(answer)`. `useHoldBadges` keeps it away while lessons are marked one after another (§104).
+
+"Text Laura" is an `sms:` link with the words in it (`smsLink`): the person sends it from their own Messages. **The app sends nothing and saves nothing.** From 1024px there is also "Copy text". A badge is not the DMV certificate: no text here may say passed, licensed or certified.
+
+Pictures: [phone, before and after](screenshots/badges-phone-before-after.webp), [laptop, before and after](screenshots/badges-laptop-before-after.webp), [the moment on a phone](screenshots/badges-moment-phone.webp), [and on a laptop](screenshots/badges-moment-laptop.webp). Tests: TESTING.md §2.179.
 
 ---
 

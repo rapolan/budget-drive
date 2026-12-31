@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import type { ApiResponse, Lesson } from '@/types';
+import type { CanEarnBadges, ApiResponse, Lesson } from '@/types';
 
 export interface NoShowAlert {
   studentId: string;
@@ -72,7 +72,7 @@ export const dashboardApi = {
   },
 
   completeAllInDay: async (date: string) => {
-    const response = await apiClient.post<ApiResponse<Lesson[]>>(`/dashboard/review-queue/${date}/complete-all`, {});
+    const response = await apiClient.post<CanEarnBadges<Lesson[]>>(`/dashboard/review-queue/${date}/complete-all`, {});
     return response.data;
   },
 };

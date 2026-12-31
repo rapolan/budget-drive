@@ -3,6 +3,7 @@ import { Button } from '@/components/common/Button';
 import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
 import { windowChoice } from '@/components/common/windowLook';
 import { useAuth } from '@/contexts/AuthContext';
+import { useBadgeMoment } from '@/contexts/badgeMoment';
 import { useTenant } from '@/contexts/TenantContext';
 import { useLessonFees } from '@/hooks/useLessonFees';
 import { useLessonStatusActions, type MarkAction } from '@/hooks/useLessonStatusActions';
@@ -88,6 +89,7 @@ export const MarkLessonDialog: React.FC<MarkLessonDialogProps> = ({
 }) => {
   const { settings } = useTenant();
   const { markLesson, refreshLessons } = useLessonStatusActions();
+  const { celebrate } = useBadgeMoment();
   const [action, setAction] = useState(given);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -143,8 +145,9 @@ export const MarkLessonDialog: React.FC<MarkLessonDialogProps> = ({
     setSaving(true);
     setError(null);
     try {
-      await markLesson(chosen, lesson.id, correction, waivable ? waive : undefined);
+      const answer = await markLesson(chosen, lesson.id, correction, waivable ? waive : undefined);
       onMarked(lesson, chosen);
+      celebrate(answer);
     } catch (err) {
       setError(apiErrorMessage(err, "That didn't save. Check your connection and try again."));
       // Someone else may have marked it in the meantime.

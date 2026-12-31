@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FeeFlagForInstructor } from '@/api/feeFlags';
+import { BadgesEarnedWindow } from '@/components/badges/BadgesEarnedWindow';
 import { Ask } from '@/components/common/Ask';
 import { KeyboardShortcutsHelp } from '@/components/common/KeyboardShortcutsHelp';
 import { GuardianModal } from '@/components/guardians/GuardianModal';
@@ -320,6 +321,10 @@ const WINDOWS: Record<string, Case> = {
   'Lesson summary': {
     drawn: (close) => <LessonSummary item={{ lesson: lessonToday, student: 'Sam Student', instructor: 'Dana Kim', state: 'coming' } as unknown as HomeLesson} fallbackRef={nowhere} onClose={close} />,
     name: 'Lesson', says: ['Sam Student', 'Dana Kim', '9:00 AM to 11:00 AM'], justShows: true,
+  },
+  'Badges earned': {
+    drawn: (close) => <BadgesEarnedWindow all={[{ studentId: 's-sam', firstName: 'Sam', hoursRequired: 6, badges: [{ badge: 'golden_ticket', how: 'all_hours' }], textTo: { who: 'student', firstName: 'Sam', phone: '(555) 010-0001' } }]} onClose={close} />,
+    name: 'Lesson completed', says: ['The Golden Ticket', 'Sam finished all 6 hours.', 'Copy text', 'Text Sam'], justShows: true, cancel: 'Done',
   },
   'Mark fees paid': {
     before: () => { school.answers['GET /students/s-sam/fee-flags'] = [feeFlag(50, { payee: 'instructor' })]; school.rows = [row('Sam Student', { id: 's-sam', hasOutstandingFee: true, outstandingFeeAmount: '50.00' })]; },

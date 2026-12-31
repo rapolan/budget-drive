@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { enrollmentsApi } from '@/api';
 import { Button } from '@/components/common/Button';
 import { ShortHoursWarning } from '@/components/students/ShortHoursWarning';
+import { useBadgeMoment } from '@/contexts/badgeMoment';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import type { ShortHours } from '@/utils/drivingHours';
@@ -21,11 +22,13 @@ export const FinishDialog: React.FC<{
   onDone: () => void;
 }> = ({ name, enrollmentId, program, short, fallbackRef, onClose, onDone }) => {
   const queryClient = useQueryClient();
+  const { celebrate } = useBadgeMoment();
   const complete = useMutation({
     mutationFn: () => enrollmentsApi.complete(enrollmentId),
-    onSuccess: async () => {
+    onSuccess: async (answer) => {
       await queryClient.invalidateQueries({ queryKey: ['students'] });
       onDone();
+      celebrate(answer);
     },
   });
   const sendOnce = useSendOnce();

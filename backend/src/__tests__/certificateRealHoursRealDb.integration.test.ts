@@ -560,7 +560,10 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: certificates and completions w
         const s = await seed([{ minutes: 60 }], {}, person());
         await pool.query(`UPDATE lessons SET notes = 'Ferret lesson', pickup_address = 'Moose Court' WHERE id = $1`, [s.lessonIds[0]]);
         await elsewhere(s, 60, { school_name: 'Pelican Academy' });
-        answers.push((await complete(s)).text);
+        // What it earned stands beside the enrollment, with whom to text (§122), and holds no more than that.
+        const { badges, ...completed } = (await complete(s)).body;
+        expect(badges).toEqual([{ studentId: s.studentId, firstName: 'Zebra', hoursRequired: 6, badges: expect.any(Array), textTo: { who: 'student', firstName: 'Zebra', phone: '555-7391' } }]);
+        answers.push(JSON.stringify(completed));
         const first = await issue(s);
         const second = await voidIt(first.body.data.id, form());
         answers.push(first.text, second.text, (await voidIt(second.body.data.replacement.id, null)).text);
@@ -631,7 +634,8 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: certificates and completions w
       const c = (id: string) => stored('certificates', id);
       const r = (id: string) => stored('approval_requests', id);
 
-      expect(expectStatus(await complete(s), 200)).toEqual({ success: true, data: await e(), message: 'Enrollment marked complete' });
+      // The badges it earned are the one thing beside it (§122).
+      expect(expectStatus(await complete(s), 200)).toEqual({ success: true, data: await e(), badges: expect.any(Array), message: 'Enrollment marked complete' });
       expect(expectStatus(await complete(s), 200)).toEqual({ success: true, data: await e(), message: 'Already marked complete' });
       const issued = expectStatus(await issue(s), 201);
       expect(issued).toEqual({ success: true, data: await c(issued.data.id), message: 'Certificate recorded' });

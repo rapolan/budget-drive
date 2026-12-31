@@ -88,6 +88,7 @@ O A S - -  GET /api/v1/payments/who-owes-you
 O A S V -  GET /api/v1/search/people
 O A S V I  GET /api/v1/students
 O A S V I  GET /api/v1/students/:id
+O A S V I  GET /api/v1/students/:id/badges
 O A - - -  GET /api/v1/students/:id/close-out
 O A S V I  GET /api/v1/students/:id/enrollments
 O A S V I  GET /api/v1/students/:id/guardians

@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import type { Enrollment, ApiResponse, ProgramType, Student, PaymentArrangement, PaymentStatus, ProofKind } from '@/types';
+import type { Enrollment, CanEarnBadges, ApiResponse, ProgramType, Student, PaymentArrangement, PaymentStatus, ProofKind } from '@/types';
 
 export interface CreateEnrollmentInput {
   programType: ProgramType;
@@ -83,7 +83,7 @@ export const enrollmentsApi = {
   },
 
   complete: async (id: string, completionReason?: string) => {
-    const response = await apiClient.post<ApiResponse<Enrollment>>(`/enrollments/${id}/complete`, { completionReason });
+    const response = await apiClient.post<CanEarnBadges<Enrollment>>(`/enrollments/${id}/complete`, { completionReason });
     return response.data;
   },
 

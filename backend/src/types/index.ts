@@ -349,6 +349,35 @@ export interface StudentProgress {
   needsDateOfBirth: boolean;
 }
 
+/** One of a student's three badges (docs/ARCHITECTURE.md §122): all the server says about it. */
+export interface StudentBadge {
+  badge: 'mile_one' | 'cali_cruiser' | 'golden_ticket';
+  earned: boolean;
+  /** The school's day, YYYY-MM-DD. null: not earned, or it can't be known. */
+  earnedOn: string | null;
+  /**
+   * Of the next one the number of lessons; `completion`: with the program, not
+   * with lessons; `later`: after the next one. null: earned, or the program is over.
+   */
+  toGo: number | 'completion' | 'later' | null;
+}
+
+export interface EarnedBadge {
+  badge: StudentBadge['badge'];
+  how: 'first_lesson' | 'second_lesson' | 'half_hours' | 'all_hours' | 'program';
+}
+
+/** What marking a lesson or a program completed earned: `badges` beside `data` in that answer, and only when there are any. */
+export interface BadgesEarned {
+  studentId: string;
+  firstName: string;
+  /** null when the program isn't counted in hours. */
+  hoursRequired: number | null;
+  badges: EarnedBadge[];
+  /** null: nobody to text, or no number. */
+  textTo: { who: 'student' | 'guardian'; firstName: string | null; phone: string } | null;
+}
+
 export interface Student {
   id: string;
   tenantId: string;

@@ -141,6 +141,13 @@ router.get(
   studentController.getOverviewOfStudent
 );
 
+router.get(
+  '/students/:id/badges',
+  validateUUID('id'),
+  anyRole,
+  studentController.getStudentBadges
+);
+
 // Update student
 router.put(
   '/students/:id',

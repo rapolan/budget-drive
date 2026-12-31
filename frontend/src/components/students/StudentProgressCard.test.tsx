@@ -65,7 +65,7 @@ describe('StudentProgressCard', () => {
     expect(screen.queryByText(/0%/)).not.toBeInTheDocument();
   });
 
-  it('shows the same three achievement badges for a lessons-track (adult) student', () => {
+  it('shows the badges it is given, and nothing about them without any', () => {
     render(
       <StudentProgressCard elsewhere={[]} today="2026-12-24"
         student={makeStudent({
@@ -78,14 +78,17 @@ describe('StudentProgressCard', () => {
           needsDateOfBirth: false,
         })}
         lessons={[]}
+        badges={[{ badge: 'mile_one', earned: true, earnedOn: '2026-12-09', toGo: null }, { badge: 'cali_cruiser', earned: false, earnedOn: null, toGo: 1 }, { badge: 'golden_ticket', earned: false, earnedOn: null, toGo: 'completion' }]}
       />
     );
 
     expect(screen.getByText('2 of 3 lessons (67%)')).toBeInTheDocument();
-    expect(screen.getByText('Achievement Badges')).toBeInTheDocument();
-    expect(screen.getByText('Mile One')).toBeInTheDocument();
-    expect(screen.getByText('Cali Cruiser')).toBeInTheDocument();
-    expect(screen.getByText('The Golden Ticket')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Badges' })).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    expect(screen.getByText('Mile One, earned December 9')).toBeInTheDocument();
+    cleanup();
+    render(<StudentProgressCard elsewhere={[]} today="2026-12-24" student={makeStudent({ track: 'lessons', lessonsCompleted: 2, displayLabel: '', percentComplete: 0, needsDateOfBirth: false })} lessons={[]} />);
+    expect(screen.queryByRole('heading', { name: 'Badges' })).toBeNull();
   });
 
   it('a minor: the hours, the lessons line under the bar, and what California requires', () => {

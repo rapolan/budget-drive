@@ -27,6 +27,8 @@ import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/Glas
 import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { Button } from '@/components/common/Button';
 import { NumberInput } from '@/components/common/NumberInput';
+import { useStudentBadges } from '@/hooks/useStudentBadges';
+import { useBadgeMoment } from '@/contexts/badgeMoment';
 import { useTenant } from '@/contexts/TenantContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { formatPhoneNumber } from '@/utils/phoneFormat';
@@ -836,12 +838,15 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
 
   // No reason on the complete path (item 1) - enrollmentsApi.complete's
   // reason parameter is optional; only reopen/withdraw require one.
+  const { celebrate } = useBadgeMoment();
+  const { data: badges } = useStudentBadges(student?.id ?? '', activeTab === 'progress' && Boolean(student?.progress));
   const sendCompleteOnce = useSendOnce();
   const completeMutation = useMutation({
     mutationFn: () => enrollmentsApi.complete(student!.activeEnrollment!.id),
-    onSuccess: () => {
+    onSuccess: (answer) => {
       queryClient.invalidateQueries({ queryKey: ['students'] });
       onClose();
+      celebrate(answer);
     },
   });
 
@@ -977,9 +982,10 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   // reason parameter is optional; only reopen/withdraw require one.
   const completeEnrollmentMutation = useMutation({
     mutationFn: ({ id }: { id: string }) => enrollmentsApi.complete(id),
-    onSuccess: () => {
+    onSuccess: (answer) => {
       invalidateEnrollmentQueries();
       setCompletingEnrollmentId(null);
+      celebrate(answer);
     },
   });
   const completeEnrollmentIsDobRequired = apiErrorCode(completeEnrollmentMutation.error) === 'DOB_REQUIRED';
@@ -2905,7 +2911,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
           {/* Progress Tab */}
           {activeTab === 'progress' && isEditing && student && (
             <WindowCard className="space-y-6">
-              <StudentProgressCard student={student} lessons={studentLessons} elsewhere={entriesOf(student, enrollments)} today={tenantNow?.today ?? ''} />
+              <StudentProgressCard student={student} lessons={studentLessons} elsewhere={entriesOf(student, enrollments)} today={tenantNow?.today ?? ''} badges={badges} />
 
               {/* Turning-18 admin actions - only shown when the student is
                   under-booked to finish on the hours track past 18 */}

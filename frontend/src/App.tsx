@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { BadgeMomentProvider } from './contexts/BadgeMomentContext';
 import { TenantProvider, useTenant } from '@/contexts/TenantContext';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { lastPersonHere, onHandOver } from '@/api/tabSession';
@@ -96,7 +97,7 @@ const AuthenticatedApp: React.FC<{ children: React.ReactNode }> = ({ children })
   if (!isAuthenticated) return <>{children}</>;
   // Keyed by person: going straight from one to another (signing up while
   // signed in) must not keep the last one's school settings.
-  return <TenantProvider key={user?.id}>{children}</TenantProvider>;
+  return <TenantProvider key={user?.id}><BadgeMomentProvider>{children}</BadgeMomentProvider></TenantProvider>;
 };
 
 // Redirects to the dashboard when a feature flag is off - unlike the

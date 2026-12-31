@@ -20,8 +20,8 @@
  * another school (§123) count as hours done and never as lessons.
  */
 
-import { Student, Enrollment, Lesson, StudentProgress } from '../types';
-import { DEFAULT_TENANT_TIMEZONE, tenantToday, parseTenantDateOnly } from '../utils/tenantTime';
+import { Student, Enrollment, Lesson, StudentProgress, StudentBadge } from '../types';
+import { DEFAULT_TENANT_TIMEZONE, tenantToday, parseTenantDateOnly, zonedWallClockToUtc } from '../utils/tenantTime';
 import { countsAsDriving } from '../utils/drivingLessons';
 
 export type { ProgressTrack, StudentProgress } from '../types';
@@ -103,16 +103,23 @@ export const minutesIn = (drives: ProgressLessonInput[], status: Lesson['status'
 /**
  * What a program that isn't completed is counted in. A persisted track override
  * pins it regardless of age. Otherwise it comes live from the age; a missing
- * date of birth means hours.
+ * date of birth means hours. `reference`: as of then, for a program that is over.
  */
 export function progressTrackOf(
   student: Pick<Student, 'dateOfBirth'> & Pick<Enrollment, 'trackOverride'>,
-  timezone: string = DEFAULT_TENANT_TIMEZONE
+  timezone: string = DEFAULT_TENANT_TIMEZONE,
+  reference?: Date
 ): 'hours' | 'lessons' {
   if (student.trackOverride === 'hours' || student.trackOverride === 'lessons') return student.trackOverride;
-  const age = calculateAge(student.dateOfBirth, timezone);
+  const age = calculateAge(student.dateOfBirth, timezone, reference);
   return age === null || age < 18 ? 'hours' : 'lessons';
 }
+
+/**
+ * Every minute that counts as done is added up here, and only here: our own
+ * lessons, and what was driven at another school.
+ */
+const minutesDone = (drives: ProgressLessonInput[], minutesElsewhere: number): number => minutesIn(drives, 'completed') + minutesElsewhere;
 
 export function computeStudentProgress(
   student: ProgressStudentInput & ElsewhereInput,
@@ -137,9 +144,7 @@ export function computeStudentProgress(
   const lessons = allLessons.filter(l => countsAsDriving(l.lessonType));
 
   if (progressTrackOf(student, timezone) === 'hours') {
-    // Every hour that counts as done is added up here, and only here: our own
-    // lessons, and what was driven at another school.
-    const done = minutesIn(lessons, 'completed') + student.minutesElsewhere;
+    const done = minutesDone(lessons, student.minutesElsewhere);
     const scheduled = minutesIn(lessons, 'scheduled');
     // A numeric column too. Missing or 0: nothing to reach, so never done by itself.
     const hoursRequired = Number(student.hoursRequired) || 0;
@@ -194,6 +199,91 @@ export function computeStudentProgress(
     percentComplete: lessonsPercent,
     needsDateOfBirth,
   };
+}
+
+type BadgeLessonInput = ProgressLessonInput & {
+  /** The school's own day, YYYY-MM-DD, and its time on that day. */
+  date: string;
+  startTime: string;
+};
+
+type BadgeStudentInput = ProgressStudentInput & {
+  /** The hours from another school that count (§123), with the date on their proof. */
+  elsewhere: { minutes: number; provedOn: string }[];
+  /** The program is over: completed, dropped or archived. */
+  ended: boolean;
+  /** The school's day of that, when it is known. */
+  endedOn: string | null;
+};
+
+/**
+ * THE rule for the three badges (docs/ARCHITECTURE.md §122). Nothing is stored:
+ * they follow the records. What counts as done is what progress counts, and so
+ * is whether a program is counted in hours or in lessons; for one that is over
+ * as it was on that day, so a birthday later on takes nothing back.
+ *
+ * `earnedOn` is null when it can't be known, never a guess.
+ */
+export function computeStudentBadges(
+  student: BadgeStudentInput,
+  allLessons: BadgeLessonInput[],
+  standardLessonLengthMinutes: number = 120,
+  timezone: string = DEFAULT_TENANT_TIMEZONE
+): StudentBadge[] {
+  const drives = allLessons
+    .filter(l => countsAsDriving(l.lessonType) && l.status === 'completed')
+    .sort((a, b) => `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`));
+  const asOf = student.ended && student.endedOn ? zonedWallClockToUtc(student.endedOn, '12:00', timezone) : undefined;
+  const inHours = progressTrackOf(student, timezone, asOf) === 'hours';
+  const required = inHours ? minutesOf(Number(student.hoursRequired) || 0) : 0;
+  const elsewhere = student.elsewhere.reduce((sum, e) => sum + e.minutes, 0);
+  const done = minutesDone(drives, elsewhere);
+
+  /** The first day on which the lessons up to then, with these hours from elsewhere, come to `minutes`. */
+  const dayOf = (minutes: number, elsewhereOn: (day: string) => number): string | null =>
+    drives.find((drive, i) => minutesDone(drives.slice(0, i + 1), elsewhereOn(drive.date)) >= minutes)?.date ?? null;
+
+  /** The day a lesson brought it to `minutes`; null while it isn't there. */
+  const byHours = (minutes: number): { on: string | null } | null => {
+    if (required === 0 || done < minutes) return null;
+    // Hours from elsewhere were driven by the date on their proof; when before
+    // that, nobody knows. So the day is known only if it is the same with all of
+    // them from the start and with each from its proof. Reached by them alone: no
+    // lesson of ours earned it.
+    const earliest = elsewhere >= minutes ? null : dayOf(minutes, () => elsewhere);
+    const latest = dayOf(minutes, day => student.elsewhere.reduce((sum, e) => sum + (e.provedOn <= day ? e.minutes : 0), 0));
+    return { on: earliest === latest ? earliest : null };
+  };
+  const byLessons = (n: number): { on: string | null } | null => (drives.length >= n ? { on: drives[n - 1].date } : null);
+
+  const reached: Record<StudentBadge['badge'], { on: string | null } | null> = {
+    mile_one: byLessons(1),
+    cali_cruiser: inHours ? byHours(required / 2) : byLessons(2),
+    golden_ticket: byHours(required),
+  };
+  const lessonsToGo = (minutes: number): number => lessonsFor(Math.max(0, minutes - done), standardLessonLengthMinutes);
+  const allDriven = required > 0 && done >= required;
+  /** What the next one still needs. */
+  const missing: Record<StudentBadge['badge'], StudentBadge['toGo']> = {
+    // With all the hours done elsewhere there is no lesson to come.
+    mile_one: allDriven ? 'later' : 1,
+    cali_cruiser: !inHours ? 2 - drives.length : required > 0 ? lessonsToGo(required / 2) : 'completion',
+    golden_ticket: required > 0 ? lessonsToGo(required) : 'completion',
+  };
+
+  const names: StudentBadge['badge'][] = ['mile_one', 'cali_cruiser', 'golden_ticket'];
+  const next = names.find(name => !reached[name]);
+  return names.map((badge): StudentBadge => {
+    const when = reached[badge];
+    if (student.completed) {
+      // Completing gives what the lessons hadn't yet; a lesson after it changes no date.
+      const after = when?.on && student.endedOn && when.on > student.endedOn;
+      return { badge, earned: true, earnedOn: when && !after ? when.on : student.endedOn, toGo: null };
+    }
+    if (when) return { badge, earned: true, earnedOn: when.on, toGo: null };
+    const toGo = student.ended ? null : badge === next || missing[badge] === 'completion' ? missing[badge] : 'later';
+    return { badge, earned: false, earnedOn: null, toGo };
+  });
 }
 
 function round2(n: number): number {

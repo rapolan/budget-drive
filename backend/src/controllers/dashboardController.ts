@@ -7,6 +7,7 @@ import { asyncHandler } from '../middleware/errorHandler';
 import { getTenantId } from '../middleware/tenantContext';
 import * as dashboardService from '../services/dashboardService';
 import * as notificationService from '../services/notificationService';
+import { badgesEarnedByLesson, mergeEarned } from '../services/studentBadgeService';
 import * as lessonService from '../services/lessonService';
 
 /**
@@ -96,13 +97,18 @@ export const completeAllInDay = asyncHandler(async (req: Request, res: Response)
   const day = days.find(d => d.date === date);
 
   const completed = [];
-  for (const lesson of day?.lessons ?? []) {
-    completed.push(await lessonService.completeLesson(lesson.id, tenantId, userId));
+  const earned = [];
+  for (const { id } of day?.lessons ?? []) {
+    const { lesson, changed } = await lessonService.completeLessonOnce(id, tenantId, userId);
+    completed.push(lesson);
+    if (changed) earned.push(...(await badgesEarnedByLesson(tenantId, lesson)));
   }
+  const badges = mergeEarned(earned);
 
   res.json({
     success: true,
     data: completed,
+    ...(badges.length > 0 && { badges }),
     message: `${completed.length} lesson(s) marked as completed`,
   });
 });

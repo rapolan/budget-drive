@@ -1868,13 +1868,14 @@ async function decideFee(db: Queryable, tenantId: string, lessonId: string, deci
   }
 }
 
-export const completeLesson = async (
+/** `changed: false`: it was completed already, and nothing was written. */
+export const completeLessonOnce = async (
   id: string,
   tenantId: string,
   userId?: string,
   allowCorrection = false,
   waiveFeeAs?: Actor
-): Promise<Lesson> => {
+): Promise<{ lesson: Lesson; changed: boolean }> => {
   logger.info('Completing lesson', { tenantId, lessonId: id, allowCorrection });
 
   try {
@@ -1898,13 +1899,13 @@ export const completeLesson = async (
       await logLessonMarked(db, tenantId, userId, from, saved);
       return marked;
     });
-    if (!changed) return lesson;
+    if (!changed) return { lesson, changed };
 
     logger.info('Lesson completed successfully', { tenantId, lessonId: id });
     triggerGoogleCalendarSync(lesson.id, lesson.instructorId, tenantId);
     triggerStudentCalendarResync(tenantId, lesson.studentId);
 
-    return lesson;
+    return { lesson, changed };
   } catch (error) {
     logger.error('Failed to complete lesson', error as Error, {
       tenantId,
@@ -1913,6 +1914,8 @@ export const completeLesson = async (
     throw error;
   }
 };
+
+export const completeLesson = async (...args: Parameters<typeof completeLessonOnce>): Promise<Lesson> => (await completeLessonOnce(...args)).lesson;
 
 export const noShowLesson = async (
   id: string,

@@ -4,6 +4,7 @@ import { CheckCircle2, UserX, XCircle, ClipboardCheck } from 'lucide-react';
 import { dashboardApi, lessonsApi } from '@/api';
 import type { ReviewQueueDay, ReviewQueueLesson } from '@/api/dashboard';
 import { BackButton, Button, EmptyState, LoadingSpinner, PageHeader } from '@/components/common';
+import { useBadgeMoment } from '@/contexts/badgeMoment';
 import { formatShortDate, format12Hour } from '@/utils/timeFormat';
 
 /**
@@ -24,11 +25,18 @@ export const ReviewQueuePage: React.FC = () => {
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ['dashboard', 'review-queue'] });
     queryClient.invalidateQueries({ queryKey: ['lessons'] });
+    // Their progress and badges.
+    queryClient.invalidateQueries({ queryKey: ['students'] });
+  };
+  const { celebrate } = useBadgeMoment();
+  const completed = (answer: Parameters<typeof celebrate>[0]) => {
+    invalidate();
+    celebrate(answer);
   };
 
   const completeMutation = useMutation({
     mutationFn: (id: string) => lessonsApi.complete(id),
-    onSuccess: invalidate,
+    onSuccess: completed,
   });
   const noShowMutation = useMutation({
     mutationFn: (id: string) => lessonsApi.noShow(id),
@@ -40,7 +48,7 @@ export const ReviewQueuePage: React.FC = () => {
   });
   const completeAllMutation = useMutation({
     mutationFn: (date: string) => dashboardApi.completeAllInDay(date),
-    onSuccess: invalidate,
+    onSuccess: completed,
   });
 
   const anyActionPending =
