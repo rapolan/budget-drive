@@ -90,6 +90,7 @@ describe('instructor ownership checks on /api/v1/lessons', () => {
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: LESSON_ID, tenant_id: TENANT_ID, instructor_id: INSTRUCTOR_A, status: 'completed', student_id: 'student-1' }])
     );
+    mockQuery.mockResolvedValue(queryResult([])); // badges, and how the student stands with them (§28)
 
     const res = await request(app)
       .post(`/api/v1/lessons/${LESSON_ID}/complete`)
@@ -121,7 +122,7 @@ describe('instructor ownership checks on /api/v1/lessons', () => {
     );
     // Who to call about them (§28): the school's time zone again, then nobody.
     mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, timezone: 'America/Los_Angeles' }]));
-    mockQuery.mockResolvedValueOnce(queryResult([]));
+    mockQuery.mockResolvedValue(queryResult([]));
 
     const res = await request(app)
       .get(`/api/v1/lessons/instructor/${INSTRUCTOR_A}`)

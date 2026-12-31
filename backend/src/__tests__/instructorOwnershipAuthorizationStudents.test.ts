@@ -38,7 +38,9 @@ describe('instructor ownership checks on /api/v1/students', () => {
     const { default: app } = await import('../app');
     const token = signToken('user-1', 'instructor', INSTRUCTOR_A);
 
-    // getStudentsByInstructor's SELECT
+    // Who is theirs, by a booked lesson (§28), the school's time zone, then the students
+    mockQuery.mockResolvedValueOnce(queryResult([{ id: 'student-1', booked: true, last_lesson: null, active: true }]));
+    mockQuery.mockResolvedValueOnce(queryResult([{ tenant_id: TENANT_ID, timezone: 'America/Los_Angeles' }]));
     mockQuery.mockResolvedValueOnce(
       queryResult([{ id: 'student-1', tenant_id: TENANT_ID, full_name: 'Jane Doe' }])
     );

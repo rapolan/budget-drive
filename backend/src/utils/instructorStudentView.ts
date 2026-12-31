@@ -8,38 +8,25 @@
  * SHOW: name, phone, pickup address (the home address only when it is the
  * pickup address), permit status and expiry, whether they are a minor,
  * the primary guardian's name and phone, training progress, the last
- * completed lesson's after-lesson note, and each enrollment's program and
- * status (who it is assigned to, for the instructor's own checks).
+ * completed lesson's after-lesson note, each enrollment's program and status,
+ * and the day of the last lesson with this instructor.
  *
  * HIDE: email, date of birth, the home address (when pickup is elsewhere),
  * the permit number, students.notes (the office's note), emergency
  * contacts, and all money (payment summary, balance, fees, prices,
  * payment arrangements).
  *
- * Only for the instructor's ASSIGNED students - the controllers refuse
- * anyone else's with 403 before this runs. Of a student who isn't theirs they
- * get two things, for a lesson they teach (§28): who to call
- * (lessonContactForInstructor), and the last note and the hours
- * (lessonTrainingForInstructor).
+ * Only for the instructor's own students, by the lessons they teach
+ * (services/instructorStudents.ts, §28) - the controllers refuse anyone
+ * else's with 403 before this runs. More than 90 days after the last lesson
+ * the phone number, pickup address, permit and guardian are left out. With a
+ * lesson they teach come who to call (lessonContactForInstructor), and the
+ * last note and the hours (lessonTrainingForInstructor).
  */
 
 import type { Student, StudentProgress } from '../types';
 import { calculateAge } from '../services/studentProgressService';
 import { tenantToday } from './tenantTime';
-
-/**
- * Is this instructor assigned to the student - at least one of the
- * student's enrollments names them (assignedInstructorId lives on
- * enrollments, Constraint A/D). An instructor membership not linked to an
- * instructor record is assigned to no one.
- */
-export function isAssignedInstructor(
-  student: { enrollments?: { assignedInstructorId: string | null }[] },
-  instructorId: string | undefined
-): boolean {
-  if (!instructorId) return false;
-  return student.enrollments?.some((e) => e.assignedInstructorId === instructorId) ?? false;
-}
 
 /** The same 30-day "expiring" window as the dashboard's Permits Expiring tile. */
 export const PERMIT_EXPIRING_WITHIN_DAYS = 30;
@@ -70,14 +57,19 @@ export interface InstructorStudentView {
   lastName: string | null;
   phone: string | null;
   pickupAddress: InstructorPickupAddress | null;
-  permitStatus: PermitStatus;
+  permitStatus: PermitStatus | null; // null = contactOpen is false
   permitExpiration: string | null; // YYYY-MM-DD
   isMinor: boolean | null; // null = no date of birth on file
   primaryGuardian: { firstName: string | null; lastName: string | null; phone: string | null } | null;
   progress: StudentProgress | null;
   activeEnrollment: { id: string; programType: string; status: string } | null;
   enrollments: InstructorEnrollmentView[];
+  /** Of a past student only this instructor's own. */
   lastLessonNote: { date: string; note: string } | null;
+  /** YYYY-MM-DD of the last driving lesson this instructor taught them. */
+  lastLessonWithYou: string | null;
+  /** false: phone, pickupAddress, permit and primaryGuardian are null because the last lesson is too long ago. */
+  contactOpen: boolean;
 }
 
 /**
@@ -127,22 +119,24 @@ function pickupAddressFor(student: Student): InstructorPickupAddress | null {
 export function studentForInstructor(
   student: Student,
   timezone: string,
-  lastLesson: { date: string; instructorNote: string | null } | undefined
+  lastLesson: { date: string; instructorNote: string | null } | undefined,
+  standing: { lastLesson: string | null; contact: boolean }
 ): InstructorStudentView {
   const today = tenantToday(timezone);
   const permitExpiration = dateOnly(student.learnerPermitExpiration);
   const age = calculateAge(student.dateOfBirth, timezone);
-  const guardian = student.primaryGuardian;
+  const { contact } = standing;
+  const guardian = contact ? student.primaryGuardian : null;
 
   return {
     id: student.id,
     fullName: student.fullName,
     firstName: student.firstName,
     lastName: student.lastName,
-    phone: student.phone,
-    pickupAddress: pickupAddressFor(student),
-    permitStatus: permitStatusFor(permitExpiration, today),
-    permitExpiration,
+    phone: contact ? student.phone : null,
+    pickupAddress: contact ? pickupAddressFor(student) : null,
+    permitStatus: contact ? permitStatusFor(permitExpiration, today) : null,
+    permitExpiration: contact ? permitExpiration : null,
     isMinor: age === null ? null : age < 18,
     primaryGuardian: guardian
       ? { firstName: guardian.firstName, lastName: guardian.lastName, phone: guardian.phone }
@@ -160,6 +154,8 @@ export function studentForInstructor(
       lastLesson && lastLesson.instructorNote
         ? { date: lastLesson.date, note: lastLesson.instructorNote }
         : null,
+    lastLessonWithYou: standing.lastLesson,
+    contactOpen: contact,
   };
 }
 

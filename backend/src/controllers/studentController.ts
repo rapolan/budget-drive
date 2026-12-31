@@ -17,6 +17,7 @@ import * as closeOutService from '../services/closeOutService';
 import * as approvalService from '../services/approvalService';
 import { actorFrom } from './approvalController';
 import * as lessonService from '../services/lessonService';
+import { getStandingOf, getStudentsOnList, type InstructorStanding } from '../services/instructorStudents';
 import { getTenantSettings } from '../services/tenantService';
 import { getTenantId } from '../middleware/tenantContext';
 import { AppError } from '../middleware/errorHandler';
@@ -26,7 +27,6 @@ import {
   studentForInstructor,
   enrollmentForInstructor,
   guardianForInstructor,
-  isAssignedInstructor,
   type InstructorStudentView,
 } from '../utils/instructorStudentView';
 import type { Student } from '../types';
@@ -35,28 +35,47 @@ import type { Student } from '../types';
  * Students as an instructor sees them (docs/ARCHITECTURE.md §72): the
  * whitelisted view in utils/instructorStudentView.ts - name, phone, pickup
  * address, permit status, minor, guardian name and phone, progress and the
- * last lesson's after-lesson note. No email, date of birth, home address
+ * last lesson's after-lesson note. Of a past student (§28) the note is their
+ * own, and the contact only while the last lesson is recent. No email, date of birth, home address
  * (unless it is the pickup), permit number, office note or money, at any
  * depth. Every instructor read below goes through this one function.
  */
-async function studentsForInstructor(tenantId: string, students: Student[]): Promise<InstructorStudentView[]> {
-  if (students.length === 0) return [];
+async function studentsForInstructor(
+  tenantId: string,
+  instructorId: string | undefined,
+  students: Student[],
+  standings: ReadonlyMap<string, InstructorStanding>
+): Promise<InstructorStudentView[]> {
+  if (students.length === 0 || !instructorId) return [];
+  const idsOn = (list: 'now' | 'past') => students.filter((s) => standings.get(s.id)?.list === list).map((s) => s.id);
   // The list reads (My Students) carry no guardian - fetch the primary one
   // in one batch for just those rows; the single-student read has it.
   const missingGuardian = students.filter((s) => s.primaryGuardian === undefined).map((s) => s.id);
-  const [settings, notes, guardians] = await Promise.all([
+  const [settings, latestNotes, ownNotes, guardians] = await Promise.all([
     getTenantSettings(tenantId),
-    lessonService.getLatestCompletedLessonNotes(tenantId, students.map((s) => s.id)),
+    lessonService.getLatestCompletedLessonNotes(tenantId, idsOn('now')),
+    lessonService.getLatestCompletedLessonNotes(tenantId, idsOn('past'), instructorId),
     studentGuardianService.getGuardiansForStudentsBatch(missingGuardian, tenantId),
   ]);
   const timezone = resolveTenantTimezone(settings?.timezone);
-  return students.map((student) => {
+  return students.flatMap((student) => {
+    const standing = standings.get(student.id);
+    // On neither list: nothing about them may be sent.
+    if (!standing?.list) return [];
     const withGuardian =
       student.primaryGuardian === undefined
         ? ({ ...student, primaryGuardian: guardians.get(student.id) ?? null } as Student)
         : student;
-    return studentForInstructor(withGuardian, timezone, notes.get(student.id));
+    const notes = standing.list === 'now' ? latestNotes : ownNotes;
+    return [studentForInstructor(withGuardian, timezone, notes.get(student.id), standing)];
   });
+}
+
+/** The caller's own student, on either list (§28); 403 for anyone else's. */
+async function requireOwnStudent(tenantId: string, instructorId: string | undefined, studentId: string): Promise<InstructorStanding> {
+  const standing = await getStandingOf(tenantId, instructorId, studentId);
+  if (!standing) throw new AppError('Access denied: You can only view your own students', 403);
+  return standing;
 }
 
 const LIFECYCLE_FILTERS =['active', 'dropped', 'completed', 'archived'] as const;
@@ -84,10 +103,8 @@ export const getAllStudents = asyncHandler(async (req: Request, res: Response) =
   // instructor record has no students - it must never fall through to the
   // whole school's list (with balances) below.
   if (req.user?.role === 'instructor') {
-    const students = req.user.instructorId
-      ? await studentService.getStudentsByInstructor(tenantId, req.user.instructorId)
-      : [];
-    const safeStudents = await studentsForInstructor(tenantId, students);
+    const { students, standings } = await getStudentsOnList(tenantId, req.user.instructorId, 'now');
+    const safeStudents = await studentsForInstructor(tenantId, req.user.instructorId, students, standings);
     res.json({
       success: true,
       data: safeStudents,
@@ -147,13 +164,13 @@ export const getStudentOverview = asyncHandler(async (req: Request, res: Respons
     throw new AppError('Access denied: money is not shown to instructors', 403);
   }
 
-  const { rows, total, counts } = await studentOverviewService.getStudentOverview(
+  const { rows, total, counts, standings } = await studentOverviewService.getStudentOverview(
     tenantId,
     { status, step, program, only, group, sort, page, limit },
     overviewViewer(req)
   );
   const students = rows.map((r) => r.student);
-  const shown = isInstructor ? await studentsForInstructor(tenantId, students) : students;
+  const shown = isInstructor ? await studentsForInstructor(tenantId, req.user?.instructorId, students, standings) : students;
 
   res.json({
     success: true,
@@ -191,7 +208,9 @@ export const getOverviewOfStudent = asyncHandler(async (req: Request, res: Respo
   if (!row) {
     throw new AppError('Student not found', 404);
   }
-  const [student] = isInstructor ? await studentsForInstructor(tenantId, [row.student]) : [row.student];
+  const [student] = isInstructor
+    ? await studentsForInstructor(tenantId, req.user?.instructorId, [row.student], row.standings)
+    : [row.student];
 
   res.json({ success: true, data: { ...student, ...row.step } });
 });
@@ -220,20 +239,11 @@ export const getStudent = asyncHandler(async (req: Request, res: Response) => {
     return;
   }
 
-  // Enforce access control: instructors can only view students with at
-  // least one enrollment assigned to them (assignedInstructorId moved from
-  // students to enrollments - Constraint A/D, a program attribute).
-  if (req.user?.role === 'instructor' && !isAssignedInstructor(student, req.user.instructorId)) {
-    res.status(403).json({
-      success: false,
-      error: 'Access denied: You can only view your own assigned students',
-    });
-    return;
-  }
-
-  // An instructor gets the whitelisted view - no money, no personal fields (§72).
+  // An instructor opens only their own students, by the lessons they teach
+  // (§28), and gets the whitelisted view - no money, no personal fields (§72).
   if (req.user?.role === 'instructor') {
-    const [safe] = await studentsForInstructor(tenantId, [student]);
+    const standing = await requireOwnStudent(tenantId, req.user.instructorId, id);
+    const [safe] = await studentsForInstructor(tenantId, req.user.instructorId, [student], new Map([[id, standing]]));
     res.json({
       success: true,
       data: safe,
@@ -260,9 +270,7 @@ export const getStudentBadges = asyncHandler(async (req: Request, res: Response)
   if (req.user?.role === 'instructor') {
     const student = await studentService.getStudentById(id, tenantId);
     if (!student) throw new AppError('Student not found', 404);
-    if (!isAssignedInstructor(student, req.user.instructorId)) {
-      throw new AppError('Access denied: You can only view your own assigned students', 403);
-    }
+    await requireOwnStudent(tenantId, req.user.instructorId, id);
   }
   const badges = await studentBadgeService.getStudentBadges(tenantId, id);
   if (!badges) throw new AppError('Student not found', 404);
@@ -369,7 +377,9 @@ export const deleteStudent = asyncHandler(async (req: Request, res: Response) =>
 
 /**
  * @route   GET /api/v1/students/instructor/:instructorId
- * @desc    Get students assigned to an instructor
+ * @desc    An instructor gets their Students, or with ?includeHistory=true
+ *          their Past students, by the lessons they teach (§28). The office
+ *          gets the students assigned to that instructor, unchanged.
  * @access  Private
  */
 export const getStudentsByInstructor = asyncHandler(async (req: Request, res: Response) => {
@@ -380,24 +390,23 @@ export const getStudentsByInstructor = asyncHandler(async (req: Request, res: Re
   if (req.user?.role === 'instructor' && instructorId !== req.user?.instructorId) {
     res.status(403).json({
       success: false,
-      error: 'Access denied: You can only view your own assigned students',
+      error: 'Access denied: You can only view your own students',
     });
     return;
   }
 
-  const students = await studentService.getStudentsByInstructor(tenantId, instructorId, includeHistory);
-
-  // An instructor gets the whitelisted view (§72). Shaped here rather than
-  // in the service, since an admin calling this same endpoint (e.g. viewing
-  // another instructor's roster) still needs the full record.
-  const safeStudents = req.user?.role === 'instructor'
-    ? await studentsForInstructor(tenantId, students)
-    : students;
+  let shown: InstructorStudentView[] | Student[];
+  if (req.user?.role === 'instructor') {
+    const { students, standings } = await getStudentsOnList(tenantId, instructorId, includeHistory ? 'past' : 'now');
+    shown = await studentsForInstructor(tenantId, instructorId, students, standings);
+  } else {
+    shown = await studentService.getStudentsByInstructor(tenantId, instructorId, includeHistory);
+  }
 
   res.json({
     success: true,
-    data: safeStudents,
-    count: safeStudents.length,
+    data: shown,
+    count: shown.length,
   });
 });
 
@@ -410,16 +419,15 @@ export const getGuardiansForStudent = asyncHandler(async (req: Request, res: Res
   const tenantId = getTenantId(req);
   const { id } = req.params;
 
-  // Instructors: only their own assigned students' guardians (same 403 as
-  // GET /students/:id). Another school's student id is 404 for an
+  // Instructors: only their own students' guardians (same 403 as
+  // GET /students/:id), and only while they may have the contact (§28). Another school's student id is 404 for an
   // instructor; for everyone else the read is unchanged (tenant-scoped in
   // the service).
   if (req.user?.role === 'instructor') {
     const student = await studentService.getStudentById(id, tenantId);
     if (!student) throw new AppError('Student not found', 404);
-    if (!isAssignedInstructor(student, req.user.instructorId)) {
-      throw new AppError('Access denied: You can only view your own assigned students', 403);
-    }
+    const { contact } = await requireOwnStudent(tenantId, req.user.instructorId, id);
+    if (!contact) throw new AppError('More than 90 days ago. Ask the office for contact details.', 403);
   }
 
   const guardians = await studentGuardianService.getGuardiansForStudent(id, tenantId);
@@ -513,7 +521,7 @@ export const updateGuardianRelationship = asyncHandler(async (req: Request, res:
 /**
  * @route   GET /api/v1/students/:id/enrollments
  * @desc    Get every program enrollment for a student
- * @access  Private (instructors: assigned students only, without money)
+ * @access  Private (instructors: their own students only, without money)
  */
 export const getEnrollmentsForStudent = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = getTenantId(req);
@@ -525,12 +533,10 @@ export const getEnrollmentsForStudent = asyncHandler(async (req: Request, res: R
     throw new AppError('Student not found', 404);
   }
 
-  // Instructors: only their own assigned students (same 403 as
+  // Instructors: only their own students (same 403 as
   // GET /students/:id), and never any money.
   const isInstructor = req.user?.role === 'instructor';
-  if (isInstructor && !isAssignedInstructor(student, req.user?.instructorId)) {
-    throw new AppError('Access denied: You can only view your own assigned students', 403);
-  }
+  if (isInstructor) await requireOwnStudent(tenantId, req.user?.instructorId, id);
 
   const enrollments = await enrollmentService.getEnrollmentsForStudent(id, tenantId, student);
 

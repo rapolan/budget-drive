@@ -1,8 +1,9 @@
 import type { SchoolClock } from '@/hooks/useSchoolClock';
 import type { InstructorStudent, Lesson } from '@/types';
-import { lessonsLine, lessonsWords } from './drivingHours';
+import { lessonsDone, lessonsLine, lessonsWords } from './drivingHours';
 import { dayOf, hoursOf, inOrder, stateNow } from './instructorDay';
-import { COMPLETED, fullDayWords, lessonPanelRing, lessonWords, type Ring } from './studentCards';
+import { notCounted } from './lessonKind';
+import { COMPLETED, dayWords, fullDayWords, lessonPanelRing, lessonWords, type Ring } from './studentCards';
 import { addCalendarDays, format12Hour, formatCalendarDate } from './timeFormat';
 
 /**
@@ -39,13 +40,21 @@ export function nextWords(lesson: Lesson, clock: SchoolClock & { today: string }
 
 export const NO_LESSON = 'No lesson with you booked';
 
-/** The ring, and beside it what is done and to go. */
-export function progressWords(progress: InstructorStudent['progress']): { ring: Ring; line: string } {
+/** Of a past student: "Last lesson with you Dec 12". The day never breaks over two lines. */
+export const lastWithYou = ({ lastLessonWithYou }: InstructorStudent, today: string): string | null =>
+  lastLessonWithYou ? `Last lesson with you ${dayWords(lastLessonWithYou, today).replace(/ /g, '\u00a0')}` : null;
+
+/** The driving lessons this instructor taught the student, newest first. */
+export const taughtLessons = (lessons: Lesson[], studentId: string): Lesson[] =>
+  lessons.filter((lesson) => lesson.studentId === studentId && lesson.status === 'completed' && !notCounted(lesson)).sort((a, b) => inOrder(b, a));
+
+/** The ring, and beside it what is done and to go. Of a past student nothing is "to go" with this instructor. */
+export function progressWords(progress: InstructorStudent['progress'], past = false): { ring: Ring; line: string } {
   if (!progress) return { ring: { text: '–', spoken: 'No program', filled: 0, done: false }, line: 'No active enrollment' };
   if (progress.track === 'completed') return { ring: COMPLETED, line: 'Completed' };
   const ring = lessonPanelRing(progress);
   if (!ring) return { ring: { text: '0', unit: 'done', spoken: 'No lessons done', filled: 0, done: false }, line: 'No lessons booked' };
-  if (progress.track === 'hours') return { ring, line: lessonsLine(progress) };
+  if (progress.track === 'hours') return { ring, line: past ? lessonsDone(progress.lessonsCompleted ?? 0, progress.hoursElsewhere) : lessonsLine(progress) };
   // An adult has no number of lessons to reach (§122): what counts here is what was booked, a no-show too, so nothing is "to go".
   return { ring, line: `${progress.lessonsCompleted ?? 0} of ${lessonsWords(progress.lessonsRequired ?? 0)} done` };
 }

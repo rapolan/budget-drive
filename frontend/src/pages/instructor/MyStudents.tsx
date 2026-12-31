@@ -12,22 +12,22 @@ import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useMyFeeFlags, useMyFeeFlagsByStudent } from '@/hooks/useMyFeeFlagsByStudent';
 import { useSchoolClock } from '@/hooks/useSchoolClock';
 import type { InstructorStudent } from '@/types';
-import { nextLessons, nextWords, NO_LESSON } from '@/utils/instructorStudents';
+import { lastWithYou, nextLessons, nextWords, NO_LESSON, taughtLessons } from '@/utils/instructorStudents';
 
 const LIST = '/my/students';
 const PAST_LIST = '/my/students/past';
 
 /** In the history with a page that was opened from a list. */
 interface From {
-  /** From the list with everyone, now or before. */
+  /** From the past students. */
   past?: boolean;
   /** The place before this one is that list. */
   fromList?: boolean;
 }
 
 /**
- * An instructor's own students (docs/ARCHITECTURE.md §28): /my/students, /my/students/past
- * with everyone ever assigned to them, and /my/students/:id. From 1024px a list
+ * An instructor's own students, by the lessons they teach (docs/ARCHITECTURE.md §28):
+ * /my/students, /my/students/past with the others of the last 12 months, and /my/students/:id. From 1024px a list
  * has the student beside it. A student is found in what the lists have from the
  * server (§72) and never asked for by id: another instructor's can't be opened.
  */
@@ -85,7 +85,22 @@ export const InstructorMyStudentsPage: React.FC = () => {
   const toList = () => (from.fromList ? navigate(-1) : navigate(past ? PAST_LIST : LIST, { replace: true }));
 
   const student = (back?: React.ReactNode) => {
-    if (open) return <OneStudent key={open.id} student={open} next={nextOf(open, true, isNow(open))} fees={feesByStudent.get(open.id)} today={today ?? ''} back={back} />;
+    if (open) {
+      const isPast = !isNow(open);
+      return (
+        <OneStudent
+          key={open.id}
+          student={open}
+          past={isPast}
+          next={nextOf(open, true, !isPast) ?? (isPast && today ? lastWithYou(open, today) : null)}
+          lessons={lessons.data?.data && taughtLessons(lessons.data.data, open.id)}
+          onRetryLessons={lessons.isError ? () => void lessons.refetch() : undefined}
+          fees={feesByStudent.get(open.id)}
+          today={today ?? ''}
+          back={back}
+        />
+      );
+    }
     const said = failed ? (
       <LoadError what="This student" onRetry={() => void failed.refetch()} />
     ) : instructorId && (!now || !history.data || history.isFetching) ? (
@@ -121,8 +136,7 @@ export const InstructorMyStudentsPage: React.FC = () => {
             </div>
           )
         }
-        // What History showed had no lessons in it.
-        nextOf={(s) => (past ? null : nextOf(s, false, true))}
+        nextOf={(s) => (past ? today && lastWithYou(s, today) : nextOf(s, false, true))}
         fees={fees}
         today={today ?? ''}
         linkState={{ past, fromList: !studentId } satisfies From}

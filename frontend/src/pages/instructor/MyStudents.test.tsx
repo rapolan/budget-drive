@@ -37,7 +37,7 @@ const lessonsOf = (done: number, booked: number): StudentProgress => ({
 
 const student = (more: Partial<InstructorStudent> = {}): InstructorStudent => ({
   id: 'mia', fullName: 'Mia Torres', firstName: 'Mia', lastName: 'Torres', phone: '5556031111', pickupAddress: null, permitStatus: 'none', permitExpiration: null,
-  isMinor: true, primaryGuardian: { firstName: 'Rosa', lastName: 'Torres', phone: '5556032222' }, progress: hours(), lastLessonNote: null,
+  isMinor: true, primaryGuardian: { firstName: 'Rosa', lastName: 'Torres', phone: '5556032222' }, progress: hours(), lastLessonNote: null, lastLessonWithYou: '2026-12-01', contactOpen: true,
   activeEnrollment: { id: 'e-1', programType: 'driver_training', status: 'active' }, enrollments: [], ...more,
 });
 const adult = (more: Partial<InstructorStudent> = {}) =>
@@ -56,9 +56,9 @@ const getLessons = vi.mocked(lessonsApi.getByInstructor);
 const getFees = vi.mocked(feeFlagsApi.getForInstructor);
 const paidToMe = vi.mocked(feeFlagsApi.paidToMe);
 
-/** `past`: what History gets on top of the active ones. */
+/** `past`: the past students, none of whom is among the active ones. */
 function server({ active = [student()], past = [], lessons = [], fees = [] }: { active?: InstructorStudent[]; past?: InstructorStudent[]; lessons?: Lesson[]; fees?: FeeFlagForInstructor[] } = {}) {
-  getStudents.mockImplementation(async (_id, options) => ({ success: true, data: options?.includeHistory ? [...active, ...past] : active }));
+  getStudents.mockImplementation(async (_id, options) => ({ success: true, data: options?.includeHistory ? past : active }));
   getLessons.mockResolvedValue({ success: true, data: lessons } as never);
   getFees.mockResolvedValue({ success: true, data: fees } as never);
 }
@@ -176,14 +176,14 @@ describe('Students: the list', () => {
   it('nobody: says so, and Past students is still there', async () => {
     server({ active: [] });
     open();
-    expect(await screen.findByText('No students are assigned to you right now.')).toBeInTheDocument();
+    expect(await screen.findByText('No students right now. Students show here when a lesson with you is booked.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Past students' })).toBeInTheDocument();
   });
 
   it('a sign-in without an instructor record asks for nobody', async () => {
     auth.instructorId = undefined;
     open();
-    expect(await screen.findByText('No students are assigned to you right now.')).toBeInTheDocument();
+    expect(await screen.findByText('No students right now. Students show here when a lesson with you is booked.')).toBeInTheDocument();
     expect(getStudents).not.toHaveBeenCalled();
   });
 
@@ -218,16 +218,22 @@ describe('Students: the list', () => {
 describe('Past students', () => {
   const ruby = student({ id: 'ruby', fullName: 'Ruby Sandoval', progress: { track: 'completed', displayLabel: 'Completed', percentComplete: 100, needsDateOfBirth: false }, activeEnrollment: { id: 'e-9', programType: 'driver_training', status: 'completed' } });
 
-  it('opens what History had: everybody it gets, asked for in the same way, without a word about lessons', async () => {
-    server({ past: [ruby], lessons: [lesson()] });
+  it('says what it shows, each with the last lesson, and Call only where there is contact', async () => {
+    const ella = student({ id: 'ella', fullName: 'Ella Shaw', phone: null, primaryGuardian: null, permitStatus: null, progress: ruby.progress, lastLessonWithYou: '2026-09-01', contactOpen: false });
+    const finn = student({ id: 'finn', fullName: 'Finn Doyle', phone: null, primaryGuardian: null, permitStatus: null, lastLessonWithYou: '2025-12-20', contactOpen: false });
+    server({ past: [ruby, ella, finn], lessons: [lesson()] });
     open();
     fireEvent.click(await screen.findByRole('link', { name: 'Past students' }));
     expect(await heading('Past students')).toHaveFocus();
-    expect(await heading('All students so far 2', 2)).toBeInTheDocument();
+    expect(screen.getByText('Your lessons of the last 12 months. For older ones, ask the office.')).toBeInTheDocument();
     expect(where()).toBe('/my/students/past');
     expect(getStudents).toHaveBeenLastCalledWith(INSTRUCTOR_ID, { includeHistory: true });
-    expect(words(await row('Ruby Sandoval'))).toContain('Completed');
-    expect(words(await row('Mia Torres'))).not.toMatch(/PM|lesson with you/);
+    expect(words(await row('Ruby Sandoval'))).toContain('CompletedLast lesson with you Dec 1Call');
+    expect(words(await row('Ella Shaw'))).toMatch(/CompletedLast lesson with you Sep 1$/);
+    // Nothing is "to go" with this instructor, and another year is said.
+    expect(words(await row('Finn Doyle'))).toMatch(/1 lesson doneLast lesson with you Dec 20, 2025$/);
+    // In the order of the server.
+    expect(within(screen.getByRole('region', { name: 'Your past students' })).getAllByRole('link').map((l) => l.textContent)).toEqual(['Ruby Sandoval', 'Ella Shaw', 'Finn Doyle']);
   });
 
   it('goes back to the list, and the focus to the link', async () => {
@@ -245,7 +251,8 @@ describe('Past students', () => {
     await heading('Ruby Sandoval');
     expect(where()).toBe('/my/students/ruby');
     expect(screen.getByText('Behind the wheel, completed')).toBeInTheDocument();
-    // Not of somebody who isn't their student now.
+    // Of somebody who isn't their student now: the last lesson, not the next one.
+    expect(screen.getByText('Last lesson with you Dec 1')).toBeInTheDocument();
     expect(screen.queryByText('No lesson with you booked')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     await heading('Past students');
@@ -254,7 +261,7 @@ describe('Past students', () => {
   it('nobody yet, and a failure', async () => {
     server({ active: [] });
     open('/my/students/past');
-    expect(await screen.findByText('No students yet.')).toBeInTheDocument();
+    expect(await screen.findByText('No past students yet.')).toBeInTheDocument();
     cleanup();
     getStudents.mockImplementation(async (_id, options) => {
       if (options?.includeHistory) throw new Error('500');
@@ -281,7 +288,7 @@ describe('One student', () => {
     const page = within(screen.getByRole('region', { name: 'Mia Torres' }));
     expect(page.getByText('Under 18')).toBeInTheDocument();
     expect(page.getByRole('img', { name: '2 of 6 driving hours' })).toBeInTheDocument();
-    expect(page.getByText(/1 lesson done, 2.to.go/)).toBeInTheDocument();
+    expect(page.getByText(current ? /^1 lesson done, 2.to.go$/ : /^1 lesson done$/)).toBeInTheDocument();
     expect(page.getByText('(555) 603-1111')).toBeInTheDocument();
     expect(page.getByRole('link', { name: 'Call Mia' })).toHaveAttribute('href', 'tel:5556031111');
     expect(page.getAllByText('Guardian, Rosa Torres')).not.toHaveLength(0);
@@ -291,7 +298,7 @@ describe('One student', () => {
     expect(page.getByText(address)).toBeInTheDocument();
     expect(page.getByRole('link', { name: `Directions to ${address}` })).toHaveAttribute('href', `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`);
     expect(page.getByText('Valid until Jun 1, 2027')).toBeInTheDocument();
-    const note = page.getByRole('region', { name: 'Last note' });
+    const note = page.getByRole('region', { name: current ? 'Last note' : 'Your last note' });
     expect(note).toHaveTextContent('Dec 1Work on left turns');
     const owes = await waitFor(() => page.getByText('Owes you $50'));
     expect(owes.parentElement).toHaveTextContent(/^Owes you \$50Late cancel, Dec 3$/);
@@ -312,7 +319,7 @@ describe('One student', () => {
   });
 
   it('leaves out what is not known: phone, guardian, pickup, note, fees', async () => {
-    server({ active: [adult({ phone: null })] });
+    server({ active: [adult({ phone: null, lastLessonWithYou: null })] });
     open('/my/students/jordan');
     await heading('Jordan Vance');
     expect(screen.getAllByRole('term').map((t) => t.textContent)).toEqual(['Permit']);
@@ -388,6 +395,65 @@ describe('One student', () => {
     expect(where()).toBe('/my/students');
   });
 
+  it('more than 90 days ago: the message in place of the contact, and the rest of the page', async () => {
+    const ella = student({
+      id: 'ella', fullName: 'Ella Shaw', phone: null, primaryGuardian: null, permitStatus: null, contactOpen: false, lastLessonWithYou: '2026-09-01',
+      lastLessonNote: { date: '2026-09-01', note: 'Ready for the test.' }, activeEnrollment: { id: 'e', programType: 'driver_training', status: 'completed' },
+    });
+    server({ active: [], past: [ella], lessons: [lesson({ studentId: 'ella', status: 'completed', date: '2026-09-01', startTime: '09:00', duration: 120 })] });
+    open('/my/students/ella');
+    await heading('Ella Shaw');
+    expect(await screen.findByText('More than 90 days ago. Ask the office for contact details.')).toBeInTheDocument();
+    expect(screen.queryAllByRole('term')).toEqual([]);
+    expect(screen.queryByText(/Under 18|Permit|Not on file/)).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(await screen.findByRole('region', { name: 'Lessons with you' })).toHaveTextContent('Sep 1, 9:00 AM2 hours');
+    expect(screen.getByRole('region', { name: 'Your last note' })).toHaveTextContent('Sep 1Ready for the test.');
+  });
+
+  describe('Lessons with you', () => {
+    const done = (id: string, date: string, more: Partial<Lesson> = {}) => lesson({ id, date, status: 'completed', startTime: '09:00', duration: 120, ...more } as never);
+    const card = () => screen.findByRole('region', { name: 'Lessons with you' });
+    const listed = async () => within(await card()).getAllByRole('listitem').map((li) => li.textContent);
+
+    it('only completed driving lessons of this student, newest first', async () => {
+      server({
+        lessons: [
+          done('a', '2026-11-20', { duration: 90 }), done('b', '2026-12-01', { startTime: '13:30' }), done('c', '2025-12-15', { duration: 60 }),
+          done('x', '2026-11-21', { studentId: 'someone' }), done('y', '2026-11-22', { countsAsDriving: false }), done('z', '2026-11-23', { status: 'no_show' }), done('w', '2026-11-24', { status: 'cancelled' }), lesson(),
+        ],
+      });
+      open('/my/students/mia');
+      expect(await listed()).toEqual(['Dec 1, 1:30 PM2 hours', 'Nov 20, 9:00 AM1.5 hours', 'Dec 15, 2025, 9:00 AM1 hour']);
+      expect(screen.queryByRole('button', { name: 'All lessons' })).toBeNull();
+    });
+
+    it('the latest five, then all of them, and back', async () => {
+      server({ lessons: Array.from({ length: 7 }, (_, i) => done(`l${i}`, `2026-11-0${i + 1}`)) });
+      open('/my/students/mia');
+      expect(await listed()).toHaveLength(5);
+      fireEvent.click(screen.getByRole('button', { name: 'All lessons' }));
+      expect(await listed()).toHaveLength(7);
+      fireEvent.click(screen.getByRole('button', { name: 'Fewer lessons' }));
+      expect((await listed())[0]).toBe('Nov 7, 9:00 AM2 hours');
+      expect(await listed()).toHaveLength(5);
+    });
+
+    it('none yet: no card; not loaded: says so and tries again', async () => {
+      server({ active: [student({ lastLessonWithYou: null })], lessons: [lesson()] });
+      open('/my/students/mia');
+      await screen.findByText(/^Next: today/);
+      expect(screen.queryByRole('region', { name: 'Lessons with you' })).toBeNull();
+      cleanup();
+      server({ lessons: [done('a', '2026-12-01')] });
+      getLessons.mockRejectedValueOnce(new Error('500'));
+      open('/my/students/mia');
+      expect(await within(await card()).findByRole('alert')).toHaveTextContent("Your lessons didn't load.");
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await waitFor(async () => expect(await listed()).toEqual(['Dec 1, 9:00 AM2 hours']));
+    });
+  });
+
   it('a failure is not "not on your list"', async () => {
     getStudents.mockRejectedValueOnce(new Error('500'));
     open('/my/students/mia');
@@ -434,7 +500,7 @@ describe('On a laptop: the student beside the list', () => {
   it('nobody: only the list', async () => {
     server({ active: [] });
     open();
-    await screen.findByText('No students are assigned to you right now.');
+    await screen.findByText('No students right now. Students show here when a lesson with you is booked.');
     expect(screen.queryByText(/isn't on your list/)).toBeNull();
   });
 });

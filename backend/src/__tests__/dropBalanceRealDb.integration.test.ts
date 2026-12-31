@@ -817,9 +817,12 @@ describe('real-Postgres: Drop student + Balance box (§67)', () => {
     await pool.query('UPDATE user_tenant_memberships SET instructor_id = $1 WHERE user_id = $2 AND tenant_id = $3', [
       s.instructor, s.instructorUser, s.tid,
     ]);
-    await pool.query('UPDATE enrollments SET assigned_instructor_id = $1 WHERE student_id = $2 AND tenant_id = $3', [
-      s.instructor, studentId, s.tid,
-    ]);
+    // Taught by them lately, so one of their past students (§28).
+    await pool.query(
+      `INSERT INTO lessons (tenant_id, enrollment_id, instructor_id, lesson_type, date, start_time, end_time, duration, cost, status)
+       SELECT tenant_id, id, $1, 'behind_wheel', CURRENT_DATE - 10, '07:00', '08:00', 60, 0, 'completed' FROM enrollments WHERE student_id = $2 AND tenant_id = $3`,
+      [s.instructor, studentId, s.tid]
+    );
     return { s, studentId };
   }
 
@@ -867,7 +870,7 @@ describe('real-Postgres: Drop student + Balance box (§67)', () => {
     expect(staffRes.status).toBe(200);
     expect(staffRes.body.data.balance).toMatchObject({ credit: 200, hasMoneyHistory: true });
 
-    // Instructor assigned to the student: the record opens, with no money anywhere in it.
+    // The instructor who taught them: the record opens, with no money anywhere in it.
     const instructorRes = await request(app).get(`/api/v1/students/${studentId}`).set('Authorization', as(s.instructorUser, 'instructor'));
     expect(instructorRes.status).toBe(200);
     // §72: the instructor's whitelisted view - the dropped enrollment shows

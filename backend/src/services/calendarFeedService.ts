@@ -596,8 +596,8 @@ export const generateICSFeed = async (
 
   // Add each lesson as an event - content (title/description/location/
   // instants) comes from the shared buildLessonEventContent builder above,
-  // so this stays byte-identical to what the Google Calendar sync write
-  // path pushes for the same lesson; only ICS-specific escaping/UID/
+  // so this stays what the Google Calendar sync write path pushes for the
+  // same lesson (but for the contact below); only ICS-specific escaping/UID/
   // STATUS formatting happens here.
   // Guardians, progress and the previous note for every lesson at once
   // (three queries for the whole feed, never one per lesson).
@@ -608,7 +608,14 @@ export const generateICSFeed = async (
     timezone
   );
   for (const lesson of events) {
-    const content = buildLessonEventContent(lesson, timezone);
+    // A cancelled lesson and a no-show come without the student's contact, as
+    // everywhere an instructor reads them (docs/ARCHITECTURE.md §28).
+    const content = buildLessonEventContent(
+      lesson.status === 'scheduled' || lesson.status === 'completed'
+        ? lesson
+        : { ...lesson, student_phone: null, guardians: [], emergency_contact_phone: null, pickup_address: null, notes: null },
+      timezone
+    );
 
     // The SAME uid is kept for a cancelled lesson (not omitted, not a new
     // id) - this is what lets a subscribed client match the existing event

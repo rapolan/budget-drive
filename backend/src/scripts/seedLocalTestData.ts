@@ -274,6 +274,25 @@ async function main(): Promise<void> {
   await minorStudent('Theo', 'Grant', yearsAgo(18, 10));
   log('Behind-the-wheel students: lessons today, ready to book, no guardian, no-show fee, cancelled + completed lessons, certificate, withdrawn, permit expiring, turning 18');
 
+  // ============ AN INSTRUCTOR'S PAST STUDENTS (docs/ARCHITECTURE.md §28) ============
+  // By the lessons Marcus Webb (A) taught: lately and finished (with contact),
+  // more than 90 days ago (no contact), more than 12 months ago (on no list).
+  const marcusUser = (await query(`SELECT id FROM users WHERE email = 'marcus.webb@example.com'`)).rows[0].id as string;
+  const taughtByA = async (studentId: string, offset: number, note: string) => {
+    const l = await book(studentId, offset, { instructors: [INSTRUCTOR_A], cost: 0 });
+    if (!l) return;
+    await lessonService.completeLesson(l.id, SCHOOL_A_ID, adminId);
+    await lessonService.writeInstructorNote(l.id, SCHOOL_A_ID, { userId: marcusUser, instructorId: INSTRUCTOR_A }, note);
+  };
+  const lena = await minorStudent('Lena', 'Ortega', yearsAgo(17));
+  await taughtByA(lena.student.id, -60, 'Calm in traffic. Practise parallel parking.');
+  await enrollmentService.markEnrollmentCompleted(await enrollmentOf(lena.student.id, 'driver_training'), SCHOOL_A_ID, {}, adminId);
+  const milo = await minorStudent('Milo', 'Hart', yearsAgo(16));
+  await taughtByA(milo.student.id, -130, 'Good freeway merge.');
+  const nina = await adultStudent('Nina', 'Flores', 22);
+  await taughtByA(nina.id, -400, 'More than a year ago.');
+  log('Past students of Marcus Webb: Lena Ortega (with contact), Milo Hart (more than 90 days ago), Nina Flores (more than 12 months ago, on no list)');
+
   // ============ DROPPED STUDENTS (docs/ARCHITECTURE.md §67) ============
   // Dropped through the real drop (closeOutService), with the preview's own
   // figures as the expected values - exactly what the Drop dialog sends.

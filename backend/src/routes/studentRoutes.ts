@@ -27,11 +27,11 @@ router.use(requireTenantContext);
 
 // Every route below names who may call it (docs/ARCHITECTURE.md §69) - deny
 // by default: studentRoutePermissions.test.ts fails CI for a /students route
-// without a requireRole rule. Instructors see only their own assigned
-// students, never money, and change no student, guardian, enrollment,
+// without a requireRole rule. Instructors see only their own students
+// (by the lessons they teach, §28), never money, and change no student, guardian, enrollment,
 // archive or fee record:
 //   anyRole       - every role; the controller narrows an instructor to
-//                   their own assigned students and strips money.
+//                   their own students and strips money.
 //   notInstructor - reads: owner/admin/staff/viewer; an instructor gets 403
 //                   before any handler runs.
 //   officeWrite   - writes: owner/admin/staff only. Viewer is read-only

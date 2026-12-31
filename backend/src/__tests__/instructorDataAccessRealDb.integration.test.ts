@@ -143,7 +143,7 @@ describe('real-Postgres: instructor data access (fix/instructor-data-leaks)', ()
     );
     await pool.query(
       `INSERT INTO lessons (tenant_id, enrollment_id, instructor_id, lesson_type, date, start_time, end_time, duration, cost, status)
-       VALUES ($1, $2, $3, 'behind_wheel', '2026-11-01', '09:00:00', '10:00:00', 1, 100, 'completed')`,
+       VALUES ($1, $2, $3, 'behind_wheel', CURRENT_DATE - 10, '09:00:00', '10:00:00', 1, 100, 'completed')`,
       [tid, btw, instructorId]
     );
     await pool.query(

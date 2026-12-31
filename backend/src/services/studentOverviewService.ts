@@ -30,7 +30,8 @@ import { studentLifecycleSql } from './closeOutRecords';
 import { getStudentsWithActiveNoShowAlert } from './dashboardService';
 import { loadDeleteBlockers } from './studentDeleteRule';
 import { calculateAge } from './studentProgressService';
-import { getStudentsByInstructor, getStudentsForOverview } from './studentService';
+import { getStudentsOnList, type InstructorStanding } from './instructorStudents';
+import { getStudentsForOverview } from './studentService';
 import { getTenantSettings } from './tenantService';
 
 const logger = createLogger('StudentOverviewService');
@@ -59,6 +60,8 @@ export interface StudentOverview {
   rows: { student: Student; step: StudentStepFields }[];
   total: number;
   counts: StudentOverviewCounts;
+  /** For an instructor, how each of their students stands with them (§28). */
+  standings: ReadonlyMap<string, InstructorStanding>;
 }
 
 /** The step, and the day they were contacted while the 7 days run (§108). */
@@ -385,11 +388,15 @@ async function loadStepFacts(tenantId: string, { instructor }: OverviewViewer, s
   return { timezone, lessonFacts, alertOf, stepOf, nextCall, nextLessonOf, fieldsOf };
 }
 
-/** Of an instructor, or of the school. */
-const loadStudents = (tenantId: string, { instructor }: OverviewViewer, scope: Parameters<typeof getStudentsForOverview>[1]): Promise<Student[]> => {
-  if (!instructor) return getStudentsForOverview(tenantId, scope);
-  return instructor.instructorId ? getStudentsByInstructor(tenantId, instructor.instructorId) : Promise.resolve([]);
-};
+/** An instructor's Students (§28), or the school's. The standings only for an instructor. */
+const loadStudents = async (
+  tenantId: string,
+  { instructor }: OverviewViewer,
+  scope: Parameters<typeof getStudentsForOverview>[1]
+): Promise<{ students: Student[]; standings: ReadonlyMap<string, InstructorStanding> }> =>
+  instructor
+    ? getStudentsOnList(tenantId, instructor.instructorId, 'now')
+    : { students: await getStudentsForOverview(tenantId, scope), standings: new Map() };
 
 /**
  * One student as the Students page has them, for their own page (§111): the
@@ -400,14 +407,15 @@ export async function getOverviewOfStudent(
   tenantId: string,
   studentId: string,
   viewer: OverviewViewer = {}
-): Promise<StudentOverview['rows'][number] | null> {
-  const student = (await loadStudents(tenantId, viewer, { ids: [studentId] })).find((s) => s.id === studentId);
+): Promise<(StudentOverview['rows'][number] & Pick<StudentOverview, 'standings'>) | null> {
+  const { students, standings } = await loadStudents(tenantId, viewer, { ids: [studentId] });
+  const student = students.find((s) => s.id === studentId);
   if (!student) return null;
   const [{ stepOf, fieldsOf }, canDeleteOf] = await Promise.all([
     loadStepFacts(tenantId, viewer, studentId),
     loadCanDelete(tenantId, viewer, [studentId]),
   ]);
-  return { student, step: { ...fieldsOf(studentId, stepOf(student)), ...canDeleteOf(studentId) } };
+  return { student, step: { ...fieldsOf(studentId, stepOf(student)), ...canDeleteOf(studentId) }, standings };
 }
 
 /**
@@ -415,7 +423,7 @@ export async function getOverviewOfStudent(
  * the page. null: not in this school (any more).
  */
 export async function whenToCall(tenantId: string, studentId: string): Promise<{ onList: boolean; back: NextCall | null } | null> {
-  const student = (await loadStudents(tenantId, {}, { ids: [studentId] })).find((s) => s.id === studentId);
+  const student = (await getStudentsForOverview(tenantId, { ids: [studentId] })).find((s) => s.id === studentId);
   if (!student) return null;
   const { stepOf, nextCall } = await loadStepFacts(tenantId, {}, studentId);
   const onList = stepOf(student)?.nextStep === 'call';
@@ -434,7 +442,7 @@ export async function getStudentOverview(
 
   // The active students are always read whole: the counts need every one.
   const wide = only === 'turning_18' || only === 'needs_guardian';
-  const [students, facts, schoolLifecycle] = await Promise.all([
+  const [{ students, standings }, facts, schoolLifecycle] = await Promise.all([
     loadStudents(tenantId, viewer, wide ? 'not_archived' : 'active'),
     loadStepFacts(tenantId, viewer),
     instructor ? Promise.resolve(null) : countLifecycles(tenantId, program),
@@ -510,6 +518,7 @@ export async function getStudentOverview(
       };
     }),
     total,
+    standings,
     counts: {
       lifecycle,
       toBook: active.filter((e) => e.step!.fits.book).length,

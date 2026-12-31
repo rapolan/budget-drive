@@ -30,6 +30,7 @@ import {
   type InstructorLessonContact,
   type InstructorLessonTraining,
 } from '../utils/instructorStudentView';
+import { getStandings, lessonHasContact } from './instructorStudents';
 import { getTrainingProgress } from './studentService';
 import { getGuardiansForStudentsBatch } from './studentGuardianService';
 import { createLogger } from '../utils/logger';
@@ -365,6 +366,10 @@ export const getMostRecentLessonForStudent = async (
   return toLesson(result.rows[0]);
 };
 
+/** Only lessons `l` of the instructor in $param that have a note; '' without an instructor. */
+const ownNoteSql = (ownNotesOf: string | undefined, param: number) =>
+  ownNotesOf ? `AND l.instructor_id = $${param} AND l.instructor_note IS NOT NULL` : '';
+
 /** How long after completing a lesson its instructor may write or edit the after-lesson note. */
 export const INSTRUCTOR_NOTE_EDIT_DAYS = 7;
 
@@ -472,10 +477,12 @@ export const writeInstructorNote = async (
 // The viewed lesson's own date/start_time are looked up server-side by
 // excludeLessonId (tenant-scoped), rather than trusted from the caller,
 // so this can't be fed a mismatched date/time for a different lesson.
+// `ownNotesOf` (§28): only that instructor's lessons that have a note.
 export const getLastCompletedLessonNoteForStudent = async (
   tenantId: string,
   studentId: string,
-  excludeLessonId: string
+  excludeLessonId: string,
+  ownNotesOf?: string
 ): Promise<{ date: string; notes: string | null; instructorNote: string | null } | null> => {
   const viewedLesson = await query(
     `SELECT date, start_time FROM lessons WHERE id = $1 AND tenant_id = $2`,
@@ -498,9 +505,10 @@ export const getLastCompletedLessonNoteForStudent = async (
      WHERE l.tenant_id = $1 AND e.student_id = $2
        AND l.status = 'completed' AND l.id != $3
        AND (l.date, l.start_time) < ($4, $5)
+       ${ownNoteSql(ownNotesOf, 6)}
      ORDER BY l.date DESC, l.start_time DESC
      LIMIT 1`,
-    [tenantId, studentId, excludeLessonId, viewedDate, viewedStartTime]
+    [tenantId, studentId, excludeLessonId, viewedDate, viewedStartTime, ...(ownNotesOf ? [ownNotesOf] : [])]
   );
 
   if (result.rows.length === 0) {
@@ -513,11 +521,14 @@ export const getLastCompletedLessonNoteForStudent = async (
 /**
  * Each student's most recent completed lesson: its date and the
  * instructor's after-lesson note (§72) - one query for a whole list (My
- * Students). A student with no completed lesson has no entry.
+ * Students). A student with no completed lesson has no entry. With
+ * `ownNotesOf` (Past students, §28) the most recent one of that instructor
+ * that has a note.
  */
 export const getLatestCompletedLessonNotes = async (
   tenantId: string,
-  studentIds: string[]
+  studentIds: string[],
+  ownNotesOf?: string
 ): Promise<Map<string, { date: string; instructorNote: string | null }>> => {
   const notes = new Map<string, { date: string; instructorNote: string | null }>();
   if (studentIds.length === 0) return notes;
@@ -527,8 +538,9 @@ export const getLatestCompletedLessonNotes = async (
        FROM lessons l
        JOIN enrollments e ON e.id = l.enrollment_id AND e.tenant_id = l.tenant_id
       WHERE l.tenant_id = $1 AND e.student_id = ANY($2::uuid[]) AND l.status = 'completed'
+        ${ownNoteSql(ownNotesOf, 3)}
       ORDER BY e.student_id, l.date DESC, l.start_time DESC`,
-    [tenantId, studentIds]
+    [tenantId, studentIds, ...(ownNotesOf ? [ownNotesOf] : [])]
   );
   for (const row of result.rows) {
     notes.set(row.student_id, { date: row.date, instructorNote: row.instructor_note });
@@ -567,8 +579,9 @@ export const getLessonsByInstructor = async (
 };
 
 /**
- * Is this lesson one whose student the instructor may know about: scheduled, or
- * completed and its note can still be edited (docs/ARCHITECTURE.md §28)?
+ * Is this lesson one that comes with what was done before (the hours, the last
+ * note): scheduled, or completed and its note can still be edited
+ * (docs/ARCHITECTURE.md §28)?
  */
 const forItsInstructorSql = (alias: string, tzParam: number, daysParam: number) =>
   `(${alias}.status = 'scheduled' OR ${instructorNoteWindowOpenSql(alias, tzParam, daysParam)})`;
@@ -576,59 +589,64 @@ const forItsInstructorSql = (alias: string, tzParam: number, daysParam: number) 
 /**
  * What this instructor may know of the students of their own lessons
  * (docs/ARCHITECTURE.md §28), by lesson: who to call, and what was done before.
- * Whether the student is on their roster doesn't matter, whether they teach the
- * lesson does. Never call it for another instructor's lessons, nor put it in an
+ * A completed lesson with someone who isn't their student now has only their
+ * own last note. Never call it for another instructor's lessons, nor put it in an
  * answer to anyone else.
  */
 export const getStudentsOfOwnLessons = async (
   tenantId: string,
   instructorId: string
-): Promise<Map<string, { contact: InstructorLessonContact; training: InstructorLessonTraining }>> => {
+): Promise<Map<string, { contact: InstructorLessonContact | null; training: InstructorLessonTraining | null }>> => {
   const timezone = await resolveTimezone(tenantId);
   const { rows } = await query(
-    `SELECT l.id, l.enrollment_id, s.id AS student_id, s.phone, s.date_of_birth
+    `SELECT l.id, l.enrollment_id, l.status, s.id AS student_id, s.phone, s.date_of_birth,
+            ${forItsInstructorSql('l', 3, 4)} AS with_training
        FROM lessons l
        JOIN enrollments e ON e.id = l.enrollment_id AND e.tenant_id = l.tenant_id
        JOIN students s ON s.id = e.student_id AND s.tenant_id = l.tenant_id
-      WHERE l.tenant_id = $1 AND l.instructor_id = $2
-        AND ${forItsInstructorSql('l', 3, 4)}`,
+      WHERE l.tenant_id = $1 AND l.instructor_id = $2 AND l.status IN ('scheduled', 'completed')`,
     [tenantId, instructorId, timezone, INSTRUCTOR_NOTE_EDIT_DAYS]
   );
-  const minors = new Set<string>(rows.filter((row) => needsGuardianContact(row.date_of_birth, timezone)).map((row) => row.student_id));
-  const studentIds = [...new Set<string>(rows.map((row) => row.student_id))];
-  const [guardians, progress, lastLessons] = [
-    await getGuardiansForStudentsBatch([...minors], tenantId),
-    await getTrainingProgress(tenantId, studentIds),
-    await getLatestCompletedLessonNotes(tenantId, studentIds),
+  const standings = await getStandings(tenantId, instructorId);
+  const hasContact = (row: { status: string; student_id: string }) => lessonHasContact(row.status, standings.get(row.student_id));
+  const anyNote = (row: { status: string; student_id: string }) => row.status === 'scheduled' || standings.get(row.student_id)?.list === 'now';
+  const studentsOf = (which: (row: (typeof rows)[number]) => boolean) => [...new Set<string>(rows.filter(which).map((row) => row.student_id))];
+  const [guardians, progress, lastLessons, ownNotes] = [
+    await getGuardiansForStudentsBatch(studentsOf((row) => hasContact(row) && needsGuardianContact(row.date_of_birth, timezone)), tenantId),
+    await getTrainingProgress(tenantId, studentsOf((row) => row.with_training)),
+    await getLatestCompletedLessonNotes(tenantId, studentsOf((row) => row.with_training && anyNote(row))),
+    await getLatestCompletedLessonNotes(tenantId, studentsOf((row) => row.with_training && !anyNote(row)), instructorId),
   ];
   return new Map(
     rows.map((row) => [
       row.id,
       {
-        contact: lessonContactForInstructor(row.phone, guardians.get(row.student_id)),
-        training: lessonTrainingForInstructor(progress.get(row.enrollment_id), lastLessons.get(row.student_id)),
+        contact: hasContact(row) ? lessonContactForInstructor(row.phone, guardians.get(row.student_id)) : null,
+        training: row.with_training
+          ? lessonTrainingForInstructor(progress.get(row.enrollment_id), (anyNote(row) ? lastLessons : ownNotes).get(row.student_id))
+          : null,
       },
     ])
   );
 };
 
-/** Does this instructor teach this student in this lesson, within the limits above? */
-export const teachesInOpenLesson = async (
+/** Does this instructor teach this student in this lesson, within the limits above? Its status if so. */
+export const openLessonStatus = async (
   tenantId: string,
   instructorId: string | undefined,
   lessonId: string,
   studentId: string
-): Promise<boolean> => {
-  if (!instructorId) return false;
+): Promise<'scheduled' | 'completed' | null> => {
+  if (!instructorId) return null;
   const { rows } = await query(
-    `SELECT 1
+    `SELECT l.status
        FROM lessons l
        JOIN enrollments e ON e.id = l.enrollment_id AND e.tenant_id = l.tenant_id
       WHERE l.tenant_id = $1 AND l.instructor_id = $2 AND l.id = $5 AND e.student_id = $6
         AND ${forItsInstructorSql('l', 3, 4)}`,
     [tenantId, instructorId, await resolveTimezone(tenantId), INSTRUCTOR_NOTE_EDIT_DAYS, lessonId, studentId]
   );
-  return rows.length > 0;
+  return rows[0]?.status ?? null;
 };
 
 export const getLessonsByStatus = async (

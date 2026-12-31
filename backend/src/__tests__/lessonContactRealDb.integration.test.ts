@@ -7,7 +7,8 @@ import { createCorrectionSchool, type CorrectionSchool } from './fixtures/correc
  * Real-Postgres proof of who an instructor can call (docs/ARCHITECTURE.md §28,
  * §72): for a lesson they teach, also one they only cover, the student's phone,
  * and for a student under 18 the main guardian's name and phone. Nothing else,
- * nobody else, and not for a lesson that is cancelled or long over.
+ * nobody else, and not for a lesson that is cancelled, or one that was taught
+ * while the last lesson with that student is more than 90 days ago.
  *
  * Fake data only. Gated behind TEST_DATABASE_URL (early return per test).
  */
@@ -20,6 +21,8 @@ const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 
 /** What must never reach an instructor through a lesson. */
 const SECRET = ['secret-mail', '2011-02-03', '1999-02-03', '12 HOMESECRET', 'PERMITSECRET', 'OFFICESECRET', 'GUARDIANMAIL', 'SECONDPARENT', '555-0188', 'EMERGENCY'];
+
+const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
 
 describe('real-Postgres: who an instructor can call (§28)', () => {
   let pool: Pool;
@@ -87,10 +90,14 @@ describe('real-Postgres: who an instructor can call (§28)', () => {
     const text = JSON.stringify(lesson);
     for (const secret of SECRET) expect(text, secret).not.toContain(secret);
     for (const key of ['cost', 'deDiscountApplied', 'email', 'dateOfBirth', 'isMinor', 'learnerPermitNumber', 'balance']) expect(lesson).not.toHaveProperty(key);
-    // The rest of the student is as closed as before.
-    for (const path of ['', '/guardians', '/enrollments']) expect((await school.send('get', `/students/${studentId}${path}`, 'instructor')).status).toBe(403);
-    // The last note is theirs to read for this lesson, and only for it (noteHistoryRealDb).
-    expect((await school.send('get', `/lessons/student/${studentId}/last-completed-note?excludeLessonId=${studentId}`, 'instructor')).status).toBe(403);
+    // Teaching this one lesson makes the student theirs, with the same limits.
+    for (const path of ['', '/guardians', '/enrollments']) {
+      const answer = await school.send('get', `/students/${studentId}${path}`, 'instructor');
+      expect(answer.status, path).toBe(200);
+      // The home address is the pickup address here, and the page lists every guardian (§72).
+      const open = ['12 HOMESECRET', ...(path === '/guardians' ? ['SECONDPARENT', '555-0188'] : [])];
+      for (const secret of SECRET.filter((s) => !open.includes(s))) expect(answer.text, `${path} ${secret}`).not.toContain(secret);
+    }
   });
 
   it.each([
@@ -115,8 +122,10 @@ describe('real-Postgres: who an instructor can call (§28)', () => {
 
   it.each([
     ['scheduled, also one that was never marked', 'scheduled', null, true, '2026-01-05'],
-    ['completed 6 days ago: the note can still be edited', 'completed', 6, true],
-    ['completed 8 days ago', 'completed', 8, false],
+    ['completed 8 days ago: the note is closed, the contact stays', 'completed', 8, true, ago(8)],
+    ['completed 80 days ago', 'completed', 80, true, ago(80)],
+    ['completed 100 days ago', 'completed', 100, false, ago(100)],
+    ['marked today, but taught 100 days ago', 'completed', 0, false, ago(100)],
     ['cancelled', 'cancelled', 0, false],
     ['a no-show', 'no_show', 0, false],
   ] as [string, string, number | null, boolean, string?][])('%s', async (_what, status, days, there, date) => {
@@ -124,8 +133,8 @@ describe('real-Postgres: who an instructor can call (§28)', () => {
     const lesson = (await shown(id))!;
     if (there) expect(lesson.contact).toMatchObject({ studentPhone: '555-0101' });
     else expect(lesson.contact).toBeNull();
-    // The two always agree: the phone goes when the note closes.
-    if (status === 'completed') expect(Boolean(lesson.contact)).toBe(lesson.instructorNoteEditable);
+    // The pickup address goes with it.
+    expect(lesson.pickupAddress).toBe(there ? '5 Pickup Road' : null);
   });
 
   it('given to somebody else in the meantime: it is gone, with the phone', async () => {

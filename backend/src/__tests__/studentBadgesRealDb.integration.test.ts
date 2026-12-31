@@ -38,14 +38,14 @@ describe('real-Postgres: student badges (§122)', () => {
     if (!TEST_DATABASE_URL) context.skip();
   });
 
-  interface Who { born?: string | null; phone?: string | null; hours?: number; assigned?: boolean; guardian?: { phone: string | null; main?: boolean; first?: string }[]; first?: string | null }
+  interface Who { born?: string | null; phone?: string | null; hours?: number; guardian?: { phone: string | null; main?: boolean; first?: string }[]; first?: string | null }
   /** Under 18, 6 hours, a main guardian with a number, unless said otherwise. */
   async function student(who: Who = {}, s = school) {
     const id = await s.student();
-    const { born = '2012-06-15', phone = '(555) 607-1111', hours = 6, assigned = false, guardian = [{ phone: '(555) 607-1112' }], first = 'Ava' } = who;
+    const { born = '2012-06-15', phone = '(555) 607-1111', hours = 6, guardian = [{ phone: '(555) 607-1112' }], first = 'Ava' } = who;
     await pool.query(`UPDATE students SET date_of_birth = $2, phone = $3, first_name = $4, last_name = 'Mitchell', full_name = 'Ava Mitchell', notes = 'OFFICESECRET' WHERE id = $1`, [id, born, phone, first]);
     const enrollmentId = (await pool.query(
-      `UPDATE enrollments SET hours_required = $2, assigned_instructor_id = $3 WHERE student_id = $1 RETURNING id`, [id, hours, assigned ? s.mine : null]
+      `UPDATE enrollments SET hours_required = $2 WHERE student_id = $1 RETURNING id`, [id, hours]
     )).rows[0].id as string;
     for (const g of guardian) {
       const guardianId = (await pool.query(`INSERT INTO guardians (tenant_id, first_name, last_name, phone) VALUES ($1, $2, 'Mitchell', $3) RETURNING id`, [s.tenantId, g.first ?? 'Laura', g.phone])).rows[0].id;
@@ -68,7 +68,8 @@ describe('real-Postgres: student badges (§122)', () => {
 
   describe('GET /students/:id/badges', () => {
     it('every role that may open the student gets the same twelve fields, and nothing else', async () => {
-      const { id } = await student({ assigned: true });
+      const { id } = await student();
+      await lesson(id, '2030-02-02'); // booked with the instructor: theirs to open (§28)
       await lesson(id, '2026-02-02', { status: 'completed' });
       for (const role of ['owner', 'admin', 'staff', 'viewer', 'instructor'] as Role[]) {
         const { status, body } = await badges(id, role);
@@ -86,7 +87,7 @@ describe('real-Postgres: student badges (§122)', () => {
 
     it('refused: an instructor who may not open the student, another school, an unknown id, no id', async () => {
       const { id } = await student();
-      await lesson(id, '2026-02-03');
+      await lesson(id, '2026-02-03', { instructorId: await school.instructor() });
       expect((await badges(id, 'instructor')).status).toBe(403);
       expect((await badges(id, 'owner', other)).status).toBe(404);
       expect((await badges(id, 'instructor', other)).status).toBe(404);
@@ -160,9 +161,9 @@ describe('real-Postgres: student badges (§122)', () => {
     const earnedBy = (body: Record<string, unknown>) => body.badges as unknown;
 
     it.each(['owner', 'admin', 'staff', 'instructor'] as Role[])('%s: the answer says which, who it is and who to text, field by field', async (role) => {
-      // The instructor only covers this lesson: they aren't assigned to the student.
+      // Yesterday's: more than 90 days ago the instructor has no number to text (§28).
       const { id } = await student();
-      const { status, body } = await school.mark(await lesson(id, '2026-03-02'), 'complete', {}, role);
+      const { status, body } = await school.mark(await lesson(id, new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)), 'complete', {}, role);
       expect(status).toBe(200);
       expect(earnedBy(body)).toEqual([
         { studentId: id, firstName: 'Ava', hoursRequired: 6, badges: [{ badge: 'mile_one', how: 'first_lesson' }], textTo: LAURA },

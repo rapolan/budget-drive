@@ -189,6 +189,12 @@ describe('real-Postgres: instructor permissions (fix/instructor-permissions)', (
        VALUES ($1, $2, '2026-11-01', 120, 'cash', 'lesson_payment', 'confirmed')`,
       [tid, enrollmentId]
     );
+    // Taught by them lately, so one of their students (§28).
+    await pool.query(
+      `INSERT INTO lessons (tenant_id, enrollment_id, instructor_id, lesson_type, date, start_time, end_time, duration, cost, status)
+       VALUES ($1, $2, $3, 'behind_wheel', CURRENT_DATE - 10, '09:00', '10:00', 60, 0, 'completed')`,
+      [tid, enrollmentId, instructorId]
+    );
     const guardianId = (
       await pool.query(
         `INSERT INTO guardians (tenant_id, first_name, last_name, phone) VALUES ($1, 'Gail', $2, '555-0111') RETURNING id`,
@@ -378,7 +384,7 @@ describe('real-Postgres: instructor permissions (fix/instructor-permissions)', (
 
   it('instructor student reads carry no money at any depth: no price, balance or payment arrangement (when, by whom, note)', async () => {
     if (!TEST_DATABASE_URL) return;
-    for (const path of ['/students', `/students/${s.assigned.studentId}`, `/students/instructor/${s.mine}?includeHistory=true`, `/students/${s.assigned.studentId}/enrollments`]) {
+    for (const path of ['/students', `/students/${s.assigned.studentId}`, `/students/instructor/${s.mine}`, `/students/${s.assigned.studentId}/enrollments`]) {
       const res = await call('get', path, s.instructorUser, 'instructor');
       expect(res.status, path).toBe(200);
       expect(JSON.stringify(res.body.data), path).toContain(s.assigned.studentId);

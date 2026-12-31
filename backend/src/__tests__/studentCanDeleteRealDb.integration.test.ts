@@ -63,7 +63,6 @@ describe.skipIf(!TEST_DATABASE_URL)('real-Postgres: canDelete is what deleteStud
     const student = await insert('students', { tenant_id: tenant, full_name: name, first_name: name, last_name: 'Test', phone: '555-0100', date_of_birth: '1990-05-05' });
     const enrollment = await insert('enrollments', {
       tenant_id: tenant, student_id: student, program_type: 'driver_training', status: 'active', enrollment_date: '2026-11-01', hours_required: 6, total_cost: 0,
-      ...(tenant === tid && { assigned_instructor_id: instructor }),
     });
     return { student, enrollment, otherLesson };
   };
@@ -215,7 +214,8 @@ describe.skipIf(!TEST_DATABASE_URL)('real-Postgres: canDelete is what deleteStud
   });
 
   it('only owner and admin get the answer', async () => {
-    const { student } = await newStudent('Asked about');
+    const { student, enrollment } = await newStudent('Asked about');
+    await lesson(enrollment, 'scheduled'); // the instructor's student by this lesson (§28)
     for (const role of ROLES) {
       const heard = role === 'owner' || role === 'admin';
       expect({ role, list: 'canDelete' in (await listed(role)).get(student)! }).toEqual({ role, list: heard });

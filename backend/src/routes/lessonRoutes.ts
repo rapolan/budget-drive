@@ -93,7 +93,7 @@ router.get(
 // The student's most recent COMPLETED lesson's date/notes, excluding a
 // given lesson - powers LessonDetailsPanel's "Last lesson" note (must be
 // before the more general /lessons/student/:studentId below)
-// Instructors may read it too, for their assigned students only (403
+// Instructors may read it too, for their own students only (§28; 403
 // otherwise, checked in the controller) and only the after-lesson note.
 router.get(
   '/lessons/student/:studentId/last-completed-note',

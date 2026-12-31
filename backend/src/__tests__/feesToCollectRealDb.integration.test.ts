@@ -275,7 +275,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: a fee to collect for a colleag
     it("an instructor's own read has no such field, and no student row they get has one", async () => {
       const { s, missed, ava } = await story();
       await missed(s.mine, '2026-12-10');
-      await pool.query('UPDATE enrollments SET assigned_instructor_id = $1 WHERE student_id = $2', [s.mine, ava]);
+      await s.lesson({ instructorId: s.mine, studentId: ava, date: '2030-01-07', from: '09:00', to: '11:00' }); // their student by a booked lesson (§28)
       for (const path of [`/instructors/${s.mine}/fee-flags`, `/students/${ava}`, `/students/instructor/${s.mine}`, `/lessons/instructor/${s.mine}`]) {
         const answer = await s.send('get', path, 'instructor');
         expect(answer.status).toBe(200);

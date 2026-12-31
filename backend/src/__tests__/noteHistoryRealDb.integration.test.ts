@@ -399,6 +399,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: the history of after-lesson no
   describe('an instructor who only covers a lesson (§28)', () => {
     const shown = async (id: string, s = school) =>
       ((await s.send('get', `/lessons/instructor/${s.mine}`, 'instructor')).body.data as Record<string, any>[]).find((l) => l.id === id);
+    const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
     /** An earlier lesson by a colleague, with two versions of a note, and the one this instructor covers. */
     async function covered(options: Parameters<typeof lessonOf>[0] = {}) {
       const colleague = await school.instructor();
@@ -426,28 +427,28 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: the history of after-lesson no
       const last = await school.send('get', `/lessons/student/${before.studentId}/last-completed-note?excludeLessonId=${now.id}`, 'instructor');
       expect(last.status).toBe(200);
       expect(last.body.data).toEqual({ date: '2026-11-20', instructorNote: 'Practise parking' });
-      // The student and the colleague's lesson stay closed.
-      for (const path of [`/students/${before.studentId}`, `/lessons/${before.id}/instructor-note/versions`]) expect((await school.send('get', path, 'instructor')).status, path).toBe(403);
+      // The colleague's lesson stays closed; the student is theirs by this lesson.
+      expect((await school.send('get', `/lessons/${before.id}/instructor-note/versions`, 'instructor')).status).toBe(403);
+      expect((await school.send('get', `/students/${before.studentId}`, 'instructor')).status).toBe(200);
     });
 
-    it('the same numbers as for a student of their own', async () => {
+    it('the same numbers as on the list', async () => {
       const { before, now } = await covered();
       const cover = (await shown(now.id))!.training.progress;
-      await pool.query('UPDATE enrollments SET assigned_instructor_id = $2 WHERE id = $1', [before.enrollmentId, school.mine]);
       const roster = (await school.send('get', `/students/instructor/${school.mine}`, 'instructor')).body.data.find((s: { id: string }) => s.id === before.studentId);
       expect(roster.progress).toMatchObject(cover);
       expect(roster.lastLessonNote).toEqual((await shown(now.id))!.training.lastLessonNote);
     });
 
     it.each([
-      ['completed 6 days ago', { status: 'completed', days: 6 }, true],
-      ['completed 8 days ago', { status: 'completed', days: 8 }, false],
-      ['cancelled', { status: 'cancelled' }, false],
-      ['a no-show', { status: 'no_show' }, false],
-    ])('%s: like the phone number', async (_what, options, there) => {
+      ['marked completed 6 days ago', { status: 'completed', days: 6, date: ago(6) }, true, true],
+      ['marked completed 8 days ago: the student is still theirs', { status: 'completed', days: 8, date: ago(8) }, false, true],
+      ['cancelled', { status: 'cancelled' }, false, false],
+      ['a no-show', { status: 'no_show' }, false, false],
+    ])('%s', async (_what, options, withLesson, there) => {
       const { before, now } = await covered(options);
       const lesson = (await shown(now.id))!;
-      expect(Boolean(lesson.training)).toBe(there);
+      expect(Boolean(lesson.training)).toBe(withLesson);
       expect(Boolean(lesson.contact)).toBe(there);
       const last = await school.send('get', `/lessons/student/${before.studentId}/last-completed-note?excludeLessonId=${now.id}`, 'instructor');
       expect(last.status).toBe(there ? 200 : 403);
@@ -458,10 +459,10 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: the history of after-lesson no
       const { before, now } = await covered();
       const mine = await lessonOf({ status: 'scheduled', date: '2027-03-04' });
       const last = (lessonId: string, s = school) => s.send('get', `/lessons/student/${before.studentId}/last-completed-note?excludeLessonId=${lessonId}`, 'instructor');
-      expect((await last(mine.id)).status).toBe(403); // a lesson of theirs, but another student's
       expect((await last(now.id, other)).status).toBe(404);
       await pool.query('UPDATE lessons SET instructor_id = $2 WHERE id = $1', [now.id, await school.instructor()]);
       expect((await last(now.id)).status).toBe(403);
+      expect((await last(mine.id)).status).toBe(403); // a lesson of theirs, but another student's
       const all = await school.send('get', `/lessons/instructor/${school.mine}`, 'instructor');
       expect(all.text).not.toContain(before.studentId);
     });

@@ -2389,12 +2389,12 @@ cd backend && TEST_DATABASE_URL=... npx vitest run src/__tests__/lessonContactRe
 cd frontend && npx vitest run src/pages/instructor/MyToday.test.tsx src/utils/instructorDay.test.ts everyWindow ActionMenu
 ```
 
-`lessonContactRealDb` puts marked words in everything that must stay hidden and looks for them in the answer; it covers a covering instructor, an adult, under 18, no date of birth, turning 18 today in the school's zone, no phone, 6 and 8 days after the lesson, cancelled, no-show, given to somebody else, another instructor, another school, and the office's answer. What such an instructor sees of the last note and the hours is in `noteHistoryRealDb` (§2.105).
+`lessonContactRealDb` puts marked words in everything that must stay hidden and looks for them in the answer; it covers a covering instructor, an adult, under 18, no date of birth, turning 18 today in the school's zone, no phone, 90 and 91 days after the lesson, cancelled, no-show, given to somebody else, another instructor, another school, and the office's answer. What such an instructor sees of the last note and the hours is in `noteHistoryRealDb` (§2.105).
 
 By hand, on a phone (390) and a laptop (1366), as an instructor with a lesson that is on, one that ended, one later and one of yesterday that was never marked:
 
 1. Today opens with the next lesson in the big card. During the lesson it says "Now, until ...", with Finish lesson, Didn't show up and Cancel lesson.
-2. **Call** on a student under 18 asks who: the student or the guardian. On an adult it calls directly. Also for a student who isn't assigned to this instructor: that card has the ring and "Last time" too (since feat/note-history), and nothing more of the student.
+2. **Call** on a student under 18 asks who: the student or the guardian. On an adult it calls directly. Also for a student they only cover once: that card has the ring and "Last time" too (since feat/note-history).
 3. **Directions** opens the maps app with the pickup address.
 4. **Finish lesson**, type a note, press Back: it asks before the note is lost. Finish. The lesson is under Done today with its note, and **Edit note** changes it.
 5. **Mark** on the amber lessons: Didn't show up asks first; Cancel lesson needs a reason.
@@ -2407,7 +2407,7 @@ By hand, on a phone (390) and a laptop (1366), as an instructor with a lesson th
 cd frontend && npx vitest run src/pages/instructor/MyStudents.test.tsx
 ```
 
-50 tests: the list, the next lesson, who can be called, Past students, every fact that was on the page before (a current and a past student), each permit state, what is left out when it isn't known, somebody else's student, the laptop, fees and Paid to me, and that the requests are the ones of before. On the code before this change 49 fail; the one that passes says that nothing is asked for without an instructor record.
+The list, the next lesson, who can be called, Past students, every fact that was on the page before (a current and a past student), each permit state, what is left out when it isn't known, somebody else's student, the laptop, fees and Paid to me, the lessons with them, a past student with and without contact, and that the requests are the ones of before.
 
 By hand, on a phone (390) and a laptop (1366), as an instructor with a student under 18, an adult and a past student:
 
@@ -2418,6 +2418,21 @@ By hand, on a phone (390) and a laptop (1366), as an instructor with a student u
 5. Sign in as another instructor and open the address of that first student: "This student isn't on your list".
 6. **Paid to me** on a fee: it moves to **Settled fees**. As the owner, undo it on the student's page: it is owed again.
 7. On the laptop, choose another student with the keyboard: they open beside the list.
+
+**Whose students they are (fix/instructor-students-by-lessons, docs/ARCHITECTURE.md §28).**
+
+```
+cd backend && TZ=UTC TEST_DATABASE_URL=... npx vitest run instructorStudentsByLessons lessonContact noteHistory
+```
+
+`instructorStudentsByLessonsRealDb` makes everything as a school does, by booking and marking through the API, and never writes `assigned_instructor_id` except for the one old student who has only that. 1, 90, 91, 365 and 366 days; every state of the program; a substitute, two instructors, a lesson moved or corrected; field by field what is sent; who is refused; late at night in Los Angeles and the day the clocks change; and 300 past students with as many queries as 10. On the code before it, 36 of the 42 fail.
+
+**In a real browser**, on a local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`): two instructors and the owner, 390 and 1366, light and dark, 320 with 200% text, each list compared with the database. It **writes**, and puts its own fake students back before each test (`students-by-lessons-fill.sql`):
+```
+cd frontend && PGPASSWORD=<your local password> npx playwright test -c playwright.students-by-lessons.config.ts --trace off
+```
+
+By hand: book a first lesson for a new student, and sign in as its instructor. **Pass looks like:** the student is in **Students**. Mark that lesson as a no-show with nothing else booked: the student is gone from the list.
 
 ---
 
@@ -2458,9 +2473,9 @@ Each student has a priced BTW enrollment with a payment arrangement, a lesson, a
 - **Writes:** each of the 20 instructor writes in ARCHITECTURE §69 returns 403, and an md5 fingerprint of every row of every tenant table in both schools is identical before and after. Each request sends the real frontend payload (StudentModal form data, the link, enroll and archive bodies).
 - **Instructor reads:**
   - the archive lists and `GET /students/:id/fee-flags` return 403;
-  - an unassigned student's guardians return 403, and another school's return 404;
+  - the guardians of a student who isn't theirs (§28) return 403, and another school's return 404;
   - their own student's guardians return 200.
-- **No money:** `GET /students`, `/students/:id`, `/students/instructor/:id?includeHistory=true` and `/students/:id/enrollments` have no price, balance or payment-arrangement key at any depth, and still contain the assigned student.
+- **No money:** `GET /students`, `/students/:id`, `/students/instructor/:id?includeHistory=true` and `/students/:id/enrollments` have no price, balance or payment-arrangement key at any depth, and still contain their own student.
 - **Owner and staff, unchanged:**
   - the archive lists and fee flags (amount 40) still return;
   - guardians are present;
@@ -2698,7 +2713,7 @@ By hand: as the instructor, change a note twice and clear it. As staff, open tha
   - **Owners and admins:** an admin cannot change, suspend, remove, reset, invite or create an owner or admin (403, every school table unchanged); the owner's change is recorded in `role_history` and logged.
   - **Settings:** admin → 403 on settings and onboarding with nothing changed; admin → 200 on availability settings (the Settings page payload) and on notification retry.
   - **Staff:** → 403 on the whole list above, with nothing changed; they still record a payment (PaymentModal payload) and edit an instructor's phone but never pay; staff `GET /instructors/:id` has no pay fields.
-  - **The instructor's view of a student:** exactly the SHOW keys at any depth, with no hidden value anywhere; the home address only when it is the pickup; an unassigned student → 403 on the record, guardians and enrollments; office roles unchanged.
+  - **The instructor's view of a student:** exactly the SHOW keys at any depth, with no hidden value anywhere; the home address only when it is the pickup; a student who isn't theirs (§28) → 403 on the record, guardians and enrollments; office roles unchanged.
   - **Fees:**
     - the payee is fixed at creation (changing the setting later changes neither the flag nor what the instructor sees);
     - "Paid to me" on their own flag → 200 and logged, with no undo for the instructor or staff, and undo by admin logged;
@@ -2716,7 +2731,7 @@ By hand: as the instructor, change a note twice and clear it. As staff, open tha
     - day 6 → 200 and logged, day 8 → 403;
     - a lesson that isn't completed → 403;
     - office roles cannot write it but can read it;
-    - the last note goes to an assigned student's instructor only.
+    - the last note goes to the student's own instructor only (§28).
 - `sessionTokensRealDb.integration.test.ts` (kept from #63): a role change ends the user's sessions.
 - `permissionsRestOfApiRealDb.integration.test.ts`: the instructor fee-flag whitelist gains `studentPhone` (set while outstanding, null once waived).
 - `instructorPermissionsRealDb`, `studentDeleteRealDb`, `dropBalanceRealDb`: fixtures insert `payee`, and the instructor's earnings carry no money field.
