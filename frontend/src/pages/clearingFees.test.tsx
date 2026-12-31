@@ -26,7 +26,7 @@ const FLAGS = `GET /students/${ID}/fee-flags`;
 const MARK = `POST /students/${ID}/fee-flags/mark-paid`;
 const PAY = 'POST /payments';
 
-type Flag = { id: string; amount: number; payee: 'school' | 'instructor'; reason: string; status: string };
+type Flag = { id: string; amount: number; payee: 'school' | 'instructor'; reason: string; status: string; owedToName?: string };
 let flags: Flag[] = [];
 const flag = (over: Partial<Flag> = {}): Flag => ({ id: 'fee-1', amount: 50, payee: 'school', reason: 'No-show', status: 'outstanding', ...over });
 
@@ -194,7 +194,7 @@ describe('A: every place that clears a fee tells everything that shows one', () 
   const SHOWN = [
     ['students'], ['students', ID, 'overview'], ['students', ID, 'detail'], ['fee-flags', 'student', ID], ['fee-flags', 'student', ID, 'history'],
     ['payments'], ['payments', 'who-owes-you'], ['payments', 'student', ID], ['payment-status', 'btw-1'], ['payment-quick-amounts', ID],
-    ['close-out-preview', ID], ['approvals', 'summary'], ['instructor-fee-flags', 'i-dana'], ['instructor-students', 'i-dana', 'active'],
+    ['close-out-preview', ID], ['approvals', 'summary'], ['instructor-fee-flags', 'i-dana'], ['fees-to-collect', 'i-dana', '2026-12-24'], ['instructor-students', 'i-dana', 'active'],
   ];
   const shown = async (what: React.ReactNode) => {
     const queries = client();
@@ -233,11 +233,12 @@ describe('B: Record Payment says that it does not clear a fee', () => {
 
   it.each<[string, Flag[], string, string]>([
     ['owed to the school', [flag()], "Diego also has an unpaid $50 no-show fee. This payment doesn't clear it.", 'See fee'],
-    ['owed to the instructor', [flag({ payee: 'instructor' })], "Diego also has an unpaid $50 no-show fee owed to the instructor. This payment doesn't clear it.", 'See fee'],
+    ['owed to the instructor', [flag({ payee: 'instructor' })], "Diego also has an unpaid $50 no-show fee owed to Maria Lopez. This payment doesn't clear it.", 'See fee'],
     ['a late cancellation with cents', [flag({ amount: 37.5, reason: 'Late cancellation' })], "Diego also has an unpaid $37.50 late-cancellation fee. This payment doesn't clear it.", 'See fee'],
     ['two, to the school', [flag(), flag({ id: 'fee-2', amount: 40 })], "Diego also has 2 unpaid fees, $90 in total. This payment doesn't clear them.", 'See fees'],
-    ['two, to the instructor', [flag({ payee: 'instructor' }), flag({ id: 'fee-2', payee: 'instructor' })], "Diego also has 2 unpaid fees owed to the instructor, $100 in total. This payment doesn't clear them.", 'See fees'],
-    ['two, one to each', [flag({ payee: 'instructor' }), flag({ id: 'fee-2', amount: 40 })], "Diego also has 2 unpaid fees, $90 in total, $50 of it owed to the instructor. This payment doesn't clear them.", 'See fees'],
+    ['two, to the instructor', [flag({ payee: 'instructor' }), flag({ id: 'fee-2', payee: 'instructor' })], "Diego also has 2 unpaid fees owed to Maria Lopez, $100 in total. This payment doesn't clear them.", 'See fees'],
+    ['two, one to each', [flag({ payee: 'instructor' }), flag({ id: 'fee-2', amount: 40 })], "Diego also has 2 unpaid fees, $90 in total, $50 of it owed to Maria Lopez. This payment doesn't clear them.", 'See fees'],
+    ['two, to two instructors', [flag({ payee: 'instructor' }), flag({ id: 'fee-2', amount: 40, payee: 'instructor', owedToName: 'Tom Webb' })], "Diego also has 2 unpaid fees, $90 in total, $50 of it owed to Maria Lopez and $40 of it owed to Tom Webb. This payment doesn't clear them.", 'See fees'],
   ])('%s', async (_name, now, words, button) => {
     withFees(...now);
     await takePayment();

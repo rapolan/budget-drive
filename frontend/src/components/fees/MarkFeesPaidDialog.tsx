@@ -6,7 +6,9 @@ import { feeFlagsApi } from '@/api';
 import type { InstructorPaidMethod } from '@/api/feeFlags';
 import { useTenant } from '@/contexts/TenantContext';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
-import { missingToMarkPaid } from '@/utils/feeFlagLabels';
+import { listed } from '@/utils/bookingTimes';
+import { missingToMarkPaid, owedTo } from '@/utils/feeFlagLabels';
+import { owedByInstructor } from '@/utils/lessonFees';
 import { refreshFeeViews } from '@/utils/refreshFeeViews';
 import { PaidToInstructorFields } from './PaidToInstructorFields';
 import { WhyGray } from './WhyGray';
@@ -115,7 +117,7 @@ export const MarkFeesPaidDialog: React.FC<MarkFeesPaidDialogProps> = ({
             )}
             {needsInstructorDetails && (
               <>
-                <p>${total(toInstructor)} is owed to the instructor. How and when were they paid?</p>
+                <p>{listed(owedByInstructor(toInstructor).map(({ name, amount }) => `$${amount.toFixed(2)} is ${owedTo([name])}`))}. How and when were they paid?</p>
                 <PaidToInstructorFields
                   idPrefix={`mark-paid-${studentId}`}
                   method={method}

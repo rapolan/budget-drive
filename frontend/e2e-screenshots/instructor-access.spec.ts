@@ -14,7 +14,8 @@ import { test, expect, type Page, type Browser } from '@playwright/test';
  * docs/TESTING.md section 2.101). Uses its fake instructor Marcus Webb.
  * Read-only.
  * feat/roles-model (§72): the instructor now sees their OWN fees ("Owed to
- * you", "Owes you $50 - ..."); every other amount stays off their screens.
+ * you", "Owes you $50") and
+ * what they are asked to collect for a colleague (§72); every other amount stays off their screens.
  */
 
 const API = process.env.E2E_API_URL || 'http://127.0.0.1:4100/api/v1';
@@ -73,14 +74,14 @@ const shot = (page: Page, name: string) => page.screenshot({ path: `${SHOTS}/ins
 
 /**
  * No money on the instructor's screens - except their own fees, which §72
- * shows on purpose: the "Owed to you" list and "Owes you $50 - ..." lines.
+ * shows on purpose: the "Owed to you" list, "Owes you $50" and "Please collect $50 for ...".
  */
 async function noMoneyButOwnFees(page: Page) {
   const text = await page.evaluate(() => {
     const main = document.querySelector('main')?.cloneNode(true) as HTMLElement | undefined;
     if (!main) return '';
     main.querySelectorAll('[aria-labelledby="owed-to-you-heading"]').forEach((el) => el.remove());
-    return (main.textContent ?? '').replace(/owes you \$\d+(\.\d{2})?/gi, 'Owes you');
+    return (main.textContent ?? '').replace(/owes you \$\d+(\.\d{2})?/gi, 'Owes you').replace(/please collect \$\d+(\.\d{2})?/gi, 'Please collect');
   });
   expect(text, 'no money outside the instructor\'s own fees').not.toContain('$');
 }

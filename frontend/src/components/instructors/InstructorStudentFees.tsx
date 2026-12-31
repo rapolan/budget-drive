@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import type { FeeFlagForInstructor } from '@/api/feeFlags';
+import type { FeeFlagForInstructor, FeeToCollect } from '@/api/feeFlags';
 import { Button } from '@/components/common';
 import { useFocusWhenGone } from '@/hooks/useFocusWhenGone';
 import { PaidToMeDialog } from './PaidToMeDialog';
 import {
-  owesYouLine,
+  owesYou,
+  pleaseCollect,
+  feeLine,
   instructorFeeStatusLabel,
   instructorSettledOn,
   formatMonthDay,
@@ -12,19 +14,25 @@ import {
   feeKindLabel,
 } from '@/utils/feeFlagLabels';
 
-/** Just the outstanding lines - for a collapsed row or a lesson card. */
-export const OwesYouLines: React.FC<{ flags: FeeFlagForInstructor[] | undefined }> = ({ flags }) => {
-  const outstanding = (flags ?? []).filter((f) => f.status === 'outstanding');
-  if (outstanding.length === 0) return null;
+/** One unpaid fee, the instructor's own or a colleague's: what to do, and under it what it is for. `children`: its button. */
+const FeeBox: React.FC<{ title: string; line: string; children?: React.ReactNode }> = ({ title, line, children }) => (
+  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-status-warning-bg px-3 py-2 text-status-warning-text">
+    <div className="min-w-0 break-words [overflow-wrap:anywhere]">
+      <p className="text-[0.9375rem] font-semibold leading-5">{title}</p>
+      <p className="text-sm">{line}</p>
+    </div>
+    {children}
+  </div>
+);
+
+/** On a lesson: the instructor's own unpaid fees first, then what to collect for a colleague (§72). Nothing to press. */
+export const FeeLines: React.FC<{ own?: FeeFlagForInstructor[]; toCollect?: FeeToCollect[] }> = ({ own = [], toCollect = [] }) => {
+  const outstanding = own.filter((f) => f.status === 'outstanding');
+  if (outstanding.length + toCollect.length === 0) return null;
   return (
-    // Its own warning-coloured background, so it reads on any card - the
-    // blue "Now" card included.
-    <div className="mt-1 flex flex-col items-start gap-0.5">
-      {outstanding.map((flag) => (
-        <p key={flag.id} className="rounded bg-status-warning-bg px-1.5 py-0.5 text-xs font-medium text-status-warning-text">
-          {owesYouLine(flag)}
-        </p>
-      ))}
+    <div className="mt-2 space-y-2">
+      {outstanding.map((flag) => <FeeBox key={flag.id} title={owesYou(flag.amount)} line={feeLine(flag)} />)}
+      {toCollect.map((fee, n) => <FeeBox key={n} title={pleaseCollect(fee.amount, fee.owedToName)} line={feeLine({ reason: fee.kind, lessonDate: fee.missedOn })} />)}
     </div>
   );
 };
@@ -45,12 +53,11 @@ export const InstructorStudentFees: React.FC<{ flags: FeeFlagForInstructor[] | u
   return (
     <div className="space-y-2">
       {outstanding.map((flag) => (
-        <div key={flag.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-status-warning-bg px-3 py-2">
-          <span className="min-w-0 break-words text-[0.9375rem] font-semibold leading-5 text-status-warning-text">{owesYouLine(flag)}</span>
+        <FeeBox key={flag.id} title={owesYou(flag.amount)} line={feeLine(flag)}>
           <Button variant="secondary" className="ml-auto !text-[0.9375rem] !font-semibold !text-tx-primary" onClick={() => setPaying(flag)}>
             Paid to me
           </Button>
-        </div>
+        </FeeBox>
       ))}
       {history.length > 0 && (
         <div className="px-1.5 py-1">

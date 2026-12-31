@@ -112,6 +112,25 @@ export const getFeeFlagsForInstructor = asyncHandler(async (req: Request, res: R
 });
 
 /**
+ * @route   GET /api/v1/instructors/:instructorId/fees-to-collect
+ * @desc    What an instructor is asked to collect for a colleague, with their
+ *          own lessons (§72). Read-only: a colleague's fee stays 403 on
+ *          "Paid to me".
+ * @access  instructor, their own id only (another instructor's -> 403)
+ */
+export const getFeesToCollect = asyncHandler(async (req: Request, res: Response) => {
+  const { instructorId } = req.params;
+  if (req.user?.instructorId !== instructorId) {
+    throw new AppError('You can only view fees for your own lessons', 403);
+  }
+
+  res.json({
+    success: true,
+    data: await feeFlagService.getFeesToCollect(getTenantId(req), instructorId),
+  });
+});
+
+/**
  * @route   POST /api/v1/fee-flags/:id/paid-to-me
  * @desc    The instructor marks their own outstanding fee "Paid to me" with
  *          a method and the date (§72). Logged. They can't undo it.

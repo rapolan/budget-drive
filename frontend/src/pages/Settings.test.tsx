@@ -570,6 +570,17 @@ describe('Settings - General tab label association (accessibility)', () => {
     expect(instructor).toHaveAttribute('aria-pressed', 'false');
   });
 
+  it('Who Collects the Fee says what each does, and that it is for new fees', async () => {
+    renderSettingsPage();
+    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    await screen.findByRole('group', { name: /who collects the fee/i });
+    for (const words of [
+      "Instructor: The instructor whose lesson was missed keeps the fee. It is never counted as the school's money. Whoever teaches the student next is asked to collect it.",
+      'School: The school keeps the fee and records it as a payment.',
+      'Applies to new fees.',
+    ]) expect(screen.getByText(words)).toBeInTheDocument();
+  });
+
   it('quick-select pill buttons for numeric fields announce pressed state', async () => {
     renderSettingsPage();
     fireEvent.click(screen.getByRole('button', { name: /general/i }));

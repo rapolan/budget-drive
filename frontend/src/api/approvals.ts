@@ -52,6 +52,8 @@ export interface ApprovalRequest {
   requestedOn: string; // the school's calendar day
   decidedBy: string | null;
   decidedByName: string | null;
+  // Of a fee to waive: the instructor it is owed to; null for the school's, and for every other request.
+  owedToName: string | null;
   decidedOn: string | null;
   decisionReason: string | null;
   reconfirmed: boolean;

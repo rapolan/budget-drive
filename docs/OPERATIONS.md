@@ -336,7 +336,7 @@ The tables and your school are created now, while the live app is still on the o
       - **School Identity / Contact Information / Physical Address:** check what the bootstrap filled in (name, phone, address, DMV license number); fix anything missing.
       - **Localization → School Timezone:** choose **Pacific Time (Los Angeles)** (or click **Use this timezone** if it suggests it). Every date and time in the app follows this setting.
       - **Training Defaults:** Default Hours Required per Student (6), Default Hours per Driver Education Enrollment, **Standard Lesson Length** (120 minutes unless yours differs), **Default Lesson Cost** (starts at $150; set your price).
-      - **Lesson Review & Cancellation Policy:** Cancellation / No-Show Fee amount and window, and **Who Collects the Fee** = **instructor** (your school: students pay the fee to the instructor directly).
+      - **Lesson Review & Cancellation Policy:** Cancellation / No-Show Fee amount and window, and **Who Collects the Fee** = **instructor** (your school: students pay the fee to the instructor directly). The instructor whose lesson was missed keeps it, and whoever teaches the student next is asked to collect it. It applies to new fees.
       - Click **Save** at the bottom of the tab.
     - **Settings → Features** (owner only): tick **Staff can issue certificates**. It's off for a new school, and your office records worksheets as final. The change is logged.
     - **Settings → Scheduling:** look through the scheduling defaults and **Save** if you change any.

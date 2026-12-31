@@ -25,6 +25,7 @@ vi.mock('@/api', async () => {
     feeFlagsApi: {
       ...actual.feeFlagsApi,
       getForInstructor: vi.fn().mockResolvedValue({ data: [] }),
+      getToCollect: vi.fn().mockResolvedValue({ data: [] }),
     },
   };
 });
@@ -270,7 +271,7 @@ describe('InstructorMyTodayPage', () => {
 
     renderPage();
 
-    expect(await screen.findByText('Owes you $50 - late cancel, Aug 3')).toBeInTheDocument();
+    expect((await screen.findByText('Owes you $50')).parentElement).toHaveTextContent(/^Owes you \$50Late cancel, Aug 3$/);
     expect(screen.getAllByText(/Owes you/)).toHaveLength(1);
     expect(feeFlagsApi.getForInstructor).toHaveBeenCalledWith(INSTRUCTOR_ID);
   });

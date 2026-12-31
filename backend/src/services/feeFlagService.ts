@@ -39,7 +39,9 @@
  *     marks their own flag "Paid to me", or the office marks it paid to
  *     the instructor, with a method and a date (status
  *     'paid_to_instructor'); owner/admin can undo that. Logged in audit_log.
- * Instructors never see a school-payee flag.
+ * Instructors never see a school-payee flag. Of a colleague's instructor-payee
+ * flag they see one thing: what to collect, while they teach that student
+ * (getFeesToCollect).
  *
  * CRITICAL: All queries filtered by tenant_id for multi-tenant security.
  */
@@ -87,8 +89,14 @@ export interface FeeFlag {
   updatedAt: Date;
 }
 
+/** An unpaid flag as the office reads it: with whose money it is. */
+export interface OutstandingFeeFlag extends FeeFlag {
+  // The instructor of the missed lesson, also one who left; null for a fee owed to the school.
+  owedToName: string | null;
+}
+
 /** A flag with its lesson day, the student's name, and who marked it - for listing. */
-export interface FeeFlagWithContext extends FeeFlag {
+export interface FeeFlagWithContext extends OutstandingFeeFlag {
   studentName: string;
   // The lesson's date, and the days it was waived / paid, as the school's
   // own YYYY-MM-DD (resolved in SQL in the tenant's timezone, §7).
@@ -117,12 +125,17 @@ const markerInFlagTenantSql = `
   (EXISTS (SELECT 1 FROM user_tenant_memberships m WHERE m.user_id = u.id AND m.tenant_id = ff.tenant_id)
    OR EXISTS (SELECT 1 FROM role_history rh WHERE rh.user_id = u.id AND rh.tenant_id = ff.tenant_id))`;
 
+/** Who an instructor's fee is owed to: whoever the missed lesson `l` is with. No status is asked for, so one who left keeps their name. */
+const owedToNameSql = `
+  CASE WHEN ff.payee = 'instructor' THEN (SELECT i.full_name FROM instructors i
+                                           WHERE i.id = l.instructor_id AND i.tenant_id = ff.tenant_id) END AS "owedToName"`;
+
 /**
  * SELECT list for FeeFlagWithContext; expects `ff` (fee_flags), `l`
  * (lessons), `s` (students), and the timezone at $tzParam.
  */
 const withContextColumns = (tzParam: number) => `
-  ff.*, s.full_name AS "studentName",
+  ff.*, s.full_name AS "studentName", ${owedToNameSql},
   l.date::text AS "lessonDate",
   CASE WHEN ff.waived_at IS NULL THEN NULL ELSE ${tenantLocalDateSql('ff.waived_at', tzParam)} END AS "waivedOn",
   CASE
@@ -192,15 +205,17 @@ export const createFeeFlag = async (
 export const getOutstandingFlagsForStudent = async (
   tenantId: string,
   studentId: string
-): Promise<FeeFlag[]> => {
+): Promise<OutstandingFeeFlag[]> => {
   const result = await query(
-    `SELECT * FROM fee_flags
-     WHERE tenant_id = $1 AND student_id = $2 AND status = 'outstanding'
-     ORDER BY created_at ASC`,
+    `SELECT ff.*, ${owedToNameSql}
+     FROM fee_flags ff
+     LEFT JOIN lessons l ON l.id = ff.lesson_id AND l.tenant_id = ff.tenant_id
+     WHERE ff.tenant_id = $1 AND ff.student_id = $2 AND ff.status = 'outstanding'
+     ORDER BY ff.created_at ASC`,
     [tenantId, studentId]
   );
 
-  return result.rows.map(keysToCamel) as FeeFlag[];
+  return result.rows.map(keysToCamel) as OutstandingFeeFlag[];
 };
 
 /**
@@ -213,19 +228,21 @@ export const getOutstandingFlagsForStudent = async (
 export const getOutstandingFlagsForStudentsBatch = async (
   tenantId: string,
   studentIds: string[]
-): Promise<Map<string, FeeFlag[]>> => {
-  const byStudent = new Map<string, FeeFlag[]>();
+): Promise<Map<string, OutstandingFeeFlag[]>> => {
+  const byStudent = new Map<string, OutstandingFeeFlag[]>();
   if (studentIds.length === 0) return byStudent;
 
   const result = await query(
-    `SELECT * FROM fee_flags
-     WHERE tenant_id = $1 AND student_id = ANY($2::uuid[]) AND status = 'outstanding'
-     ORDER BY created_at ASC`,
+    `SELECT ff.*, ${owedToNameSql}
+     FROM fee_flags ff
+     LEFT JOIN lessons l ON l.id = ff.lesson_id AND l.tenant_id = ff.tenant_id
+     WHERE ff.tenant_id = $1 AND ff.student_id = ANY($2::uuid[]) AND ff.status = 'outstanding'
+     ORDER BY ff.created_at ASC`,
     [tenantId, studentIds]
   );
 
   for (const row of result.rows) {
-    const flag = keysToCamel(row) as FeeFlag;
+    const flag = keysToCamel(row) as OutstandingFeeFlag;
     const existing = byStudent.get(flag.studentId);
     if (existing) {
       existing.push(flag);
@@ -263,6 +280,51 @@ export const getFeeFlagsForInstructor = async (
   );
 
   return result.rows.map(keysToCamel) as FeeFlagWithContext[];
+};
+
+/** One line "Please collect $50 for Maria Lopez": all an instructor is told of a colleague's fee. */
+export interface FeeToCollect {
+  /** The caller's own lesson that it is shown with. */
+  lessonId: string;
+  amount: number;
+  /** Never the flag's text: after a drop that also says why the student left. */
+  kind: 'no_show' | 'late_cancellation';
+  /** The day of the missed lesson, YYYY-MM-DD. */
+  missedOn: string;
+  owedToName: string;
+}
+
+/**
+ * The unpaid fees an instructor is asked to collect for a colleague (§72): of
+ * the students of their own lessons that are scheduled, today or later, or that
+ * they completed today, by the school's day. Only fees owed to another
+ * instructor: their own are in getFeeFlagsForInstructor, and one owed to the
+ * school is never shown. A line for each lesson and fee, the oldest missed
+ * lesson first.
+ */
+export const getFeesToCollect = async (tenantId: string, instructorId: string): Promise<FeeToCollect[]> => {
+  const today = tenantToday(await tenantTimezone(tenantId));
+  const { rows } = await query(
+    `SELECT mine.id AS lesson_id, ff.amount, missed.date::text AS missed_on, i.full_name AS owed_to_name,
+            CASE WHEN ff.reason ILIKE '%cancel%' THEN 'late_cancellation' ELSE 'no_show' END AS kind
+     FROM lessons mine
+     JOIN enrollments e ON e.id = mine.enrollment_id AND e.tenant_id = mine.tenant_id
+     JOIN fee_flags ff ON ff.student_id = e.student_id AND ff.tenant_id = mine.tenant_id
+                      AND ff.status = 'outstanding' AND ff.payee = 'instructor'
+     JOIN lessons missed ON missed.id = ff.lesson_id AND missed.tenant_id = ff.tenant_id
+     JOIN instructors i ON i.id = missed.instructor_id AND i.tenant_id = ff.tenant_id
+     WHERE mine.tenant_id = $1 AND mine.instructor_id = $2 AND missed.instructor_id <> $2
+       AND ((mine.status = 'scheduled' AND mine.date >= $3::date) OR (mine.status = 'completed' AND mine.date = $3::date))
+     ORDER BY mine.date, mine.start_time, mine.id, missed.date, ff.created_at, ff.id`,
+    [tenantId, instructorId, today]
+  );
+  return rows.map((row) => ({
+    lessonId: row.lesson_id,
+    amount: Number(row.amount),
+    kind: row.kind,
+    missedOn: row.missed_on,
+    owedToName: row.owed_to_name,
+  }));
 };
 
 /**

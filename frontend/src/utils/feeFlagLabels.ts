@@ -1,5 +1,6 @@
 import { parseLocalDate } from './timeFormat';
-import { INSTRUCTOR_PAID_METHODS, type FeeFlagStatus, type InstructorPaidMethod } from '@/api/feeFlags';
+import { listed } from './bookingTimes';
+import { INSTRUCTOR_PAID_METHODS, type FeeFlagStatus, type FeePayee, type InstructorPaidMethod } from '@/api/feeFlags';
 
 /**
  * Fee flag wording (docs/ARCHITECTURE.md §72). The dates passed in are
@@ -21,9 +22,25 @@ export const feeKindLabel = (reason: string): string => {
 
 const money = (amount: number) => `$${Number(amount).toFixed(Number.isInteger(Number(amount)) ? 0 : 2)}`;
 
-/** The instructor's outstanding line: "Owes you $50 - late cancel, Dec 3". */
-export const owesYouLine = (flag: { amount: number; reason: string; lessonDate: string }): string =>
-  `Owes you ${money(flag.amount)} - ${feeKindLabel(flag.reason)}, ${formatMonthDay(flag.lessonDate)}`;
+/** An instructor's own unpaid fee: "Owes you $50". What for stands under it (feeLine). */
+export const owesYou = (amount: number): string => `Owes you ${money(amount)}`;
+
+/** A colleague's unpaid fee: "Please collect $50 for Maria Lopez". */
+export const pleaseCollect = (amount: number, name: string): string => `Please collect ${money(amount)} for ${name}`;
+
+/** What a fee is for and the day of the missed lesson: "No-show, Dec 21". */
+export const feeLine = (flag: { reason: string; lessonDate: string }): string => {
+  const kind = feeKindLabel(flag.reason);
+  return `${kind.charAt(0).toUpperCase()}${kind.slice(1)}, ${formatMonthDay(flag.lessonDate)}`;
+};
+
+type Owed = { payee?: FeePayee; owedToName?: string | null };
+/** For the office, whose fee it is: "Maria Lopez"; null for a fee owed to the school. */
+export const feeOwner = (fee: Owed): string | null => (fee.payee === 'instructor' ? fee.owedToName || 'the instructor' : null);
+
+/** "owed to Maria Lopez"; "owed to the school and Maria Lopez" of several, each named once. */
+export const owedTo = (owners: (string | null)[]): string =>
+  `owed to ${listed([...new Set(owners.map((owner) => owner ?? 'the school'))].sort((a, b) => Number(b === 'the school') - Number(a === 'the school')))}`;
 
 export const paidMethodLabel = (method: InstructorPaidMethod | null | undefined): string | null =>
   INSTRUCTOR_PAID_METHODS.find((m) => m.value === method)?.label ?? null;
@@ -44,13 +61,13 @@ export const instructorFeeStatusLabel = (status: FeeFlagStatus): string => {
   }
 };
 
-/** What the office reads for each status. */
-export const officeFeeStatusLabel = (status: FeeFlagStatus): string => {
+/** What the office reads for each status; `owner`: the instructor it is owed to. */
+export const officeFeeStatusLabel = (status: FeeFlagStatus, owner: string | null): string => {
   switch (status) {
     case 'outstanding':
       return 'Outstanding';
     case 'paid_to_instructor':
-      return 'Paid to instructor';
+      return `Paid to ${owner ?? 'the instructor'}`;
     case 'waived':
       return 'Waived';
     case 'cleared':

@@ -44,6 +44,7 @@ import { isReadyToMarkComplete, MARK_COMPLETE_BUTTON_CLASSES } from '@/utils/stu
 import { getNeedsAttentionReasons } from '@/utils/studentStatus';
 import { apiErrorCode, apiErrorMessage } from '@/utils/apiErrorMessage';
 import { refreshFeeViews } from '@/utils/refreshFeeViews';
+import { feeWithOwner } from '@/utils/lessonFees';
 
 type TabType = 'details' | 'progress' | 'enrollments' | 'history';
 
@@ -3083,7 +3084,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                           <div>
                             <p className="text-sm font-medium text-tx-primary">
-                              ${Number(flag.amount).toFixed(2)} - {flag.reason}
+                              {feeWithOwner(flag)}
                             </p>
                             <p className="text-xs text-tx-secondary">
                               {new Date(flag.createdAt).toLocaleDateString('en-US', {

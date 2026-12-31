@@ -110,6 +110,8 @@ interface CloseOutState {
   balanceUnknown: boolean;
   lateWindowHours: number;
   lateFeeAmount: number;
+  /** Who a late-cancellation fee flagged now is owed to (§72). */
+  lateFeePayee: feeFlagService.FeePayee;
   contactEmail: string | null;
 }
 
@@ -222,6 +224,7 @@ async function loadCloseOutState(
     balanceUnknown: money.unknown,
     lateWindowHours,
     lateFeeAmount,
+    lateFeePayee: settings?.cancellationFeePayee ?? 'instructor',
     contactEmail,
   };
 }
@@ -256,6 +259,7 @@ export interface CloseOutPreview {
   futureLessons: (Omit<FutureLesson, 'hoursUntilStart'> & { withinLateWindow: boolean })[];
   lateWindowHours: number;
   lateFeeAmount: number;
+  lateFeePayee: feeFlagService.FeePayee;
   // The money as it will stand right after the drop (the dialog's one
   // read-only line: "Owes you $X" / "You owe them $X credit" / "Balance
   // settled"). The drop itself never changes it.
@@ -287,6 +291,7 @@ export async function getCloseOutPreview(tenantId: string, studentId: string): P
     })),
     lateWindowHours: state.lateWindowHours,
     lateFeeAmount: state.lateFeeAmount,
+    lateFeePayee: state.lateFeePayee,
     totalOwed: state.totalOwed,
     totalCredit: state.totalCredit,
     balanceUnknown: state.balanceUnknown,

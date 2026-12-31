@@ -2771,7 +2771,7 @@ By hand: as the instructor, change a note twice and clear it. As staff, open tha
   - viewer: no Settings;
   - instructor at 375px: "Owed to you" lists Diego Fuentes' $50 Nov 30 no-show (he has no assigned instructor; Marcus taught that lesson) with his phone. Diego isn't on the roster and `GET /students/:id` is 403. The Paid to me dialog needs a method, and the Complete dialog asks for a note ("Not yet").
   - instructor at 1280px: marks Diego's fee Paid to me with Zelle (200), after which the row reads "Paid to you … (Zelle)" with no phone or button; completes a lesson with a note, sent trimmed (200).
-- `instructor-access` now allows money only in the instructor's own fees ("Owed to you" and "Owes you $N"). `cancel-reason` is unchanged.
+- `instructor-access` now allows money only in the instructor's own fees ("Owed to you", "Owes you $N" and, since §2.178, "Please collect $N for ..."). `cancel-reason` is unchanged.
 - The standard seed (`001_budget_driving_school.sql`) now sets `payee` on its fee flag the way the backfill would. Without it, `npm run local-env` failed on migration 014's NOT NULL.
 
 **Pass:** roles-model 10, instructor-access 12, cancel-reason 2.
@@ -4903,6 +4903,31 @@ npx playwright test -c playwright.payments-locked.config.ts --trace off
 
 **By hand, in the app**, as the owner: record a payment, refund a part, void the rest. **Pass looks like:** everything as before. Then
 `SELECT action, new_value FROM audit_log WHERE action LIKE 'payment.%' ORDER BY created_at DESC LIMIT 3;` has one line for each, without a name, note or check number.
+
+### 2.178 What to collect for a colleague, and whose fee it is (feat/collect-for-colleague)
+
+See `docs/ARCHITECTURE.md` §72.
+
+```
+cd backend && TZ=UTC TEST_DATABASE_URL=... npx vitest run feesToCollect feeFlags apiRoutePermissions
+cd frontend && npx vitest run collectForColleague whoseFee clearingFees feeFlags Settings
+```
+
+- `feesToCollectRealDb`: which lessons, which fees, a substitute, a lesson given to another instructor, Maria teaching herself, late at night in Los Angeles with the server in UTC, paid, waived and undone, another school, every role. **The whole answer is compared field by field: a new field fails it.**
+- `collectForColleague`: Tom's Today and Lesson details. "Owes you" first, the same box for both, and the lesson without the line when it doesn't load.
+- `whoseFee`: every office place with one, two and mixed fees, for each role.
+
+**In a real browser**, on a local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`), before 9 PM in Los Angeles. It **writes**, and puts its own four fake students back before each test (`collect-for-colleague-fill.sql`):
+```
+cd frontend && PGPASSWORD=<your local password> npx playwright test -c playwright.collect-for-colleague.config.ts --trace off
+```
+26 tests, as Tom, Maria, owner and staff at 390 and 1366px, light and dark, compared with the database; a long name at 320px and with 200% text; a school's own color.
+
+**By hand:** as the owner, mark a lesson of one instructor as a no-show, and book that student with another.
+1. Sign in as the second instructor. **Pass looks like:** "Please collect $50 for ..." with "No-show, ..." under it, on the lesson and in Lesson details, and no button.
+2. Sign in as the first. **Pass looks like:** "... owes you $50" under Students as before, and no "Please collect". Press "Paid to me".
+3. The second instructor, after a reload. **Pass looks like:** the line is gone.
+4. The student's page in the office. **Pass looks like:** History says "Paid to" with the first instructor's name.
 
 ---
 

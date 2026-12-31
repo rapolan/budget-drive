@@ -3122,7 +3122,7 @@ describe('StudentModal - persistent actions bar (Item 2)', () => {
 
     renderModal(editableStudent(), { initialTab: 'progress' });
 
-    expect(await screen.findByText(/\$50\.00 - No-show/i)).toBeInTheDocument();
+    expect(await screen.findByText('$50 no-show fee')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^mark paid$/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /record payment/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^waive$/i })).not.toBeInTheDocument();
@@ -3131,20 +3131,20 @@ describe('StudentModal - persistent actions bar (Item 2)', () => {
 
   it('Record payment follows the flag\'s own payee: none for a fee owed to the instructor (§72)', async () => {
     (feeFlagsApi.getOutstandingForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [{ id: 'flag-1', tenantId: 'tenant-1', studentId: 'student-1', lessonId: 'lesson-1', amount: 50, reason: 'No-show', status: 'outstanding', payee: 'instructor', waivedBy: null, waivedReason: null, waivedAt: null, paidPaymentId: null, paidAt: null, createdAt: '2026-01-01', updatedAt: '2026-01-01' }],
+      data: [{ id: 'flag-1', tenantId: 'tenant-1', studentId: 'student-1', lessonId: 'lesson-1', amount: 50, reason: 'No-show', status: 'outstanding', payee: 'instructor', owedToName: 'Maria Lopez', waivedBy: null, waivedReason: null, waivedAt: null, paidPaymentId: null, paidAt: null, createdAt: '2026-01-01', updatedAt: '2026-01-01' }],
     });
 
     renderModal(editableStudent(), { initialTab: 'progress' });
 
-    expect(await screen.findByText(/\$50\.00 - No-show/i)).toBeInTheDocument();
+    expect(await screen.findByText('$50 no-show fee, owed to Maria Lopez')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /record payment/i })).not.toBeInTheDocument();
   });
 
-  it('fee history shows who marked each fee, and only owner/admin can undo "Paid to instructor" (§72)', async () => {
+  it('fee history shows who marked each fee, and only owner/admin can undo "Paid to Maria Lopez" (§72)', async () => {
     const { default: userEvent } = await import('@testing-library/user-event');
     const historyRow = {
       id: 'flag-9', tenantId: 'tenant-1', studentId: 'student-1', lessonId: 'lesson-9', amount: 50, reason: 'Late cancellation',
-      status: 'paid_to_instructor', payee: 'instructor', waivedBy: null, waivedReason: null, waivedAt: null, paidPaymentId: null,
+      status: 'paid_to_instructor', payee: 'instructor', owedToName: 'Maria Lopez', waivedBy: null, waivedReason: null, waivedAt: null, paidPaymentId: null,
       paidAt: null, instructorPaidMethod: 'zelle', instructorPaidOn: '2026-12-05', instructorPaidMarkedBy: 'u-9',
       createdAt: '2026-12-03', updatedAt: '2026-12-05', studentName: 'Existing Student', lessonDate: '2026-12-03',
       waivedOn: null, paidOn: '2026-12-05', markedByName: 'Marcus Webb',
@@ -3152,10 +3152,10 @@ describe('StudentModal - persistent actions bar (Item 2)', () => {
     (feeFlagsApi.getHistoryForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [historyRow] });
 
     renderModal(editableStudent(), { initialTab: 'progress' });
-    expect(await screen.findByText('Paid to instructor')).toBeInTheDocument();
+    expect(await screen.findByText('Paid to Maria Lopez')).toBeInTheDocument();
     expect(screen.getByText(/Dec 5 \(Zelle\) by Marcus Webb/)).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Undo' }));
-    const question = await screen.findByRole('dialog', { name: 'Undo "Paid to instructor"?' });
+    const question = await screen.findByRole('dialog', { name: 'Undo "Paid to Maria Lopez"?' });
     expect(question).toHaveTextContent('The fee goes back to outstanding.');
     expect(feeFlagsApi.undoPaidToInstructor).not.toHaveBeenCalled();
     await userEvent.setup().click(within(question).getByRole('button', { name: 'Undo' }));
@@ -3164,7 +3164,7 @@ describe('StudentModal - persistent actions bar (Item 2)', () => {
 
     authRole.role = 'staff';
     renderModal(editableStudent(), { initialTab: 'progress' });
-    expect(await screen.findByText('Paid to instructor')).toBeInTheDocument();
+    expect(await screen.findByText('Paid to Maria Lopez')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
     authRole.role = 'owner';
   });
@@ -3182,7 +3182,7 @@ describe('StudentModal - persistent actions bar (Item 2)', () => {
 
     // The Progress tab's own per-flag Waive button (distinct from the
     // persistent bar's summary-level one clicked above) is now visible.
-    expect(await screen.findByText(/\$50\.00 - No-show/i)).toBeInTheDocument();
+    expect(await screen.findByText('$50 no-show fee')).toBeInTheDocument();
   });
 
   it('opening the modal with initialTab="progress" (the list\'s Waive shortcut) lands directly on the Progress tab', async () => {
@@ -3192,7 +3192,7 @@ describe('StudentModal - persistent actions bar (Item 2)', () => {
 
     renderModal(editableStudent(), { initialTab: 'progress' });
 
-    expect(await screen.findByText(/\$50\.00 - No-show/i)).toBeInTheDocument();
+    expect(await screen.findByText('$50 no-show fee')).toBeInTheDocument();
   });
 });
 

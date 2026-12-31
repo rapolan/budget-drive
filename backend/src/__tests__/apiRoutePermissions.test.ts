@@ -162,6 +162,8 @@ describe('every API route has an explicit permission rule (deny by default)', ()
         // Fees from their own lessons only (another instructor's -> 403),
         // trimmed to student, lesson date, amount and status (§71)
         `GET ${API}/instructors/:instructorId/fee-flags`,
+        // What to collect for a colleague, with their own lessons (§72): own id only.
+        `GET ${API}/instructors/:instructorId/fees-to-collect`,
         // Their only write about money: "Paid to me" on their own
         // instructor-payee flag (§72), logged, no undo
         `POST ${API}/fee-flags/:id/paid-to-me`,

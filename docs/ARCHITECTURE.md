@@ -656,6 +656,7 @@ An instructor had two profiles: `/my/profile` (their record, calendars) and `/pr
 
 - **The week, Sunday to Saturday**, with the lessons of each day (scheduled and completed; cancelled and no-show ones don't count). "Next week" shows the seven days after it: with a calendar week, tomorrow can be in the next one.
 - **One big card**: the lesson that is on ("Now, until 9:00 PM"), otherwise the first one still to come today. Two only when two lessons overlap. Its ring is the one of the lesson panel (`lessonPanelRing`), of the program this lesson is in. "Lesson 2 of 3": for a minor the 3 is the lessons done plus those to go (§122), for an adult the lessons booked. Ring and "Last time" come from the instructor's own roster (`GET /students/instructor/:id`), and for a student they only cover for from the lesson itself ("What they know of the student" below).
+- **Unpaid fees** (§72, "What to collect for a colleague"), on the lesson and in its details: "Owes you $50" on the student's next lesson, then "Please collect $50 for Maria Lopez", each with "No-show, Dec 21" under it.
 - **To mark**, amber: every lesson that ended and is still `scheduled`, the oldest first, also of earlier days. **Later today**, **Done today** and **Recently completed** (earlier days, while the note can be edited).
 - An older lesson that ends after midnight stays "Now" until it ends, on the day after it began.
 - Until a lesson begins it can't be finished, marked or cancelled here, as before.
@@ -2514,7 +2515,7 @@ The leaving flow was split in two: **dropping** a student (lessons and enrollmen
 
 **The Drop dialog** (`DropStudentDialog`, replacing `CloseOutDialog`) has only:
 - a required reason (a note is required for Other);
-- the upcoming lessons that will be cancelled, each inside the late window with an **unticked** late-fee box;
+- the upcoming lessons that will be cancelled, each inside the late window with an **unticked** late-fee box that says whose the fee will be ("owed to Tom Webb", or "owed to the school");
 - **Notify student** (off by default; hidden and refused for Duplicate record);
 - one read-only money line, from the preview's balance after the cancellations: "Owes you $150" / "You owe them $200 credit" / "Balance settled" (or "Balance unknown: check the enrollment cost"), followed by "Settle it any time from the Balance box."
 
@@ -2799,7 +2800,7 @@ No instructor screen calls the guardian or enrollment routes. The instructor all
 - An instructor sees only their own (`:id` must be their own instructor id, otherwise 403). Each flag is trimmed by `feeFlagForInstructorView` to: `id`, `studentId`, `studentName`, `lessonId`, `lessonDate`, `reason`, `amount` (a number), `status` and `waivedOn` / `paidOn` (the school's local date). The waive reason, who waived it, and any other money are not sent. `status` is passed through as stored: `outstanding`, `cleared`, `paid` or `waived`.
 - Staff get 403 here. Staff still read fees per student through `GET /students/:id/fee-flags`.
 - Instructors can't waive, record a payment or mark a flag paid (403, unchanged).
-- API only. The "Owes you" note in My Students and on the next lesson card is PR C.
+- API only. The "Owes you" note in My Students and on the next lesson card is PR C. A colleague's fee is never in this answer; what to collect for them is a route of its own (§72).
 
 **Step 3: an instructor's cancel asks why.**
 
@@ -2851,7 +2852,7 @@ The five roles, each enforced per route (`requireRole` / `allowRoles` on the rou
 | Owner | Everything. Only the owner changes school settings (`PUT /tenant/settings`), finishes onboarding (`POST /onboarding/complete`), and creates, changes, suspends, removes or invites an owner or admin. | Remove or demote the last active owner (unchanged). |
 | Admin | Everything else: users below admin, instructors (incl. pay, create/delete, service areas), waivers, refunds/write-offs, undo "Paid to instructor", certificate issue/void, payment edits, treasury reads, availability settings, notification test/retry. | Settings/billing/onboarding; anything on an owner's or another admin's account (change, suspend, reset password, resend invite, remove); inviting or promoting to admin. 403, nothing written. |
 | Staff | Students, enrollments, booking, cancels, payments taken, per-student fees (`/students/:id/fee-flags`, history, Mark paid), vehicles, classroom, certificate reads and prepare, instructor contact/schedule/availability. | Users (`/users` → 403), settings, onboarding, instructor pay fields/create/delete/service areas, `GET /instructors/:id/fee-flags`, earnings, waivers, refunds, write-offs, undo, certificate issue/void, payment edit/delete, treasury. (Waivers and refunds become "request" in PR D.) |
-| Instructor | Own lessons only: complete (with an optional after-lesson note), no-show, cancel (with reason, §71). Students on their own roster: the whitelisted view below. Their own fees: read, and "Paid to me". | Any other money, any other instructor's lessons or fees, an unassigned student's record (403). |
+| Instructor | Own lessons only: complete (with an optional after-lesson note), no-show, cancel (with reason, §71). Students on their own roster: the whitelisted view below. Their own fees: read, and "Paid to me". What to collect for a colleague, with their own lessons: read only. | Any other money, any other instructor's lessons or list of fees, an unassigned student's record (403). |
 | Viewer | Read-only, unchanged from §70/§71. | Every write except their own account. |
 
 **Instructor's view of a student** (`utils/instructorStudentView.ts`, applied at any depth, including guardians and enrollments):
@@ -2870,17 +2871,30 @@ The five roles, each enforced per route (`requireRole` / `allowRoles` on the rou
   - **Undo** (`POST /fee-flags/:id/undo-paid-to-instructor`, owner/admin only) → back to `outstanding`, the three columns cleared.
   - Mark, office mark and undo are each written to `audit_log` (old → new, who, when) in the same transaction.
 - **Waive** stays owner/admin only (staff now 403). The instructor sees "Waived" and the date, never the reason or who.
-- **Labels.** Instructor: Outstanding, Paid to you, Waived, Cleared (assumed paid). Office: Outstanding, Paid, Paid to instructor, Waived, Cleared (assumed paid), each with who marked it (`GET /students/:id/fee-flags/history`, office roles).
+- **Labels.** Instructor: Outstanding, Paid to you, Waived, Cleared (assumed paid). Office: Outstanding, Paid, "Paid to Maria Lopez", Waived, Cleared (assumed paid), each with who marked it (`GET /students/:id/fee-flags/history`, office roles).
+
+**The office reads whose fee it is (feat/collect-for-colleague).** Every read of a fee for the office carries `owedToName`: the instructor of the missed lesson, `null` for a fee owed to the school. It is worked out on each read and stored nowhere, so a lesson corrected to another instructor has the right name at once. An instructor who left keeps their row (`terminated`), and so their name.
+
+- The words come from `utils/feeFlagLabels.ts` (`feeOwner`, `owedTo`, `officeFeeStatusLabel`) and `utils/lessonFees.ts` (`feeWithOwner`): "$50 no-show fee, owed to Maria Lopez". Two fees of two instructors have both names. A fee owed to the school reads as it did ("$50 no-show fee not paid"), except next to an instructor's: then it says "owed to the school".
+- Where: the student's page (Balance, Payments, History), the "..." menu of the list and of the page, the full record, `MarkFeesPaidDialog`, the notice in Record Payment (also from Home, Payments and the list), a correction of a lesson (§107), Approvals (§73) and Drop student (§67).
+- The student rows have `outstandingFeeOwedTo`, one name or `null` for each of `outstandingFeeReasons`, in the same order. Drop student gets `lateFeePayee`, so it says whose a new fee will be; the approval list gets `owedToName` beside the request, not in its snapshot or hash.
 
 **What the screen says after a fee is cleared (fix/clearing-fees).**
 
 - **One list of what shows a fee:** `refreshFeeViews` (`utils/refreshFeeViews.ts`). Waive, Record payment, Mark paid, "Paid to me", undo, a decided request (§73) and every mark or correction of a lesson (§107) call it, so the student's page and record, the list, Home, Payments, the balance and the fee's own window are read again at once. A new screen that shows a fee under a new query key goes in that list, and in the test of it.
 - **"Fee due" in the open record** goes by the unpaid fees themselves, not by the student the record was opened with: that one is a copy and never changes while the record is open.
 - A waive or a payment of one fee that fails says why, and the form stays open with the reason that was typed. One press is one request.
-- **A payment never clears a fee by itself.** Record Payment says so (`UnpaidFeeNotice`): "Diego also has an unpaid $50 no-show fee. This payment doesn't clear it.", with "owed to the instructor" where it is, or the number and the total of several. Only for the roles that may read a student's fees; nothing is asked for otherwise. "See fee" opens `MarkFeesPaidDialog` over the payment (owner, admin and staff), so what was typed stays. After it the balance under the payment is read again.
+- **A payment never clears a fee by itself.** Record Payment says so (`UnpaidFeeNotice`): "Diego also has an unpaid $50 no-show fee. This payment doesn't clear it.", with "owed to Maria Lopez" where it is an instructor's, or the number and the total of several and what of it is whose. Only for the roles that may read a student's fees; nothing is asked for otherwise. "See fee" opens `MarkFeesPaidDialog` over the payment (owner, admin and staff), so what was typed stays. After it the balance under the payment is read again.
 - **A gray "Mark paid" says why** (`WhyGray`): "Choose how it was paid." or "Choose the date it was paid.", tied to the button with `aria-describedby`. The same under the instructor's "Mark paid to me". No method is chosen beforehand.
 
 **Instructor fee reads** (`GET /instructors/:id/fee-flags`, own id only for an instructor): only flags owed to them (`payee = 'instructor'`; a school-payee flag never appears), from every lesson they taught, whether or not the student is on their roster. `feeFlagForInstructorView` sends `id`, `studentId`, `studentName`, `studentPhone`, `lessonId`, `lessonDate`, `reason`, `amount`, `status`, `waivedOn`, `paidOn`, `paidMethod`. `studentPhone` is set only while the flag is outstanding (null once paid, waived or cleared) and only on the instructor's own read; the office copy doesn't carry it.
+
+**What to collect for a colleague (feat/collect-for-colleague)** (`GET /instructors/:id/fees-to-collect`, the instructor role only, own id only). A fee belongs to the instructor whose lesson was missed; whoever teaches the student next is asked to collect it.
+
+- `getFeesToCollect` decides everything: the caller's own lessons that are `scheduled`, today or later, or `completed` with today's date, in the school's time zone. Of those students, the fees that are outstanding, owed to an instructor, and from somebody else's lesson. A lesson that is cancelled, a no-show or given to another instructor takes the line with it. A lesson of another day that was finished today is not "today".
+- The answer has five fields and nothing else: `lessonId`, `amount`, `kind` (`no_show` or `late_cancellation`), `missedOn`, `owedToName`. Never the reason's text: it can say why a student was dropped. Never a school's fee, a paid or waived one, a phone or a balance.
+- Nothing to press. "Paid to me" on a colleague's fee stays 403, and so do their list and pages.
+- On the screen: `useFeesToCollect`, and `FeeLines` in `InstructorStudentFees.tsx`, the one component for both kinds of line, in the amber box "Paid to me" already had. If it doesn't load, the lesson shows without the line.
 
 **Instructor screens.**
 
@@ -2888,7 +2902,7 @@ The five roles, each enforced per route (`requireRole` / `allowRoles` on the rou
 - **My Students → "Owed to you"** (top of the page), until then: every fee owed to the instructor, outstanding first. Each row: name, lesson date, fee type, amount, status, the phone while outstanding, and "Paid to me" while outstanding. Nothing else about the student and no link to their record; an off-roster student (a substitute lesson, an unassigned enrollment) stays 403. Settled rows read "Paid to you Dec 5 (Zelle)", "Waived Dec 4", "Cleared (assumed paid)".
 - **My Students roster rows,** until then: "Owes you $50 - late cancel, Dec 3" under the name; expanded, each outstanding fee with "Paid to me", then that student's fee history.
 - **Since feat/instructor-today (§28):** for a lesson they teach, also one they only cover, an instructor gets the student's phone, and for a student under 18 the main guardian's name and phone. Since feat/note-history also that student's last after-lesson note with its date, and the hours done and needed. Nothing else about a student who isn't assigned to them.
-- **My Schedule** (Today since then, with new words): the owes-you line on that student's *next* scheduled lesson card only. Complete opens `CompleteLessonDialog` (optional note, "You can edit this for 7 days.", "Not yet" / "Mark completed"). Completed lessons can be opened from Completed Today, and a "Recently completed" card lists earlier completed lessons whose note is still editable. Both are new UI beyond the spec, added because otherwise a note couldn't be reached after the day of the lesson.
+- **My Schedule** (Today since then, with new words): "Owes you $50" on that student's *next* scheduled lesson card only; a colleague's fee with every lesson the server names (above). Complete opens `CompleteLessonDialog` (optional note, "You can edit this for 7 days.", "Not yet" / "Mark completed"). Completed lessons can be opened from Completed Today, and a "Recently completed" card lists earlier completed lessons whose note is still editable. Both are new UI beyond the spec, added because otherwise a note couldn't be reached after the day of the lesson.
 
 **After-lesson note** (`lessons.instructor_note`, migration 013): written by the instructor on completing their own lesson (`POST /lessons/:id/complete { instructorNote }`) or with `PATCH /lessons/:id/instructor-note` within 7 days of `reviewed_at` in the school's time zone, only while the lesson is completed. Anyone else, or after the window → 403. Every write is a new version and one line in `audit_log`, without the text (see below). `lessons.notes` stays the office's booking note. The office sees the current lesson's note and the previous lesson's note in the lesson details panel. The instructor sees the last note on the next lesson, also one they cover (§28), and in My Students (assigned students only).
 
@@ -4461,7 +4475,7 @@ The refusal says who and when: "Marcus Webb already has another lesson from 12:3
 
 **The dialog.** `MarkLessonDialog` (Home, and Day, Week, Month and List in Lessons) looks up the lesson's fees with `useLessonFees`, always fresh. The confirm button waits for the answer; without one it says "Couldn't check for a fee" with a retry. Words: `utils/lessonFees.ts`.
 
-- Correcting a no-show, owner and admin: a ticked box, "Also waive the unpaid $50 no-show fee". `waiveFee` is only sent when that box is shown. Staff read that the fee stays unpaid. A paid (or cleared) fee "stays as it is".
+- Correcting a no-show, owner and admin: a ticked box, "Also waive the unpaid $50 no-show fee", and "owed to Maria Lopez" when it is an instructor's (§72). `waiveFee` is only sent when that box is shown. Staff read that the fee stays unpaid. A paid (or cleared) fee "stays as it is".
 - Correcting to no-show: "This adds a ... fee" only when the lesson has none.
 - After saving, `useLessonStatusActions` refreshes everything that shows a fee or a balance (`refreshFeeViews`, §72).
 

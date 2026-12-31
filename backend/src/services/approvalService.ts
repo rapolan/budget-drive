@@ -135,6 +135,8 @@ export interface ApprovalRequestListItem extends ApprovalRequest {
   studentName: string | null;
   requestedByName: string | null;
   decidedByName: string | null;
+  /** Of a fee to waive: the instructor it is owed to; null for the school's, and for every other request. */
+  owedToName: string | null;
   // The school's calendar day the request was made / decided (tenant time).
   requestedOn: string;
   decidedOn: string | null;
@@ -1294,7 +1296,12 @@ const LIST_COLUMNS = (tzParam: number) => `
           OR EXISTS (SELECT 1 FROM role_history rh WHERE rh.user_id = u.id AND rh.tenant_id = ar.tenant_id))) AS requested_by_name,
   (SELECT u.full_name FROM users u WHERE u.id = ar.decided_by
      AND (EXISTS (SELECT 1 FROM user_tenant_memberships m WHERE m.user_id = u.id AND m.tenant_id = ar.tenant_id)
-          OR EXISTS (SELECT 1 FROM role_history rh WHERE rh.user_id = u.id AND rh.tenant_id = ar.tenant_id))) AS decided_by_name`;
+          OR EXISTS (SELECT 1 FROM role_history rh WHERE rh.user_id = u.id AND rh.tenant_id = ar.tenant_id))) AS decided_by_name,
+  CASE WHEN ar.request_type = 'fee_waiver' THEN
+    (SELECT i.full_name FROM fee_flags ff
+       JOIN lessons l ON l.id = ff.lesson_id AND l.tenant_id = ff.tenant_id
+       JOIN instructors i ON i.id = l.instructor_id AND i.tenant_id = ff.tenant_id
+      WHERE ff.id = ar.subject_id AND ff.tenant_id = ar.tenant_id AND ff.payee = 'instructor') END AS owed_to_name`;
 
 function mapListItem(row: Record<string, unknown>): ApprovalRequestListItem {
   return {
@@ -1302,6 +1309,7 @@ function mapListItem(row: Record<string, unknown>): ApprovalRequestListItem {
     studentName: (row.student_name as string | null) ?? null,
     requestedByName: (row.requested_by_name as string | null) ?? null,
     decidedByName: (row.decided_by_name as string | null) ?? null,
+    owedToName: (row.owed_to_name as string | null) ?? null,
     requestedOn: row.requested_on as string,
     decidedOn: (row.decided_on as string | null) ?? null,
   };

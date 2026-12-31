@@ -11,8 +11,8 @@ interface NextLessonProps {
   lesson: Lesson;
   now: boolean;
   student: LessonStudent;
-  /** "Owes you $50 ..." (§72), on the student's next lesson only. */
-  owes?: React.ReactNode;
+  /** "Owes you $50", "Please collect $50 for ..." (§72). */
+  fees?: React.ReactNode;
   onFinish: () => void;
   onNoShow: () => void;
   onCancel: () => void;
@@ -20,7 +20,7 @@ interface NextLessonProps {
 }
 
 /** The lesson an instructor is on the way to, or in: when, who, where and what was practised last time. */
-export const NextLesson: React.FC<NextLessonProps> = ({ lesson, now, student: { ring, place, lastNote }, owes, onFinish, onNoShow, onCancel, onDetails }) => {
+export const NextLesson: React.FC<NextLessonProps> = ({ lesson, now, student: { ring, place, lastNote }, fees, onFinish, onNoShow, onCancel, onDetails }) => {
   const name = lesson.studentName || 'Unknown Student';
   return (
     <section aria-label={now ? 'Now' : 'Next lesson'} className="page-card p-[18px] shadow-[0_8px_24px_rgba(11,18,32,0.08)]">
@@ -42,7 +42,7 @@ export const NextLesson: React.FC<NextLessonProps> = ({ lesson, now, student: { 
         </div>
         {ring && <ProgressRing ring={ring} />}
       </div>
-      {owes}
+      {fees}
       <p className="mt-2 break-words text-base leading-snug text-tx-primary [overflow-wrap:anywhere]">{lesson.pickupAddress?.trim() || 'No pickup address'}</p>
       <CallAndDirections lesson={lesson} />
       {lastNote && (

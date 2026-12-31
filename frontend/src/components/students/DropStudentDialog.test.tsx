@@ -52,6 +52,7 @@ function preview(overrides: Partial<CloseOutPreview> = {}): CloseOutPreview {
     ],
     lateWindowHours: 24,
     lateFeeAmount: 40,
+    lateFeePayee: 'instructor',
     totalOwed: 150,
     totalCredit: 0,
     balanceUnknown: false,
@@ -187,6 +188,15 @@ describe('DropStudentDialog', () => {
     await waitFor(() =>
       expect(dropMock()).toHaveBeenCalledWith('student-1', expect.objectContaining({ lateFeeLessonIds: ['lesson-soon'] }))
     );
+  });
+
+  it.each([
+    ['instructor', 'owed to Dana Coach'],
+    ['school', 'owed to the school'],
+  ] as const)('the fee says whose it will be: %s', async (lateFeePayee, words) => {
+    previewMock().mockResolvedValue({ success: true, data: preview({ lateFeePayee }) });
+    renderDialog();
+    expect(await screen.findByRole('checkbox', { name: `Flag late-cancellation fee, ${words} ($40.00, within 24h)` })).toBeInTheDocument();
   });
 
   it('"Notify the student" is off by default and hidden for a duplicate record', async () => {

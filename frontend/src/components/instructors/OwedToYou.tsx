@@ -7,16 +7,13 @@ import { useFocusWhenGone } from '@/hooks/useFocusWhenGone';
 import { digits } from '@/utils/people';
 import { formatPhoneNumber } from '@/utils/phoneFormat';
 import {
-  feeKindLabel,
+  feeLine,
   formatFeeAmount,
-  formatMonthDay,
   instructorFeeStatusLabel,
   instructorSettledOn,
 } from '@/utils/feeFlagLabels';
 
-const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const isOwed = (flag: FeeFlagForInstructor) => flag.status === 'outstanding';
-const feeLine = (flag: FeeFlagForInstructor) => `${capitalize(feeKindLabel(flag.reason))}, ${formatMonthDay(flag.lessonDate)}`;
 
 /**
  * "Owed to you" (docs/ARCHITECTURE.md §72): every fee from a lesson this

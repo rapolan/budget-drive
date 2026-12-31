@@ -51,6 +51,15 @@ router.get(
   feeFlagController.getFeeFlagsForInstructor
 );
 
+// "Please collect $50 for ...": a colleague's fee, with the instructor's own
+// lessons. Theirs only (the controller refuses another id with 403).
+router.get(
+  '/instructors/:instructorId/fees-to-collect',
+  validateUUID('instructorId'),
+  allowRoles('instructor'),
+  feeFlagController.getFeesToCollect
+);
+
 router.post(
   '/fee-flags/:id/waive',
   validateUUID('id'),

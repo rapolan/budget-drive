@@ -26,9 +26,9 @@ const BESIDE = '!px-3.5 !text-sm';
 const Answer: React.FC<{ name: string; label?: string; answer: React.ReactNode; aside?: React.ReactNode; under: boolean; children?: React.ReactNode; testId?: string }> = ({ name, label, answer, aside, under, children, testId }) => (
   <section aria-label={name} data-testid={testId} className={`relative flex min-w-0 ${under ? 'flex-col gap-2.5 px-4' : 'flex-wrap items-center gap-x-3 gap-y-2.5 px-4 py-3.5 lg:px-[22px] lg:py-0'}`}>
     <div className={under ? 'min-w-0' : 'min-w-0 flex-1 basis-40'}>
-      <Heading level={2} tabIndex={-1} className="w-fit rounded text-sm leading-[19px] text-tx-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">{label ?? name}</Heading>
+      <Heading level={2} tabIndex={-1} className="w-fit rounded text-sm leading-[1.1875rem] text-tx-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">{label ?? name}</Heading>
       <div data-testid="answer" className="break-words text-[17px] font-semibold leading-[22px] text-tx-primary">{answer}</div>
-      <div className="break-words text-sm leading-[19px] text-tx-secondary [overflow-wrap:anywhere]">{children}</div>
+      <div className="break-words text-sm leading-[1.1875rem] text-tx-secondary [overflow-wrap:anywhere]">{children}</div>
     </div>
     {aside && <div className="flex flex-wrap gap-2">{aside}</div>}
   </section>
@@ -104,10 +104,10 @@ export const Answers: React.FC<AnswersProps> = ({ student, view, parts, today, c
       </Answer>
 
       {canSeeMoney && (
-        <Answer under={under} name="Balance" answer={balanceWords(student)} aside={unpaid && canWrite && <Button variant="secondary" className={`${PILL} ${under ? BESIDE : PAGE}`} onClick={onSeeFee}>See fee</Button>}>
-          {unpaid && <p className="font-semibold text-status-warning-text">{unpaid}</p>}
+        <Answer under={under} name="Balance" answer={balanceWords(student)} aside={unpaid.length > 0 && canWrite && <Button variant="secondary" className={`${PILL} ${under ? BESIDE : PAGE}`} onClick={onSeeFee}>See fee</Button>}>
+          {unpaid.map((words, n) => <p key={n} className="font-semibold text-status-warning-text">{words}</p>)}
           {partUnknown && <p>Part of the balance is unknown: check the enrollment cost.</p>}
-          {!unpaid && paid && `Last paid ${paid}`}
+          {unpaid.length === 0 && paid && `Last paid ${paid}`}
         </Answer>
       )}
 

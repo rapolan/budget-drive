@@ -5,7 +5,7 @@ import { ActionMenu, Button, PageHeader } from '@/components/common';
 import { Ask } from '@/components/common/Ask';
 import { LoadError } from '@/components/home/ListCard';
 import { InstructorLessonDetail } from '@/components/instructors/InstructorLessonDetail';
-import { OwesYouLines } from '@/components/instructors/InstructorStudentFees';
+import { FeeLines } from '@/components/instructors/InstructorStudentFees';
 import { DayStrip } from '@/components/instructors/today/DayStrip';
 import { LessonNoteWindow } from '@/components/instructors/today/LessonNoteWindow';
 import { DaySection, LessonRow, LessonRows } from '@/components/instructors/today/LessonRows';
@@ -15,6 +15,7 @@ import { CancelLessonDialog } from '@/components/lessons/CancelLessonDialog';
 import { CompleteLessonDialog } from '@/components/lessons/CompleteLessonDialog';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLessonStatusActions } from '@/hooks/useLessonStatusActions';
+import { useFeesToCollect } from '@/hooks/useFeesToCollect';
 import { useMyFeeFlagsByStudent } from '@/hooks/useMyFeeFlagsByStudent';
 import { useSchoolClock } from '@/hooks/useSchoolClock';
 import { useSendOnce } from '@/hooks/useSendOnce';
@@ -53,6 +54,8 @@ export const InstructorMyTodayPage: React.FC = () => {
   });
   // This instructor's own fee flags, by student (§72).
   const feeFlags = useMyFeeFlagsByStudent(instructorId);
+  // A colleague's, by lesson. Without it the page works: the lesson has no such line.
+  const toCollect = useFeesToCollect(instructorId, today);
   const { markLesson, cancelLessonWithReason, completeLessonWithNote } = useLessonStatusActions();
 
   /** null: today, also after midnight. */
@@ -107,7 +110,8 @@ export const InstructorMyTodayPage: React.FC = () => {
     }
   };
 
-  const owes = (lesson: Lesson) => (next.has(lesson.id) ? <OwesYouLines flags={feeFlags.get(lesson.studentId)} /> : null);
+  // Their own on the student's next lesson only; a colleague's where the server says.
+  const fees = (lesson: Lesson) => <FeeLines own={next.has(lesson.id) ? feeFlags.get(lesson.studentId) : undefined} toCollect={toCollect.get(lesson.id)} />;
   const more = (lesson: Lesson, items = lessonItems(lesson, () => show('details', lesson))) => (
     <ActionMenu label={`More for ${nameOf(lesson)}, ${hoursOf(lesson)}`} className="h-11 w-11 !p-0" items={items} />
   );
@@ -127,19 +131,19 @@ export const InstructorMyTodayPage: React.FC = () => {
   );
 
   const toMarkRow = (lesson: Lesson) => (
-    <LessonRow key={lesson.id} lesson={lesson} line={`${dayOf(lesson) === today ? 'Ended' : `${monthDay(dayOf(lesson))}, ended`} ${format12Hour(lesson.endTime)}`} extra={owes(lesson)}>
+    <LessonRow key={lesson.id} lesson={lesson} line={`${dayOf(lesson) === today ? 'Ended' : `${monthDay(dayOf(lesson))}, ended`} ${format12Hour(lesson.endTime)}`} extra={fees(lesson)}>
       {mark(lesson)}
     </LessonRow>
   );
   const laterRow = (lesson: Lesson) => (
-    <LessonRow key={lesson.id} lesson={lesson} line={lesson.pickupAddress?.trim() || 'No pickup address'} extra={owes(lesson)}>
+    <LessonRow key={lesson.id} lesson={lesson} line={lesson.pickupAddress?.trim() || 'No pickup address'} extra={fees(lesson)}>
       {more(lesson)}
     </LessonRow>
   );
   const doneRow = (lesson: Lesson) => {
     const date = dayOf(lesson) === selected ? '' : `${monthDay(dayOf(lesson))}. `;
     return (
-      <LessonRow key={lesson.id} lesson={lesson} line={`${date}${lesson.instructorNote || 'No note yet'}`}>
+      <LessonRow key={lesson.id} lesson={lesson} line={`${date}${lesson.instructorNote || 'No note yet'}`} extra={fees(lesson)}>
         {lesson.instructorNoteEditable && (
           <Button variant="soft" className="!font-semibold" aria-label={`${lesson.instructorNote ? 'Edit' : 'Add'} note, ${nameOf(lesson)}`} onClick={() => show('note', lesson)}>
             {lesson.instructorNote ? 'Edit note' : 'Add note'}
@@ -183,7 +187,7 @@ export const InstructorMyTodayPage: React.FC = () => {
             lesson={lesson}
             now={now}
             student={lessonStudent(lesson, students)}
-            owes={owes(lesson)}
+            fees={fees(lesson)}
             onFinish={() => show('finish', lesson)}
             onNoShow={() => show('noShow', lesson)}
             onCancel={() => show('cancel', lesson)}
@@ -265,7 +269,7 @@ export const InstructorMyTodayPage: React.FC = () => {
       )}
       {shown && open.window === 'note' && <LessonNoteWindow lesson={shown} when={whenOf(shown)} onClose={close} />}
       {shown && open.window === 'details' && (
-        <InstructorLessonDetail lesson={shown} studentName={nameOf(shown)} feeFlags={feeFlags.get(shown.studentId)} onClose={close} />
+        <InstructorLessonDetail lesson={shown} studentName={nameOf(shown)} feeFlags={feeFlags.get(shown.studentId)} toCollect={toCollect.get(shown.id)} onClose={close} />
       )}
     </div>
   );
