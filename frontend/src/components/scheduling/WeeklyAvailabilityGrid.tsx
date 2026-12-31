@@ -81,8 +81,14 @@ export const WeeklyAvailabilityGrid: React.FC<WeeklyAvailabilityGridProps> = ({
 
   useEffect(() => {
     if (!instructorId) return;
-    loadWeek();
+    // An answer that comes after another instructor was picked is not theirs:
+    // shown, Save would store one instructor's hours on the other.
+    let current = true;
+    loadWeek(() => current);
     loadSchedulingSettings();
+    return () => {
+      current = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [instructorId]);
 
@@ -97,11 +103,12 @@ export const WeeklyAvailabilityGrid: React.FC<WeeklyAvailabilityGridProps> = ({
     }
   };
 
-  const loadWeek = async () => {
+  const loadWeek = async (stillCurrent: () => boolean) => {
     try {
       setLoading(true);
       setError(null);
       const rows = await schedulingApi.getInstructorAvailability(instructorId);
+      if (!stillCurrent()) return;
 
       const week = blankWeek();
       for (const row of rows) {
@@ -119,11 +126,12 @@ export const WeeklyAvailabilityGrid: React.FC<WeeklyAvailabilityGridProps> = ({
       setDays(week);
       setSavedDays(week);
     } catch (err) {
+      if (!stillCurrent()) return;
       const apiError = err as { response?: { data?: { error?: string } } };
       setError(apiError.response?.data?.error || 'Failed to load availability');
       console.error('Error loading availability:', err);
     } finally {
-      setLoading(false);
+      if (stillCurrent()) setLoading(false);
     }
   };
 

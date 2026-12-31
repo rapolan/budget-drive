@@ -9,6 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTenant } from '@/contexts/TenantContext';
 import { isBsvOn } from '@/utils/bsv';
 import { useAuth } from '@/contexts/AuthContext';
+import { useSavedForm } from '@/hooks/useSavedForm';
 import { tenantsApi, schedulingApi } from '@/api';
 import { Settings as SettingsIcon, Sparkles, Bell, Palette, Info, Calendar, Users } from 'lucide-react';
 import { TeamSettings } from './TeamSettings';
@@ -226,7 +227,7 @@ const GeneralSettings: React.FC = () => {
   // Fallbacks below match what the SERVER does when no value is saved
   // (fix/118-followups, ARCHITECTURE section 92): no fee, no late window and no
   // DE discount. The screen must never show a fee that won't be charged.
-  const [form, setForm] = useState({
+  const { form, setForm, follow, sent } = useSavedForm({
     businessName:        settings?.businessName        || '',
     businessTagline:     settings?.businessTagline     || '',
     licenseNumber:       (settings as any)?.license_number || settings?.licenseNumber || '',
@@ -260,7 +261,7 @@ const GeneralSettings: React.FC = () => {
 
   React.useEffect(() => {
     if (!settings) return;
-    setForm({
+    follow({
       businessName:        (settings as any).business_name    || settings.businessName    || '',
       businessTagline:     (settings as any).business_tagline || settings.businessTagline || '',
       licenseNumber:       (settings as any).license_number   || settings.licenseNumber   || '',
@@ -288,7 +289,7 @@ const GeneralSettings: React.FC = () => {
       defaultDeOnlineCost: settings.defaultDeOnlineCost != null ? Number(settings.defaultDeOnlineCost) : 150,
       archiveInactivityGraceDays: settings.archiveInactivityGraceDays != null ? Number(settings.archiveInactivityGraceDays) : 90,
     });
-  }, [settings]);
+  }, [settings, follow]);
 
   const set = (field: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setForm(f => ({ ...f, [field]: e.target.value }));
@@ -328,8 +329,9 @@ const GeneralSettings: React.FC = () => {
   }, [form.timezone, detectedTimezone]);
 
   const saveMutation = useMutation({
-    mutationFn: () => tenantsApi.updateSettings(form),
-    onSuccess: async () => {
+    mutationFn: (toSave: typeof form) => tenantsApi.updateSettings(toSave),
+    onSuccess: async (_saved, toSave) => {
+      sent(toSave);
       await refreshSettings();
       setMessage({ type: 'success', text: 'General settings saved!' });
       setTimeout(() => setMessage(null), 3000);
@@ -349,7 +351,7 @@ const GeneralSettings: React.FC = () => {
       setCheckFloors(true);
       return;
     }
-    saveMutation.mutate();
+    saveMutation.mutate(form);
   };
 
   // While the school's settings first load, show a loading state rather than
@@ -1558,7 +1560,7 @@ const BrandingSettings: React.FC = () => {
   // default blue everywhere, so it does here too.
   const savedColor = isHexColor(settings?.primaryColor) ? settings.primaryColor : DEFAULT_SCHOOL_COLOR;
 
-  const [form, setForm] = useState({
+  const { form, setForm, follow, sent } = useSavedForm({
     logoUrl:      settings?.logoUrl || '',
     primaryColor: savedColor,
   });
@@ -1567,18 +1569,19 @@ const BrandingSettings: React.FC = () => {
 
   React.useEffect(() => {
     if (!settings) return;
-    setForm({
+    follow({
       logoUrl:      settings.logoUrl      || '',
       primaryColor: savedColor,
     });
-  }, [settings, savedColor]);
+  }, [settings, savedColor, follow]);
 
   const set = (field: string) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm(f => ({ ...f, [field]: e.target.value }));
 
   const saveMutation = useMutation({
-    mutationFn: () => tenantsApi.updateSettings(form),
-    onSuccess: async () => {
+    mutationFn: (toSave: typeof form) => tenantsApi.updateSettings(toSave),
+    onSuccess: async (_saved, toSave) => {
+      sent(toSave);
       await refreshSettings();
       const ownColor = getMyLook().look.color !== null;
       setMessage({
@@ -1596,7 +1599,7 @@ const BrandingSettings: React.FC = () => {
 
   const handleSave = () => {
     setMessage(null);
-    saveMutation.mutate();
+    saveMutation.mutate(form);
   };
 
   return (

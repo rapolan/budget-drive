@@ -3627,6 +3627,8 @@ Three findings from #112.
 **3. Settings number boxes: 0 saves where it means something, otherwise a clear message.**
 
 The boxes used to swap an emptied or 0 box for a hidden fallback (150, 24, 120…), so 0 could never be saved. Now:
+- What somebody typed stays until they save (`hooks/useSavedForm.ts`, General and Branding; fix/late-answers). TenantContext fetches the settings again on every tab focus and every five minutes, and that used to put the saved values back over the typed ones. A box nobody touched still follows the server.
+- The weekly hours (`WeeklyAvailabilityGrid`) ignore an answer for an instructor who is no longer the one picked. Before, a slow answer showed one instructor's hours under the other's name, and Save stored them there.
 - An emptied box is 0.
 - Save checks each box against its floor. A refused Save sends nothing, and shows the message under the box and in a "Not saved: …" line by the Save button. The messages update as you type.
 - The server applies the same rules, with the same wording, at the route layer (`validateNumberFloors` in `middleware/validate.ts`, on `PUT /tenant/settings` and `PUT /availability/settings`), so onboarding and API callers get the same 400.
