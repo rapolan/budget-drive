@@ -14,7 +14,7 @@ import { test, type Page } from '@playwright/test';
  *
  * Not a general E2E suite: no visual-regression assertions beyond the
  * URL-stays-on-dashboard check below. Requires both dev servers already
- * running (backend :4000, frontend :5173 - see docs/TESTING.md §1).
+ * running (backend :4100, frontend :5273 - see docs/TESTING.md §2.94).
  */
 
 async function setTheme(page: Page, theme: 'light' | 'dark') {

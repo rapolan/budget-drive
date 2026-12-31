@@ -13,7 +13,7 @@ import { enterOnTime, pressTime } from './whoTeaches';
  * RATE_LIMIT_MAX_REQUESTS=100000. WRITES: two students, and three lessons for
  * each.
  *
- *   npx playwright test -c playwright.new-booking.config.ts --trace off
+ *   npx playwright test --project new-booking --project moved-price --trace off
  */
 const OUT = 'e2e-screenshots/__screenshots__/new-booking';
 const API = process.env.E2E_API_URL || 'http://127.0.0.1:4100/api/v1';

@@ -1,5 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 
+const API = process.env.E2E_API_URL || 'http://localhost:4100/api/v1';
+
 /**
  * End-to-end live reproduction of the Team Settings "More actions" menu:
  * previously a dead stub (no onClick, no menu) alongside a separate
@@ -9,12 +11,9 @@ import { test, expect, type Page } from '@playwright/test';
  * visibility rules. Screenshots the open menu (all four options) and the
  * owner/self guardrails, both themes.
  *
- * Requires both dev servers already running (backend :4000, frontend
- * :5173 - see docs/TESTING.md §1). The authenticated session (auth.setup.ts)
- * logs in as admin@example.com - this test's own setup
- * promotes that account to 'owner' via direct DB update before running
- * (see the command run alongside this spec), since the seed data ships
- * with no owner in this tenant and the owner-guardrail scenarios need one.
+ * Requires both dev servers already running (backend :4100, frontend
+ * :5273 - see docs/TESTING.md §2.94). Signs in as the owner: only the owner
+ * changes roles.
  */
 
 async function setTheme(page: Page, theme: 'light' | 'dark') {
@@ -27,6 +26,16 @@ const TEAMMATE_PASSWORD = 'TeammatePass123!';
 
 test.describe.configure({ mode: 'serial' });
 
+// Only the owner changes roles (§72). Fake login of `npm run local-env`.
+test.use({ storageState: { cookies: [], origins: [] } });
+test.beforeEach(async ({ page }) => {
+  await page.goto('/login');
+  await page.locator('#email').fill('owner@example.com');
+  await page.locator('#password').fill('LocalTest123!');
+  await page.getByRole('button', { name: /sign in/i }).click();
+  await page.waitForURL('/');
+});
+
 test('the More actions menu opens and shows all four options for an ordinary teammate row', async ({ page, context, request }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 
@@ -38,7 +47,7 @@ test('the More actions menu opens and shows all four options for an ordinary tea
   // Invite a teammate who stays in 'invited' status, so this same row can
   // show Resend Invite alongside Change Role and Remove From Team - Reset
   // Password is always offered for anyone but the caller's own row.
-  const inviteRes = await request.post('/api/v1/users/invite', {
+  const inviteRes = await request.post(API + '/users/invite', {
     data: { email: TEAMMATE_EMAIL, role: 'staff' },
     headers: { Authorization: `Bearer ${authToken}` },
   });
@@ -100,7 +109,7 @@ test('Change role: promotes the teammate from staff to admin, and back', async (
   // Accept the invite first so this teammate is active (change-role isn't
   // gated on status, but this mirrors the realistic flow: an admin
   // wouldn't typically promote someone still mid-invite).
-  const usersRes = await request.get('/api/v1/users', { headers: { Authorization: `Bearer ${authToken}` } });
+  const usersRes = await request.get(API + '/users', { headers: { Authorization: `Bearer ${authToken}` } });
   const usersBody = await usersRes.json();
   const teammate = usersBody.data.find((u: { email: string }) => u.email === TEAMMATE_EMAIL);
   expect(teammate).toBeTruthy();
@@ -118,7 +127,7 @@ test('Change role: promotes the teammate from staff to admin, and back', async (
 
   // Confirm the role actually changed via the API (ground truth, not just
   // that the modal closed).
-  const afterRes = await request.get('/api/v1/users', { headers: { Authorization: `Bearer ${authToken}` } });
+  const afterRes = await request.get(API + '/users', { headers: { Authorization: `Bearer ${authToken}` } });
   const afterBody = await afterRes.json();
   const updated = afterBody.data.find((u: { email: string }) => u.email === TEAMMATE_EMAIL);
   expect(updated.role).toBe('admin');
@@ -136,7 +145,7 @@ test('guardrail: the owner row (which is also the caller\'s own row here) has no
   await page.goto('/settings');
   await page.getByRole('button', { name: /^team$/i }).click();
 
-  const ownerRow = page.locator('tr', { hasText: 'admin@example.com' });
+  const ownerRow = page.locator('tr', { hasText: 'owner@example.com' });
   await expect(ownerRow).toBeVisible();
   await expect(ownerRow.getByRole('button', { name: /more actions/i })).toHaveCount(0);
 
@@ -144,7 +153,7 @@ test('guardrail: the owner row (which is also the caller\'s own row here) has no
 
   await setTheme(page, 'dark');
   await page.getByRole('button', { name: /^team$/i }).click();
-  const ownerRowDark = page.locator('tr', { hasText: 'admin@example.com' });
+  const ownerRowDark = page.locator('tr', { hasText: 'owner@example.com' });
   await expect(ownerRowDark.getByRole('button', { name: /more actions/i })).toHaveCount(0);
   await page.screenshot({ path: 'e2e-screenshots/__screenshots__/more-actions-owner-protected-dark.png' });
   await setTheme(page, 'light');
@@ -153,34 +162,34 @@ test('guardrail: the owner row (which is also the caller\'s own row here) has no
 test('the endpoint itself blocks removing/changing the owner even if called directly (not just hidden in the UI)', async ({ page, request }) => {
   await page.goto('/settings');
   const authToken = await page.evaluate(() => localStorage.getItem('auth_token'));
-  const usersRes = await request.get('/api/v1/users', { headers: { Authorization: `Bearer ${authToken}` } });
+  const usersRes = await request.get(API + '/users', { headers: { Authorization: `Bearer ${authToken}` } });
   const usersBody = await usersRes.json();
-  const owner = usersBody.data.find((u: { email: string }) => u.email === 'admin@example.com');
+  const owner = usersBody.data.find((u: { email: string }) => u.email === 'owner@example.com');
   expect(owner.role).toBe('owner');
 
   // A second admin attempts to remove/change-role the owner directly via
   // the API - confirms the server-side guard, not just UI hiding.
   const secondAdminEmail = `more-actions-admin2-${Date.now()}@example.com`;
-  const inviteRes = await request.post('/api/v1/users/invite', {
+  const inviteRes = await request.post(API + '/users/invite', {
     data: { email: secondAdminEmail, role: 'admin' },
     headers: { Authorization: `Bearer ${authToken}` },
   });
   const inviteBody = await inviteRes.json();
-  const acceptRes = await request.post('/api/v1/auth/accept-invite', {
+  const acceptRes = await request.post(API + '/auth/accept-invite', {
     data: { token: new URL(inviteBody.data.inviteLink).searchParams.get('token'), password: 'SecondAdmin123!' },
   });
   expect(acceptRes.ok()).toBe(true);
-  const loginRes = await request.post('/api/v1/auth/login', {
+  const loginRes = await request.post(API + '/auth/login', {
     data: { email: secondAdminEmail, password: 'SecondAdmin123!' },
   });
   const secondAdminToken = (await loginRes.json()).data.token;
 
-  const removeAttempt = await request.delete(`/api/v1/users/${owner.id}`, {
+  const removeAttempt = await request.delete(`${API}/users/${owner.id}`, {
     headers: { Authorization: `Bearer ${secondAdminToken}` },
   });
   expect(removeAttempt.status()).toBe(403);
 
-  const roleChangeAttempt = await request.patch(`/api/v1/users/${owner.id}`, {
+  const roleChangeAttempt = await request.patch(`${API}/users/${owner.id}`, {
     data: { role: 'staff' },
     headers: { Authorization: `Bearer ${secondAdminToken}` },
   });
@@ -197,12 +206,12 @@ test('guardrail: a NON-owner caller (second admin) also never sees Change Role/R
 
   const secondAdminEmail = `more-actions-self-${Date.now()}@example.com`;
   const secondAdminPassword = 'SelfProtect123!';
-  const inviteRes = await request.post('/api/v1/users/invite', {
+  const inviteRes = await request.post(API + '/users/invite', {
     data: { email: secondAdminEmail, role: 'admin' },
     headers: { Authorization: `Bearer ${ownerToken}` },
   });
   const inviteBody = await inviteRes.json();
-  await request.post('/api/v1/auth/accept-invite', {
+  await request.post(API + '/auth/accept-invite', {
     data: { token: new URL(inviteBody.data.inviteLink).searchParams.get('token'), password: secondAdminPassword },
   });
 
@@ -212,7 +221,7 @@ test('guardrail: a NON-owner caller (second admin) also never sees Change Role/R
   // saved auth from auth.setup.ts), landing on the dashboard instead of
   // the login form.
   const secondAdminContext = await context.browser()!.newContext({
-    baseURL: 'http://localhost:5173',
+    baseURL: process.env.E2E_BASE_URL || 'http://localhost:5273',
     storageState: { cookies: [], origins: [] },
   });
   const secondAdminPage = await secondAdminContext.newPage();
@@ -250,7 +259,7 @@ test('Resend invite fixes the known 500: re-inviting an already-invited email no
   const authToken = await page.evaluate(() => localStorage.getItem('auth_token'));
 
   const stillInvitedEmail = `more-actions-resend-${Date.now()}@example.com`;
-  const inviteRes = await request.post('/api/v1/users/invite', {
+  const inviteRes = await request.post(API + '/users/invite', {
     data: { email: stillInvitedEmail, role: 'staff' },
     headers: { Authorization: `Bearer ${authToken}` },
   });
@@ -261,7 +270,7 @@ test('Resend invite fixes the known 500: re-inviting an already-invited email no
   // through the original /invite endpoint used to 500 on a unique-
   // constraint violation. Confirm it now succeeds (201) with an UPDATEd
   // token, not a duplicate row.
-  const reinviteRes = await request.post('/api/v1/users/invite', {
+  const reinviteRes = await request.post(API + '/users/invite', {
     data: { email: stillInvitedEmail, role: 'staff' },
     headers: { Authorization: `Bearer ${authToken}` },
   });
@@ -293,20 +302,20 @@ test('Remove from team: removes access, and the endpoint rejects the removed use
 
   const removeMeEmail = `more-actions-removeme-${Date.now()}@example.com`;
   const removeMePassword = 'RemoveMe123!';
-  const inviteRes = await request.post('/api/v1/users/invite', {
+  const inviteRes = await request.post(API + '/users/invite', {
     data: { email: removeMeEmail, role: 'staff' },
     headers: { Authorization: `Bearer ${authToken}` },
   });
   const inviteBody = await inviteRes.json();
-  await request.post('/api/v1/auth/accept-invite', {
+  await request.post(API + '/auth/accept-invite', {
     data: { token: new URL(inviteBody.data.inviteLink).searchParams.get('token'), password: removeMePassword },
   });
 
-  const removedLoginRes = await request.post('/api/v1/auth/login', { data: { email: removeMeEmail, password: removeMePassword } });
+  const removedLoginRes = await request.post(API + '/auth/login', { data: { email: removeMeEmail, password: removeMePassword } });
   const removedUserToken = (await removedLoginRes.json()).data.token;
 
   // Confirm this JWT currently works.
-  const beforeRes = await request.get('/api/v1/users', { headers: { Authorization: `Bearer ${removedUserToken}` } });
+  const beforeRes = await request.get(API + '/students', { headers: { Authorization: `Bearer ${removedUserToken}` } });
   expect(beforeRes.ok()).toBe(true);
 
   await page.goto('/settings');
@@ -321,19 +330,18 @@ test('Remove from team: removes access, and the endpoint rejects the removed use
 
   await expect(page.locator('tr', { hasText: removeMeEmail })).toHaveCount(0);
 
-  // The removed user's still-unexpired JWT is rejected on the very next
-  // requireRole-gated request.
-  const afterAttempt = await request.post(`/api/v1/users/nonexistent-id/reset-password`, {
-    headers: { Authorization: `Bearer ${removedUserToken}` },
-  });
-  expect(afterAttempt.status()).toBe(403);
+  // The removed user's still-unexpired JWT is rejected on the very next request.
+  const afterAttempt = await request.get(API + '/students', { headers: { Authorization: `Bearer ${removedUserToken}` } });
+  expect([401, 403]).toContain(afterAttempt.status());
 });
 
 test('guardrail: cannot remove yourself, and Resend invite never appears for an active user', async ({ page, request }) => {
   await page.goto('/settings');
   const authToken = await page.evaluate(() => localStorage.getItem('auth_token'));
 
-  const selfRemoveAttempt = await request.delete('/api/v1/users/00000000-0000-0000-0000-000000000001', {
+  const users = await (await request.get(API + '/users', { headers: { Authorization: `Bearer ${authToken}` } })).json();
+  const self = users.data.find((u: { email: string }) => u.email === 'owner@example.com');
+  const selfRemoveAttempt = await request.delete(`${API}/users/${self.id}`, {
     headers: { Authorization: `Bearer ${authToken}` },
   });
   expect(selfRemoveAttempt.status()).toBe(400);

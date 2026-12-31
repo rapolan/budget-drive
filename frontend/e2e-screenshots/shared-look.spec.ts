@@ -10,7 +10,7 @@ import path from 'path';
  * Each screen is checked for sideways scrolling and for buttons that are cut
  * off, then photographed. It opens forms but never submits one.
  *
- *   npx playwright test -c playwright.shared-look.config.ts --trace off
+ *   npx playwright test shared-look --trace off
  *
  * LOOK_TAG names the output folder; the school color (and a finished setup
  * wizard) is put into the settings RESPONSE, so nothing is written to the database. Passwords come

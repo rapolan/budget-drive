@@ -16,7 +16,7 @@ import { pressTime } from './whoTeaches';
  * "12345 Poway Rd, Poway, CA 92064". Logs in as the local owner; the
  * password is read from the launcher's own summary file, never written here.
  *
- *   npx playwright test -c playwright.pickup-zip.config.ts
+ *   npx playwright test pickup-zip
  */
 
 const STUDENT_NAME = 'Olivia Martin';

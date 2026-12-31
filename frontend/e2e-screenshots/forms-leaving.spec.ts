@@ -11,7 +11,7 @@ import { pressTime } from './whoTeaches';
  * Runs against `npm run local-env` only, started with
  * RATE_LIMIT_MAX_REQUESTS=100000. Books one lesson for each size and role.
  *
- *   npx playwright test -c playwright.forms-leaving.config.ts --trace off
+ *   npx playwright test forms-leaving --trace off
  */
 const API = process.env.E2E_API_URL || 'http://127.0.0.1:4100/api/v1';
 const sessions: Record<string, { token: string; tenantId: string }> = {};

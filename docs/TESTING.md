@@ -711,7 +711,7 @@ Not part of the automated suite or CI — a Playwright script verifying the less
 **Do:**
 ```bash
 cd frontend
-npx playwright test lesson-edit-performance-blur.spec.ts --config=playwright.config.ts
+# lesson-edit-performance-blur.spec.ts is gone: see "Browser specs" in §2.94
 ```
 Requires both dev servers already running (backend on `:4000`, frontend on `:5173` — see §1) with the repo's seed data loaded, and at least one lesson in the Lessons table to click Edit on.
 
@@ -724,7 +724,7 @@ Not part of the automated suite or CI, and not a pass/fail test — a Chrome Dev
 **Do:**
 ```bash
 cd frontend
-npx playwright test lesson-edit-scroll-trace.spec.ts --config=playwright.config.ts
+# lesson-edit-scroll-trace.spec.ts is gone: see "Browser specs" in §2.94
 ```
 Requires both dev servers running and a large seeded tenant — a throwaway script inserted 300 students (each with an active `driver_training` enrollment) and 2,000 lessons directly via SQL into the primary tenant, tagged `notes = 'PERFSEED'` for identification and cleanup; see §32 for the method. Without a comparably large dataset, every scenario will measure as smooth regardless of whether a real regression exists, since the jank scales with how much content sits behind the modal's (now-removed) blurred overlay.
 
@@ -737,7 +737,7 @@ Not part of the automated suite or CI — live verification of the `existingLess
 **Do:** confirm at least one `scheduled` lesson in the tenant has a date/time genuinely in the FUTURE relative to the real current date — a lesson that's `scheduled` but already past (missed without being closed out) is correctly excluded from reschedule eligibility and won't show the button. If none exists, insert one directly (see the spec file's own header comment for the exact `INSERT`), then:
 ```bash
 cd frontend
-npx playwright test lesson-reschedule-live.spec.ts --config=playwright.config.ts
+npx playwright test lesson-reschedule-live.spec.ts
 ```
 Delete the throwaway lesson afterward if you inserted one for this run.
 
@@ -750,7 +750,7 @@ Not part of the automated suite or CI — a Playwright screenshot of `LessonDeta
 **Do:**
 ```bash
 cd frontend
-npx playwright test lesson-details-panel.spec.ts --config=playwright.config.ts
+# lesson-details-panel.spec.ts is gone: see "Browser specs" in §2.94
 ```
 Requires both dev servers already running (backend on `:4000`, frontend on `:5173` — see §1) with at least one scheduled lesson in the Lessons table to click Edit on.
 
@@ -763,7 +763,7 @@ Not part of the automated suite or CI — a Playwright screenshot of the redesig
 **Do:** seed (or confirm) three specific lessons for this tenant — one `scheduled` with a genuinely future date/time (so `canReschedule` is true), one `completed` with notes AND a second, earlier completed lesson for the same student (to exercise the "Last lesson" note), and one `cancelled`. The spec file's own header comment names the exact students used in the original run; update it if your seed data differs. Then:
 ```bash
 cd frontend
-npx playwright test lesson-details-panel-v2.spec.ts --config=playwright.config.ts
+# lesson-details-panel-v2.spec.ts is gone: see "Browser specs" in §2.94
 ```
 Requires both dev servers already running (backend on `:4000`, frontend on `:5173` — see §1).
 
@@ -865,7 +865,7 @@ npx vitest run src/pages/PaymentReceiptPrint.test.tsx
 ```bash
 cd frontend
 npx playwright test e2e-screenshots/payments-phase1.spec.ts
-npx playwright test e2e-screenshots/payment-receipt.spec.ts
+# payment-receipt.spec.ts is gone: see "Browser specs" in §2.94
 ```
 
 **Pass looks like:** `payments-phase1.spec.ts` (4 tests) — the period summary + who-owes-you view and the student table's "Paid, Not Yet Scheduled" column each capture cleanly in both themes. `payment-receipt.spec.ts` (2 tests) — the printable receipt renders cleanly in both themes; the spec looks up a real payment id live via the Payments page's own History modal (searching for a student already known to have a confirmed payment) rather than hardcoding one, so it keeps working if seed data changes — don't "fix" a failure here by assuming the first alphabetical student has a payment; several don't.
@@ -949,7 +949,7 @@ npx vitest run src/pages/Students.test.tsx
 **Playwright screenshots (light + dark, seeded data — Benjamin Hayes, a real seeded student with a $290 outstanding balance and no payments on file, used throughout rather than a new fixture):**
 ```bash
 cd frontend
-npx playwright test e2e-screenshots/payments-actions.spec.ts
+# payments-actions.spec.ts is gone: see "Browser specs" in §2.94
 ```
 
 **Pass looks like:** 3 scenarios × 2 themes = 6 screenshots. The history modal shows the "Record payment" header button, the summary strip (Total Due/Total Paid/Outstanding), and the email/phone/"View student record" links. The "Who Owes You" panel shows each row's own "Record payment" button alongside the age bucket and amount owed. Clicking a row's "Record payment" button opens `PaymentModal` pre-filled with that exact student's name, email, and outstanding balance as the amount — **verify this screenshot visually**, not just via the route reaching 200: an early draft of this spec used an unscoped `getByRole('button', { name: /record payment/i }).first()`, which matched the page's own always-visible toolbar button first (same DOM-order pitfall the task's own text ambiguity warns about) rather than the row's button, and would have silently screenshotted an empty, unfilled payment form while still "passing." Scope this kind of query to the specific panel/row under test, not the whole page.
@@ -1049,7 +1049,7 @@ npx vitest run src/utils/apiErrorMessage.test.ts
 **Playwright screenshots (light + dark, 6 scenarios = 12 scenario screenshots + 1 auth setup = 15 tests total). Depends on hand-seeded live data documented in the spec's own top comment — not Playwright-seeded, so re-running cold requires recreating it first:**
 ```bash
 cd frontend
-npx playwright test e2e-screenshots/payments-adjustments.spec.ts
+# payments-adjustments.spec.ts is gone: see "Browser specs" in §2.94
 ```
 
 Before running, recreate the live data the spec depends on (adjust ids/token for your own dev database):
@@ -1121,7 +1121,7 @@ npx vitest run src/components/payments/PaymentHistoryModal.test.tsx src/pages/Pa
 **Playwright screenshots (light + dark; 1280px + 1440px desktop table, plus one phone-width card layout = 6 screenshots, 7 tests total including auth setup):**
 ```bash
 cd frontend
-npx playwright test e2e-screenshots/payment-history-layout.spec.ts
+# payment-history-layout.spec.ts is gone: see "Browser specs" in §2.94
 ```
 Creates its own self-contained fixture in `beforeAll` (a fresh student via direct API calls — `studentService.createStudent`'s default auto-enrolls a `driver_training` enrollment — then one confirmed `$150` cash payment with both a reference number and a long note, then a `$30` partial refund against it) rather than depending on another spec's hand-seeded data, so it can be re-run cold with no setup steps. Leaves the fixture student/payment/adjustment behind in the dev DB by design, matching this repo's other one-shot fixture-creating specs (e.g. `widget-day-closing-actions.spec.ts`).
 
@@ -1147,7 +1147,7 @@ npx vitest run src/components/payments/PaymentHistoryModal.test.tsx
 **Playwright screenshots (light + dark; desktop 1280px + phone 390px — same spec as §2.68, screenshots regenerated and re-tracked):**
 ```bash
 cd frontend
-npx playwright test e2e-screenshots/payment-history-layout.spec.ts
+# payment-history-layout.spec.ts is gone: see "Browser specs" in §2.94
 ```
 Re-running the same `payment-history-layout.spec.ts` from §2.68 regenerates all 6 tracked screenshots (`git add -f` again afterward, since each run overwrites files already tracked from the previous commit — no new force-add is needed for files already in the tree, but worth confirming via `git status` that the regenerated bytes are actually staged before committing).
 
@@ -1177,7 +1177,7 @@ npx vitest run src/components/payments/PaymentRowMenu.test.tsx src/components/pa
 **Playwright screenshots (light + dark; first row, last row flipped, single payment = 6 new screenshots, 13 tests total for this spec including the pre-existing layout screenshots):**
 ```bash
 cd frontend
-npx playwright test e2e-screenshots/payment-history-layout.spec.ts
+# payment-history-layout.spec.ts is gone: see "Browser specs" in §2.94
 ```
 `payment-history-layout.spec.ts` gained a second fixture in `beforeAll` — a student with EIGHT confirmed payments, so the table's last row sits near the bottom of a normal 900px-tall viewport once scrolled into view via `scrollIntoView({ block: 'end' })`, which is the real condition the flip-above logic needs to fire, not a contrived one. The "first row" and "single payment" screenshots reuse the existing one-payment fixture; "last row" uses the new eight-payment one.
 
@@ -1276,7 +1276,7 @@ npx vitest run src/components/payments/PaymentModal.test.tsx src/pages/Payments.
 **Playwright screenshots (light + dark; chips, validation error, duplicate warning, overpay note, confirmation, phone width — force-add with `git add -f`, confirm with `git ls-tree`):**
 ```bash
 cd frontend
-npx playwright test e2e-screenshots/payment-form-v2.spec.ts
+# payment-form-v2.spec.ts is gone: see "Browser specs" in §2.94
 ```
 Uses this tenant's existing seed data (Benjamin Hayes has a real outstanding balance with completed/scheduled lessons) rather than creating new fixtures - the quick-amount chips are screenshotted from his real numbers.
 
@@ -1318,7 +1318,7 @@ npx vitest run src/pages/Payments.test.tsx src/pages/Dashboard.test.tsx src/comp
 **Playwright screenshots (light + dark; the "Collected This Calendar Month" card before/after a real refund, with its net figure and breakdown line, plus phone width — force-add with `git add -f`, confirm with `git ls-tree`):**
 ```bash
 cd frontend
-npx playwright test e2e-screenshots/payment-dates-and-cards.spec.ts
+# payment-dates-and-cards.spec.ts is gone: see "Browser specs" in §2.94
 ```
 Creates its own self-contained fixture in `beforeAll` (direct API calls): a fresh student with a $200 payment recorded today. Screenshots the card once before any refund, records a real $50 refund against that payment via the adjustments API, then screenshots the card again - confirmed live: net dropped from $2,587.00 to $2,537.00, refunded rose from $630.00 to $680.00, with the breakdown line correctly showing both.
 
@@ -1384,7 +1384,7 @@ npx vitest run src/pages/instructor/MyToday.test.tsx src/pages/Lessons.week.test
 **Playwright screenshot (manual, on-demand, requires both dev servers running):**
 ```bash
 cd frontend
-npx playwright test my-schedule-student-name.spec.ts --config=playwright.config.ts
+npx playwright test my-schedule-student-name.spec.ts
 ```
 
 Creates two fresh throwaway instructors (never touches a real seeded/user account's login or availability) and a fresh student whose enrollment is assigned to one of them, books the lesson with the *other* one, invites a brand-new login for that other instructor, and confirms `/my/today` shows the student's real name instead of "Unknown Student". Screenshot saved to `e2e-screenshots/__screenshots__/my-schedule-student-name-outside-roster.png`.
@@ -1436,7 +1436,7 @@ npx vitest run src/pages/Payments.test.tsx src/components/payments/PaymentHistor
 **Playwright screenshots (light + dark, seeded data, requires both dev servers running):**
 ```bash
 cd frontend
-npx playwright test payments-list-and-history-ux.spec.ts --config=playwright.config.ts
+# payments-list-and-history-ux.spec.ts is gone: see "Browser specs" in §2.94
 ```
 
 Creates a fresh demo student with two payments and a refund (so the history window's running balance has more than one distinct value to show), then screenshots: the desktop table (light + dark), the "Owes money" filter chip applied, the Payment History window showing the running balance/Recorded by columns, the phone-width stacked card list, and the phone-width row-actions bottom sheet. Screenshots saved to `e2e-screenshots/__screenshots__/payments-list-table-desktop-{light,dark}.png`, `payments-list-filtered-owes-money.png`, `payments-history-running-balance.png`, `payments-list-phone-cards.png`, and `payments-list-phone-bottom-sheet.png`.
@@ -1491,7 +1491,7 @@ npx vitest run src/components/students/StudentModal.test.tsx src/utils/studentSt
 **Playwright screenshots (light + dark; badge, blocked-completion message - force-add with `git add -f`, confirm with `git ls-tree`):**
 ```bash
 cd frontend
-npx playwright test e2e-screenshots/student-dob-optional.spec.ts
+# student-dob-optional.spec.ts is gone: see "Browser specs" in §2.94
 ```
 
 Creates its own self-contained fixture in `beforeAll` (one student via direct API call, no `dateOfBirth` field at all), then: creates a second student live through the actual admin form with the DOB field left blank (proving no "required" error blocks it); uses the Students list's "Needs Attention" filter (not the 2+ character search box, which overlays a separate, lighter-weight cross-type results component with no attention-flag data at all - see ARCHITECTURE.md §50) to find the fixture student and screenshot its "Birth date missing" badge; opens that student, navigates to Enrollments, clicks "Mark complete" → "Confirm complete", and screenshots the resulting "Add this student's date of birth to continue" banner with its "Go to Details tab" link.
@@ -1574,7 +1574,7 @@ $env:VITE_API_URL='http://127.0.0.1:4100/api/v1'; npx vite --port 5273 --strictP
 # 3. in a third
 cd frontend
 $env:E2E_BASE_URL='http://localhost:5273'; $env:E2E_API_URL='http://127.0.0.1:4100/api/v1'
-npx playwright test -c playwright.user-profile.config.ts
+npx playwright test user-profile-names
 ```
 
 The spec invites a named staff member (accepts with a name), a nameless instructor (accepts the old-link way) and leaves one invite pending, then checks and screenshots: the header avatar/menu, My profile (including saving and the header updating without a reload), the banner in the instructor layout, the accept-invite name field, and the Team labels. **Run it against a freshly started backend** - the spec makes about five calls to the credential-limited `/auth/login` and `/auth/accept-invite` per run (limit 10 per 15 minutes per IP, in memory), so repeated runs or a failing run's retries trip the limiter. **Pass looks like:** 20 tests pass; look at the screenshots - the menu fits at phone width, the avatar/banner/labels are readable in both themes.
@@ -1750,7 +1750,7 @@ $env:VITE_API_URL='http://127.0.0.1:4100/api/v1'; npx vite --port 5273 --strictP
 # 3. in a third
 cd frontend
 $env:E2E_BASE_URL='http://localhost:5273'; $env:E2E_API_URL='http://127.0.0.1:4100/api/v1'
-npx playwright test -c playwright.time-off-reason.config.ts
+npx playwright test time-off-reason-dropdown
 ```
 
 **Pass looks like:** 4 tests pass (each run adds one fake time-off row). Screenshots in `frontend/e2e-screenshots/__screenshots__/time-off-reason-{form,saved}-{desktop,phone}-{light,dark}.png` show the dropdown readable in both themes and the saved row labelled "Vehicle maintenance". (Regenerated in §2.89: the saved row now shows the entered dates, e.g. Sep 1, 2099 - Sep 2, 2099; the first set showed them a day early.)
@@ -2018,6 +2018,71 @@ Also printed:
 - The process tests also point at a closed port and a database that doesn't exist, so even a missing guard could never write anything.
 - With main's unguarded `run-seed.js`, its 2 process tests fail.
 - `isEmailConfigured` drives the "Email: OFF" line. It needs host, user and password (see §2.95).
+
+#### Browser specs (chore/one-browser-config)
+
+`frontend/e2e-screenshots/` has the Playwright specs, `frontend/playwright.config.ts` is their only config. They run by hand, not in CI, with `npm run local-env` running. From `frontend/`:
+
+```bash
+npx playwright test student-menu --trace off          # one spec, by a part of its name
+npx playwright test payments --trace off              # every spec with "payments" in its name
+npx playwright test --project booking-phone           # one project; most are named after their spec
+npx playwright test --list                            # what there is
+```
+
+- `E2E_CHROMIUM=/path/to/chrome` uses that browser instead of Playwright's download. `E2E_BASE_URL` is another address than `http://localhost:5273`. Specs that look in the database want `E2E_DB_URL` or `PGPASSWORD`.
+- Many specs **write**: start **each spec** on a fresh copy (one after the other on the same copy, about five of them fail on each other's students), and first load the spec's own `*-fill.sql` where its header says so.
+- `roles-model` needs the clock of Los Angeles after 9 AM, `collect-for-colleague` before 9 PM: a lesson of today must have started, or not yet.
+- A new spec that signs in by itself gets a line in `SPECS` in the config. Without one it is in `signed-in`, which signs in once as the admin.
+
+**Not all green yet** (December 31, each on a fresh copy, in Chromium):
+
+| Spec | What fails |
+|---|---|
+| `side-by-side` | 9 of 17: a link to a lesson is 22px high, under 44 |
+| `fit-the-screen` | 2 of 50: a month of 4 weeks scrolls 2 to 20px at 1280x593 |
+| `home-phone` | the long names at 320px scroll sideways |
+| `my-look`, `only-a-person`, `forms-leaving`, `booking-phone`, `certificate-inventory` | 1 test each |
+| `instructor-access` | the phone's Home, where it looks for the old buttons; 7 tests after it don't run |
+| `number-cards` (the tests that write) and `roles-model` | want a lesson of today that has started |
+| `signup-onboarding-e2e` | wants its own database `e2e_signup_test`, not `npm run local-env` |
+
+**Gone, because they failed on main and looked at a screen that is gone.** Older sections still tell what they showed.
+
+| Spec | Failed on | Covered now by |
+|---|---|---|
+| `audit-column-and-lessons-row` | the History column of the old Students table | `new-lessons.spec` (List), `side-by-side.spec` |
+| `balance-placement` | the old window of a student; the student page took its place (§108) | `BalanceBox.test`, `StudentModal.test`, `student-menu.spec` |
+| `certificate-completion-dates` | two evening completions that no fill script makes | §2.134 (backend) and `Certificates.test` |
+| `certificates` | a student who is not in the fake data; pictures only | `certificate-inventory.spec`, `Certificates.test` |
+| `drop-student-balance-box` | the old window of a student | `BalanceBox.test`, `DropStudentDialog.test`, `student-menu.spec` |
+| `instructor-service-areas` | an instructor who is not in the fake data | `only-a-person.spec`, `whoTeaches.test`, `moreWindows.test` |
+| `investigation-fixes` | students who are not in the fake data; pictures only | `new-lessons.spec`, `home-phone.spec` |
+| `lesson-details-panel` | the old window of a lesson; pictures only | `LessonDetailsPanel.test`, `glass-windows.spec` |
+| `lesson-details-panel-v2` | students who are not in the fake data; pictures only | `LessonDetailsPanel.test`, `glass-windows.spec` |
+| `lesson-edit-performance-blur` | the old window of a lesson; pictures only | `ModalShell.test`, `tokens.test` |
+| `lesson-edit-scroll-trace` | the old window of a lesson; it measured and checked nothing | nothing: it was a measurement |
+| `lesson-history-cap` | the old Students table | `LessonHistoryTimeline.test` |
+| `lessons-left-edge-flush` | the old Lessons table; pictures only | `new-lessons.spec` (List) |
+| `mark-complete-no-reason` | the old Students table; pictures only | `StudentModal.test` |
+| `modal-shell-chrome` | the old "Add student" button; pictures only | `fit-the-screen.spec`, `scrollModel.test` |
+| `payment-dates-and-cards` | the old card "Collected This Calendar Month"; pictures only | `payments-all-time.spec`, `Payments.test` |
+| `payment-form-v2` | the old search box on Payments; pictures only | `PaymentModal.test`, `booking-payment.spec` |
+| `payment-history-layout` | a refund without a method, which the server refuses since §73; pictures only | `PaymentHistoryModal.test`, `payments-locked.spec` |
+| `payment-receipt` | the old search box on Payments; pictures only | `PaymentReceiptDocument.test`, `PaymentReceiptPrint.test` |
+| `payments-actions` | the old search box on Payments; pictures only | `PaymentHistoryModal.test`, `PaymentRowMenu.test` |
+| `payments-adjustments` | the old search box on Payments; pictures only | `PaymentHistoryModal.test`, `PaymentArrangementDialog.test`, `approvals.spec` |
+| `payments-list-and-history-ux` | a refund without a method, which the server refuses since §73; pictures only | `Payments.test`, `PaymentHistoryModal.test` |
+| `ready-to-complete-eligibility` | the old Students table; pictures only | `finish-by-hours.spec` |
+| `reset-password-flow` | the button that moved into the menu; and on a development server React starts the reset twice, so its password was sometimes the older one | `TeamSettings.test`, `team-more-actions-menu.spec` |
+| `student-completed-status` | the old Students table; pictures only | `side-by-side.spec`, `studentCards.test` |
+| `student-dob-optional` | the old "Add student" button and chips | `StudentModal.test` |
+| `student-modal-attention-summary` | the old Students table; pictures only | `StudentModal.test`, `side-by-side.spec` |
+| `student-record-certificate-date` | three students that no script makes | §2.135 (backend) and `StudentModal.test` |
+| `students-status-column` | the old Students table; pictures only | `side-by-side.spec`, `student-menu.spec` |
+| `students-top-of-page-colors` | the old chips; pictures only | `number-cards.spec`, `tokens.test` |
+| `table-layout-cohesion` | the old Students table; pictures only | `side-by-side.spec` |
+| `today-widget-dashboard-lessons-parity` | the old "Today" button with a number; pictures only | `number-cards.spec` |
 
 ### 2.95 Email off is safe: no treasury errors, no stale reminders, no Gmail fallback (fix/email-off-safe)
 
@@ -2287,21 +2352,6 @@ npx vitest run src/components/students/DropStudentDialog.test.tsx src/components
 - **Archive:** "N students waiting on a refund" links to /payments; the unknown-balance count shows.
 - **`userFacingText.test.ts`:** no "Close out" text in any frontend source outside a comment.
 
-**Click-through (Playwright, against `npm run local-env`):**
-```bash
-cd backend && npm run local-env        # one window; fresh data each run
-cd frontend && npx playwright test --config=playwright.drop-student.config.ts
-```
-`e2e-screenshots/drop-student-balance-box.spec.ts` signs in as owner and staff (once each) and runs at 375px and 1280px:
-- Students defaults to Active (Paige Prepaid not listed); Dropped lists Paige Prepaid and Owen Owes; no sideways scrolling at 375px.
-- Paige's Balance box: "You owe them $200.00 credit" with Refund credit, no Write off, no Drop student; the refund dialog prefills $200.
-- Payments → Credits to refund ⋯: Refund credit and Open student (owner); Open student only (staff).
-- Archive: "waiting on a refund" and "waiting on an unpaid balance" links.
-- Staff on Owen: Balance box buttons are exactly Record payment and History; no Drop student.
-- Desktop owner, writing: refund Paige's credit → "Balance settled"; write off Owen's debt → "Balance settled"; both appear on Ready to Archive as "Dropped ... - balance settled" and neither was archived automatically; drop Ava Mitchell from the ⋯ menu (dialog shows the money line and no write-off), and she appears under Dropped.
-
-**Pass:** 7 passed. Screenshots are written to `e2e-screenshots/__screenshots__/` (or `E2E_SHOTS_DIR`). Re-run with a fresh `npm run local-env`, because the last test records a refund, a write-off and a drop. (Since fix/balance-placement the spec opens the Enrollments tab to reach the Balance box.)
-
 ### 2.100 Balance chip, Balance box on Enrollments, "Paid ahead" (fix/balance-placement)
 
 See `docs/ARCHITECTURE.md` §67, "Balance chip, Balance box on Enrollments, 'Paid ahead'".
@@ -2341,23 +2391,6 @@ npx vitest run src/components/students/StudentModal.test.tsx src/components/stud
 - **Balance box:** not on the Details tab; first on the Enrollments tab. Clicking the chip opens Enrollments and focuses the box.
 - **"Paid ahead":** an active student with credit reads "Paid ahead $75.00", never "You owe them", and owner/admin still get Refund credit. Dropped, completed and archived students keep "You owe them $X credit".
 
-**Click-through (Playwright, against `npm run local-env`):**
-
-```bash
-cd frontend && npx playwright test --config=playwright.balance-placement.config.ts
-```
-
-`e2e-screenshots/balance-placement.spec.ts` is read-only. It runs as owner and staff at 375px and 1280px:
-
-- **Paige Prepaid** (dropped): "Dropped" + "Credit $200.00" on every tab. The Details tab has no Balance box; the chip opens Enrollments with the box focused and on screen, reading "You owe them $200.00 credit" with Refund credit.
-- **Owen Owes:** "Owes $…"; the box has Write off.
-- **Nora Quinn** (active, paid $75 ahead): "Active" + "Paid ahead $75.00"; the box reads "Paid ahead $75.00" with Refund credit.
-- **Credits to refund:** lists Paige; no "Active - …" rows, and no Nora.
-- **Staff:** chips show; the box's buttons are exactly Record payment and History.
-- **Every run:** no sideways scrolling at 375px, and the chips never overlap the Book / Drop student / Close buttons (bounding-box check; the first version of the header failed this at 375px).
-
-**Pass:** 8 passed. The §2.99 spec also passes on this branch (7 passed).
-
 ### 2.101 Instructor data access (fix/instructor-data-leaks)
 
 See `docs/ARCHITECTURE.md` §68.
@@ -2382,7 +2415,7 @@ Run against the code before the fix, the first, second and fifth tests fail.
 **Click-through (Playwright, against `npm run local-env`):**
 
 ```bash
-cd frontend && npx playwright test --config=playwright.instructor-access.config.ts
+cd frontend && npx playwright test instructor-access
 ```
 
 `e2e-screenshots/instructor-access.spec.ts` is read-only. It runs at 375px and 1280px:
@@ -2460,7 +2493,7 @@ cd backend && TZ=UTC TEST_DATABASE_URL=... npx vitest run instructorStudentsByLe
 
 **In a real browser**, on a local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`): two instructors and the owner, 390 and 1366, light and dark, 320 with 200% text, each list compared with the database. It **writes**, and puts its own fake students back before each test (`students-by-lessons-fill.sql`):
 ```
-cd frontend && PGPASSWORD=<your local password> npx playwright test -c playwright.students-by-lessons.config.ts --trace off
+cd frontend && PGPASSWORD=<your local password> npx playwright test students-by-lessons --trace off
 ```
 
 By hand: book a first lesson for a new student, and sign in as its instructor. **Pass looks like:** the student is in **Students**. Mark that lesson as a no-show with nothing else booked: the student is gone from the list.
@@ -2528,7 +2561,7 @@ Ten existing mocked-database route tests now queue `mockRoleLookup('staff')` fro
 **Click-through (Playwright, against `npm run local-env`):**
 
 ```bash
-cd frontend && npx playwright test --config=playwright.instructor-access.config.ts
+cd frontend && npx playwright test instructor-access
 ```
 
 It runs at 375px and 1280px:
@@ -2613,7 +2646,7 @@ The viewer-reads test passes before and after. On the old code, "owner and staff
 
 Against the old `Dashboard.tsx` and `TodaysScheduleWidget.tsx`, 3 of the 4 new frontend tests fail: the two viewer Dashboard tests and the `readOnly` widget test. The admin "unchanged" test passes before and after.
 
-**Click-through (Playwright, against `npm run local-env`):** the same spec as §2.102, `--config=playwright.instructor-access.config.ts`, at 375px and 1280px, adds:
+**Click-through (Playwright, against `npm run local-env`):** the same spec as §2.102, `npx playwright test instructor-access`, at 375px and 1280px, adds:
 
 - **Viewer (`viewer@example.com`):** the Dashboard loads and the lessons, students, instructors and alerts calls return 200. It has no Student, Schedule, Payment, Complete, No-show, Cancel, Dismiss or Correct button, no revenue, and no sideways scroll. Profile loads. No call fails.
 - **Staff:** the Dashboard keeps its booking, student and payment buttons (since §2.142 "Add a student", "Take a payment", "Book a lesson", and no revenue request), and no call fails.
@@ -2689,11 +2722,11 @@ See `docs/ARCHITECTURE.md` §71. Backend real-database tests use `TZ=UTC` and `T
 
 **Click-through (Playwright, against `npm run local-env`):**
 
-- `--config=playwright.cancel-reason.config.ts` (new, **writes**):
+- `npx playwright test cancel-reason` (new, **writes**):
   - **375px:** Marcus Webb's Cancel opens the dialog. Both reasons are offered, "Cancel lesson" is disabled until one is picked, there is no sideways scroll, and "Keep lesson" leaves the lesson in place.
   - **1280px:** cancel with "Instructor / school cancelled". The request body is `{ allowCorrection: false, cancelReason: 'instructor_or_school' }` and the response is 200. Exactly one lesson is now cancelled with that reason, and the instructor's fee-flag count is unchanged.
   - No call fails. The run cancels a lesson, so restart local-env before running it again.
-- `--config=playwright.instructor-access.config.ts`: the viewer tests also open the sidebar (the menu on phone) and check that its only link is Dashboard.
+- `npx playwright test instructor-access`: the viewer tests also open the sidebar (the menu on phone) and check that its only link is Dashboard.
 
 **Pass:** cancel-reason 2 passed, instructor-access 12 passed.
 
@@ -2816,7 +2849,7 @@ By hand: as the instructor, change a note twice and clear it. As staff, open tha
 
 **Click-through (Playwright, against `npm run local-env`):**
 
-- `--config=playwright.roles-model.config.ts` (new, **writes**), every role at 375px and 1280px, with no failed API call:
+- `npx playwright test roles-model` (new, **writes**), every role at 375px and 1280px, with no failed API call:
   - owner: General editable, invite offers Admin;
   - admin: General read-only with the note, Scheduling editable, no Admin in the invite list;
   - staff: no Revenue from lessons/Treasury/Settings links, Certificates without record/void, Instructors without Add or Hourly Rate, no Waive, and the Mark paid dialog opens;
@@ -2893,7 +2926,7 @@ See `docs/ARCHITECTURE.md` §73. Backend real-database tests use `TEST_DATABASE_
 
 **Suites:** backend 187 files / 1846 tests pass under UTC (4 full runs in a row after the teardown fix). Under `TZ=America/Los_Angeles` the same except 2 existing tests that assume a UTC process clock (`tenantTimeHostileClock`, `migration006RealBackfill`); they fail the same way on main (the backend `.env` pins `TZ=UTC`). Frontend 106 files / 1333 tests pass in both zones. tsc, lint (0 errors, no new warnings) and both builds clean.
 
-**Click-through (Playwright, against `npm run local-env`):** `--config=playwright.approvals.config.ts` (new, **writes**; restart local-env before running again), 375px and 1280px:
+**Click-through (Playwright, against `npm run local-env`):** `npx playwright test approvals` (new, **writes**; restart local-env before running again), 375px and 1280px:
 
 - staff: "Request refund" from the payment history menu opens the request dialog and sends one `POST /approvals` (201, every key present); My requests shows it waiting, no Approve; the sidebar count; Certificates offers "Prepare for review", never Record void;
 - owner: Waiting for approval; decline needs a reason (200); approve a void (200); a refund whose payment changed -> 409, the "When asked / Now" table, "Approve as it is now" -> 200 with the hash; Decided shows both; the voided payment stays in the student's history with `netPaid` 0; Settings > Features "Staff can issue certificates" off and editable;
@@ -2963,7 +2996,7 @@ See `docs/ARCHITECTURE.md` §74. Backend real-database tests use `TEST_DATABASE_
 
 tsc and both builds are clean. Lint has 0 errors, and its warnings equal main's (backend 141, frontend 111).
 
-**Click-through (Playwright, against `npm run local-env`):** `--config=playwright.certificate-inventory.config.ts` (new). It **writes**, so restart local-env before running it again. It needs `E2E_DB_URL` pointing at `bdp_local_test`; the spec refuses any other database. It runs at 375px and 1280px:
+**Click-through (Playwright, against `npm run local-env`):** `npx playwright test certificate-inventory` (new). It **writes**, so restart local-env before running it again. It needs `E2E_DB_URL` pointing at `bdp_local_test`; the spec refuses any other database. It runs at 375px and 1280px:
 
 - **owner:**
   - Receive DL 400D CS7000001–CS7000012: "Check count" shows "Add 12 forms" before saving; two forms are issued on paper before BDP; the POST carries every key. A DL 400C batch is added through the API.
@@ -3049,7 +3082,7 @@ See `docs/ARCHITECTURE.md` §74, "Student details from the worksheet" and "Stude
 
 tsc, lint (0 errors, warnings equal to main's) and both builds are clean.
 
-**Click-through (Playwright, against `npm run local-env`):** `--config=playwright.worksheet-student-details.config.ts` (new). It **writes**, so restart local-env before running it again. It runs at 375px and 1280px:
+**Click-through (Playwright, against `npm run local-env`):** `npx playwright test worksheet-student-details` (new). It **writes**, so restart local-env before running it again. It runs at 375px and 1280px:
 
 - **staff, desktop:** Marcus Lee has a DOB on file and no permit. The DOB shows with Edit, and the three permit fields are blank inputs. An expiration before the issue date gives a 400. The error shows on that form ("... Nothing was saved."), the typed values stay, and the student is unchanged. After fixing the date, the save gives 200 ("1 sent for approval", the setting is off), and the student record has all three permit fields.
 - **owner, phone:** the saved values show with Edit, and Edit opens an input. Nothing scrolls sideways.
@@ -3978,7 +4011,7 @@ Some of these still passed under the new order before their setup was fixed. The
 - frontend: 1607 passed under both `TZ=UTC` and `TZ=America/Los_Angeles`.
 - tsc, lint (0 errors) and build are clean in both packages.
 
-**Click-through** (local fake data, 375 px and desktop; `frontend/e2e-screenshots/student-record-certificate-date.spec.ts` with `playwright.student-record-certificate-date.config.ts`, against `npm run local-env -- --keep`):
+**Click-through** (local fake data, 375 px and desktop; `frontend/e2e-screenshots/student-record-certificate-date.spec.ts`, against `npm run local-env -- --keep`):
 - Setup: fake students completed at 5:30 PM on 2026-12-21 in the Los Angeles school (stored `2026-12-22 01:30` UTC). Remy Prefilltest and Rowan Recordtest are behind-the-wheel; Sam Sunsetde is online driver education.
 - Students → Completed → All → open the student → Enrollments → Record certificate: the issue date shows 12/21/2026, for both programs, at both widths.
 - Record Rowan's certificate with the default date: the badge says "Certificate issued" and the stored issue date is 2026-12-21. On the Certificates page, View certificate shows "Completed: December 21, 2026" and "Issued December 21, 2026".
@@ -4019,7 +4052,7 @@ On main's code 12 of 16 failed. No existing test was changed.
 - frontend: 1623 passed under both `TZ=UTC` and `TZ=America/Los_Angeles`.
 - tsc, lint (0 errors) and build are clean in both packages.
 
-**Click-through** (local fake data, 375 px and desktop; `frontend/e2e-screenshots/payments-all-time.spec.ts` with `playwright.payments-all-time.config.ts`, against `npm run local-env`). First add two old fake payments to the Budget Driving School in `bdp_local_test`, on any enrollment: $210.50 check, `confirmed`, dated 2019-03-15, and $80 check, `refunded`, dated 2019-06-01. The spec opens each downloaded CSV, adds it up and compares it with the screen:
+**Click-through** (local fake data, 375 px and desktop; `frontend/e2e-screenshots/payments-all-time.spec.ts`, against `npm run local-env`). First add two old fake payments to the Budget Driving School in `bdp_local_test`, on any enrollment: $210.50 check, `confirmed`, dated 2019-03-15, and $80 check, `refunded`, dated 2019-06-01. The spec opens each downloaded CSV, adds it up and compares it with the screen:
 - This Month, All Time and a complete Custom range: the CSV's Collected, Refunded and Net equal the cards;
 - All Time collects more than This Month; Outstanding and Paid, Not Yet Scheduled are the same;
 - Custom half filled, then back to front: the message shows, Export is off and nothing is sent;
@@ -4048,7 +4081,7 @@ On main's code 12 of 16 failed. No existing test was changed.
 - frontend: 1759 passed, 126 files, under both `TZ=UTC` and `TZ=America/Los_Angeles`.
 - tsc, lint (0 errors) and build are clean in both packages.
 
-**Click-through** (local fake data, 375 px and desktop, light and dark; `frontend/e2e-screenshots/shared-look.spec.ts` with `playwright.shared-look.config.ts`, against `npm run local-env`): owner, staff and instructor pages, then Dashboard and booking with `#1E40AF` and `#FACC15`. The spec takes the screenshots and fails on sideways scrolling, clipped button text, or a window's button that can't be reached. One overflow is allowed by name because main has it too: the student record at 375 px (125 px).
+**Click-through** (local fake data, 375 px and desktop, light and dark; `frontend/e2e-screenshots/shared-look.spec.ts`, against `npm run local-env`): owner, staff and instructor pages, then Dashboard and booking with `#1E40AF` and `#FACC15`. The spec takes the screenshots and fails on sideways scrolling, clipped button text, or a window's button that can't be reached. One overflow is allowed by name because main has it too: the student record at 375 px (125 px).
 
 **By hand:** in dark mode, open a certificate, a payment receipt and a DL 803 and use the browser's print preview: dark words on white paper.
 
@@ -4068,7 +4101,7 @@ On main's code 12 of 16 failed. No existing test was changed.
 
 **Suites:** frontend 1802 passed, 128 files, under both `TZ=UTC` and `TZ=America/Los_Angeles`. tsc, lint (0 errors) and build are clean. No backend file changed.
 
-**Click-through** (local fake data, 375 px and desktop): `frontend/e2e-screenshots/my-look.spec.ts` with `playwright.my-look.config.ts`, against `npm run local-env`. It walks the card in light and dark with Violet and `#FACC15`, owner then staff then owner again, an instructor by keyboard, a reload with the app's code held back (already dark), and a receipt printed from dark mode. It fails on sideways scrolling and on targets under 44 px.
+**Click-through** (local fake data, 375 px and desktop): `frontend/e2e-screenshots/my-look.spec.ts`, against `npm run local-env`. It walks the card in light and dark with Violet and `#FACC15`, owner then staff then owner again, an instructor by keyboard, a reload with the app's code held back (already dark), and a receipt printed from dark mode. It fails on sideways scrolling and on targets under 44 px.
 
 **By hand:** open the app in two tabs as the same person and change the look in one; the other follows. Switch the device between light and dark while on Match my device.
 
@@ -4092,7 +4125,7 @@ On main's code 12 of 16 failed. No existing test was changed.
 
 **Suites:** frontend 1856 passed, 129 files, under both `TZ=UTC` and `TZ=America/Los_Angeles`. tsc, lint (0 errors) and build are clean. No backend file changed.
 
-**Click-through** (local fake data, two real tabs, 375 px and desktop): `frontend/e2e-screenshots/shared-browser.spec.ts` with `playwright.shared-browser.config.ts`, against `npm run local-env`. Owner then staff and staff then owner, with tab 1 told and not told; sign-out then sign-in with every answer 2 seconds late; a real password change in tab 2 while tab 1 carries on.
+**Click-through** (local fake data, two real tabs, 375 px and desktop): `frontend/e2e-screenshots/shared-browser.spec.ts`, against `npm run local-env`. Owner then staff and staff then owner, with tab 1 told and not told; sign-out then sign-in with every answer 2 seconds late; a real password change in tab 2 while tab 1 carries on.
 
 **By hand:** open the sign-in page in two tabs. Sign in as the owner in the first and start a payment. Sign in as staff in the second. The first shows the message; Continue opens the staff dashboard, and Payments has no new payment.
 
@@ -4109,7 +4142,7 @@ On main's code 12 of 16 failed. No existing test was changed.
 
 **Existing tests changed:** none.
 
-**Click-through** (local fake data, 375 px and desktop): `frontend/e2e-screenshots/pickup-zip.spec.ts` with `playwright.pickup-zip.config.ts`, against `npm run local-env`. Books Olivia Martin at "12345 Poway Rd, Poway, CA 92064". The search is for 92064; with the address "10500 Main St, Poway" it is for their saved 90002, not 92064.
+**Click-through** (local fake data, 375 px and desktop): `frontend/e2e-screenshots/pickup-zip.spec.ts`, against `npm run local-env`. Books Olivia Martin at "12345 Poway Rd, Poway, CA 92064". The search is for 92064; with the address "10500 Main St, Poway" it is for their saved 90002, not 92064.
 
 **By hand:** book for a student, press Change, choose "Another place" and type "12345 Poway Rd, Poway, CA 92064": the times are found. Nothing is said about the ZIP unless there is none at all.
 
@@ -4157,7 +4190,7 @@ They run on `src/test/homePage.tsx`, a fake server that refuses a viewer what th
 **Click-through** (local fake data only; it writes, and moves the fake school to a time zone where it is 1 PM; run it once in 15 minutes, or the API's request limit leaves pages empty):
 
 ```bash
-cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c playwright.new-home.config.ts --trace off
+cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test new-home --trace off
 ```
 
 The test itself runs `new-lessons-busy-week.sql` (5 instructors, 18 lessons today, one at 7 PM) and then `new-home-busy-day.sql` (an expired license, a permit, requests). Owner, staff and viewer are opened in light and dark at 375, 768, 1024, 1366x768, 1600x900 and 1920x1080; another day and an empty day too. A very light, a strong and a very dark school color are checked. The phone's own click-through is §2.148. **Pass looks like:** 13 passed: at 1366 the day needs no sideways scroll and both lists end inside the window, no refused call, no revenue request, no sideways page scroll, targets of 44px, text of 4.5:1, no state word cut off.
@@ -4183,7 +4216,7 @@ Backend, needs `TEST_DATABASE_URL`: `lessonDateRangeHostileClockRealDb.integrati
 **Click-through** (local fake data only; it writes, and moves the fake school to a time zone where it is 1 PM; restart the backend between runs, or the API's request limit leaves pages empty):
 
 ```bash
-cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c playwright.new-lessons.config.ts --trace off
+cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test new-lessons --trace off
 ```
 
 `new-lessons-busy-week.sql` makes 5 instructors, 99 lessons Sunday to Saturday, saved hours (two instructors also work Sunday), one time off and one 7 PM lesson. `lessons-list-fill.sql` adds 1,240 lessons for List (§2.145). The tests run one after another and stop at the first failure; three fail since older changes, so choose with `--grep` or `--grep-invert` until they are corrected: the two "viewer" ones look for "Needs you" on a phone, which Home no longer has there, and "book from an open time" waits for a time that isn't offered after its cancellation. **Pass looks like:** the others passed, Month's among them (§2.147): seven days from Sunday at every size, day buttons at least 44px wide, names and states in full from 1366px, next week's Sunday open only for the two who work it; no refused call, no sideways page scroll, targets of 44px (24px for the week's one-line lessons), text of 4.5:1, a normal week inside 1366x768 without scrolling; then a lesson booked from an open time, marked, cancelled and rescheduled, with the calendar following.
@@ -4231,7 +4264,7 @@ cd backend && npx vitest run lessonSearchRealDb apiRoutePermissions
 **Click-through** (setup and warnings as in §2.143; restart the backend first):
 
 ```bash
-cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c playwright.new-lessons.config.ts --trace off --workers 1 --grep "List"
+cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test new-lessons --trace off --workers 1 --grep "List"
 ```
 
 **Pass looks like:** 5 passed, pictures in `e2e-screenshots/__screenshots__/new-lessons/list-*.png` and `render-list*.png`.
@@ -4289,7 +4322,7 @@ By hand (local fake data):
 **Click-through** (setup and warnings as in §2.143; `lessons-month-fill.sql` fills three months):
 
 ```bash
-cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c playwright.new-lessons.config.ts --trace off --workers 1 --timeout 240000 --grep "Month"
+cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test new-lessons --trace off --workers 1 --timeout 240000 --grep "Month"
 ```
 
 Start the local copy with `RATE_LIMIT_MAX_REQUESTS=100000`. **Pass looks like:** all passed: three months at 320, 375, 768, 1024, 1366 and 1920px, light and dark, without sideways scroll, weak text or a refused call; every month inside 1366x768; no row moves when the open times arrive; Week counts the same; months of four, five and six weeks with bars inside their day, 3:1, and a gap on every day that isn't full; 200% text; a very light, a strong and a very dark school color. Pictures: `e2e-screenshots/__screenshots__/new-lessons/month-*.png`, `render-month-*.png`, and `full-*.png` (`-gray` is without colors: the full days must still stand out).
@@ -4307,7 +4340,7 @@ Start the local copy with `RATE_LIMIT_MAX_REQUESTS=100000`. **Pass looks like:**
 **Click-through** (local fake data only; it writes). Start the local copy with `RATE_LIMIT_MAX_REQUESTS=100000`, or the API's request limit leaves pages empty:
 
 ```bash
-cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c playwright.home-phone.config.ts --trace off
+cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test home-phone --trace off
 ```
 
 It sets the pictures' day of 18 lessons with the school's clock in the morning, at midday and in the evening, and an empty day, each at 320, 375, 390, 430 and 768, light and dark, closed and with every line open. **Pass looks like:** 10 passed: no refused call, no request for open times or revenue, no sideways scroll, targets of 44px, text of 4.5:1, nothing cut off, also with text twice as large; at 390x844 Now and two rows of To do stand above the bar; six lessons marked one after another, with real double taps.
@@ -4343,7 +4376,7 @@ It sets the pictures' day of 18 lessons with the school's clock in the morning, 
 In a real browser, on a local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env -- --keep`). It **writes**, and puts its own ten fake students back before each test (`contacted-fill.sql`):
 
 ```bash
-cd frontend && PGPASSWORD=<your local password> npx playwright test -c playwright.contacted.config.ts --trace off
+cd frontend && PGPASSWORD=<your local password> npx playwright test contacted --trace off
 ```
 
 **Pass looks like:** 75 passed: owner, admin and staff at 390 and 1366px, each press compared with the database.
@@ -4462,7 +4495,7 @@ By hand:
 **In a browser with touch**, at 320px and 375px (Chromium's own swipe is switched off, see ARCHITECTURE.md §114):
 ```
 cd backend && RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env
-cd frontend && npx playwright test -c playwright.swipe-back.config.ts --trace off
+cd frontend && npx playwright test swipe-back --trace off
 ```
 **Pass looks like:** 22 passed.
 
@@ -4488,7 +4521,7 @@ cd frontend && npx playwright test -c playwright.swipe-back.config.ts --trace of
 **In a browser**, with fake data:
 ```
 cd backend && RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env
-cd frontend && npx playwright test -c playwright.side-by-side.config.ts --trace off
+cd frontend && npx playwright test side-by-side --trace off
 ```
 **Pass looks like:** 17 passed. It checks 1200, 1366 and 1920px, light and dark, as owner and staff: nothing scrolls sideways, the page has no scrollbar of its own, everything can be tapped and read in every school color. It also prints how many requests one student and ten fast Down presses cost.
 
@@ -4515,7 +4548,7 @@ cd frontend && npx playwright test -c playwright.side-by-side.config.ts --trace 
 **In a browser**, with fake data:
 ```
 cd backend && RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env
-cd frontend && npx playwright test -c playwright.forms-leaving.config.ts --trace off
+cd frontend && npx playwright test forms-leaving --trace off
 ```
 **Pass looks like:** 64 passed. Every form at 375px and 1366px as owner and staff, with the browser's own Back and a reload, and every page in the menu from Students, Lessons and Home and back. It books four lessons.
 
@@ -4543,7 +4576,7 @@ cd frontend && npx playwright test -c playwright.forms-leaving.config.ts --trace
 **In a browser**, with fake data:
 ```
 cd backend && RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env
-cd frontend && npx playwright test -c playwright.new-booking.config.ts new-booking --trace off
+cd frontend && npx playwright test new-booking --trace off
 ```
 **Pass looks like:** 14 passed. A crowded week at six sizes, light and dark: nothing slides sideways, buttons are 44px high, text is 14px or more and 4.5:1, edges 3:1, and the bar covers no time. Then a lesson booked, another one, and one moved, compared with what the server saved. It writes one student and two lessons for each of two sizes.
 
@@ -4588,7 +4621,7 @@ cd frontend && npx playwright test -c playwright.new-booking.config.ts new-booki
 **In a browser**, with fake data:
 ```
 cd backend && RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env
-cd frontend && npx playwright test -c playwright.new-booking.config.ts moved-price --trace off
+cd frontend && npx playwright test moved-price --trace off
 ```
 **Pass looks like:** 4 passed (375px and 1366px, light and dark). Each books a lesson at $70, moves it twice, moves it with a price of $85 and saves a note in its details, and holds the saved lesson against what it should be each time. It writes one student and one lesson.
 
@@ -4605,11 +4638,11 @@ cd frontend && npx playwright test -c playwright.new-booking.config.ts moved-pri
 **In a browser**, with fresh fake data:
 ```
 cd backend && RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env
-cd frontend && npx playwright test -c playwright.start-of-page.config.ts --project chromium --trace off
+cd frontend && npx playwright test --project start-of-page --trace off
 ```
 **Pass looks like:** 82 passed, in about 2 minutes (WebKit about 3). At 390px and 1366px, on every page the form opens from: scroll down, close without booking (the place is the same), book, close, and once everything has loaded the page is at 0. Every place that is drawn after the form is gone is looked at, so a jump would show. It also checks that the focus moves once, to the heading, without a ring after a tap or a click; that "Lesson booked" is said once; and that the view, the day and the filters are the same. Then moving, Side by side at 1366px and 1920px, "Book another lesson", answers that take a second, and a scroll by hand meanwhile. It writes 60 students and more, and a lesson or two for each test: use a fresh copy.
 
-`--project webkit` runs the same in Safari's engine, after `npx playwright install webkit`. Start each run on a fresh copy.
+`--project start-of-page-webkit` runs the same in Safari's engine, after `npx playwright install webkit`. Start each run on a fresh copy.
 
 **By hand on a real iPhone (Safari) and a real Android phone (Chrome):**
 1. A student with a few lessons. Scroll to the end, "Book a lesson", book, Done. **Pass looks like:** the student's name at the top, at once, with no jump.
@@ -4649,7 +4682,7 @@ UPDATE lessons SET lesson_type = 'classroom' WHERE id = '<a completed lesson of 
 cd backend && RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env
 cd frontend
 psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/finish-by-hours-fill.sql
-npx playwright test -c playwright.finish-by-hours.config.ts --trace off
+npx playwright test finish-by-hours --trace off
 ```
 
 **By hand**, with a minor at a school with 2-hour lessons:
@@ -4671,7 +4704,7 @@ npx playwright test -c playwright.finish-by-hours.config.ts --trace off
 cd backend && RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env
 cd frontend
 psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/hours-elsewhere-fill.sql
-npx playwright test -c playwright.hours-elsewhere.config.ts --trace off
+npx playwright test hours-elsewhere --trace off
 ```
 
 **By hand**, with a minor at a school with 2-hour lessons, one of them done:
@@ -4706,7 +4739,7 @@ npx playwright test -c playwright.hours-elsewhere.config.ts --trace off
 **Click-through** (setup and warnings as in §2.143):
 
 ```bash
-cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c playwright.new-lessons.config.ts --trace off --workers 1 --timeout 240000 --grep "phone switch"
+cd frontend && E2E_DB_URL=<your local bdp_local_test url> npx playwright test new-lessons --trace off --workers 1 --timeout 240000 --grep "phone switch"
 ```
 
 **Pass looks like:** 6 passed. At 320, 375 and 768px, light and dark, with 100% and 200% text, the title, the switch and its three buttons are at the same place on the screen in Days and List, to a tenth of a pixel, and at one place in Month (higher, because Month has no number cards, §2.174), with the focus on the button that was pressed; no sideways scroll at 100% text; the same place while loading and after a failed load; Back leaves Lessons as before. Pictures: `e2e-screenshots/__screenshots__/new-lessons/switch-*.png`.
@@ -4743,7 +4776,7 @@ Known, and older than this: the seven day buttons are 37px wide at 320px (62px h
 ```
 cd frontend
 psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/student-menu-fill.sql
-npx playwright test -c playwright.student-menu.config.ts --trace off
+npx playwright test student-menu --trace off
 ```
 320 to 1920px, 100% and 200% text, the four places, a phone on its side, the last row, Back, keyboard, Copy, less motion. `E2E_SHOTS=<folder>` saves pictures.
 
@@ -4764,7 +4797,7 @@ npx playwright test -c playwright.student-menu.config.ts --trace off
 ```
 cd frontend
 psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/booking-payment-fill.sql
-npx playwright test -c playwright.booking-payment.config.ts --trace off
+npx playwright test booking-payment --trace off
 ```
 320 to 1920px, 100% and 200% text, light and dark, an open keyboard; booked and paid as owner, admin and staff; the answer lost; the time taken. `E2E_SHOTS=<folder>` saves pictures.
 
@@ -4785,7 +4818,7 @@ npx playwright test -c playwright.booking-payment.config.ts --trace off
 ```
 cd frontend
 psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/booking-several-fill.sql
-npx playwright test -c playwright.booking-several.config.ts --trace off
+npx playwright test booking-several --trace off
 ```
 320 to 1920px with three lessons, 100% and 200% text, light and dark; booked and paid as owner, admin and staff; one taken, both taken, the answer lost; the keyboard alone. It books for real, so start the local copy again before a second run. `E2E_SHOTS=<folder>` saves pictures.
 
@@ -4804,7 +4837,7 @@ npx playwright test -c playwright.booking-several.config.ts --trace off
 ```
 cd frontend
 psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/booking-phone-fill.sql
-npx playwright test -c playwright.booking-phone.config.ts --trace off
+npx playwright test booking-phone --trace off
 ```
 390x664, 375x553 and 320x568, each with and without the TEST bar, with and without a clock over the page, 100% and 200% text, light and dark; "Check and book" with 1, 2 and 3 lessons; the page behind; the student's edit panel; the keyboard alone; and 1, 2 and 3 lessons booked and paid as owner and staff at 390 and 1366px, compared with what was saved. It books for real, so start the local copy again before a second run. `E2E_SHOTS=<folder>` saves pictures.
 
@@ -4846,7 +4879,7 @@ npx playwright test -c playwright.booking-phone.config.ts --trace off
 ```
 cd frontend
 psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/booking-several-fill.sql
-npx playwright test -c playwright.fit-the-screen.config.ts --trace off
+npx playwright test fit-the-screen --trace off
 ```
 Measured positions at 1280x593, 1366x641, 1440x789, 1536x730, 1920x945, 2560x1300 and 1024x768, and on 375x667, 390x664, 420x912 (with the strip of the clock) and 768x1024, each with the TEST bar and without it: months of 4, 5 and 6 weeks, empty and busy; Week and Day with 3 and 16 instructors; Home on an ordinary and a very busy day; the last row clear of the floating bar; the booking window with 1, 2 and 3 lessons; 200% text; and the other pages for sideways scrolling. The calendars and Home get their lessons and clock from the spec, so it works on any day. It writes nothing. `E2E_SHOTS=<folder>` saves pictures.
 
@@ -4871,7 +4904,7 @@ Measured positions at 1280x593, 1366x641, 1440x789, 1536x730, 1920x945, 2560x130
 ```
 cd frontend
 psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/number-cards-fill.sql
-E2E_DB_URL=<your local bdp_local_test url> npx playwright test -c playwright.number-cards.config.ts --trace off
+E2E_DB_URL=<your local bdp_local_test url> npx playwright test number-cards --trace off
 ```
 At 390x664, 420x912, 375x667, 1280x593, 1366x641, 1920x945 and 2560x1300, light and dark: size, gaps and place of the cards by measured positions, and the numbers held against the database, where the spec counts them in another way than the server. Also 320px, 200% text and very big numbers; that nothing moves when the numbers arrive or fail; the lowest window in which Week and Day still fit; and all five roles. The two tests called "writes" come last: they book, move, mark and cancel a lesson, add a student and finish another, and compare after each step. `E2E_SHOTS=<folder>` saves pictures.
 
@@ -4893,7 +4926,7 @@ At 390x664, 420x912, 375x667, 1280x593, 1366x641, 1920x945 and 2560x1300, light 
 **In a real browser**, on a local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`):
 ```
 cd frontend
-npx playwright test -c playwright.glass-windows.config.ts --trace off
+npx playwright test glass-windows --trace off
 ```
 16 tests. `windowStage.tsx` draws every window over the Lessons page with the longest content it can have. At 375x667, 390x664, 420x912, 1280x593, 1366x641 and 1920x945, without and with the TEST bar (on phones also the strip of the clock and the home bar, in dark): the whole window is inside the screen, its title, X and buttons are in sight, everything read is on a card, buttons are 44px or more, fields 16px on a phone, contrast 4.5:1; and on phones the same with the keyboard open, for every field. Also a phone on its side and 200% text. On the real pages: Back and the scroll place far down the Students list, a question over a window, a reload, a double tap, and the movement. Nothing is saved. `E2E_SHOTS=<folder>` saves pictures.
 
@@ -4925,7 +4958,7 @@ npx playwright test -c playwright.glass-windows.config.ts --trace off
 **In a real browser**, on a local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`), after `booking-phone-fill.sql` and `only-a-person-fill.sql`:
 ```
 cd frontend
-npx playwright test -c playwright.only-a-person.config.ts --trace off
+npx playwright test only-a-person --trace off
 ```
 16 tests, as owner and staff at 390 and 1366px. They **write**: a lesson from the student's page and one from the Book button, three together, and a $70 lesson that is moved, each with the last name of the list and held against what was saved; and the chosen instructor's time booked by somebody else before the search is repeated. For a second run start the local copy again.
 
@@ -4961,7 +4994,7 @@ BEGIN; UPDATE payments SET amount = amount + 1 WHERE id = (SELECT id FROM paymen
 **In a real browser**, on a local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`), after `payments-locked-fill.sql`:
 ```
 cd frontend
-npx playwright test -c playwright.payments-locked.config.ts --trace off
+npx playwright test payments-locked --trace off
 ```
 12 tests, as owner, admin and staff at 390 and 1366px. They **write**: a payment, a fee paid, one while booking, a refund, a void, a correction and a refund of credit; staff ask, and the owner approves. For a second run start the local copy again.
 
@@ -4983,7 +5016,7 @@ cd frontend && npx vitest run collectForColleague whoseFee clearingFees feeFlags
 
 **In a real browser**, on a local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`), before 9 PM in Los Angeles. It **writes**, and puts its own four fake students back before each test (`collect-for-colleague-fill.sql`):
 ```
-cd frontend && PGPASSWORD=<your local password> npx playwright test -c playwright.collect-for-colleague.config.ts --trace off
+cd frontend && PGPASSWORD=<your local password> npx playwright test collect-for-colleague --trace off
 ```
 26 tests, as Tom, Maria, owner and staff at 390 and 1366px, light and dark, compared with the database; a long name at 320px and with 200% text; a school's own color.
 
@@ -5009,7 +5042,7 @@ cd frontend && npx vitest run src/components/badges everyWindow StudentProgressC
 
 **In a real browser**, on a local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`). It **writes**, and puts its own fake students back before each test (`student-badges-fill.sql`):
 ```
-cd frontend && PGPASSWORD=<your local password> npx playwright test -c playwright.student-badges.config.ts --trace off
+cd frontend && PGPASSWORD=<your local password> npx playwright test student-badges --trace off
 ```
 
 **By hand**, on a real phone: finish a student's last lesson as their instructor. **Pass looks like:** "Lesson completed" with the Golden Ticket, and "Text ..." opens Messages with the whole text, names with an apostrophe or an accent included. Nothing is sent until you send it.
@@ -5028,7 +5061,7 @@ cd frontend && npx vitest run whoseFee clearingFees everyWindow PaymentReceiptDo
 
 **In a real browser**, on a local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`). It **writes**, and makes four new fake students before each test (`fees-part-2-fill.sql`):
 ```
-cd frontend && PGPASSWORD=<your local password> npx playwright test -c playwright.fees-part-2.config.ts --trace off
+cd frontend && PGPASSWORD=<your local password> npx playwright test fees-part-2 --trace off
 ```
 26 tests at 390 and 1366px, light and dark, compared with the database; a long name at 320px and with 200% text.
 

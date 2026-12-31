@@ -12,7 +12,7 @@
  * Office cancel is unchanged and covered by instructor-access.spec.ts and
  * the unit tests. Every API call must succeed.
  *
- * Runs against `npm run local-env` only (playwright.cancel-reason.config.ts,
+ * Runs against `npm run local-env` only (npx playwright test cancel-reason,
  * docs/TESTING.md Â§2.104). WRITES one cancel - restart local-env (fresh
  * database) before running it again.
  */

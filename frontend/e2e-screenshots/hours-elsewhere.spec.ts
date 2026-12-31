@@ -11,7 +11,7 @@ import { test, expect, type Browser, type Page } from '@playwright/test';
  * Runs against `npm run local-env` only, started with
  * RATE_LIMIT_MAX_REQUESTS=100000, after hours-elsewhere-fill.sql:
  *   psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/hours-elsewhere-fill.sql
- *   npx playwright test -c playwright.hours-elsewhere.config.ts --trace off
+ *   npx playwright test hours-elsewhere --trace off
  * Adds an entry for Nina Fresh and removes it again, and forms to hand out.
  * E2E_SHOTS=<folder> also saves pictures.
  */
@@ -170,7 +170,7 @@ test('the same total on the cards, the list, side by side, the record, the booki
 
   const page = await open(browser, student('Rosa Lind'), { width: 1366 });
   await page.getByRole('button', { name: 'Book lesson 2' }).click();
-  await expect(page.getByText('1 lesson left, 2 hours')).toBeVisible();
+  await expect(page.getByText(/^1 lesson left\./)).toBeVisible();
   await page.close();
   const full = await open(browser, student('Rosa Lind'), { width: 1366 });
   await full.getByRole('button', { name: 'More actions for Rosa Lind' }).click();

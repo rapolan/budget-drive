@@ -18,7 +18,7 @@ import { problems } from './lookProblems';
  * minutes: a second run passes the API's 500 requests per user, and pages stay
  * empty.
  *
- *   npx playwright test -c playwright.new-home.config.ts --trace off
+ *   npx playwright test new-home --trace off
  */
 const OUT = 'e2e-screenshots/__screenshots__/new-home';
 const API = process.env.E2E_API_URL || 'http://127.0.0.1:4100/api/v1';

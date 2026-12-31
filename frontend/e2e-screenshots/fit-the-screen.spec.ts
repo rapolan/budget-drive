@@ -15,7 +15,7 @@ import { pressTime } from './whoTeaches';
  * here, on their way to the page; the booking window uses the local data, after
  * booking-several-fill.sql. Writes nothing.
  *   psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/booking-several-fill.sql
- *   npx playwright test -c playwright.fit-the-screen.config.ts --trace off
+ *   npx playwright test fit-the-screen --trace off
  * E2E_SHOTS=<folder> also saves pictures.
  */
 const API = process.env.E2E_API_URL || 'http://127.0.0.1:4100/api/v1';

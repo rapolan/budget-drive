@@ -10,8 +10,8 @@ import { test, expect, type Page } from '@playwright/test';
  * positioned from the trigger button's real getBoundingClientRect(), so
  * it's no longer a clipped descendant of the table.
  *
- * Requires both dev servers already running (backend :4000, frontend
- * :5173 - see docs/TESTING.md §1) and enough team members seeded that the
+ * Requires both dev servers already running (backend :4100, frontend
+ * :5273 - see docs/TESTING.md §2.94) and enough team members seeded that the
  * last row sits near/past the table's visible bottom edge (this repo's
  * own seed data plus this task's own invite calls provide that - see the
  * task notes for how the roster was populated before this spec ran).
@@ -29,6 +29,7 @@ test('the More actions menu on the LAST row displays fully, not clipped by the t
   await expect(page.getByText(/team management/i)).toBeVisible();
 
   const rows = page.locator('tbody tr');
+  await expect(rows.nth(5)).toBeVisible();
   const rowCount = await rows.count();
   expect(rowCount).toBeGreaterThan(5); // confirms this is genuinely testing a long list, not a trivial one
 

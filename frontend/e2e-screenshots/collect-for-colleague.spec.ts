@@ -13,7 +13,7 @@ import { test, expect, type Browser, type Page } from '@playwright/test';
  * RATE_LIMIT_MAX_REQUESTS=100000. It loads collect-for-colleague-fill.sql itself with
  * psql, before every test: PGPASSWORD must be set. Tom's lessons are at 9 PM and later:
  * run it before that, by the clock of Los Angeles.
- *   npx playwright test -c playwright.collect-for-colleague.config.ts --trace off
+ *   npx playwright test collect-for-colleague --trace off
  * E2E_SHOTS=<folder> also saves pictures.
  */
 const API = process.env.E2E_API_URL || 'http://localhost:4100/api/v1';

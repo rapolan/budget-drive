@@ -15,7 +15,7 @@ import { asks, people, pressTime } from './whoTeaches';
  * Runs against `npm run local-env` only, started with RATE_LIMIT_MAX_REQUESTS=100000,
  * after booking-phone-fill.sql and then only-a-person-fill.sql:
  *   psql bdp_local_test -v tenant=<the school's id> -f e2e-screenshots/only-a-person-fill.sql
- *   npx playwright test -c playwright.only-a-person.config.ts --trace off
+ *   npx playwright test only-a-person --trace off
  * WRITES: lessons, in weeks of its own. For a second run start the local copy again.
  * E2E_SHOTS=<folder> saves pictures.
  */

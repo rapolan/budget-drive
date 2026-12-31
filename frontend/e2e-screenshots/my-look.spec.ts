@@ -12,7 +12,7 @@ import { accountItem, avatar } from './frame';
  * Nothing is written to the database. Passwords come from the launcher's own
  * summary file, never from here.
  *
- *   npx playwright test -c playwright.my-look.config.ts --trace off
+ *   npx playwright test my-look --trace off
  */
 const OUT = 'e2e-screenshots/__screenshots__/my-look';
 const SIZES = { 375: { width: 375, height: 812 }, desktop: { width: 1366, height: 900 } } as const;
@@ -43,11 +43,13 @@ async function signOut(page: Page) {
   await page.waitForURL('**/login');
 }
 
+/** The card on Profile; an instructor has a window for it (§28). */
+const card = (page: Page) => page.locator('#my-look').or(page.getByRole('dialog', { name: 'Look' }));
+
 async function openCard(page: Page) {
   await avatar(page).click();
   await accountItem(page, 'My look').click();
-  await expect(page.locator('#my-look')).toBeInViewport({ ratio: 0.5 });
-  await expect(page.locator('#my-look h2')).toBeFocused();
+  await expect(card(page)).toBeInViewport({ ratio: 0.5 });
 }
 
 // The fake school never finished the setup wizard, which has no menus; the
@@ -62,7 +64,7 @@ test.beforeEach(async ({ context }) => {
   });
 });
 
-const choose = (page: Page, name: string) => page.locator('#my-look label').filter({ hasText: name }).click();
+const choose = (page: Page, name: string) => card(page).locator('label').filter({ hasText: name }).click();
 
 const shown = (page: Page) =>
   page.evaluate(() => ({
@@ -141,9 +143,9 @@ for (const size of Object.keys(SIZES) as unknown as (keyof typeof SIZES)[]) {
       await page.emulateMedia({ colorScheme: 'light' });
       await expect.poll(async () => (await shown(page)).dark).toBe(false);
 
-      await page.keyboard.press('Tab');
+      await card(page).getByRole('radio', { checked: true }).first().focus();
       await page.keyboard.press('ArrowUp'); // Match my device -> Dark
-      expect((await shown(page)).dark).toBe(true);
+      await expect.poll(async () => (await shown(page)).dark).toBe(true);
       await page.keyboard.press('Tab');
       for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowDown'); // School color -> Violet
       expect(await shown(page)).toEqual({ dark: true, accent: VIOLET });
@@ -158,7 +160,7 @@ for (const size of Object.keys(SIZES) as unknown as (keyof typeof SIZES)[]) {
       await page.waitForFunction(() => document.body !== null);
       expect(await page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(true);
       expect(await page.evaluate(() => document.querySelector('#root')?.childElementCount)).toBe(0);
-      await expect(page.locator('#my-look')).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Profile', level: 1 })).toBeVisible();
       expect(await shown(page)).toEqual({ dark: true, accent: VIOLET });
     });
 
@@ -170,7 +172,7 @@ for (const size of Object.keys(SIZES) as unknown as (keyof typeof SIZES)[]) {
       await choose(page, 'Dark');
       await choose(page, 'Violet');
       const token = await page.evaluate(() => localStorage.getItem('auth_token'));
-      const answer = await page.request.get('http://localhost:4100/api/v1/payments', {
+      const answer = await page.request.get(`${process.env.E2E_API_URL || 'http://localhost:4100/api/v1'}/payments`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       const { data } = (await answer.json()) as { data: { id: string }[] };

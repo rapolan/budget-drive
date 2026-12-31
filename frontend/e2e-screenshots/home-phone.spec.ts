@@ -16,7 +16,7 @@ import { problems } from './lookProblems';
  * bdp_local_test. WRITES, and passes the API's 500 requests per user: start
  * local-env with RATE_LIMIT_MAX_REQUESTS=100000.
  *
- *   npx playwright test -c playwright.home-phone.config.ts --trace off
+ *   npx playwright test home-phone --trace off
  */
 const OUT = 'e2e-screenshots/__screenshots__/home-phone';
 const API = process.env.E2E_API_URL || 'http://127.0.0.1:4100/api/v1';
