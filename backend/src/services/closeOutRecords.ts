@@ -42,7 +42,8 @@ export function closeOutUnavailableReasonFor(facts: CloseOutAvailabilityFacts): 
   }
   const hasLegacyWithdrawn = !facts.hasCloseOut && facts.hasOpenWithdrawn;
   if (!facts.hasActive && !hasLegacyWithdrawn) {
-    return facts.hasCloseOut
+    // A drop from before the program was reopened and completed no longer counts.
+    return facts.hasCloseOut && facts.hasOpenWithdrawn
       ? 'This student is already dropped.'
       : 'This student has no active enrollment to drop. A student who finished can be archived instead.';
   }
@@ -168,7 +169,8 @@ export function takeCloseOutFacts(student: object): CloseOutAvailabilityFacts {
 /**
  * Each student's most recent drop - only for students with no active
  * enrollment now (a student dropped and later re-enrolled is no longer
- * "dropped"). Tenant-scoped on every table. One query for the whole list,
+ * "dropped") and with one that is withdrawn (a program that was reopened and
+ * then completed isn't, though its drop record stays). Tenant-scoped on every table. One query for the whole list,
  * not N+1.
  */
 export async function getLatestCloseOutsBatch(
@@ -192,6 +194,10 @@ export async function getLatestCloseOutsBatch(
        AND NOT EXISTS (
          SELECT 1 FROM enrollments e
          WHERE e.tenant_id = $1 AND e.student_id = c.student_id AND e.status = 'active'
+       )
+       AND EXISTS (
+         SELECT 1 FROM enrollments e
+         WHERE e.tenant_id = $1 AND e.student_id = c.student_id AND e.status = 'withdrawn' AND e.completed IS NOT TRUE
        )
      ORDER BY c.student_id, c.created_at DESC`,
     [tenantId, studentIds, timezone]

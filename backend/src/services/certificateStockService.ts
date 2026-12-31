@@ -1219,15 +1219,16 @@ export async function getStudentBtwSummary(tenantId: string, studentId: string) 
   if (student.rows.length === 0) throw new AppError('Student not found', 404);
   const s = student.rows[0];
   const enrollments = await db.query(
-    `SELECT id FROM enrollments WHERE tenant_id = $1 AND student_id = $2 AND program_type = 'driver_training' ORDER BY created_at`,
+    `SELECT id, status FROM enrollments WHERE tenant_id = $1 AND student_id = $2 AND program_type = 'driver_training' ORDER BY created_at`,
     [tenantId, studentId]
   );
   const list = [];
-  for (const { id } of enrollments.rows as { id: string }[]) {
+  for (const { id, status } of enrollments.rows as { id: string; status: string }[]) {
     const c = await getCertificateChecklist(db, tenantId, id);
     list.push({
       enrollmentId: c.enrollmentId,
       completed: c.completed,
+      withdrawn: status === 'withdrawn',
       completionDate: c.completionDate,
       hoursCompleted: c.hoursCompleted,
       hoursElsewhere: c.hoursElsewhere,

@@ -51,7 +51,7 @@ router.post(
   enrollmentController.completeEnrollment
 );
 
-// Reverse an enrollment completion - requires a reason, owner/admin only.
+// Make a completed or withdrawn enrollment active again - requires a reason, owner/admin only.
 // This is a guarded write (Item 4's reopen UI requires a confirm + reason),
 // not a plain undo button.
 router.post(

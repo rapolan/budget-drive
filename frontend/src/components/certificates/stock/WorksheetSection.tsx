@@ -329,9 +329,11 @@ const IssuedFields: React.FC<{ serial: string; entry: WorksheetEntry; onChange: 
     queryFn: () => certificateStockApi.studentBtw(entry.studentId as string),
     enabled: !!entry.studentId,
   });
-  const open = (btw.data?.enrollments ?? []).filter((e) => e.completed && !e.hasIssuedCertificate);
+  const open = (btw.data?.enrollments ?? []).filter((e) => e.completed && !e.withdrawn && !e.hasIssuedCertificate);
   const chosen = btw.data?.enrollments.find((e) => e.enrollmentId === entry.enrollmentId) ?? (open.length === 1 ? open[0] : null);
   const incomplete = btw.data && open.length === 0;
+  // The only training there is was withdrawn: it can't be marked complete, only reopened.
+  const onlyWithdrawn = !!btw.data?.enrollments.length && btw.data.enrollments.every((e) => e.withdrawn);
 
   return (
     <div className="mt-3 space-y-3">
@@ -415,7 +417,9 @@ const IssuedFields: React.FC<{ serial: string; entry: WorksheetEntry; onChange: 
           )}
           {incomplete && (
             <p className="text-xs text-status-danger-text">
-              This student has no completed behind-the-wheel training without a certificate. Mark the training complete first.
+              {onlyWithdrawn
+                ? 'This program was withdrawn, so no certificate can be issued. Reopen the program first.'
+                : 'This student has no completed behind-the-wheel training without a certificate. Mark the training complete first.'}
             </p>
           )}
           {open.length > 1 && (
