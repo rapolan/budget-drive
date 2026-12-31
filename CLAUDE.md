@@ -11,6 +11,10 @@ BSV blockchain integration exists but is **currently disabled** behind a feature
 - Naming: `snake_case` in the database, `camelCase` in TypeScript. Conversion helpers live in `backend/src/utils/caseConversion.ts` — use them, don't hand-roll mapping.
 - Logging: use `logger` from `backend/src/utils/logger.ts` (Winston). No bare `console.log` in services or controllers.
 
+## Docs: the index first
+
+`docs/INDEX.md` names, for each subject, the § of ARCHITECTURE.md, the part of TESTING.md and the main files. Read it first, then **only** the § you need, never the whole of ARCHITECTURE.md or TESTING.md. A new subject, or a § that takes over a rule, gets its line in the index in the same PR.
+
 ## BSV / Ledger rules (IMPORTANT)
 
 - All blockchain writes go through the `LedgerService` interface in `backend/src/services/ledger/`. Business logic must NEVER import `walletService` or `treasuryService` directly.
