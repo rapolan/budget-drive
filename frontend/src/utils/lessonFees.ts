@@ -1,5 +1,5 @@
 import type { FeeFlag } from '@/api/feeFlags';
-import { feeKindLabel, feeOwner, owedTo } from './feeFlagLabels';
+import { feeKindLabel, feeOwner, formatMonthDay, owedTo } from './feeFlagLabels';
 import { listed } from './bookingTimes';
 import { formatMoney } from './moneyFormat';
 
@@ -22,6 +22,10 @@ const plain = (amount: number) => formatMoney(amount).replace(/\.00$/, '');
 const total = (fees: Fee[]) => plain(fees.reduce((sum, f) => sum + f.amount, 0));
 /** "$50 no-show fee" */
 const one = (fee: Fee) => `${plain(fee.amount)} ${feeKindLabel(fee.reason) === 'late cancel' ? 'late-cancellation' : 'no-show'} fee`;
+
+/** "$50 late cancellation, Dec 26": one of several to choose from, with the day of the missed lesson. */
+export const feeOnDay = (fee: Pick<FeeFlag, 'amount' | 'kind' | 'lessonDate'>) =>
+  `${plain(fee.amount)} ${fee.kind === 'late_cancellation' ? 'late cancellation' : 'no-show'}, ${formatMonthDay(fee.lessonDate)}`;
 
 /** "$50 no-show fee, owed to Maria Lopez"; only the fee when it is the school's. */
 export const feeWithOwner = (fee: Fee) => [one(fee), feeOwner(fee) && owedTo([feeOwner(fee)])].filter(Boolean).join(', ');

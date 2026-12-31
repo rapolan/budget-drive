@@ -795,6 +795,9 @@ export interface DuplicatePaymentCheck {
   amount: number | null;
 }
 
+/** What a no-show or late-cancellation fee is for. */
+export type FeeKind = 'no_show' | 'late_cancellation';
+
 export interface Payment {
   id: string;
   tenantId: string;
@@ -807,6 +810,8 @@ export interface Payment {
   // (PaymentHistoryModal's getPaymentTypeLabel), not an exhaustive or
   // enforced list. A value outside it still round-trips fine as a string.
   paymentType: string;
+  // The fee it paid, which is no lesson money (§67); null for lessons or a course.
+  feeKind?: FeeKind | null;
   date: Date;
   status: 'pending' | 'confirmed' | 'failed' | 'refunded';
   confirmationDate?: Date;
@@ -1001,6 +1006,8 @@ export interface PaymentReceiptData {
   paymentMethod: string;
   referenceNumber: string | null;
   appliedToProgramType: string;
+  // The fee it paid; null for lessons or a course.
+  feeKind?: FeeKind | null;
   enrollmentTotalPaid: number;
   enrollmentOutstandingBalance: number | null;
   enrollmentCreditBalance: number | null;

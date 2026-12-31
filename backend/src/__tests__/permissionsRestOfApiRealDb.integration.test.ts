@@ -557,7 +557,7 @@ describe('real-Postgres: permissions for the rest of the API (fix/permissions-re
   describe('instructor fee flags (GET /instructors/:id/fee-flags)', () => {
     // paidMethod (§72): set only on a "paid to instructor" flag, null otherwise.
     // studentPhone (§72 "Owed to you"): set only while the fee is outstanding.
-    const INSTRUCTOR_FEE_KEYS = ['id', 'studentId', 'studentName', 'studentPhone', 'lessonId', 'lessonDate', 'reason', 'amount', 'status', 'waivedOn', 'paidOn', 'paidMethod'].sort();
+    const INSTRUCTOR_FEE_KEYS = ['id', 'studentId', 'studentName', 'studentPhone', 'lessonId', 'lessonDate', 'kind', 'reason', 'amount', 'status', 'waivedOn', 'paidOn', 'paidMethod'].sort();
     let waivedFlagId: string;
     let openFlagId: string;
 

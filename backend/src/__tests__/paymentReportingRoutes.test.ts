@@ -529,7 +529,7 @@ describe('GET /payments/export - includes adjustment (refund/void) lines (paymen
 
     expect(res.status).toBe(200);
     const lines = res.text.split('\r\n');
-    expect(lines[0]).toBe('Row Type,Date,Student,Amount,Method,Status,Reason,Reference,Receipt Number');
+    expect(lines[0]).toBe('Row Type,Date,Student,Amount,Method,Status,Reason,Reference,Receipt Number,For');
     const paymentLine = lines.find((l) => l.startsWith('payment,'));
     const adjustmentLine = lines.find((l) => l.startsWith('adjustment,'));
     expect(paymentLine).toBeDefined();
@@ -540,8 +540,8 @@ describe('GET /payments/export - includes adjustment (refund/void) lines (paymen
     expect(adjustmentLine).toContain('20.00');
     // The adjustment row carries the ORIGINAL payment's receipt number,
     // not one of its own - an adjustment has no receipt number of its own.
-    const paymentReceiptNumber = paymentLine!.split(',').pop();
-    const adjustmentReceiptNumber = adjustmentLine!.split(',').pop();
+    const paymentReceiptNumber = paymentLine!.split(',').at(-2);
+    const adjustmentReceiptNumber = adjustmentLine!.split(',').at(-2);
     expect(adjustmentReceiptNumber).toBe(paymentReceiptNumber);
   });
 });

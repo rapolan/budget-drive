@@ -124,6 +124,18 @@ describe('PaymentHistoryModal - "Applied To" merged into Type (payments-phase1 i
     expect(screen.queryByText('Applied To')).not.toBeInTheDocument();
   });
 
+  it.each([['no_show', 'No-show fee'], ['late_cancellation', 'Late-cancellation fee']] as const)('a fee paid to the school (%s) is named as the fee, with no program (§67)', async (feeKind, words) => {
+    (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [payment({ paymentType: 'cancellation_fee', feeKind, programType: 'driver_training' })],
+    });
+
+    renderModal();
+
+    // The table and the cards of a phone.
+    expect(await screen.findAllByText(words)).toHaveLength(2);
+    expect(screen.queryByText('driver training')).not.toBeInTheDocument();
+  });
+
   it('shows no second line when programType is absent', async () => {
     (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [payment({ programType: undefined })],

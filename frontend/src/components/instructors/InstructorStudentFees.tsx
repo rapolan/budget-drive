@@ -32,7 +32,7 @@ export const FeeLines: React.FC<{ own?: FeeFlagForInstructor[]; toCollect?: FeeT
   return (
     <div className="mt-2 space-y-2">
       {outstanding.map((flag) => <FeeBox key={flag.id} title={owesYou(flag.amount)} line={feeLine(flag)} />)}
-      {toCollect.map((fee, n) => <FeeBox key={n} title={pleaseCollect(fee.amount, fee.owedToName)} line={feeLine({ reason: fee.kind, lessonDate: fee.missedOn })} />)}
+      {toCollect.map((fee, n) => <FeeBox key={n} title={pleaseCollect(fee.amount, fee.owedToName)} line={feeLine({ kind: fee.kind, lessonDate: fee.missedOn })} />)}
     </div>
   );
 };
@@ -67,7 +67,7 @@ export const InstructorStudentFees: React.FC<{ flags: FeeFlagForInstructor[] | u
               const when = instructorSettledOn(flag);
               return (
                 <li key={flag.id} className="break-words text-[0.9375rem] leading-5 text-tx-secondary">
-                  {formatFeeAmount(flag.amount)} {feeKindLabel(flag.reason)}, {formatMonthDay(flag.lessonDate)} -{' '}
+                  {formatFeeAmount(flag.amount)} {feeKindLabel(flag.kind)}, {formatMonthDay(flag.lessonDate)} -{' '}
                   <span className="font-medium">{instructorFeeStatusLabel(flag.status)}</span>
                   {when ? ` ${when}` : ''}
                 </li>

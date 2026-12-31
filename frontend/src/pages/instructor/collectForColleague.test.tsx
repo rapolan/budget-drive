@@ -34,7 +34,7 @@ const lesson = (over: Partial<Lesson> | Record<string, unknown> = {}) => ({
 /** As the server sends it, and nothing more. */
 const colleagues = (over: object = {}) => ({ lessonId: 'l-ava', amount: 50, kind: 'no_show', missedOn: '2026-12-21', owedToName: 'Maria Lopez', ...over });
 const own = (over: object = {}) => ({
-  id: 'f-own', studentId: 's-ava', studentName: 'Ava Mitchell', studentPhone: null, lessonId: 'l-old', lessonDate: '2026-12-14', reason: 'Late cancellation', amount: 40, status: 'outstanding', waivedOn: null, paidOn: null, paidMethod: null, ...over,
+  id: 'f-own', studentId: 's-ava', studentName: 'Ava Mitchell', studentPhone: null, lessonId: 'l-old', lessonDate: '2026-12-14', kind: 'late_cancellation', amount: 40, status: 'outstanding', waivedOn: null, paidOn: null, paidMethod: null, ...over,
 });
 const server = ({ lessons = [lesson()], fees = [] as object[], collect = [colleagues()] as object[] } = {}) => {
   mocked(lessonsApi.getByInstructor).mockResolvedValue({ data: lessons });

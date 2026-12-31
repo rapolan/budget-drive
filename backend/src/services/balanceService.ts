@@ -7,8 +7,9 @@
  *                 else the sum of its student-cost-counted lessons
  *                 (utils/lessonCostFilter.ts - cancelled and no_show are
  *                 excluded), else null ("not computable yet", never 0)
- *   net paid    = sum over confirmed payments of
+ *   net paid    = sum over confirmed payments for lessons or a course of
  *                 max(0, payment amount - that payment's refunds/voids)
+ *                 (a fee's payment is not one: feePaymentsSql)
  *   written off = sum of balance_write_offs write-offs minus reversals
  *   outstanding = max(0, total cost - net paid - written off)
  *   credit      = max(0, net paid - total cost)   (a write-off never creates
@@ -38,6 +39,7 @@
 import { PoolClient } from 'pg';
 import { query } from '../config/database';
 import { EnrollmentPaymentSummary } from '../types';
+import { feeKindSql } from '../utils/feeKind';
 import { isStudentCostCountedStatus, STUDENT_COST_SQL_CONDITION } from '../utils/lessonCostFilter';
 
 /** Anything that can run a query: the pool helper or a transaction client. */
@@ -45,6 +47,37 @@ export type Queryable = Pick<PoolClient, 'query'>;
 
 /** The pool, shaped like a client, for callers outside a transaction. */
 export const poolQueryable: Queryable = { query: query as unknown as PoolClient['query'] };
+
+/**
+ * THE rule for a fee's payment (docs/ARCHITECTURE.md §67): a no-show or
+ * late-cancellation fee is in no program's cost, so its payment is not lesson
+ * money and counts in no balance. It stays money the school received.
+ *
+ * A payment is a fee's when the fee points at it (fee_flags.paid_payment_id), or
+ * when it corrects one that is. Never by payments.payment_type: anyone who
+ * records a payment can choose that.
+ *
+ * A subquery with one row for each such payment, `id` and the fee's `kind`;
+ * tenantParam is the number of the tenant's parameter.
+ */
+export const feePaymentsSql = (tenantParam = 1): string => `(
+  WITH RECURSIVE fee_payments(id, kind) AS (
+    SELECT ff.paid_payment_id, ${feeKindSql('ff.reason')}
+      FROM fee_flags ff WHERE ff.tenant_id = $${tenantParam} AND ff.paid_payment_id IS NOT NULL
+    UNION
+    SELECT corrected.id, fee.kind
+      FROM payments corrected JOIN fee_payments fee ON corrected.corrects_payment_id = fee.id
+     WHERE corrected.tenant_id = $${tenantParam}
+  )
+  SELECT id, MIN(kind) AS kind FROM fee_payments GROUP BY id)`;
+
+/** Only the payments for lessons or a course: what every balance counts. */
+export const lessonMoneySql = (paymentId: string, tenantParam = 1): string =>
+  `${paymentId} NOT IN (SELECT fees.id FROM ${feePaymentsSql(tenantParam)} fees)`;
+
+/** For a list: `fee.kind` is what the fee was for, or null for a payment for lessons or a course. */
+export const feeKindJoinSql = (paymentId: string, tenantParam = 1): string =>
+  `LEFT JOIN ${feePaymentsSql(tenantParam)} fee ON fee.id = ${paymentId}`;
 
 export function round2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -337,7 +370,7 @@ export async function loadEnrollmentBalances(
          WHERE tenant_id = $1
          GROUP BY payment_id
        ) adj ON adj.payment_id = p.id
-       WHERE p.tenant_id = $1 AND p.status = 'confirmed'
+       WHERE p.tenant_id = $1 AND p.status = 'confirmed' AND ${lessonMoneySql('p.id')}
        GROUP BY p.enrollment_id
      ) pt ON pt.enrollment_id = e.id
      LEFT JOIN (

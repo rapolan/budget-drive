@@ -16,7 +16,8 @@
 import { query } from '../config/database';
 import { AppError } from '../middleware/errorHandler';
 import { computeReceiptNumber } from './receiptService';
-import { loadEnrollmentBalances, computeBalance } from './balanceService';
+import { loadEnrollmentBalances, computeBalance, feeKindJoinSql, lessonMoneySql } from './balanceService';
+import type { FeeKind } from '../utils/feeKind';
 import {
   closeOutFactsColumnsSql,
   closeOutFactsFromRow,
@@ -280,7 +281,7 @@ export async function getWhoOwesYou(tenantId: string): Promise<WhoOwesYouRow[]> 
      last_payment AS (
        SELECT DISTINCT ON (enrollment_id) enrollment_id, date, amount
        FROM payments
-       WHERE tenant_id = $1 AND status = 'confirmed'
+       WHERE tenant_id = $1 AND status = 'confirmed' AND ${lessonMoneySql('id')}
        ORDER BY enrollment_id, date DESC, created_at DESC, id DESC
      )
      SELECT
@@ -460,7 +461,7 @@ export async function getCreditsToRefund(tenantId: string, studentId?: string): 
        WHERE tenant_id = $1
        GROUP BY payment_id
      ) adj ON adj.payment_id = p.id
-     WHERE p.tenant_id = $1 AND p.enrollment_id = ANY($2::uuid[]) AND p.status = 'confirmed'
+     WHERE p.tenant_id = $1 AND p.enrollment_id = ANY($2::uuid[]) AND p.status = 'confirmed' AND ${lessonMoneySql('p.id')}
      ORDER BY ${PAYMENTS_NEWEST_FIRST_SQL}`,
     [tenantId, enrollmentIds]
   );
@@ -534,6 +535,9 @@ export interface PaymentReceiptData {
   // invoice_id exist as columns but are never read or written anywhere in
   // this codebase). Never guess at specific lessons here.
   appliedToProgramType: string;
+  // The fee it paid; null for lessons or a course. The figures of the program
+  // below never count a fee.
+  feeKind: FeeKind | null;
   // The enrollment's running totals AT READ TIME (not frozen at the
   // moment this payment was made) - "remaining credit" per the task. Both
   // now reflect NET paid (payments-adjustments) across the enrollment.
@@ -571,8 +575,9 @@ export async function getPaymentReceiptData(
     // own comment on this exact same pattern for the full why).
     `SELECT p.id, p.date::text AS date, p.amount, p.payment_method, p.reference_number, p.enrollment_id,
             e.student_id, e.program_type, e.total_cost,
-            s.full_name AS student_name
+            s.full_name AS student_name, fee.kind AS fee_kind
      FROM payments p
+     ${feeKindJoinSql('p.id', 2)}
      JOIN enrollments e ON e.id = p.enrollment_id
      JOIN students s ON s.id = e.student_id
      WHERE p.id = $1 AND p.tenant_id = $2`,
@@ -633,6 +638,7 @@ export async function getPaymentReceiptData(
     paymentMethod: row.payment_method,
     referenceNumber: row.reference_number,
     appliedToProgramType: row.program_type,
+    feeKind: row.fee_kind,
     enrollmentTotalPaid: totalPaid,
     enrollmentOutstandingBalance: outstandingBalance,
     enrollmentCreditBalance: creditBalance,
@@ -684,13 +690,14 @@ export async function getPaymentHistoryRunningBalance(
   const timezone = resolveTenantTimezone((await getTenantSettings(tenantId))?.timezone);
 
   const paymentsResult = await query(
-    `SELECT id, enrollment_id, amount, status, date::text AS day, ${momentTextSql('created_at')} AS moment
-     FROM payments
-     WHERE tenant_id = $1 AND enrollment_id = ANY($2::uuid[])`,
+    `SELECT p.id, p.enrollment_id, p.amount, p.status = 'confirmed' AND ${lessonMoneySql('p.id')} AS counts,
+            p.date::text AS day, ${momentTextSql('p.created_at')} AS moment
+     FROM payments p
+     WHERE p.tenant_id = $1 AND p.enrollment_id = ANY($2::uuid[])`,
     [tenantId, enrollmentIds]
   );
   const adjustmentsResult = await query(
-    `SELECT pa.id, pa.amount, p.enrollment_id, p.status AS payment_status,
+    `SELECT pa.id, pa.amount, p.enrollment_id, p.status = 'confirmed' AND ${lessonMoneySql('p.id')} AS counts,
             GREATEST(p.date::text, ${tenantLocalDateSql('pa.created_at', 3)}) AS day, ${momentTextSql('pa.created_at')} AS moment
      FROM payment_adjustments pa
      JOIN payments p ON p.id = pa.payment_id AND p.tenant_id = pa.tenant_id
@@ -719,8 +726,8 @@ export async function getPaymentHistoryRunningBalance(
       day: row.day,
       moment: row.moment,
       enrollmentId: row.enrollment_id,
-      // Only confirmed payments ever count toward a balance.
-      paidDelta: row.status === 'confirmed' ? Number(row.amount) : 0,
+      // Only a confirmed payment for lessons or a course counts toward a balance.
+      paidDelta: row.counts ? Number(row.amount) : 0,
       writtenOffDelta: 0,
     })),
     ...adjustmentsResult.rows.map((row): TimelineEvent => ({
@@ -730,7 +737,7 @@ export async function getPaymentHistoryRunningBalance(
       day: row.day,
       moment: row.moment,
       enrollmentId: row.enrollment_id,
-      paidDelta: row.payment_status === 'confirmed' ? -Number(row.amount) : 0,
+      paidDelta: row.counts ? -Number(row.amount) : 0,
       writtenOffDelta: 0,
     })),
     ...writeOffsResult.rows.map((row): TimelineEvent => ({
@@ -793,6 +800,8 @@ export interface PaymentExportRow {
   reasonCode: string | null;
   referenceNumber: string | null;
   receiptNumber: string;
+  // The fee it paid, also on the line of its refund or void; null for lessons or a course.
+  feeKind: FeeKind | null;
 }
 
 /**
@@ -825,8 +834,9 @@ export async function getPaymentsForExport(
   // this exact pattern for the full why).
   const result = await query(
     `SELECT p.id, p.date::text AS date, p.amount, p.payment_method, p.status, p.reference_number,
-            s.full_name AS student_name, ${momentTextSql('p.created_at')} AS moment
+            s.full_name AS student_name, fee.kind AS fee_kind, ${momentTextSql('p.created_at')} AS moment
      FROM payments p
+     ${feeKindJoinSql('p.id')}
      JOIN enrollments e ON e.id = p.enrollment_id
      JOIN students s ON s.id = e.student_id
      WHERE p.tenant_id = $1 ${allTime ? '' : 'AND p.date >= $2 AND p.date <= $3'}`,
@@ -844,6 +854,7 @@ export async function getPaymentsForExport(
     reasonCode: null,
     referenceNumber: row.reference_number,
     receiptNumber: computeReceiptNumber(tenantId, row.id),
+    feeKind: row.fee_kind,
   } }));
 
   // pa.created_at is a real UTC instant - resolved to the TENANT's own
@@ -856,9 +867,10 @@ export async function getPaymentsForExport(
   const adjustmentsResult = await query(
     `SELECT pa.id, pa.payment_id, pa.adjustment_type, pa.amount, pa.reason_code,
             ${adjustmentDaySql} AS created_at_date_local, ${momentTextSql('pa.created_at')} AS moment,
-            p.id AS original_payment_id, s.full_name AS student_name
+            p.id AS original_payment_id, s.full_name AS student_name, fee.kind AS fee_kind
      FROM payment_adjustments pa
      JOIN payments p ON p.id = pa.payment_id
+     ${feeKindJoinSql('p.id')}
      JOIN enrollments e ON e.id = p.enrollment_id
      JOIN students s ON s.id = e.student_id
      WHERE pa.tenant_id = $1
@@ -875,6 +887,7 @@ export async function getPaymentsForExport(
     reasonCode: row.reason_code,
     referenceNumber: null,
     receiptNumber: computeReceiptNumber(tenantId, row.original_payment_id),
+    feeKind: row.fee_kind,
   } }));
 
   return [...paymentRows, ...adjustmentRows].sort((a, b) => byPaymentOrder(a.place, b.place)).map(({ line }) => line);

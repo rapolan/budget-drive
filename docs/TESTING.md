@@ -524,7 +524,7 @@ The old script photographed steps that are gone. Pictures of the new form at six
 
 **Do:** Note the **Total Revenue** figure on `/payments` and the gross/net earnings for the fee flag's source lesson's instructor on `/instructor-earnings`, both *before* creating a fresh no-show fee flag (§2.30). Create the flag, then re-check both figures. Then go to `/settings` → **General** and confirm **Who Collects the Fee** is set to **Instructor** (the default) — with it set this way, open that student's record and confirm no "Record payment" action is offered next to the outstanding fee at all.
 
-**Pass looks like:** Both the Payments page's Total Revenue and the instructor's gross/net earnings are unchanged before and after the fee flag is created — a fee flag is never summed into either. With `cancellation_fee_payee = 'instructor'`, no "Record payment" button appears anywhere. If you switch the setting to **School** and reload the student record, a **Record payment** action does appear next to the outstanding fee; clicking it creates a real row on `/payments` (Total Revenue now increases by that amount) and the fee flag's own status changes to `paid` — this is the one deliberate exception, and only reachable this way.
+**Pass looks like:** Both the Payments page's Total Revenue and the instructor's gross/net earnings are unchanged before and after the fee flag is created — a fee flag is never summed into either. With `cancellation_fee_payee = 'instructor'`, no "Record payment" button appears anywhere. If you switch the setting to **School** and reload the student record, a **Record payment** action does appear next to the outstanding fee; clicking it asks how and when it was paid, and then creates a real row on `/payments` (Total Revenue now increases by that amount; what the student owes or has as credit stays the same) and the fee flag's own status changes to `paid` — this is the one deliberate exception, and only reachable this way.
 
 ### 2.34 Saving an instructor's Driving School Instructor License
 
@@ -2694,7 +2694,7 @@ By hand: as the instructor, change a note twice and clear it. As staff, open tha
 - `feeFlags.test.ts`:
   - the payee is stored in the INSERT;
   - no code path writes `cleared`;
-  - Mark paid: school payee → one payment; instructor payee → `paid_to_instructor` with method, date and who, logged, no payment record, one transaction; 400 without method/date;
+  - Mark paid: school payee → one payment; instructor payee → `paid_to_instructor` with method, date and who, logged, no payment record, one transaction; 400 without method/date for either (§2.180);
   - completing a lesson doesn't touch fee flags.
 - `rolesModelSchemaRealDb.integration.test.ts` (new, the database rules):
   - `role_history`:
@@ -2749,7 +2749,7 @@ By hand: as the instructor, change a note twice and clear it. As staff, open tha
   - the note can be edited while editable and not after;
   - "Recently completed".
 - `Students.test.tsx`, `StudentModal.test.tsx`:
-  - Mark paid through `MarkFeesPaidDialog` (school payee → no details, instructor payee → method and date);
+  - Mark paid through `MarkFeesPaidDialog` (method and date for either payee, §2.180);
   - staff get no Waive;
   - Record payment follows the flag's payee;
   - fee history with who marked it;
@@ -4964,6 +4964,29 @@ cd frontend && PGPASSWORD=<your local password> npx playwright test -c playwrigh
 ```
 
 **By hand**, on a real phone: finish a student's last lesson as their instructor. **Pass looks like:** "Lesson completed" with the Golden Ticket, and "Text ..." opens Messages with the whole text, names with an apostrophe or an accent included. Nothing is sent until you send it.
+
+### 2.180 The right fee marked paid, and a fee is no lesson money (fix/fees-part-2)
+
+See `docs/ARCHITECTURE.md` §67 ("A fee paid to the school is not lesson money") and §72 ("Office Mark paid").
+
+```
+cd backend && TZ=UTC TEST_DATABASE_URL=... npx vitest run schoolFees feeFlags feesToCollect
+cd frontend && npx vitest run whoseFee clearingFees everyWindow PaymentReceiptDocument PaymentHistoryModal
+```
+
+- `schoolFeesRealDb`: which fees are marked and which stay; a fee gone meanwhile, of another student or another school; the request of an old page; every method and date that is refused; a save that fails halfway. Then every balance before and after a school fee, for a student with credit, one who owes, $0, an unknown cost, driver education only, two programs, dropped and archived; its refund, void and correction; and Collected, by method and the export, which do count it.
+- `whoseFee`: what the window asks for one fee, two instructors, two of the same name, and the school.
+
+**In a real browser**, on a local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`). It **writes**, and makes four new fake students before each test (`fees-part-2-fill.sql`):
+```
+cd frontend && PGPASSWORD=<your local password> npx playwright test -c playwright.fees-part-2.config.ts --trace off
+```
+26 tests at 390 and 1366px, light and dark, compared with the database; a long name at 320px and with 200% text.
+
+**By hand:** a student with credit, and in Settings the fees owed to the school. Mark one of their lessons as a no-show.
+1. On the student's page note the credit, press "See fee". **Pass looks like:** "Owed to the school. Saved as a payment.", six ways to pay, none chosen, "Mark paid" gray.
+2. Choose Check, "Mark paid". **Pass looks like:** the fee is gone and the credit is the same as before.
+3. Payments. **Pass looks like:** Collected and Check are higher by the fee, and the student's history calls it "No-show fee".
 
 ---
 

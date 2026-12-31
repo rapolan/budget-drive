@@ -13,6 +13,7 @@ import { actorFrom } from './approvalController';
 import { getTenantId } from '../middleware/tenantContext';
 import { isValidUUID } from '../middleware/validate';
 import { csvCell } from '../utils/csvFormatting';
+import { FEE_KIND_LABEL } from '../utils/feeKind';
 
 /**
  * @route   GET /api/v1/payments
@@ -474,7 +475,7 @@ export const exportPaymentsCsv = asyncHandler(async (req: Request, res: Response
 
   const rows = await paymentReportingService.getPaymentsForExport(tenantId, start, end);
 
-  const header = ['Row Type', 'Date', 'Student', 'Amount', 'Method', 'Status', 'Reason', 'Reference', 'Receipt Number'];
+  const header = ['Row Type', 'Date', 'Student', 'Amount', 'Method', 'Status', 'Reason', 'Reference', 'Receipt Number', 'For'];
   const lines = [
     header.join(','),
     ...rows.map((row) =>
@@ -488,6 +489,7 @@ export const exportPaymentsCsv = asyncHandler(async (req: Request, res: Response
         row.reasonCode ?? '',
         csvCell(row.referenceNumber),
         row.receiptNumber,
+        row.feeKind ? FEE_KIND_LABEL[row.feeKind] : '',
       ].join(',')
     ),
   ];

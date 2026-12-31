@@ -636,7 +636,8 @@ describe('real-Postgres: roles model (feat/roles-model, §72)', () => {
         studentPhone: '555-0100',
         lessonId: subLesson,
         lessonDate: '2026-11-30',
-        reason: 'Late cancellation',
+        kind: 'late_cancellation',
+        reason: 'late_cancellation',
         amount: 50,
         status: 'outstanding',
         waivedOn: null,
@@ -745,18 +746,18 @@ describe('real-Postgres: roles model (feat/roles-model, §72)', () => {
       expect(mine.body.data.find((f: { id: string }) => f.id === flagId)).toMatchObject({ status: 'paid_to_instructor' });
     });
 
-    it('office Mark paid, school payee: a real payment record, no method or date needed (unchanged)', async () => {
+    it('office Mark paid, school payee: a real payment record, with how and when it was paid', async () => {
       if (!TEST_DATABASE_URL) return;
       await pool.query(`UPDATE tenant_settings SET cancellation_fee_payee = 'school' WHERE tenant_id = $1`, [s.tid]);
       try {
         const lesson = await makeLesson(s.tid, s.assignedHome.enrollmentId, s.mine, '2026-11-15', 'cancelled');
         const flagId = await newFlag(lesson, s.assignedHome.studentId, s.assignedHome.enrollmentId, 55);
-        const res = await call('post', `/students/${s.assignedHome.studentId}/fee-flags/mark-paid`, s.staff, 'staff', {});
+        const res = await call('post', `/students/${s.assignedHome.studentId}/fee-flags/mark-paid`, s.staff, 'staff', { fees: [{ id: flagId, method: 'check', paidOn: '2026-12-02' }] });
         expect(res.status).toBe(200);
         const row = await flagRow(flagId);
         expect(row.status).toBe('paid');
-        const payment = (await pool.query(`SELECT amount, payment_type FROM payments WHERE id = $1`, [row.paid_payment_id])).rows[0];
-        expect(payment).toMatchObject({ payment_type: 'cancellation_fee' });
+        const payment = (await pool.query(`SELECT amount, payment_type, payment_method, date::text AS day FROM payments WHERE id = $1`, [row.paid_payment_id])).rows[0];
+        expect(payment).toMatchObject({ payment_type: 'cancellation_fee', payment_method: 'check', day: '2026-12-02' });
         expect(Number(payment.amount)).toBe(55);
         // Never shown to the instructor.
         const mine = await call('get', `/instructors/${s.mine}/fee-flags`, s.instructorUser, 'instructor');

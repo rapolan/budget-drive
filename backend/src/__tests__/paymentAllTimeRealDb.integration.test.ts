@@ -54,7 +54,7 @@ const cents = (n: number) => Math.round(n * 100) / 100;
 
 function parseCsv(text: string): CsvRow[] {
   const [header, ...lines] = text.split('\r\n');
-  expect(header).toBe('Row Type,Date,Student,Amount,Method,Status,Reason,Reference,Receipt Number');
+  expect(header).toBe('Row Type,Date,Student,Amount,Method,Status,Reason,Reference,Receipt Number,For');
   // The fake names and references below hold no commas or quotes.
   return lines.filter(Boolean).map((line) => {
     const [rowType, date, student, amount, method, status] = line.split(',');

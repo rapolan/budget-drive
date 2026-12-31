@@ -23,6 +23,8 @@ vi.mock('../services/googleCalendarSyncService', async (original) => ({
 
 const day = (n: number) => new Date(Date.UTC(2027, 7, 1 + n)).toISOString().slice(0, 10);
 const OFFICE = ['owner', 'admin', 'staff'] as const;
+// How a fee was paid to the school.
+const HOW = { method: 'check', paidOn: '2026-12-01' };
 // Marked texts: none of them may ever turn up in a line.
 const SECRET = { note: 'Xylophone money from uncle', reference: 'CHK-90417', name: 'Quillon Marked', phone: '555-0177', txid: 'txid-velvet', type: 'Quillon Marked paid' };
 const LOCKED = "A confirmed or refunded payment can't be changed or deleted. Use Refund, Void or Correct instead: they keep the original.";
@@ -143,10 +145,9 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: the logbook of payments', () =
       const s = await school();
       const fee = async (studentId: string, n: number) => s.addFee(await s.lesson({ instructorId: s.mine, studentId, date: day(n), from: '10:00', to: '12:00', status: 'no_show' }), 'outstanding', SECRET.note);
       const [a, b] = [await s.student(), await s.student()];
-      expect((await s.send('post', `/fee-flags/${await fee(a, 0)}/record-payment`, 'staff', {})).status).toBe(200);
-      await fee(b, 1);
-      await fee(b, 2);
-      expect((await s.send('post', `/students/${b}/fee-flags/mark-paid`, 'admin', {})).status).toBe(200);
+      expect((await s.send('post', `/fee-flags/${await fee(a, 0)}/record-payment`, 'staff', HOW)).status).toBe(200);
+      const two = [await fee(b, 1), await fee(b, 2)];
+      expect((await s.send('post', `/students/${b}/fee-flags/mark-paid`, 'admin', { fees: two.map((id) => ({ id, ...HOW })) })).status).toBe(200);
       const written = await lines(s);
       const [ofA, ofB] = [await enrollmentOf(a), await enrollmentOf(b)];
       expect(written.map((l) => [l.action, l.actor_user_id, l.new_value.paymentType, l.new_value.amount, l.new_value.enrollmentId])).toEqual([
@@ -368,8 +369,8 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: the logbook of payments', () =
         studentId: booking, instructorId: s.mine, vehicleId: null, date: day(9), startTime: '10:00:00', endTime: '12:00:00', duration: 120, lessonType: 'behind_wheel', cost: 80,
         pickupAddress: null, notes: null, lessonNumber: 1, payment: { amount: 80, paymentMethod: 'cash', referenceNumber: null },
       }),
-      () => s.send('post', `/fee-flags/${fees[0]}/record-payment`, 'staff', {}),
-      () => s.send('post', `/students/${feeStudents[1]}/fee-flags/mark-paid`, 'staff', {}),
+      () => s.send('post', `/fee-flags/${fees[0]}/record-payment`, 'staff', HOW),
+      () => s.send('post', `/students/${feeStudents[1]}/fee-flags/mark-paid`, 'staff', { fees: [{ id: fees[1], ...HOW }] }),
       () => s.send('post', `/payments/${toReceive.id}/received`, 'staff', {}),
       () => s.send('put', `/payments/${toEdit.id}`, 'owner', { notes: 'other' }),
       () => s.send('post', `/payments/${toRefund.id}/adjustments`, 'owner', refund),
@@ -400,8 +401,9 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: the logbook of payments', () =
     const pay = vi.spyOn(ledger, 'recordPayment').mockImplementation(async ({ paymentId }) => { seen.push(Boolean(await rowOf(paymentId))); return { txid: null } as never; });
     const p = await recorded(s);
     const studentId = await s.student();
-    for (const n of [0, 1]) await s.addFee(await s.lesson({ instructorId: s.mine, studentId, date: day(n), from: '10:00', to: '12:00', status: 'no_show' }), 'outstanding');
-    expect((await s.send('post', `/students/${studentId}/fee-flags/mark-paid`, 'staff', {})).status).toBe(200);
+    const two: string[] = [];
+    for (const n of [0, 1]) two.push(await s.addFee(await s.lesson({ instructorId: s.mine, studentId, date: day(n), from: '10:00', to: '12:00', status: 'no_show' }), 'outstanding'));
+    expect((await s.send('post', `/students/${studentId}/fee-flags/mark-paid`, 'staff', { fees: two.map((id) => ({ id, ...HOW })) })).status).toBe(200);
     expect((await s.send('post', `/payments/${p.id}/correct`, 'owner', correction)).status).toBe(201);
     expect(seen).toEqual([true, true, true, true]);
     expect(pay.mock.calls.map(([call]) => call.amountCents)).toEqual([12000, 5000, 5000, 15000]);
@@ -513,7 +515,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: the logbook of payments', () =
       for (let n = 0; n < TIMES; n++) {
         const start = [(await lines(s)).length, (await paymentsOf(s)).length];
         const fee = await s.addFee(await s.lesson({ instructorId: s.mine, studentId: await s.student(), date: day(n), from: '10:00', to: '12:00', status: 'no_show' }), 'outstanding');
-        const both = await Promise.all([1, 2].map(() => s.send('post', `/fee-flags/${fee}/record-payment`, 'staff', {})));
+        const both = await Promise.all([1, 2].map(() => s.send('post', `/fee-flags/${fee}/record-payment`, 'staff', HOW)));
         expect(both.map((r) => r.status).sort()).toEqual([200, 404]);
         expect([(await lines(s)).length, (await paymentsOf(s)).length]).toEqual(start.map((x) => x + 1));
       }
