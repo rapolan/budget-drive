@@ -824,17 +824,3 @@ export const acceptInvite = async (
   if (!joined) throw new AppError('Failed to fetch activated membership', 500);
   return { ...joined, ...keysToCamel(updatedMembership.rows[0]) } as UserWithMembership;
 };
-
-export default {
-  getCurrentRole,
-  getUsersByTenant,
-  getUserWithMembership,
-  createUserAndAddToTenant,
-  updateUserMembership,
-  resetUserPassword,
-  removeUserFromTenant,
-  inviteUserToTenant,
-  resendInvite,
-  getInviteInfo,
-  acceptInvite,
-};

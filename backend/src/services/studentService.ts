@@ -1447,14 +1447,6 @@ export const updateStudent = async (
   return keysToCamel(result.rows[0]) as Student;
 };
 
-/**
- * Generic fallback wording; the 409 itself names what blocks (e.g. "This
- * student has 3 lessons and a withdrawn enrollment, which must be kept, so
- * they can't be deleted.") - see describeDeleteBlockers.
- */
-export const STUDENT_HAS_RECORDS_MESSAGE =
-  'This student has lesson, payment or certificate records, which must be kept. Archive the student instead.';
-
 const BLOCKER_LABELS: Record<string, [singular: string, plural: string]> = {
   lessons: ['a lesson', 'lessons'],
   payments: ['a payment', 'payments'],

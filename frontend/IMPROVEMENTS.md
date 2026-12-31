@@ -93,7 +93,7 @@ return (
 ## 3. Loading States & Skeleton Screens
 
 ### Skeleton Loader Components
-**Location**: `frontend/src/components/common/SkeletonLoader.tsx`
+**Location**: `frontend/src/components/common/Skeleton.tsx`
 
 - **Purpose**: Provide better visual feedback during loading states
 - **Benefits**:
@@ -108,39 +108,9 @@ return (
    <Skeleton className="h-4 w-full" />
    ```
 
-2. **Table Skeleton**
+2. **Home's own page**
    ```tsx
-   <TableSkeleton rows={5} columns={6} />
-   ```
-
-3. **Card Skeleton**
-   ```tsx
-   <CardSkeleton />
-   ```
-
-4. **Stat Card Skeleton**
-   ```tsx
-   <StatCardSkeleton />
-   ```
-
-5. **List Item Skeleton**
-   ```tsx
-   <ListItemSkeleton />
-   ```
-
-6. **Form Input Skeleton**
-   ```tsx
-   <FormInputSkeleton />
-   ```
-
-7. **Page Header Skeleton**
-   ```tsx
-   <PageHeaderSkeleton />
-   ```
-
-8. **Calendar Skeleton**
-   ```tsx
-   <CalendarSkeleton />
+   <HomeSkeleton />
    ```
 
 **Example Usage in Component**:
@@ -148,10 +118,10 @@ return (
 if (isLoading) {
   return (
     <div>
-      <PageHeaderSkeleton />
+      <Skeleton className="h-10 w-64" />
       <div className="space-y-4">
-        <CardSkeleton />
-        <CardSkeleton />
+        <Skeleton className="h-24 w-full" />
+        <Skeleton className="h-24 w-full" />
       </div>
     </div>
   );
@@ -265,7 +235,7 @@ All pages now include:
 - Always show user-friendly error messages
 
 **Loading States**:
-- Use `SkeletonLoader` for content that will appear (tables, cards)
+- Use `Skeleton` for content that will appear (tables, cards)
 - Use `LoadingSpinner` for actions/operations (button clicks, form submits)
 - Never show blank screens while loading
 
@@ -304,7 +274,8 @@ All pages now include:
 ```tsx
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { BackButton, PageHeaderSkeleton, CardSkeleton } from '@/components/common';
+import { BackButton } from '@/components/common/BackButton';
+import { Skeleton } from '@/components/common/Skeleton';
 import { useDebounce } from '@/hooks/useDebounce';
 
 export const NewPage: React.FC = () => {
@@ -319,8 +290,8 @@ export const NewPage: React.FC = () => {
   if (isLoading) {
     return (
       <div>
-        <PageHeaderSkeleton />
-        <CardSkeleton />
+        <Skeleton className="h-10 w-64" />
+        <Skeleton className="h-24 w-full" />
       </div>
     );
   }

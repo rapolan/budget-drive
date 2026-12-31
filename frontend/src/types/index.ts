@@ -1057,20 +1057,6 @@ export interface Certificate {
   updatedAt: Date;
 }
 
-export interface FollowUp {
-  id: string;
-  tenantId: string;
-  studentId: string;
-  followUpType: 'initial_contact' | 'check_in' | 'reminder' | 'post_completion';
-  scheduledDate: Date;
-  completedDate?: Date;
-  status: 'pending' | 'completed' | 'cancelled';
-  notes?: string;
-  assignedTo?: string;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
 // API Response Types
 export interface ApiResponse<T> {
   success: boolean;
@@ -1368,15 +1354,6 @@ export interface RankedTimeSlot extends TimeSlot {
 }
 
 // Form Input Types for Phase 4A
-export interface CreateAvailabilityInput {
-  instructorId: string;
-  dayOfWeek: number;
-  startTime: string;
-  endTime: string;
-  maxStudents?: number | null; // Override for max students (null = use tenant default)
-  isActive?: boolean;
-}
-
 // One entry per day of week (0-6), for the weekly availability grid's
 // bulk save. startTime/endTime/maxStudents are only meaningful (and only
 // sent) when isActive is true.
@@ -1407,15 +1384,6 @@ export interface FindSlotsRequest {
   duration: number;
   vehicleId?: string;
   studentId?: string;
-}
-
-export interface CheckConflictsRequest {
-  instructorId: string;
-  vehicleId: string;
-  studentId: string;
-  date: string;
-  startTime: string;
-  endTime: string;
 }
 
 export interface FindRankedSlotsRequest {

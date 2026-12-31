@@ -96,24 +96,6 @@ export const paymentsApi = {
     return response.data;
   },
 
-  getByStatus: async (status: 'pending' | 'confirmed' | 'failed' | 'refunded') => {
-    const response = await apiClient.get<ApiResponse<Payment[]>>(`/payments/status/${status}`);
-    return response.data;
-  },
-
-  getByPaymentMethod: async (paymentMethod: string) => {
-    const response = await apiClient.get<ApiResponse<Payment[]>>(`/payments/method/${paymentMethod}`);
-    return response.data;
-  },
-
-  markAsReceived: async (id: string, bsvTransactionId?: string) => {
-    const response = await apiClient.post<ApiResponse<Payment>>(
-      `/payments/${id}/received`,
-      { bsvTransactionId }
-    );
-    return response.data;
-  },
-
   // Creates a refund or void adjustment (payments-adjustments) - replaces
   // the old in-place refund flip entirely. owner/admin only, enforced
   // server-side.

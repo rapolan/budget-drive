@@ -31,8 +31,4 @@ export const vehiclesApi = {
     return response.data;
   },
 
-  getByStatus: async (status: 'active' | 'maintenance' | 'retired') => {
-    const response = await apiClient.get<ApiResponse<Vehicle[]>>(`/vehicles/status/${status}`);
-    return response.data;
-  },
 };

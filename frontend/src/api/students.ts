@@ -291,15 +291,6 @@ export const studentsApi = {
     return response.data;
   },
 
-  // For the office: the students assigned to an instructor (via their active
-  // driver_training enrollment); `includeHistory` widens it to every
-  // enrollment status. An instructor gets another answer, below.
-  getByInstructor: async (instructorId: string, options?: { includeHistory?: boolean }) => {
-    const qs = options?.includeHistory ? '?includeHistory=true' : '';
-    const response = await apiClient.get<ApiResponse<Student[]>>(`/students/instructor/${instructorId}${qs}`);
-    return response.data;
-  },
-
   // The same endpoint called BY the instructor themself: the server sends
   // the instructor's whitelisted view (§72), not a full Student, of the
   // students they teach (§28); with `includeHistory` their past students,

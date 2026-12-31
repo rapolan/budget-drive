@@ -4,12 +4,10 @@ export type { ActionMenuItem } from './ActionMenu';
 export type { ButtonVariant, ButtonSize } from './Button';
 export { EmptyState } from './EmptyState';
 export { LoadingSpinner } from './LoadingSpinner';
-export { StatusBadge } from './StatusBadge';
 export { FilterButton } from './FilterButton';
 export { Tabs } from './Tabs';
 export type { TabItem } from './Tabs';
 export { DateRangeFilter } from './DateRangeFilter';
-export { ProgressStepper } from './ProgressStepper';
 export { Toast } from './Toast';
 export { ToastContainer } from './ToastContainer';
 export { BackButton } from './BackButton';
@@ -25,16 +23,5 @@ export type { NumberInputProps } from './NumberInput';
 export { AuthPageShell } from './AuthPageShell';
 export { ErrorBoundary } from './ErrorBoundary';
 export { KeyboardShortcutsHelp } from './KeyboardShortcutsHelp';
-export {
-  Skeleton,
-  TableRowSkeleton,
-  TableSkeleton,
-  CardSkeleton,
-  StatCardSkeleton,
-  ListItemSkeleton,
-  FormInputSkeleton,
-  PageHeaderSkeleton,
-  CalendarSkeleton,
-} from './SkeletonLoader';
 export type { ToastType, ToastProps } from './Toast';
 export type { DateRangeValue, DateRangePreset } from './DateRangeFilter';

@@ -1,1 +1,0 @@
-export { StudentModal } from './StudentModal';

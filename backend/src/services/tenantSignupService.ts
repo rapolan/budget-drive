@@ -313,5 +313,3 @@ export const signupNewTenant = async (input: SignupNewTenantInput): Promise<Sign
     client.release();
   }
 };
-
-export default { slugify, resolveUniqueSlug, createTenantWithOwner, hashSignupCode, validateInviteCode, signupNewTenant };

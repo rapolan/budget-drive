@@ -4272,7 +4272,7 @@ Getting Started stays above it all until done or dismissed (never for a viewer).
 
 **Lessons on Home** come from `GET /lessons/date-range`, one week at a time, through `hooks/useLessonsRange.ts`, which Lessons uses too: the same key and the same cached shape, so one answer serves both and marking or booking refreshes both. An answer carries its own dates. While another week loads, the old day stays under its own name; it is never drawn under the new one. The phone reads today the same way, and another week only when it has to look there for the next day with lessons. Only Needs you, and "Next: ..." on an empty day, still use the list of 1,000 lessons.
 
-**Clock.** `hooks/useSchoolClock.ts` is the ticking clock that was inside `TodaysScheduleWidget`; both use it now. It starts from every fresh `tenantNow` (5 minutes, §7), ticks each minute, and moves `today` on at midnight. It never works out a daylight-saving change: the server's next answer brings it, so the clock can be an hour out for up to 5 minutes.
+**Clock.** `hooks/useSchoolClock.ts` is the ticking clock. It starts from every fresh `tenantNow` (5 minutes, §7), ticks each minute, and moves `today` on at midnight. It never works out a daylight-saving change: the server's next answer brings it, so the clock can be an hour out for up to 5 minutes.
 
 **States** (`utils/homeDay.ts`, `lessonState`), always in words:
 

@@ -265,5 +265,3 @@ export const SignupPage: React.FC = () => {
     </AuthPageShell>
   );
 };
-
-export default SignupPage;

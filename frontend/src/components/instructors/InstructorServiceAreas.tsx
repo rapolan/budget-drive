@@ -162,5 +162,3 @@ export const InstructorServiceAreas: React.FC<InstructorServiceAreasProps> = ({
     </div>
   );
 };
-
-export default InstructorServiceAreas;

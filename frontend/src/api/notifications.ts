@@ -59,17 +59,6 @@ export interface NotificationStats {
   totalFeesUsd: number;
 }
 
-export interface NotificationQueueResponse {
-  success: boolean;
-  data: NotificationQueueItem[];
-  pagination: {
-    total: number;
-    limit: number;
-    offset: number;
-    hasMore: boolean;
-  };
-}
-
 export interface NotificationHistoryResponse {
   success: boolean;
   data: NotificationHistory[];
@@ -79,21 +68,6 @@ export interface NotificationHistoryResponse {
     offset: number;
   };
 }
-
-/**
- * Get notification queue (pending/sent/failed)
- */
-export const getNotificationQueue = async (
-  status?: 'pending' | 'sent' | 'failed',
-  limit: number = 100,
-  offset: number = 0
-): Promise<NotificationQueueResponse> => {
-  const params: Record<string, string | number> = { limit, offset };
-  if (status) params.status = status;
-
-  const response = await apiClient.get<NotificationQueueResponse>('/notifications/queue', { params });
-  return response.data;
-};
 
 /**
  * Get notification history with stats
@@ -118,39 +92,4 @@ export const getNotificationHistory = async (
 export const processNotificationQueue = async (): Promise<{ success: boolean; message: string }> => {
   const response = await apiClient.post<{ success: boolean; message: string }>('/notifications/process');
   return response.data;
-};
-
-/**
- * Retry a failed notification
- */
-export const retryNotification = async (notificationId: string): Promise<{ success: boolean; message: string }> => {
-  const response = await apiClient.post<{ success: boolean; message: string }>(`/notifications/${notificationId}/retry`);
-  return response.data;
-};
-
-/**
- * Create a test notification
- */
-export const createTestNotification = async (
-  email: string,
-  sendImmediately: boolean = false
-): Promise<{
-  success: boolean;
-  message: string;
-  data: {
-    id: string;
-    scheduledSendTime: string;
-    willSendIn: string;
-  };
-}> => {
-  const response = await apiClient.post('/notifications/test', { email, sendImmediately });
-  return response.data;
-};
-
-export default {
-  getNotificationQueue,
-  getNotificationHistory,
-  processNotificationQueue,
-  retryNotification,
-  createTestNotification,
 };

@@ -494,27 +494,6 @@ export async function clearPaymentArrangement(
   }
 }
 
-export async function getPaymentArrangementsForEnrollments(
-  enrollmentIds: string[],
-  tenantId: string
-): Promise<Map<string, PaymentArrangement>> {
-  const map = new Map<string, PaymentArrangement>();
-  if (enrollmentIds.length === 0) return map;
-
-  const result = await query(
-    `SELECT e.id, e.payment_arrangement_set_at, e.payment_arrangement_set_by, e.payment_arrangement_note,
-            u.full_name AS set_by_name
-     FROM enrollments e
-     LEFT JOIN users u ON u.id = e.payment_arrangement_set_by
-     WHERE e.id = ANY($1::uuid[]) AND e.tenant_id = $2 AND e.payment_arrangement_set_at IS NOT NULL`,
-    [enrollmentIds, tenantId]
-  );
-  for (const row of result.rows) {
-    map.set(row.id, mapArrangementRow(row));
-  }
-  return map;
-}
-
 function mapArrangementRow(row: {
   id: string;
   payment_arrangement_set_at: Date | null;

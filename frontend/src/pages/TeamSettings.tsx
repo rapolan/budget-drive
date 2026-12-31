@@ -189,9 +189,7 @@ export const TeamSettings: React.FC = () => {
  * its own rounded-corner clipping), which cut off the dropdown for any row
  * near the bottom of the table before it could fully open. Rendering
  * outside that DOM/overflow context via a portal is the fix; the
- * open/close/outside-click mechanics otherwise still follow
- * StatusMenu.tsx's pattern (there is no shared dropdown primitive in this
- * codebase). Each item's visibility follows the task's stated rules:
+ * open/close/outside-click mechanics are its own. Each item's visibility follows the task's stated rules:
  * Resend invite only for 'invited' users; Remove and Change role never for
  * the caller's own row or for the tenant's owner (an admin viewing an
  * owner's row shouldn't see options they'd be blocked from using anyway,

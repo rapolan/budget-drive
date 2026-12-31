@@ -32,9 +32,7 @@ function resolveStartStep(settings: TenantSettings | null): number {
 }
 
 /**
- * Slim top progress bar with step names - replaces ProgressStepper's
- * circle/connector-line look for just this wizard (ProgressStepper
- * itself is shared with SmartBookingForm and stays untouched). Step 5
+ * Slim top progress bar with step names. Step 5
  * ("Done") has no entry here since the bar's purpose is "how far through
  * setup am I," which stops mattering once setup is finished - StepDone
  * has its own "you're all set" treatment instead.
@@ -204,5 +202,3 @@ export const OnboardingWizardPage: React.FC = () => {
     </AuthPageShell>
   );
 };
-
-export default OnboardingWizardPage;
