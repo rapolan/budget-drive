@@ -1,26 +1,55 @@
-import { describe, it, expect, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { FilterButton } from './FilterButton';
+import { DateRangeFilter } from './DateRangeFilter';
 
 afterEach(cleanup);
 
-// Regression test: success/warning/danger active states previously used
-// bg-status-{intent}-text, a token meant for text-on-dark-surface color in
-// dark mode, as a background - producing a light pastel background behind
-// white label text that was illegible in dark mode. They now use the
-// dedicated status-{intent}-solid tier (fixed, theme-stable, same hue the
-// Dashboard/Students alert tiles' -text/-bg/-border tokens share).
-describe('FilterButton active state', () => {
-  it.each([
-    ['success', 'bg-status-success-solid'],
-    ['warning', 'bg-status-warning-solid'],
-    ['danger', 'bg-status-danger-solid'],
-  ] as const)('%s active state uses the theme-stable solid token', (variant, expectedBgClass) => {
+const CHOSEN = ['bg-accent-soft', 'text-primary', 'border-primary'];
+const ALWAYS = ['rounded-full', 'min-h-[44px]'];
+
+describe('FilterButton', () => {
+  it('is a pill, in the soft color when chosen, and says so', () => {
+    const onClick = vi.fn();
+    const { rerender } = render(<FilterButton label="Active" count={4} isActive onClick={onClick} />);
+    const button = screen.getByRole('button', { name: 'Active 4' });
+    expect(button).toHaveClass(...ALWAYS, ...CHOSEN);
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    expect(button.className).not.toMatch(/bg-status|text-white/);
+    rerender(<FilterButton label="Active" count={4} isActive={false} onClick={onClick} />);
+    expect(button).toHaveClass(...ALWAYS, 'text-tx-primary');
+    expect(button).not.toHaveClass('bg-accent-soft');
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(button);
+    expect(onClick).toHaveBeenCalledOnce();
+  });
+});
+
+describe('DateRangeFilter', () => {
+  const show = (preset: 'custom' | 'all', start = '') => {
+    const onChange = vi.fn();
     render(
-      <FilterButton label="Test" isActive onClick={() => {}} variant={variant} />
+      <DateRangeFilter value={{ preset, start, end: '' }} onChange={onChange} tenantToday="2026-03-04" tenantWeekStart="2026-03-02" tenantWeekEnd="2026-03-08" tenantMonthStart="2026-03-01" tenantMonthEnd="2026-03-31" />
     );
-    const button = screen.getByRole('button', { name: /test/i });
-    expect(button.className).toContain(expectedBgClass);
-    expect(button.className).not.toMatch(/bg-status-\w+-text/);
+    return onChange;
+  };
+
+  it('has the same pills, and the same ranges as before', () => {
+    const onChange = show('all');
+    expect(screen.getByRole('button', { name: 'All Time' })).toHaveClass(...ALWAYS, ...CHOSEN);
+    for (const name of ['Today', 'This Week', 'This Month', 'Custom']) fireEvent.click(screen.getByRole('button', { name }));
+    expect(onChange.mock.calls.map(([range]) => range)).toEqual([
+      { preset: 'today', start: '2026-03-04', end: '2026-03-04' },
+      { preset: 'this_week', start: '2026-03-02', end: '2026-03-08' },
+      { preset: 'this_month', start: '2026-03-01', end: '2026-03-31' },
+      { preset: 'custom', start: '', end: '' },
+    ]);
+  });
+
+  it('its dates are round and 44px; the X empties them', () => {
+    const onChange = show('custom', '2026-03-01');
+    expect(screen.getByTitle('Start date')).toHaveClass(...ALWAYS);
+    fireEvent.click(screen.getByTitle('Clear dates'));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ preset: 'all', start: '', end: '' });
   });
 });

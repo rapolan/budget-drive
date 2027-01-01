@@ -6,6 +6,8 @@ import { Ask } from '@/components/common/Ask';
 import { Button } from '@/components/common/Button';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
+import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
+import { StatusLabel } from '@/components/common/StatusLabel';
 
 interface CalendarSyncProps {
   instructorId: string;
@@ -96,9 +98,9 @@ export const CalendarSync: React.FC<CalendarSyncProps> = ({ instructorId }) => {
           </p>
         </div>
         {hasCalendarFeed && (
-          <span className="ml-auto text-xs bg-status-success-bg text-status-success-text px-3 py-1 rounded-full font-medium">
+          <StatusLabel tone="success" className="ml-auto">
             ✓ Active
-          </span>
+          </StatusLabel>
         )}
       </div>
 
@@ -115,26 +117,22 @@ export const CalendarSync: React.FC<CalendarSyncProps> = ({ instructorId }) => {
         <>
           {/* Feed URL */}
           <div className="mb-4">
-            <label className="block text-sm font-medium text-tx-secondary mb-2">
+            <label className={WINDOW_LABEL}>
               Calendar Feed URL
             </label>
-            <div className="flex gap-2">
+            <div className="flex gap-2 max-sm:flex-col">
               <input
                 type="text"
                 readOnly
                 value={feedUrl}
                 title="Calendar feed URL"
-                className="flex-1 px-4 py-2 bg-surface2 border border-edge-strong rounded-lg font-mono text-sm text-tx-secondary truncate"
+                className={`${WINDOW_FIELD} min-w-0 flex-1 truncate !bg-surface2 font-mono !text-tx-secondary`}
               />
-              <button
+              <Button
                 type="button"
                 onClick={copyToClipboard}
                 title="Copy URL to clipboard"
-                className={`px-4 py-2 rounded-full transition-all flex items-center gap-2 font-medium ${
-                  copied
-                    ? 'bg-status-success-strong text-on-status-success-strong'
-                    : 'bg-action text-on-action hover:opacity-90'
-                }`}
+                className="shrink-0"
               >
                 {copied ? (
                   <>
@@ -147,7 +145,7 @@ export const CalendarSync: React.FC<CalendarSyncProps> = ({ instructorId }) => {
                     Copy URL
                   </>
                 )}
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -155,7 +153,7 @@ export const CalendarSync: React.FC<CalendarSyncProps> = ({ instructorId }) => {
           <button
             type="button"
             onClick={() => setShowInstructions(!showInstructions)}
-            className="w-full flex items-center justify-between p-3 bg-surface2 rounded-lg border border-edge hover:bg-surface2 transition-colors mb-4"
+            className="w-full flex items-center justify-between min-h-[48px] px-3.5 py-2 bg-surface2 rounded-2xl border border-edge-strong hover:bg-surface3 transition-colors mb-4"
           >
             <span className="flex items-center gap-2 text-sm font-medium text-tx-secondary">
               <ExternalLink className="h-4 w-4" />
@@ -208,7 +206,7 @@ export const CalendarSync: React.FC<CalendarSyncProps> = ({ instructorId }) => {
               </div>
               
               <div className="pt-3 border-t border-edge">
-                <p className="text-xs text-tx-muted flex items-start gap-2">
+                <p className="text-sm text-tx-muted flex items-start gap-2">
                   <span className="text-lg">💡</span>
                   <span>
                     <strong>Note:</strong> Calendar apps typically refresh subscribed calendars every 15-60 minutes. 
@@ -220,22 +218,21 @@ export const CalendarSync: React.FC<CalendarSyncProps> = ({ instructorId }) => {
           )}
 
           {/* Regenerate URL */}
-          <div className="flex items-center justify-between pt-4 border-t border-edge">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-edge">
             <div className="text-sm text-tx-muted">
               Need a new URL? Regenerating will invalidate the old one.
             </div>
-            <button
-              type="button"
+            <Button
+              variant="ghost" size="sm" className="shrink-0"
               onClick={() => {
                 regenerateMutation.reset();
                 setAsking(true);
               }}
               disabled={regenerateMutation.isPending}
-              className="min-h-[44px] px-3 py-2 text-sm text-tx-secondary hover:text-tx-primary flex items-center gap-2 hover:bg-surface2 rounded-lg transition-colors"
             >
               <RefreshCw className={`h-4 w-4 ${regenerateMutation.isPending ? 'animate-spin' : ''}`} />
               Regenerate URL
-            </button>
+            </Button>
           </div>
 
           {asking && (

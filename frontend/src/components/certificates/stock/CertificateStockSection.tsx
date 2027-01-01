@@ -23,6 +23,8 @@ import { apiErrorCode, apiErrorMessage } from '@/utils/apiErrorMessage';
 import { formatCalendarDate } from '@/utils/timeFormat';
 import { useTenant } from '@/contexts/TenantContext';
 import type { StockPermissions } from './stockPermissions';
+import { StatusLabel, type StatusTone } from '@/components/common/StatusLabel';
+import { FilterSelect } from '@/components/common/FilterSelect';
 
 /**
  * The certificate Stock screen (docs/ARCHITECTURE.md §74): every batch the
@@ -39,31 +41,16 @@ const changedMessage = (err: unknown, fallback: string) =>
     ? 'Someone else changed one of these forms a moment ago. The list has been refreshed - check it and try again.'
     : apiErrorMessage(err, fallback);
 
-const Chip: React.FC<{ tone: 'ok' | 'warn' | 'danger' | 'info' | 'muted'; children: React.ReactNode; title?: string }> = ({ tone, children, title }) => {
-  const tones = {
-    ok: 'bg-status-success-bg text-status-success-text',
-    warn: 'bg-status-warning-bg text-status-warning-text',
-    danger: 'bg-status-danger-bg text-status-danger-text',
-    info: 'bg-status-info-bg text-status-info-text',
-    muted: 'bg-surface2 text-tx-secondary',
-  };
-  return (
-    <span title={title} className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${tones[tone]}`}>
-      {children}
-    </span>
-  );
-};
-
-const STATE_TONE: Record<StockState, 'ok' | 'warn' | 'danger' | 'info' | 'muted'> = {
-  in_office: 'muted',
+const STATE_TONE: Record<StockState, StatusTone> = {
+  in_office: 'neutral',
   with_instructor: 'info',
-  issued: 'ok',
-  voided: 'warn',
+  issued: 'success',
+  voided: 'warning',
   lost_stolen: 'danger',
-  issued_before_bdp: 'muted',
+  issued_before_bdp: 'neutral',
 };
 
-export const StateChip: React.FC<{ state: StockState }> = ({ state }) => <Chip tone={STATE_TONE[state]}>{STATE_LABELS[state]}</Chip>;
+export const StateChip: React.FC<{ state: StockState }> = ({ state }) => <StatusLabel tone={STATE_TONE[state]}>{STATE_LABELS[state]}</StatusLabel>;
 
 export const CertificateStockSection: React.FC<{ permissions: StockPermissions }> = ({ permissions }) => {
   const queryClient = useQueryClient();
@@ -140,7 +127,7 @@ export const CertificateStockSection: React.FC<{ permissions: StockPermissions }
                     {h.instructorName} <span className="text-tx-muted font-normal">· {h.count} form{h.count === 1 ? '' : 's'}</span>
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    {h.heldTooLongCount > 0 && <Chip tone="warn">{h.heldTooLongCount} over {summary.heldTooLongDays} days</Chip>}
+                    {h.heldTooLongCount > 0 && <StatusLabel tone="warning">{h.heldTooLongCount} over {summary.heldTooLongDays} days</StatusLabel>}
                     {permissions.canHandOut && (
                       <Button
                         size="sm"
@@ -162,7 +149,7 @@ export const CertificateStockSection: React.FC<{ permissions: StockPermissions }
                   {h.serials.map((s) => (
                     <li
                       key={s.serialNumber}
-                      className={`rounded-md border px-2 py-1 text-xs ${s.heldTooLong ? 'border-status-warning-border bg-status-warning-bg text-status-warning-text' : 'border-edge text-tx-secondary'}`}
+                      className={`rounded-md border px-2 py-1 text-sm ${s.heldTooLong ? 'border-status-warning-border bg-status-warning-bg text-status-warning-text' : 'border-edge text-tx-secondary'}`}
                       title={`Handed out ${formatCalendarDate(s.heldSince)}`}
                     >
                       <span className="font-mono">{s.serialNumber}</span> · {s.daysHeld} day{s.daysHeld === 1 ? '' : 's'}
@@ -230,7 +217,7 @@ export const CertificateStockSection: React.FC<{ permissions: StockPermissions }
 
 const Stat: React.FC<{ label: string; value: number }> = ({ label, value }) => (
   <div className="page-card p-3">
-    <p className="text-xs font-medium text-tx-muted">{label}</p>
+    <p className="text-sm font-medium text-tx-muted">{label}</p>
     <p className="mt-0.5 text-xl font-bold text-tx-primary">{value}</p>
   </div>
 );
@@ -258,11 +245,11 @@ const BatchCard: React.FC<{
           <p className="text-sm font-medium text-tx-primary">
             {FORM_TYPE_LABELS[batch.formType]} · <span className="font-mono">{batch.firstSerial}</span>–<span className="font-mono">{batch.lastSerial}</span>
           </p>
-          <p className="text-xs text-tx-muted">
+          <p className="text-sm text-tx-muted">
             Received {formatCalendarDate(batch.receivedOn)}
             {batch.receivedByName ? ` by ${batch.receivedByName}` : ''}
           </p>
-          <p className="mt-1.5 text-xs text-tx-secondary">
+          <p className="mt-1.5 text-sm text-tx-secondary">
             <span className="font-semibold">{batch.quantity} received</span>
             {' = '}
             {parts.map(([label, n], i) => (
@@ -275,12 +262,12 @@ const BatchCard: React.FC<{
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {batch.addsUp ? (
-            <Chip tone="ok">
+            <StatusLabel tone="success">
               <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
               Adds up
-            </Chip>
+            </StatusLabel>
           ) : (
-            <Chip tone="danger">Doesn&apos;t add up</Chip>
+            <StatusLabel tone="danger">Doesn&apos;t add up</StatusLabel>
           )}
           {permissions.canPrintDl803 && (
             <Button
@@ -336,22 +323,16 @@ const BatchSerials: React.FC<{ batchId: string; permissions: StockPermissions; o
   return (
     <div className="border-t border-edge px-4 py-3 space-y-3">
       <div className="flex flex-wrap items-center gap-3">
-        <label htmlFor={`state-filter-${batchId}`} className="text-xs font-medium text-tx-secondary">
+        <label htmlFor={`state-filter-${batchId}`} className="text-sm font-medium text-tx-secondary">
           Status
         </label>
-        <select
+        <FilterSelect
           id={`state-filter-${batchId}`}
+          label="Status"
           value={stateFilter}
-          onChange={(e) => setStateFilter(e.target.value as 'all' | StockState)}
-          className="px-3 py-1.5 border border-edge-strong rounded-lg text-sm bg-surface"
-        >
-          <option value="all">All</option>
-          {(Object.keys(STATE_LABELS) as StockState[]).map((s) => (
-            <option key={s} value={s}>
-              {STATE_LABELS[s]}
-            </option>
-          ))}
-        </select>
+          onChange={setStateFilter}
+          options={[['all', 'All'], ...(Object.keys(STATE_LABELS) as StockState[]).map((s) => [s, STATE_LABELS[s]] as const)]}
+        />
         {permissions.canMarkLost && selected.size > 0 && (
           <Button
             size="sm"
@@ -368,7 +349,7 @@ const BatchSerials: React.FC<{ batchId: string; permissions: StockPermissions; o
       <div className="overflow-x-auto overscroll-x-contain">
         <table className="w-full text-sm">
           <thead>
-            <tr className="text-left text-xs uppercase tracking-wider text-tx-secondary">
+            <tr className="text-left text-sm text-tx-secondary">
               {permissions.canMarkLost && <th className="py-2 pr-2"><span className="sr-only">Select</span></th>}
               <th className="py-2 pr-4">Serial</th>
               <th className="py-2 pr-4">Status</th>
@@ -398,8 +379,8 @@ const BatchSerials: React.FC<{ batchId: string; permissions: StockPermissions; o
                 <td className="py-2 pr-4">
                   <div className="flex flex-wrap gap-1">
                     <StateChip state={s.state} />
-                    {s.heldTooLong && <Chip tone="warn">{s.daysHeld} days</Chip>}
-                    {s.pendingApproval && <Chip tone="warn">Waiting for approval</Chip>}
+                    {s.heldTooLong && <StatusLabel tone="warning">{s.daysHeld} days</StatusLabel>}
+                    {s.pendingApproval && <StatusLabel tone="warning">Waiting for approval</StatusLabel>}
                   </div>
                 </td>
                 <td className="py-2 pr-4 text-tx-secondary">{s.instructorName ?? '—'}</td>

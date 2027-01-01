@@ -74,12 +74,12 @@ export const BalanceBox = React.forwardRef<HTMLElement, BalanceBoxProps>(functio
       <div className="flex items-start gap-3">
         <Wallet className="mt-0.5 h-5 w-5 flex-shrink-0 text-tx-muted" aria-hidden="true" />
         <div className="min-w-0">
-          <p className="text-xs font-medium uppercase tracking-wide text-tx-muted">Balance</p>
+          <p className="text-sm font-medium text-tx-muted">Balance</p>
           <p className={`text-base font-semibold ${TONE_CLASSES[headline.tone]}`}>{headline.text}</p>
           {balance.unknown && headline.tone !== 'unknown' && (
-            <p className="text-xs text-tx-muted">Part of the balance is unknown: check the enrollment cost.</p>
+            <p className="text-sm text-tx-muted">Part of the balance is unknown: check the enrollment cost.</p>
           )}
-          {archived && <p className="text-xs text-tx-muted">Archived - restore the student to settle it.</p>}
+          {archived && <p className="text-sm text-tx-muted">Archived - restore the student to settle it.</p>}
         </div>
       </div>
 

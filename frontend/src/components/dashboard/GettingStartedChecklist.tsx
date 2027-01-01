@@ -80,7 +80,7 @@ export const GettingStartedChecklist: React.FC = () => {
             key={item.label}
             type="button"
             onClick={() => navigate(item.href)}
-            className="w-full flex items-center gap-3 px-2 py-2 min-h-[44px] rounded-lg hover:bg-surface2 text-left transition-colors"
+            className="w-full flex items-center gap-3 px-2 py-2 min-h-[44px] rounded-2xl hover:bg-surface2 text-left transition-colors"
           >
             {item.done ? (
               <CheckCircle2 className="h-5 w-5 text-status-success-text flex-shrink-0" />

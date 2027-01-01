@@ -72,7 +72,7 @@ export const CreditsToRefundList: React.FC<CreditsToRefundListProps> = ({ onOpen
           >
             <div className="min-w-0">
               <p className="text-sm font-medium text-tx-primary truncate">{row.studentName}</p>
-              <p className="text-xs text-tx-muted mt-0.5">
+              <p className="text-sm text-tx-muted mt-0.5">
                 {lifecycleInfo(row.lifecycleStatus).label} - you owe them {formatMoney(row.credit)} credit
               </p>
             </div>

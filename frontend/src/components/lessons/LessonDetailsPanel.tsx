@@ -23,6 +23,7 @@ import { NOTE_FOR_INSTRUCTOR_HINT } from './noteCopy';
 import { useFormDialog } from '@/hooks/useFormDialog';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import { isChanged } from '@/utils/formChanges';
+import { StatusLabel, type StatusTone } from '@/components/common/StatusLabel';
 
 interface LessonDetailsPanelProps {
   lesson: Lesson;
@@ -51,11 +52,11 @@ type DetailsFields = Pick<
   'cost' | 'pickupAddress' | 'vehicleId' | 'notes' | 'lessonNumber'
 >;
 
-const statusBadgeClass: Record<Lesson['status'], string> = {
-  scheduled: 'bg-status-info-bg text-status-info-text border-status-info-border',
-  completed: 'bg-status-success-bg text-status-success-text border-status-success-border',
-  cancelled: 'bg-status-danger-bg text-status-danger-text border-status-danger-border',
-  no_show: 'bg-status-warning-bg text-status-warning-text border-status-warning-border',
+const STATUS_TONES: Record<Lesson['status'], StatusTone> = {
+  scheduled: 'info',
+  completed: 'success',
+  cancelled: 'danger',
+  no_show: 'warning',
 };
 
 // parseLocalDate reads a YYYY-MM-DD (or ISO datetime) string's date portion
@@ -249,15 +250,13 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
   const studentName = student?.fullName;
   const instructorName = instructor?.fullName;
 
-  // Beside the calendar as it was; in the window its own fields (§133).
-  const field = beside ? 'w-full px-4 py-3 rounded-lg border border-edge focus:ring-2 focus:ring-primary focus:border-transparent transition-all' : WINDOW_FIELD;
 
   const noteField = (
     <>
       {/* Notes - first editable field, same for scheduled and terminal
           lessons (the one field terminal lessons may still edit). */}
       <div>
-        <label htmlFor="lesson-note-for-instructor" className="flex items-center gap-2 text-sm font-medium text-tx-primary mb-2">
+        <label htmlFor="lesson-note-for-instructor" className="mb-1.5 flex items-center gap-2 text-[15px] font-semibold text-tx-primary">
           <FileText className="h-4 w-4 text-primary" />
           Note for the instructor
         </label>
@@ -269,7 +268,7 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
           onChange={handleChange}
           rows={3}
           placeholder="Additional notes about this lesson..."
-          className={`${field} resize-none`}
+          className={`${WINDOW_FIELD} resize-none`}
         />
         <p id="lesson-note-for-instructor-hint" className="mt-1 text-sm text-tx-secondary">
           {NOTE_FOR_INSTRUCTOR_HINT}
@@ -285,7 +284,7 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
       {!isTerminal && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="flex items-center gap-2 text-sm font-medium text-tx-primary mb-2">
+            <label className="mb-1.5 flex items-center gap-2 text-[15px] font-semibold text-tx-primary">
               <MapPin className="h-4 w-4 text-primary" />
               Pickup Address
             </label>
@@ -296,11 +295,11 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
               onChange={handleChange}
               placeholder="e.g. 123 Maple Ave, Los Angeles, CA 90006"
               autoComplete="off"
-              className={field}
+              className={WINDOW_FIELD}
             />
           </div>
           <div>
-            <label className="flex items-center gap-2 text-sm font-medium text-tx-primary mb-2">
+            <label className="mb-1.5 flex items-center gap-2 text-[15px] font-semibold text-tx-primary">
               Vehicle
             </label>
             <select
@@ -308,7 +307,7 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
               value={fields.vehicleId || ''}
               onChange={handleChange}
               title="Select Vehicle"
-              className={field}
+              className={WINDOW_FIELD}
             >
               <option value="">Unassigned</option>
               {vehiclesData?.data
@@ -341,7 +340,7 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
             <div className="px-4 pb-4 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="flex items-center gap-2 text-sm font-medium text-tx-primary mb-2">
+                  <label className="mb-1.5 flex items-center gap-2 text-[15px] font-semibold text-tx-primary">
                     Lesson Number
                   </label>
                   <input
@@ -351,11 +350,11 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
                     onChange={handleChange}
                     min="1"
                     autoComplete="off"
-                    className={field}
+                    className={WINDOW_FIELD}
                   />
                 </div>
                 <div>
-                  <label className="flex items-center gap-2 text-sm font-medium text-tx-primary mb-2">
+                  <label className="mb-1.5 flex items-center gap-2 text-[15px] font-semibold text-tx-primary">
                     <span className="text-primary">$</span>
                     Cost
                   </label>
@@ -367,7 +366,7 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
                     min="0"
                     step="0.01"
                     autoComplete="off"
-                    className={field}
+                    className={WINDOW_FIELD}
                     placeholder="50.00"
                   />
                   {/* Set at booking time when the student had a completed
@@ -479,9 +478,9 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
               {formatDuration(lesson.duration)}, with {instructorName || <Skeleton width={100} height={16} />}
             </div>
           </div>
-          <span className={`inline-flex items-center rounded-full border px-3 py-1 text-sm font-semibold ${statusBadgeClass[lesson.status]}`}>
+          <StatusLabel tone={STATUS_TONES[lesson.status]}>
             {LESSON_STATUS[lesson.status]}
-          </span>
+          </StatusLabel>
         </div>
         {reason && <p>Cancelled: {reason}</p>}
 

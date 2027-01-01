@@ -6,7 +6,7 @@ export const tileClasses = (place: 'rail' | 'bar', selected: boolean): string =>
     'flex flex-col items-center justify-center gap-1 text-center font-medium transition-colors',
     'focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary',
     place === 'rail'
-      ? 'min-h-[58px] w-full shrink-0 rounded-[18px] text-xs'
+      ? 'min-h-[58px] w-full shrink-0 py-1 rounded-[18px] text-sm leading-tight'
       : 'h-[54px] min-w-0 flex-1 rounded-[27px] px-0.5 text-[11px] leading-[1.15]',
     selected ? 'bg-accent-soft text-primary' : 'text-tx-primary hover:bg-surface3/50'
   );

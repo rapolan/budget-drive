@@ -75,7 +75,7 @@ export const CloseOutPanel: React.FC<CloseOutPanelProps> = ({
           <p className="text-sm font-medium text-tx-primary">
             Dropped {formatShortDate(closeOut.closedOnDate)} - {getCloseOutReasonLabel(closeOut.reasonCode)}
           </p>
-          <p className="text-xs text-tx-muted">
+          <p className="text-sm text-tx-muted">
             {closeOut.closedByName ? `By ${closeOut.closedByName}. ` : ''}
             {closeOut.note ? `Note: ${closeOut.note}` : ''}
           </p>
@@ -84,7 +84,7 @@ export const CloseOutPanel: React.FC<CloseOutPanelProps> = ({
 
       {writeOffs.length > 0 && (
         <div className="space-y-2">
-          <p className="text-xs font-medium uppercase tracking-wide text-tx-muted">Written off</p>
+          <p className="text-sm font-medium text-tx-muted">Written off</p>
           <ul className="space-y-2">
             {writeOffs.map((w) => (
               <li key={w.id} className="rounded-lg bg-surface2 px-3 py-2 text-sm">
@@ -94,14 +94,14 @@ export const CloseOutPanel: React.FC<CloseOutPanelProps> = ({
                       ? `Written off ${formatMoney(w.amount)} - ${getWriteOffReasonLabel(w.reasonCode)}`
                       : `Reversed ${formatMoney(w.amount)} - ${getWriteOffReversalReasonLabel(w.reasonCode)}`}
                   </span>
-                  <span className="text-xs text-tx-muted">
+                  <span className="text-sm text-tx-muted">
                     {formatShortDate(w.createdAtDateLocal)}
                     {w.createdByName ? ` - ${w.createdByName}` : ''}
                   </span>
                 </div>
-                {w.note && <p className="text-xs text-tx-muted">{w.note}</p>}
+                {w.note && <p className="text-sm text-tx-muted">{w.note}</p>}
                 {w.entryType === 'write_off' && w.reversedById && (
-                  <p className="text-xs text-tx-muted">Reversed - the amount is owed again.</p>
+                  <p className="text-sm text-tx-muted">Reversed - the amount is owed again.</p>
                 )}
                 {canManage && !archived && w.entryType === 'write_off' && !w.reversedById && reversingId !== w.id && (
                   <Button type="button" variant="secondary" className="mt-1" onClick={() => setReversingId(w.id)}>

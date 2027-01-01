@@ -9,8 +9,10 @@ import type { Lesson } from '@/types';
 import { stateWord, type HomeLesson, type LessonState } from '@/utils/homeDay';
 import { dayTitle, pickupCity, stateOn } from '@/utils/lessonsCalendar';
 import { format12Hour, toDateOnlyString } from '@/utils/timeFormat';
-import { FilterSelect, LessonsLoading, ROUND } from './CalendarControls';
+import { LessonsLoading, ROUND } from './CalendarControls';
 import { DATE_CHOICES, daysOf, NO_FILTERS, readyToSearch, sameTyped, STATUS_CHOICES, wrongWayRound, type ListFilters, type Typed } from './listFilters';
+import { StatusLabel, type StatusTone } from '@/components/common/StatusLabel';
+import { FilterSelect } from '@/components/common/FilterSelect';
 
 const PER_PAGE = 50;
 const TYPING_PAUSE_MS = 300;
@@ -30,20 +32,15 @@ interface LessonsListProps {
   onBook: () => void;
 }
 
-const PILL: Record<LessonState, string> = {
-  done: 'bg-surface2 text-tx-secondary',
-  mark: 'bg-status-warning-bg text-status-warning-text',
-  now: 'bg-accent-soft text-primary',
-  upcoming: 'bg-status-info-bg text-status-info-text',
-  cancelled: 'bg-status-danger-bg text-status-danger-text',
-  no_show: 'bg-status-danger-bg text-status-danger-text',
+const TONES: Record<LessonState, StatusTone> = {
+  done: 'neutral', mark: 'warning', now: 'accent', upcoming: 'info', cancelled: 'danger', no_show: 'danger',
 };
 /** Home's words, but by the name of the filter for the two that have one. */
 const wordFor = (state: LessonState, canMark: boolean) =>
   state === 'done' ? 'Completed' : state === 'upcoming' ? 'Scheduled' : stateWord(state, canMark);
 
 const Pill: React.FC<{ state: LessonState; canMark: boolean }> = ({ state, canMark }) => (
-  <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-[13px] font-semibold leading-5 ${PILL[state]}`}>{wordFor(state, canMark)}</span>
+  <StatusLabel tone={TONES[state]}>{wordFor(state, canMark)}</StatusLabel>
 );
 
 const FIELD = 'min-h-[44px] rounded-full border border-edge-strong bg-surface text-tx-primary';
@@ -154,7 +151,7 @@ export const LessonsList: React.FC<LessonsListProps> = ({
   );
   const canMark = (item: HomeLesson) => canWrite && item.state === 'mark';
   const heading = ({ name, of }: { name: string; of: number }) => (
-    <h2 className="text-[13px] font-semibold text-tx-primary">
+    <h2 className="text-sm font-semibold text-tx-primary">
       {name}
       <span className="ml-2 font-medium text-tx-secondary">{count(of)}</span>
     </h2>
@@ -165,7 +162,7 @@ export const LessonsList: React.FC<LessonsListProps> = ({
       <thead>
         <tr>
           {COLUMNS.map(([name, width]) => (
-            <th key={name} scope="col" className={`${width} border-b border-edge-strong px-4 py-2.5 text-left text-[13px] font-medium text-tx-secondary`}>{name}</th>
+            <th key={name} scope="col" className={`${width} border-b border-edge-strong px-4 py-2.5 text-left text-sm font-medium text-tx-secondary`}>{name}</th>
           ))}
         </tr>
       </thead>
@@ -186,7 +183,7 @@ export const LessonsList: React.FC<LessonsListProps> = ({
                       e.stopPropagation();
                       onOpen(lesson);
                     }}
-                    className={`min-h-[44px] max-w-full break-words rounded-lg text-left font-semibold text-tx-primary ${FOCUS}`}
+                    className={`min-h-[44px] max-w-full break-words rounded-2xl text-left font-semibold text-tx-primary ${FOCUS}`}
                   >
                     {student}
                   </button>
@@ -231,7 +228,7 @@ export const LessonsList: React.FC<LessonsListProps> = ({
             const { lesson, student, instructor, state } = item;
             return (
               <li key={lesson.id} className="flex items-center gap-3 px-4 py-1.5">
-                <button type="button" onClick={() => onOpen(lesson)} className={`flex min-h-[60px] min-w-0 flex-1 items-center gap-3 rounded-xl text-left ${FOCUS}`}>
+                <button type="button" onClick={() => onOpen(lesson)} className={`flex min-h-[60px] min-w-0 flex-1 items-center gap-3 rounded-2xl text-left ${FOCUS}`}>
                   <span className="min-w-0 flex-1">
                     <span className="block break-words text-base font-semibold text-tx-primary">{student}</span>{' '}
                     <span className="block text-sm text-tx-primary">{when(lesson)}</span>{' '}

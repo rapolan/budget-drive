@@ -3,6 +3,8 @@ import { useQuery, useMutation } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { classroomApi } from '@/api';
 import { LoadingSpinner } from '@/components/common';
+import { WINDOW_FIELD } from '@/components/common/windowLook';
+import { Button } from '@/components/common/Button';
 
 interface MakeUpStudentPickerProps {
   sessionId: string;
@@ -44,10 +46,10 @@ export const MakeUpStudentPicker: React.FC<MakeUpStudentPickerProps> = ({
   return (
     <div className="absolute z-20 mt-2 w-64 rounded-xl border border-edge-strong bg-surface shadow-lg p-3 text-left normal-case font-normal">
       <div className="flex items-center justify-between mb-2">
-        <p className="text-xs font-medium text-tx-primary">Add make-up student</p>
-        <button type="button" onClick={onClose} className="p-1 text-tx-muted hover:text-tx-secondary" aria-label="Close">
+        <p className="text-sm font-medium text-tx-primary">Add make-up student</p>
+        <Button variant="ghost" className="!w-11 shrink-0 !px-0 -my-2 -mr-2" onClick={onClose} aria-label="Close">
           <X className="h-3.5 w-3.5" />
-        </button>
+        </Button>
       </div>
 
       <input
@@ -56,7 +58,7 @@ export const MakeUpStudentPicker: React.FC<MakeUpStudentPickerProps> = ({
         onChange={(e) => setSearch(e.target.value)}
         placeholder="Search students..."
         autoFocus
-        className="w-full px-2 py-1.5 border border-edge-strong rounded-lg text-xs bg-surface mb-2"
+        className={`${WINDOW_FIELD} mb-2`}
       />
 
       {isLoading && (
@@ -66,7 +68,7 @@ export const MakeUpStudentPicker: React.FC<MakeUpStudentPickerProps> = ({
       )}
 
       {!isLoading && candidates.length === 0 && (
-        <p className="text-xs text-tx-muted italic py-1">
+        <p className="text-sm text-tx-muted italic py-1">
           {search ? 'No matching driver_education students.' : 'Type to search driver education students.'}
         </p>
       )}
@@ -74,15 +76,14 @@ export const MakeUpStudentPicker: React.FC<MakeUpStudentPickerProps> = ({
       {!isLoading && candidates.length > 0 && (
         <div className="max-h-40 overflow-y-auto overscroll-contain space-y-1">
           {candidates.map((candidate) => (
-            <button
+            <Button
               key={candidate.enrollmentId}
-              type="button"
+              variant="ghost" size="sm" className="w-full !justify-start text-left !text-tx-primary"
               onClick={() => addMutation.mutate(candidate.enrollmentId)}
               disabled={addMutation.isPending}
-              className="w-full text-left px-2 py-1.5 text-xs bg-surface2 rounded-lg hover:bg-surface3 disabled:opacity-50"
             >
               {candidate.studentName}
-            </button>
+            </Button>
           ))}
         </div>
       )}

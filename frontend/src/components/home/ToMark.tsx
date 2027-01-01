@@ -31,7 +31,7 @@ export const ToMark: React.FC<ToMarkProps> = ({ lessons, today, shown, canMark, 
           <li key={lesson.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-[18px] py-2 lg:py-1.5">
             <div className="min-w-0 flex-1 basis-[150px]">
               <p className="truncate text-[15px] font-semibold text-tx-primary" title={lesson.studentName}>{lesson.studentName}</p>
-              <p className="text-[13px] leading-snug text-tx-secondary">
+              <p className="text-sm leading-snug text-tx-secondary">
                 {date !== today && `${formatShortDate(date)}, `}
                 {format12Hour(lesson.startTime)}, {lesson.instructorName}
               </p>

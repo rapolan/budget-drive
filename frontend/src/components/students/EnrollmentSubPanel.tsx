@@ -8,7 +8,9 @@ import { formatHours } from '@/utils/formatHours';
 import { trainingHoursProblem } from '@/utils/trainingHours';
 import { Button } from '@/components/common/Button';
 import { useFormPart } from '@/hooks/useFormDialog';
-import { WINDOW_FIELD } from '@/components/common/windowLook';
+import { WINDOW_FIELD, WINDOW_LABEL, windowChoice } from '@/components/common/windowLook';
+import { pillLook } from '@/components/common/pieceLook';
+import { StatusLabel, type StatusTone } from '@/components/common/StatusLabel';
 
 const PROGRAM_LABELS: Record<ProgramType, string> = {
   driver_education: 'Driver Education',
@@ -92,6 +94,8 @@ interface EnrollmentSubPanelProps {
   // - the fields stay editable afterward on the student record either way.
   currentPermit: { number?: string; issueDate?: string; expiration?: string };
 }
+
+const STATUS_TONES: Partial<Record<string, StatusTone>> = { active: 'info', completed: 'success', withdrawn: 'danger' };
 
 export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
   enrollments,
@@ -223,97 +227,82 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-x-3">
               <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <span className="font-medium text-tx-primary">{PROGRAM_LABELS[enrollment.programType]}</span>
-                <span
-                  className={`text-xs px-2 py-0.5 rounded-full flex-shrink-0 ${
-                    enrollment.status === 'active'
-                      ? 'bg-status-info-bg text-status-info-text'
-                      : enrollment.status === 'completed'
-                      ? 'bg-status-success-bg text-status-success-text'
-                      : enrollment.status === 'withdrawn'
-                      ? 'bg-status-danger-bg text-status-danger-text'
-                      : 'bg-surface3 text-tx-secondary'
-                  }`}
-                >
+                <StatusLabel tone={STATUS_TONES[enrollment.status] ?? 'neutral'}>
                   {enrollment.status}
-                </span>
+                </StatusLabel>
                 {certificate && (
-                  <span
-                    className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full flex-shrink-0 bg-status-warning-bg text-status-warning-text border border-status-warning-border"
+                  <StatusLabel
+                    tone="warning"
                     title={`Serial ${certificate.serialNumber}, issued ${certificate.issueDate}`}
                   >
                     <Award className="h-3 w-3" />
                     {certificate.status === 'issued' ? 'Certificate issued' : 'Certificate void'}
-                  </span>
+                  </StatusLabel>
                 )}
                 {awaitingCertificate && (
-                  <span className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full flex-shrink-0 bg-surface3 text-tx-secondary">
+                  <StatusLabel tone="neutral">
                     <Clock className="h-3 w-3" />
                     Awaiting certificate
-                  </span>
+                  </StatusLabel>
                 )}
               </div>
 
               <div className="flex flex-wrap items-center gap-x-2">
                 {canMarkComplete && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost" size="sm" className="!text-status-success-text"
                     onClick={() => onStartComplete(enrollment.id)}
                     disabled={completingEnrollmentId === enrollment.id}
-                    className="min-h-[44px] flex items-center gap-1 text-xs px-2 py-1.5 rounded-lg text-status-success-text hover:bg-status-success-bg disabled:opacity-50"
                     title={isClassroomDe ? 'All 4 curriculum days attended' : undefined}
                   >
                     <CheckCircle className="h-3.5 w-3.5" />
                     Mark complete
-                  </button>
+                  </Button>
                 )}
                 {enrollment.status === 'active' && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost" size="sm" className="!text-status-danger-text"
                     onClick={() => onStartWithdraw(enrollment.id)}
                     disabled={withdrawingEnrollmentId === enrollment.id}
-                    className="min-h-[44px] flex items-center gap-1 text-xs px-2 py-1.5 rounded-lg text-status-danger-text hover:bg-status-danger-bg disabled:opacity-50"
                   >
                     <LogOut className="h-3.5 w-3.5" />
                     Withdraw
-                  </button>
+                  </Button>
                 )}
                 {onStartReopen && (enrollment.completed || enrollment.status === 'withdrawn') && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost" size="sm" className="!text-status-warning-text"
                     onClick={() => onStartReopen(enrollment.id)}
                     disabled={reopeningEnrollmentId === enrollment.id}
-                    className="min-h-[44px] flex items-center gap-1 text-xs px-2 py-1.5 rounded-lg text-status-warning-text hover:bg-status-warning-bg disabled:opacity-50"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     Reopen
-                  </button>
+                  </Button>
                 )}
                 {/* No age check - recording is available for ANY completed
                     enrollment, not just the ones the worklist surfaces. */}
                 {onStartRecordCertificate && enrollment.completed && !certificate && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost" size="sm" className="!text-status-warning-text"
                     onClick={() => onStartRecordCertificate(enrollment.id)}
                     disabled={recordingCertificateEnrollmentId === enrollment.id}
-                    className="min-h-[44px] flex items-center gap-1 text-xs px-2 py-1.5 rounded-lg text-status-warning-text hover:bg-status-warning-bg disabled:opacity-50"
                   >
                     <Award className="h-3.5 w-3.5" />
                     Record certificate
-                  </button>
+                  </Button>
                 )}
                 {/* 13 CCR §340.27 training-received transcript - always
                     available on demand for a non-completed driver_training
                     enrollment, no age check, not restricted to withdrawn. */}
                 {isDriverTraining && !enrollment.completed && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost" size="sm" className="!text-tx-secondary"
                     onClick={() => onGenerateTranscript(enrollment.id)}
                     disabled={generatingTranscriptEnrollmentId === enrollment.id}
-                    className="min-h-[44px] flex items-center gap-1 text-xs px-2 py-1.5 rounded-lg text-tx-secondary hover:bg-surface3 disabled:opacity-50"
                   >
                     <FileText className="h-3.5 w-3.5" />
                     {generatingTranscriptEnrollmentId === enrollment.id ? 'Generating...' : 'Generate transcript'}
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
@@ -337,11 +326,11 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
             )}
 
             {enrollment.completed && enrollment.completionReason && (
-              <p className="text-xs text-tx-secondary italic">{enrollment.completionReason}</p>
+              <p className="text-sm text-tx-secondary italic">{enrollment.completionReason}</p>
             )}
 
             {enrollment.status === 'withdrawn' && enrollment.withdrawnReason && (
-              <p className="text-xs text-status-danger-text italic">Withdrawn: {enrollment.withdrawnReason}</p>
+              <p className="text-sm text-status-danger-text italic">Withdrawn: {enrollment.withdrawnReason}</p>
             )}
           </div>
         );
@@ -362,7 +351,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
           </p>
           {isAddingProgramType === 'driver_training' ? (
             <div>
-              <label htmlFor="new-enrollment-hours-required" className="block text-xs font-medium text-tx-secondary mb-1">Hours required</label>
+              <label htmlFor="new-enrollment-hours-required" className={WINDOW_LABEL}>Hours required</label>
               <input
                 id="new-enrollment-hours-required"
                 type="number"
@@ -374,7 +363,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                 className={WINDOW_FIELD}
                 placeholder="6"
               />
-              {draftHoursProblem && <p className="mt-1 text-xs text-status-danger-text">{draftHoursProblem}</p>}
+              {draftHoursProblem && <p className="mt-1 text-sm text-status-danger-text">{draftHoursProblem}</p>}
             </div>
           ) : (
             <>
@@ -382,7 +371,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                   certificateService) and how completion is tracked -
                   classroom uses real attendance, online stays manual-entry. */}
               <div>
-                <span id="new-enrollment-delivery-mode-label" className="block text-xs font-medium text-tx-secondary mb-1">Delivery</span>
+                <span id="new-enrollment-delivery-mode-label" className="block text-sm font-medium text-tx-secondary mb-1">Delivery</span>
                 <div role="group" aria-labelledby="new-enrollment-delivery-mode-label" className="flex gap-2">
                   {(['classroom', 'online'] as const).map((mode) => (
                     <button
@@ -393,11 +382,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                         setDraftDeliveryMode(mode);
                         setDraftCohortId('');
                       }}
-                      className={`min-h-[44px] px-3 py-1.5 text-xs rounded-full border transition-colors capitalize ${
-                        draftDeliveryMode === mode
-                          ? 'bg-accent-soft text-primary border-primary'
-                          : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
-                      }`}
+                      className={`${pillLook(draftDeliveryMode === mode)} capitalize`}
                     >
                       {mode}
                     </button>
@@ -407,7 +392,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
 
               {draftDeliveryMode && (
                 <div>
-                  <label htmlFor="new-enrollment-de-cost" className="block text-xs font-medium text-tx-secondary mb-1">
+                  <label htmlFor="new-enrollment-de-cost" className={WINDOW_LABEL}>
                     Course fee
                   </label>
                   <div className="relative">
@@ -433,11 +418,11 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
 
               {draftDeliveryMode === 'classroom' && (
                 <div>
-                  <label htmlFor="new-enrollment-cohort" className="block text-xs font-medium text-tx-secondary mb-1">
+                  <label htmlFor="new-enrollment-cohort" className={WINDOW_LABEL}>
                     Join a class
                   </label>
                   {joinableCohorts.length === 0 ? (
-                    <p className="text-xs text-tx-secondary italic">
+                    <p className="text-sm text-tx-secondary italic">
                       No upcoming classes with open spots. Create one from the Classroom page first.
                     </p>
                   ) : (
@@ -449,16 +434,12 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                             key={c.id}
                             type="button"
                             onClick={() => setDraftCohortId(c.id)}
-                            className={`min-h-[44px] w-full text-left px-3 py-2 rounded-lg border text-sm transition-colors ${
-                              draftCohortId === c.id
-                                ? 'border-primary bg-status-info-bg'
-                                : 'border-edge-strong bg-surface hover:bg-surface2'
-                            }`}
+                            className={`${windowChoice(draftCohortId === c.id)} w-full !block text-left`}
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-medium text-tx-primary">{c.name}</span>
                               <span
-                                className={`flex items-center gap-1 text-xs ${
+                                className={`flex items-center gap-1 text-sm ${
                                   remaining <= 0 ? 'text-status-danger-text' : 'text-tx-secondary'
                                 }`}
                               >
@@ -476,7 +457,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
 
               {draftDeliveryMode === 'online' && (
                 <div>
-                  <label htmlFor="new-enrollment-manual-hours" className="block text-xs font-medium text-tx-secondary mb-1">
+                  <label htmlFor="new-enrollment-manual-hours" className={WINDOW_LABEL}>
                     Hours completed (manually entered - no lesson tracking for online driver education)
                   </label>
                   <input
@@ -494,13 +475,12 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
             </>
           )}
           <div className="flex gap-2">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
               onClick={onCancelAdd}
-              className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
             >
               Cancel
-            </button>
+            </Button>
             <Button
               type="button"
               onClick={() =>
@@ -544,21 +524,17 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
             <span className="font-medium text-tx-primary">Behind-the-Wheel</span>
             <span className="text-sm text-tx-secondary ml-2">Not enrolled</span>
             {!isDeEligible && (
-              <p className="text-xs text-tx-secondary mt-0.5">Requires DE completion</p>
+              <p className="text-sm text-tx-secondary mt-0.5">Requires DE completion</p>
             )}
           </div>
-          <button
+          <Button
             type="button"
             onClick={onStartEnrollInBtw}
-            className={`min-h-[44px] flex items-center gap-1.5 text-sm font-medium px-3 py-1.5 rounded-full transition-colors flex-shrink-0 ${
-              isDeEligible
-                ? 'bg-action text-on-action hover:opacity-90'
-                : 'text-tx-secondary hover:bg-surface3'
-            }`}
+            variant={isDeEligible ? 'primary' : 'ghost'} className="shrink-0"
           >
             <Plus className="h-4 w-4" />
             Enroll in BTW
-          </button>
+          </Button>
         </div>
       )}
 
@@ -579,7 +555,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
               {btwRecordExternalDe && (
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label htmlFor="btw-external-de-date" className="block text-xs font-medium text-tx-secondary mb-1">Completion date</label>
+                    <label htmlFor="btw-external-de-date" className={WINDOW_LABEL}>Completion date</label>
                     <input
                       id="btw-external-de-date"
                       type="date"
@@ -589,7 +565,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
                     />
                   </div>
                   <div>
-                    <label htmlFor="btw-external-de-provider" className="block text-xs font-medium text-tx-secondary mb-1">Provider</label>
+                    <label htmlFor="btw-external-de-provider" className={WINDOW_LABEL}>Provider</label>
                     <input
                       id="btw-external-de-provider"
                       type="text"
@@ -605,7 +581,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
           )}
 
           <div>
-            <label htmlFor="btw-hours-required" className="block text-xs font-medium text-tx-secondary mb-1">Hours required</label>
+            <label htmlFor="btw-hours-required" className={WINDOW_LABEL}>Hours required</label>
             <input
               id="btw-hours-required"
               type="number"
@@ -617,14 +593,14 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
               className={WINDOW_FIELD}
               placeholder="6"
             />
-            {btwHoursProblem && <p className="mt-1 text-xs text-status-danger-text">{btwHoursProblem}</p>}
+            {btwHoursProblem && <p className="mt-1 text-sm text-status-danger-text">{btwHoursProblem}</p>}
           </div>
 
           {/* Permit capture - optional-but-prompted, never required; these
               fields stay editable on the student record afterward either way. */}
           <div className="grid grid-cols-2 gap-2">
             <div className="col-span-2">
-              <label htmlFor="btw-permit-number" className="block text-xs font-medium text-tx-secondary mb-1">Permit number</label>
+              <label htmlFor="btw-permit-number" className={WINDOW_LABEL}>Permit number</label>
               <input
                 id="btw-permit-number"
                 type="text"
@@ -634,7 +610,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
               />
             </div>
             <div>
-              <label htmlFor="btw-permit-issue-date" className="block text-xs font-medium text-tx-secondary mb-1">Issue date</label>
+              <label htmlFor="btw-permit-issue-date" className={WINDOW_LABEL}>Issue date</label>
               <input
                 id="btw-permit-issue-date"
                 type="date"
@@ -644,7 +620,7 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
               />
             </div>
             <div>
-              <label htmlFor="btw-permit-expiration" className="block text-xs font-medium text-tx-secondary mb-1">Expiration</label>
+              <label htmlFor="btw-permit-expiration" className={WINDOW_LABEL}>Expiration</label>
               <input
                 id="btw-permit-expiration"
                 type="date"
@@ -656,13 +632,12 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
           </div>
 
           <div className="flex gap-2">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
               onClick={onCancelEnrollInBtw}
-              className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
             >
               Cancel
-            </button>
+            </Button>
             <Button
               type="button"
               onClick={() =>
@@ -690,14 +665,13 @@ export const EnrollmentSubPanel: React.FC<EnrollmentSubPanelProps> = ({
 
       {!isAddingProgramType && !isEnrollingBtw && canAddDriverEducation && (
         <div className="flex flex-wrap gap-3 pt-1">
-          <button
-            type="button"
+          <Button
+            variant="ghost" className="-ml-4 !text-primary !text-left"
             onClick={() => onStartAdd('driver_education')}
-            className="min-h-[44px] flex items-center gap-1.5 text-sm text-primary hover:text-primary font-medium"
           >
             <Plus className="h-4 w-4" />
             Add driver education enrollment
-          </button>
+          </Button>
         </div>
       )}
     </div>

@@ -19,6 +19,7 @@ import { useFormDialog } from '@/hooks/useFormDialog';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import { isChanged } from '@/utils/formChanges';
+import { StatusLabel } from '@/components/common/StatusLabel';
 
 interface InstructorModalProps {
   instructor: Instructor | null;
@@ -329,13 +330,9 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
               <FileText className="h-4 w-4 text-primary" />
               <h3 className="text-sm font-semibold text-tx-primary">Driving School Instructor License</h3>
               {isEditing && licenseStatus && licenseStatus !== 'valid' && (
-                <span className={`text-sm font-semibold px-2 py-0.5 rounded-full ${
-                  licenseStatus === 'missing' || licenseStatus === 'expired'
-                    ? 'bg-status-danger-bg text-status-danger-text'
-                    : 'bg-status-warning-bg text-status-warning-text'
-                }`}>
+                <StatusLabel tone={licenseStatus === 'expiring' ? 'warning' : 'danger'}>
                   {licenseStatus === 'missing' ? 'Missing' : licenseStatus === 'expired' ? 'Expired' : 'Expiring soon'}
-                </span>
+                </StatusLabel>
               )}
             </div>
             <p className="text-sm text-tx-secondary mb-4">
@@ -391,7 +388,7 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                 name="isDeTeacher"
                 checked={formData.isDeTeacher}
                 onChange={handleChange}
-                className="mt-1 h-4 w-4 rounded border-edge-strong text-primary focus:ring-purple-500"
+                className="mt-1 h-4 w-4 rounded border-edge-strong text-primary focus:ring-primary"
               />
               <label htmlFor="instructor-is-de-teacher" className="text-sm font-medium text-tx-secondary">
                 Qualified to teach driver education classes

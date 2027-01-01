@@ -44,7 +44,7 @@ export const EnvironmentBanner: React.FC = () => {
   return (
     <div
       role="status"
-      className="fixed top-0 inset-x-0 z-[100] flex items-center justify-center bg-amber-400 px-2 pt-[env(safe-area-inset-top,0px)] text-center text-[min(0.75rem,4.4vw)] leading-tight sm:text-sm font-bold uppercase tracking-wide text-black shadow before:absolute before:inset-x-0 before:bottom-full before:h-screen before:bg-amber-400"
+      className="fixed top-0 inset-x-0 z-[100] flex items-center justify-center bg-amber-400 px-2 pt-[env(safe-area-inset-top,0px)] text-center text-[min(0.75rem,4.4vw)] leading-tight sm:text-sm font-bold text-black shadow before:absolute before:inset-x-0 before:bottom-full before:h-screen before:bg-amber-400"
       style={{ height: 'var(--env-banner-h)', ...(moved && { transform: `translateY(${moved}px)` }) }}
     >
       TEST ENVIRONMENT — practice data only

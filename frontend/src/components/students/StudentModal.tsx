@@ -1,10 +1,7 @@
 import React, { useState, useEffect, useId, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient, useQuery, useQueries } from '@tanstack/react-query';
-import {
-  X, User, TrendingUp, History, Phone, Mail, MapPin,
-  CheckCircle, AlertCircle, FileText, Users, Plus, Search, GraduationCap, DollarSign, UserCheck, LogOut
-} from 'lucide-react';
+import { X, Phone, Mail, MapPin, CheckCircle, AlertCircle, FileText, Users, Plus, Search, GraduationCap, DollarSign, UserCheck, LogOut } from 'lucide-react';
 import { studentsApi, lessonsApi, instructorsApi, guardiansApi, feeFlagsApi, enrollmentsApi, certificatesApi, classroomApi, dashboardApi, approvalsApi } from '@/api';
 import { newApprovalRequest } from '@/api/approvals';
 import type { Student, CreateStudentInput, Guardian, GuardianCandidate, GuardianRelationship, Lesson, ProgramType, StudentChanges } from '@/types';
@@ -24,7 +21,7 @@ import { COULD_NOT_ADD, createGuardian, guardiansLike, useGuardianHints, useGuar
 import { MarkFeesPaidDialog } from '@/components/fees/MarkFeesPaidDialog';
 import { StudentFeeHistory } from '@/components/fees/StudentFeeHistory';
 import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
-import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
+import { WINDOW_FIELD, WINDOW_LABEL, windowChoice } from '@/components/common/windowLook';
 import { Button } from '@/components/common/Button';
 import { NumberInput } from '@/components/common/NumberInput';
 import { useStudentBadges } from '@/hooks/useStudentBadges';
@@ -42,11 +39,15 @@ import { RELATIONSHIPS } from '@/utils/people';
 import { useFormDialog } from '@/hooks/useFormDialog';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import { shortHours } from '@/utils/drivingHours';
-import { isReadyToMarkComplete, MARK_COMPLETE_BUTTON_CLASSES } from '@/utils/studentActionEligibility';
+import { isReadyToMarkComplete } from '@/utils/studentActionEligibility';
 import { getNeedsAttentionReasons } from '@/utils/studentStatus';
 import { apiErrorCode, apiErrorMessage } from '@/utils/apiErrorMessage';
 import { refreshFeeViews } from '@/utils/refreshFeeViews';
 import { feeWithOwner } from '@/utils/lessonFees';
+import { StatusLabel } from '@/components/common/StatusLabel';
+import { pillLook } from '@/components/common/pieceLook';
+import { Tabs, type TabItem } from '@/components/common/Tabs';
+import { tabPanel } from '@/components/common/tabPanel';
 
 type TabType = 'details' | 'progress' | 'enrollments' | 'history';
 
@@ -128,6 +129,13 @@ interface StudentModalProps {
   leaveRef?: React.MutableRefObject<((then: () => void) => void) | null>;
 }
 
+const RECORD_TABS: readonly TabItem<TabType>[] = [
+  { value: 'details', label: 'Details' },
+  { value: 'progress', label: 'Progress' },
+  { value: 'enrollments', label: 'Enrollments' },
+  { value: 'history', label: 'History' },
+];
+
 export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, onBookLesson, initialEnrollmentPreset, prefillFromGuardian, onViewGuardian, initialTab, canCloseOut = false, canSeeMoney = false, fallbackRef, leaveRef }) => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -144,9 +152,8 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   );
   const isEditing = Boolean(student);
   // New Student has the sizes of the windows (docs/ARCHITECTURE.md §133); the Full record keeps its own.
-  const heading = isEditing ? 'text-sm font-semibold text-tx-primary uppercase tracking-wide' : 'text-lg font-semibold text-tx-primary';
-  const subHeading = isEditing ? 'text-xs font-medium text-tx-secondary uppercase tracking-wide' : 'font-semibold text-tx-primary';
-  const small = isEditing ? 'text-xs' : 'text-sm';
+  const heading = isEditing ? 'text-sm font-semibold text-tx-primary' : 'text-lg font-semibold text-tx-primary';
+  const subHeading = isEditing ? 'text-sm font-medium text-tx-secondary' : 'font-semibold text-tx-primary';
   const [createdStudent, setCreatedStudent] = useState<Student | null>(null);
   // Recovery UI for the cohort capacity race (a concurrent admin fills the
   // last spot between when this modal opened and when the join actually
@@ -209,13 +216,12 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
       <AlertCircle className="h-4 w-4 text-status-warning-text mt-0.5 flex-shrink-0" />
       <div className="flex-1">
         <p className="text-sm text-status-warning-text">Add this student&apos;s date of birth to continue.</p>
-        <button
-          type="button"
+        <Button
+          variant="ghost" size="sm" className="-ml-3 !text-status-warning-text underline"
           onClick={goToDobField}
-          className="text-sm font-medium text-status-warning-text underline hover:no-underline"
         >
           Go to Details tab
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -1698,69 +1704,19 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   ? DollarSign
                   : Phone;
                 return (
-                  <span
+                  <StatusLabel
                     key={reason.label}
-                    className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold leading-none bg-status-warning-bg text-status-warning-text"
+                    tone="warning"
                     title={reason.title}
                   >
                     <Icon className="h-3 w-3" />
                     {reason.label}
-                  </span>
+                  </StatusLabel>
                 );
               })}
             </div>
           )}
-            {/* Tabs - Only show for existing students - Minimal pill style */}
-            <nav className="grid grid-cols-2 gap-1 rounded-xl border border-edge bg-surface2 p-1 min-[480px]:grid-cols-4" aria-label="Tabs">
-              <button
-                type="button"
-                onClick={() => setActiveTab('details')}
-                className={`min-h-[44px] flex items-center justify-center gap-2 py-2 px-3 rounded-md font-medium text-sm transition-all ${
-                  activeTab === 'details'
-                    ? 'bg-surface text-tx-primary shadow-sm'
-                    : 'text-tx-secondary hover:text-tx-primary'
-                }`}
-              >
-                <User className="h-4 w-4" />
-                Details
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('progress')}
-                className={`min-h-[44px] flex items-center justify-center gap-2 py-2 px-3 rounded-md font-medium text-sm transition-all ${
-                  activeTab === 'progress'
-                    ? 'bg-surface text-tx-primary shadow-sm'
-                    : 'text-tx-secondary hover:text-tx-primary'
-                }`}
-              >
-                <TrendingUp className="h-4 w-4" />
-                Progress
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('enrollments')}
-                className={`min-h-[44px] flex items-center justify-center gap-2 py-2 px-3 rounded-md font-medium text-sm transition-all ${
-                  activeTab === 'enrollments'
-                    ? 'bg-surface text-tx-primary shadow-sm'
-                    : 'text-tx-secondary hover:text-tx-primary'
-                }`}
-              >
-                <GraduationCap className="h-4 w-4" />
-                Enrollments
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('history')}
-                className={`min-h-[44px] flex items-center justify-center gap-2 py-2 px-3 rounded-md font-medium text-sm transition-all ${
-                  activeTab === 'history'
-                    ? 'bg-surface text-tx-primary shadow-sm'
-                    : 'text-tx-secondary hover:text-tx-primary'
-                }`}
-              >
-                <History className="h-4 w-4" />
-                History
-              </button>
-            </nav>
+            <Tabs name="student-record" items={RECORD_TABS} activeValue={activeTab} onChange={setActiveTab} aria-label="Student record" />
           </WindowCard>
         )}
 
@@ -1784,7 +1740,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
         {isEditing && student && (isReadyToMarkComplete(student, studentLessons) || outstandingFeeFlags.length > 0) && (
           <WindowCard className="flex flex-wrap items-center gap-2">
             {isReadyToMarkComplete(student, studentLessons) && (
-              <button
+              <Button
                 type="button"
                 onClick={() => {
                   setActiveTab('enrollments');
@@ -1792,11 +1748,10 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     setCompletingEnrollmentId(student.activeEnrollment.id);
                   }
                 }}
-                className={`min-h-[44px] flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg ${MARK_COMPLETE_BUTTON_CLASSES}`}
               >
                 <GraduationCap className="h-4 w-4" />
                 Mark Complete
-              </button>
+              </Button>
             )}
             {outstandingFeeFlags.length > 0 && (
               <>
@@ -1830,6 +1785,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
 
         {/* Tab Content */}
           {/* Details Tab */}
+          <div {...(isEditing && tabPanel('student-record', activeTab))} className="space-y-3">
           {activeTab === 'details' && showDuplicateConfirm && (
             <WindowCard>
               <DuplicateGuardianConfirm
@@ -1872,11 +1828,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                               setInitialDeliveryMode('classroom');
                             }
                           }}
-                          className={`min-h-[44px] px-3 py-1.5 text-sm rounded-full border transition-colors ${
-                            initialProgramType === option.value
-                              ? 'bg-accent-soft text-primary border-primary'
-                              : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
-                          }`}
+                          className={pillLook(initialProgramType === option.value)}
                         >
                           {option.label}
                         </button>
@@ -1900,11 +1852,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                 setInitialDeliveryMode(mode);
                                 setInitialCohortId('');
                               }}
-                              className={`min-h-[44px] px-3 py-1.5 text-sm rounded-full border transition-colors capitalize ${
-                                initialDeliveryMode === mode
-                                  ? 'bg-accent-soft text-primary border-primary'
-                                  : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
-                              }`}
+                              className={`${pillLook(initialDeliveryMode === mode)} capitalize`}
                             >
                               {mode}
                             </button>
@@ -1914,7 +1862,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
 
                       {initialDeliveryMode && (
                         <div>
-                          <label htmlFor="initial-de-cost" className="block text-sm font-medium text-tx-secondary mb-1">
+                          <label htmlFor="initial-de-cost" className={WINDOW_LABEL}>
                             Course fee
                           </label>
                           <div className="relative">
@@ -1940,7 +1888,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
 
                       {initialDeliveryMode === 'classroom' && (
                         <div>
-                          <label htmlFor="initial-cohort-picker" className="block text-sm font-medium text-tx-secondary mb-1">
+                          <label htmlFor="initial-cohort-picker" className={WINDOW_LABEL}>
                             Class (optional - assign later if undecided)
                           </label>
                           {joinableCohortsForCreate.length === 0 ? (
@@ -1964,11 +1912,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                     type="button"
                                     disabled={isFull}
                                     onClick={() => setInitialCohortId(initialCohortId === c.id ? '' : c.id)}
-                                    className={`min-h-[44px] w-full text-left px-3 py-2 rounded-lg border text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-                                      initialCohortId === c.id
-                                        ? 'border-primary bg-status-info-bg'
-                                        : 'border-edge-strong bg-surface hover:bg-surface2'
-                                    }`}
+                                    className={`${windowChoice(initialCohortId === c.id)} w-full !block text-left disabled:opacity-50 disabled:cursor-not-allowed`}
                                   >
                                     <div className="flex items-center justify-between gap-2">
                                       <span className="font-medium text-tx-primary">{c.name}</span>
@@ -2045,7 +1989,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       {isAdult ? (
                         <span className="text-status-danger-text">*</span>
                       ) : (
-                        <span className={`${small} font-normal text-tx-secondary`}>(optional for minors)</span>
+                        <span className="text-sm font-normal text-tx-secondary">(optional for minors)</span>
                       )}
                     </label>
                     <input
@@ -2101,9 +2045,9 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     {isDriverEducationCreate ? (
                       studentAge !== null && (
                         <div className="flex items-center h-full sm:pt-6">
-                          <span className={`${small} px-2 py-1 rounded ${isAdult ? 'bg-status-info-bg text-status-info-text' : 'bg-status-warning-bg text-status-warning-text'}`}>
+                          <StatusLabel tone={isAdult ? 'info' : 'warning'}>
                             {isAdult ? `Adult (${studentAge})` : `Minor (${studentAge})`}
-                          </span>
+                          </StatusLabel>
                         </div>
                       )
                     ) : (
@@ -2121,9 +2065,9 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           />
                           <span className="text-sm text-tx-secondary">hrs</span>
                           {studentAge !== null && (
-                            <span className={`${small} px-2 py-1 rounded ${isAdult ? 'bg-status-info-bg text-status-info-text' : 'bg-status-warning-bg text-status-warning-text'}`}>
+                            <StatusLabel tone={isAdult ? 'info' : 'warning'}>
                               {isAdult ? `Adult (${studentAge})` : `Minor (${studentAge})`}
-                            </span>
+                            </StatusLabel>
                           )}
                         </div>
                       </>
@@ -2145,7 +2089,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   <MapPin className="h-4 w-4 text-tx-secondary" />
                   Home Address
                   {isDriverEducationCreate && (
-                    <span className={`${small} font-normal text-tx-secondary normal-case`}>(optional)</span>
+                    <span className="text-sm font-normal text-tx-secondary normal-case">(optional)</span>
                   )}
                 </h3>
 
@@ -2354,13 +2298,12 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                 {isPickerOpen && (
                   <div className="space-y-3">
                     {(isEditing || stagedGuardians.length > 0) && (
-                      <button
-                        type="button"
+                      <Button
+                        variant="ghost" size="sm"
                         onClick={() => { setIsAddingGuardian(false); handleResetGuardianSelection(); }}
-                        className={`min-h-[44px] ${small} text-tx-secondary hover:text-tx-primary`}
                       >
                         Cancel
-                      </button>
+                      </Button>
                     )}
 
                     {guardianMode === 'search' && (
@@ -2385,7 +2328,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                 type="button"
                                 key={candidate.id}
                                 onClick={() => handleSelectCandidate(candidate)}
-                                className="min-h-[44px] w-full text-left px-3 py-2 bg-surface2 rounded-lg hover:bg-surface3 transition-colors"
+                                className="min-h-[44px] w-full text-left px-3.5 py-2 bg-surface2 rounded-2xl hover:bg-surface3 transition-colors"
                               >
                                 <div className="text-sm font-medium text-tx-primary">
                                   {candidate.firstName} {candidate.lastName}
@@ -2395,7 +2338,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                   </span>
                                 </div>
                                 {candidate.linkedStudentNames.length > 0 && (
-                                  <div className={`${small} text-tx-secondary mt-0.5`}>
+                                  <div className="text-sm text-tx-secondary mt-0.5">
                                     Parent of: {candidate.linkedStudentNames.join(', ')}
                                   </div>
                                 )}
@@ -2404,14 +2347,13 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           </div>
                         )}
 
-                        <button
-                          type="button"
+                        <Button
+                          variant="secondary" className="w-full !justify-start !text-primary"
                           onClick={handleUseFields}
-                          className="min-h-[44px] w-full text-left px-3 py-2 border border-dashed border-edge-strong rounded-lg text-sm text-primary hover:bg-surface2 transition-colors flex items-center gap-2"
                         >
                           <Plus className="h-4 w-4" />
                           Create new guardian instead
-                        </button>
+                        </Button>
                       </div>
                     )}
 
@@ -2425,13 +2367,12 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                             {selectedGuardian.email || selectedGuardian.phone}
                           </span>
                         </div>
-                        <button
-                          type="button"
+                        <Button
+                          variant="ghost" size="sm" className="shrink-0 !text-primary"
                           onClick={handleResetGuardianSelection}
-                          className={`min-h-[44px] ${small} text-primary hover:text-primary flex-shrink-0`}
                         >
                           Change
-                        </button>
+                        </Button>
                       </div>
                     )}
 
@@ -2462,14 +2403,13 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       <div className="space-y-3 p-3 bg-surface2 rounded-lg">
                         <div className="flex items-center justify-between">
                           <span className={subHeading}>New Guardian</span>
-                          <button
-                            type="button"
+                          <Button
+                            variant="ghost" size="sm" className="!text-primary"
                             onClick={handleLinkExistingGuardian}
-                            className={`min-h-[44px] flex items-center gap-1.5 ${small} text-primary hover:text-primary`}
                           >
                             <Search className="h-3.5 w-3.5" />
                             Link existing guardian
-                          </button>
+                          </Button>
                         </div>
                         <div className="grid grid-cols-2 gap-2">
                           <input
@@ -2507,7 +2447,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                             elsewhere in the app (getStudentContactDisplay). */}
                         {(newGuardianFields.firstName.trim() || newGuardianFields.lastName.trim()) && (
                           <div className="space-y-1.5">
-                            <span className={`block ${small} font-medium text-tx-secondary`}>Guardian's contact info</span>
+                            <span className="block text-sm font-medium text-tx-secondary">Guardian's contact info</span>
                             <div className="grid grid-cols-2 gap-2">
                               <input
                                 type="email"
@@ -2542,7 +2482,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                 type="button"
                                 key={candidate.id}
                                 onClick={() => handleSelectCandidate(candidate)}
-                                className={`min-h-[44px] w-full text-left px-2 py-1.5 rounded-md ${small} text-tx-secondary hover:bg-surface3 transition-colors`}
+                                className="min-h-[44px] w-full text-left px-3.5 py-2 rounded-2xl text-sm text-tx-secondary hover:bg-surface3 transition-colors"
                               >
                                 <span className="font-medium text-tx-primary">
                                   {candidate.firstName} {candidate.lastName}
@@ -2560,7 +2500,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     )}
 
                     {stagingError && (
-                      <p className={`${small} text-status-danger-text`}>{stagingError}</p>
+                      <p className="text-sm text-status-danger-text">{stagingError}</p>
                     )}
 
                     {/* Neither mode confirms an add through the student
@@ -2602,7 +2542,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   <Users className="h-4 w-4 text-tx-secondary" />
                   Emergency Contact
                   {!hasRequiredContact && (
-                    <span className={`${small} font-normal text-status-danger-text normal-case`}>
+                    <span className="text-sm font-normal text-status-danger-text normal-case">
                       {isAdult
                         ? '* Phone required if student has none'
                         : '* Phone required here, or add a guardian with a phone or email'}
@@ -2732,13 +2672,12 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       </div>
                     ) : (
                       (formData.emergencyContactFirstName || formData.emergencyContactPhone) && (
-                        <button
-                          type="button"
+                        <Button
+                          variant="ghost" className="-ml-4 !text-primary"
                           onClick={() => setFormData(prev => ({ ...prev, emergencyContact2FirstName: ' ' }))}
-                          className="min-h-[44px] text-sm text-primary hover:text-primary"
                         >
                           + Add secondary contact
-                        </button>
+                        </Button>
                       )
                     )}
                   </>
@@ -2761,7 +2700,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     <h3 className={`${heading} flex items-center gap-2`}>
                       <FileText className="h-4 w-4 text-tx-secondary" />
                       Learner's Permit
-                      <span className={`${small} font-normal text-tx-secondary normal-case`}>(optional)</span>
+                      <span className="text-sm font-normal text-tx-secondary normal-case">(optional)</span>
                     </h3>
 
                     {/* items-start: Issue date/Expiration are each wrapped in a
@@ -2790,7 +2729,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           autoComplete="new-password"
                           className={WINDOW_FIELD}
                         />
-                        <span className={`${small} text-tx-secondary`}>Issue date</span>
+                        <span className="text-sm text-tx-secondary">Issue date</span>
                       </div>
                       <div>
                         <input
@@ -2802,7 +2741,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           autoComplete="new-password"
                           className={WINDOW_FIELD}
                         />
-                        <span className={`${small} text-tx-secondary`}>Expiration</span>
+                        <span className="text-sm text-tx-secondary">Expiration</span>
                       </div>
                     </div>
                   </>
@@ -2858,13 +2797,12 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           modal opened) - offer an immediate retry against a different
                           class rather than leaving the admin to separately navigate to
                           the Classroom page for a student who's already been created. */}
-                      <button
-                        type="button"
+                      <Button
+                        variant="ghost" size="sm" className="!text-status-danger-text underline"
                         onClick={() => setShowRetryClassPicker(true)}
-                        className="min-h-[44px] text-sm font-medium text-status-danger-text underline hover:no-underline"
                       >
                         Try a different class
-                      </button>
+                      </Button>
                     </div>
                   )}
 
@@ -2872,15 +2810,15 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     <div className="bg-surface2 border border-edge-strong rounded-lg p-4 space-y-2">
                       <p className="text-sm font-medium text-tx-primary">Pick a different class</p>
                       {joinableCohortsForCreate.length === 0 ? (
-                        <p className={`${small} text-tx-secondary`}>No other classes with room right now.</p>
+                        <p className="text-sm text-tx-secondary">No other classes with room right now.</p>
                       ) : (
                         <div className="space-y-1.5">
                           {joinableCohortsForCreate
                             .filter((c) => c.enrolledCount < c.capacity)
                             .map((c) => (
-                              <button
+                              <Button
                                 key={c.id}
-                                type="button"
+                                variant="ghost" size="sm"
                                 disabled={joinCohortAfterCreateMutation.isPending}
                                 onClick={() => {
                                   if (!createdStudent) return;
@@ -2889,21 +2827,19 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                     { onSuccess: () => setShowRetryClassPicker(false) }
                                   );
                                 }}
-                                className="min-h-[44px] w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-sm border border-edge-strong rounded-lg bg-surface hover:bg-surface2 transition-colors disabled:opacity-50"
                               >
                                 <span>{c.name}</span>
-                                <span className={`${small} text-tx-secondary`}>{c.enrolledCount}/{c.capacity}</span>
-                              </button>
+                                <span className="text-sm text-tx-secondary">{c.enrolledCount}/{c.capacity}</span>
+                              </Button>
                             ))}
                         </div>
                       )}
-                      <button
-                        type="button"
+                      <Button
+                        variant="ghost" size="sm"
                         onClick={() => setShowRetryClassPicker(false)}
-                        className={`min-h-[44px] ${small} text-tx-secondary hover:text-tx-primary`}
                       >
                         Cancel
-                      </button>
+                      </Button>
                     </div>
                   )}
                 </WindowCard>
@@ -2925,29 +2861,26 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   </p>
                   {!showCompletionPrompt ? (
                     <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
+                      <Button
+                        variant="secondary"
                         onClick={() => trackOverrideMutation.mutate('hours')}
                         disabled={trackOverrideMutation.isPending}
-                        className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors disabled:opacity-50"
                       >
                         Keep on hours track
-                      </button>
-                      <button
-                        type="button"
+                      </Button>
+                      <Button
+                        variant="secondary"
                         onClick={() => trackOverrideMutation.mutate('lessons')}
                         disabled={trackOverrideMutation.isPending}
-                        className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors disabled:opacity-50"
                       >
                         Switch to lessons track
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         type="button"
                         onClick={() => setShowCompletionPrompt(true)}
-                        className="min-h-[44px] px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors"
                       >
                         Mark program complete
-                      </button>
+                      </Button>
                     </div>
                   ) : (
                     <div className="space-y-2">
@@ -2966,21 +2899,19 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         </p>
                       )}
                       <div className="flex gap-2">
-                        <button
-                          type="button"
+                        <Button
+                          variant="secondary"
                           onClick={() => setShowCompletionPrompt(false)}
-                          className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
                         >
                           Cancel
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                           type="button"
                           onClick={() => leaveFor(() => sendCompleteOnce(() => completeMutation.mutateAsync()))}
                           disabled={completeMutation.isPending}
-                          className="min-h-[44px] px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                         >
                           {completeMutation.isPending ? 'Saving...' : (turned18Short?.button ?? 'Confirm Complete')}
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   )}
@@ -2996,13 +2927,12 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   <div className="flex items-center justify-between">
                     <p className="text-sm font-semibold text-tx-primary">Driver Education (external)</p>
                     {!isEditingExternalDe && (
-                      <button
-                        type="button"
+                      <Button
+                        variant="ghost" size="sm" className="!text-primary"
                         onClick={startEditingExternalDe}
-                        className="min-h-[44px] min-w-[44px] text-sm font-medium text-primary hover:underline"
                       >
                         Edit
-                      </button>
+                      </Button>
                     )}
                   </div>
 
@@ -3036,7 +2966,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       {externalDeCompleted && (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
-                            <label htmlFor="external-de-completed-date" className="block text-xs font-medium text-tx-secondary mb-1">Completion date</label>
+                            <label htmlFor="external-de-completed-date" className={WINDOW_LABEL}>Completion date</label>
                             <input
                               id="external-de-completed-date"
                               type="date"
@@ -3046,7 +2976,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                             />
                           </div>
                           <div>
-                            <label htmlFor="external-de-provider" className="block text-xs font-medium text-tx-secondary mb-1">Provider (optional)</label>
+                            <label htmlFor="external-de-provider" className={WINDOW_LABEL}>Provider (optional)</label>
                             <input
                               id="external-de-provider"
                               type="text"
@@ -3059,13 +2989,12 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         </div>
                       )}
                       <div className="flex gap-2">
-                        <button
-                          type="button"
+                        <Button
+                          variant="secondary"
                           onClick={() => setIsEditingExternalDe(false)}
-                          className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
                         >
                           Cancel
-                        </button>
+                        </Button>
                         <Button
                           type="button"
                           onClick={() => externalDeMutation.mutate()}
@@ -3095,7 +3024,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                             <p className="text-sm font-medium text-tx-primary">
                               {feeWithOwner(flag)}
                             </p>
-                            <p className="text-xs text-tx-secondary">
+                            <p className="text-sm text-tx-secondary">
                               {new Date(flag.createdAt).toLocaleDateString('en-US', {
                                 month: 'short',
                                 day: 'numeric',
@@ -3115,21 +3044,20 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                               </Button>
                             )}
                             {canManageFees && waivingFeeFlagId !== flag.id && (
-                              <button
-                                type="button"
+                              <Button
+                                variant="secondary"
                                 onClick={() => {
                                   setWaivingFeeFlagId(flag.id);
                                   setWaiveReason('');
                                   waiveFeeFlagMutation.reset();
                                 }}
-                                className="min-h-[44px] px-3 py-1.5 text-xs font-medium bg-surface2 text-tx-secondary rounded-lg hover:bg-surface3 transition-colors"
                               >
                                 Waive
-                              </button>
+                              </Button>
                             )}
                             {canRequestWaiver && flag.payee === 'school' && waivingFeeFlagId !== flag.id && (
                               waiveRequestSent === flag.id ? (
-                                <span className="text-xs text-tx-secondary">Waiver requested</span>
+                                <span className="text-sm text-tx-secondary">Waiver requested</span>
                               ) : (
                                 <Button
                                   type="button"
@@ -3148,7 +3076,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         </div>
                         {waivingFeeFlagId === flag.id && (
                           <div className="space-y-2 pt-2 border-t border-edge">
-                            <label className="block text-xs font-medium text-tx-secondary">
+                            <label className={WINDOW_LABEL}>
                               Reason for waiving
                             </label>
                             <input
@@ -3159,22 +3087,20 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                               placeholder="e.g. first offense, goodwill"
                             />
                             <div className="flex gap-2">
-                              <button
-                                type="button"
+                              <Button
+                                variant="secondary"
                                 onClick={() => setWaivingFeeFlagId(null)}
-                                className="min-h-[44px] px-3 py-1.5 text-xs font-medium bg-surface2 text-tx-secondary rounded-lg hover:bg-surface3 transition-colors"
                               >
                                 Cancel
-                              </button>
+                              </Button>
                               {canManageFees ? (
-                                <button
-                                  type="button"
+                                <Button
+                                  variant="destructive"
                                   onClick={() => sendFeeOnce(() => waiveFeeFlagMutation.mutateAsync({ id: flag.id, reason: waiveReason }))}
                                   disabled={!waiveReason.trim() || waiveFeeFlagMutation.isPending}
-                                  className="min-h-[44px] px-3 py-1.5 text-xs font-medium bg-status-danger-strong text-on-status-danger-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                                 >
                                   Confirm Waive
-                                </button>
+                                </Button>
                               ) : (
                                 <Button
                                   type="button"
@@ -3193,7 +3119,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                               )}
                             </div>
                             {!canManageFees && (
-                              <p className="text-xs text-tx-secondary">An owner or admin approves this before anything changes.</p>
+                              <p className="text-sm text-tx-secondary">An owner or admin approves this before anything changes.</p>
                             )}
                             {waiveFeeFlagMutation.isError && (
                               <p role="alert" className="text-sm text-status-danger-text">
@@ -3201,7 +3127,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                               </p>
                             )}
                             {requestWaiverMutation.isError && (
-                              <p role="alert" className="text-xs text-status-danger-text">
+                              <p role="alert" className="text-sm text-status-danger-text">
                                 {apiErrorMessage(requestWaiverMutation.error, 'Could not send the request.')}
                               </p>
                             )}
@@ -3224,15 +3150,15 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                 {student.phone && (
                   <a
                     href={`tel:${student.phone}`}
-                    className="min-h-[44px] flex items-center gap-2 px-4 py-2.5 bg-surface2 text-tx-secondary rounded-lg hover:bg-surface3 transition-colors text-sm font-medium"
+                    className="min-h-[44px] flex items-center gap-2 rounded-full bg-surface2 px-4 py-2 text-[15px] font-medium text-tx-secondary transition-colors hover:bg-surface3"
                   >
-                    <Phone className="h-4 w-4 text-green-600" />
+                    <Phone className="h-4 w-4 text-status-success-text" />
                     Call
                   </a>
                 )}
                 <a
                   href={`mailto:${student.email}`}
-                  className="min-h-[44px] flex items-center gap-2 px-4 py-2.5 bg-surface2 text-tx-secondary rounded-lg hover:bg-surface3 transition-colors text-sm font-medium"
+                  className="min-h-[44px] flex items-center gap-2 rounded-full bg-surface2 px-4 py-2 text-[15px] font-medium text-tx-secondary transition-colors hover:bg-surface3"
                 >
                   <Mail className="h-4 w-4 text-primary" />
                   Email
@@ -3242,9 +3168,9 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(student.addressLine1 || student.address || '')}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="min-h-[44px] flex items-center gap-2 px-4 py-2.5 bg-surface2 text-tx-secondary rounded-lg hover:bg-surface3 transition-colors text-sm font-medium"
+                    className="min-h-[44px] flex items-center gap-2 rounded-full bg-surface2 px-4 py-2 text-[15px] font-medium text-tx-secondary transition-colors hover:bg-surface3"
                   >
-                    <MapPin className="h-4 w-4 text-purple-600" />
+                    <MapPin className="h-4 w-4 text-primary" />
                     Map
                   </a>
                 )}
@@ -3257,40 +3183,37 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   Archive page's Held tab instead of a silent timer. */}
               {!student.archivedAt && enrollments.some((e) => e.completed) && (
                 <div className="border-t border-edge pt-4 space-y-3">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-tx-secondary">Archive</p>
+                  <p className="text-sm font-semibold text-tx-secondary">Archive</p>
 
                   {student.archiveHeld ? (
                     <div className="bg-status-warning-bg border border-status-warning-border rounded-lg p-4 space-y-2">
                       <p className="text-sm font-medium text-status-warning-text">
                         Held from the archive worklist{student.archiveHoldReason ? `: ${student.archiveHoldReason}` : ''}
                       </p>
-                      <button
-                        type="button"
+                      <Button
+                        variant="secondary"
                         onClick={() => clearArchiveHoldMutation.mutate()}
                         disabled={clearArchiveHoldMutation.isPending}
-                        className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors disabled:opacity-50"
                       >
                         Clear hold
-                      </button>
+                      </Button>
                     </div>
                   ) : (
                     <div className="flex flex-wrap gap-2">
                       {!showArchiveEarlyConfirm && !showArchiveHoldForm && (
                         <>
-                          <button
-                            type="button"
+                          <Button
+                            variant="secondary"
                             onClick={() => setShowArchiveEarlyConfirm(true)}
-                            className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
                           >
                             Archive early
-                          </button>
-                          <button
-                            type="button"
+                          </Button>
+                          <Button
+                            variant="secondary"
                             onClick={() => setShowArchiveHoldForm(true)}
-                            className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
                           >
                             Hold active
-                          </button>
+                          </Button>
                         </>
                       )}
 
@@ -3306,28 +3229,26 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                             </p>
                           )}
                           <div className="flex gap-2">
-                            <button
-                              type="button"
+                            <Button
+                              variant="secondary"
                               onClick={() => setShowArchiveEarlyConfirm(false)}
-                              className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
                             >
                               Cancel
-                            </button>
-                            <button
+                            </Button>
+                            <Button
                               type="button"
                               onClick={() => leaveFor(() => archiveEarlyMutation.mutate())}
                               disabled={archiveEarlyMutation.isPending}
-                              className="min-h-[44px] px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                             >
                               {archiveEarlyMutation.isPending ? 'Archiving...' : 'Confirm archive'}
-                            </button>
+                            </Button>
                           </div>
                         </div>
                       )}
 
                       {showArchiveHoldForm && (
                         <div className="w-full bg-status-warning-bg border border-status-warning-border rounded-lg p-4 space-y-2">
-                          <label className="block text-xs font-medium text-status-warning-text" htmlFor="archive-hold-reason">
+                          <label className={`${WINDOW_LABEL} !text-status-warning-text`} htmlFor="archive-hold-reason">
                             Reason for holding (required)
                           </label>
                           <input
@@ -3336,27 +3257,25 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                             value={archiveHoldReason}
                             onChange={(e) => setArchiveHoldReason(e.target.value)}
                             placeholder="e.g. Family said they're returning in the fall"
-                            className="w-full min-h-[48px] px-3.5 py-2.5 border border-status-warning-border rounded-2xl text-base bg-surface"
+                            className={`${WINDOW_FIELD} !border-status-warning-border`}
                           />
                           <div className="flex gap-2">
-                            <button
-                              type="button"
+                            <Button
+                              variant="secondary"
                               onClick={() => {
                                 setShowArchiveHoldForm(false);
                                 setArchiveHoldReason('');
                               }}
-                              className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
                             >
                               Cancel
-                            </button>
-                            <button
+                            </Button>
+                            <Button
                               type="button"
                               onClick={() => archiveHoldMutation.mutate()}
                               disabled={!archiveHoldReason.trim() || archiveHoldMutation.isPending}
-                              className="min-h-[44px] px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                             >
                               Confirm hold
-                            </button>
+                            </Button>
                           </div>
                         </div>
                       )}
@@ -3395,13 +3314,12 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   <AlertCircle className="h-4 w-4 text-status-warning-text mt-0.5 flex-shrink-0" />
                   <div className="flex-1 flex items-start justify-between gap-2">
                     <p className="text-sm text-status-warning-text">{reopenedCertificateNotice}</p>
-                    <button
-                      type="button"
+                    <Button
+                      variant="ghost" className="!w-11 shrink-0 !px-0 -my-2.5 !text-status-warning-text"
                       onClick={() => setReopenedCertificateNotice(null)}
-                      className="min-h-[44px] text-status-warning-text hover:opacity-70 flex-shrink-0"
                     >
                       <X className="h-4 w-4" />
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
@@ -3492,21 +3410,19 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       </p>
                     )}
                   <div className="flex gap-2">
-                    <button
-                      type="button"
+                    <Button
+                      variant="secondary"
                       onClick={() => setCompletingEnrollmentId(null)}
-                      className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
                     >
                       Cancel
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
                       onClick={() => sendCompleteOnce(() => completeEnrollmentMutation.mutateAsync({ id: completingEnrollmentId }))}
                       disabled={completeEnrollmentMutation.isPending}
-                      className="min-h-[44px] px-3 py-2 text-sm font-medium bg-status-success-strong text-on-status-success-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                     >
                       {completeEnrollmentMutation.isPending ? 'Saving...' : (completingShort?.button ?? 'Confirm complete')}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
@@ -3528,35 +3444,33 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         ?.response?.data?.error || 'Only an owner or admin can reopen an enrollment.'}
                     </p>
                   )}
-                  <label className="block text-xs font-medium text-status-warning-text">
+                  <label className={`${WINDOW_LABEL} !text-status-warning-text`}>
                     Reason for reopening (required)
                   </label>
                   <input
                     type="text"
                     value={reopenReason}
                     onChange={(e) => setReopenReason(e.target.value)}
-                    className="w-full min-h-[48px] px-3.5 py-2.5 border border-status-warning-border rounded-2xl text-base bg-surface"
+                    className={`${WINDOW_FIELD} !border-status-warning-border`}
                     placeholder={reopeningWithdrawn ? 'e.g. The student came back' : 'e.g. Marked complete by mistake'}
                   />
                   <div className="flex gap-2">
-                    <button
-                      type="button"
+                    <Button
+                      variant="secondary"
                       onClick={() => {
                         setReopeningEnrollmentId(null);
                         setReopenReason('');
                       }}
-                      className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
                     >
                       Cancel
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
                       onClick={() => reopenEnrollmentMutation.mutate({ id: reopeningEnrollmentId, reason: reopenReason })}
                       disabled={!reopenReason.trim() || reopenEnrollmentMutation.isPending}
-                      className="min-h-[44px] px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                     >
                       {reopenEnrollmentMutation.isPending ? 'Reopening...' : 'Confirm reopen'}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
@@ -3578,35 +3492,33 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         ?.response?.data?.error || 'Only an owner or admin can withdraw an enrollment.'}
                     </p>
                   )}
-                  <label className="block text-xs font-medium text-status-danger-text">
+                  <label className={`${WINDOW_LABEL} !text-status-danger-text`}>
                     Reason for withdrawal (required)
                   </label>
                   <input
                     type="text"
                     value={withdrawReason}
                     onChange={(e) => setWithdrawReason(e.target.value)}
-                    className="w-full min-h-[48px] px-3.5 py-2.5 border border-status-danger-border rounded-2xl text-base bg-surface"
+                    className={`${WINDOW_FIELD} !border-status-danger-border`}
                     placeholder="e.g. Moved out of state"
                   />
                   <div className="flex gap-2">
-                    <button
-                      type="button"
+                    <Button
+                      variant="secondary"
                       onClick={() => {
                         setWithdrawingEnrollmentId(null);
                         setWithdrawReason('');
                       }}
-                      className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
                     >
                       Cancel
-                    </button>
-                    <button
-                      type="button"
+                    </Button>
+                    <Button
+                      variant="destructive"
                       onClick={() => withdrawEnrollmentMutation.mutate({ id: withdrawingEnrollmentId, reason: withdrawReason })}
                       disabled={!withdrawReason.trim() || withdrawEnrollmentMutation.isPending}
-                      className="min-h-[44px] px-3 py-2 text-sm font-medium bg-status-danger-strong text-on-status-danger-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                     >
                       {withdrawEnrollmentMutation.isPending ? 'Withdrawing...' : 'Confirm withdraw'}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
@@ -3630,42 +3542,41 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-medium text-status-warning-text mb-1">
+                      <label className={`${WINDOW_LABEL} !text-status-warning-text`}>
                         Serial number
                       </label>
                       <input
                         type="text"
                         value={certificateSerialNumber}
                         onChange={(e) => setCertificateSerialNumber(e.target.value)}
-                        className="w-full min-h-[48px] px-3.5 py-2.5 border border-status-warning-border rounded-2xl text-base bg-surface"
+                        className={`${WINDOW_FIELD} !border-status-warning-border`}
                         placeholder="CS7218767"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-status-warning-text mb-1">
+                      <label className={`${WINDOW_LABEL} !text-status-warning-text`}>
                         Issue date
                       </label>
                       <input
                         type="date"
                         value={certificateIssueDate}
                         onChange={(e) => setCertificateIssueDate(e.target.value)}
-                        className="w-full min-h-[48px] px-3.5 py-2.5 border border-status-warning-border rounded-2xl text-base bg-surface"
+                        className={`${WINDOW_FIELD} !border-status-warning-border`}
                       />
                     </div>
                   </div>
                   <div className="flex gap-2">
-                    <button
-                      type="button"
+                    <Button
+                      variant="secondary"
                       onClick={() => {
                         setRecordingCertificateEnrollmentId(null);
                         setCertificateSerialNumber('');
                         setCertificateIssueDate('');
                       }}
-                      className="min-h-[44px] px-3 py-2 text-sm font-medium bg-surface border border-edge-strong rounded-lg hover:bg-surface2 transition-colors"
                     >
                       Cancel
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
                       onClick={() =>
                         recordCertificateMutation.mutate({
@@ -3675,10 +3586,9 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         })
                       }
                       disabled={!certificateSerialNumber.trim() || !certificateIssueDate || recordCertificateMutation.isPending}
-                      className="min-h-[44px] px-3 py-2 text-sm font-medium bg-status-warning-strong text-on-status-warning-strong rounded-lg hover:brightness-90 transition-colors disabled:opacity-50"
                     >
                       {recordCertificateMutation.isPending ? 'Recording...' : 'Record certificate'}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
@@ -3697,6 +3607,8 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
               <LessonHistoryTimeline lessons={studentLessons} instructors={instructors} />
             </WindowCard>
           )}
+
+          </div>
 
         {/* Drop student (§67), opened from the Drop student button. */}
         {isEditing && student && (

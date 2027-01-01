@@ -74,7 +74,7 @@ export const StudentProgressCard: React.FC<StudentProgressCardProps> = ({ studen
         </div>
 
         {!(progress.track === 'lessons' && progress.lessonsBooked === 0) && (
-          <div className="mt-1 text-xs text-tx-muted text-right">
+          <div className="mt-1 text-sm text-tx-muted text-right">
             {progressPercentage.toFixed(1)}% Complete
           </div>
         )}
@@ -89,7 +89,7 @@ export const StudentProgressCard: React.FC<StudentProgressCardProps> = ({ studen
             <span className="text-sm font-medium text-status-info-text">Required Hours</span>
             <span className="text-sm font-semibold text-status-info-text">{hoursLine(progress)}</span>
           </div>
-          <p className="mt-1 text-xs text-tx-secondary">
+          <p className="mt-1 text-sm text-tx-secondary">
             California requires {formatHours(progress.hoursRequired)} behind-the-wheel hours for minors - this is the legally required figure.
           </p>
         </div>
@@ -112,15 +112,15 @@ export const StudentProgressCard: React.FC<StudentProgressCardProps> = ({ studen
       <div className="grid grid-cols-3 gap-2 sm:gap-4">
         <div className="text-center px-1 py-3 sm:p-3 bg-status-success-bg rounded-lg">
           <div className="text-2xl font-bold text-status-success-text">{completedLessons}</div>
-          <div className="text-xs text-status-success-text mt-1">Completed</div>
+          <div className="text-sm text-status-success-text mt-1">Completed</div>
         </div>
         <div className="text-center px-1 py-3 sm:p-3 bg-status-info-bg rounded-lg">
           <div className="text-2xl font-bold text-status-info-text">{scheduledLessons}</div>
-          <div className="text-xs text-status-info-text mt-1">Scheduled</div>
+          <div className="text-sm text-status-info-text mt-1">Scheduled</div>
         </div>
-        <div className="text-center px-1 py-3 sm:p-3 bg-purple-50 rounded-lg">
-          <div className="text-2xl font-bold text-purple-700">{totalLessons}</div>
-          <div className="text-xs text-purple-600 mt-1">Total</div>
+        <div className="text-center px-1 py-3 sm:p-3 bg-surface2 rounded-lg">
+          <div className="text-2xl font-bold text-tx-primary">{totalLessons}</div>
+          <div className="text-sm text-tx-secondary mt-1">Total</div>
         </div>
       </div>
 

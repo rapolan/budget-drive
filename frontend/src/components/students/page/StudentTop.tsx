@@ -81,7 +81,7 @@ export const Answers: React.FC<AnswersProps> = ({ student, view, parts, today, c
               type="button"
               aria-label={`Open lesson, ${when}`}
               onClick={() => onOpenLesson(next)}
-              className="block text-left after:absolute after:inset-0 after:rounded-[22px] after:content-[''] hover:text-primary focus:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-primary lg:after:-inset-y-2 lg:after:rounded-xl"
+              className="-my-2.5 flex min-h-[44px] items-center text-left after:absolute after:inset-0 after:rounded-[22px] after:content-[''] hover:text-primary focus:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-primary lg:after:-inset-y-2 lg:after:rounded-xl"
             >
               {when}
             </button>

@@ -84,7 +84,7 @@ const School: React.FC = () => {
       </span>
       <div className="min-w-0">
         <p className="truncate text-[15px] font-semibold text-tx-primary">{schoolName(settings, tenant, tenantType)}</p>
-        <p className="text-[13px] text-tx-secondary">{tenantType === 'independent' ? 'Independent Instructor' : 'Driving School'}</p>
+        <p className="text-sm text-tx-secondary">{tenantType === 'independent' ? 'Independent Instructor' : 'Driving School'}</p>
       </div>
     </div>
   );

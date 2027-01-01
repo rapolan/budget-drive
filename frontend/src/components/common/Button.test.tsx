@@ -20,12 +20,12 @@ describe('Button', () => {
     );
   });
 
-  it('md is 44px tall; sm is 44px on phones and 36px from the sm breakpoint', () => {
+  it('both sizes are 44px tall on every screen, with text of 15px', () => {
     const { rerender } = render(<Button>Save</Button>);
-    expect(classes()).toContain('min-h-[44px]');
-    expect(classes()).not.toContain('sm:min-h-[36px]');
+    expect(classes()).toEqual(expect.arrayContaining(['min-h-[44px]', 'text-[15px]']));
     rerender(<Button size="sm">Save</Button>);
-    expect(classes()).toEqual(expect.arrayContaining(['min-h-[44px]', 'sm:min-h-[36px]']));
+    expect(classes()).toEqual(expect.arrayContaining(['min-h-[44px]', 'text-[15px]']));
+    expect(classes().join(' ')).not.toMatch(/(sm|md|lg):min-h/);
   });
 
   it('is type="button" unless told otherwise, and loading disables it', () => {

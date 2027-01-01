@@ -1,6 +1,6 @@
 import React from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Award, CheckCircle2, Ban, X, LayoutList, LayoutGrid, Eye } from 'lucide-react';
+import { Award, CheckCircle2, Ban, X, Eye } from 'lucide-react';
 import { certificatesApi, approvalsApi, certificateStockApi } from '@/api';
 import { newApprovalRequest } from '@/api/approvals';
 import type { AwaitingCertificateEntry, CertificateLogEntry, DeReadyForIssuanceEntry } from '@/api/certificates';
@@ -21,6 +21,11 @@ import type { StockFormType } from '@/api/certificateStock';
 import { CertificateStockSection } from '@/components/certificates/stock/CertificateStockSection';
 import { stockPermissionsFor } from '@/components/certificates/stock/stockPermissions';
 import { WorksheetSection } from '@/components/certificates/stock/WorksheetSection';
+import { StatusLabel } from '@/components/common/StatusLabel';
+import { FilterButton } from '@/components/common/FilterButton';
+import { FilterSelect } from '@/components/common/FilterSelect';
+import { TableOrCards } from '@/components/common/TableOrCards';
+import { tabPanel } from '@/components/common/tabPanel';
 
 // The page's sections (§74): the existing log and worklists, the stock of
 // blank forms, and recording an instructor's worksheet.
@@ -48,6 +53,7 @@ const formTypeMatchesProgram = (formType: string, filter: LogProgramFilter): boo
   return formType === 'DL_400B' || formType === 'DL_400C';
 };
 
+const LOG_PROGRAMS = [['all', 'All'], ['btw', 'Behind-the-Wheel'], ['de', 'Driver Education']] as const;
 const PROGRAM_TAB_ITEMS: TabItem<ProgramTab>[] = [
   { value: 'btw', label: 'Behind-the-Wheel' },
   { value: 'de', label: 'Driver Education' },
@@ -333,7 +339,7 @@ export const CertificatesPage: React.FC = () => {
               Record void
             </Button>
           ) : (
-            <p className="text-xs text-tx-secondary sm:max-w-xs">
+            <p className="text-sm text-tx-secondary sm:max-w-xs">
               {canPrepare
                 ? 'You prepare certificates; an owner or admin approves and issues them.'
                 : 'You can issue certificates. Voiding is done by an owner or admin.'}
@@ -342,27 +348,31 @@ export const CertificatesPage: React.FC = () => {
         }
       />
 
-      <Tabs items={SECTION_ITEMS} activeValue={section} onChange={setSection} aria-label="Certificates section" />
+      <Tabs name="certificates" items={SECTION_ITEMS} activeValue={section} onChange={setSection} aria-label="Certificates section" />
 
-      {section === 'stock' && <CertificateStockSection permissions={stockPermissionsFor(user?.role)} />}
-      {section === 'worksheet' && <WorksheetSection issuesDirectly={canIssue} />}
+      {section === 'stock' && <div {...tabPanel('certificates', 'stock')}><CertificateStockSection permissions={stockPermissionsFor(user?.role)} /></div>}
+      {section === 'worksheet' && <div {...tabPanel('certificates', 'worksheet')}><WorksheetSection issuesDirectly={canIssue} /></div>}
 
       {section === 'log' && (
-      <>
-      <Tabs items={PROGRAM_TAB_ITEMS} activeValue={programTab} onChange={setProgramTab} aria-label="Program" />
+      <div {...tabPanel('certificates', 'log')} className="space-y-6">
+      <div role="group" aria-label="Program" className="flex flex-wrap gap-2">
+        {PROGRAM_TAB_ITEMS.map(({ value, label }) => (
+          <FilterButton key={value} label={label} isActive={programTab === value} onClick={() => setProgramTab(value)} />
+        ))}
+      </div>
 
       <div className="grid grid-cols-2 gap-4 max-w-md">
         <div className="page-card p-4">
           <div className="flex items-center gap-2 text-status-success-text">
             <CheckCircle2 className="h-4 w-4" />
-            <span className="text-xs font-medium">Issued</span>
+            <span className="text-sm font-medium">Issued</span>
           </div>
           <p className="mt-1 text-2xl font-bold text-tx-primary">{counts.issued}</p>
         </div>
         <div className="page-card p-4">
           <div className="flex items-center gap-2 text-status-warning-text">
             <Ban className="h-4 w-4" />
-            <span className="text-xs font-medium">Void</span>
+            <span className="text-sm font-medium">Void</span>
           </div>
           <p className="mt-1 text-2xl font-bold text-tx-primary">{counts.void}</p>
         </div>
@@ -384,26 +394,14 @@ export const CertificatesPage: React.FC = () => {
 
             {worklistInstructors.length > 0 && (
               <div className="flex items-center gap-2">
-                <label htmlFor="worklist-instructor-filter" className="text-xs font-medium text-tx-secondary">
+                <label htmlFor="worklist-instructor-filter" className="text-sm font-medium text-tx-secondary">
                   Instructor
                 </label>
-                <select
-                  id="worklist-instructor-filter"
-                  value={worklistInstructorId}
-                  onChange={(e) => setWorklistInstructorId(e.target.value)}
-                  className="px-3 py-1.5 border border-edge-strong rounded-lg text-sm bg-surface"
-                >
-                  <option value="all">All</option>
-                  {worklistInstructors.map((instructor) => (
-                    <option key={instructor.id} value={instructor.id}>
-                      {instructor.name}
-                    </option>
-                  ))}
-                </select>
+                <FilterSelect id="worklist-instructor-filter" label="Instructor" value={worklistInstructorId} onChange={setWorklistInstructorId} options={[['all', 'All'], ...worklistInstructors.map(({ id, name }) => [id, name] as const)]} />
                 {activeWorklistInstructorName && (
-                  <span className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold bg-status-info-bg text-status-info-text whitespace-nowrap">
+                  <StatusLabel tone="info">
                     Showing: {activeWorklistInstructorName}
-                  </span>
+                  </StatusLabel>
                 )}
               </div>
             )}
@@ -465,26 +463,14 @@ export const CertificatesPage: React.FC = () => {
 
             {deWorklistInstructors.length > 0 && (
               <div className="flex items-center gap-2">
-                <label htmlFor="de-worklist-instructor-filter" className="text-xs font-medium text-tx-secondary">
+                <label htmlFor="de-worklist-instructor-filter" className="text-sm font-medium text-tx-secondary">
                   Instructor
                 </label>
-                <select
-                  id="de-worklist-instructor-filter"
-                  value={deWorklistInstructorId}
-                  onChange={(e) => setDeWorklistInstructorId(e.target.value)}
-                  className="px-3 py-1.5 border border-edge-strong rounded-lg text-sm bg-surface"
-                >
-                  <option value="all">All</option>
-                  {deWorklistInstructors.map((instructor) => (
-                    <option key={instructor.id} value={instructor.id}>
-                      {instructor.name}
-                    </option>
-                  ))}
-                </select>
+                <FilterSelect id="de-worklist-instructor-filter" label="Instructor" value={deWorklistInstructorId} onChange={setDeWorklistInstructorId} options={[['all', 'All'], ...deWorklistInstructors.map(({ id, name }) => [id, name] as const)]} />
                 {activeDeWorklistInstructorName && (
-                  <span className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold bg-status-info-bg text-status-info-text whitespace-nowrap">
+                  <StatusLabel tone="info">
                     Showing: {activeDeWorklistInstructorName}
-                  </span>
+                  </StatusLabel>
                 )}
               </div>
             )}
@@ -549,67 +535,27 @@ export const CertificatesPage: React.FC = () => {
 
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2">
-              <label htmlFor="log-program-filter" className="text-xs font-medium text-tx-secondary">
+              <label htmlFor="log-program-filter" className="text-sm font-medium text-tx-secondary">
                 Program
               </label>
-              <select
-                id="log-program-filter"
-                value={logProgramFilter}
-                onChange={(e) => setLogProgramFilter(e.target.value as LogProgramFilter)}
-                className="px-3 py-1.5 border border-edge-strong rounded-lg text-sm bg-surface"
-              >
-                <option value="all">All</option>
-                <option value="btw">Behind-the-Wheel</option>
-                <option value="de">Driver Education</option>
-              </select>
+              <FilterSelect id="log-program-filter" label="Program" value={logProgramFilter} onChange={setLogProgramFilter} options={LOG_PROGRAMS} />
             </div>
 
             {logInstructors.length > 0 && (
               <div className="flex items-center gap-2">
-                <label htmlFor="log-instructor-filter" className="text-xs font-medium text-tx-secondary">
+                <label htmlFor="log-instructor-filter" className="text-sm font-medium text-tx-secondary">
                   Instructor
                 </label>
-                <select
-                  id="log-instructor-filter"
-                  value={logInstructorId}
-                  onChange={(e) => setLogInstructorId(e.target.value)}
-                  className="px-3 py-1.5 border border-edge-strong rounded-lg text-sm bg-surface"
-                >
-                  <option value="all">All</option>
-                  {logInstructors.map((instructor) => (
-                    <option key={instructor.id} value={instructor.id}>
-                      {instructor.name}
-                    </option>
-                  ))}
-                </select>
+                <FilterSelect id="log-instructor-filter" label="Instructor" value={logInstructorId} onChange={setLogInstructorId} options={[['all', 'All'], ...logInstructors.map(({ id, name }) => [id, name] as const)]} />
                 {activeLogInstructorName && (
-                  <span className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold bg-status-info-bg text-status-info-text whitespace-nowrap">
+                  <StatusLabel tone="info">
                     Showing: {activeLogInstructorName}
-                  </span>
+                  </StatusLabel>
                 )}
               </div>
             )}
 
-            <div className="flex items-center gap-1 border border-edge-strong rounded-lg p-0.5">
-              <button
-                type="button"
-                onClick={() => setLogViewMode('table')}
-                aria-label="Table view"
-                title="Table view"
-                className={`p-1.5 rounded-md transition-colors ${logViewMode === 'table' ? 'bg-primary/10 text-primary' : 'text-tx-muted hover:text-tx-secondary'}`}
-              >
-                <LayoutList className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setLogViewMode('cards')}
-                aria-label="Card view"
-                title="Card view"
-                className={`p-1.5 rounded-md transition-colors ${logViewMode === 'cards' ? 'bg-primary/10 text-primary' : 'text-tx-muted hover:text-tx-secondary'}`}
-              >
-                <LayoutGrid className="h-4 w-4" />
-              </button>
-            </div>
+            <TableOrCards value={logViewMode} onChange={setLogViewMode} />
           </div>
         </div>
 
@@ -636,16 +582,16 @@ export const CertificatesPage: React.FC = () => {
         )}
 
         {!logLoading && filteredLog.length > 0 && logViewMode === 'table' && (
-          <div className="page-card overflow-hidden overflow-x-auto overscroll-x-contain">
+          <div className="page-card relative overflow-hidden overflow-x-auto overscroll-x-contain">
             <table className="w-full">
               <thead className="bg-surface/8">
                 <tr>
-                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-tx-secondary">Student</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-tx-secondary">Serial</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-tx-secondary">Issue date</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-tx-secondary">Status</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-tx-secondary">Instructor</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-tx-secondary">
+                  <th className="px-4 py-3 text-left text-sm font-semibold text-tx-secondary">Student</th>
+                  <th className="px-4 py-3 text-left text-sm font-semibold text-tx-secondary">Serial</th>
+                  <th className="px-4 py-3 text-left text-sm font-semibold text-tx-secondary">Issue date</th>
+                  <th className="px-4 py-3 text-left text-sm font-semibold text-tx-secondary">Status</th>
+                  <th className="px-4 py-3 text-left text-sm font-semibold text-tx-secondary">Instructor</th>
+                  <th className="px-4 py-3 text-left text-sm font-semibold text-tx-secondary">
                     <span className="sr-only">Actions</span>
                   </th>
                 </tr>
@@ -667,14 +613,13 @@ export const CertificatesPage: React.FC = () => {
                     <td className="px-4 py-3 text-right">
                       <div className="flex items-center justify-end gap-3">
                         {entry.status === 'issued' && (
-                          <button
-                            type="button"
+                          <Button
+                            variant="ghost" size="sm" className="!text-primary"
                             onClick={() => setViewingCertificateId(entry.id)}
-                            className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline"
                           >
                             <Eye className="h-4 w-4" />
                             View
-                          </button>
+                          </Button>
                         )}
                         <LogEntryVoidAction
                           entry={entry}
@@ -703,22 +648,21 @@ export const CertificatesPage: React.FC = () => {
                   </p>
                   <CertificateStatusBadge status={entry.status} voidReason={entry.voidReason} />
                 </div>
-                <p className="text-xs text-tx-muted font-mono">{entry.serialNumber}</p>
-                <p className="text-xs text-tx-muted mt-1">Issued {formatShortDate(entry.issueDate.slice(0, 10))}</p>
+                <p className="text-sm text-tx-muted font-mono">{entry.serialNumber}</p>
+                <p className="text-sm text-tx-muted mt-1">Issued {formatShortDate(entry.issueDate.slice(0, 10))}</p>
                 {entry.instructorName && (
-                  <p className="text-xs text-tx-muted mt-1">{entry.instructorName}</p>
+                  <p className="text-sm text-tx-muted mt-1">{entry.instructorName}</p>
                 )}
                 <CertificateLineage entry={entry} />
                 <div className="mt-3 flex flex-wrap items-center gap-3">
                   {entry.status === 'issued' && (
-                    <button
-                      type="button"
+                    <Button
+                      variant="ghost" size="sm" className="!text-primary"
                       onClick={() => setViewingCertificateId(entry.id)}
-                      className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline"
                     >
                       <Eye className="h-4 w-4" />
                       View certificate
-                    </button>
+                    </Button>
                   )}
                   <LogEntryVoidAction
                     entry={entry}
@@ -752,7 +696,7 @@ export const CertificatesPage: React.FC = () => {
           />
         )}
       </div>
-      </>
+      </div>
       )}
     </div>
   );
@@ -766,18 +710,18 @@ interface CertificateStatusBadgeProps {
 const CertificateStatusBadge: React.FC<CertificateStatusBadgeProps> = ({ status, voidReason }) => {
   if (status === 'void') {
     return (
-      <span
-        className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold bg-status-warning-bg text-status-warning-text whitespace-nowrap"
+      <StatusLabel
+        tone="warning"
         title={voidReason ?? undefined}
       >
         Void
-      </span>
+      </StatusLabel>
     );
   }
   return (
-    <span className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold bg-status-success-bg text-status-success-text whitespace-nowrap">
+    <StatusLabel tone="success">
       Issued
-    </span>
+    </StatusLabel>
   );
 };
 
@@ -808,7 +752,7 @@ const LogEntryVoidAction: React.FC<{
 const CertificateLineage: React.FC<{ entry: CertificateLogEntry }> = ({ entry }) => {
   if (!entry.reissueOfSerialNumber && !entry.reissuedAsSerialNumber) return null;
   return (
-    <p className="mt-1 text-xs text-tx-muted">
+    <p className="mt-1 text-sm text-tx-muted">
       {entry.reissueOfSerialNumber && <>Replaces <span className="font-mono">{entry.reissueOfSerialNumber}</span></>}
       {entry.reissuedAsSerialNumber && <>Replaced by <span className="font-mono">{entry.reissuedAsSerialNumber}</span></>}
     </p>
@@ -914,9 +858,9 @@ const VoidIssuedDialog: React.FC<{
 };
 
 const PendingReviewChip: React.FC<{ label?: string }> = ({ label = 'Waiting for approval' }) => (
-  <span className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold bg-status-warning-bg text-status-warning-text whitespace-nowrap">
+  <StatusLabel tone="warning">
     {label}
-  </span>
+  </StatusLabel>
 );
 
 /**
@@ -962,7 +906,7 @@ const WorklistRowTop: React.FC<WorklistRowTopProps> = ({ name, line, pendingRevi
     >
       <span className="block flex-1 min-w-0">
         <span className="block text-sm font-medium text-tx-primary truncate">{name}</span>
-        <span className="block text-xs text-tx-muted truncate">{line}</span>
+        <span className="block text-sm text-tx-muted truncate">{line}</span>
       </span>
       {pendingReview && <PendingReviewChip />}
     </button>
@@ -1018,7 +962,7 @@ const WorklistRow: React.FC<WorklistRowProps> = ({ entry, canIssue: canAct, prep
           className="mt-3 pt-3 border-t border-edge grid grid-cols-1 sm:grid-cols-3 gap-3"
         >
           <div>
-            <label className="block text-xs font-medium text-tx-secondary mb-1" htmlFor={`serial-${entry.enrollmentId}`}>
+            <label className={WINDOW_LABEL} htmlFor={`serial-${entry.enrollmentId}`}>
               Serial number
             </label>
             <input
@@ -1028,11 +972,11 @@ const WorklistRow: React.FC<WorklistRowProps> = ({ entry, canIssue: canAct, prep
               value={serialNumber}
               onChange={(e) => setSerialNumber(e.target.value)}
               placeholder="CS7218767"
-              className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+              className={WINDOW_FIELD}
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-tx-secondary mb-1" htmlFor={`issue-date-${entry.enrollmentId}`}>
+            <label className={WINDOW_LABEL} htmlFor={`issue-date-${entry.enrollmentId}`}>
               Issue date
             </label>
             <input
@@ -1041,11 +985,11 @@ const WorklistRow: React.FC<WorklistRowProps> = ({ entry, canIssue: canAct, prep
               required
               value={issueDate}
               onChange={(e) => setIssueDate(e.target.value)}
-              className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+              className={WINDOW_FIELD}
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-tx-secondary mb-1" htmlFor={`instructor-${entry.enrollmentId}`}>
+            <label className={WINDOW_LABEL} htmlFor={`instructor-${entry.enrollmentId}`}>
               Issuing instructor ID
             </label>
             <input
@@ -1054,14 +998,14 @@ const WorklistRow: React.FC<WorklistRowProps> = ({ entry, canIssue: canAct, prep
               value={issuedByInstructorId}
               onChange={(e) => setIssuedByInstructorId(e.target.value)}
               placeholder="Optional"
-              className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+              className={WINDOW_FIELD}
             />
           </div>
           <div className="sm:col-span-3 flex items-center gap-3">
             <Button type="submit" size="sm" disabled={isPending || !serialNumber || !issueDate}>
               {isPending ? (prepareOnly ? 'Sending...' : 'Recording...') : prepareOnly ? 'Send for review' : 'Record'}
             </Button>
-            {error && <p className="text-xs text-status-danger-text">{error}</p>}
+            {error && <p className="text-sm text-status-danger-text">{error}</p>}
           </div>
         </form>
       )}
@@ -1138,7 +1082,7 @@ const DeWorklistRow: React.FC<DeWorklistRowProps> = ({
           className="mt-3 pt-3 border-t border-edge grid grid-cols-1 sm:grid-cols-3 gap-3"
         >
           <div>
-            <label className="block text-xs font-medium text-tx-secondary mb-1" htmlFor={`de-serial-${entry.enrollmentId}`}>
+            <label className={WINDOW_LABEL} htmlFor={`de-serial-${entry.enrollmentId}`}>
               Serial number
             </label>
             <input
@@ -1148,7 +1092,7 @@ const DeWorklistRow: React.FC<DeWorklistRowProps> = ({
               value={serialNumber}
               onChange={(e) => setSerialNumber(e.target.value)}
               placeholder="CS7218767"
-              className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+              className={WINDOW_FIELD}
             />
             <NextFromStock
               formType={entry.deDeliveryMode === 'classroom' ? 'DL_400B' : 'DL_400C'}
@@ -1157,7 +1101,7 @@ const DeWorklistRow: React.FC<DeWorklistRowProps> = ({
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-tx-secondary mb-1" htmlFor={`de-issue-date-${entry.enrollmentId}`}>
+            <label className={WINDOW_LABEL} htmlFor={`de-issue-date-${entry.enrollmentId}`}>
               Issue date
             </label>
             <input
@@ -1166,11 +1110,11 @@ const DeWorklistRow: React.FC<DeWorklistRowProps> = ({
               required
               value={issueDate}
               onChange={(e) => setIssueDate(e.target.value)}
-              className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+              className={WINDOW_FIELD}
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-tx-secondary mb-1" htmlFor={`de-instructor-${entry.enrollmentId}`}>
+            <label className={WINDOW_LABEL} htmlFor={`de-instructor-${entry.enrollmentId}`}>
               Issuing instructor ID
             </label>
             <input
@@ -1179,14 +1123,14 @@ const DeWorklistRow: React.FC<DeWorklistRowProps> = ({
               value={issuedByInstructorId}
               onChange={(e) => setIssuedByInstructorId(e.target.value)}
               placeholder="Optional"
-              className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+              className={WINDOW_FIELD}
             />
           </div>
           <div className="sm:col-span-3 flex items-center gap-3">
             <Button type="submit" size="sm" disabled={isPending || !serialNumber || !issueDate}>
               {isPending ? (prepareOnly ? 'Sending...' : 'Recording...') : prepareOnly ? 'Send for review' : isCombinedAction ? 'Complete & issue' : 'Record'}
             </Button>
-            {error && <p className="text-xs text-status-danger-text">{error}</p>}
+            {error && <p className="text-sm text-status-danger-text">{error}</p>}
           </div>
         </form>
       )}
@@ -1211,15 +1155,15 @@ const NextFromStock: React.FC<{ formType: StockFormType; current: string; onUse:
   if (isLoading) return null;
   const next = data?.[0];
   if (!next) {
-    return <p className="mt-1 text-xs text-tx-muted">No {formType.replace('_', ' ')} stock entered - type the serial.</p>;
+    return <p className="mt-1 text-sm text-tx-muted">No {formType.replace('_', ' ')} stock entered - type the serial.</p>;
   }
   if (current.trim().toUpperCase() === next.serialNumber) {
-    return <p className="mt-1 text-xs text-tx-muted">Next in office stock.</p>;
+    return <p className="mt-1 text-sm text-tx-muted">Next in office stock.</p>;
   }
   return (
-    <button type="button" onClick={() => onUse(next.serialNumber)} className="mt-1 text-xs text-primary hover:underline">
+    <Button variant="ghost" size="sm" className="!text-primary -ml-3 mt-1 !justify-start text-left" onClick={() => onUse(next.serialNumber)}>
       Use next in stock: <span className="font-mono">{next.serialNumber}</span>
-    </button>
+    </Button>
   );
 };
 
@@ -1251,9 +1195,9 @@ const VoidForm: React.FC<VoidFormProps> = ({ onCancel, onSubmit, isPending, erro
         <p className="text-sm font-medium text-status-warning-text">
           Record a spoiled, lost, or stolen certificate (13 CCR §340.27 / DL 803 accounting)
         </p>
-        <button type="button" onClick={onCancel} className="text-status-warning-text hover:opacity-70 flex-shrink-0">
+        <Button variant="ghost" className="!w-11 shrink-0 !px-0 !text-status-warning-text" onClick={onCancel}>
           <X className="h-4 w-4" />
-        </button>
+        </Button>
       </div>
       <form
         onSubmit={(e) => {
@@ -1263,7 +1207,7 @@ const VoidForm: React.FC<VoidFormProps> = ({ onCancel, onSubmit, isPending, erro
         className="grid grid-cols-1 sm:grid-cols-3 gap-3"
       >
         <div>
-          <label className="block text-xs font-medium text-tx-secondary mb-1" htmlFor="void-serial">
+          <label className={WINDOW_LABEL} htmlFor="void-serial">
             Serial number
           </label>
           <input
@@ -1272,11 +1216,11 @@ const VoidForm: React.FC<VoidFormProps> = ({ onCancel, onSubmit, isPending, erro
             required
             value={serialNumber}
             onChange={(e) => setSerialNumber(e.target.value)}
-            className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+            className={WINDOW_FIELD}
           />
         </div>
         <div>
-          <label className="block text-xs font-medium text-tx-secondary mb-1" htmlFor="void-date">
+          <label className={WINDOW_LABEL} htmlFor="void-date">
             Date
           </label>
           <input
@@ -1285,11 +1229,11 @@ const VoidForm: React.FC<VoidFormProps> = ({ onCancel, onSubmit, isPending, erro
             required
             value={issueDate}
             onChange={(e) => setIssueDate(e.target.value)}
-            className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+            className={WINDOW_FIELD}
           />
         </div>
         <div>
-          <label className="block text-xs font-medium text-tx-secondary mb-1" htmlFor="void-reason">
+          <label className={WINDOW_LABEL} htmlFor="void-reason">
             Reason
           </label>
           <input
@@ -1299,14 +1243,14 @@ const VoidForm: React.FC<VoidFormProps> = ({ onCancel, onSubmit, isPending, erro
             value={voidReason}
             onChange={(e) => setVoidReason(e.target.value)}
             placeholder="Damaged, lost, stolen..."
-            className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+            className={WINDOW_FIELD}
           />
         </div>
         <div className="sm:col-span-3 flex items-center gap-3">
           <Button type="submit" variant="secondary" size="sm" disabled={isPending || !serialNumber || !voidReason}>
             {isPending ? 'Recording...' : 'Record void'}
           </Button>
-          {error && <p className="text-xs text-status-danger-text">{error}</p>}
+          {error && <p className="text-sm text-status-danger-text">{error}</p>}
         </div>
       </form>
     </div>

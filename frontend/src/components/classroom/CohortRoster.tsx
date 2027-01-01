@@ -8,6 +8,7 @@ import { formatShortDate } from '@/utils/timeFormat';
 import { MakeUpStudentPicker } from './MakeUpStudentPicker';
 import { AddStudentPanel } from './AddStudentPanel';
 import { StudentModal } from '@/components/students/StudentModal';
+import { StatusLabel } from '@/components/common/StatusLabel';
 
 // Which "add a student to this cohort" surface is active - never more than
 // one at a time, and never nested inside another: StudentModal is a window
@@ -98,16 +99,16 @@ export const CohortRoster: React.FC<CohortRosterProps> = ({ cohort, onCohortUpda
 
   return (
     <div className="page-card">
-      <div className="p-4 border-b border-edge flex items-center justify-between gap-4">
+      <div className="p-4 border-b border-edge flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-sm font-semibold text-tx-primary">{cohort.name}</h2>
-          <p className="text-xs text-tx-muted mt-1">{cohort.enrolledCount}/{cohort.capacity} enrolled</p>
+          <p className="text-sm text-tx-muted mt-1">{cohort.enrolledCount}/{cohort.capacity} enrolled</p>
         </div>
         <div className="flex items-center gap-2">
           {isReadOnly ? (
-            <span className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold bg-status-success-bg text-status-success-text capitalize">
+            <StatusLabel tone="success" className="capitalize">
               Completed
-            </span>
+            </StatusLabel>
           ) : (
             <>
               {cohort.status !== 'cancelled' && (
@@ -160,7 +161,7 @@ export const CohortRoster: React.FC<CohortRosterProps> = ({ cohort, onCohortUpda
                   ))}
                 </ul>
               )}
-              <p className="text-xs text-status-warning-text">
+              <p className="text-sm text-status-warning-text">
                 Closing only marks the class done - it will not mark any student complete. Students with gaps stay
                 available for make-up sessions at other classes as usual.
               </p>
@@ -208,24 +209,24 @@ export const CohortRoster: React.FC<CohortRosterProps> = ({ cohort, onCohortUpda
       )}
 
       {!isLoading && students.length > 0 && (
-        <div className="overflow-x-auto overscroll-x-contain">
+        // `relative` keeps the hidden word above the last column in this box: the page never scrolls sideways.
+        <div className="relative overflow-x-auto overscroll-x-contain">
           <table className="w-full">
             <thead>
               <tr>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-tx-secondary">Student</th>
+                <th className="py-3 pl-4 pr-2 text-left text-sm font-semibold text-tx-secondary">Student</th>
                 {sessions.map((session) => (
-                  <th key={session.id} className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-tx-secondary">
+                  <th key={session.id} className="px-1 py-3 text-center text-sm font-semibold text-tx-secondary">
                     <div>Day {session.curriculumDay}</div>
                     <div className="text-tx-muted font-normal normal-case">{formatShortDate(session.sessionDate)}</div>
                     {!isReadOnly && (
-                      <button
-                        type="button"
+                      <Button
+                        variant="ghost" size="sm" className="!gap-1 !px-1 whitespace-nowrap !text-primary"
                         onClick={() => setAddingMakeUpForSession(session.id)}
-                        className="mt-1 inline-flex items-center gap-1 text-xs text-primary hover:underline font-normal normal-case"
                       >
                         <UserPlus className="h-3 w-3" />
                         Add make-up
-                      </button>
+                      </Button>
                     )}
                     {!isReadOnly && addingMakeUpForSession === session.id && (
                       <MakeUpStudentPicker
@@ -238,7 +239,7 @@ export const CohortRoster: React.FC<CohortRosterProps> = ({ cohort, onCohortUpda
                   </th>
                 ))}
                 {!isReadOnly && (
-                  <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-tx-secondary">
+                  <th className="py-3 pl-1 pr-2 text-right text-sm font-semibold text-tx-secondary">
                     <span className="sr-only">Actions</span>
                   </th>
                 )}
@@ -251,11 +252,11 @@ export const CohortRoster: React.FC<CohortRosterProps> = ({ cohort, onCohortUpda
                 return (
                   <React.Fragment key={student.enrollmentId}>
                     <tr>
-                      <td className="px-4 py-3 text-sm text-tx-primary">
-                        {student.studentName}
+                      <td className="py-3 pl-4 pr-2 text-sm text-tx-primary">
+                        <span className="inline-block min-w-[7rem]">{student.studentName}</span>
                         {missingDays > 0 && (
-                          <span className="ml-2 inline-flex items-center gap-1 text-xs text-status-warning-text">
-                            <AlertTriangle className="h-3 w-3" />
+                          <span className="ml-2 inline-flex items-center gap-1 whitespace-nowrap text-sm text-status-warning-text">
+                            <AlertTriangle className="h-3 w-3 shrink-0" />
                             Missing {missingDays} day{missingDays === 1 ? '' : 's'}
                           </span>
                         )}
@@ -265,7 +266,7 @@ export const CohortRoster: React.FC<CohortRosterProps> = ({ cohort, onCohortUpda
                         const present = entry?.present ?? false;
                         const isHomeCohort = entry?.isHomeCohort ?? true;
                         return (
-                          <td key={session.id} className="px-4 py-3 text-center">
+                          <td key={session.id} className="px-1 py-3 text-center">
                             <div className="flex flex-col items-center gap-1">
                               <input
                                 type="checkbox"
@@ -282,22 +283,21 @@ export const CohortRoster: React.FC<CohortRosterProps> = ({ cohort, onCohortUpda
                                 className="h-4 w-4 rounded border-edge-strong text-primary focus:ring-primary"
                               />
                               {!isHomeCohort && (
-                                <span className="text-xs text-tx-muted italic">(make-up)</span>
+                                <span className="text-sm text-tx-muted italic">(make-up)</span>
                               )}
                             </div>
                           </td>
                         );
                       })}
                       {!isReadOnly && (
-                        <td className="px-4 py-3 text-right">
-                          <button
-                            type="button"
+                        <td className="py-3 pl-1 pr-2 text-right">
+                          <Button
+                            variant="ghost" size="sm"
                             onClick={() => setRemovingEnrollmentId(isRemoving ? null : student.enrollmentId)}
-                            className="inline-flex items-center gap-1 text-xs text-tx-muted hover:text-status-danger-text"
                           >
                             <UserMinus className="h-3.5 w-3.5" />
                             Remove
-                          </button>
+                          </Button>
                         </td>
                       )}
                     </tr>

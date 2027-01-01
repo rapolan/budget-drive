@@ -357,7 +357,7 @@ describe('a real dialog', () => {
 
   it('the ways to pay are high enough for a finger', async () => {
     await start('Take a payment');
-    for (const name of ['Cash', 'Check', 'Card', 'Zelle', 'Venmo', 'PayPal']) expect(screen.getByRole('button', { name }).className).toMatch(/\bmin-h-11\b/);
+    for (const name of ['Cash', 'Check', 'Card', 'Zelle', 'Venmo', 'PayPal']) expect(screen.getByRole('button', { name }).className).toMatch(/min-h-\[44px\]/);
   });
 });
 

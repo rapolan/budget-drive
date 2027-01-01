@@ -124,7 +124,7 @@ describe('the parts that are about BSV', () => {
   it('Settings, Features has no BSV part and no switch for it; the other features stay', async () => {
     auth.role = 'owner';
     await open('/settings');
-    fireEvent.click(screen.getByRole('button', { name: 'Features' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Features' }));
     expect(await screen.findByRole('heading', { name: /Calendar Sync/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /power mode/i })).toBeNull();
     expect(everything()).not.toMatch(FORBIDDEN);

@@ -1,6 +1,8 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { useState } from 'react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { Tabs } from './Tabs';
+import { tabPanel } from './tabPanel';
 
 afterEach(cleanup);
 
@@ -9,53 +11,60 @@ const ITEMS = [
   { value: 'de' as const, label: 'Driver Education', count: 5 },
   { value: 'all' as const, label: 'All', count: 17 },
 ];
+type Value = (typeof ITEMS)[number]['value'];
+
+const Page = ({ onChange }: { onChange?: (value: Value) => void }) => {
+  const [tab, setTab] = useState<Value>('btw');
+  return (
+    <>
+      <Tabs name="test" items={ITEMS} activeValue={tab} onChange={(value) => { onChange?.(value); setTab(value); }} aria-label="Program" />
+      <div {...tabPanel('test', tab)}>{tab}</div>
+    </>
+  );
+};
+const tab = (name: RegExp) => screen.getByRole('tab', { name });
 
 describe('Tabs', () => {
-  it('renders every item as a tab with role="tab" inside a role="tablist"', () => {
-    render(<Tabs items={ITEMS} activeValue="btw" onChange={() => {}} aria-label="Program" />);
-
+  it('are real tabs: only the open one is selected, and it names what it shows', () => {
+    render(<Page />);
     expect(screen.getByRole('tablist', { name: 'Program' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /Behind-the-Wheel/ })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /Driver Education/ })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /^All/ })).toBeInTheDocument();
+    expect(screen.getAllByRole('tab').map((t) => t.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false']);
+    const panel = screen.getByRole('tabpanel', { name: /Behind-the-Wheel/ });
+    expect(tab(/Behind-the-Wheel/)).toHaveAttribute('aria-controls', panel.id);
+    expect(tab(/Driver Education/)).not.toHaveAttribute('aria-controls');
   });
 
-  it('marks only the active tab as aria-selected', () => {
-    render(<Tabs items={ITEMS} activeValue="de" onChange={() => {}} aria-label="Program" />);
-
-    expect(screen.getByRole('tab', { name: /Behind-the-Wheel/ })).toHaveAttribute('aria-selected', 'false');
-    expect(screen.getByRole('tab', { name: /Driver Education/ })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tab', { name: /^All/ })).toHaveAttribute('aria-selected', 'false');
-  });
-
-  it('applies the underline treatment (font-semibold + underline span), never a pill background, to the active tab', () => {
-    const { container } = render(<Tabs items={ITEMS} activeValue="btw" onChange={() => {}} aria-label="Program" />);
-
-    const activeTab = screen.getByRole('tab', { name: /Behind-the-Wheel/ });
-    expect(activeTab.className).toContain('font-semibold');
-    expect(activeTab.className).not.toMatch(/bg-\w/);
-    expect(container.querySelector('.bg-primary.h-0\\.5')).toBeInTheDocument();
-
-    const inactiveTab = screen.getByRole('tab', { name: /Driver Education/ });
-    expect(inactiveTab.className).not.toContain('font-semibold');
-  });
-
-  it('calls onChange with the clicked tab\'s value', async () => {
-    const { default: userEvent } = await import('@testing-library/user-event');
+  it('a click opens one', () => {
     const onChange = vi.fn();
-    render(<Tabs items={ITEMS} activeValue="btw" onChange={onChange} aria-label="Program" />);
-
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('tab', { name: /Driver Education/ }));
-
-    expect(onChange).toHaveBeenCalledWith('de');
+    render(<Page onChange={onChange} />);
+    fireEvent.click(tab(/Driver Education/));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith('de');
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('de');
   });
 
-  it('renders the optional count next to each label', () => {
-    render(<Tabs items={ITEMS} activeValue="btw" onChange={() => {}} aria-label="Program" />);
+  it('the arrows, Home and End go along them, and don\'t open one: what was typed stays', () => {
+    const onChange = vi.fn();
+    render(<Page onChange={onChange} />);
+    expect(screen.getAllByRole('tab').map((t) => t.tabIndex)).toEqual([0, -1, -1]);
+    tab(/Behind-the-Wheel/).focus();
+    const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
+    press('ArrowRight');
+    expect(tab(/Driver Education/)).toHaveFocus();
+    press('End');
+    expect(tab(/^All/)).toHaveFocus();
+    press('ArrowRight');
+    expect(tab(/Behind-the-Wheel/)).toHaveFocus();
+    press('ArrowLeft');
+    expect(tab(/^All/)).toHaveFocus();
+    press('Home');
+    expect(tab(/Behind-the-Wheel/)).toHaveFocus();
+    expect(onChange).not.toHaveBeenCalled();
+  });
 
-    expect(screen.getByText('(12)')).toBeInTheDocument();
-    expect(screen.getByText('(5)')).toBeInTheDocument();
-    expect(screen.getByText('(17)')).toBeInTheDocument();
+  it('look like the black switch, with the count', () => {
+    render(<Page />);
+    expect(tab(/Behind-the-Wheel/)).toHaveClass('bg-action', 'text-on-action', 'min-h-[44px]', 'rounded-full');
+    expect(tab(/Driver Education/)).not.toHaveClass('bg-action');
+    expect(tab(/Driver Education/)).toHaveTextContent('Driver Education (5)');
   });
 });

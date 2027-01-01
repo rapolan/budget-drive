@@ -96,7 +96,7 @@ export const HoursStepper: React.FC<Omit<FieldProps, 'hint'> & { describedBy?: s
         <input
           {...said} aria-describedby={[said['aria-describedby'], describedBy].filter(Boolean).join(' ') || undefined}
           id={id} name={name} value={value} onChange={(e) => onChange(e.target.value)} inputMode="decimal" autoComplete="off"
-          className="h-11 w-0 min-w-0 flex-1 rounded-lg bg-transparent text-right text-base text-tx-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="h-11 w-0 min-w-0 flex-1 rounded-2xl bg-transparent text-right text-base text-tx-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         />
         <span aria-hidden="true" className="flex-auto pl-1 text-base text-tx-primary">{now === 1 ? 'hour' : 'hours'}</span>
         <Button variant="ghost" className={side} aria-label="Half an hour more" onClick={() => step(0.5)}><Plus className="h-4 w-4" aria-hidden="true" /></Button>

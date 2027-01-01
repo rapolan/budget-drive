@@ -11,7 +11,7 @@ import { isBsvOn } from '@/utils/bsv';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSavedForm } from '@/hooks/useSavedForm';
 import { tenantsApi, schedulingApi } from '@/api';
-import { Settings as SettingsIcon, Sparkles, Bell, Palette, Info, Calendar, Users } from 'lucide-react';
+import { Settings as SettingsIcon, Calendar } from 'lucide-react';
 import { TeamSettings } from './TeamSettings';
 import { NumberInput } from '@/components/common/NumberInput';
 import { formatHours } from '@/utils/formatHours';
@@ -21,6 +21,10 @@ import { DEFAULT_SCHOOL_COLOR, isHexColor } from '@/utils/accentColor';
 import { accentVars } from '@/utils/applyAccent';
 import { getMyLook } from '@/utils/myLook';
 import { COLOR_PRESETS } from '@/utils/colorPresets';
+import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
+import { StatusLabel } from '@/components/common/StatusLabel';
+import { Tabs, type TabItem } from '@/components/common/Tabs';
+import { tabPanel } from '@/components/common/tabPanel';
 
 // Shared shape for every sub-tab's save-result banner below.
 type SaveMessage = { type: 'success' | 'error'; text: string } | null;
@@ -124,7 +128,7 @@ const numberFloorProblems = (values: Record<string, unknown>, floors: Record<str
 
 /** The red line under a box whose number Save refused. */
 const FloorError: React.FC<{ message?: string }> = ({ message }) =>
-  message ? <p className="mt-2 text-xs text-status-danger-text">{message}</p> : null;
+  message ? <p className="mt-2 text-sm text-status-danger-text">{message}</p> : null;
 
 /** By the Save button, so a phone user sees why nothing saved. */
 const FloorSummary: React.FC<{ problems: Record<string, string> }> = ({ problems }) => {
@@ -137,6 +141,15 @@ const FloorSummary: React.FC<{ problems: Record<string, string> }> = ({ problems
 };
 
 type SettingsTab = 'general' | 'team' | 'features' | 'scheduling' | 'branding' | 'notifications';
+
+const TABS: readonly TabItem<SettingsTab>[] = [
+  { value: 'general', label: 'General' },
+  { value: 'team', label: 'Team' },
+  { value: 'scheduling', label: 'Scheduling' },
+  { value: 'features', label: 'Features' },
+  { value: 'branding', label: 'Branding' },
+  { value: 'notifications', label: 'Notifications' },
+];
 
 /**
  * The school's own settings (General, Features, Branding - all saved through
@@ -163,48 +176,15 @@ export const SettingsPage: React.FC = () => {
   const { user } = useAuth();
   const isOwner = user?.role === 'owner';
 
-  const tabs = [
-    { id: 'general' as SettingsTab, name: 'General', icon: Info },
-    { id: 'team' as SettingsTab, name: 'Team', icon: Users },
-    { id: 'scheduling' as SettingsTab, name: 'Scheduling', icon: Calendar },
-    { id: 'features' as SettingsTab, name: 'Features', icon: Sparkles },
-    { id: 'branding' as SettingsTab, name: 'Branding', icon: Palette },
-    { id: 'notifications' as SettingsTab, name: 'Notifications', icon: Bell },
-  ];
 
   return (
     <div className="space-y-6">
       {/* Header */}
       <PageHeader title="Settings" subtitle="Manage your school's configuration and preferences" />
 
-      {/* Tabs */}
-      <div className="border-b border-edge">
-        <nav className="-mb-px flex space-x-4 sm:space-x-8 overflow-x-auto overscroll-x-contain">
-          {tabs.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`
-                  flex items-center border-b-2 py-4 px-1 text-sm font-medium transition-colors
-                  ${isActive
-                    ? 'border-primary text-primary'
-                    : 'border-transparent text-tx-muted hover:border-edge-strong hover:text-tx-secondary'
-                  }
-                `}
-              >
-                <Icon className="mr-2 h-5 w-5" />
-                {tab.name}
-              </button>
-            );
-          })}
-        </nav>
-      </div>
+      <Tabs name="settings" items={TABS} activeValue={activeTab} onChange={setActiveTab} aria-label="Settings" />
 
-      {/* Tab Content */}
-      <div className="page-card p-6">
+      <div {...tabPanel('settings', activeTab)} className="page-card p-6">
         {activeTab === 'general' && <OwnerOnly isOwner={isOwner}><GeneralSettings /></OwnerOnly>}
         {activeTab === 'team' && <TeamSettings />}
         {activeTab === 'scheduling' && <SchedulingSettings />}
@@ -387,20 +367,20 @@ const GeneralSettings: React.FC = () => {
 
       {/* School Identity */}
       <div className="border border-edge rounded-lg p-6 space-y-4">
-        <h3 className="text-sm font-semibold text-tx-secondary uppercase tracking-wide">School Identity</h3>
+        <h3 className="text-sm font-semibold text-tx-secondary">School Identity</h3>
         <div>
-          <label htmlFor="settings-business-name" className="block text-sm font-medium text-tx-secondary mb-1">School Name</label>
+          <label htmlFor="settings-business-name" className={WINDOW_LABEL}>School Name</label>
           <input
             id="settings-business-name"
             type="text"
             value={form.businessName}
             onChange={set('businessName')}
             placeholder="Budget Driving School"
-            className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+            className={WINDOW_FIELD}
           />
         </div>
         <div>
-          <label htmlFor="settings-license-number" className="block text-sm font-medium text-tx-secondary mb-1">
+          <label htmlFor="settings-license-number" className={WINDOW_LABEL}>
             DMV Driving School License Number <span className="text-tx-muted font-normal">(optional)</span>
           </label>
           <input
@@ -409,106 +389,106 @@ const GeneralSettings: React.FC = () => {
             value={form.licenseNumber}
             onChange={set('licenseNumber')}
             placeholder="E1234"
-            className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+            className={WINDOW_FIELD}
           />
         </div>
         <div>
-          <label htmlFor="settings-business-tagline" className="block text-sm font-medium text-tx-secondary mb-1">Tagline <span className="text-tx-muted font-normal">(optional)</span></label>
+          <label htmlFor="settings-business-tagline" className={WINDOW_LABEL}>Tagline <span className="text-tx-muted font-normal">(optional)</span></label>
           <input
             id="settings-business-tagline"
             type="text"
             value={form.businessTagline}
             onChange={set('businessTagline')}
             placeholder="Learn to Drive with Confidence"
-            className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+            className={WINDOW_FIELD}
           />
         </div>
       </div>
 
       {/* Contact Info */}
       <div className="border border-edge rounded-lg p-6 space-y-4">
-        <h3 className="text-sm font-semibold text-tx-secondary uppercase tracking-wide">Contact Information</h3>
+        <h3 className="text-sm font-semibold text-tx-secondary">Contact Information</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label htmlFor="settings-support-phone" className="block text-sm font-medium text-tx-secondary mb-1">Phone</label>
+            <label htmlFor="settings-support-phone" className={WINDOW_LABEL}>Phone</label>
             <input
               id="settings-support-phone"
               type="tel"
               value={form.supportPhone}
               onChange={set('supportPhone')}
               placeholder="(619) 555-0100"
-              className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+              className={WINDOW_FIELD}
             />
           </div>
           <div>
-            <label htmlFor="settings-support-email" className="block text-sm font-medium text-tx-secondary mb-1">Email</label>
+            <label htmlFor="settings-support-email" className={WINDOW_LABEL}>Email</label>
             <input
               id="settings-support-email"
               type="email"
               value={form.supportEmail}
               onChange={set('supportEmail')}
               placeholder="info@myschool.com"
-              className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+              className={WINDOW_FIELD}
             />
           </div>
         </div>
         <div>
-          <label htmlFor="settings-website-url" className="block text-sm font-medium text-tx-secondary mb-1">Website <span className="text-tx-muted font-normal">(optional)</span></label>
+          <label htmlFor="settings-website-url" className={WINDOW_LABEL}>Website <span className="text-tx-muted font-normal">(optional)</span></label>
           <input
             id="settings-website-url"
             type="url"
             value={form.websiteUrl}
             onChange={set('websiteUrl')}
             placeholder="https://myschool.com"
-            className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+            className={WINDOW_FIELD}
           />
         </div>
       </div>
 
       {/* Physical Address */}
       <div className="border border-edge rounded-lg p-6 space-y-4">
-        <h3 className="text-sm font-semibold text-tx-secondary uppercase tracking-wide">Physical Address</h3>
+        <h3 className="text-sm font-semibold text-tx-secondary">Physical Address</h3>
         <div>
-          <label htmlFor="settings-address-line1" className="block text-sm font-medium text-tx-secondary mb-1">Street Address</label>
+          <label htmlFor="settings-address-line1" className={WINDOW_LABEL}>Street Address</label>
           <input
             id="settings-address-line1"
             type="text"
             value={form.addressLine1}
             onChange={set('addressLine1')}
             placeholder="123 Main Street"
-            className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+            className={WINDOW_FIELD}
           />
         </div>
         <div>
-          <label htmlFor="settings-address-line2" className="block text-sm font-medium text-tx-secondary mb-1">Suite / Unit <span className="text-tx-muted font-normal">(optional)</span></label>
+          <label htmlFor="settings-address-line2" className={WINDOW_LABEL}>Suite / Unit <span className="text-tx-muted font-normal">(optional)</span></label>
           <input
             id="settings-address-line2"
             type="text"
             value={form.addressLine2}
             onChange={set('addressLine2')}
             placeholder="Suite 100"
-            className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+            className={WINDOW_FIELD}
           />
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
           <div className="col-span-1 sm:col-span-1">
-            <label htmlFor="settings-city" className="block text-sm font-medium text-tx-secondary mb-1">City</label>
+            <label htmlFor="settings-city" className={WINDOW_LABEL}>City</label>
             <input
               id="settings-city"
               type="text"
               value={form.city}
               onChange={set('city')}
               placeholder="San Diego"
-              className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+              className={WINDOW_FIELD}
             />
           </div>
           <div>
-            <label htmlFor="settings-state" className="block text-sm font-medium text-tx-secondary mb-1">State</label>
+            <label htmlFor="settings-state" className={WINDOW_LABEL}>State</label>
             <select
               id="settings-state"
               value={form.state}
               onChange={set('state')}
-              className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent bg-surface"
+              className={WINDOW_FIELD}
             >
               <option value="">—</option>
               {['AL','AK','AZ','AR','CA','CO','CT','DE','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI','MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT','VT','VA','WA','WV','WI','WY'].map(s => (
@@ -517,7 +497,7 @@ const GeneralSettings: React.FC = () => {
             </select>
           </div>
           <div>
-            <label htmlFor="settings-zip-code" className="block text-sm font-medium text-tx-secondary mb-1">ZIP Code</label>
+            <label htmlFor="settings-zip-code" className={WINDOW_LABEL}>ZIP Code</label>
             <input
               id="settings-zip-code"
               type="text"
@@ -525,7 +505,7 @@ const GeneralSettings: React.FC = () => {
               onChange={set('zipCode')}
               placeholder="92101"
               maxLength={10}
-              className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+              className={WINDOW_FIELD}
             />
           </div>
         </div>
@@ -533,10 +513,10 @@ const GeneralSettings: React.FC = () => {
 
       {/* Localization */}
       <div className="border border-edge rounded-lg p-6 space-y-4">
-        <h3 className="text-sm font-semibold text-tx-secondary uppercase tracking-wide">Localization</h3>
+        <h3 className="text-sm font-semibold text-tx-secondary">Localization</h3>
         <div>
-          <label htmlFor="settings-timezone" className="block text-sm font-medium text-tx-secondary mb-1">School Timezone</label>
-          <p className="text-xs text-tx-muted mb-3">
+          <label htmlFor="settings-timezone" className={WINDOW_LABEL}>School Timezone</label>
+          <p className="text-sm text-tx-muted mb-3">
             Every scheduled lesson time, "today"/"tomorrow" calculation, and student age is resolved in this
             timezone - not the server's or your browser's.
           </p>
@@ -555,20 +535,19 @@ const GeneralSettings: React.FC = () => {
               <span>
                 Suggested, based on your browser: <strong>{detectedTimezoneLabel}</strong>
               </span>
-              <button
-                type="button"
+              <Button
+                variant="secondary" size="sm"
                 onClick={() => setForm(f => ({ ...f, timezone: detectedTimezone }))}
-                className="rounded-full border border-status-info-border bg-surface px-3 py-1 text-xs font-medium text-status-info-text transition-colors hover:brightness-95"
               >
                 Use this timezone
-              </button>
+              </Button>
             </div>
           )}
           <select
             id="settings-timezone"
             value={form.timezone}
             onChange={set('timezone')}
-            className="w-full sm:w-96 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent bg-surface"
+            className={`${WINDOW_FIELD} sm:w-96`}
           >
             {/* The curated list is US-focused and may not include whatever
                 IANA zone the browser detects (or an already-saved zone from
@@ -584,10 +563,10 @@ const GeneralSettings: React.FC = () => {
 
       {/* Default Training Hours */}
       <div className="border border-edge rounded-lg p-6 space-y-4">
-        <h3 className="text-sm font-semibold text-tx-secondary uppercase tracking-wide">Training Defaults</h3>
+        <h3 className="text-sm font-semibold text-tx-secondary">Training Defaults</h3>
         <div>
-          <label htmlFor="settings-default-hours-required" className="block text-sm font-medium text-tx-secondary mb-1">Default Hours Required per Student</label>
-          <p className="text-xs text-tx-muted mb-3">Applies to new enrollments. California requires 6 hours for students under 18.</p>
+          <label htmlFor="settings-default-hours-required" className={WINDOW_LABEL}>Default Hours Required per Student</label>
+          <p className="text-sm text-tx-muted mb-3">Applies to new enrollments. California requires 6 hours for students under 18.</p>
           <div className="flex items-center gap-3">
             <NumberInput
               id="settings-default-hours-required"
@@ -596,7 +575,7 @@ const GeneralSettings: React.FC = () => {
               onValueChange={defaultHoursRequired => setForm(f => ({ ...f, defaultHoursRequired }))}
               parse={text => parseFloat(text) || 0}
               min="1" max="100" step="0.5"
-              className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+              className={`${WINDOW_FIELD} !w-24`}
             />
             <span className="text-sm text-tx-secondary">hours</span>
             <div className="flex gap-2">
@@ -620,8 +599,8 @@ const GeneralSettings: React.FC = () => {
           <FloorError message={floorProblems.defaultHoursRequired} />
         </div>
         <div>
-          <label htmlFor="settings-default-de-hours-required" className="block text-sm font-medium text-tx-secondary mb-1">Default Hours Required per Driver Education Enrollment</label>
-          <p className="text-xs text-tx-muted mb-3">Applies to new driver_education enrollments. California requires 30 hours of classroom instruction.</p>
+          <label htmlFor="settings-default-de-hours-required" className={WINDOW_LABEL}>Default Hours Required per Driver Education Enrollment</label>
+          <p className="text-sm text-tx-muted mb-3">Applies to new driver_education enrollments. California requires 30 hours of classroom instruction.</p>
           <div className="flex items-center gap-3">
             <NumberInput
               id="settings-default-de-hours-required"
@@ -630,15 +609,15 @@ const GeneralSettings: React.FC = () => {
               onValueChange={defaultDeHoursRequired => setForm(f => ({ ...f, defaultDeHoursRequired }))}
               parse={text => parseFloat(text) || 0}
               min="1" max="100" step="0.5"
-              className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+              className={`${WINDOW_FIELD} !w-24`}
             />
             <span className="text-sm text-tx-secondary">hours</span>
           </div>
           <FloorError message={floorProblems.defaultDeHoursRequired} />
         </div>
         <div>
-          <label htmlFor="settings-default-de-classroom-cost" className="block text-sm font-medium text-tx-secondary mb-1">Default Classroom Driver Education Cost</label>
-          <p className="text-xs text-tx-muted mb-3">Prefills the course fee when enrolling a new classroom driver education student - one flat fee at enrollment, not per class day. Still editable per enrollment.</p>
+          <label htmlFor="settings-default-de-classroom-cost" className={WINDOW_LABEL}>Default Classroom Driver Education Cost</label>
+          <p className="text-sm text-tx-muted mb-3">Prefills the course fee when enrolling a new classroom driver education student - one flat fee at enrollment, not per class day. Still editable per enrollment.</p>
           <div className="flex items-center gap-3">
             <span className="text-sm text-tx-secondary">$</span>
             <NumberInput
@@ -648,14 +627,14 @@ const GeneralSettings: React.FC = () => {
               onValueChange={defaultDeClassroomCost => setForm(f => ({ ...f, defaultDeClassroomCost }))}
               parse={text => parseFloat(text) || 0}
               min="0" step="0.01"
-              className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+              className={`${WINDOW_FIELD} !w-24`}
             />
           </div>
           <FloorError message={floorProblems.defaultDeClassroomCost} />
         </div>
         <div>
-          <label htmlFor="settings-default-de-online-cost" className="block text-sm font-medium text-tx-secondary mb-1">Default Online Driver Education Cost</label>
-          <p className="text-xs text-tx-muted mb-3">Prefills the course fee when enrolling a new online driver education student. Still editable per enrollment.</p>
+          <label htmlFor="settings-default-de-online-cost" className={WINDOW_LABEL}>Default Online Driver Education Cost</label>
+          <p className="text-sm text-tx-muted mb-3">Prefills the course fee when enrolling a new online driver education student. Still editable per enrollment.</p>
           <div className="flex items-center gap-3">
             <span className="text-sm text-tx-secondary">$</span>
             <NumberInput
@@ -665,14 +644,14 @@ const GeneralSettings: React.FC = () => {
               onValueChange={defaultDeOnlineCost => setForm(f => ({ ...f, defaultDeOnlineCost }))}
               parse={text => parseFloat(text) || 0}
               min="0" step="0.01"
-              className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+              className={`${WINDOW_FIELD} !w-24`}
             />
           </div>
           <FloorError message={floorProblems.defaultDeOnlineCost} />
         </div>
         <div>
-          <label htmlFor="settings-archive-inactivity-grace-days" className="block text-sm font-medium text-tx-secondary mb-1">Archive Inactivity Grace Period</label>
-          <p className="text-xs text-tx-muted mb-3">A completed Behind-the-Wheel student with no learner's permit on file becomes archive-eligible after this many days of no lesson activity.</p>
+          <label htmlFor="settings-archive-inactivity-grace-days" className={WINDOW_LABEL}>Archive Inactivity Grace Period</label>
+          <p className="text-sm text-tx-muted mb-3">A completed Behind-the-Wheel student with no learner's permit on file becomes archive-eligible after this many days of no lesson activity.</p>
           <div className="flex items-center gap-3">
             <NumberInput
               id="settings-archive-inactivity-grace-days"
@@ -681,15 +660,15 @@ const GeneralSettings: React.FC = () => {
               onValueChange={archiveInactivityGraceDays => setForm(f => ({ ...f, archiveInactivityGraceDays }))}
               parse={text => parseInt(text, 10) || 0}
               min="1" max="3650" step="1"
-              className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+              className={`${WINDOW_FIELD} !w-24`}
             />
             <span className="text-sm text-tx-secondary">days</span>
           </div>
           <FloorError message={floorProblems.archiveInactivityGraceDays} />
         </div>
         <div>
-          <label htmlFor="settings-standard-lesson-length" className="block text-sm font-medium text-tx-secondary mb-1">Standard Lesson Length</label>
-          <p className="text-xs text-tx-muted mb-3">Used to show a minor's required hours as an equivalent lesson count in the Students list.</p>
+          <label htmlFor="settings-standard-lesson-length" className={WINDOW_LABEL}>Standard Lesson Length</label>
+          <p className="text-sm text-tx-muted mb-3">Used to show a minor's required hours as an equivalent lesson count in the Students list.</p>
           <div className="flex items-center gap-3">
             <NumberInput
               id="settings-standard-lesson-length"
@@ -698,7 +677,7 @@ const GeneralSettings: React.FC = () => {
               onValueChange={standardLessonLengthMinutes => setForm(f => ({ ...f, standardLessonLengthMinutes }))}
               parse={text => parseInt(text, 10) || 0}
               min="30" max="240" step="15"
-              className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+              className={`${WINDOW_FIELD} !w-24`}
             />
             <span className="text-sm text-tx-secondary">minutes</span>
             <div className="flex gap-2">
@@ -722,8 +701,8 @@ const GeneralSettings: React.FC = () => {
           <FloorError message={floorProblems.standardLessonLengthMinutes} />
         </div>
         <div>
-          <label htmlFor="settings-default-lesson-cost" className="block text-sm font-medium text-tx-secondary mb-1">Default Lesson Cost</label>
-          <p className="text-xs text-tx-muted mb-3">Prefills the cost field when booking a new lesson - still editable per lesson.</p>
+          <label htmlFor="settings-default-lesson-cost" className={WINDOW_LABEL}>Default Lesson Cost</label>
+          <p className="text-sm text-tx-muted mb-3">Prefills the cost field when booking a new lesson - still editable per lesson.</p>
           <div className="flex items-center gap-3">
             <span className="text-sm text-tx-secondary">$</span>
             <NumberInput
@@ -733,7 +712,7 @@ const GeneralSettings: React.FC = () => {
               onValueChange={defaultLessonCost => setForm(f => ({ ...f, defaultLessonCost }))}
               parse={text => parseFloat(text) || 0}
               min="0" step="0.01"
-              className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+              className={`${WINDOW_FIELD} !w-24`}
             />
             <div className="flex gap-2">
               {[75, 100, 150, 200].map(c => (
@@ -756,8 +735,8 @@ const GeneralSettings: React.FC = () => {
           <FloorError message={floorProblems.defaultLessonCost} />
         </div>
         <div>
-          <label htmlFor="settings-max-lessons-per-student-per-day" className="block text-sm font-medium text-tx-secondary mb-1">Max Lessons per Student per Day</label>
-          <p className="text-xs text-tx-muted mb-3">Limits how many lessons a single student can have booked on the same day. Applies to new bookings, edits, and reschedules.</p>
+          <label htmlFor="settings-max-lessons-per-student-per-day" className={WINDOW_LABEL}>Max Lessons per Student per Day</label>
+          <p className="text-sm text-tx-muted mb-3">Limits how many lessons a single student can have booked on the same day. Applies to new bookings, edits, and reschedules.</p>
           <div className="flex items-center gap-3">
             <NumberInput
               id="settings-max-lessons-per-student-per-day"
@@ -766,7 +745,7 @@ const GeneralSettings: React.FC = () => {
               onValueChange={maxLessonsPerStudentPerDay => setForm(f => ({ ...f, maxLessonsPerStudentPerDay }))}
               parse={text => parseInt(text, 10) || 0}
               min="1" max="10" step="1"
-              className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+              className={`${WINDOW_FIELD} !w-24`}
             />
             <span className="text-sm text-tx-secondary">lesson{form.maxLessonsPerStudentPerDay === 1 ? '' : 's'}</span>
             <div className="flex gap-2">
@@ -793,7 +772,7 @@ const GeneralSettings: React.FC = () => {
 
       {/* Driver Education */}
       <div className="border border-edge rounded-lg p-6 space-y-4">
-        <h3 className="text-sm font-semibold text-tx-secondary uppercase tracking-wide">Driver Education</h3>
+        <h3 className="text-sm font-semibold text-tx-secondary">Driver Education</h3>
         <div className="flex items-start gap-3">
           <input
             id="settings-enable-driver-education"
@@ -803,13 +782,13 @@ const GeneralSettings: React.FC = () => {
             className="mt-1 h-4 w-4 rounded border-edge-strong text-primary focus:ring-primary"
           />
           <div>
-            <label htmlFor="settings-enable-driver-education" className="block text-sm font-medium text-tx-secondary">Enable classroom driver education tracking</label>
-            <p className="text-xs text-tx-muted mt-1">Adds a Classroom nav page for scheduling classes and tracking attendance toward a DL 400B certificate. Off by default.</p>
+            <label htmlFor="settings-enable-driver-education" className={WINDOW_LABEL}>Enable classroom driver education tracking</label>
+            <p className="text-sm text-tx-muted mt-1">Adds a Classroom nav page for scheduling classes and tracking attendance toward a DL 400B certificate. Off by default.</p>
           </div>
         </div>
         <div>
-          <label htmlFor="settings-de-discount-amount" className="block text-sm font-medium text-tx-secondary mb-1">Driver Education Discount</label>
-          <p className="text-xs text-tx-muted mb-3">Automatically subtracted from each behind-the-wheel lesson's cost for a student who completed this school's own (internal) driver education.</p>
+          <label htmlFor="settings-de-discount-amount" className={WINDOW_LABEL}>Driver Education Discount</label>
+          <p className="text-sm text-tx-muted mb-3">Automatically subtracted from each behind-the-wheel lesson's cost for a student who completed this school's own (internal) driver education.</p>
           <div className="flex items-center gap-3">
             <span className="text-sm text-tx-secondary">$</span>
             <NumberInput
@@ -818,7 +797,7 @@ const GeneralSettings: React.FC = () => {
               onValueChange={deDiscountAmount => setForm(f => ({ ...f, deDiscountAmount }))}
               parse={text => parseFloat(text) || 0}
               min="0" step="0.01"
-              className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+              className={`${WINDOW_FIELD} !w-24`}
             />
             <span className="text-sm text-tx-secondary">off per lesson</span>
           </div>
@@ -827,10 +806,10 @@ const GeneralSettings: React.FC = () => {
 
       {/* Lesson Review & Cancellation Policy */}
       <div className="border border-edge rounded-lg p-6 space-y-4">
-        <h3 className="text-sm font-semibold text-tx-secondary uppercase tracking-wide">Lesson Review &amp; Cancellation Policy</h3>
+        <h3 className="text-sm font-semibold text-tx-secondary">Lesson Review &amp; Cancellation Policy</h3>
         <div>
           <span id="settings-lesson-completion-mode-label" className="block text-sm font-medium text-tx-secondary mb-1">Lesson Completion Mode</span>
-          <p className="text-xs text-tx-muted mb-3">
+          <p className="text-sm text-tx-muted mb-3">
             Manual: staff review and mark the outcome of each past lesson from the Review Queue. Auto: reserved for a future automated job
             &mdash; selecting it only saves the setting, nothing acts on it yet.
           </p>
@@ -853,8 +832,8 @@ const GeneralSettings: React.FC = () => {
           </div>
         </div>
         <div>
-          <label htmlFor="settings-cancellation-fee-amount" className="block text-sm font-medium text-tx-secondary mb-1">Cancellation / No-Show Fee</label>
-          <p className="text-xs text-tx-muted mb-3">Flagged on the student's record for a no-show or a cancellation inside the window below &mdash; never charged automatically or billed. $0 = no fee: no-shows and late cancellations flag nothing.</p>
+          <label htmlFor="settings-cancellation-fee-amount" className={WINDOW_LABEL}>Cancellation / No-Show Fee</label>
+          <p className="text-sm text-tx-muted mb-3">Flagged on the student's record for a no-show or a cancellation inside the window below &mdash; never charged automatically or billed. $0 = no fee: no-shows and late cancellations flag nothing.</p>
           <div className="flex items-center gap-3">
             <span className="text-sm text-tx-secondary">$</span>
             <NumberInput
@@ -864,7 +843,7 @@ const GeneralSettings: React.FC = () => {
               onValueChange={cancellationFeeAmount => setForm(f => ({ ...f, cancellationFeeAmount }))}
               parse={text => parseFloat(text) || 0}
               min="0" step="0.01"
-              className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+              className={`${WINDOW_FIELD} !w-24`}
             />
             <div className="flex gap-2">
               {[25, 50, 75, 100].map(c => (
@@ -885,13 +864,13 @@ const GeneralSettings: React.FC = () => {
             </div>
           </div>
           {form.cancellationFeeAmount === 0 && (
-            <p className="mt-2 text-xs text-tx-muted">No fee is saved: no-shows and late cancellations flag nothing. Enter an amount and Save to turn the fee on.</p>
+            <p className="mt-2 text-sm text-tx-muted">No fee is saved: no-shows and late cancellations flag nothing. Enter an amount and Save to turn the fee on.</p>
           )}
           <FloorError message={floorProblems.cancellationFeeAmount} />
         </div>
         <div>
-          <label htmlFor="settings-cancellation-fee-window-hours" className="block text-sm font-medium text-tx-secondary mb-1">Late Cancellation Window</label>
-          <p className="text-xs text-tx-muted mb-3">Cancelling within this many hours of the lesson's start flags the fee above. Cancelling earlier flags nothing. 0 hours = no late-cancellation fee (a no-show is still flagged unless the fee is $0).</p>
+          <label htmlFor="settings-cancellation-fee-window-hours" className={WINDOW_LABEL}>Late Cancellation Window</label>
+          <p className="text-sm text-tx-muted mb-3">Cancelling within this many hours of the lesson's start flags the fee above. Cancelling earlier flags nothing. 0 hours = no late-cancellation fee (a no-show is still flagged unless the fee is $0).</p>
           <div className="flex items-center gap-3">
             <NumberInput
               id="settings-cancellation-fee-window-hours"
@@ -900,7 +879,7 @@ const GeneralSettings: React.FC = () => {
               onValueChange={cancellationFeeWindowHours => setForm(f => ({ ...f, cancellationFeeWindowHours }))}
               parse={text => parseInt(text, 10) || 0}
               min="0" max="168" step="1"
-              className="w-28 px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+              className={`${WINDOW_FIELD} !w-24`}
             />
             <span className="text-sm text-tx-secondary">hours</span>
             <div className="flex gap-2">
@@ -925,7 +904,7 @@ const GeneralSettings: React.FC = () => {
         </div>
         <div>
           <span id="settings-cancellation-fee-payee-label" className="block text-sm font-medium text-tx-secondary mb-1">Who Collects the Fee</span>
-          <p className="text-xs text-tx-muted mb-3">
+          <p className="text-sm text-tx-muted mb-3">
             <span className="block">Instructor: The instructor whose lesson was missed keeps the fee. It is never counted as the school&apos;s money. Whoever teaches the student next is asked to collect it.</span>
             <span className="block">School: The school keeps the fee and records it as a payment.</span>
             <span className="block">Applies to new fees.</span>
@@ -1090,7 +1069,7 @@ const SchedulingSettings: React.FC = () => {
       <div className="space-y-6">
         {/* Default Lesson Duration */}
         <div className="border border-edge rounded-lg p-6">
-          <label htmlFor="lesson-duration" className="block text-base font-medium text-tx-primary mb-2">
+          <label htmlFor="lesson-duration" className={WINDOW_LABEL}>
             Default Lesson Duration
           </label>
           <p className="text-sm text-tx-muted mb-4">
@@ -1107,7 +1086,7 @@ const SchedulingSettings: React.FC = () => {
               max="240"
               step="30"
               autoComplete="nope"
-              className="w-32 px-4 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent"
+              className={`${WINDOW_FIELD} !w-32`}
             />
             <span className="text-tx-secondary">minutes</span>
             <span className="text-sm text-tx-muted">
@@ -1149,7 +1128,7 @@ const SchedulingSettings: React.FC = () => {
 
         {/* Buffer Time */}
         <div className="border border-edge rounded-lg p-6">
-          <label htmlFor="buffer-time" className="block text-base font-medium text-tx-primary mb-2">
+          <label htmlFor="buffer-time" className={WINDOW_LABEL}>
             Buffer Time Between Lessons
           </label>
           <p className="text-sm text-tx-muted mb-4">
@@ -1166,7 +1145,7 @@ const SchedulingSettings: React.FC = () => {
               max="60"
               step="15"
               autoComplete="nope"
-              className="w-32 px-4 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent"
+              className={`${WINDOW_FIELD} !w-32`}
             />
             <span className="text-tx-secondary">minutes</span>
           </div>
@@ -1205,7 +1184,7 @@ const SchedulingSettings: React.FC = () => {
 
         {/* Max Students Per Day */}
         <div className="border border-edge rounded-lg p-6">
-          <label htmlFor="max-students" className="block text-base font-medium text-tx-primary mb-2">
+          <label htmlFor="max-students" className={WINDOW_LABEL}>
             Default Max Students Per Instructor Per Day
           </label>
           <p className="text-sm text-tx-muted mb-4">
@@ -1221,7 +1200,7 @@ const SchedulingSettings: React.FC = () => {
               min="1"
               max="10"
               autoComplete="nope"
-              className="w-32 px-4 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent"
+              className={`${WINDOW_FIELD} !w-32`}
             />
             <span className="text-tx-secondary">students</span>
           </div>
@@ -1283,13 +1262,13 @@ const SchedulingSettings: React.FC = () => {
 
                   return (
                     <li key={i} className="flex items-center">
-                      <span className="inline-flex items-center justify-center h-6 w-6 rounded-full bg-accent-soft text-primary text-xs font-medium mr-3">
+                      <span className="inline-flex items-center justify-center h-6 w-6 rounded-full bg-accent-soft text-primary text-sm font-medium mr-3">
                         {i + 1}
                       </span>
                       <span className="font-medium">
                         {formatHr(startHr)}:{startMinute.toString().padStart(2, '0')} {formatAmPm(startHr)} - {formatHr(endHr)}:{endMinute.toString().padStart(2, '0')} {formatAmPm(endHr)}
                       </span>
-                      <span className="ml-2 text-xs text-primary">
+                      <span className="ml-2 text-sm text-primary">
                         ({defaultLessonDuration} min lesson)
                       </span>
                     </li>
@@ -1370,9 +1349,9 @@ const PowerModeSetting: React.FC = () => {
           <div className="flex-1">
             <div className="flex items-center">
               <h3 className="text-base font-medium text-tx-primary">Power User Mode</h3>
-              <span className="ml-2 inline-flex items-center rounded-full bg-purple-100 px-2.5 py-0.5 text-xs font-medium text-purple-800">
+              <StatusLabel tone="accent" className="ml-2">
                 BSV Blockchain
-              </span>
+              </StatusLabel>
             </div>
             <p className="mt-2 text-sm text-tx-muted">
               Show advanced BSV blockchain features throughout the application. When enabled, you'll see:
@@ -1430,7 +1409,7 @@ const PowerModeSetting: React.FC = () => {
 
         {/* Show current status */}
         <div className="mt-4 pt-4 border-t border-edge">
-          <p className="text-xs text-tx-muted">
+          <p className="text-sm text-tx-muted">
             Status: {powerModeEnabled ? (
               <span className="text-status-success-text font-medium">Power mode active - BSV features visible</span>
             ) : (
@@ -1464,11 +1443,11 @@ const FeaturesSettings: React.FC = () => {
 
       {/* Calendar Sync - Now Available! */}
       <div className="border border-status-success-border rounded-lg p-6 bg-status-success-bg">
-        <div className="flex items-center justify-between">
-          <div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1 basis-60">
             <h3 className="text-base font-medium text-tx-primary flex items-center gap-2">
               📅 Calendar Sync
-              <span className="text-xs bg-status-success-bg text-status-success-text px-2 py-0.5 rounded-full">Available</span>
+              <StatusLabel tone="success">Available</StatusLabel>
             </h3>
             <p className="mt-1 text-sm text-tx-secondary">
               Instructors can subscribe to their lesson calendar using any calendar app (Google Calendar, Apple Calendar, Outlook).
@@ -1619,22 +1598,22 @@ const BrandingSettings: React.FC = () => {
 
       {/* Logo */}
       <div className="border border-edge rounded-lg p-6 space-y-4">
-        <h3 className="text-sm font-semibold text-tx-secondary uppercase tracking-wide">Logo</h3>
+        <h3 className="text-sm font-semibold text-tx-secondary">Logo</h3>
         <div>
-          <label htmlFor="branding-logo-url" className="block text-sm font-medium text-tx-secondary mb-1">Logo URL</label>
-          <p className="text-xs text-tx-muted mb-3">Paste a URL to your logo image (PNG or SVG recommended, transparent background).</p>
+          <label htmlFor="branding-logo-url" className={WINDOW_LABEL}>Logo URL</label>
+          <p className="text-sm text-tx-muted mb-3">Paste a URL to your logo image (PNG or SVG recommended, transparent background).</p>
           <input
             id="branding-logo-url"
             type="url"
             value={form.logoUrl}
             onChange={set('logoUrl')}
             placeholder="https://yoursite.com/logo.png"
-            className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+            className={WINDOW_FIELD}
           />
         </div>
         {form.logoUrl && (
           <div className="mt-3 p-4 bg-surface2 rounded-lg border border-edge flex items-center gap-4">
-            <span className="text-xs text-tx-muted">Preview:</span>
+            <span className="text-sm text-tx-muted">Preview:</span>
             <img
               src={form.logoUrl}
               alt="Logo preview"
@@ -1647,21 +1626,21 @@ const BrandingSettings: React.FC = () => {
 
       {/* Brand Color */}
       <div className="border border-edge rounded-lg p-6 space-y-4">
-        <h3 className="text-sm font-semibold text-tx-secondary uppercase tracking-wide">Brand Color</h3>
+        <h3 className="text-sm font-semibold text-tx-secondary">Brand Color</h3>
 
         {/* Presets */}
         <div>
           <p className="text-sm text-tx-muted mb-3">
             The starting color for everyone at your school. Each person can pick their own in My look.
           </p>
-          <p className="text-xs text-tx-muted mb-3">Choose a preset or pick a custom color below.</p>
+          <p className="text-sm text-tx-muted mb-3">Choose a preset or pick a custom color below.</p>
           <div className="flex flex-wrap gap-2">
             {COLOR_PRESETS.map(p => (
               <button
                 key={p.name}
                 type="button"
                 onClick={() => setForm(f => ({ ...f, primaryColor: p.color }))}
-                className={`flex items-center gap-2 px-3 py-2 border rounded-lg text-xs font-medium transition-colors ${
+                className={`flex items-center gap-2 px-3 py-2 border rounded-lg text-sm font-medium transition-colors ${
                   form.primaryColor === p.color
                     ? 'border-primary bg-accent-soft text-primary'
                     : 'border-edge bg-surface text-tx-secondary hover:border-edge-strong'
@@ -1676,7 +1655,7 @@ const BrandingSettings: React.FC = () => {
 
         {/* Custom picker */}
         <div className="space-y-2 pt-2">
-          <label htmlFor="brand-color-picker" className="block text-sm font-medium text-tx-secondary">Custom</label>
+          <label htmlFor="brand-color-picker" className={WINDOW_LABEL}>Custom</label>
           <div className="flex items-center gap-3">
             <input
               id="brand-color-picker"
@@ -1698,7 +1677,7 @@ const BrandingSettings: React.FC = () => {
               maxLength={7}
               aria-invalid={!colorComplete}
               aria-describedby={colorComplete ? undefined : 'brand-color-hex-error'}
-              className="w-32 px-3 py-2 border border-edge-strong rounded-lg text-sm font-mono focus:ring-2 focus:ring-primary focus:border-transparent"
+              className={`${WINDOW_FIELD} !w-32 font-mono`}
             />
           </div>
           {!colorComplete && (

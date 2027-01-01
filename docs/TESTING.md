@@ -5087,6 +5087,24 @@ cd frontend && PGPASSWORD=<your local password> npx playwright test fees-part-2 
 2. Choose Check, "Mark paid". **Pass looks like:** the fee is gone and the credit is the same as before.
 3. Payments. **Pass looks like:** Collected and Check are higher by the fee, and the student's history calls it "No-show fee".
 
+### 2.181 The pieces (feat/shared-pieces)
+
+See `docs/ARCHITECTURE.md` §134.
+
+```
+cd frontend && npx vitest run onlySharedPieces sharedPieces Tabs FilterButton Button
+```
+
+- `onlySharedPieces`: reads every screen, and fails on text under 14px, a square button or field, capitals, a tab look of its own or a button by hand. What is still there stands in `STILL_THERE`, with a reason and a number that may only go down. If it fails, use the piece; don't add a line.
+- `Tabs`: the roles, the arrows, Home and End, and that only a click, Enter or Space opens one. `sharedPieces`: `ViewSwitch` looks the same and stays a group of pressed buttons. `FilterButton`: the pill, and the same date ranges as before.
+
+**By hand**, on a phone (390px) and a laptop, light and dark:
+1. Settings. **Pass looks like:** one black switch with words only. On a phone it fades out where there is more, scrolls sideways by itself, and the chosen tab is in sight.
+2. Press Tab until a tab has the focus line, then the right arrow. **Pass looks like:** the line moves, the page stays. Enter opens it.
+3. Instructors. **Pass looks like:** "Active" is blue on light blue, and "Independent Contractor" can be read in dark mode.
+4. Classroom, a class with students. **Pass looks like:** on a laptop "Remove" is on the screen; on a phone only the table scrolls sideways, not the page.
+5. Scheduling, an instructor, Time Off: request a day. **Pass looks like:** it is in the list, as before.
+
 ---
 
 ## 3. Known issues to route around

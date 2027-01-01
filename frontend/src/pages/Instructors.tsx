@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, Edit, Trash2, UserCheck, Calendar, TrendingUp, X, Mail, Phone, DollarSign, FileWarning, Clock, Briefcase, LayoutGrid, LayoutList } from 'lucide-react';
+import { Plus, Edit, Trash2, UserCheck, Calendar, TrendingUp, Mail, Phone, DollarSign, FileWarning, Clock, Briefcase } from 'lucide-react';
 import { instructorsApi, lessonsApi } from '@/api';
 import type { Instructor } from '@/types';
 import { InstructorModal } from '@/components/instructors/InstructorModal';
@@ -18,6 +18,9 @@ import { Ask } from '@/components/common/Ask';
 import { Button } from '@/components/common/Button';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
+import { StatusLabel, type StatusTone } from '@/components/common/StatusLabel';
+import { TableOrCards } from '@/components/common/TableOrCards';
+import { SearchField } from '@/components/common/SearchField';
 
 type StatusFilter = 'all' | 'active' | 'on_leave' | 'terminated';
 type ViewMode = 'table' | 'cards';
@@ -236,18 +239,8 @@ export const InstructorsPage: React.FC = () => {
     );
   });
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'active':
-        return 'bg-status-success-bg text-status-success-text';
-      case 'on_leave':
-        return 'bg-status-warning-bg text-status-warning-text';
-      case 'terminated':
-        return 'bg-status-danger-bg text-status-danger-text';
-      default:
-        return 'bg-surface2 text-tx-primary';
-    }
-  };
+  const getStatusTone = (status: string): StatusTone =>
+    status === 'active' ? 'success' : status === 'on_leave' ? 'warning' : status === 'terminated' ? 'danger' : 'neutral';
 
   const getEmploymentTypeLabel = (type: string) => {
     switch (type) {
@@ -260,30 +253,13 @@ export const InstructorsPage: React.FC = () => {
     }
   };
 
-  const getEmploymentTypeColor = (type: string) => {
-    switch (type) {
-      case 'w2_employee':
-        return 'bg-status-info-bg text-status-info-text';
-      case 'independent_contractor':
-        return 'bg-purple-50 text-purple-700';
-      default:
-        return 'bg-surface2 text-tx-secondary';
-    }
-  };
+  const getEmploymentTone = (type: string): StatusTone =>
+    type === 'w2_employee' ? 'info' : type === 'independent_contractor' ? 'terracotta' : 'neutral';
 
   // "Missing" gets the SAME danger weight as "Expired" - never silently
   // treated as compliant just because there's no date to compare against.
-  const getLicenseStatusColor = (status: LicenseStatus) => {
-    switch (status) {
-      case 'missing':
-      case 'expired':
-        return 'bg-status-danger-bg text-status-danger-text';
-      case 'expiring':
-        return 'bg-status-warning-bg text-status-warning-text';
-      case 'valid':
-        return 'bg-status-success-bg text-status-success-text';
-    }
-  };
+  const getLicenseTone = (status: LicenseStatus): StatusTone =>
+    status === 'valid' ? 'success' : status === 'expiring' ? 'warning' : 'danger';
 
   const getLicenseStatusLabel = (status: LicenseStatus) => {
     switch (status) {
@@ -308,24 +284,7 @@ export const InstructorsPage: React.FC = () => {
         actions={
           <>
             {/* View Toggle */}
-            <div className="flex items-center gap-1 rounded-lg border border-edge bg-surface p-1">
-              <button
-                type="button"
-                onClick={() => setViewMode('table')}
-                className={`p-2 rounded-md transition-colors ${viewMode === 'table' ? 'bg-primary/10 text-primary' : 'text-tx-muted hover:text-tx-secondary'}`}
-                title="Table view"
-              >
-                <LayoutList className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('cards')}
-                className={`p-2 rounded-md transition-colors ${viewMode === 'cards' ? 'bg-primary/10 text-primary' : 'text-tx-muted hover:text-tx-secondary'}`}
-                title="Card view"
-              >
-                <LayoutGrid className="h-4 w-4" />
-              </button>
-            </div>
+            <TableOrCards value={viewMode} onChange={setViewMode} />
             {canManageInstructors && (
               <Button
                 type="button"
@@ -366,9 +325,9 @@ export const InstructorsPage: React.FC = () => {
             <div className="p-2 bg-status-info-bg rounded-lg group-hover:brightness-95 transition-colors">
               <Calendar className="h-5 w-5 text-primary" />
             </div>
-            <span className="text-xs font-medium text-status-info-text bg-status-info-bg px-2 py-1 rounded-full">
+            <StatusLabel tone="info">
               {formatHours(stats.totalHoursThisMonth)} hrs
-            </span>
+            </StatusLabel>
           </div>
           <div className="mt-3">
             <p className="text-2xl font-bold text-tx-primary">{stats.totalLessonsThisMonth}</p>
@@ -386,9 +345,9 @@ export const InstructorsPage: React.FC = () => {
               <TrendingUp className="h-5 w-5 text-status-warning-text" />
             </div>
             {stats.topLessonCount > 0 && (
-              <span className="text-xs font-medium text-status-warning-text bg-status-warning-bg px-2 py-1 rounded-full">
+              <StatusLabel tone="warning">
                 {stats.topLessonCount} lessons
-              </span>
+              </StatusLabel>
             )}
           </div>
           <div className="mt-3">
@@ -425,27 +384,7 @@ export const InstructorsPage: React.FC = () => {
       </div>
 
       {/* Search */}
-      <div className="flex items-center rounded-xl border border-edge bg-surface px-4 py-3 shadow-sm focus-within:ring-2 focus-within:ring-primary focus-within:border-primary transition-all">
-        <Search className="h-5 w-5 text-tx-muted flex-shrink-0" />
-        <input
-          type="text"
-          placeholder="Search by name, email, or phone..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          autoComplete="nope"
-          className="ml-3 flex-1 border-none bg-transparent outline-none text-tx-primary placeholder-gray-400"
-        />
-        {searchTerm && (
-          <button
-            type="button"
-            onClick={() => setSearchTerm('')}
-            className="p-1 text-tx-muted hover:text-tx-secondary rounded-full hover:bg-surface2 transition-colors"
-            title="Clear search"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        )}
-      </div>
+      <SearchField value={searchTerm} onChange={setSearchTerm} placeholder="Search by name, email, or phone..." clearName="Clear search" />
 
       {/* Status Filter */}
       <div className="page-card flex items-center gap-3 p-4">
@@ -456,28 +395,24 @@ export const InstructorsPage: React.FC = () => {
             isActive={statusFilter === 'all'}
             onClick={() => setStatusFilter('all')}
             count={statusCounts.all}
-            variant="default"
           />
           <FilterButton
             label="Active"
             isActive={statusFilter === 'active'}
             onClick={() => setStatusFilter('active')}
             count={statusCounts.active}
-            variant="success"
           />
           <FilterButton
             label="On Leave"
             isActive={statusFilter === 'on_leave'}
             onClick={() => setStatusFilter('on_leave')}
             count={statusCounts.on_leave}
-            variant="warning"
           />
           <FilterButton
             label="Terminated"
             isActive={statusFilter === 'terminated'}
             onClick={() => setStatusFilter('terminated')}
             count={statusCounts.terminated}
-            variant="danger"
           />
         </div>
       </div>
@@ -529,37 +464,37 @@ export const InstructorsPage: React.FC = () => {
                 {/* Header - Avatar & Name */}
                 <div className="flex items-start justify-between mb-4">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-12 h-12 rounded-full bg-gradient-to-br from-purple-500 to-purple-600 flex items-center justify-center text-white font-bold text-lg flex-shrink-0">
+                    <div className="w-12 h-12 rounded-full bg-accent-soft flex items-center justify-center text-primary font-bold text-lg flex-shrink-0">
                       {instructor.fullName.split(' ').map(n => n[0]).join('').slice(0, 2)}
                     </div>
                     <div className="min-w-0">
                       <h3 className="font-semibold text-tx-primary truncate">{instructor.fullName}</h3>
-                      <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold capitalize ${getStatusColor(instructor.status)}`}>
+                      <StatusLabel tone={getStatusTone(instructor.status)} className="capitalize">
                         {instructor.status.replace('_', ' ')}
-                      </span>
+                      </StatusLabel>
                     </div>
                   </div>
                 </div>
 
                 {/* Employment & Rate */}
                 <div className="flex items-center gap-2 mb-3 flex-wrap">
-                  <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium ${getEmploymentTypeColor(instructor.employmentType)}`}>
+                  <StatusLabel tone={getEmploymentTone(instructor.employmentType)}>
                     <Briefcase className="h-3 w-3" />
                     {getEmploymentTypeLabel(instructor.employmentType)}
-                  </span>
+                  </StatusLabel>
                   {instructor.hourlyRate && (
-                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-surface2 text-tx-secondary">
+                    <StatusLabel tone="neutral">
                       <DollarSign className="h-3 w-3" />
                       {Number(instructor.hourlyRate).toFixed(2)}/hr
-                    </span>
+                    </StatusLabel>
                   )}
                   {(() => {
                     const licenseStatus = getInstructorLicenseStatus(instructor);
                     if (!licenseStatus || licenseStatus === 'valid') return null;
                     return (
-                      <span className={`inline-flex items-center px-2 py-1 rounded-md text-xs font-medium ${getLicenseStatusColor(licenseStatus)}`}>
+                      <StatusLabel tone={getLicenseTone(licenseStatus)}>
                         {getLicenseStatusLabel(licenseStatus)}
-                      </span>
+                      </StatusLabel>
                     );
                   })()}
                 </div>
@@ -624,27 +559,27 @@ export const InstructorsPage: React.FC = () => {
           <table className="min-w-full divide-y divide-edge">
             <thead className="bg-surface2">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
+                <th className="px-4 py-3 text-left text-sm font-medium text-tx-muted">
                   Instructor
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
+                <th className="px-4 py-3 text-left text-sm font-medium text-tx-muted">
                   Contact
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
+                <th className="px-4 py-3 text-left text-sm font-medium text-tx-muted">
                   Employment
                 </th>
                 {canManageInstructors && (
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
+                  <th className="px-4 py-3 text-left text-sm font-medium text-tx-muted">
                     Hourly Rate
                   </th>
                 )}
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
+                <th className="px-4 py-3 text-left text-sm font-medium text-tx-muted">
                   Status
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
+                <th className="px-4 py-3 text-left text-sm font-medium text-tx-muted">
                   License
                 </th>
-                <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-tx-muted">
+                <th className="px-4 py-3 text-right text-sm font-medium text-tx-muted">
                   Actions
                 </th>
               </tr>
@@ -686,9 +621,9 @@ export const InstructorsPage: React.FC = () => {
               ) : (
                 filteredInstructors?.map((instructor) => (
                   <tr key={instructor.id} className="hover:bg-surface2 transition-colors cursor-pointer" onClick={() => handleEdit(instructor)}>
-                    <td className="whitespace-nowrap px-6 py-4">
+                    <td className="whitespace-nowrap px-4 py-4">
                       <div className="flex items-center gap-3">
-                        <div className="h-10 w-10 rounded-full bg-gradient-to-br from-purple-500 to-purple-600 flex items-center justify-center text-white text-sm font-medium">
+                        <div className="h-10 w-10 rounded-full bg-accent-soft flex items-center justify-center text-primary text-sm font-medium">
                           {instructor.fullName.split(' ').map(n => n[0]).join('').slice(0, 2)}
                         </div>
                         <div>
@@ -696,7 +631,7 @@ export const InstructorsPage: React.FC = () => {
                           {/* hire_date is NOT NULL, but a missing value must
                               never crash the page - show nothing rather than throw. */}
                           {instructor.hireDate && (
-                            <div className="text-xs text-tx-muted flex items-center gap-1">
+                            <div className="text-sm text-tx-muted flex items-center gap-1">
                               <Clock className="h-3 w-3" />
                               Hired {parseLocalDate(toDateOnlyString(instructor.hireDate)).toLocaleDateString()}
                             </div>
@@ -704,7 +639,7 @@ export const InstructorsPage: React.FC = () => {
                         </div>
                       </div>
                     </td>
-                    <td className="px-6 py-4">
+                    <td className="px-4 py-4">
                       <div className="space-y-1">
                         <div className="flex items-center gap-2 text-sm text-tx-primary">
                           <Mail className="h-4 w-4 text-tx-muted" />
@@ -716,14 +651,14 @@ export const InstructorsPage: React.FC = () => {
                         </div>
                       </div>
                     </td>
-                    <td className="whitespace-nowrap px-6 py-4">
-                      <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium ${getEmploymentTypeColor(instructor.employmentType)}`}>
+                    <td className="whitespace-nowrap px-4 py-4">
+                      <StatusLabel tone={getEmploymentTone(instructor.employmentType)}>
                         <Briefcase className="h-3 w-3" />
                         {getEmploymentTypeLabel(instructor.employmentType)}
-                      </span>
+                      </StatusLabel>
                     </td>
                     {canManageInstructors && (
-                      <td className="whitespace-nowrap px-6 py-4">
+                      <td className="whitespace-nowrap px-4 py-4">
                         <div className="flex items-center gap-1">
                           <DollarSign className="h-4 w-4 text-tx-muted" />
                           <span className="text-sm font-medium text-tx-primary">
@@ -732,30 +667,26 @@ export const InstructorsPage: React.FC = () => {
                         </div>
                       </td>
                     )}
-                    <td className="whitespace-nowrap px-6 py-4">
-                      <span
-                        className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${getStatusColor(
-                          instructor.status
-                        )}`}
-                      >
+                    <td className="whitespace-nowrap px-4 py-4">
+                      <StatusLabel tone={getStatusTone(instructor.status)} className="capitalize">
                         {instructor.status.replace('_', ' ')}
-                      </span>
+                      </StatusLabel>
                     </td>
-                    <td className="whitespace-nowrap px-6 py-4">
+                    <td className="whitespace-nowrap px-4 py-4">
                       {(() => {
                         const licenseStatus = getInstructorLicenseStatus(instructor);
                         if (!licenseStatus) return null;
                         if (licenseStatus === 'valid') {
-                          return <span className="text-xs text-tx-muted">Valid</span>;
+                          return <span className="text-sm text-tx-muted">Valid</span>;
                         }
                         return (
-                          <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ${getLicenseStatusColor(licenseStatus)}`}>
+                          <StatusLabel tone={getLicenseTone(licenseStatus)}>
                             {getLicenseStatusLabel(licenseStatus)}
-                          </span>
+                          </StatusLabel>
                         );
                       })()}
                     </td>
-                    <td className="whitespace-nowrap px-6 py-4 text-right text-sm font-medium">
+                    <td className="whitespace-nowrap px-4 py-4 text-right text-sm font-medium">
                       <div className="flex justify-end gap-1">
                         <button
                           type="button"

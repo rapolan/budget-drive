@@ -3,6 +3,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Calendar, Copy, RefreshCw, Check, ExternalLink, ChevronDown, ChevronUp } from 'lucide-react';
 import { calendarFeedApi } from '@/api';
 import { Button } from '@/components/common/Button';
+import { StatusLabel } from '@/components/common/StatusLabel';
+import { WINDOW_FIELD } from '@/components/common/windowLook';
 
 interface CalendarFeedSettingsProps {
   instructorId: string;
@@ -56,13 +58,13 @@ export const CalendarFeedSettings: React.FC<CalendarFeedSettingsProps> = ({
     <button
       type="button"
       onClick={() => setExpanded(!expanded)}
-      className="w-full flex items-center justify-between p-3 bg-status-info-bg rounded-lg border border-status-info-border hover:brightness-95 transition-colors"
+      className="w-full flex items-center justify-between min-h-[48px] px-3.5 py-2 bg-status-info-bg rounded-2xl border border-status-info-border hover:brightness-95 transition-colors"
     >
       <div className="flex items-center gap-2">
         <Calendar className="h-5 w-5 text-primary" />
         <span className="font-semibold text-tx-primary">Calendar Sync</span>
         {hasCalendarFeed && (
-          <span className="text-xs bg-status-success-bg text-status-success-text px-2 py-0.5 rounded-full">Active</span>
+          <StatusLabel tone="success">Active</StatusLabel>
         )}
       </div>
       {expanded ? (
@@ -103,17 +105,13 @@ export const CalendarFeedSettings: React.FC<CalendarFeedSettingsProps> = ({
                   readOnly
                   value={feedUrl}
                   title="Calendar feed URL"
-                  className="min-w-0 flex-1 px-3 py-2 text-base sm:text-sm bg-surface border border-edge-strong rounded-lg font-mono text-tx-secondary truncate"
+                  className={`${WINDOW_FIELD} min-w-0 flex-1 truncate font-mono !text-tx-secondary`}
                 />
-                <button
+                <Button
                   type="button"
                   onClick={copyToClipboard}
                   title="Copy URL to clipboard"
-                  className={`min-h-[44px] min-w-[44px] justify-center px-3 py-2 rounded-full transition-all flex items-center gap-1 ${
-                    copied
-                      ? 'bg-status-success-strong text-on-status-success-strong'
-                      : 'bg-action text-on-action hover:opacity-90'
-                  }`}
+                  className="min-w-[44px] shrink-0"
                 >
                   {copied ? (
                     <>
@@ -126,28 +124,26 @@ export const CalendarFeedSettings: React.FC<CalendarFeedSettingsProps> = ({
                       <span className="hidden sm:inline">Copy</span>
                     </>
                   )}
-                </button>
+                </Button>
               </div>
 
               {/* Action buttons */}
               <div className="flex flex-wrap gap-3 mb-3">
-                <button
-                  type="button"
+                <Button
+                  variant="ghost" size="sm" className="!text-primary"
                   onClick={() => setShowInstructions(!showInstructions)}
-                  className="text-sm text-primary hover:brightness-75 flex min-h-[44px] items-center gap-1"
                 >
                   <ExternalLink className="h-4 w-4" />
                   {showInstructions ? 'Hide' : 'Show'} Setup Instructions
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  variant="ghost" size="sm"
                   onClick={() => regenerateMutation.mutate()}
                   disabled={regenerateMutation.isPending}
-                  className="text-sm text-tx-secondary hover:text-tx-primary flex min-h-[44px] items-center gap-1"
                 >
                   <RefreshCw className={`h-4 w-4 ${regenerateMutation.isPending ? 'animate-spin' : ''}`} />
                   Regenerate URL
-                </button>
+                </Button>
               </div>
 
               {/* Instructions */}
@@ -178,7 +174,7 @@ export const CalendarFeedSettings: React.FC<CalendarFeedSettingsProps> = ({
                     </p>
                   </div>
                   <div className="pt-2 border-t border-edge">
-                    <p className="text-xs text-tx-muted">
+                    <p className="text-sm text-tx-muted">
                       💡 <strong>Tip:</strong> Calendar apps refresh subscribed calendars periodically (usually every 15-60 minutes).
                       New lessons will appear automatically after the next refresh.
                     </p>

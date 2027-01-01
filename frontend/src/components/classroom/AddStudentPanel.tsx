@@ -9,6 +9,7 @@ import { Button } from '@/components/common/Button';
 import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
 import { WINDOW_FIELD } from '@/components/common/windowLook';
 import { useSendOnce } from '@/hooks/useSendOnce';
+import { FilterButton } from '@/components/common/FilterButton';
 
 interface AddStudentPanelProps {
   cohort: DeCohort;
@@ -73,21 +74,9 @@ export const AddStudentPanel: React.FC<AddStudentPanelProps> = ({ cohort, onClos
             : `${remainingSpots} spot${remainingSpots === 1 ? '' : 's'} remaining (${cohort.enrolledCount}/${cohort.capacity}).`}
         </p>
 
-        <div className="flex gap-1 border-b border-edge mb-4">
-          <button
-            type="button"
-            className="min-h-11 px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors border-primary text-primary"
-          >
-            Existing student
-          </button>
-          <button
-            type="button"
-            onClick={onSwitchToNewStudent}
-            disabled={isFull || saving}
-            className="min-h-11 px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors border-transparent text-tx-secondary hover:text-tx-primary disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            New student
-          </button>
+        <div role="group" aria-label="Who" className="mb-4 flex flex-wrap gap-2">
+          <FilterButton label="Existing student" isActive onClick={() => undefined} />
+          <Button variant="secondary" onClick={onSwitchToNewStudent} disabled={isFull || saving}>New student</Button>
         </div>
 
         <input

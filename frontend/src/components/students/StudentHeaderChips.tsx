@@ -1,11 +1,12 @@
 import React from 'react';
 import { Wallet } from 'lucide-react';
 import type { StudentBalance, StudentLifecycleStatus } from '@/types';
-import { LIFECYCLE_CHIP_CLASSES, lifecycleInfo } from '@/utils/studentLifecycle';
+import { StatusLabel } from '@/components/common/StatusLabel';
+import { lifecycleInfo } from '@/utils/studentLifecycle';
 import { balanceChip, type BalanceChipTone } from '@/utils/balanceText';
 
 const chipBase =
-  'inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold leading-none';
+  'inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 text-sm font-semibold leading-none';
 
 /**
  * The record header's status chip: Active / Dropped / Completed / Archived,
@@ -17,9 +18,9 @@ export const LifecycleStatusChip: React.FC<{ status: StudentLifecycleStatus | un
   if (!status) return null;
   const { label, tone } = lifecycleInfo(status);
   return (
-    <span className={`${chipBase} ${LIFECYCLE_CHIP_CLASSES[tone]}`} data-testid="lifecycle-status-chip" data-tone={tone}>
+    <StatusLabel tone={tone === 'default' ? 'neutral' : tone === 'info' ? 'accent' : tone} data-testid="lifecycle-status-chip" data-tone={tone}>
       {label}
-    </span>
+    </StatusLabel>
   );
 };
 

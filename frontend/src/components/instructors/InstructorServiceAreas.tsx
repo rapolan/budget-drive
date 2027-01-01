@@ -128,20 +128,19 @@ export const InstructorServiceAreas: React.FC<InstructorServiceAreasProps> = ({
             className={WINDOW_FIELD}
           />
           {inputError && (
-            <p className="mt-1 text-xs text-status-danger-text flex items-center gap-1">
+            <p className="mt-1 text-sm text-status-danger-text flex items-center gap-1">
               <AlertCircle className="h-3 w-3" />
               {inputError}
             </p>
           )}
         </div>
-        <button
-          type="button"
+        <Button
+          variant="secondary" className="!min-h-[48px]"
           onClick={handleAddZip}
-          className="flex min-h-[48px] items-center gap-1 rounded-2xl border border-edge-strong px-3 py-2 text-sm font-medium text-tx-secondary hover:bg-surface2 transition-colors"
         >
           <Plus className="h-4 w-4" />
           Add
-        </button>
+        </Button>
       </div>
 
       <div className="mt-3 flex items-center gap-3">

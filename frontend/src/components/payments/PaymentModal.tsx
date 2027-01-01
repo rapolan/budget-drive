@@ -17,6 +17,7 @@ import { useFormDialog } from '@/hooks/useFormDialog';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import { isChanged } from '@/utils/formChanges';
 import { studentName } from '@/utils/studentCards';
+import { pillLook } from '@/components/common/pieceLook';
 
 interface PaymentModalProps {
   isOpen: boolean;
@@ -459,11 +460,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                   type="button"
                   aria-pressed={selected}
                   onClick={() => handleQuickAmount(chip.amount)}
-                  className={`min-h-11 px-3 py-1.5 text-sm font-medium rounded-full border transition-colors ${
-                    selected
-                      ? 'bg-accent-soft text-primary border-primary'
-                      : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary/60'
-                  }`}
+                  className={pillLook(selected)}
                 >
                   {chip.label} · {formatMoney(chip.amount)}
                 </button>
@@ -473,7 +470,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
               type="button"
               aria-pressed={chips.every((c) => c.amount !== formData.amount)}
               onClick={() => amountInputRef.current?.focus()}
-              className="min-h-11 px-3 py-1.5 text-sm font-medium rounded-full border border-dashed border-edge-strong text-tx-secondary hover:border-primary/60 transition-colors"
+              className={`${pillLook(false)} border-dashed`}
             >
               Custom amount
             </button>
@@ -494,11 +491,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                   type="button"
                   aria-pressed={selected}
                   onClick={() => handleMethodSelect(chip.value)}
-                  className={`min-h-11 px-3 py-1.5 text-sm font-medium rounded-full border transition-colors ${
-                    selected
-                      ? 'bg-accent-soft text-primary border-primary'
-                      : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary/60'
-                  }`}
+                  className={pillLook(selected)}
                 >
                   {chip.label}
                 </button>
@@ -513,11 +506,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                 type="button"
                 aria-pressed={formData.paymentMethod === 'bsv'}
                 onClick={() => handleMethodSelect('bsv')}
-                className={`min-h-11 px-3 py-1.5 text-sm font-medium rounded-full border transition-colors ${
-                  formData.paymentMethod === 'bsv'
-                    ? 'bg-accent-soft text-primary border-primary'
-                    : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary/60'
-                }`}
+                className={pillLook(formData.paymentMethod === 'bsv')}
               >
                 BSV
               </button>
@@ -527,11 +516,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                 type="button"
                 aria-pressed={formData.paymentMethod === 'mnee'}
                 onClick={() => handleMethodSelect('mnee')}
-                className={`min-h-11 px-3 py-1.5 text-sm font-medium rounded-full border transition-colors ${
-                  formData.paymentMethod === 'mnee'
-                    ? 'bg-accent-soft text-primary border-primary'
-                    : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary/60'
-                }`}
+                className={pillLook(formData.paymentMethod === 'mnee')}
               >
                 MNEE
               </button>

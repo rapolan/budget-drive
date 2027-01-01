@@ -221,7 +221,7 @@ describe('Settings > Branding', () => {
     haveSession(ANA);
     openApp('/settings');
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Branding' }));
+    await user.click(await screen.findByRole('tab', { name: 'Branding' }));
     expect(
       screen.getByText('The starting color for everyone at your school. Each person can pick their own in My look.')
     ).toBeInTheDocument();

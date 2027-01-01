@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { DollarSign, Search, Plus, Check, X, LayoutGrid, LayoutList, Mail, Phone, History, ArrowUpDown, ArrowUp, ArrowDown, Users, TrendingUp, Download, Wallet } from 'lucide-react';
+import { DollarSign, Plus, Check, X, Mail, Phone, History, ArrowUpDown, ArrowUp, ArrowDown, Users, TrendingUp, Download, Wallet } from 'lucide-react';
 import { studentsApi, paymentsApi } from '@/api';
 import { PaymentModal, PaymentHistoryModal, PaymentPeriodSummaryPanel, WhoOwesYouList, CreditsToRefundList, PaymentRowActionsSheet } from '@/components/payments';
 import type { Student, WhoOwesYouRow } from '@/types';
@@ -18,6 +18,11 @@ import { formatMoney } from '@/utils/moneyFormat';
 import { resolvePaymentPeriod } from '@/utils/paymentPeriod';
 import { getCloseOutLabel } from '@/utils/studentStatus';
 import { Button } from '@/components/common/Button';
+import { StatusLabel, type StatusTone } from '@/components/common/StatusLabel';
+import { TableOrCards } from '@/components/common/TableOrCards';
+import { SearchField } from '@/components/common/SearchField';
+import { FilterSelect } from '@/components/common/FilterSelect';
+import { FilterButton } from '@/components/common/FilterButton';
 
 type ViewMode = 'table' | 'cards';
 const isViewMode = (v: string): v is ViewMode => v === 'table' || v === 'cards';
@@ -394,18 +399,8 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
   const netCollectedLastMonth = lastMonthSummary?.net ?? 0;
   const collectedDiffVsLastMonth = netCollectedThisMonth - netCollectedLastMonth;
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'paid':
-        return 'bg-status-success-bg text-status-success-text';
-      case 'partial':
-        return 'bg-status-warning-bg text-status-warning-text';
-      case 'unpaid':
-        return 'bg-status-danger-bg text-status-danger-text';
-      default:
-        return 'bg-surface2 text-tx-primary';
-    }
-  };
+  const getStatusTone = (status: string): StatusTone =>
+    status === 'paid' ? 'success' : status === 'partial' ? 'warning' : status === 'unpaid' ? 'danger' : 'neutral';
 
   // 'written_off' (§67) reads as words, not the raw code.
   const getStatusLabel = (status: string) => (status === 'written_off' ? 'Written off' : status);
@@ -515,38 +510,16 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
         actions={
           <>
             {/* View Toggle */}
-            <div className="flex items-center gap-1 rounded-lg border border-edge bg-surface p-1">
-              <button
-                type="button"
-                onClick={() => setViewMode('table')}
-                className={`p-2 rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-primary ${viewMode === 'table' ? 'bg-primary/10 text-primary' : 'text-tx-muted hover:text-tx-secondary'}`}
-                title="Table view"
-                aria-label="Table view"
-                aria-pressed={viewMode === 'table'}
-              >
-                <LayoutList className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('cards')}
-                className={`p-2 rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-primary ${viewMode === 'cards' ? 'bg-primary/10 text-primary' : 'text-tx-muted hover:text-tx-secondary'}`}
-                title="Card view"
-                aria-label="Card view"
-                aria-pressed={viewMode === 'cards'}
-              >
-                <LayoutGrid className="h-4 w-4" />
-              </button>
-            </div>
-            <button
-              type="button"
+            <TableOrCards value={viewMode} onChange={setViewMode} />
+            <Button
+              variant="secondary"
               onClick={handleExportCsv}
               disabled={!canExport}
-              className="flex items-center justify-center rounded-lg border border-edge-strong bg-surface px-4 py-2 text-tx-secondary enabled:hover:bg-surface2 enabled:hover:scale-105 enabled:active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 transition-all"
               title="Export payments for the selected period as CSV"
             >
-              <Download className="mr-2 h-5 w-5 flex-shrink-0" />
+              <Download className="h-5 w-5 flex-shrink-0" />
               Export CSV
-            </button>
+            </Button>
             <Button
               type="button"
               onClick={() => {
@@ -614,7 +587,7 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
                 earlier month) always counts here, in the month it was
                 REFUNDED, matching getPaymentPeriodSummary's own rule. */}
             {thisMonthSummary && (
-              <p className="text-xs text-tx-muted mt-0.5">
+              <p className="text-sm text-tx-muted mt-0.5">
                 {formatMoney(thisMonthSummary.collected.amount)} collected, {formatMoney(thisMonthSummary.refunded.amount)} refunded
               </p>
             )}
@@ -623,7 +596,7 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
                 rotated 180deg when negative, success/danger token pair).
                 Compares NET to NET, not gross collected - see the
                 comment on netCollectedThisMonth's own declaration. */}
-            <p className={`flex items-center text-xs font-medium mt-1 ${
+            <p className={`flex items-center text-sm font-medium mt-1 ${
               collectedDiffVsLastMonth >= 0 ? 'text-status-success-text' : 'text-status-danger-text'
             }`}>
               <TrendingUp className={`h-3 w-3 mr-1 ${collectedDiffVsLastMonth < 0 ? 'rotate-180' : ''}`} />
@@ -649,55 +622,28 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
       <div className="page-card p-4">
         <div className="grid gap-4 sm:grid-cols-2">
           {/* Search - also matches phone number, digits-only (item 6) */}
-          <div className="flex items-center rounded-md border border-edge-strong bg-surface px-4 py-2">
-            <Search className="h-5 w-5 text-tx-muted" />
-            <input
-              type="text"
-              placeholder="Search by name, email, or phone..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              autoComplete="nope"
-              className="ml-2 flex-1 border-none bg-transparent outline-none"
-            />
-          </div>
+          <SearchField value={searchTerm} onChange={setSearchTerm} placeholder="Search by name, email, or phone..." />
 
           {/* Status Filter */}
-          <select
+          <FilterSelect
+            label="Filter by payment status"
             value={filterStatus}
-            onChange={(e) => setFilterStatus(e.target.value as any)}
-            title="Filter by payment status"
-            aria-label="Filter by payment status"
-            className="rounded-md border border-edge-strong px-4 py-2 focus:border-primary focus:outline-none"
-          >
-            <option value="all">All Statuses</option>
-            <option value="paid">Paid in Full</option>
-            <option value="partial">Partial Payment</option>
-            <option value="unpaid">Unpaid</option>
-          </select>
+            onChange={setFilterStatus}
+            className="!max-w-none"
+            options={[['all', 'All Statuses'], ['paid', 'Paid in Full'], ['partial', 'Partial Payment'], ['unpaid', 'Unpaid']]}
+          />
         </div>
 
         {/* Filter chips (item 5) - combine with search/status above.
             Sorting itself moved to click-to-sort column headers below
             (item 4), replacing the old sort dropdown. */}
-        <div className="mt-3 flex items-center gap-2">
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           {([
             { value: 'all', label: 'All' },
             { value: 'owes', label: 'Owes money' },
             { value: 'credit', label: 'Has credit' },
           ] as const).map((chip) => (
-            <button
-              key={chip.value}
-              type="button"
-              onClick={() => setBalanceFilter(chip.value)}
-              aria-pressed={balanceFilter === chip.value}
-              className={`rounded-full border px-3 py-1.5 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 ${
-                balanceFilter === chip.value
-                  ? 'border-primary bg-primary/10 text-primary'
-                  : 'border-edge-strong text-tx-secondary hover:bg-surface2'
-              }`}
-            >
-              {chip.label}
-            </button>
+            <FilterButton key={chip.value} label={chip.label} isActive={balanceFilter === chip.value} onClick={() => setBalanceFilter(chip.value)} />
           ))}
         </div>
       </div>
@@ -742,14 +688,12 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
                       <div className="min-w-0">
                         <h3 className="font-semibold text-tx-primary truncate">{student.fullName}</h3>
                         {getCloseOutLabel(student) && (
-                          <p className="text-xs text-tx-muted truncate">{getCloseOutLabel(student)}</p>
+                          <p className="text-sm text-tx-muted truncate">{getCloseOutLabel(student)}</p>
                         )}
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold capitalize ${getStatusBadge(payment.status)}`}
-                        >
+                        <StatusLabel tone={getStatusTone(payment.status)} className="capitalize">
                           {getStatusIcon(payment.status)}
                           {getStatusLabel(payment.status)}
-                        </span>
+                        </StatusLabel>
                       </div>
                     </div>
                   </div>
@@ -775,15 +719,15 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
                   {/* Payment Details */}
                   <div className="grid grid-cols-3 gap-2 mb-4 text-center">
                     <div className="bg-surface2 rounded-lg p-2">
-                      <div className="text-xs text-tx-muted">Total Due</div>
+                      <div className="text-sm text-tx-muted">Total Due</div>
                       <div className="text-sm font-semibold text-tx-primary">{formatMoney(payment.totalDue)}</div>
                     </div>
                     <div className="bg-status-success-bg rounded-lg p-2">
-                      <div className="text-xs text-tx-muted">Paid</div>
+                      <div className="text-sm text-tx-muted">Paid</div>
                       <div className="text-sm font-semibold text-status-success-text">{formatMoney(payment.paid)}</div>
                     </div>
                     <div className={`rounded-lg p-2 ${payment.balance > 0 ? 'bg-status-danger-bg' : 'bg-status-success-bg'}`}>
-                      <div className="text-xs text-tx-muted">Balance</div>
+                      <div className="text-sm text-tx-muted">Balance</div>
                       <div className={`text-sm font-semibold ${payment.balance > 0 ? 'text-status-danger-text' : 'text-status-success-text'}`}>
                         {formatMoney(payment.balance)}
                       </div>
@@ -833,18 +777,17 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
                       <Plus className="h-4 w-4" />
                       Add Payment
                     </Button>
-                    <button
-                      type="button"
+                    <Button
+                      variant="ghost" className="!w-11 shrink-0 !px-0"
                       onClick={() => {
                         setSelectedStudent(student);
                         setIsHistoryModalOpen(true);
                       }}
-                      className="p-2 text-tx-secondary hover:text-primary hover:bg-status-info-bg rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-primary"
                       title="View History"
                       aria-label={`View payment history for ${student.fullName}`}
                     >
                       <History className="h-4 w-4" />
-                    </button>
+                    </Button>
                   </div>
                 </div>
               );
@@ -881,35 +824,35 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
                 <th
                   scope="col"
                   aria-sort={sortColumn === 'name' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
-                  className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted"
+                  className="px-6 py-3 text-left text-sm font-medium text-tx-muted"
                 >
                   <button
                     type="button"
                     onClick={() => handleSort('name')}
-                    className="flex items-center gap-1 hover:text-tx-secondary focus:outline-none focus:ring-2 focus:ring-primary rounded"
+                    className="flex items-center gap-1 hover:text-tx-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-full min-h-[44px]"
                   >
                     Student
                     <SortIcon column="name" />
                   </button>
                 </th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
+                <th scope="col" className="px-6 py-3 text-left text-sm font-medium text-tx-muted">
                   Contact
                 </th>
-                <th scope="col" className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-tx-muted">
+                <th scope="col" className="px-6 py-3 text-right text-sm font-medium text-tx-muted">
                   Total Due
                 </th>
-                <th scope="col" className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-tx-muted">
+                <th scope="col" className="px-6 py-3 text-right text-sm font-medium text-tx-muted">
                   Paid
                 </th>
                 <th
                   scope="col"
                   aria-sort={sortColumn === 'balance' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
-                  className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-tx-muted"
+                  className="px-6 py-3 text-right text-sm font-medium text-tx-muted"
                 >
                   <button
                     type="button"
                     onClick={() => handleSort('balance')}
-                    className="flex items-center gap-1 ml-auto hover:text-tx-secondary focus:outline-none focus:ring-2 focus:ring-primary rounded"
+                    className="flex items-center gap-1 ml-auto hover:text-tx-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-full min-h-[44px]"
                   >
                     Balance
                     <SortIcon column="balance" />
@@ -918,12 +861,12 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
                 <th
                   scope="col"
                   aria-sort={sortColumn === 'credit' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
-                  className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-tx-muted"
+                  className="px-6 py-3 text-right text-sm font-medium text-tx-muted"
                 >
                   <button
                     type="button"
                     onClick={() => handleSort('credit')}
-                    className="flex items-center gap-1 ml-auto hover:text-tx-secondary focus:outline-none focus:ring-2 focus:ring-primary rounded"
+                    className="flex items-center gap-1 ml-auto hover:text-tx-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-full min-h-[44px]"
                   >
                     Credit on account
                     <SortIcon column="credit" />
@@ -940,18 +883,18 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
                 <th
                   scope="col"
                   aria-sort={sortColumn === 'lastPayment' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
-                  className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-tx-muted"
+                  className="px-6 py-3 text-right text-sm font-medium text-tx-muted"
                 >
                   <button
                     type="button"
                     onClick={() => handleSort('lastPayment')}
-                    className="flex items-center gap-1 ml-auto hover:text-tx-secondary focus:outline-none focus:ring-2 focus:ring-primary rounded"
+                    className="flex items-center gap-1 ml-auto hover:text-tx-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-full min-h-[44px]"
                   >
                     Last payment
                     <SortIcon column="lastPayment" />
                   </button>
                 </th>
-                <th scope="col" className="px-6 py-3 text-center text-xs font-medium uppercase tracking-wider text-tx-muted">
+                <th scope="col" className="px-6 py-3 text-center text-sm font-medium text-tx-muted">
                   Status
                 </th>
               </tr>
@@ -984,16 +927,16 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
                           {student.fullName}
                         </div>
                         {getCloseOutLabel(student) && (
-                          <div className="text-xs text-tx-muted">{getCloseOutLabel(student)}</div>
+                          <div className="text-sm text-tx-muted">{getCloseOutLabel(student)}</div>
                         )}
                         {/* Row actions - under the student name, hover-
                             reveal on desktop / always-visible on touch,
                             matching Students.tsx/Lessons.tsx exactly.
-                            min-h-[28px] is unconditional so a hovered row
+                            min-h-[44px] is unconditional so a hovered row
                             never reflows its neighbors. */}
-                        <div className="min-h-[28px] flex items-center gap-1 mt-1 opacity-100 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100">
-                          <button
-                            type="button"
+                        <div className="min-h-[44px] -ml-3 flex items-center opacity-100 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100">
+                          <Button
+                            variant="ghost" className="!w-11 shrink-0 !px-0 !text-primary"
                             onClick={(e) => {
                               e.stopPropagation();
                               setSelectedStudent(student);
@@ -1001,12 +944,11 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
                             }}
                             aria-label={`Add payment for ${student.fullName}`}
                             title="Add payment"
-                            className="p-1.5 text-primary hover:brightness-75 hover:bg-status-info-bg rounded-lg transition-all hover:scale-110"
                           >
                             <Plus className="h-4 w-4" />
-                          </button>
-                          <button
-                            type="button"
+                          </Button>
+                          <Button
+                            variant="ghost" className="!w-11 shrink-0 !px-0"
                             onClick={(e) => {
                               e.stopPropagation();
                               setSelectedStudent(student);
@@ -1014,10 +956,9 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
                             }}
                             aria-label={`View payment history for ${student.fullName}`}
                             title="View history"
-                            className="p-1.5 text-tx-secondary hover:brightness-75 hover:bg-status-info-bg rounded-lg transition-all hover:scale-110"
                           >
                             <History className="h-4 w-4" />
-                          </button>
+                          </Button>
                         </div>
                       </td>
                       <td className="whitespace-nowrap px-6 py-4">
@@ -1054,21 +995,17 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
                         {lastPayment ? (
                           <>
                             <div className="text-sm font-medium text-tx-primary">{formatMoney(lastPayment.amount)}</div>
-                            <div className="text-xs text-tx-muted">{formatInstantDateInTenantZone(lastPayment.date, schoolTimezone)}</div>
+                            <div className="text-sm text-tx-muted">{formatInstantDateInTenantZone(lastPayment.date, schoolTimezone)}</div>
                           </>
                         ) : (
                           <div className="text-sm text-tx-muted">—</div>
                         )}
                       </td>
                       <td className="whitespace-nowrap px-6 py-4 text-center">
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${getStatusBadge(
-                            payment.status
-                          )}`}
-                        >
+                        <StatusLabel tone={getStatusTone(payment.status)} className="capitalize">
                           {getStatusIcon(payment.status)}
                           {getStatusLabel(payment.status)}
-                        </span>
+                        </StatusLabel>
                       </td>
                     </tr>
                   );
@@ -1109,37 +1046,36 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
                   <div className="min-w-0">
                     <div className="text-sm font-medium text-tx-primary truncate">{student.fullName}</div>
                     {getCloseOutLabel(student) && (
-                      <div className="text-xs text-tx-muted truncate">{getCloseOutLabel(student)}</div>
+                      <div className="text-sm text-tx-muted truncate">{getCloseOutLabel(student)}</div>
                     )}
-                    <div className="text-xs text-tx-muted truncate">{student.email || student.phone || '—'}</div>
+                    <div className="text-sm text-tx-muted truncate">{student.email || student.phone || '—'}</div>
                   </div>
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost" className="!w-11 shrink-0 !px-0"
                     onClick={(e) => {
                       e.stopPropagation();
                       setActionsSheetStudent(student);
                     }}
                     aria-label={`Actions for ${student.fullName}`}
                     title="Actions"
-                    className="flex-shrink-0 p-1.5 text-tx-secondary hover:bg-status-info-bg hover:text-primary rounded-lg transition-colors"
                   >
                     <History className="h-4 w-4" />
-                  </button>
+                  </Button>
                 </div>
 
                 <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
                   <div>
-                    <div className="text-xs text-tx-muted">Balance</div>
+                    <div className="text-sm text-tx-muted">Balance</div>
                     <div className={`font-medium ${payment.balance > 0 ? 'text-status-danger-text' : 'text-status-success-text'}`}>
                       {formatMoney(payment.balance)}
                     </div>
                   </div>
                   <div>
-                    <div className="text-xs text-tx-muted">Credit on account</div>
+                    <div className="text-sm text-tx-muted">Credit on account</div>
                     <div className="font-medium text-primary">{payment.credit > 0 ? formatMoney(payment.credit) : '—'}</div>
                   </div>
                   <div>
-                    <div className="text-xs text-tx-muted">Last payment</div>
+                    <div className="text-sm text-tx-muted">Last payment</div>
                     <div className="font-medium text-tx-primary">
                       {lastPayment
                         ? `${formatMoney(lastPayment.amount)} · ${formatInstantDateInTenantZone(lastPayment.date, schoolTimezone)}`
@@ -1147,13 +1083,11 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
                     </div>
                   </div>
                   <div>
-                    <div className="text-xs text-tx-muted">Status</div>
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold capitalize ${getStatusBadge(payment.status)}`}
-                    >
+                    <div className="text-sm text-tx-muted">Status</div>
+                    <StatusLabel tone={getStatusTone(payment.status)} className="capitalize">
                       {getStatusIcon(payment.status)}
                       {getStatusLabel(payment.status)}
-                    </span>
+                    </StatusLabel>
                   </div>
                 </div>
               </div>

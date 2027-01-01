@@ -42,9 +42,9 @@ export const NeedsYou: React.FC<NeedsYouProps> = ({ data: { rows, loading, faile
                 >
                   <div className="min-w-0">
                     <p className="text-[15px] font-semibold leading-snug text-tx-primary">{row.title}</p>
-                    {row.detail && <p className="truncate text-[13px] text-tx-secondary" title={row.detail}>{row.detail}</p>}
+                    {row.detail && <p className="truncate text-sm text-tx-secondary" title={row.detail}>{row.detail}</p>}
                     {row.dismissId && dismiss.isError && (
-                      <p role="alert" className="text-[13px] text-status-danger-text">That didn&apos;t save. Try again.</p>
+                      <p role="alert" className="text-sm text-status-danger-text">That didn&apos;t save. Try again.</p>
                     )}
                   </div>
                   <div className="flex shrink-0 gap-1.5">

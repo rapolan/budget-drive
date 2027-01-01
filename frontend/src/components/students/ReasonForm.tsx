@@ -2,9 +2,7 @@ import React, { useState } from 'react';
 import { Button } from '@/components/common';
 import { useFormPart } from '@/hooks/useFormDialog';
 import { noteRequired } from '@/utils/closeOutReasons';
-
-const fieldClass =
-  'w-full rounded-lg border border-edge-strong bg-surface px-3 py-2 text-sm text-tx-primary focus:outline-none focus:ring-2 focus:ring-primary';
+import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 
 /**
  * A reason dropdown + note ("Other" needs a note), for reversing
@@ -25,10 +23,10 @@ export const ReasonForm: React.FC<{
   const valid = reasonCode !== '' && (!noteRequired(reasonCode) || note.trim().length > 0);
   return (
     <div className="space-y-2 rounded-lg border border-edge p-3">
-      <label htmlFor={`${idPrefix}-reason`} className="block text-xs font-medium text-tx-secondary">
+      <label htmlFor={`${idPrefix}-reason`} className={WINDOW_LABEL}>
         {label} (required)
       </label>
-      <select id={`${idPrefix}-reason`} value={reasonCode} onChange={(e) => setReasonCode(e.target.value)} className={fieldClass}>
+      <select id={`${idPrefix}-reason`} value={reasonCode} onChange={(e) => setReasonCode(e.target.value)} className={WINDOW_FIELD}>
         <option value="">Choose a reason...</option>
         {reasons.map((r) => (
           <option key={r.value} value={r.value}>
@@ -36,10 +34,10 @@ export const ReasonForm: React.FC<{
           </option>
         ))}
       </select>
-      <label htmlFor={`${idPrefix}-note`} className="block text-xs font-medium text-tx-secondary">
+      <label htmlFor={`${idPrefix}-note`} className={WINDOW_LABEL}>
         {noteRequired(reasonCode) ? 'Note (required for Other)' : 'Note (optional)'}
       </label>
-      <textarea id={`${idPrefix}-note`} rows={2} value={note} onChange={(e) => setNote(e.target.value)} className={fieldClass} />
+      <textarea id={`${idPrefix}-note`} rows={2} value={note} onChange={(e) => setNote(e.target.value)} className={WINDOW_FIELD} />
       <div className="flex gap-2">
         <Button type="button" variant="secondary" size="sm" onClick={onCancel}>
           Cancel

@@ -5,6 +5,7 @@ import { format12Hour, formatShortDate } from '@/utils/timeFormat';
 import { Button } from '@/components/common';
 import { cancelReasonLabel } from '@/utils/cancelReasons';
 import { notCounted } from '@/utils/lessonKind';
+import { StatusLabel } from '@/components/common/StatusLabel';
 
 const COLLAPSED_COUNT = 3;
 
@@ -110,21 +111,13 @@ export const LessonHistoryTimeline: React.FC<LessonHistoryTimelineProps> = ({
                     <h4 className="text-sm font-semibold text-tx-primary">
                       {formatShortDate(lesson.date)}
                     </h4>
-                    <p className="text-xs text-tx-secondary">
+                    <p className="text-sm text-tx-secondary">
                       {format12Hour(lesson.startTime)} - {format12Hour(lesson.endTime)}
                     </p>
                   </div>
-                  <span
-                    className={`text-xs font-medium px-2 py-1 rounded ${
-                      lesson.status === 'completed'
-                        ? 'bg-status-success-bg text-status-success-text'
-                        : lesson.status === 'scheduled'
-                        ? 'bg-status-info-bg text-status-info-text'
-                        : 'bg-status-danger-bg text-status-danger-text'
-                    }`}
-                  >
+                  <StatusLabel tone={lesson.status === 'completed' ? 'success' : lesson.status === 'scheduled' ? 'info' : 'danger'}>
                     {getStatusLabel(lesson.status)}
-                  </span>
+                  </StatusLabel>
                 </div>
 
                 {/* Lesson Type */}
@@ -161,7 +154,7 @@ export const LessonHistoryTimeline: React.FC<LessonHistoryTimelineProps> = ({
                 {/* Notes if any */}
                 {lesson.notes && (
                   <div className="mt-3 p-2 bg-surface rounded border border-edge">
-                    <p className="text-xs text-tx-secondary italic">{lesson.notes}</p>
+                    <p className="text-sm text-tx-secondary italic">{lesson.notes}</p>
                   </div>
                 )}
               </div>

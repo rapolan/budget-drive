@@ -20,6 +20,10 @@ import { refreshFeeViews } from '@/utils/refreshFeeViews';
 import { ADJUSTMENT_REASON_LABELS } from '@/utils/adjustmentReasons';
 import { WRITE_OFF_REASONS } from '@/utils/closeOutReasons';
 import type { AdjustmentReasonCode } from '@/types';
+import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
+import { StatusLabel, type StatusTone } from '@/components/common/StatusLabel';
+import { Tabs, type TabItem } from '@/components/common/Tabs';
+import { tabPanel } from '@/components/common/tabPanel';
 
 /**
  * Approvals (docs/ARCHITECTURE.md §73).
@@ -34,7 +38,7 @@ import type { AdjustmentReasonCode } from '@/types';
  * versions until the approver confirms the current one.
  */
 
-type Tab = { view: ApprovalView; label: string };
+type Tab = TabItem<ApprovalView>;
 
 export const ApprovalsPage: React.FC = () => {
   const { user } = useAuth();
@@ -44,18 +48,18 @@ export const ApprovalsPage: React.FC = () => {
 
   const tabs: Tab[] = isOwnerAdmin
     ? [
-        { view: 'waiting', label: 'Waiting for approval' },
-        { view: 'mine', label: 'My requests' },
-        { view: 'decided', label: 'Decided' },
+        { value: 'waiting', label: 'Waiting for approval' },
+        { value: 'mine', label: 'My requests' },
+        { value: 'decided', label: 'Decided' },
       ]
     : staffMayDecide
       ? [
-          { view: 'mine', label: 'My requests' },
-          { view: 'waiting', label: 'Certificates to approve' },
+          { value: 'mine', label: 'My requests' },
+          { value: 'waiting', label: 'Certificates to approve' },
         ]
-      : [{ view: 'mine', label: 'My requests' }];
+      : [{ value: 'mine', label: 'My requests' }];
 
-  const [view, setView] = useState<ApprovalView>(tabs[0].view);
+  const [view, setView] = useState<ApprovalView>(tabs[0].value);
   const canDecide = view === 'waiting';
 
   const { data: requests = [], isLoading } = useQuery({
@@ -75,23 +79,9 @@ export const ApprovalsPage: React.FC = () => {
         }
       />
 
-      {tabs.length > 1 && (
-        <div role="tablist" aria-label="Approvals" className="flex flex-wrap gap-2 border-b border-edge pb-2">
-          {tabs.map((t) => (
-            <Button
-              key={t.view}
-              role="tab"
-              aria-selected={view === t.view}
-              size="sm"
-              variant={view === t.view ? 'primary' : 'ghost'}
-              onClick={() => setView(t.view)}
-            >
-              {t.label}
-            </Button>
-          ))}
-        </div>
-      )}
+      {tabs.length > 1 && <Tabs name="approvals" items={tabs} activeValue={view} onChange={setView} aria-label="Approvals" />}
 
+      <div {...(tabs.length > 1 && tabPanel('approvals', view))}>
       {isLoading && (
         <div className="flex justify-center py-12">
           <LoadingSpinner />
@@ -121,14 +111,15 @@ export const ApprovalsPage: React.FC = () => {
           ))}
         </ul>
       )}
+      </div>
     </div>
   );
 };
 
-const STATUS_CLASSES: Record<ApprovalRequest['status'], string> = {
-  pending: 'text-status-warning-text bg-status-warning-bg border-status-warning-border',
-  approved: 'text-status-success-text bg-status-success-bg border-status-success-border',
-  declined: 'text-status-danger-text bg-status-danger-bg border-status-danger-border',
+const STATUS_TONES: Record<ApprovalRequest['status'], StatusTone> = {
+  pending: 'warning',
+  approved: 'success',
+  declined: 'danger',
 };
 const STATUS_LABELS: Record<ApprovalRequest['status'], string> = {
   pending: 'Waiting',
@@ -188,15 +179,13 @@ export const ApprovalCard: React.FC<ApprovalCardProps> = ({ request: r, canDecid
             {r.owedToName && `, ${owedTo([r.owedToName])}`}
           </p>
           {r.studentName && <p className="text-sm text-tx-secondary truncate">{r.studentName}</p>}
-          <p className="text-xs text-tx-muted">
+          <p className="text-sm text-tx-muted">
             Asked by {r.requestedByName ?? 'someone'} on {formatShortDate(r.requestedOn)}
           </p>
         </div>
-        <span
-          className={`self-start text-xs font-medium border px-2 py-0.5 rounded-full ${STATUS_CLASSES[r.status]}`}
-        >
+        <StatusLabel tone={STATUS_TONES[r.status]} className="self-start">
           {STATUS_LABELS[r.status]}
-        </span>
+        </StatusLabel>
       </div>
 
       {(r.note || r.reasonCode) && (
@@ -207,7 +196,7 @@ export const ApprovalCard: React.FC<ApprovalCardProps> = ({ request: r, canDecid
       )}
 
       {r.status !== 'pending' && (
-        <p className="text-xs text-tx-muted">
+        <p className="text-sm text-tx-muted">
           {STATUS_LABELS[r.status]} by {r.decidedByName ?? 'someone'}
           {r.decidedOn && ` on ${formatShortDate(r.decidedOn)}`}
           {r.reconfirmed && ' (record had changed; confirmed again)'}
@@ -244,7 +233,7 @@ export const ApprovalCard: React.FC<ApprovalCardProps> = ({ request: r, canDecid
 
       {declining && (
         <div className="space-y-2 border-t border-edge pt-3">
-          <label htmlFor={`decline-${r.id}`} className="block text-xs font-medium text-tx-secondary">
+          <label htmlFor={`decline-${r.id}`} className={WINDOW_LABEL}>
             Why are you declining? (the requester sees this)
           </label>
           <input
@@ -252,7 +241,7 @@ export const ApprovalCard: React.FC<ApprovalCardProps> = ({ request: r, canDecid
             type="text"
             value={declineReason}
             onChange={(e) => setDeclineReason(e.target.value)}
-            className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+            className={WINDOW_FIELD}
           />
           <div className="flex gap-2">
             <Button size="sm" variant="secondary" disabled={busy} onClick={() => setDeclining(false)}>
@@ -320,7 +309,7 @@ const RecordChangedCompare: React.FC<{ meta: RecordChangedMeta }> = ({ meta }) =
         This record changed after the request was made. Check the current version before approving.
       </p>
       <div className="overflow-x-auto overscroll-x-contain">
-        <table className="w-full text-xs">
+        <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-tx-muted">
               <th className="py-1 pr-3 font-medium">What</th>

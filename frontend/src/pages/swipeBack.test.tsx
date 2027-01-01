@@ -38,7 +38,7 @@ const PAGES: Record<string, Case> = {
   Instructors: { path: '/instructors', Page: InstructorsPage, filters: () => screen.getByRole('button', { name: /^On Leave/ }), backButton: true },
   Vehicles: { path: '/vehicles', Page: VehiclesPage, backButton: true },
   Treasury: { path: '/treasury', Page: TreasuryPage, backButton: true },
-  NotificationHistory: { path: '/notification-history', Page: NotificationHistory, filters: () => screen.getByRole('navigation', { name: 'Tabs' }), backButton: true },
+  NotificationHistory: { path: '/notification-history', Page: NotificationHistory, filters: () => screen.getByRole('group', { name: 'Status' }), backButton: true },
 };
 const NAMES = Object.keys(PAGES);
 
