@@ -1,63 +1,51 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes, useNavigate, useParams } from 'react-router-dom';
-import { paymentsApi, studentsApi } from '@/api';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { FollowHistory } from '@/test/FollowHistory';
+import { paymentsServer, TENANT_NOW } from '@/test/paymentsServer';
+import { PaymentPage } from './Payment';
 import { PaymentsPage } from './Payments';
 
-// To a student's own page and back (docs/ARCHITECTURE.md §111), with the real router.
+// To one payment and back (docs/ARCHITECTURE.md §111, §136), with the real router.
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { role: 'admin' } }) }));
-vi.mock('@/contexts/TenantContext', () => ({
-  useTenant: () => ({
-    tenantNow: {
-      timezone: 'America/Los_Angeles', today: '2026-08-17', tomorrow: '2026-08-18', currentTime: '12:00',
-      weekStart: '2026-08-16', weekEnd: '2026-08-22', monthBoundaries: { start: '2026-08-01', end: '2026-08-31' },
-    },
-    settings: { enableBlockchainPayments: false },
-  }),
-}));
+vi.mock('@/contexts/TenantContext', () => ({ useTenant: () => ({ tenantNow: TENANT_NOW, settings: {} }) }));
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
 
-const Student = () => {
-  const navigate = useNavigate();
-  return <button onClick={() => navigate(-1)}>{`Back from ${useParams().id}`}</button>;
-};
-
-it('the student from the payment history, and Back: still the same search', async () => {
-  const people = [{ id: 's-1', fullName: 'Nora Hayes' }, { id: 's-2', fullName: 'Eli Foster' }].map((s) => ({
-    ...s, email: `${s.id}@example.com`, paymentSummary: { totalPaid: 50, outstandingBalance: 50, paymentStatus: 'partial', creditBalance: 0 },
-  }));
-  vi.spyOn(studentsApi, 'getAll').mockResolvedValue({ success: true, data: people } as never);
-  for (const call of ['getAll', 'getByStudent', 'getWhoOwesYou'] as const) vi.spyOn(paymentsApi, call).mockResolvedValue({ success: true, data: [] } as never);
-  vi.spyOn(paymentsApi, 'getPeriodSummary').mockResolvedValue({
-    success: true,
-    data: { start: '2026-08-01', end: '2026-08-31', collected: { amount: 0, count: 0 }, refunded: { amount: 0, count: 0 }, net: 0, outstanding: 0, paidNotYetScheduled: 0, collectedByMethod: [] },
-  } as never);
+const open = (path: string) =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={['/payments']}>
-        {/* As the app has: the history has a place for the window (§133). */}
+      <MemoryRouter initialEntries={[path]}>
         <FollowHistory />
         <main>
           <Routes>
             <Route path="/payments" element={<PaymentsPage />} />
-            <Route path="/students/:id" element={<Student />} />
+            <Route path="/payments/:id" element={<PaymentPage />} />
           </Routes>
         </main>
       </MemoryRouter>
     </QueryClientProvider>
   );
-  const box = () => screen.findByPlaceholderText(/search/i);
-  fireEvent.change(await box(), { target: { value: 'Nora' } });
-  const table = (await screen.findAllByRole('table')).find((t) => within(t).queryByText('Nora Hayes'))!;
-  expect(within(table).queryByText('Eli Foster')).toBeNull();
-  fireEvent.click(within(table).getByText('Nora Hayes'));
-  fireEvent.click(await screen.findByRole('button', { name: /view student record/i }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Back from s-1' }));
-  expect(await box()).toHaveValue('Nora');
-  expect(screen.queryByText('Eli Foster')).toBeNull();
+
+it('a payment and Back: still the same search and period', async () => {
+  paymentsServer();
+  open('/payments');
+  fireEvent.change(await screen.findByPlaceholderText('Name or receipt'), { target: { value: 'kim' } });
+  fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'all' } });
+  fireEvent.click((await screen.findAllByRole('link', { name: /Ava Kim/ }))[0]);
+  await screen.findByRole('heading', { name: 'Payment' });
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  await screen.findByRole('heading', { name: 'Payments' });
+  expect(screen.getByPlaceholderText('Name or receipt')).toHaveValue('kim');
+  expect(screen.getByLabelText('Period')).toHaveValue('all');
+});
+
+it('opened by its address, Back goes to the Payments page', async () => {
+  paymentsServer();
+  open('/payments/p-1');
+  fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Payments' })).toBeInTheDocument());
 });

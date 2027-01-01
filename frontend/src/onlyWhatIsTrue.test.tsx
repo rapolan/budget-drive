@@ -77,7 +77,7 @@ const where = () => screen.getByTestId('where').textContent;
 beforeEach(() => {
   server.bsvEnabled = false;
   apiClient.defaults.adapter = async (config) => ({
-    data: { success: true, data: answer(config.url ?? ''), stats: STATS }, status: 200, statusText: 'OK', headers: {}, config,
+    data: { success: true, data: answer(config.url ?? ''), stats: STATS, ...(/\/payments\//.test(config.url ?? '') && { counts: { all: 0, owes: 0, ahead: 0 }, pagination: { page: 1, limit: 50, total: 0, totalPages: 0 } }) }, status: 200, statusText: 'OK', headers: {}, config,
   });
 });
 afterEach(() => {
@@ -86,7 +86,7 @@ afterEach(() => {
 });
 
 const OFFICE = [
-  '/', '/students', '/students/s-1', '/instructors', '/vehicles', '/lessons', '/approvals', '/review-queue', '/scheduling', '/instructor-earnings', '/payments', '/treasury',
+  '/', '/students', '/students/s-1', '/instructors', '/vehicles', '/lessons', '/approvals', '/review-queue', '/scheduling', '/payments/by-instructor', '/payments', '/payments?tab=students', '/payments?tab=owed', '/treasury',
   '/certificates', '/certificate-stock', '/archive', '/classroom', '/notifications', '/notification-history', '/settings', '/profile', '/onboarding',
 ];
 const MINE = ['/my/today', '/my/students', '/my/students/past', '/my/students/not-mine', '/my/certificates', '/my/profile', '/profile', '/treasury'];
@@ -131,14 +131,10 @@ describe('the parts that are about BSV', () => {
     expect(everything()).not.toMatch(/power (user )?mode/i);
   });
 
-  it('Revenue from lessons: every amount is the same, and no word about fees', async () => {
+  it('the old address of "Revenue from lessons" leads to By instructor, and no word about fees of the app', async () => {
     auth.role = 'owner';
     await open('/instructor-earnings');
-    await screen.findByRole('option', { name: 'Ira Teacher' });
-    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'i-1' } });
-    expect((await screen.findByText('Gross Earnings')).nextElementSibling).toHaveTextContent('$210.00');
-    expect(screen.getByText('Net Earnings').nextElementSibling).toHaveTextContent('$210.00');
-    expect(screen.getByText('Total Lessons').nextElementSibling).toHaveTextContent('3');
+    await waitFor(() => expect(where()).toBe('/payments/by-instructor'));
     expect(screen.queryByText(/(BDP|app) fees|0\.00000000/i)).toBeNull();
     expect(everything()).not.toMatch(FORBIDDEN);
   });

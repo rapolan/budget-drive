@@ -7,7 +7,6 @@ import {
   Car,
   Coins,
   CreditCard,
-  DollarSign,
   GraduationCap,
   History,
   Home,
@@ -66,8 +65,6 @@ const OFFICE_PAGES: NavItem[] = [
   // Core compliance retention, not optional, so no feature flag.
   { name: 'Archive', href: '/archive', icon: Archive, tenantTypes: ['school'], roles: OFFICE_ROLES, group: 'operations' },
 
-  // "Revenue from lessons" (section 72): lesson prices, not instructor pay.
-  { name: 'Revenue from lessons', href: '/instructor-earnings', icon: DollarSign, roles: ADMIN_ROLES, group: 'financial' },
   { name: 'Payments', href: '/payments', icon: CreditCard, roles: OFFICE_ROLES, group: 'financial' },
   // Section 73: staff see their own requests; owner/admin what waits.
   { name: 'Approvals', href: '/approvals', icon: Users, roles: OFFICE_ROLES, group: 'financial' },

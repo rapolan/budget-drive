@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
-import { DotsMenu, MenuRows, type MenuRow } from './DotsMenu';
+import type { MenuRow } from './DotsMenu';
+import { RowMenu } from './RowMenu';
 
 interface EditDeleteMenuProps {
   /** Whose menu it is: on a phone it covers the row, and a screen reader hears it. */
@@ -16,16 +17,5 @@ export const EditDeleteMenu: React.FC<EditDeleteMenuProps> = ({ of, onEdit, onDe
     { key: 'edit', label: 'Edit', icon: Pencil, run: onEdit },
     ...(onDelete ? [{ key: 'delete', label: 'Delete', icon: Trash2, run: onDelete, danger: true }] : []),
   ];
-  return (
-    // The row or card under it opens when it is pressed, and this is inside of it.
-    <span className="inline-flex shrink-0" onClick={(event) => event.stopPropagation()}>
-      <DotsMenu
-        label={`Actions for ${of}`}
-        triggerClassName="h-11 w-11 shrink-0"
-        header={() => <p className="min-w-0 flex-1 self-center break-words px-2.5 py-1 text-base font-semibold leading-5 text-tx-primary [overflow-wrap:anywhere]">{of}</p>}
-      >
-        {(choose) => <MenuRows rows={rows} choose={choose} />}
-      </DotsMenu>
-    </span>
-  );
+  return <RowMenu of={of} rows={rows} />;
 };

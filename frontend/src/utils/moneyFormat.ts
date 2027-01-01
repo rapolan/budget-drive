@@ -14,3 +14,9 @@ export function formatMoney(amount: number): string {
     maximumFractionDigits: 2,
   }).format(amount);
 }
+
+/** "$1,250", and "$1,250.50" when there are cents: where many amounts stand under each other (§136). */
+export const shortMoney = (amount: number): string => formatMoney(amount).replace(/\.00$/, '');
+
+/** With a real minus sign: "−$125". */
+export const signedMoney = (amount: number): string => `${amount < 0 ? '\u2212' : ''}${shortMoney(Math.abs(amount))}`;

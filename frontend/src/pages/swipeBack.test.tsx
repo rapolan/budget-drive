@@ -28,13 +28,15 @@ interface Case {
   filters?: () => HTMLElement;
   /** The tables of Students and Lessons are for 1024px and up: a tablet on its side. */
   tableFrom1024?: boolean;
+  /** False: its lists are no tables. */
+  table?: boolean;
   /** Has "Back" of its own on a phone; the others have the menu only. */
   backButton: boolean;
 }
 const PAGES: Record<string, Case> = {
   Students: { path: '/students', Page: StudentsPage, filters: () => screen.getByRole('group', { name: 'Show' }), tableFrom1024: true, backButton: false },
   Lessons: { path: '/lessons', Page: LessonsPage, filters: () => screen.getByRole('combobox'), tableFrom1024: true, backButton: false },
-  Payments: { path: '/payments', Page: PaymentsPage, filters: () => screen.getByRole('button', { name: 'Has credit' }), backButton: true },
+  Payments: { path: '/payments', Page: PaymentsPage, filters: () => screen.getByRole('button', { name: 'How they paid' }), table: false, backButton: false },
   Instructors: { path: '/instructors', Page: InstructorsPage, filters: () => screen.getByRole('button', { name: /^On Leave/ }), backButton: true },
   Vehicles: { path: '/vehicles', Page: VehiclesPage, backButton: true },
   Treasury: { path: '/treasury', Page: TreasuryPage, backButton: true },
@@ -86,11 +88,15 @@ beforeEach(() => {
   school.rows = [row('Ada Adult', { paymentSummary: { totalPaid: 50, outstandingBalance: 50, paymentStatus: 'partial', creditBalance: 0 } })];
   Object.assign(school.answers, {
     'GET /payments/period-summary': { start: '2026-12-01', end: '2026-12-31', collected: { amount: 0, count: 0 }, refunded: { amount: 0, count: 0 }, net: 0, outstanding: 0, paidNotYetScheduled: 0, collectedByMethod: [] },
+    'GET /payments/lines': [],
+    'GET /payments/students': [],
     'GET /vehicles': [{ id: 'v-1', make: 'Toyota', model: 'Corolla', year: 2022, licensePlate: 'TEST123', status: 'active', ownershipType: 'school_owned' }],
     'GET /treasury/transactions': [],
     'GET /treasury/statistics': { balance: null, statistics: null },
     'GET /notifications/history': [{ id: 'n-1', status: 'sent', notificationType: 'reminder_24h', recipientType: 'student', studentName: 'Ada Adult', instructorName: 'Dana Kim', recipientEmail: 'ada@example.com', attemptCount: 1 }],
   });
+  const pagination = { page: 1, limit: 50, total: 0, totalPages: 0 };
+  Object.assign(school.beside, { 'GET /payments/lines': { pagination }, 'GET /payments/students': { pagination, counts: { all: 0, owes: 0, ahead: 0 } } });
 });
 afterEach(() => {
   cleanup();
@@ -98,7 +104,7 @@ afterEach(() => {
 });
 
 describe.each(NAMES)('%s: a fast swipe to the right goes nowhere', (name) => {
-  const { path, filters, tableFrom1024, backButton } = PAGES[name];
+  const { path, filters, table = true, tableFrom1024, backButton } = PAGES[name];
 
   it('in the middle of the page', async () => {
     await open(name);
@@ -114,7 +120,7 @@ describe.each(NAMES)('%s: a fast swipe to the right goes nowhere', (name) => {
     expect(where()).toBe(path);
   });
 
-  it('on its table', async () => {
+  if (table) it('on its table', async () => {
     if (name === 'Students') localStorage.setItem('students_view', 'list');
     await open(name, tableFrom1024);
     swipeRight((await screen.findAllByRole('table'))[0].querySelector('th, td')!);

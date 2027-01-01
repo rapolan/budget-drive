@@ -215,18 +215,18 @@ export const ArchivePage: React.FC = () => {
 
           {!worklistLoading && waitingOnBalance > 0 && (
             <p className="mb-3 text-sm text-tx-secondary">
-              <Link to="/payments" className="font-medium text-primary hover:underline">
+              <Link to="/payments?tab=owed" className="font-medium text-primary hover:underline">
                 {waitingOnBalance} {waitingOnBalance === 1 ? 'student' : 'students'} waiting on an unpaid balance
               </Link>
-              {' '}- they appear here once it's paid or written off (see Who owes you).
+              {' '}- they appear here once it's paid or written off (see Payments, Owed).
             </p>
           )}
           {!worklistLoading && waitingOnRefund > 0 && (
             <p className="mb-3 text-sm text-tx-secondary">
-              <Link to="/payments" className="font-medium text-primary hover:underline">
+              <Link to="/payments?tab=owed" className="font-medium text-primary hover:underline">
                 {waitingOnRefund} {waitingOnRefund === 1 ? 'student' : 'students'} waiting on a refund
               </Link>
-              {' '}- they appear here once their credit is refunded (see Credits to refund).
+              {' '}- they appear here once their credit is refunded (see Payments, Owed).
             </p>
           )}
           {!worklistLoading && waitingOnUnknown > 0 && (

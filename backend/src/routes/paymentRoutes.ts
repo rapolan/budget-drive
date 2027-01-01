@@ -8,7 +8,17 @@ import * as paymentController from '../controllers/paymentController';
 import { authenticate } from '../middleware/auth';
 import { requireTenantContext } from '../middleware/tenantContext';
 import { requireRole } from '../middleware/requireRole';
-import { validateUUID, validateRequired, validateDateRangeOrAllQuery, validatePaymentBody } from '../middleware/validate';
+import {
+  validateUUID,
+  validateRequired,
+  validateDateRangeOrAllQuery,
+  validateOptionalOneOfQuery,
+  validatePagingQuery,
+  validatePaymentBody,
+  validateSearchTextQuery,
+} from '../middleware/validate';
+import { PAYMENT_METHODS } from '../utils/paymentMethods';
+import { MONEY_STATUSES, STUDENTS_SHOWN, STUDENTS_SORTED } from '../services/paymentsPageService';
 import { ledger } from '../services/Ledger';
 
 const router = Router();
@@ -52,6 +62,41 @@ router.get(
   '/payments/who-owes-you',
   paymentsOnly,
   paymentController.getWhoOwesYou
+);
+
+// The Payments page (§136), read-only; all before /:id. Payments, refunds and
+// voids by day, for ?start=&end= or ?all=true.
+router.get(
+  '/payments/lines',
+  paymentsOnly,
+  validateDateRangeOrAllQuery('start', 'end'),
+  validateSearchTextQuery('search', 100),
+  validateOptionalOneOfQuery('method', PAYMENT_METHODS),
+  validatePagingQuery(100),
+  paymentController.getPaymentLines
+);
+
+router.get(
+  '/payments/students',
+  paymentsOnly,
+  validateOptionalOneOfQuery('show', STUDENTS_SHOWN),
+  validateOptionalOneOfQuery('status', MONEY_STATUSES),
+  validateOptionalOneOfQuery('sort', STUDENTS_SORTED),
+  validateSearchTextQuery('search', 100),
+  validatePagingQuery(100),
+  paymentController.getStudentsMoney
+);
+
+router.get('/payments/not-started', paymentsOnly, paymentController.getNotStartedYet);
+
+router.get('/payments/unpaid-fees', paymentsOnly, paymentController.getUnpaidFees);
+
+// What each instructor's lessons cost (§72): owner/admin only.
+router.get(
+  '/payments/by-instructor',
+  adjustmentsOnly,
+  validateDateRangeOrAllQuery('start', 'end'),
+  paymentController.getLessonValueByInstructor
 );
 
 // "Credits to refund" (§67, must be before /:id) - viewing is
@@ -173,6 +218,14 @@ router.get(
   validateUUID('id'),
   paymentsOnly,
   paymentController.getPaymentReceipt
+);
+
+// One payment with what is on record about it (§136)
+router.get(
+  '/payments/:id/details',
+  validateUUID('id'),
+  paymentsOnly,
+  paymentController.getPaymentDetails
 );
 
 // Get payment by ID

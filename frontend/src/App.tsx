@@ -30,8 +30,9 @@ import { InstructorMyCertificatesPage } from '@/pages/instructor/MyCertificates'
 import { ClassroomPage } from '@/pages/Classroom';
 import { SchedulingPage } from '@/pages/Scheduling';
 import TreasuryPage from '@/pages/Treasury';
-import { InstructorEarningsPage } from '@/pages/InstructorEarnings';
+import { ByInstructorPage } from '@/pages/ByInstructor';
 import { NotificationSettingsPage } from '@/pages/NotificationSettings';
+import { PaymentPage } from '@/pages/Payment';
 import { PaymentsPage } from '@/pages/Payments';
 import { PaymentReceiptPrintPage } from '@/pages/PaymentReceiptPrint';
 import NotificationHistory from '@/pages/NotificationHistory';
@@ -376,18 +377,8 @@ export function AppRoutes() {
           </ProtectedRoute>
         }
       />
-      <Route
-        path="/instructor-earnings"
-        element={
-          <ProtectedRoute>
-            <RequireRole allow={[...ADMIN_ONLY_ROLES]}>
-              <AppLayout>
-                <InstructorEarningsPage />
-              </AppLayout>
-            </RequireRole>
-          </ProtectedRoute>
-        }
-      />
+      {/* "Revenue from lessons" until §136. */}
+      <Route path="/instructor-earnings" element={<Navigate to="/payments/by-instructor" replace />} />
       <Route
         path="/payments"
         element={
@@ -458,6 +449,30 @@ export function AppRoutes() {
             <RequireRole allow={['viewer']}>
               <AppLayout>
                 <CertificateStockViewPage />
+              </AppLayout>
+            </RequireRole>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/payments/by-instructor"
+        element={
+          <ProtectedRoute>
+            <RequireRole allow={[...ADMIN_ONLY_ROLES]}>
+              <AppLayout>
+                <ByInstructorPage />
+              </AppLayout>
+            </RequireRole>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/payments/:id"
+        element={
+          <ProtectedRoute>
+            <RequireRole allow={[...ADMIN_STAFF_ROLES]}>
+              <AppLayout>
+                <PaymentPage />
               </AppLayout>
             </RequireRole>
           </ProtectedRoute>

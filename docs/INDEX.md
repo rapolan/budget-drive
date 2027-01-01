@@ -72,6 +72,7 @@ Find your subject, then open **only** the § named here. ARCHITECTURE.md is 6,00
 | Subject | A | T | Main files |
 |---|---|---|---|
 | Balances and credit | §39, **§67** | 2.63, 2.99, 2.100 | `services/balanceService.ts`, `components/students/BalanceBox.tsx` |
+| The Payments page: tabs, one payment, By instructor | **§136** | 2.183 | `services/paymentsPageService.ts`, `pages/Payments.tsx`, `components/payments/page` |
 | Recording a payment | §44, §48 | 2.73, 2.77 | `services/paymentService.ts`, `components/payments/PaymentModal.tsx` |
 | Confirmed payments are locked | **§73**, §41, §107 | 2.177, 2.106 | `utils/paymentLock.ts`, `services/paymentAudit.ts` |
 | Refund, void, correct | **§73**, §41 | 2.66, 2.67, 2.106 | `services/adjustmentService.ts`, `services/creditRefundService.ts` |
@@ -97,7 +98,7 @@ Find your subject, then open **only** the § named here. ARCHITECTURE.md is 6,00
 | What an instructor sees | **§28**, §68, §69, §72 | 2.101, 2.102 | `pages/instructor`, `components/layout/InstructorLayout.tsx` |
 | Whose students, past students, contact days | **§28** "Whose students they are" | 2.101 | `services/instructorStudents.ts`, `utils/instructorStudentView.ts` |
 | Fees to collect, "Paid to me" | **§72** | 2.178, 2.105 | `services/feeFlagService.ts`, `components/instructors/OwedToYou.tsx` |
-| Earnings | §28, §87 | 2.96 | `services/instructorService.ts` |
+| Earnings | §28, §87, §136 (By instructor) | 2.96 | `services/instructorService.ts` |
 | License and its warnings | **§10** | 2.34, 2.39 to 2.42 | `services/instructorLicenseNotificationService.ts` |
 | Leaving the school | **§93** | 2.127 | `services/instructorDepartureService.ts` |
 | Google Calendar and the calendar link, and how long an event keeps a student's details | §29, §90, **§93**, §95 | 2.53, 2.124, 2.127, 2.132 | `services/googleCalendarSyncService.ts`, `services/calendarFeedService.ts`, `services/calendarDetailsService.ts`, `utils/contactDays.ts` |
