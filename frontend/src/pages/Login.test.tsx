@@ -8,10 +8,11 @@ import { LoginPage } from './Login';
 // dropping the token would strand an existing account right after it signs in
 // to join a school.
 
+const auth = { signedIn: true };
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({
     login: vi.fn(),
-    isAuthenticated: true,
+    isAuthenticated: auth.signedIn,
     isLoading: false,
     error: null,
     user: { role: 'staff' },
@@ -64,4 +65,12 @@ describe('LoginPage return path', () => {
     );
     expect(await screen.findByText('landed on /')).toBeInTheDocument();
   });
+});
+
+it('a forgotten password: who to ask, and nothing to press that does nothing', () => {
+  auth.signedIn = false;
+  render(<MemoryRouter><LoginPage /></MemoryRouter>);
+  auth.signedIn = true;
+  expect(screen.getByText("Forgot your password? Ask your school's owner or admin to reset it.")).toBeInTheDocument();
+  expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Show password', 'Sign In']);
 });

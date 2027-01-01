@@ -43,11 +43,12 @@ router.patch(
   enrollmentController.updateEnrollment
 );
 
-// Mark an enrollment's program complete
+// Mark an enrollment's program complete: the office (§135). A certificate is
+// never part of this; who issues one is the school's setting (§73).
 router.post(
   '/enrollments/:id/complete',
   validateUUID('id'),
-  requireRole('owner', 'admin'),
+  requireRole(...OFFICE),
   enrollmentController.completeEnrollment
 );
 
@@ -62,12 +63,12 @@ router.post(
   enrollmentController.reopenEnrollment
 );
 
-// Withdraw an active enrollment before completion - requires a reason,
-// owner/admin only. Same guarded-write shape as reopen.
+// Withdraw an active enrollment before completion - requires a reason. The
+// office (§135); reopening it is owner/admin (above).
 router.post(
   '/enrollments/:id/withdraw',
   validateUUID('id'),
-  requireRole('owner', 'admin'),
+  requireRole(...OFFICE),
   validateRequired(['reason']),
   enrollmentController.withdrawEnrollment
 );

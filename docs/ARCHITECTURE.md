@@ -2805,7 +2805,7 @@ A route added later without a rule fails CI.
 | auth | `POST /auth/logout`, `GET`/`PATCH /auth/me`, `POST /auth/change-password` | own account |
 | tenant | `GET /tenant/current`, `GET /tenant/settings` | any role |
 | search | `GET /search/people` | not instructor |
-| instructors | `GET /instructors`, `/:id`, `/:id/earnings`, `/:id/service-areas` | not instructor |
+| instructors | `GET /instructors`, `/:id`, `/:id/service-areas` (earnings: §72) | not instructor |
 | instructors | `POST /instructors`, `PUT /:id`, `DELETE /:id` | office |
 | instructors | `GET /instructors/me` | any role (own record) |
 | vehicles | the 3 GETs | not instructor |
@@ -2828,7 +2828,7 @@ A route added later without a rule fails CI.
 
 **Viewer writes closed** (viewer was in `NOT_INSTRUCTOR`, or the route had no rule): every student, guardian, student-guardian, enrollment PATCH, archive and fee-flag write from §69, plus vehicles, instructors, lessons (create, edit, complete, no-show, cancel), dashboard dismiss and complete-all, classroom writes, and calendar feed and Google changes. All are now 403 for a viewer.
 
-**What a viewer can read:** the tenant; students (list, one, by instructor, enrollments, guardians, fee flags, the three archive lists); guardians and enrollments (reads); search; instructors (list, one, earnings, service areas, own record); instructor fee flags; vehicles; every lesson read; availability settings, date presets and the booking checks; dashboard alerts and review queue; classroom reads; whether an instructor has a calendar link (§93) and Google status; onboarding status. A viewer was refused payments, users, notifications, certificates, treasury, write-offs, close-out and getting-started counts before this change, and still is.
+**What a viewer can read:** the tenant; students (list, one, by instructor, enrollments, guardians, fee flags, the three archive lists); guardians and enrollments (reads); search; instructors (list, one, service areas, own record); instructor fee flags; vehicles; every lesson read; availability settings, date presets and the booking checks; dashboard alerts and review queue; classroom reads; whether an instructor has a calendar link (§93) and Google status; onboarding status. A viewer was refused payments, users, notifications, certificates, treasury, write-offs, close-out and getting-started counts before this change, and still is.
 
 **Instructor routes called by an instructor screen.** None of the booking helpers, `POST /lessons` or the classroom routes is called by an instructor screen (My Schedule, My Students, My Profile, lesson details), so all are 403 for instructors. The instructor's own actions keep their controller "own" checks, and each has a test that another instructor's lesson or profile gets 403:
 
@@ -2898,7 +2898,7 @@ No instructor screen calls the guardian or enrollment routes. The instructor all
 - students: list, one, by instructor, enrollments, guardians, fee flags, and the three archive lists;
 - guardians (all 5 reads) and enrollments (`/:id`, `/:id/payment-status`), but not the withdrawal transcript;
 - search;
-- instructors: list, one (without personal fields), earnings, service areas, own record; instructor fee flags;
+- instructors: list, one (without personal fields), service areas, own record; instructor fee flags;
 - vehicles;
 - every lesson read;
 - availability settings, date presets and the booking checks;
@@ -2928,9 +2928,9 @@ The five roles, each enforced per route (`requireRole` / `allowRoles` on the rou
 |---|---|---|
 | Owner | Everything. Only the owner changes school settings (`PUT /tenant/settings`), finishes onboarding (`POST /onboarding/complete`), and creates, changes, suspends, removes or invites an owner or admin. | Remove, demote or suspend the last active owner. |
 | Admin | Everything else: users below admin, instructors (incl. pay, create/delete, service areas), waivers, refunds/write-offs, undo "Paid to instructor", certificate issue/void, payment edits, treasury reads, availability settings, notification test/retry. | Settings/billing/onboarding; anything on an owner's or another admin's account (change, suspend, reset password, resend invite, remove); inviting or promoting to admin. 403, nothing written. |
-| Staff | Students, enrollments, booking, cancels, payments taken, per-student fees (`/students/:id/fee-flags`, history, Mark paid), vehicles, classroom, certificate reads and prepare, instructor contact/schedule/availability. | Users (`/users` → 403), settings, onboarding, instructor pay fields/create/delete/service areas, `GET /instructors/:id/fee-flags`, earnings, waivers, refunds, write-offs, undo, certificate issue/void, payment edit/delete, treasury. (Waivers and refunds become "request" in PR D.) |
+| Staff | Students, enrollments, completing and withdrawing a program (§135), booking, cancels, payments taken, per-student fees (`/students/:id/fee-flags`, history, Mark paid), vehicles, classroom, certificate reads and prepare, instructor contact/schedule/availability. | Reopening a program. Users (`/users` → 403), settings, onboarding, instructor pay fields/create/delete/service areas, `GET /instructors/:id/fee-flags`, earnings, waivers, refunds, write-offs, undo, certificate issue/void, payment edit/delete, treasury. (Waivers and refunds become "request" in PR D.) |
 | Instructor | Own lessons only: complete (with an optional after-lesson note), no-show, cancel (with reason, §71). Students on their own roster: the whitelisted view below. Their own fees: read, and "Paid to me". What to collect for a colleague, with their own lessons: read only. | Any other money, any other instructor's lessons or list of fees, the record of a student who isn't theirs (§28; 403). |
-| Viewer | Read-only, unchanged from §70/§71. | Every write except their own account. |
+| Viewer | Read-only, as in §70/§71. Instructor earnings are for the owner, admins and the instructor. | Every write except their own account. |
 
 **Invited, and not accepted yet (fix/team-and-calendar-answers).** All of it is in `userService.ts`.
 
@@ -3015,7 +3015,7 @@ The five roles, each enforced per route (`requireRole` / `allowRoles` on the rou
 
 **Removing a text** (`POST /lessons/:id/instructor-note/versions/:versionId/remove-text { reason }`, owner only; `private_information`, `wrong_student` or `other`). For what should never have been written down. The text goes from the version, and from the lesson if it was the newest; the lesson then has no note and never falls back to an older version. The history says "Text removed on Dec 30 by ...". It can't be undone. The student's coming lessons in Google Calendar are updated, as after every note. The text can still be in: backups made before; `audit_log` lines from before migration 018, which can't be changed; and calendar events of lessons that are over, which aren't written again.
 
-**Instructor earnings.** `GET /instructors/:id/earnings`: the instructor's own copy is lessons, hours, hourly rate and their own fee flags, with no price, gross, net or revenue. Staff 403. The office page is renamed "Revenue from lessons", and so is the sidebar link, including the independent-school "My Earnings". A real pay calculation is a later PR.
+**Instructor earnings.** `GET /instructors/:id/earnings`: the instructor's own copy is lessons, hours, hourly rate and their own fee flags, with no price, gross, net or revenue. Earnings are for the owner, admins and the instructor; anyone else gets 403. No page of the office reads it any more (§136). The office page is renamed "Revenue from lessons", and so is the sidebar link, including the independent-school "My Earnings". A real pay calculation is a later PR.
 
 **Office screens follow the API:**
 
@@ -4685,7 +4685,7 @@ The same for money: one line in `audit_log` for each event, on the same client a
 | 5 | add | no birth date, a minor without a guardian, no program |
 | 6 | finish | all hours done (below), or every classroom day attended |
 
-- **All hours done: Finish stays** until an owner or admin marks the program complete, however long it takes; the app never completes a program by itself (fix/finish-stays). It means: an active behind-the-wheel program on the hours track, every required hour reached (hours from another school count, §123), and no lesson still `scheduled`, also not an older one nobody marked. Nothing is left to book for them, so the days since a lesson, a cancelled or missed lesson and an expired permit are no reason to call or to go quiet. Before Finish come only an open no-show alert (call), money (pay) and missing details (add). `allHoursDone` in `studentNextStep.ts` is the one place that decides it, and `nextCallOf` asks the same rule, so "Mark as contacted" promises no later call. A paused program stays Quiet. Adults on the lessons track and online driver education are not in it.
+- **All hours done: Finish stays** until the office marks the program complete, however long it takes; the app never completes a program by itself (fix/finish-stays). It means: an active behind-the-wheel program on the hours track, every required hour reached (hours from another school count, §123), and no lesson still `scheduled`, also not an older one nobody marked. Nothing is left to book for them, so the days since a lesson, a cancelled or missed lesson and an expired permit are no reason to call or to go quiet. Before Finish come only an open no-show alert (call), money (pay) and missing details (add). `allHoursDone` in `studentNextStep.ts` is the one place that decides it, and `nextCallOf` asks the same rule, so "Mark as contacted" promises no later call. A paused program stays Quiet. Adults on the lessons track and online driver education are not in it.
 - **Quiet comes before all of them:** more than 60 days without a lesson (not once all hours are done), or a suspended or inactive program. No step. No step and not quiet is **On track**.
 - **Book steps aside for Finish.** A student with every hour done has no upcoming lesson, so rule 3 would hide rule 6 for ever. "To book" doesn't count them either.
 - **A lesson "taken"** is a completed one, or one booked for today or earlier that nobody marked yet. Cancelled and missed lessons don't count.
@@ -4750,7 +4750,7 @@ Order: call then pay with attention, each by the oldest reason; then book, pay, 
 - **Sections** (Next step, On track, Quiet) only for active students in the default order. A filter or another sort is one list with a heading. Quiet asks for its rows when it is opened.
 - **View:** `students_view` in localStorage. Below 1024px always cards, without a switch. From 1200px there is also Side by side (§115). Filters are in sessionStorage (`students-filters`).
 - **Focus** follows the student to the new place (`useKeepFocus`, now for lessons and students). It waits while a dialog is open.
-- **Roles.** Staff see "All hours done" (§122) but no Finish and no "Mark complete": the server allows those to owner and admin only. The route stays office-only; the page itself is also safe for a viewer (no writes, no money).
+- **Roles.** Owner, admin and, since fix/staff-programs, staff have Finish and "Mark complete" (§135). The route stays office-only; the page itself is also safe for a viewer (no writes, no money).
 
 Tests: TESTING.md §2.149.
 
@@ -4773,7 +4773,7 @@ Tests: TESTING.md §2.149.
 - **Two requests at once.** The student and then the enrollment are locked before anything is checked (`lockProgram`, §125). The second request waits for the first one, then finds the program complete and answers with what the first one saved. A withdrawal at the same moment is safe the same way.
 - **Only an active program.** No screen offers "Mark complete" for another status, and the seeds complete active ones only. So only a stale page could, and it left a row both withdrawn and completed.
 - **Reopen** (§11) sets the enrollment active again, so the next completion is a new one with a new date and hash.
-- **Not changed:** roles, and `completeAndIssueDeCertificate`, which refuses a second completion with a 400 under its own lock.
+- **Who:** owner, admin and, since fix/staff-programs, staff (§135). **Not changed:** `completeAndIssueDeCertificate`, which refuses a second completion with a 400 under its own lock.
 
 **One click, one request.** `frontend/src/hooks/useSendOnce.ts`: a ref, because both clicks of a fast double click can land before the page redraws, so `isPending` is too late. It is free again after a success or a failure. Used by every button that completes a program (`FinishDialog`, and the Progress and Enrollments tabs of `StudentModal`) and by both buttons of `CallPanel`. The two tabs of `StudentModal` now also show why a completion was refused; before, only a missing birth date was said.
 
@@ -6196,13 +6196,15 @@ One card for each program: its name, a `StatusLabel`, what is done in words with
 
 | Action | When | Who |
 |---|---|---|
-| Mark completed | active; driver education in class only with all 4 days attended | owner, admin (the server refuses staff, §109) |
+| Mark completed | active; driver education in class only with all 4 days attended | owner, admin, staff |
 | Transcript | behind the wheel, not completed, whatever the age | owner, admin, staff |
-| Withdraw, with a reason | active | as Mark completed |
+| Withdraw, with a reason | active | owner, admin, staff |
 | Reopen, with a reason | completed or withdrawn | owner, admin |
-| Record certificate | completed, without one | owner, admin |
+| Record certificate | completed, without one | owner, admin; for staff the Certificates page, by the school's setting (§73) |
 | Add | no active behind the wheel; no driver education at all | owner, admin, staff |
 
+- **Staff complete and withdraw** (fix/staff-programs) exactly as an admin does, also with Finish on the Students page and "Mark complete" in the "..." menu (§108, §126): the same warnings, reason, checks and record, with their own name. What comes after stays where it was: a certificate goes by "Staff can issue certificates" and the approval flow, also on the server, and completing with a certificate in one step is refused whole when the setting is off; a refund or write-off is the owner's or an admin's, or a request (§73); reopening is the owner's or an admin's.
+- **A withdrawal is in the logbook:** `enrollment.withdrawn` in `audit_log`, saved with the withdrawal or not at all, with the status before and after, and the drop's id when dropping the student (§67) did it. Never the reason. `markEnrollmentsWithdrawn` is the one place that writes both.
 - **One step at a time** opens inside its card (`programSteps.tsx`, `AddProgram.tsx`), with its warning, its reason and a button that says what it does. Too few driving hours is said before completing, and stands on the button (§121).
 - **Typed work:** each step tells the window through `useFormPart`, so closing asks first (§116). While a step is being sent, the window can't be closed.
 - **No birth date:** the step says so and has a button to where it is filled in: "Permit and DMV" from the window, the Details tab from Full record.

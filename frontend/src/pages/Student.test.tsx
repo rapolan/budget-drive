@@ -566,7 +566,7 @@ describe('who sees what', () => {
   it.each([
     ['owner', ['Mark complete', 'Waive', 'Mark paid', 'Call', 'Text', 'Email', 'Edit contact info', 'Full record', 'No-show follow-up', 'Drop student', 'Delete']],
     ['admin', ['Mark complete', 'Waive', 'Mark paid', 'Call', 'Text', 'Email', 'Edit contact info', 'Full record', 'No-show follow-up', 'Drop student', 'Delete']],
-    ['staff', ['Mark paid', 'Call', 'Text', 'Email', 'Edit contact info', 'Full record', 'No-show follow-up']],
+    ['staff', ['Mark complete', 'Mark paid', 'Call', 'Text', 'Email', 'Edit contact info', 'Full record', 'No-show follow-up']],
     ['viewer', ['Call', 'Text', 'Email']],
   ] as const)('%s: the menu of the list', async (role, items) => {
     school.role = role;
@@ -583,7 +583,7 @@ describe('who sees what', () => {
     expect(screen.getByTestId('record')).toHaveAttribute('data-tab', 'progress');
   });
 
-  it('owner and staff see the money; staff complete, drop and delete nothing', async () => {
+  it('owner and staff see the money; both can finish a program', async () => {
     for (const role of ['owner', 'staff'] as const) {
       school.role = role;
       await open(nora({ balance: money({ credit: 300 }) }));
@@ -591,7 +591,7 @@ describe('who sees what', () => {
       expect(part('Balance')).toHaveTextContent('$300 credit');
       expect(part('Payments')).toBeInTheDocument();
       expect(button('Take a payment')).toBeInTheDocument();
-      expect(screen.queryAllByRole('button', { name: /^Finish/ })).toHaveLength(role === 'owner' ? 1 : 0);
+      expect(screen.queryAllByRole('button', { name: /^Finish/ })).toHaveLength(1);
       cleanup();
     }
   });

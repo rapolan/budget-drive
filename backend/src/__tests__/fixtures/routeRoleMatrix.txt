@@ -54,7 +54,7 @@ O A S V -  GET /api/v1/guardians/candidates
 O A S V -  GET /api/v1/guardians/exact-match
 O A S V -  GET /api/v1/instructors
 O A S V -  GET /api/v1/instructors/:id
-O A - V I  GET /api/v1/instructors/:id/earnings
+O A - - I  GET /api/v1/instructors/:id/earnings
 O A S V -  GET /api/v1/instructors/:id/service-areas
 O A - V I  GET /api/v1/instructors/:instructorId/fee-flags
 - - - - I  GET /api/v1/instructors/:instructorId/fees-to-collect
@@ -146,12 +146,12 @@ O A S - -  POST /api/v1/dashboard/alerts/:notificationId/dismiss
 O A S - -  POST /api/v1/dashboard/review-queue/:date/complete-all
 O A S - -  POST /api/v1/enrollments/:enrollmentId/certificate
 O A S - -  POST /api/v1/enrollments/:enrollmentId/complete-and-issue-de-certificate
-O A - - -  POST /api/v1/enrollments/:id/complete
+O A S - -  POST /api/v1/enrollments/:id/complete
 O A S - -  POST /api/v1/enrollments/:id/other-school-hours
 O A S - -  POST /api/v1/enrollments/:id/other-school-hours/:entryId/remove
 O A - - -  POST /api/v1/enrollments/:id/payment-arrangement
 O A - - -  POST /api/v1/enrollments/:id/reopen
-O A - - -  POST /api/v1/enrollments/:id/withdraw
+O A S - -  POST /api/v1/enrollments/:id/withdraw
 - - - - I  POST /api/v1/fee-flags/:id/paid-to-me
 O A S - -  POST /api/v1/fee-flags/:id/record-payment
 O A - - -  POST /api/v1/fee-flags/:id/undo-paid-to-instructor

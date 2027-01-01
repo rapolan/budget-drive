@@ -192,7 +192,7 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
    * can be archived. In a list both are left to the menu.
    */
   const menuFor = (student: OverviewStudent, view: CardView, page?: { mayArchive: boolean }): StudentMenuContent => {
-    const programs = isManager ? finishItems(student) : [];
+    const programs = canWrite ? finishItems(student) : [];
     const tasks: MenuTask[] = programs.map(({ enrollmentId, program, key }) => ({
       key,
       tone: 'done',

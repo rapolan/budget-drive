@@ -76,13 +76,13 @@ router.delete(
   instructorController.deleteInstructor
 );
 
-// Get instructor earnings - owner/admin and viewer (as before); an
+// Instructor earnings are for the owner, admins and the instructor: an
 // instructor their own only (another's -> 403), trimmed to lessons, hours,
-// rate and own fee flags; staff 403 (no instructor pay, §72).
+// rate and own fee flags (§72).
 router.get(
   '/instructors/:id/earnings',
   validateUUID('id'),
-  allowRoles('owner', 'admin', 'viewer', 'instructor'),
+  allowRoles(...OWNER_ADMIN, 'instructor'),
   instructorController.getInstructorEarnings
 );
 

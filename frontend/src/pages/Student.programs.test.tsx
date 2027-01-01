@@ -110,7 +110,8 @@ describe('what is in it', () => {
 });
 
 describe('the steps', () => {
-  it('Mark completed: too few hours is said first and on the button, and one press sends nothing yet', async () => {
+  it.each(['admin', 'staff'] as const)('%s, Mark completed: too few hours is said first and on the button, and one press sends nothing yet', async (role) => {
+    school.role = role;
     school.after['POST /enrollments/btw-1/complete'] = () => ({});
     await open([training()], hours(2, 6, 2));
     await press('Mark completed');
@@ -126,7 +127,8 @@ describe('the steps', () => {
     await waitFor(() => expect(screen.queryByTestId('short-hours')).toBeNull());
   });
 
-  it('Withdraw: the warning and a reason; typed, closing asks first', async () => {
+  it.each(['admin', 'staff'] as const)('%s, Withdraw: the warning and a reason; typed, closing asks first', async (role) => {
+    school.role = role;
     school.after['POST /enrollments/btw-1/withdraw'] = () => ({});
     await open([training()]);
     await press('Withdraw');
@@ -139,6 +141,7 @@ describe('the steps', () => {
     expect(within(window_()).getByLabelText('Reason for withdrawal (required)')).toHaveValue('Moved away');
     await press('Confirm withdraw');
     expect(sent('POST /enrollments/btw-1/withdraw')).toEqual([{ reason: 'Moved away' }]);
+    expect(school.refused).toEqual([]);
   });
 
   it('Reopen: after it, the word about a certificate that is still there', async () => {

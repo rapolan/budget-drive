@@ -182,7 +182,7 @@ export const tenantContext = { useTenant: () => school };
 
 // From backend/src/__tests__/fixtures/routeRoleMatrix.txt.
 const VIEWER_REFUSED = /^(?!GET )|^GET \/(students\/numbers|payments|approvals|availability\/all|students\/[^/]+\/close-out)/;
-const STAFF_REFUSED = /^POST \/enrollments\/[^/]+\/(complete|withdraw|reopen)$|^DELETE \/students\/[^/]+$|\/close-out$|\/waive$/;
+const STAFF_REFUSED = /^POST \/enrollments\/[^/]+\/reopen$|^DELETE \/students\/[^/]+$|\/close-out$|\/waive$/;
 
 /** What GET /students/overview sends of a row: whether they can be deleted only to who may delete. */
 const sentRow = ({ fits: _f, only: _o, canDelete, ...row }: Row) => (['owner', 'admin'].includes(school.role) ? { ...row, canDelete } : row);

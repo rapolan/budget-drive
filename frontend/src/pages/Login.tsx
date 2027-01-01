@@ -182,12 +182,7 @@ export const LoginPage: React.FC = () => {
       </form>
 
       <div className="mt-6 text-center">
-        <p className="text-sm text-tx-muted">
-          Forgot your password?{' '}
-          <button className="-my-3 py-3 text-primary hover:text-primary font-medium">
-            Reset it here
-          </button>
-        </p>
+        <p className="text-sm text-tx-muted">Forgot your password? Ask your school&apos;s owner or admin to reset it.</p>
       </div>
 
       <AppName />

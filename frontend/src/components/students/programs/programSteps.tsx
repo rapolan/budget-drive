@@ -146,7 +146,7 @@ export const WithdrawStep: React.FC<StepProps> = ({ enrollment, onClose }) => (
     ask="Reason for withdrawal (required)"
     placeholder="e.g. Moved out of state"
     send={(reason) => enrollmentsApi.withdraw(enrollment.id, reason)}
-    failed="Only an owner or admin can withdraw an enrollment."
+    failed="This didn't save. Try again."
     yes="Confirm withdraw"
     sending="Withdrawing..."
     onClose={onClose}

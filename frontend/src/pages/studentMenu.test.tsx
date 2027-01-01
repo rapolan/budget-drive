@@ -104,15 +104,15 @@ interface Case {
 const CASES: Record<string, Case> = {
   'a new student with nothing on record': { over: { ...book(), ...btw(0, 3), canDelete: true }, drop: true },
   'a minor in the middle': { over: { ...minor, ...btw(1, 3) }, book: true, drop: true },
-  'a minor with all hours done': { over: { ...minor, ...finish() }, tasks: ['All 6 hours done / Behind the wheel'], todo: [['Mark complete'], []], book: true, drop: true },
-  'an adult who may be done': { over: { ...book(), ...btw(2, 2, 'lessons') }, tasks: ['Lessons done / Behind the wheel'], todo: [['Mark complete'], []], drop: true },
-  'driver education in class, every day attended': { over: { ...minor, ...classroom(4) }, tasks: ['All class days attended / Driver education'], todo: [['Mark complete'], []], book: true, drop: true },
+  'a minor with all hours done': { over: { ...minor, ...finish() }, tasks: ['All 6 hours done / Behind the wheel'], todo: [['Mark complete'], ['Mark complete']], book: true, drop: true },
+  'an adult who may be done': { over: { ...book(), ...btw(2, 2, 'lessons') }, tasks: ['Lessons done / Behind the wheel'], todo: [['Mark complete'], ['Mark complete']], drop: true },
+  'driver education in class, every day attended': { over: { ...minor, ...classroom(4) }, tasks: ['All class days attended / Driver education'], todo: [['Mark complete'], ['Mark complete']], book: true, drop: true },
   'driver education in class, half way': { over: { ...minor, ...classroom(2) }, book: true, drop: true },
-  'driver education online': { over: { ...minor, ...online('5.5') }, tasks: ['Online class, 5.5 hours / Driver education'], todo: [['Mark complete'], []], book: true, drop: true },
+  'driver education online': { over: { ...minor, ...online('5.5') }, tasks: ['Online class, 5.5 hours / Driver education'], todo: [['Mark complete'], ['Mark complete']], book: true, drop: true },
   'both programs': {
     over: { ...minor, ...online(null), ...btw(3, 3) },
     tasks: ['All 6 hours done / Behind the wheel', 'Online class / Driver education'],
-    todo: [['Mark complete, behind the wheel', 'Mark complete, driver education'], []], book: true, drop: true,
+    todo: [['Mark complete, behind the wheel', 'Mark complete, driver education'], ['Mark complete, behind the wheel', 'Mark complete, driver education']], book: true, drop: true,
   },
   'one with a fee': { over: { ...minor, ...fee(50) }, tasks: ['$50 owed / No-show fee'], todo: [['Waive', 'Mark paid'], ['Mark paid']], book: true, drop: true },
   'one with a late fee': { over: { ...minor, ...fee(37.5, {}, ['late_cancellation']) }, tasks: ['$37.50 owed / Late cancel fee'], todo: [['Waive', 'Mark paid'], ['Mark paid']], book: true, drop: true },
@@ -144,7 +144,7 @@ describe.each(PLACES)('what is in it: %s', (place) => {
         ...when(manager && over.canDelete, 'Delete'),
       ]);
       const cards = within(menuPanel()).getAllByRole('group').map((g) => g.getAttribute('aria-label')).filter((name) => name !== 'Contact');
-      expect(cards).toEqual((manager || (writer && 'hasOutstandingFee' in over) ? tasks : []).map((t) => t.replace(' / ', ', ')));
+      expect(cards).toEqual((writer ? tasks : []).map((t) => t.replace(' / ', ', ')));
       // Money is not for a viewer, in no words.
       if (!writer) expect(menuPanel()).not.toHaveTextContent('$');
       expect(school.refused).toEqual([]);

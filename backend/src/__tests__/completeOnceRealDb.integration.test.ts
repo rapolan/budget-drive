@@ -267,7 +267,7 @@ describe('real-Postgres: a program is completed once (fix/complete-once)', () =>
     }
   });
 
-  it.each(['staff', 'instructor', 'viewer'])('%s is refused, complete or not', async (role) => {
+  it.each(['instructor', 'viewer'])('%s is refused, complete or not', async (role) => {
     if (!TEST_DATABASE_URL) return;
     const id = await makeEnrollment();
     expect((await complete(id, role)).status).toBe(403);

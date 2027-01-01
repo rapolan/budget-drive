@@ -2796,7 +2796,7 @@ By hand: as the instructor, change a note twice and clear it. As staff, open tha
     - office Mark paid for both payees;
     - waive is owner/admin only, and the instructor sees "waived" + date only.
   - **"Owed to you":** a fee from a substitute lesson for a student on another instructor's roster is listed with `studentPhone` while outstanding; "Paid to me" → 200 with one audit row; `studentPhone` is null afterwards; the student's record stays 403; a school-payee flag on the same lesson never appears; the office copy has no `studentPhone`.
-  - **Earnings:** the instructor's own copy has lessons/hours/rate/own flags and no price, gross, net or revenue anywhere; another instructor's → 403; staff → 403.
+  - **Earnings:** the instructor's own copy has lessons/hours/rate/own flags and no price, gross, net or revenue anywhere; another instructor's → 403; staff and viewer → 403.
   - **After-lesson note:**
     - complete with a note → saved and logged, with the booking note untouched;
     - another instructor's lesson → 403;
@@ -5128,7 +5128,10 @@ cd frontend && npx vitest run Student.programs StudentModal everyWindow
 3. "Withdraw", type a reason, press Close. **Pass looks like:** "Leave without saving?". Keep editing keeps the reason.
 4. "Confirm withdraw". **Pass looks like:** the card says "Withdrawn" with the reason, and has Reopen. So does the page behind it.
 5. "..." , Full record, Enrollments. **Pass looks like:** the same cards with the same buttons, under the balance.
-6. As staff. **Pass looks like:** no Reopen and no Record certificate.
+6. As staff. **Pass looks like:** no Reopen and no Record certificate; Mark completed and Withdraw ask and warn as for an admin, and save (fix/staff-programs). Also Finish on the Students page.
+7. As staff, complete driver education in class with all 4 days attended, with "Staff can issue certificates" off. **Pass looks like:** completed, and Certificates offers "Prepare for review", not "Issue".
+
+**Backend (fix/staff-programs):** `npx vitest run staffProgramsRealDb`. Each of the five roles completes, withdraws and reopens; what staff save is compared with what an admin saves, with enough, too few and no hours; the same refusals; certificates with the setting on and off; the `enrollment.withdrawn` line comes with the withdrawal or neither is saved.
 
 ---
 

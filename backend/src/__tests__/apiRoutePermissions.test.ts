@@ -223,6 +223,7 @@ describe('every API route has an explicit permission rule (deny by default)', ()
         // §73: issuing moved to "staff reach the route, the service checks
         // the school's setting" (test below); voiding stays owner/admin.
         `POST ${API}/certificates/void`, `POST ${API}/certificates/:id/void-issued`,
+        `POST ${API}/enrollments/:id/reopen`,
         `PUT ${API}/payments/:id`, `DELETE ${API}/payments/:id`,
         `GET ${API}/treasury/balance`, `GET ${API}/treasury/transactions`, `GET ${API}/treasury/statistics`, `GET ${API}/treasury/status`,
       ]) {
@@ -239,6 +240,7 @@ describe('every API route has an explicit permission rule (deny by default)', ()
         `POST ${API}/students`, `PUT ${API}/students/:id`, `POST ${API}/students/:id/contacted`, `POST ${API}/lessons`, `POST ${API}/lessons/:id/cancel`,
         `POST ${API}/payments`, `POST ${API}/fee-flags/:id/record-payment`, `POST ${API}/students/:studentId/fee-flags/mark-paid`,
         `GET ${API}/students/:studentId/fee-flags`, `GET ${API}/students/:studentId/fee-flags/history`,
+        `POST ${API}/enrollments/:id/complete`, `POST ${API}/enrollments/:id/withdraw`,
         `POST ${API}/vehicles`, `POST ${API}/classroom/cohorts`, `PUT ${API}/instructors/:id`,
         `PUT ${API}/availability/instructor/:instructorId/week`, `GET ${API}/certificates/worklist`,
       ]) {
