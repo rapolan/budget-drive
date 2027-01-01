@@ -3704,6 +3704,7 @@ See `docs/ARCHITECTURE.md` §93.
 |---|---|
 | backend `calendarEventContent.test.ts` (new, 19) | pure builder: minor with guardians (primary first, max 2, name-only), minor without a guardian, adult, unknown DOB, minor turning 18 by the school's today; hours/lessons/completed progress with "6.00" strings; "Lesson N" only when set; office note; "Last lesson (date, first name)"; forbidden content |
 | backend `calendarEventContentRealDb.integration.test.ts` (new, 7, real Postgres) | guardians from `student_guardians` with another school's link excluded; "Lesson 3 · 4 of 6 hours done"; previous note by another instructor, not the older one; nothing private in the event text; the ICS batch; James saves a note → Maria's upcoming Google event is rewritten; `getSyncableConnectionRow` and the feed refuse suspended or inactive instructors |
+| backend `calendarDetailsRealDb.integration.test.ts` (19, real Postgres, a made-up Google), `calendarDetailsCron.test.ts` (3) | how long an event keeps the student's details (fix/calendar-events-privacy): booked, 90 and 91 days ago, cancelled, no-show; the calendar link the same; older events cleaned in small groups, and twice is safe; Google down, busy, silent or closed; an event somebody took out stays out; cancelled and booked again, also while the job runs; each school's own day; the log without names |
 | backend `googleCalendarStudentResync.test.ts` (new, 4) | inactive-instructor guard; re-sync each upcoming lesson to its own instructor from the school's today; runs for one student don't overlap; a failure is logged |
 | backend `lessonServiceStudentCalendarResync.test.ts` (new, 6) | complete / no-show / cancel / note save trigger the re-sync (note only after COMMIT); a refused note doesn't; a failing re-sync never fails the request |
 | backend `instructorLeavesCalendar.test.ts` (new, 9) | deactivate, on leave, delete, membership suspended, membership removed → feed token revoked and Google disconnected; reactivating or an unlinked membership → nothing; a failing disconnect is logged, not thrown |
@@ -3723,7 +3724,7 @@ Existing calendar tests were updated for the new guard name and query order. The
   - Marcus's login suspended: his feed answers 404. Both were reactivated afterwards.
 - UI at 375px and 1280px, 22 of 22 pass: the lesson panel and booking Confirm step show "Note for the instructor" with the calendar hint; Marcus's Complete dialog and edit-note box show "The office and the student's next instructor see this."; there is no sideways scroll on any of these screens.
 
-Not covered locally: real Google. Check in staging (OPERATIONS §12.9).
+Not covered locally: real Google. Check in staging (OPERATIONS §12.9). There also: cancel a lesson, and look that the event of a no-show has the name and the time, and no phone, address or note.
 
 **The calendar link: who is given it, and a new one for everybody (fix/team-and-calendar-answers).**
 

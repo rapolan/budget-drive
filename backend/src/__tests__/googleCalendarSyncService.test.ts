@@ -93,6 +93,8 @@ describe('googleCalendarSyncService.ts - deriveGoogleEventId', () => {
 
 describe('googleCalendarSyncService.ts - syncLessonToGoogle', () => {
   beforeEach(() => {
+    // A few days before the lesson below: its event has the student's details (§93).
+    vi.useFakeTimers({ now: new Date('2026-03-10T12:00:00Z'), toFake: ['Date'] });
     resetMockQuery();
     mockGetConnectionRow.mockReset();
     mockGetAuthenticatedClient.mockReset();
@@ -102,6 +104,7 @@ describe('googleCalendarSyncService.ts - syncLessonToGoogle', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.clearAllMocks();
   });
 

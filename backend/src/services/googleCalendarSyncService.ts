@@ -16,9 +16,12 @@
  * (0-9, a-f) are a strict subset of Google's accepted event-id charset
  * (base32hex, lowercase a-v and 0-9), so this is always valid with no
  * transformation needed. This makes "the Google event for lesson X"
- * derivable from lesson.id alone, with no DB lookup required -
- * google_calendar_events (below) is a pure convenience mapping for the
- * UI/debugging, never a correctness dependency.
+ * derivable from lesson.id alone, with no DB lookup required.
+ *
+ * google_calendar_events names the events that can have the
+ * student's details in them (contact, pickup address, the office's note). Once they
+ * are out of an event its row goes, and the daily job
+ * (calendarDetailsService.ts) has nothing left to do for it (§93).
  */
 
 import { query } from '../config/database';
@@ -48,7 +51,7 @@ function toGoogleEventResource(content: ReturnType<typeof buildLessonEventConten
   };
 }
 
-function isHttpStatus(error: unknown, status: number): boolean {
+export function isHttpStatus(error: unknown, status: number): boolean {
   return typeof error === 'object' && error !== null && (error as { status?: number }).status === status;
 }
 
@@ -60,6 +63,7 @@ async function recordSyncOutcome(instructorId: string, tenantId: string, error: 
   );
 }
 
+/** The event is written with details in it. */
 async function upsertEventMapping(
   tenantId: string,
   lessonId: string,
@@ -73,6 +77,30 @@ async function upsertEventMapping(
      DO UPDATE SET google_event_id = $4, last_synced_at = NOW()`,
     [tenantId, lessonId, instructorId, googleEventId]
   );
+}
+
+/** No details are in the event any more, or the event is gone. */
+export async function forgetEventDetails(tenantId: string, lessonId: string, instructorId: string): Promise<void> {
+  await query(
+    `DELETE FROM google_calendar_events WHERE lesson_id = $1 AND instructor_id = $2 AND tenant_id = $3`,
+    [lessonId, instructorId, tenantId]
+  );
+}
+
+// One write at a time for the event of one lesson (this backend runs a single
+// replica). Each reads the lesson when its turn comes, so the last one writes
+// what is true then: a lesson cancelled and put back never loses its details.
+const turns = new Map<string, Promise<unknown>>();
+
+export function inTurn<T>(lessonId: string, work: () => Promise<T>): Promise<T> {
+  const before = turns.get(lessonId);
+  const mine = before ? before.then(work, work) : work();
+  turns.set(lessonId, mine);
+  const done = () => {
+    if (turns.get(lessonId) === mine) turns.delete(lessonId);
+  };
+  mine.then(done, done);
+  return mine;
 }
 
 /**
@@ -91,7 +119,11 @@ async function upsertEventMapping(
  * connection fails fast into the catch block rather than hanging
  * indefinitely.
  */
-export async function syncLessonToGoogle(lessonId: string, instructorId: string, tenantId: string): Promise<void> {
+export function syncLessonToGoogle(lessonId: string, instructorId: string, tenantId: string): Promise<void> {
+  return inTurn(lessonId, () => writeLessonToGoogle(lessonId, instructorId, tenantId));
+}
+
+async function writeLessonToGoogle(lessonId: string, instructorId: string, tenantId: string): Promise<void> {
   try {
     // Only an active instructor with an active login (§93): a non-active
     // instructor's calendar is never written, even if a connection remains.
@@ -115,6 +147,9 @@ export async function syncLessonToGoogle(lessonId: string, instructorId: string,
     const client = await googleCalendarService.getAuthenticatedClient(connection);
     const cal = googleCalendar({ version: 'v3', auth: client });
 
+    // Before the event gets them, so that none is ever missed.
+    if (content.withDetails) await upsertEventMapping(tenantId, lessonId, instructorId, eventId);
+
     try {
       await cal.events.insert(
         { calendarId: connection.googleCalendarId, requestBody: { id: eventId, ...eventResource } },
@@ -133,7 +168,7 @@ export async function syncLessonToGoogle(lessonId: string, instructorId: string,
       );
     }
 
-    await upsertEventMapping(tenantId, lessonId, instructorId, eventId);
+    if (!content.withDetails) await forgetEventDetails(tenantId, lessonId, instructorId);
     await recordSyncOutcome(instructorId, tenantId, null);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
@@ -196,10 +231,7 @@ export async function removeLessonEventFromInstructorCalendar(
       }
     }
 
-    await query(
-      `DELETE FROM google_calendar_events WHERE lesson_id = $1 AND instructor_id = $2 AND tenant_id = $3`,
-      [lessonId, instructorId, tenantId]
-    );
+    await forgetEventDetails(tenantId, lessonId, instructorId);
   } catch (error) {
     logger.warn('Failed to remove lesson event from previous instructor\'s Google Calendar (non-blocking)', {
       tenantId,
