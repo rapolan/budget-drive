@@ -108,7 +108,7 @@ Find your subject, then open **only** the § named here. ARCHITECTURE.md is 6,00
 |---|---|---|---|
 | Signing in, sessions, two people on one browser | **§64**, §101, §77 | 2.93, 2.139, 2.111 | `services/authService.ts`, `services/sessionService.ts`, `contexts/AuthContext.tsx` |
 | Limits on sign-in and requests | **§89** | 2.123 | `middleware/rateLimiter.ts` |
-| Team, invites, roles, "always an owner" | **§72**, §53, §52 | 2.82, 2.81, 2.105 | `services/userService.ts`, `pages/TeamSettings.tsx` |
+| Team, invites, roles | **§72**, §53, §52 | 2.82, 2.81, 2.105 | `services/userService.ts`, `pages/TeamSettings.tsx` |
 | Settings | **§87**, §92 | 2.121, 2.126 | `services/tenantService.ts`, `pages/Settings.tsx` |
 | A new school | [OPERATIONS.md](OPERATIONS.md) 6 | none | `services/tenantSignupService.ts`, `pages/onboarding/Onboarding.tsx` |
 | Emails and notifications | **§65**, §51, §54 | 2.95, 2.80, 2.83 | `services/notificationProcessor.ts`, `services/notificationQueueService.ts`, `services/lessonInviteService.ts` |
