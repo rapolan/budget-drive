@@ -77,7 +77,7 @@ export interface NextStepResult {
   /** The day the attention started, to put the oldest first. Not sent. */
   since: string | null;
   /** Which filters the student is in; more than one can be true. */
-  fits: { call: boolean; pay: boolean; book: boolean };
+  fits: { call: boolean; pay: boolean; book: boolean; finish: boolean };
 }
 
 type Dated = { reason: StudentNextStepReason; since: string };
@@ -158,7 +158,7 @@ export function nextStepFor(facts: NextStepFacts): NextStepResult {
       attention: false,
       reason: quiet,
       since: null,
-      fits: { call: false, pay: owes, book: false },
+      fits: { call: false, pay: owes, book: false, finish: false },
     };
   }
 
@@ -171,7 +171,7 @@ export function nextStepFor(facts: NextStepFacts): NextStepResult {
   const drivingDone = isActive(btw) && btw!.hoursDone && lessons.drivingScheduled === 0;
   const book = isActive(btw) && lessons.drivingUpcoming === 0 && !drivingDone;
 
-  const fits = { call: call !== null, pay: owes, book };
+  const fits = { call: call !== null, pay: owes, book, finish: false };
   const next = (nextStep: StudentNextStep, reason: StudentNextStepReason, attention = false, since: string | null = null) => ({
     group: 'next' as const,
     nextStep,
@@ -180,6 +180,7 @@ export function nextStepFor(facts: NextStepFacts): NextStepResult {
     since,
     fits,
   });
+  const finish = (reason: StudentNextStepReason) => ({ ...next('finish', reason), group: 'finish' as const, fits: { ...fits, finish: true } });
 
   if (call) return next('call', call.reason, true, call.since);
   if (owes) {
@@ -194,8 +195,8 @@ export function nextStepFor(facts: NextStepFacts): NextStepResult {
   if (book) return next('book', { code: 'no_lesson_booked' });
   const lacks = missing(facts);
   if (lacks) return next('add', lacks);
-  if (allHoursDone(facts)) return next('finish', { code: 'lessons_done' });
-  if (classDone) return next('finish', { code: 'class_done' });
+  if (allHoursDone(facts)) return finish({ code: 'lessons_done' });
+  if (classDone) return finish({ code: 'class_done' });
   return { group: 'track', nextStep: null, attention: false, reason: null, since: null, fits };
 }
 

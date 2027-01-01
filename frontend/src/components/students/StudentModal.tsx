@@ -9,6 +9,7 @@ import { changesOf, pickupUnused, withOldAddress } from './edit/studentChanges';
 import { isChanged, same, type Values } from '@/utils/formChanges';
 import { StudentProgressCard } from './StudentProgressCard';
 import { ShortHoursWarning } from './ShortHoursWarning';
+import { FINISH, finishTitle } from '@/utils/finishWords';
 import { LessonHistoryTimeline } from './LessonHistoryTimeline';
 import { GuardianSubPanel, type DisplayGuardian } from './GuardianSubPanel';
 import { StudentPrograms } from './programs/StudentPrograms';
@@ -2696,7 +2697,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           still requires a reason. */}
                       {turned18Short && <ShortHoursWarning short={turned18Short} />}
                       <p className="text-sm text-status-warning-text">
-                        Mark {student.fullName} complete?
+                        {finishTitle(student.fullName)}
                       </p>
                       {completeMutation.isError && (
                         <p role="alert" className="text-sm text-status-danger-text">
@@ -2715,7 +2716,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           onClick={() => leaveFor(() => sendCompleteOnce(() => completeMutation.mutateAsync()))}
                           disabled={completeMutation.isPending}
                         >
-                          {completeMutation.isPending ? 'Saving...' : (turned18Short?.button ?? 'Confirm Complete')}
+                          {completeMutation.isPending ? 'Saving...' : (turned18Short?.button ?? FINISH)}
                         </Button>
                       </div>
                     </div>

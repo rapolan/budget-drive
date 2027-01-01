@@ -725,7 +725,7 @@ describe('the small fixes on the page', () => {
   it.each([['three lessons', 3], ['none', 0]])('a finished student with %s: a full ring with a check mark', async (_what, n) => {
     school.lessons['s-ada-adult'] = Array.from({ length: n }, (_, i) => lesson(`2026-12-0${i + 1}`, 'completed'));
     await open(ada(finished));
-    const ring = screen.getByRole('img', { name: 'Program completed' });
+    const ring = screen.getByRole('img', { name: 'Program completed', hidden: true });
     expect(ring).toHaveTextContent('');
     expect(ring.querySelectorAll('circle')).toHaveLength(2);
     expect(ring.querySelector('.stroke-status-success-text')).not.toBeNull();

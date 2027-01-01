@@ -8,6 +8,7 @@ import { getTenantId } from '../middleware/tenantContext';
 import * as dashboardService from '../services/dashboardService';
 import * as notificationService from '../services/notificationService';
 import { badgesEarnedByLesson, mergeEarned } from '../services/studentBadgeService';
+import { readyToFinish } from '../services/studentOverviewService';
 import * as lessonService from '../services/lessonService';
 
 /**
@@ -98,16 +99,22 @@ export const completeAllInDay = asyncHandler(async (req: Request, res: Response)
 
   const completed = [];
   const earned = [];
+  const marked: string[] = [];
   for (const { id } of day?.lessons ?? []) {
     const { lesson, changed } = await lessonService.completeLessonOnce(id, tenantId, userId);
     completed.push(lesson);
-    if (changed) earned.push(...(await badgesEarnedByLesson(tenantId, lesson)));
+    if (!changed) continue;
+    marked.push(lesson.studentId);
+    earned.push(...(await badgesEarnedByLesson(tenantId, lesson)));
   }
   const badges = mergeEarned(earned);
+  // Once, when all of them are saved, and only for the office (§108).
+  const ready = req.user?.role === 'instructor' ? [] : await readyToFinish(tenantId, marked);
 
   res.json({
     success: true,
     data: completed,
+    ...(ready.length > 0 && { ready }),
     ...(badges.length > 0 && { badges }),
     message: `${completed.length} lesson(s) marked as completed`,
   });

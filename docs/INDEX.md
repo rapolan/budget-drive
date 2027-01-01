@@ -53,6 +53,7 @@ Find your subject, then open **only** the § named here. ARCHITECTURE.md is 6,00
 | Subject | A | T | Main files |
 |---|---|---|---|
 | The Students page: groups and the next step | **§108**, §115 | 2.149, 2.156 | `services/studentOverviewService.ts`, `utils/studentNextStep.ts`, `pages/Students.tsx` |
+| Ready to finish, and the question before it | **§108**, §122 | 2.149 | `utils/studentNextStep.ts`, `components/students/finish/FinishWindow.tsx`, `frontend/src/utils/finishWords.ts` |
 | "Mark as contacted" | **§108** | 2.149 | `services/studentContactService.ts`, `hooks/useFollowUp.ts` |
 | A student's own page | **§111**, §126 | 2.152, 2.168 | `pages/Student.tsx`, `components/students/page` |
 | Changing a student | **§112**, §113 | 2.153, 2.154 | `components/students/edit`, `components/students/StudentModal.tsx`, `services/studentService.ts` |

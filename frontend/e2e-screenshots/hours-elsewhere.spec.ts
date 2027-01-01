@@ -84,9 +84,9 @@ for (const look of looks) {
   const name = `${look.width}-${look.scheme}`;
   test(`the student's page, the form and the question ${name}`, async ({ browser }) => {
     const page = await open(browser, student('Rosa Lind'), look);
-    await expect(page.getByRole('img', { name: '4 of 6 driving hours' })).toBeVisible();
-    await expect(page.getByTestId('lessons')).toHaveText('1 lesson done here, 1 to go');
+    await expect(page.getByText('16 years old, 4 of 6 driving hours, 1 lesson done here, 1 lesson to go.')).toBeAttached();
     await toLessons(page, look.width);
+    await expect(page.getByTestId('lessons')).toHaveText('1 lesson done here, 1 to go');
     const rows = page.getByRole('region', { name: 'Lessons' }).getByRole('listitem');
     await expect(rows).toHaveCount(4);
     await expect(rows.nth(0)).toContainText('2 hours at another school');
@@ -175,7 +175,7 @@ test('the same total on the cards, the list, side by side, the record, the booki
   const full = await open(browser, student('Rosa Lind'), { width: 1366 });
   await full.getByRole('button', { name: 'More actions for Rosa Lind' }).click();
   await full.getByRole('button', { name: 'Full record' }).click();
-  await full.getByRole('button', { name: 'Progress', exact: true }).last().click();
+  await full.getByRole('tab', { name: 'Progress', exact: true }).click();
   await expect(full.getByText(/^2 hours, Golden State Driving School, .*\. Transcript on file$/)).toBeVisible();
   await expect(full.getByText('4 of 6 hours').last()).toBeVisible();
   await shot(full, 'progress-1366');

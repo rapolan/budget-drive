@@ -54,7 +54,6 @@ const open = async (student: Row, at: { state?: object; before?: string[] } = {}
   return view;
 };
 const settled = () => waitFor(() => expect(document.querySelector('[aria-busy="true"], .animate-pulse')).toBeNull());
-const said = () => screen.getByTestId('who').textContent;
 const hold = () => {
   let release!: () => void;
   const until = new Promise<void>((r) => (release = r));
@@ -82,30 +81,39 @@ afterEach(() => {
 
 describe('who it is, in one line', () => {
   it.each<[string, () => Row, string, string?]>([
-    ['a minor on the hours track', () => mia(), 'Minor, 16', '1 lesson done, 2 to go'],
-    ['nothing yet', () => mia(btw(0, 3)), 'Minor, 16', 'No lessons yet, 3 to go'],
-    ['short lessons', () => mia(hours(3, 6, 3)), 'Minor, 16', '3 lessons done, 2 to go'],
-    ['all hours done', () => mia({ ...btw(3, 3), nextLesson: null }), 'Minor, 16', '3 lessons done, all hours done'],
-    ['an adult on the lessons track', () => nora(), 'Adult, 36. Behind the wheel, 2 lessons done'],
-    ['no birth date', () => mia({ dateOfBirth: null }), 'Birth date missing', '1 lesson done, 2 to go'],
-    ['driver education only', () => row('Dee Class', { ...minor, ...classroom(2) }), 'Minor, 16. Driver education, 2 of 4 class days'],
-    ['driver education online', () => row('Olga Online', online('5.5')), 'Adult, 36. Driver education, 5.5 hours of online class'],
-    ['both programs', () => row('Bo Both', { ...minor, ...classroom(2), ...btw(1, 3) }), 'Minor, 16. Driver education, 2 of 4 class days'],
-    ['no program', () => row('Newt New', { ...add('no_program'), progress: undefined, activeEnrollment: null }), 'Adult, 36. No program yet'],
-    ['dropped', () => row('Dora Dropped', { lifecycleStatus: 'dropped', group: null, closeOut: { id: 'c', reasonCode: 'moved_away', note: null, closedOnDate: '2026-12-04', closedByName: 'Sam Owner' } }), 'Adult, 36. Dropped Dec 4, moved away'],
-    ['completed', () => row('Cora Completed', { lifecycleStatus: 'completed', group: null }), 'Adult, 36. Completed'],
-    ['archived', () => row('Arno Archived', { lifecycleStatus: 'archived', group: null, archivedAt: '2026-01-15T00:00:00.000Z' }), 'Adult, 36. Archived'],
+    ['a minor on the hours track', () => mia(), '16 years old|2 lessons to go', '1 lesson done, 2 to go'],
+    ['nothing yet', () => mia(btw(0, 3)), '16 years old|3 lessons to go', 'No lessons yet, 3 to go'],
+    ['short lessons', () => mia(hours(3, 6, 3)), '16 years old|2 lessons to go', '3 lessons done, 2 to go'],
+    ['all hours done, something else first', () => mia({ ...btw(3, 3), nextLesson: null }), '16 years old|All hours done', '3 lessons done'],
+    ['an adult on the lessons track', () => nora(), '36 years old', '2 lessons done'],
+    ['no birth date', () => mia({ dateOfBirth: null }), 'Birth date missing|2 lessons to go', '1 lesson done, 2 to go'],
+    ['driver education only', () => row('Dee Class', { ...minor, ...classroom(2) }), '16 years old|Driver education'],
+    ['driver education online', () => row('Olga Online', online('5.5')), '36 years old|Driver education'],
+    ['both programs', () => row('Bo Both', { ...minor, ...classroom(2), ...btw(1, 3) }), '16 years old|2 lessons to go', '1 lesson done, 2 to go'],
+    ['no program', () => row('Newt New', { ...add('no_program'), progress: undefined, activeEnrollment: null }), '36 years old|No program yet'],
+    ['paused', () => row('Pia Paused', { ...quiet(), reason: { code: 'suspended' }, progress: undefined, activeEnrollment: null }), '36 years old|Program suspended'],
+    ['dropped', () => row('Dora Dropped', { lifecycleStatus: 'dropped', group: null, closeOut: { id: 'c', reasonCode: 'moved_away', note: null, closedOnDate: '2026-12-04', closedByName: 'Sam Owner' } }), '36 years old|Dropped Dec 4'],
+    ['completed', () => row('Cora Completed', { lifecycleStatus: 'completed', group: null }), '36 years old|Completed'],
+    ['archived', () => row('Arno Archived', { lifecycleStatus: 'archived', group: null, archivedAt: '2026-01-15T00:00:00.000Z' }), '36 years old|Archived'],
   ])('%s', async (_what, student, words, lessons) => {
     await open(student());
-    expect(said()).toBe(words);
+    expect([...screen.getByTestId('who').children].map((part) => part.textContent).join('|')).toBe(words);
     if (lessons) expect(screen.getByTestId('lessons')).toHaveTextContent(new RegExp(`^${lessons}$`));
+  });
+
+  // What left the line under the name is still on the page.
+  it('the program and the hours of an online class are at Programs', async () => {
+    school.enrollments['s-olga-online'] = [enrollment({ id: 'de-1', programType: 'driver_education', deDeliveryMode: 'online' })];
+    await open(row('Olga Online', online('5.5')));
+    await settled();
+    expect(part('Programs')).toHaveTextContent('Online class, 5.5 hours');
   });
 
   it('one h1, the ring of the cards, and the focus on the name', async () => {
     await open(mia());
     await settled();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    expect(screen.getByRole('img', { name: '2 of 6 driving hours' })).toHaveTextContent('2/6hours');
+    expect(screen.getByRole('img', { name: '2 of 6 driving hours', hidden: true })).toHaveTextContent('2/6hours');
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
   });
 
@@ -143,9 +151,10 @@ describe('Next lesson', () => {
   it('an adult who may be done: Finish, for the owner; it asks first and sends once', async () => {
     await open(nora());
     await press(within(part('Next lesson')).getByRole('button', { name: 'Finish Nora Hayes' }));
-    const ask = await screen.findByRole('dialog', { name: 'Mark Nora Hayes complete?' });
+    const ask = await screen.findByRole('dialog', { name: "Finish Nora Hayes's program?" });
     expect(writes()).toEqual([]);
-    const yes = within(ask).getByRole('button', { name: 'Confirm complete' });
+    const yes = within(ask).getByRole('button', { name: 'Finish program' });
+    await within(ask).findByText('Nora moves from Active to Completed.');
     fireEvent.click(yes);
     fireEvent.click(yes);
     await waitFor(() => expect(writes()).toEqual(['POST /enrollments/btw-1/complete']));
@@ -159,9 +168,11 @@ describe('Next lesson', () => {
     }
   });
 
-  it('all planned lessons done: Finish for a minor too', async () => {
+  it('all hours done: it says so, and Finish is the main button of the page', async () => {
     await open(mia({ ...finish(), nextLesson: null }));
-    expect(within(part('Next lesson')).getByRole('button', { name: 'Finish Mia Minor' })).toBeInTheDocument();
+    expect(part('Next lesson')).toHaveTextContent('All 6 hours are done');
+    expect(within(part('Next lesson')).queryByRole('button')).toBeNull();
+    expect(button('Finish program')).toBeInTheDocument();
   });
 });
 
@@ -564,9 +575,9 @@ describe('who sees what', () => {
     return menuButtons();
   };
   it.each([
-    ['owner', ['Mark complete', 'Waive', 'Mark paid', 'Call', 'Text', 'Email', 'Edit contact info', 'Full record', 'No-show follow-up', 'Drop student', 'Delete']],
-    ['admin', ['Mark complete', 'Waive', 'Mark paid', 'Call', 'Text', 'Email', 'Edit contact info', 'Full record', 'No-show follow-up', 'Drop student', 'Delete']],
-    ['staff', ['Mark complete', 'Mark paid', 'Call', 'Text', 'Email', 'Edit contact info', 'Full record', 'No-show follow-up']],
+    ['owner', ['Finish program', 'Waive', 'Mark paid', 'Call', 'Text', 'Email', 'Edit contact info', 'Full record', 'No-show follow-up', 'Drop student', 'Delete']],
+    ['admin', ['Finish program', 'Waive', 'Mark paid', 'Call', 'Text', 'Email', 'Edit contact info', 'Full record', 'No-show follow-up', 'Drop student', 'Delete']],
+    ['staff', ['Finish program', 'Mark paid', 'Call', 'Text', 'Email', 'Edit contact info', 'Full record', 'No-show follow-up']],
     ['viewer', ['Call', 'Text', 'Email']],
   ] as const)('%s: the menu of the list', async (role, items) => {
     school.role = role;

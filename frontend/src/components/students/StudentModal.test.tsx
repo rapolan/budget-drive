@@ -2259,7 +2259,7 @@ describe('StudentModal turning-18 admin actions - target the enrollment, not the
     const markCompleteButton = await screen.findByRole('button', { name: /mark program complete/i });
     fireEvent.click(markCompleteButton);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Complete with 1 of 6 hours' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Finish with 1 of 6 hours' }));
 
     await waitFor(() =>
       expect(enrollmentsApi.complete).toHaveBeenCalledWith('enrollment-1')
@@ -2283,7 +2283,7 @@ describe('StudentModal turning-18 admin actions - target the enrollment, not the
     fireEvent.click(await screen.findByRole('button', { name: start }));
     const twice = () =>
       act(async () => {
-        const confirm = screen.getByRole('button', { name: 'Complete with 1 of 6 hours' });
+        const confirm = screen.getByRole('button', { name: 'Finish with 1 of 6 hours' });
         confirm.click();
         confirm.click();
       });
@@ -2291,7 +2291,7 @@ describe('StudentModal turning-18 admin actions - target the enrollment, not the
     await twice();
     expect(complete).toHaveBeenCalledTimes(1);
     expect(await screen.findByRole('alert')).toHaveTextContent(words);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Complete with 1 of 6 hours' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Finish with 1 of 6 hours' })).toBeEnabled());
     await twice();
     expect(complete).toHaveBeenCalledTimes(2);
   });
@@ -2307,7 +2307,7 @@ describe('StudentModal turning-18 admin actions - target the enrollment, not the
     expect(screen.queryByPlaceholderText(/completion reason/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/reason \(optional\)/i)).not.toBeInTheDocument();
 
-    const confirmButton = await screen.findByRole('button', { name: 'Complete with 1 of 6 hours' });
+    const confirmButton = await screen.findByRole('button', { name: 'Finish with 1 of 6 hours' });
     expect(confirmButton).not.toBeDisabled();
     fireEvent.click(confirmButton);
 
@@ -2338,9 +2338,9 @@ describe('StudentModal turning-18 admin actions - target the enrollment, not the
       expect([...warning.querySelectorAll('p')].map((p) => p.textContent)).toEqual(words);
       expect(warning.className).toContain('bg-status-warning-bg');
       expect(warning.querySelector('svg')).toBeInTheDocument();
-      expect(warning.compareDocumentPosition(screen.getByText(/^Mark Mia Minor complete\?/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(warning.compareDocumentPosition(screen.getByText(/^Finish Mia Minor's program\?/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(screen.queryByRole('textbox', { name: /reason/i })).toBeNull();
-      fireEvent.click(screen.getByRole('button', { name: 'Complete with 3 of 6 hours' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Finish with 3 of 6 hours' }));
       await waitFor(() => expect(enrollmentsApi.complete).toHaveBeenCalledWith('enrollment-1'));
     });
 
@@ -2348,10 +2348,10 @@ describe('StudentModal turning-18 admin actions - target the enrollment, not the
       ['the hours are reached', { ...three!, hoursCompleted: 7, hoursToBook: 0, percentComplete: 100 }, {}],
       ['an adult counted in lessons', { track: 'lessons', lessonsCompleted: 1, lessonsRequired: 2, percentComplete: 50, displayLabel: '1 of 2 lessons (50%)', needsDateOfBirth: false }, {}],
       ['driver education', three, { programType: 'driver_education', deDeliveryMode: 'online' }],
-    ])('%s: no warning, "Confirm complete" as before', async (_what, progress, enrollment) => {
+    ])('%s: no warning, "Finish program" as before', async (_what, progress, enrollment) => {
       await openConfirm({}, progress, enrollment);
       expect(screen.queryByTestId('short-hours')).toBeNull();
-      expect(screen.getByRole('button', { name: 'Confirm complete' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Finish program' })).toBeInTheDocument();
     });
 
     it('also in the Progress tab, for somebody who turned 18', async () => {
@@ -2359,7 +2359,7 @@ describe('StudentModal turning-18 admin actions - target the enrollment, not the
       fireEvent.click(screen.getByRole('tab', { name: /^progress$/i }));
       fireEvent.click(await screen.findByRole('button', { name: /mark program complete/i }));
       expect(screen.getByTestId('short-hours')).toHaveTextContent(/^Mia has 3 of 6 driving hours\.$/);
-      expect(screen.getByRole('button', { name: 'Complete with 3 of 6 hours' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Finish with 3 of 6 hours' })).toBeInTheDocument();
     });
   });
 
@@ -2472,7 +2472,7 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
 
       await screen.findByText('Behind the wheel');
       fireEvent.click(screen.getByRole('button', { name: 'Mark completed' }));
-      fireEvent.click(screen.getByRole('button', { name: /confirm complete/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Finish program' }));
 
       await screen.findByText(/add this student's date of birth to continue/i);
       expect(screen.getByRole('button', { name: /go to details tab/i })).toBeInTheDocument();
@@ -2489,7 +2489,7 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
 
       await screen.findByText('Behind the wheel');
       fireEvent.click(screen.getByRole('button', { name: 'Mark completed' }));
-      fireEvent.click(screen.getByRole('button', { name: /confirm complete/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Finish program' }));
 
       await screen.findByRole('button', { name: /go to details tab/i });
       fireEvent.click(screen.getByRole('button', { name: /go to details tab/i }));
@@ -3203,9 +3203,9 @@ describe('StudentModal - persistent actions bar (Item 2)', () => {
     // Landed on the Enrollments tab, and its own confirm dialog (the one
     // existing implementation of this flow) is now open - item 1: no
     // reason field at all, just a confirm.
-    expect(await screen.findByText(/mark .* complete\?/i)).toBeInTheDocument();
+    expect(await screen.findByText(/^Finish .*'s program\?$/)).toBeInTheDocument();
     expect(screen.queryByPlaceholderText('Completion reason')).not.toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: /confirm complete/i })).not.toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Finish program' })).not.toBeDisabled();
   });
 
   it('shows an outstanding-fee summary with Mark Paid and Waive when the student has an outstanding fee', async () => {

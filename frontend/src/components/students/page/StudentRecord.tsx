@@ -1,14 +1,13 @@
 import { PageGlow } from '@/components/layout/PageGlow';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { isAxiosError } from 'axios';
 import { ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { studentsApi } from '@/api';
 import type { OverviewStudent } from '@/api/students';
 import { BadgesCard } from '@/components/badges/BadgesCard';
 import { Button } from '@/components/common/Button';
 import { Skeleton } from '@/components/common/Skeleton';
+import { StatusLabel } from '@/components/common/StatusLabel';
 import { FocusTrap } from '@/components/home/FocusTrap';
 import { LessonSummary } from '@/components/home/LessonSummary';
 import { HeadingButton, LoadError } from '@/components/home/ListCard';
@@ -32,13 +31,15 @@ import { useTenant } from '@/contexts/TenantContext';
 import { useBackCloses } from '@/hooks/useBackCloses';
 import { useKeepFocus } from '@/hooks/useKeepFocus';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { studentOf } from '@/hooks/studentOf';
 import { useSchoolClock } from '@/hooks/useSchoolClock';
 import { markDeleted } from '@/hooks/useSideStudent';
 import type { Lesson } from '@/types';
 import { notCounted } from '@/utils/lessonKind';
 import { canReschedule, longDay, stateOn } from '@/utils/lessonsCalendar';
 import { creditCanBeRefunded, debtCanBeWrittenOff } from '@/utils/balanceText';
-import { cardView, isMinor, programWords, whoWords, type Viewer } from '@/utils/studentCards';
+import { FINISH } from '@/utils/finishWords';
+import { ageWords, cardView, isMinor, lessonsCounted, nameLabel, nameSpoken, NO_BIRTH_DATE, programWords, type Viewer } from '@/utils/studentCards';
 import { homeAddress } from '@/utils/studentPickupAddress';
 import { DEFAULT_TENANT_TIMEZONE, toDateOnlyString } from '@/utils/timeFormat';
 import { needsTurning18Alert } from '@/utils/turning18';
@@ -54,9 +55,6 @@ const EDITS: Partial<Record<PartName, EditPart>> = { 'Contact and address': 'con
 export const ROUND = '!h-[46px] !w-[46px] shrink-0 !px-0 !text-tx-primary lg:!h-11 lg:!w-11';
 const IN_BAR = '!min-h-[54px] flex-1 whitespace-nowrap !text-base !font-semibold max-[359px]:!px-2 max-[359px]:!text-[15px]';
 const H1 = 'min-w-0 break-words font-semibold !leading-[1.1] tracking-[-0.03em] text-tx-primary [overflow-wrap:anywhere] rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary';
-
-/** Another school's, a deleted one's, or no id at all: the server says no more than that, and neither do we. */
-const isGone = (error: unknown) => isAxiosError(error) && [400, 403, 404].includes(error.response?.status ?? 0);
 
 /** On the student's own page the focus goes to the name when it opens; beside the list it stays in the list. */
 const Name: React.FC<{ children: React.ReactNode; studentId?: string; beside?: boolean; className?: string }> = ({ children, studentId, beside, className = '' }) => {
@@ -103,17 +101,7 @@ export const StudentRecord: React.FC<StudentRecordProps> = ({ id, back, beside, 
   const viewer: Viewer = { canWrite, isManager: user?.role === 'owner' || user?.role === 'admin', canSeeMoney: canWrite };
   const load = beside?.load ?? true;
 
-  const student = useQuery({
-    queryKey: ['students', id, 'overview'],
-    // null: not found. An answer, so it isn't asked again and takes the place of what was there.
-    queryFn: () =>
-      studentsApi.getOverviewOf(id).catch((error: unknown) => {
-        if (isGone(error)) return null;
-        throw error;
-      }),
-    refetchOnMount: 'always',
-    enabled: load,
-  });
+  const student = useQuery({ ...studentOf(id), enabled: load });
   const parts = useStudentParts(id, viewer.canSeeMoney, load);
 
   // At the school's midnight the next step can be another one.
@@ -284,12 +272,17 @@ const Loaded: React.FC<Pick<StudentRecordProps, 'back' | 'beside' | 'onDeleted'>
   const nextToMove = beside && canWrite && first && canReschedule(first, clock) ? first : undefined;
   const openLesson = (lesson: Lesson) => show({ kind: 'lesson', student, lesson });
 
-  const menu = forms.menuFor(student, view, { mayArchive: !archived && Boolean(parts.enrollments.data?.some((e) => e.completed)) });
+  // Behind the wheel is to finish: that is the main button then, and a lesson more is in the "…" (§108).
+  const mayFinish = mayBook && student.nextStep === 'finish' && student.reason?.code === 'lessons_done';
+  const finish = () => forms.step(student, 'finish');
+  const main = mayFinish ? { words: FINISH, run: finish } : { words: 'Book a lesson', run: book };
+
+  const menu = forms.menuFor(student, view, { mayArchive: !archived && Boolean(parts.enrollments.data?.some((e) => e.completed)), onBook: mayFinish ? book : undefined });
 
   const common = { student, parts, today };
   const bodies: Record<PartName, React.ReactNode> = {
     Lessons: (
-      <LessonsPart {...common} clock={clock} canWrite={canWrite} all={allLessons} movedElsewhere={nextToMove?.id} onReschedule={(lesson) => forms.moveLesson(student, lesson)} onMark={(lesson) => mark(lesson, {})} onBook={book}
+      <LessonsPart {...common} clock={clock} canWrite={canWrite} counted={lessonsCounted(student, view)} all={allLessons} movedElsewhere={nextToMove?.id} onReschedule={(lesson) => forms.moveLesson(student, lesson)} onMark={(lesson) => mark(lesson, {})} onBook={book}
         // Only for whom hours are counted, and while the program runs (§123).
         onAddHours={canWrite && running && student.progress?.track === 'hours' ? () => show({ kind: 'addHours', student, enrollmentId: running.id }) : undefined}
         onRemoveHours={canWrite && running ? (entry) => show({ kind: 'removeHours', student, enrollmentId: running.id, entry }) : undefined}
@@ -340,7 +333,8 @@ const Loaded: React.FC<Pick<StudentRecordProps, 'back' | 'beside' | 'onDeleted'>
       under={Boolean(beside)}
       onOpenLesson={openLesson}
       onReschedule={nextToMove && (() => forms.moveLesson(student, nextToMove))}
-      onFinish={() => forms.step(student, 'finish')}
+      onFinish={mayFinish ? undefined : finish}
+      hoursDone={mayFinish}
       onSeeFee={() => show({ kind: 'fees', student })}
       onAddGuardian={() => openPart(student, 'contact', { addGuardian: true })}
     />
@@ -349,17 +343,18 @@ const Loaded: React.FC<Pick<StudentRecordProps, 'back' | 'beside' | 'onDeleted'>
   const attention = student.nextStep === 'call' && student.reason && (
     <AttentionLine key={JSON.stringify(student.reason)} student={student} today={today} canWrite={canWrite} onSaved={forms.say} />
   );
+  const age = ageWords(student, today);
+  const label = nameLabel(student, viewer, today);
   const who = (
     <div className={`flex min-w-0 flex-1 items-center gap-3.5 ${beside ? 'basis-[230px]' : ''}`}>
-      <ProgressRing ring={view.ring} size={beside ? 'medium' : 'large'} />
+      <span aria-hidden="true"><ProgressRing ring={view.ring} size={beside ? 'medium' : 'large'} /></span>
       <div className="min-w-0">
         <Name studentId={student.id} beside={Boolean(beside)}>{name}</Name>
-        <p data-testid="who" className={`mt-0.5 break-words leading-5 text-tx-secondary ${beside ? 'text-sm' : 'text-[15px]'}`}>{whoWords(student, today)}</p>
-        {view.lessons && (
-          <p data-testid="lessons" className={`break-words leading-5 text-tx-secondary ${beside ? 'text-sm' : 'text-[15px]'}`}>
-            {view.lessons}{view.ring.done && ', all hours done'}
-          </p>
-        )}
+        <p className="sr-only">{nameSpoken(student, view, label, today)}</p>
+        <div aria-hidden="true" data-testid="who" className={`mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 leading-5 text-tx-secondary ${beside ? 'text-sm' : 'text-[15px]'}`}>
+          {age ? <span>{age}</span> : <StatusLabel tone="warning">{NO_BIRTH_DATE}</StatusLabel>}
+          {label && <StatusLabel tone={label.tone} className="!whitespace-normal">{label.words}</StatusLabel>}
+        </div>
       </div>
     </div>
   );
@@ -383,7 +378,7 @@ const Loaded: React.FC<Pick<StudentRecordProps, 'back' | 'beside' | 'onDeleted'>
                   {beside && <FullPage onClick={beside.onFullPage} />}
                   {more}
                   {mayPay && <Button variant="secondary" className={`${beside ? '' : '!text-[15px]'} !font-semibold !text-tx-primary`} onClick={() => show({ kind: 'pay', student })}>Take a payment</Button>}
-                  {mayBook && <Button className={`!px-[18px] !font-semibold ${beside ? '' : '!text-[15px]'}`} onClick={book}>Book a lesson</Button>}
+                  {mayBook && <Button className={`!px-[18px] !font-semibold ${beside ? '' : '!text-[15px]'}`} onClick={main.run}>{main.words}</Button>}
                 </div>
               </div>
               {attention && <div className="pt-3.5">{attention}</div>}
@@ -434,7 +429,7 @@ const Loaded: React.FC<Pick<StudentRecordProps, 'back' | 'beside' | 'onDeleted'>
       {!wide && (mayPay || mayBook) && (
         <PageBar label="Payment and booking">
           {mayPay && <Button variant="ghost" className={`${IN_BAR} !text-tx-primary`} onClick={() => show({ kind: 'pay', student })}>Take payment</Button>}
-          {mayBook && <Button className={IN_BAR} onClick={book}>Book a lesson</Button>}
+          {mayBook && <Button className={IN_BAR} onClick={main.run}>{main.words}</Button>}
         </PageBar>
       )}
 

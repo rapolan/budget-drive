@@ -6,6 +6,7 @@ import { Skeleton } from '@/components/common/Skeleton';
 import { STEP_COLOR } from '@/components/students/overview/stepColor';
 import { useFollowUp } from '@/hooks/useFollowUp';
 import type { Lesson } from '@/types';
+import { allHoursAreDone } from '@/utils/finishWords';
 import { digits, guardianName, primaryFirst, relation } from '@/utils/people';
 import { balanceWords, callWords, fullDayWords, isMinor, mayMarkContacted, reasonWords, studentName, unpaidFeeWords, whenWords, type CardView } from '@/utils/studentCards';
 import { pickupWords } from '@/utils/studentPickupAddress';
@@ -46,7 +47,10 @@ interface AnswersProps {
   onOpenLesson: (lesson: Lesson) => void;
   /** Absent: the lesson's row has it, or it can't be moved. */
   onReschedule?: () => void;
-  onFinish: () => void;
+  /** Absent: the main button of the page is "Finish program", and it isn't there twice. */
+  onFinish?: () => void;
+  /** The rule's next step is to finish behind the wheel, for who may (§108): there is no next lesson. */
+  hoursDone: boolean;
   onSeeFee: () => void;
   onAddGuardian: () => void;
 }
@@ -54,13 +58,13 @@ interface AnswersProps {
 const waiting = <Skeleton width={130} height={14} className="mt-1" />;
 
 /** When is the next lesson, what do they owe, who do I call (docs/ARCHITECTURE.md §111). */
-export const Answers: React.FC<AnswersProps> = ({ student, view, parts, today, canWrite, canSeeMoney, under, onOpenLesson, onReschedule, onFinish, onSeeFee, onAddGuardian }) => {
+export const Answers: React.FC<AnswersProps> = ({ student, view, parts, today, canWrite, canSeeMoney, under, onOpenLesson, onReschedule, onFinish, hoursDone, onSeeFee, onAddGuardian }) => {
   const { nextLesson } = student;
   const lessons = parts.lessons.data;
   const next = nextLesson && lessons?.find((l) => l.id === nextLesson.id);
   const last = lessons && lastDone(lessons);
   const when = nextLesson && whenWords(nextLesson, today);
-  const finish = view.steps.some((s) => s.step === 'finish') && (
+  const finish = onFinish && view.steps.some((s) => s.step === 'finish') && (
     <Button variant="soft" aria-label={`Finish ${view.name}`} onClick={onFinish} className={`!px-[18px] !text-[15px] !font-semibold hover:brightness-95 ${STEP_COLOR.done}`}>Finish</Button>
   );
 
@@ -75,7 +79,8 @@ export const Answers: React.FC<AnswersProps> = ({ student, view, parts, today, c
         under={under}
         name="Next lesson"
         answer={
-          !when ? 'None booked'
+          hoursDone ? <span className="text-status-success-text">{allHoursAreDone(student.progress?.hoursRequired)}</span>
+          : !when ? 'None booked'
           : next ? (
             <button
               type="button"

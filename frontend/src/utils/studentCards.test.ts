@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { OverviewStudent } from '@/api/students';
 import { TODAY, book, btw, lessonOn, call, classroom, fee, finish, hours, minor, online, pay, row } from '@/test/studentsPage';
-import { cardView, lessonToBook, whoWords, type Viewer } from './studentCards';
+import { ageWords, cardView, lessonsCounted, lessonToBook, nameLabel, nameSpoken, type Viewer } from './studentCards';
 
 const office = { canWrite: true, canSeeMoney: true };
 const VIEWERS: Record<string, Viewer> = {
@@ -73,7 +73,7 @@ describe('not both buttons', () => {
     ['a fee', fee(40, btw(2, 2, 'lessons')), ['pay'], 'No lesson booked'],
     ['the hours track', book(btw(2, 3)), ['book'], 'No lesson booked'],
     ['only an older classroom lesson on the calendar', book({ ...btw(2, 3), scheduledLessons: 1, scheduledDrivingLessons: 0, nextLesson: lessonOn('2026-12-26') }), ['book'], 'No driving lesson booked'],
-    ['the hours track, every hour done', finish(), ['finish'], 'All hours done'],
+    ['the hours track, every hour done', finish(), ['finish'], 'Ready to finish'],
     ['a minor', book({ ...minor, ...btw(2, 3) }), ['book'], 'No lesson booked'],
     ['a minor pinned to the lessons track', adult(2, 2, minor), ['book'], '2 lessons done, none booked'],
     ['no birth date', adult(2, 2, { dateOfBirth: null }), ['book'], '2 lessons done, none booked'],
@@ -99,7 +99,7 @@ describe('the ring', () => {
 
   it.each([
     ['a minor under way', book({ ...minor, ...btw(1, 3) }), { text: '2/6', unit: 'hours', spoken: '2 of 6 driving hours', filled: 0.33, done: false }, 'No lesson booked', '1 lesson done, 2 to go'],
-    ['a minor who is done', finish(minor), { text: '6/6', unit: 'hours', spoken: '6 of 6 driving hours', filled: 1, done: true }, 'All hours done', '3 lessons done'],
+    ['a minor who is done', finish(minor), { text: '6/6', unit: 'hours', spoken: '6 of 6 driving hours', filled: 1, done: true }, 'Ready to finish', '3 lessons done'],
   ])('%s: the hours in the ring, the lessons on a line of their own, and the bar in the list', (_who, over, ring, line, lessons) => {
     const view = see(over);
     expect(view).toMatchObject({ ring, line, progress: null });
@@ -164,8 +164,57 @@ describe('required driving hours (§122)', () => {
     expect(toBook({ ...btw(1, 3, 'lessons') })).toBeNull();
   });
 
-  it('an adult: nothing about hours, and the line under the name as it was', () => {
+  it('an adult: nothing about hours', () => {
     expect(see(adult(2))).toMatchObject({ lessons: null, hoursAndLessons: null });
-    expect(whoWords(row('Nora Hayes', adult(2)) as OverviewStudent, TODAY)).toBe('Adult, 36. Behind the wheel, 2 lessons done');
+  });
+});
+
+describe('under the name: the age and at most one label (§111)', () => {
+  const dropped = { lifecycleStatus: 'dropped', closeOut: { closedOnDate: '2026-12-01', reasonCode: 'moved' } };
+  const paused = (code: string, over: object = {}) => ({ reason: { code }, group: 'quiet', activeEnrollment: null, progress: undefined, ...over });
+  const both = { ...hours(4, 6, 2), deEnrollment: classroom(2).deEnrollment };
+  const over = { nextStep: null, reason: null, group: null, activeEnrollment: null, progress: undefined };
+  it.each<[string, object, string | null, string | null, string]>([
+    ['archived comes first', { ...over, lifecycleStatus: 'archived' }, 'Archived', 'neutral', '16 years old, archived.'],
+    ['dropped, with the day', { ...over, ...dropped }, 'Dropped Dec 1', 'warning', '16 years old, dropped Dec 1.'],
+    ['completed', { ...over, lifecycleStatus: 'completed' }, 'Completed', 'success', '16 years old, completed.'],
+    ['completed, and the certificate is to come', { ...over, lifecycleStatus: 'completed', deEnrollment: { ...classroom(4).deEnrollment, completed: true, awaitingCertificate: true } }, 'Completed, awaiting certificate', 'success', '16 years old, completed, awaiting certificate.'],
+    ['suspended', paused('suspended'), 'Program suspended', 'warning', '16 years old, program suspended.'],
+    ['inactive', paused('inactive'), 'Program inactive', 'warning', '16 years old, program inactive.'],
+    ['ready', finish(), 'Ready to finish', 'success', '16 years old, 6 of 6 driving hours, 3 lessons done, ready to finish.'],
+    ['ready in driver education', finish({ ...classroom(4), reason: { code: 'class_done' } }), 'Ready to finish', 'success', '16 years old, 4 of 4 class days, ready to finish.'],
+    ['the hours are done, but money comes first', pay(150, true, btw(3, 3)), 'All hours done', 'neutral', '16 years old, 6 of 6 driving hours, 3 lessons done, all hours done.'],
+    ['two to go', hours(2, 6, 1), '2 lessons to go', 'accent', '16 years old, 2 of 6 driving hours, 1 lesson done, 2 lessons to go.'],
+    ['one to go', hours(4, 6, 2), '1 lesson to go', 'accent', '16 years old, 4 of 6 driving hours, 2 lessons done, 1 lesson to go.'],
+    ['both programs: the lessons', both, '1 lesson to go', 'accent', '16 years old, 4 of 6 driving hours, 2 lessons done, 1 lesson to go.'],
+    ['classroom', classroom(2), 'Driver education', 'neutral', '16 years old, 2 of 4 class days, driver education.'],
+    ['online', online(12), 'Driver education', 'neutral', '16 years old, 12 hours of online class, driver education.'],
+    ['no program', { activeEnrollment: null, progress: undefined }, 'No program yet', 'neutral', '16 years old, no program yet.'],
+    ['required hours not set: nothing is to go', hours(4, 0, 2), null, null, '16 years old, 4 driving hours, 2 lessons done.'],
+    ['an adult', { ...btw(2, 3, 'lessons'), dateOfBirth: '1990-01-01T00:00:00.000Z' }, null, null, '36 years old, 2 lessons done.'],
+    ['without a birth date', { ...hours(4, 6, 2), dateOfBirth: null }, '1 lesson to go', 'accent', 'Birth date missing, 4 of 6 driving hours, 2 lessons done, 1 lesson to go.'],
+  ])('%s', (_what, said, words, tone, spoken) => {
+    const student = row('Nora Hayes', { ...minor, ...said }) as OverviewStudent;
+    const label = nameLabel(student, manager, TODAY);
+    expect(label).toEqual(words === null ? null : { words, tone });
+    expect(nameSpoken(student, cardView(student, TODAY, manager), label, TODAY)).toBe(spoken);
+  });
+
+  it('"Ready to finish" is for the office; a viewer reads what the hours say, on the card too', () => {
+    const student = row('Nora Hayes', { ...finish(minor) }) as OverviewStudent;
+    expect(nameLabel(student, VIEWERS.staff, TODAY)?.words).toBe('Ready to finish');
+    expect(nameLabel(student, VIEWERS.viewer, TODAY)?.words).toBe('All hours done');
+    expect([cardView(student, TODAY, VIEWERS.staff).line, cardView(student, TODAY, VIEWERS.viewer).line]).toEqual(['Ready to finish', 'All hours done']);
+  });
+
+  it('the age in words, and how many lessons were done where the lessons are', () => {
+    expect(ageWords({ dateOfBirth: null } as unknown as OverviewStudent, TODAY)).toBeNull();
+    const counted = (given: object) => { const student = row('Nora Hayes', { ...minor, ...given }) as OverviewStudent; return plain(lessonsCounted(student, cardView(student, TODAY, manager))); };
+    expect(counted(finish())).toBe('3 lessons done');
+    expect(counted(hours(4, 6, 2))).toBe('2 lessons done, 1 to go');
+    expect(counted(hours(4, 0, 2))).toBe('2 lessons done, required hours not set');
+    expect(counted({ ...btw(2, 3, 'lessons') })).toBe('2 lessons done');
+    expect(counted({ ...btw(0, 0, 'lessons') })).toBeUndefined();
+    expect(counted(classroom(2))).toBeUndefined();
   });
 });

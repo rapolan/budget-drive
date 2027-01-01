@@ -47,6 +47,12 @@ const choose = async (name: string, item: string) => {
 /** The student's own page (§111) took the place of the list. */
 const theirPage = (name: string) => expect(screen.getByTestId('student-page')).toHaveTextContent(`Page of ${name}`);
 const dialog = (name: string | RegExp) => screen.findByRole('dialog', { name });
+/** The button of the question, once what it says has loaded. */
+const finishButton = async (name: string) => {
+  const box = await dialog(`Finish ${name}'s program?`);
+  await within(box).findByTestId('follows');
+  return within(box).getByRole('button', { name: 'Finish program' });
+};
 const open = (state?: object) => openStudents(StudentsPage, state);
 const chip = (name: string) => within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name });
 const hold = () => {
@@ -118,11 +124,12 @@ describe('Cards or List', () => {
     expect(button('Cards')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByRole('table')).toBeNull();
     await press(button('List'));
-    expect(await screen.findByRole('table')).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Ready to finish' })).toContainElement(screen.getAllByRole('table')[0]);
+    expect(screen.getAllByRole('table')).toHaveLength(2);
     cleanup();
     sessionStorage.clear(); // another day, the same browser
     open();
-    expect(await screen.findByRole('table')).toBeInTheDocument();
+    expect(await screen.findAllByRole('table')).toHaveLength(2);
     expect(button('List')).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -150,13 +157,15 @@ describe('Cards or List', () => {
 });
 
 describe('sections', () => {
-  it('Next step, On track and Quiet, each with its count for the whole school; Quiet is closed', async () => {
+  it('Ready to finish, Next step, On track and Quiet, each with its count for the whole school; Quiet is closed', async () => {
     school.rows = everyKind();
     open();
     await findCard('Zoe Adams');
-    expect(within(section('Next step')).getByRole('heading')).toHaveTextContent('Next step 7');
+    expect(within(section('Next step')).getByRole('heading')).toHaveTextContent('Next step 6');
+    expect(within(section('Ready to finish')).getByRole('heading')).toHaveTextContent('Ready to finish 1');
+    expect(inSection('Ready to finish')).toEqual(['Owen Diaz']);
     expect(within(section('On track')).getByRole('heading')).toHaveTextContent('On track 2');
-    expect(inSection('Next step')).toEqual(['Zoe Adams', 'Eli Foster', 'Fay Fee', 'Layla Cook', 'Upton Owes', 'Bea Blank', 'Owen Diaz']);
+    expect(inSection('Next step')).toEqual(['Zoe Adams', 'Eli Foster', 'Fay Fee', 'Layla Cook', 'Upton Owes', 'Bea Blank']);
     expect(inSection('On track')).toEqual(['Chloe Park', 'Priya Anand']);
     const line = within(section('Quiet')).getByRole('button', { name: /quiet/i });
     expect(line).toHaveAttribute('aria-expanded', 'false');
@@ -286,7 +295,7 @@ describe('what a card says, and its button', () => {
   });
 
   it.each([
-    ['All hours done', finish(minor), '6/6hours'],
+    ['Ready to finish', finish(minor), '6/6hours'],
     ['All class days attended', finish({ ...classroom(4), reason: { code: 'class_done' } }), '4/4'],
   ])('Finish: green, "%s"', async (words, over, count) => {
     school.rows = [row('Owen Diaz', over)];
@@ -421,7 +430,7 @@ describe('the filters', () => {
     open();
     await findCard('Zoe Adams');
     const names = within(screen.getByRole('group', { name: 'Show' })).getAllByRole('button').map((b) => b.textContent);
-    expect(names.slice(0, 4)).toEqual(['Active 10', 'To book 2', 'To pay 3', 'Follow up 1']);
+    expect(names.slice(0, 4)).toEqual(['Active 10', 'To finish 1', 'To book 2', 'To pay 3']);
     expect(chip('Active 10')).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -735,12 +744,12 @@ describe('Book, Add and Finish', () => {
     open();
     await findCard('Owen Diaz');
     await press(step('Finish', 'Owen Diaz'));
-    const box = await dialog('Mark Owen Diaz complete?');
+    const box = await dialog("Finish Owen Diaz's program?");
     expect(writes()).toEqual([]);
     await press(within(box).getByRole('button', { name: 'Cancel' }));
     expect(writes()).toEqual([]);
     await press(step('Finish', 'Owen Diaz'));
-    await press(within(await dialog('Mark Owen Diaz complete?')).getByRole('button', { name: 'Confirm complete' }));
+    await press(await finishButton('Owen Diaz'));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Owen Diaz' })).toBeNull());
     expect(writes()).toEqual([`POST /enrollments/${enrollment}/complete`]);
     expect(document.body).not.toHaveFocus();
@@ -752,8 +761,9 @@ describe('Book, Add and Finish', () => {
     open();
     await findCard('Owen Diaz');
     await press(step('Finish', 'Owen Diaz'));
-    const box = await dialog('Mark Owen Diaz complete?');
-    await press(within(box).getByRole('button', { name: 'Confirm complete' }));
+    const box = await dialog("Finish Owen Diaz's program?");
+    await within(box).findByTestId('follows');
+    await press(within(box).getByRole('button', { name: 'Finish program' }));
     expect(await within(box).findByRole('alert')).toHaveTextContent('Refused 409');
   });
 });
@@ -796,23 +806,24 @@ describe('Finish next to Book, for an adult (feat/students-adult-finish)', () =>
 
     it.each([
       ['behind the wheel alone', nora, null],
-      ['also in driver education', both, 'Program: behind the wheel'],
+      ['also in driver education', both, 'driver education is still open'],
     ])('%s: Finish asks first; Cancel sends nothing; Confirm sends one request, for behind the wheel', async (_who, who, program) => {
       school.rows = [who()];
       school.after['POST /enrollments/btw-1/complete'] = () => change('Nora Hayes', { lifecycleStatus: 'completed', group: null, nextStep: null });
       open();
       await findCard('Nora Hayes');
       await press(step('Finish', 'Nora Hayes'));
-      const box = await dialog('Mark Nora Hayes complete?');
+      const box = await dialog("Finish Nora Hayes's program?");
+      expect(await within(box).findByText('Behind the wheel')).toBeInTheDocument();
       if (program) expect(box).toHaveTextContent(program);
-      else expect(box).not.toHaveTextContent('Program:');
+      else expect(box).not.toHaveTextContent('still open');
       expect(screen.queryByTestId('record')).toBeNull();
       await press(within(box).getByRole('button', { name: 'Cancel' }));
       expect(writes()).toEqual([]);
       await waitFor(() => expect(step('Finish', 'Nora Hayes')).toHaveFocus());
 
       await press(step('Finish', 'Nora Hayes'));
-      const confirm = within(await dialog('Mark Nora Hayes complete?')).getByRole('button', { name: 'Confirm complete' });
+      const confirm = await finishButton('Nora Hayes');
       act(() => {
         fireEvent.click(confirm);
         fireEvent.click(confirm);
@@ -851,7 +862,7 @@ describe('Finish next to Book, for an adult (feat/students-adult-finish)', () =>
     open();
     await findCard('Nora Hayes');
     await press(step('Finish', 'Nora Hayes'));
-    await press(within(await dialog('Mark Nora Hayes complete?')).getByRole('button', { name: 'Confirm complete' }));
+    await press(await finishButton('Nora Hayes'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(nameButton('Nora Hayes')).toHaveFocus());
   });
@@ -867,7 +878,7 @@ describe('a double click sends one request (fix/complete-once)', () => {
     });
 
   it.each([
-    ['Confirm complete', finish(minor), 'Finish', 'Mark Zoe Adams complete?', 'POST /enrollments/btw-1/complete'],
+    ['Finish program', finish(minor), 'Finish', "Finish Zoe Adams's program?", 'POST /enrollments/btw-1/complete'],
     ['Mark as contacted', call(NO_SHOW, alert), 'Call', 'Call Zoe Adams', 'POST /students/s-zoe-adams/contacted'],
     // Where Call isn't the next step it is in the "…" menu.
     ['Dismiss no-show follow-up', book(alert), 'No-show follow-up', 'Contact Zoe Adams', 'POST /dashboard/alerts/n-1/dismiss'],
@@ -883,6 +894,7 @@ describe('a double click sends one request (fix/complete-once)', () => {
       await press(menuButton(word));
     } else await press(step(word, 'Zoe Adams'));
     const panel = await dialog(title);
+    await waitFor(() => expect(button(name)).toBeEnabled());
 
     await twice(name);
     await waitFor(() => expect(button(name)).toBeDisabled());
@@ -920,7 +932,7 @@ describe('every action the two old views had is still there', () => {
     school.rows = [everything(), row('Owen Diaz', finish(minor))];
     open();
     expect(await menu('Ada Adult')).toEqual(['Mark complete', 'Mark paid', 'Call', 'Text', 'Email', 'Book a lesson', 'Edit contact info', 'Full record']);
-    expect(card('Owen Diaz')).toHaveTextContent('All hours done');
+    expect(card('Owen Diaz')).toHaveTextContent('Ready to finish');
     expect(within(card('Owen Diaz')).getByRole('button', { name: /finish/i })).toBeInTheDocument();
   });
 
@@ -944,7 +956,7 @@ describe('every action the two old views had is still there', () => {
     open();
     expect(await menu('Bo Both')).toEqual(expect.arrayContaining(['Mark complete, behind the wheel', 'Mark complete, driver education']));
     await press(menuButton('Mark complete, driver education'));
-    await press(within(await dialog('Mark Bo Both complete?')).getByRole('button', { name: 'Confirm complete' }));
+    await press(await finishButton('Bo Both'));
     await waitFor(() => expect(writes()).toEqual(['POST /enrollments/de-1/complete']));
   });
 
@@ -1142,7 +1154,8 @@ describe('List', () => {
   it('today\'s table from the new endpoint: the program written out, times formatted, the same step', async () => {
     school.rows = [...everyKind(), row('Dina Class', { ...classroom(2) }), row('Bo Both', { ...classroom(2), ...btw(1, 3), nextLesson: lessonOn(TODAY) })];
     open();
-    const table = await screen.findByRole('table');
+    await screen.findAllByRole('table');
+    const table = within(section('Other active students')).getByRole('table');
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Student', 'Contact', 'Program', 'Status', 'Progress', 'Next step', 'History']);
     expect(card('Chloe Park')).toHaveTextContent('Today, 2:45 PM');
     expect(card('Chloe Park')).toHaveTextContent('Behind the wheel');

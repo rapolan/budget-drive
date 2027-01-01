@@ -8,7 +8,6 @@ import type { Contacted, OverviewStudent, StudentNextStep, StudentReason } from 
 import type { FeeFlagHistoryEntry } from '@/api/feeFlags';
 import type { Lesson, Student, RingProgress } from '@/types';
 import { calculateAge } from './age';
-import { getCloseOutReasonLabel } from './closeOutReasons';
 import { hoursCount, hoursLine, hoursReached, hoursWords, lessonsDone, lessonsLeft, lessonsLine, lessonsWords } from './drivingHours';
 import { feeKindLabel, owedTo } from './feeFlagLabels';
 import { feeWithOwner } from './lessonFees';
@@ -17,6 +16,8 @@ import { isReadyToMarkComplete, isReadyToMarkDeComplete } from './studentActionE
 import { getCloseOutLabel } from './studentStatus';
 import { addCalendarDays, daysBetween, format12Hour, parseLocalDate, toDateOnlyString } from './timeFormat';
 
+/** The rule's next step is to finish (§108): the same words as a group, on a card and under a name. */
+export const READY = 'Ready to finish';
 export const STEP_WORD: Record<StudentNextStep, string> = { call: 'Call', pay: 'Pay', book: 'Book', add: 'Add', finish: 'Finish' };
 
 const small = (words: string) => words[0].toLowerCase() + words.slice(1);
@@ -229,6 +230,8 @@ export function cardView(student: OverviewStudent, today: string, viewer: Viewer
   else if (maybeDone) line = `${lessonsDone(student.progress?.lessonsCompleted ?? 0)}, none booked`;
   // Something is on the calendar, but it is an older lesson that isn't a drive (§121).
   else if (reason?.code === 'no_lesson_booked' && next) line = 'No driving lesson booked';
+  // The ring says that the hours are done; what the office can do about it stands here.
+  else if (reason?.code === 'lessons_done' && viewer.canWrite) line = READY;
   else if (reason && reason.code !== 'owes' && reason.code !== 'fee') line = reasonWords(reason, today);
   else line = next ?? programLine(student);
 
@@ -321,35 +324,55 @@ export function whenWords(lesson: { date: string | Date; startTime: string }, to
 export const fullDayWords = (date: string, today: string): string =>
   `${parseLocalDate(date).toLocaleDateString('en-US', { weekday: 'short' })}, ${dayWords(date, today)}`;
 
-
-/** The programs a student is in now and how far they are: "Behind the wheel, 2 lessons done". Counted hours have a line of their own (§122). */
-function programsNow(student: OverviewStudent, today: string): string[] {
-  const { activeEnrollment, deEnrollment, progress, reason } = student;
-  const programs: string[] = [];
-  if (activeEnrollment) {
-    const how =
-      progress?.track === 'lessons' ? small(lessonsDone(progress.lessonsCompleted ?? 0))
-      : progress?.track === 'completed' ? 'all lessons done'
-      : null;
-    if (progress?.track !== 'hours') programs.push(['Behind the wheel', how].filter(Boolean).join(', '));
-  }
-  if (deEnrollment && !deEnrollment.completed) programs.push(`Driver education, ${ring(student, 'de').spoken}`);
-  if (programs.length > 0 || activeEnrollment) return programs;
-  return [reason?.code === 'suspended' || reason?.code === 'inactive' ? reasonWords(reason, today) : 'No program yet'];
-}
-
-/** The line under the name on the student's own page (§111): "Adult, 30. Behind the wheel, 2 lessons done"; for counted hours only "Minor, 16". */
-export function whoWords(student: OverviewStudent, today: string): string {
+/** "16 years old". null: without a birth date nobody knows. */
+export const ageWords = (student: Pick<Student, 'dateOfBirth'>, today: string): string | null => {
   const age = calculateAge(student.dateOfBirth, today);
-  const who = age === null ? 'Birth date missing' : `${age < 18 ? 'Minor' : 'Adult'}, ${age}`;
-  const { lifecycleStatus, closeOut } = student;
-  const state =
-    lifecycleStatus === 'dropped' ? [closeOut ? `Dropped ${dayWords(closeOut.closedOnDate, today)}, ${small(getCloseOutReasonLabel(closeOut.reasonCode))}` : 'Dropped']
-    : lifecycleStatus === 'completed' ? [student.deEnrollment?.awaitingCertificate ? 'Completed, awaiting certificate' : 'Completed']
-    : lifecycleStatus === 'archived' ? ['Archived']
-    : programsNow(student, today);
-  return [who, ...state].join('. ');
+  return age === null ? null : `${age} ${age === 1 ? 'year' : 'years'} old`;
+};
+export const NO_BIRTH_DATE = 'Birth date missing';
+
+/** The one label under the name; the tone is a <StatusLabel>'s. */
+export interface NameLabel {
+  words: string;
+  tone: 'success' | 'warning' | 'accent' | 'neutral';
 }
+
+/**
+ * How the student stands, in at most one label (§111): the first that fits. What the
+ * rule says comes from the server; the hours are its count. null: an adult whose
+ * lessons are not counted, or required hours that are not set.
+ */
+export function nameLabel(student: OverviewStudent, viewer: Viewer, today: string): NameLabel | null {
+  const { lifecycleStatus, closeOut, reason, nextStep, progress, activeEnrollment, deEnrollment } = student;
+  if (lifecycleStatus === 'archived') return { words: 'Archived', tone: 'neutral' };
+  if (lifecycleStatus === 'dropped') return { words: closeOut ? `Dropped ${dayWords(closeOut.closedOnDate, today)}` : 'Dropped', tone: 'warning' };
+  if (lifecycleStatus === 'completed') return { words: deEnrollment?.awaitingCertificate ? 'Completed, awaiting certificate' : 'Completed', tone: 'success' };
+  if (reason?.code === 'suspended' || reason?.code === 'inactive') return { words: reasonWords(reason, today), tone: 'warning' };
+  if (nextStep === 'finish' && viewer.canWrite) return { words: READY, tone: 'success' };
+  if (progress?.track === 'hours') {
+    if (hoursReached(progress)) return { words: 'All hours done', tone: 'neutral' };
+    if (progress.lessonsToDo) return { words: `${lessonsWords(progress.lessonsToDo)} to go`, tone: 'accent' };
+  }
+  if (deEnrollment && !deEnrollment.completed) return { words: 'Driver education', tone: 'neutral' };
+  return activeEnrollment ? null : { words: 'No program yet', tone: 'neutral' };
+}
+
+/** All of it in one sentence, for a screen reader: "16 years old, 6 of 6 driving hours, 3 lessons done, ready to finish." */
+export function nameSpoken(student: OverviewStudent, view: CardView, label: NameLabel | null, today: string): string {
+  // "Program completed" and "No program" are what the label says.
+  const counted = view.ring.check || (!student.progress && !student.deEnrollment) ? null : view.ring.spoken;
+  const lessons = view.lessons && lessonsDone(student.progress?.lessonsCompleted ?? 0, student.progress?.hoursElsewhere);
+  const [first, ...rest] = [ageWords(student, today) ?? NO_BIRTH_DATE, counted, lessons, label?.words].filter((w): w is string => Boolean(w));
+  return `${[first, ...rest.map(small)].join(', ')}.`;
+}
+
+/**
+ * How many lessons were done, on the student's own page, where the lessons are:
+ * "3 lessons done", "2 lessons done, 1 to go", "No lessons yet, required hours not set".
+ * null: no lessons are counted now, or an adult has none yet, which the card says itself.
+ */
+export const lessonsCounted = (student: OverviewStudent, view: CardView): string | null =>
+  view.lessons ?? (student.progress?.track === 'lessons' && student.progress.lessonsCompleted ? lessonsDone(student.progress.lessonsCompleted) : null);
 
 /** The number of the next lesson to book, and the hours that aren't booked yet; null when there are none, or none are counted. */
 export function lessonToBook({ progress, activeEnrollment, lifecycleStatus, scheduledDrivingLessons }: OverviewStudent): { number: number; hours: number } | null {

@@ -127,7 +127,8 @@ export interface WriteOffEntry {
 // The Students page (docs/ARCHITECTURE.md §108): GET /students/overview.
 // Mirrors backend/src/types StudentStepFields and StudentOverviewCounts.
 export type StudentNextStep = 'call' | 'pay' | 'book' | 'add' | 'finish';
-export type StudentGroup = 'next' | 'track' | 'quiet';
+/** 'finish': ready to finish a program. Only the office has anybody in it. */
+export type StudentGroup = 'finish' | 'next' | 'track' | 'quiet';
 
 /** Why: a code and its numbers. The words are in utils/studentCards.ts. */
 export type StudentReason =
@@ -153,6 +154,17 @@ export interface OverviewStudent extends Student {
   contactedOn?: string | null;
   /** The server would delete them (§126). Only the owner and the admins are told. */
   canDelete?: boolean;
+  /** Of one student only, and only for the office: what finishing each open program would lead to. */
+  finishing?: FinishingProgram[];
+}
+
+/** Worked out by the server, for the question before a program is finished (§108). */
+export interface FinishingProgram {
+  enrollmentId: string;
+  lifecycle: StudentLifecycleStatus;
+  /** Another program that is still open then. */
+  otherOpen: 'driver_training' | 'driver_education' | null;
+  certificateNext: boolean;
 }
 
 /** After "Mark as contacted" (§108): still to call (an expired permit), or when again and why. null: not known. */
@@ -163,12 +175,14 @@ export interface OverviewCounts {
   toBook: number;
   toPay: number | null;
   followUp: number;
+  /** null: this role finishes no program. */
+  toFinish: number | null;
   groups: Record<StudentGroup, number>;
 }
 
 export interface OverviewQuery {
   status?: StudentLifecycleStatus;
-  step?: 'book' | 'pay' | 'call';
+  step?: 'finish' | 'book' | 'pay' | 'call';
   program?: 'btw' | 'de';
   only?: 'no_show' | 'turning_18' | 'needs_guardian';
   group?: StudentGroup;

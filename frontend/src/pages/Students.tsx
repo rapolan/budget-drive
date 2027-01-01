@@ -32,7 +32,7 @@ import { useSideStudent, type KeptOpen } from '@/hooks/useSideStudent';
 import { useStudentForms } from '@/components/students/overview/useStudentForms';
 import { useStudentOverview } from '@/hooks/useStudentOverview';
 import { SEARCH_FIELD } from '@/utils/searchField';
-import { cardView, studentName, type Viewer } from '@/utils/studentCards';
+import { cardView, READY, studentName, type Viewer } from '@/utils/studentCards';
 
 type View = 'cards' | 'side' | 'list';
 /** The view last used in this browser (§101: a choice, nobody's data). */
@@ -207,10 +207,11 @@ const StudentList: React.FC = () => {
 
   const rows = list.rows;
   const of = (group: OverviewStudent['group']) => (rows ?? []).filter((s) => s.group === group);
+  const ready = of('finish');
   const next = of('next');
   const track = of('track');
   // The quiet ones come last and have a section of their own.
-  const more = sections && view !== 'list' ? next.length + track.length < (groups ? groups.next + groups.track : 0) : list.hasNextPage;
+  const more = sections && view !== 'list' ? ready.length + next.length + track.length < (groups ? (groups.finish ?? 0) + groups.next + groups.track : 0) : list.hasNextPage;
   const showMore = (query: typeof list, there: boolean | undefined) =>
     query.isFetchNextPageError ? (
       <LoadError inCard={view === 'side'} what="The next ones" onRetry={() => query.fetchNextPage()} />
@@ -232,12 +233,12 @@ const StudentList: React.FC = () => {
     active: side,
     filters: JSON.stringify(filters),
     loaded: rows && picked([...rows, ...(quiet.rows ?? [])]),
-    shown: picked(sections ? [...next, ...track, ...unfolded] : rows ?? []),
+    shown: picked(sections ? [...ready, ...next, ...track, ...unfolded] : rows ?? []),
     kept,
     keep: (open) => setKept((now) => ({ ...now, ...open })),
   });
   const here = (students: OverviewStudent[]) => students.filter((s) => !beside.wasDeleted(s.id));
-  const sideShown = here(sections ? [...next, ...track, ...unfolded] : rows ?? []);
+  const sideShown = here(sections ? [...ready, ...next, ...track, ...unfolded] : rows ?? []);
   const { open } = beside;
   const openName = open && (sideShown.find((s) => s.id === open.id) ? studentName(sideShown.find((s) => s.id === open.id)!) : open.name);
   const stopId = sideShown.some((s) => s.id === open?.id) ? open?.id : sideShown[0]?.id;
@@ -295,6 +296,7 @@ const StudentList: React.FC = () => {
     }}>
       {sections ? (
         <>
+          {sideHeading(READY, groups?.finish, ready)}
           {sideHeading('Next step', groups?.next, next)}
           {sideHeading('On track', groups?.track, track)}
         </>
@@ -338,6 +340,20 @@ const StudentList: React.FC = () => {
         </div>
       );
     if (side) return sideList();
+    // The list is one table, but who is ready to finish stands on top here too.
+    if (view === 'list' && sections && ready.length > 0) {
+      const others = rows.filter((s) => s.group !== 'finish');
+      const total = list.last?.pagination.total;
+      return (
+        <>
+          <Section name={READY} count={groups?.finish}><StudentTable students={ready.map(shown)} {...actions} /></Section>
+          {others.length > 0 && (
+            <Section name="Other active students" count={total === undefined ? undefined : total - (groups?.finish ?? 0)}><StudentTable students={others.map(shown)} {...actions} /></Section>
+          )}
+          {showMore(list, more)}
+        </>
+      );
+    }
     if (view === 'list' || !sections)
       return (
         <>
@@ -349,6 +365,7 @@ const StudentList: React.FC = () => {
       );
     return (
       <>
+        {ready.length > 0 && <Section name={READY} count={groups?.finish}>{cards(ready)}</Section>}
         {next.length > 0 && <Section name="Next step" count={groups?.next}>{cards(next)}</Section>}
         {track.length > 0 && <Section name="On track" count={groups?.track}>{calm(track)}</Section>}
         {showMore(list, more)}
@@ -445,8 +462,8 @@ const StudentList: React.FC = () => {
           )}
           <div role="group" aria-label="Show" className={side ? 'flex flex-wrap gap-2' : 'flex items-center gap-2 lg:flex-wrap lg:gap-2.5'}>
             {chip('Active', counts?.lifecycle.active, '')}
-            {STEPS.filter((s) => s.step !== 'pay' || viewer.canSeeMoney).map(({ step: of, name }) =>
-              chip(name, of === 'book' ? counts?.toBook : of === 'pay' ? counts?.toPay : counts?.followUp, of)
+            {STEPS.filter((s) => (s.step !== 'pay' || viewer.canSeeMoney) && (s.step !== 'finish' || (canWrite && (Boolean(counts?.toFinish) || isChosen('finish'))))).map(({ step: of, name }) =>
+              chip(name, { finish: counts?.toFinish, book: counts?.toBook, pay: counts?.toPay, call: counts?.followUp }[of], of)
             )}
           </div>
           {!wide && toGuardians}

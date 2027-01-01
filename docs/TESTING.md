@@ -4378,11 +4378,28 @@ It sets the pictures' day of 18 lessons with the school's clock in the morning, 
 `cd backend && TZ=UTC TEST_DATABASE_URL=... npx vitest run finishStays studentNextStep studentOverviewRealDb`, and `cd frontend && npx vitest run nextStepCases studentStatus Dashboard.needsYou`. The situations (13, 14, 60, 61 and 200 days; permit; cancelled; missed; owes; fee; missing details; another school; an hour short; an adult; suspended) are "all hours done ..." and the lines after it in `fixtures/nextStepCases.json`, for both sides. `finishStaysRealDb`: dismissing, "Mark as contacted", paying, marking complete and reopening through the routes, and the numbers against the lists.
 
 By hand, as the owner, with a 16-year-old who has a guardian, owes nothing and has 6 of 6 hours, the last lesson more than 60 days ago:
-1. Open Students. **Pass looks like:** the card is under "Next step", says "All hours done" in plain words, and the button is a green **Finish**. Not in "Quiet", not in "Follow up", also with an expired permit.
+1. Open Students. **Pass looks like:** the card is under "Ready to finish", on top, says "Ready to finish" in plain words, and the button is a green **Finish**. Not in "Quiet", not in "Follow up", also with an expired permit.
 2. Open Home. **Pass looks like:** the student is not under "to follow up", and the number there is the number on "Follow up" in Students.
 3. Press **Finish** and confirm. **Pass looks like:** gone from Active, listed under Completed.
 4. Reopen the program in the full record. **Pass looks like:** **Finish** is back.
 5. The same with a no-show follow-up open. **Pass looks like:** **Call**; after "Mark as contacted", **Finish**, and the message names no day.
+
+**Ready to finish, everywhere (feat/finish-student)**
+
+```
+cd backend && TZ=UTC TEST_DATABASE_URL=... npx vitest run finishStays studentNextStep studentOverviewRealDb
+cd frontend && npx vitest run finishStudent FinishWindow badgeMoment Dashboard.needsYou Student Students.cards studentCards
+```
+
+- `finishStaysRealDb`: `ready` after the last lesson for each role, with everything that can come first, for two students of one day, and when it can't be worked out; `toFinish`, the group and `step=finish`, also with a search and pages; what follows (`finishing`); another school; a lesson corrected afterwards.
+- `finishStudent.test.tsx`: the card after the last lesson, the group, the pill and the student's page. `FinishWindow.test.tsx`: what it says for each kind of student, a refusal, finished in another tab, a double press.
+
+By hand, as staff, with a minor who has 2 of 3 lessons done, the last one today, a guardian and nothing to pay:
+1. Mark the last lesson completed on Home. **Pass looks like:** one window with "All 6 hours are done" and **Finish program**, with the badge above it. Press Done.
+2. **Pass looks like:** Home says "1 student ready to finish"; Students has "Ready to finish 1" on top and "To finish 1"; the student's page has **Finish program** as its main button and "Book a lesson" in the "…" menu.
+3. Add a fee. **Pass looks like:** all of that is gone. Mark it paid: it is back.
+4. Press **Finish program** and read the question, then confirm. **Pass looks like:** gone from all three places without a reload, and listed under Completed.
+5. Sign in as a viewer, and as an instructor. **Pass looks like:** nothing of it.
 
 **"Mark as contacted" clears the notice (fix/contacted-clears-notice)**
 
@@ -4410,11 +4427,11 @@ By hand:
 
 **Automated, frontend:** `cd frontend && npx vitest run src/pages/Students.cards src/components/students/StudentModal`
 
-- A double click sends one request for "Confirm complete" (all three places), "Mark as contacted" and "Dismiss no-show follow-up" (from the "…" menu), and after a failed request the button works again. Both clicks are sent inside one `act`, before React redraws: with two separate clicks the old code passes too.
+- A double click sends one request for "Finish program" (all three places), "Mark as contacted" and "Dismiss no-show follow-up" (from the "…" menu), and after a failed request the button works again. Both clicks are sent inside one `act`, before React redraws: with two separate clicks the old code passes too.
 
 **By hand** (local fake data, as owner):
 1. Open Students in two tabs. In both, press **Finish** on the same student, so both ask to confirm. Confirm in the first, then in the second. **Pass looks like:** both close without an error, and the completion on the student's Enrollments tab is still the first one.
-2. Double-click **Confirm complete** with the browser's network panel open. **Pass looks like:** one `complete` request.
+2. Double-click **Finish program** with the browser's network panel open. **Pass looks like:** one `complete` request.
 3. Open a student's Enrollments tab in two tabs. Withdraw in the first; in the second choose Mark complete and confirm. **Pass looks like:** "This program was withdrawn, so it can't be marked complete."
 
 ---
@@ -4703,7 +4720,7 @@ npx playwright test finish-by-hours --trace off
 **By hand**, with a minor at a school with 2-hour lessons:
 1. Three completed 1-hour drives. **Pass looks like:** 3/6 hours in the circle, "3 lessons done, 2 to go", Book, no Finish.
 2. Open the student. **Pass looks like:** the last row under Lessons is "Lesson 4", "3 more hours to book".
-3. A student's page, Programs, Edit, "Mark completed". **Pass looks like:** first, in amber, "Mia has 3 of 6 driving hours." and "A minor can't get the DMV certificate before 6 hours."; the button says "Complete with 3 of 6 hours". Cancel.
+3. A student's page, Programs, Edit, "Mark completed". **Pass looks like:** first, in amber, "Mia has 3 of 6 driving hours." and "A minor can't get the DMV certificate before 6 hours."; the button says "Finish with 3 of 6 hours". Cancel.
 4. Book a lesson. **Pass looks like:** "2 lessons left, 3 hours" at the top; after a 2-hour lesson "1 lesson left to book, 1 hour".
 5. Give the student six hours. **Pass looks like:** a full green circle, "All hours done", Finish.
 6. An adult. **Pass looks like:** as before, with the small word "done" in the circle.
@@ -5126,7 +5143,7 @@ cd frontend && npx vitest run Student.programs StudentModal everyWindow
 
 **By hand**, as an owner:
 1. A student's page, Programs, Edit. **Pass looks like:** a window "Programs" with the name under it, and a card for each program with the hours in words and a bar.
-2. "Mark completed" for somebody with too few hours. **Pass looks like:** the amber warning, and "Complete with 2 of 6 hours". Cancel changes nothing.
+2. "Mark completed" for somebody with too few hours. **Pass looks like:** the amber warning, and "Finish with 2 of 6 hours". Cancel changes nothing.
 3. "Withdraw", type a reason, press Close. **Pass looks like:** "Leave without saving?". Keep editing keeps the reason.
 4. "Confirm withdraw". **Pass looks like:** the card says "Withdrawn" with the reason, and has Reopen. So does the page behind it.
 5. "..." , Full record, Enrollments. **Pass looks like:** the same cards with the same buttons, under the balance.

@@ -21,9 +21,11 @@ const JWT_SECRET = 'test-jwt-secret-at-least-32-characters-long';
 const TZ = 'America/Los_Angeles';
 
 type L = [day: number, status: 'scheduled' | 'completed' | 'cancelled' | 'no_show'];
-interface School { tid: string; owner: string; instructorId: string; instructorUser: string }
+type Role = 'owner' | 'admin' | 'staff' | 'viewer' | 'instructor';
+const EVERYONE: Role[] = ['owner', 'admin', 'staff', 'viewer', 'instructor'];
+interface School { tid: string; owner: string; instructorId: string; people: Record<Role, string> }
 interface Seeded { school: School; id: string; enrollmentId: string }
-interface Over { owed?: number; fee?: number; alert?: boolean; permit?: number; guardian?: boolean; elsewhere?: number; status?: string; adult?: boolean }
+interface Over { owed?: number; fee?: number; alert?: boolean; permit?: number; guardian?: boolean; elsewhere?: number; status?: string; adult?: boolean; born?: string | null; hours?: number; de?: 'classroom' | 'online'; deDays?: number; deOnly?: boolean }
 
 /** Six hours, the last of them on that day. */
 const done = (last: number): L[] => [[last - 4, 'completed'], [last - 2, 'completed'], [last, 'completed']];
@@ -63,7 +65,9 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: Finish stays until the program
       await pool.query(`INSERT INTO user_tenant_memberships (user_id, tenant_id, role, status, instructor_id) VALUES ($1, $2, $3, 'active', $4)`, [id, tid, role, instructor]);
       return id;
     };
-    return { tid, owner: await person('owner', null), instructorId, instructorUser: await person('instructor', instructorId) };
+    const people = {} as Record<Role, string>;
+    for (const role of EVERYONE) people[role] = await person(role, role === 'instructor' ? instructorId : null);
+    return { tid, owner: people.owner, instructorId, people };
   }
 
   let born = 0;
@@ -72,7 +76,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: Finish stays until the program
     const [first, last] = name.split(' ');
     const id = await insert('students', {
       tenant_id: s.tid, full_name: name, first_name: first, last_name: last, phone: '555-0100',
-      date_of_birth: over.adult ? '1990-05-05' : `${Number(localDay(0).slice(0, 4)) - 16}-01-01`,
+      date_of_birth: over.born !== undefined ? over.born : over.adult ? '1990-05-05' : `${Number(localDay(0).slice(0, 4)) - 16}-01-01`,
       learner_permit_expiration: over.permit === undefined ? null : localDay(over.permit),
       created_at: new Date(Date.UTC(2026, 0, 1, 0, born++)),
     });
@@ -81,7 +85,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: Finish stays until the program
       await insert('student_guardians', { tenant_id: s.tid, student_id: id, guardian_id: guardian, is_primary: true });
     }
     const enrollmentId = await insert('enrollments', {
-      tenant_id: s.tid, student_id: id, program_type: 'driver_training', status: over.status ?? 'active', hours_required: 6, enrollment_date: localDay(-300), total_cost: over.owed ?? 0,
+      tenant_id: s.tid, student_id: id, program_type: 'driver_training', status: over.status ?? 'active', hours_required: over.hours ?? 6, enrollment_date: localDay(-300), total_cost: over.owed ?? 0,
     });
     if (over.elsewhere) {
       await insert('other_school_hours', {
@@ -103,15 +107,15 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: Finish stays until the program
     return { school: s, id, enrollmentId };
   }
 
-  const auth = (s: School, role: 'owner' | 'instructor' = 'owner') =>
-    `Bearer ${jwt.sign({ userId: role === 'owner' ? s.owner : s.instructorUser, tenantId: s.tid, email: 'o@example.com', role, tv: 0, ...(role === 'instructor' && { instructorId: s.instructorId }) }, JWT_SECRET, { expiresIn: '1h' })}`;
-  const get = async (s: School, url: string, role?: 'instructor') => {
+  const auth = (s: School, role: Role = 'owner') =>
+    `Bearer ${jwt.sign({ userId: s.people[role], tenantId: s.tid, email: 'o@example.com', role, tv: 0, ...(role === 'instructor' && { instructorId: s.instructorId }) }, JWT_SECRET, { expiresIn: '1h' })}`;
+  const get = async (s: School, url: string, role?: Role) => {
     const res = await request(app).get(`/api/v1${url}`).set('Authorization', auth(s, role));
     expect(res.status, `${url}: ${res.text}`).toBe(200);
     return res.body;
   };
-  const post = async (s: School, url: string, body: object = {}) => {
-    const res = await request(app).post(`/api/v1${url}`).set('Authorization', auth(s)).send(body);
+  const post = async (s: School, url: string, body: object = {}, role?: Role) => {
+    const res = await request(app).post(`/api/v1${url}`).set('Authorization', auth(s, role)).send(body);
     expect(res.status, `${url}: ${res.text}`).toBeLessThan(300);
     return res.body;
   };
@@ -226,8 +230,9 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: Finish stays until the program
     expect({ call, book, pay }).toEqual({ call: ['Flo Call', 'Hal Short'], book: ['Hal Short'], pay: ['Eli Pay'] });
     expect(counts).toEqual({
       lifecycle: { active: 11, dropped: 0, completed: 0, archived: 0 },
-      followUp: 2, toBook: 1, toPay: 1, groups: { next: 8, track: 0, quiet: 3 },
+      followUp: 2, toBook: 1, toPay: 1, toFinish: 4, groups: { finish: 4, next: 4, track: 0, quiet: 3 },
     });
+    for (const query of ['step=finish', 'group=finish']) expect(await names(s, query)).toEqual(['Ann Finish', 'Ben Finish', 'Cat Finish', 'Dov Finish']);
     expect(await names(s, 'group=quiet')).toEqual(['Ida Quiet', 'Jon Paused', 'Kim Adult']);
     const finish = ((await get(s, '/students/overview?limit=100')).data as Row[]).filter((r) => r.nextStep === 'finish').map((r) => r.fullName);
     expect(finish).toEqual(['Ann Finish', 'Ben Finish', 'Cat Finish', 'Dov Finish']);
@@ -235,5 +240,185 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: Finish stays until the program
     const mine = await get(s, '/students/overview?limit=100', 'instructor');
     expect((mine.data as Row[]).filter((r) => /Finish/.test(r.fullName)).map((r) => [r.group, r.nextStep])).toEqual(Array(4).fill(['next', 'finish']));
     expect(mine.counts.followUp).toBe(1);
+  });
+
+  describe('who is told, and what (§108)', () => {
+    it('owner, admin and staff hear who is ready; a viewer and an instructor get no group, no number, no filter and no Finish', async () => {
+      const s = await makeSchool();
+      const fay = await seed(s, 'Fay Finish', done(-2));
+      for (const role of EVERYONE) {
+        const office = role !== 'viewer' && role !== 'instructor';
+        const { counts, data } = await get(s, '/students/overview', role);
+        expect([role, counts.toFinish, counts.groups.finish, counts.groups.next, data[0].group]).toEqual([role, office ? 1 : null, office ? 1 : 0, office ? 0 : 1, office ? 'finish' : 'next']);
+        const own = (await get(s, `/students/${fay.id}/overview`, role)).data;
+        expect([own.group, 'finishing' in own]).toEqual([office ? 'finish' : 'next', office]);
+        for (const query of ['step=finish', 'group=finish']) {
+          const res = await request(app).get(`/api/v1/students/overview?${query}`).set('Authorization', auth(s, role));
+          expect([role, query, res.status]).toEqual([role, query, office ? 200 : 403]);
+        }
+      }
+      for (const role of ['viewer', 'instructor'] as const) {
+        const res = await request(app).post(`/api/v1/enrollments/${fay.enrollmentId}/complete`).set('Authorization', auth(s, role)).send({});
+        expect([role, res.status]).toEqual([role, 403]);
+      }
+      expect(await step(fay)).toBe('finish');
+    });
+
+    it('on top also when there are more pages, and only of this school', async () => {
+      const [s, other] = [await makeSchool(), await makeSchool()];
+      for (let i = 0; i < 5; i++) await seed(s, `Flo${i} Call`, [...done(-80), [-75, 'no_show']], { alert: true });
+      await seed(s, 'Zoe Finish', done(-1));
+      await seed(s, 'Abe Finish', done(-90));
+      await seed(other, 'Not Yours', done(-1));
+      const page = await get(s, '/students/overview?limit=2');
+      expect((page.data as Row[]).map((r) => [r.fullName, r.group])).toEqual([['Abe Finish', 'finish'], ['Zoe Finish', 'finish']]);
+      expect([page.counts.toFinish, page.counts.groups.finish, (await get(s, '/students/overview?step=finish&limit=1')).pagination.total]).toEqual([2, 2, 2]);
+      expect((await get(other, '/students/overview')).counts.toFinish).toBe(1);
+    });
+  });
+
+  describe('marking the last lesson tells the office who is ready (§108)', () => {
+    /** Two of three lessons done, the third is today's. */
+    const lastOne = (day = 0): L[] => [[-4, 'completed'], [-2, 'completed'], [day, 'scheduled']];
+    const openLesson = async (e: string) => (await pool.query(`SELECT id FROM lessons WHERE enrollment_id = $1 AND status = 'scheduled' ORDER BY date LIMIT 1`, [e])).rows[0].id as string;
+    const markLast = async (one: Seeded, role?: Role) => post(one.school, `/lessons/${await openLesson(one.enrollmentId)}/complete`, {}, role);
+
+    it.each(['owner', 'admin', 'staff'] as const)('%s: who it is and their own hours, and nothing else', async (role) => {
+      const s = await seed(school, 'Isla Brown', lastOne());
+      const body = await markLast(s, role);
+      expect(body.ready).toEqual([{ studentId: s.id, firstName: 'Isla', fullName: 'Isla Brown', enrollmentId: s.enrollmentId, hoursRequired: 6 }]);
+      expect(await step(s)).toBe('finish');
+    });
+
+    it('the instructor of the lesson hears nothing of it', async () => {
+      const s = await seed(school, 'Ina Instructor', lastOne());
+      expect(await markLast(s, 'instructor')).not.toHaveProperty('ready');
+      expect(await step(s)).toBe('finish');
+    });
+
+    it('a school that asks for another number of hours, and a number with a half', async () => {
+      const four = await seed(school, 'Four Hours', [[-2, 'completed'], [0, 'scheduled']], { hours: 4 });
+      expect((await markLast(four)).ready).toMatchObject([{ hoursRequired: 4 }]);
+      const more = await seed(school, 'Seven Half', lastOne(), { hours: 7.5 });
+      expect(await markLast(more)).not.toHaveProperty('ready');
+      const half = await seed(school, 'Five Half', lastOne(), { hours: 5.5 });
+      expect((await markLast(half)).ready).toMatchObject([{ hoursRequired: 5.5 }]);
+    });
+
+    it.each([
+      ['money owed', { owed: 150 }, 'pay'],
+      ['a fee not paid', { fee: 50 }, 'pay'],
+      ['a follow-up call', { alert: true }, 'call'],
+      ['no birth date', { born: null }, null],
+      ['no guardian', { guardian: false }, 'add'],
+      ['an adult', { adult: true }, 'book'],
+    ] as [string, Over, string | null][])('%s comes first: nothing is said', async (_what, over, first) => {
+      const s = await seed(school, 'First Thing', [...(over.alert ? [[-3, 'no_show'] as L] : []), ...lastOne()], over);
+      expect(await markLast(s)).not.toHaveProperty('ready');
+      const now = await step(s);
+      expect(now).not.toBe('finish');
+      if (first) expect(now).toBe(first);
+    });
+
+    it('another lesson still booked: not yet, and when that one is marked', async () => {
+      const s = await seed(school, 'Bo Booked', [...lastOne(-1), [0, 'scheduled']]);
+      expect(await markLast(s)).not.toHaveProperty('ready');
+      expect((await markLast(s)).ready).toHaveLength(1);
+    });
+
+    it('undone, cancelled or gone: nobody is ready any more', async () => {
+      const s = await makeSchool();
+      const one = await seed(s, 'Una Undone', lastOne());
+      const lesson = await openLesson(one.enrollmentId);
+      await markLast(one);
+      expect((await get(s, '/students/overview')).counts.toFinish).toBe(1);
+      const undone = await post(s, `/lessons/${lesson}/no-show`, { allowCorrection: true });
+      expect(undone).not.toHaveProperty('ready');
+      expect((await get(s, '/students/overview')).counts).toMatchObject({ toFinish: 0, groups: { finish: 0 } });
+      // Put right again: the no-show's follow-up and its fee come first now.
+      expect(await post(s, `/lessons/${lesson}/complete`, { allowCorrection: true })).not.toHaveProperty('ready');
+      const two = await seed(s, 'Cal Cancelled', lastOne());
+      const cancelled = await openLesson(two.enrollmentId);
+      await markLast(two);
+      expect(await step(two)).toBe('finish');
+      await post(s, `/lessons/${cancelled}/cancel`, { allowCorrection: true });
+      expect(await step(two)).not.toBe('finish');
+      // The app deletes no lesson; were one gone, the rule says the same.
+      const three = await seed(s, 'Dee Deleted', lastOne());
+      const gone = await openLesson(three.enrollmentId);
+      await markLast(three);
+      expect(await step(three)).toBe('finish');
+      await pool.query('DELETE FROM lessons WHERE id = $1', [gone]);
+      expect(await step(three)).not.toBe('finish');
+    });
+
+    it('a whole day: both who are ready, once each, and not the third', async () => {
+      const s = await makeSchool();
+      const ann = await seed(s, 'Ann Ready', [[-4, 'completed'], [-1, 'scheduled'], [-1, 'scheduled']]);
+      const ben = await seed(s, 'Ben Ready', lastOne(-1));
+      await seed(s, 'Cat Short', [[-1, 'scheduled']]);
+      const body = await post(s, `/dashboard/review-queue/${localDay(-1)}/complete-all`, {}, 'staff');
+      expect(body.data).toHaveLength(4);
+      expect(body.ready.map((r: { studentId: string }) => r.studentId).sort()).toEqual([ann.id, ben.id].sort());
+      expect(body.ready).toHaveLength(2);
+    });
+
+    it('it can\'t be worked out: the lesson is saved, and nothing is said', async () => {
+      const service = await import('../services/studentOverviewService');
+      const s = await seed(school, 'Sam Saved', lastOne());
+      const broken = vi.spyOn(service.stepReads, 'students').mockRejectedValue(new Error('no database'));
+      const body = await markLast(s);
+      broken.mockRestore();
+      expect(body).toMatchObject({ success: true, data: { status: 'completed' } });
+      expect(body).not.toHaveProperty('ready');
+      expect(await step(s)).toBe('finish');
+    });
+  });
+
+  describe('what finishing leads to, for the question before it (§108)', () => {
+    const class4 = async (one: Seeded, mode: 'classroom' | 'online' = 'online', over: object = {}) =>
+      insert('enrollments', { tenant_id: one.school.tid, student_id: one.id, program_type: 'driver_education', de_delivery_mode: mode, status: 'active', hours_required: 0, enrollment_date: localDay(-100), total_cost: 0, ...over });
+    const leadsTo = async ({ school: s, id }: Seeded) => (await get(s, `/students/${id}/overview`)).data.finishing;
+
+    it('Completed, and the certificate for a minor; then that is what happens', async () => {
+      const s = await seed(school, 'Mia Minor', done(-2));
+      expect(await leadsTo(s)).toEqual([{ enrollmentId: s.enrollmentId, lifecycle: 'completed', otherOpen: null, certificateNext: true }]);
+      await post(school, `/enrollments/${s.enrollmentId}/complete`);
+      expect((await get(school, '/certificates/worklist')).data.map((c: { enrollmentId: string }) => c.enrollmentId)).toContain(s.enrollmentId);
+      const now = (await get(school, `/students/${s.id}/overview`)).data;
+      expect([now.lifecycleStatus, now.finishing]).toEqual(['completed', []]);
+    });
+
+    it('no certificate for an adult, for too few hours, and in a school that has none', async () => {
+      expect(await leadsTo(await seed(school, 'Al Adult', done(-2), { adult: true }))).toMatchObject([{ certificateNext: false }]);
+      expect(await leadsTo(await seed(school, 'Sue Short', [[-2, 'completed']]))).toMatchObject([{ certificateNext: false }]);
+      const none = await makeSchool();
+      await pool.query('UPDATE tenant_settings SET enable_certificates = false WHERE tenant_id = $1', [none.tid]);
+      expect(await leadsTo(await seed(none, 'Nia None', done(-2)))).toMatchObject([{ lifecycle: 'completed', certificateNext: false }]);
+    });
+
+    it('another program: still open, left earlier, or finished', async () => {
+      const both = await seed(school, 'Bea Both', done(-2));
+      const de = await class4(both);
+      expect(await leadsTo(both)).toEqual([
+        { enrollmentId: both.enrollmentId, lifecycle: 'active', otherOpen: 'driver_education', certificateNext: true },
+        { enrollmentId: de, lifecycle: 'active', otherOpen: 'driver_training', certificateNext: true },
+      ]);
+      const left = await seed(school, 'Lou Left', done(-2));
+      await class4(left, 'online', { status: 'withdrawn' });
+      expect(await leadsTo(left)).toMatchObject([{ lifecycle: 'dropped', otherOpen: null }]);
+      await post(school, `/enrollments/${left.enrollmentId}/complete`);
+      expect((await get(school, `/students/${left.id}/overview`)).data.lifecycleStatus).toBe('dropped');
+      const finished = await seed(school, 'Fin Ished', done(-2));
+      await class4(finished, 'online', { status: 'completed', completed: true });
+      expect(await leadsTo(finished)).toMatchObject([{ lifecycle: 'completed', otherOpen: null }]);
+    });
+
+    it('finished already, somewhere else: said so, nothing twice', async () => {
+      const s = await seed(school, 'Two Tabs', done(-2));
+      const both = await Promise.all([1, 2].map(() => post(school, `/enrollments/${s.enrollmentId}/complete`)));
+      expect(both.filter((b) => b.alreadyComplete)).toHaveLength(1);
+      expect((await pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE tenant_id = $1 AND subject_id = $2 AND action = 'enrollment.completed'`, [school.tid, s.enrollmentId])).rows[0].n).toBe(1);
+    });
   });
 });

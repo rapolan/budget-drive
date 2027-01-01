@@ -208,3 +208,61 @@ describe('Needs you', () => {
     expect(screen.getByText('No-show follow-up')).toBeInTheDocument();
   });
 });
+
+describe('ready to finish (§108)', () => {
+  const ROW = /ready to finish/;
+  const line = async () => (await rows()).find(([title]) => ROW.test(title));
+
+  it.each<[string[], string, string, string, unknown]>([
+    [['Isla Brown'], '1 student ready to finish', 'Isla Brown', '/students/s-Isla Brown', null],
+    [['Isla Brown', 'Owen Castillo'], '2 students ready to finish', 'Isla Brown, Owen Castillo', STUDENTS, { filter: 'to_finish' }],
+    [['Isla Brown', 'Owen Castillo', 'Theo Grant', 'Ivy Delgado'], '4 students ready to finish', 'Isla Brown, Owen Castillo and 2 more', STUDENTS, { filter: 'to_finish' }],
+  ])('%j', async (who, title, detail, path, state) => {
+    home.toFinish = who;
+    renderHome(<DashboardPage />);
+    await waitFor(async () => expect(await line()).toEqual([title, detail]));
+    await userEvent.click(screen.getByRole('button', { name: `Open: ${title}` }));
+    expect(place).toEqual({ path, state: state ?? null });
+  });
+
+  it('nobody is ready: no line', async () => {
+    renderHome(<DashboardPage />);
+    await settled();
+    expect(screen.queryByText(ROW)).toBeNull();
+  });
+
+  it('stands right after what is urgent, and so never behind "more" on a laptop', async () => {
+    everything();
+    home.licenses = [license('Devon Ashby', -3)];
+    home.toFinish = ['Isla Brown'];
+    renderHome(<DashboardPage />);
+    await waitFor(async () => expect((await rows()).map((r) => r[0]).slice(0, 3)).toEqual(['2 certificate forms held over 45 days', '1 instructor license expired', '1 student ready to finish']));
+  });
+
+  it('on a phone it is in "To do"', async () => {
+    installHome({ wide: false });
+    everything();
+    home.toFinish = ['Isla Brown'];
+    renderHome(<DashboardPage />);
+    const todo = await screen.findByRole('region', { name: 'To do' });
+    await userEvent.click(await within(todo).findByRole('button', { name: /1 student ready to finish/ }));
+    expect(place.path).toBe('/students/s-Isla Brown');
+  });
+
+  it.each(['admin', 'staff'] as const)('%s sees it too', async (role) => {
+    home.role = role;
+    home.toFinish = ['Isla Brown'];
+    renderHome(<DashboardPage />);
+    await waitFor(async () => expect(await line()).toBeDefined());
+  });
+
+  it('a viewer never asks, and sees nothing', async () => {
+    home.role = 'viewer';
+    home.toFinish = ['Isla Brown'];
+    renderHome(<DashboardPage />);
+    await settled();
+    expect(screen.queryByText(ROW)).toBeNull();
+    expect(home.calls).not.toContain('GET /students/overview');
+    expect(home.refused).toEqual([]);
+  });
+});

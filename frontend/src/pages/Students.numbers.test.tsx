@@ -126,6 +126,7 @@ it('after a student is finished the numbers are asked again', async () => {
   await waitFor(() => expect(seen()[2]).toBe('6Finished this month+2 on last month'));
   fireEvent.click(within(await findCard('Ava Mitchell')).getByRole('button', { name: /^Finish/ }));
   const dialog = await screen.findByRole('dialog');
+  await within(dialog).findByTestId('follows');
   const buttons = within(dialog).getAllByRole('button').filter((b) => /complete|finish/i.test(b.textContent ?? ''));
   fireEvent.click(buttons[buttons.length - 1]);
   await waitFor(() => expect(sent(path)).toHaveLength(1));
