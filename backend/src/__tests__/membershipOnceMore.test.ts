@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
+import { mockOwnersGetClient, mockQuery, resetMockQuery, queryResult } from './mocks/database';
 
-vi.mock('../config/database', () => ({ query: mockQuery }));
+vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockOwnersGetClient }));
 
 /**
  * When a membership change is made a second time (docs/ARCHITECTURE.md §72):

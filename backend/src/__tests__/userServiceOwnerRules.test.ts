@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { mockQuery, resetMockQuery, queryResult } from './mocks/database';
+import { mockOwnersGetClient, mockQuery, resetMockQuery, queryResult } from './mocks/database';
 
-vi.mock('../config/database', () => ({ query: mockQuery }));
+vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockOwnersGetClient }));
 
 const TENANT_ID = 'tenant-abc';
 
@@ -84,7 +84,7 @@ describe('userService owner protection rules', () => {
 
     // Target's current role is 'owner'
     mockQuery.mockResolvedValueOnce(queryResult([{ role: 'owner' }]));
-    // countActiveOwners (excluding the target) finds zero other active owners
+    // The count (excluding the target) finds zero other active owners
     mockQuery.mockResolvedValueOnce(queryResult([{ count: '0' }]));
 
     await expect(
@@ -131,7 +131,7 @@ describe('userService owner protection rules', () => {
     const userService = await import('../services/userService');
 
     mockQuery.mockResolvedValueOnce(queryResult([{ role: 'staff' }])); // target's current role
-    mockQuery.mockResolvedValueOnce(queryResult([])); // DELETE result
+    mockQuery.mockResolvedValueOnce(queryResult([{ user_id: 'staff-1' }])); // who was removed
 
     await expect(userService.removeUserFromTenant('staff-1', TENANT_ID, 'admin')).resolves.toBeUndefined();
   });
@@ -152,7 +152,7 @@ describe('userService owner protection rules', () => {
 
     mockQuery.mockResolvedValueOnce(queryResult([{ role: 'owner' }])); // target's current role
     mockQuery.mockResolvedValueOnce(queryResult([{ count: '1' }])); // one other active owner remains
-    mockQuery.mockResolvedValueOnce(queryResult([])); // DELETE result
+    mockQuery.mockResolvedValueOnce(queryResult([{ user_id: 'owner-1' }])); // who was removed
 
     await expect(userService.removeUserFromTenant('owner-1', TENANT_ID, 'owner')).resolves.toBeUndefined();
   });
