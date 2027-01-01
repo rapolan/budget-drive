@@ -10,6 +10,8 @@ import { keysToCamel } from '../utils/caseConversion';
 import { createLogger } from '../utils/logger';
 import { hashPassword } from './authService';
 import { actorCte } from './auditService';
+import { poolQueryable, type Queryable } from './balanceService';
+import { withTransactionAndAfter, type OpenTransaction } from './transaction';
 import { closeCalendarsForDepartedInstructor } from './instructorDepartureService';
 import {
   InvitedMember,
@@ -57,20 +59,32 @@ const teamMember = (row: Record<string, unknown>): TeamMember =>
 const hashInviteToken = (token: string): string =>
   crypto.createHash('sha256').update(token).digest('hex');
 
-/**
- * Count active owners for a tenant. Used to protect against removing or
- * demoting the last owner, which would leave the tenant with no one able
- * to manage ownership-level settings.
- */
-const countActiveOwners = async (tenantId: string, excludeUserId?: string): Promise<number> => {
-  const result = await query(
+/** How many other active owners the school has. A change that takes one away asks it while holding them (`holdingTheOwners`). */
+const countOtherActiveOwners = async (db: Queryable, tenantId: string, userId: string): Promise<number> => {
+  const result = await db.query(
     `SELECT COUNT(*) FROM user_tenant_memberships
-     WHERE tenant_id = $1 AND role = 'owner' AND status = 'active'
-       AND user_id != COALESCE($2::uuid, '00000000-0000-0000-0000-000000000000'::uuid)`,
-    [tenantId, excludeUserId || null]
+     WHERE tenant_id = $1 AND role = 'owner' AND status = 'active' AND user_id != $2`,
+    [tenantId, userId]
   );
   return parseInt(result.rows[0].count, 10);
 };
+
+/**
+ * Runs `work` while the school's active owners are held: the owner count and
+ * the change are one step (docs/ARCHITECTURE.md §72). Always in the order of
+ * their id, and before anything else, so that no two of these wait for each
+ * other. What `work` reads is read after the lock, and so up to date.
+ */
+const holdingTheOwners = <T>(tenantId: string, work: (tx: OpenTransaction) => Promise<T>): Promise<T> =>
+  withTransactionAndAfter(async (tx) => {
+    await tx.db.query(
+      `SELECT user_id FROM user_tenant_memberships
+        WHERE tenant_id = $1 AND role = 'owner' AND status = 'active'
+        ORDER BY user_id FOR NO KEY UPDATE`,
+      [tenantId]
+    );
+    return work(tx);
+  });
 
 /**
  * Roles only an owner may grant, change or remove (docs/ARCHITECTURE.md
@@ -104,6 +118,27 @@ export const getCurrentRole = async (userId: string, tenantId: string): Promise<
   return result.rows.length > 0 ? result.rows[0].role : null;
 };
 
+/** For what may only happen once the change is saved: after the commit, or now if there is no transaction. */
+const onceSaved = (held: OpenTransaction | undefined, work: () => void): void => {
+  if (held) held.afterCommit(async () => work());
+  else work();
+};
+
+/** The member became an owner after the checks: nothing was saved, and the checks are done again. */
+class BecameOwner extends AppError {
+  constructor() {
+    super('This person was changed at the same moment. Nothing was saved. Try again.', 409);
+  }
+}
+
+const isOwnerNow = async (userId: string, tenantId: string): Promise<boolean> => {
+  const result = await query(
+    `SELECT role FROM user_tenant_memberships WHERE user_id = $1 AND tenant_id = $2`,
+    [userId, tenantId]
+  );
+  return result.rows[0]?.role === 'owner';
+};
+
 /** The change began before the role it ends: role_history refused ended_at < started_at. */
 const endedBeforeItStarted = (error: unknown): boolean => {
   const { code, constraint } = (error ?? {}) as { code?: string; constraint?: string };
@@ -118,7 +153,8 @@ const endedBeforeItStarted = (error: unknown): boolean => {
  * began, also when it then waited for somebody who was just accepting. The
  * role then started after the change that ends it, and the database refuses
  * the whole statement. Nothing was saved, and a second try has a later now().
- * Only for that one constraint, and only once.
+ * Only for that one constraint, and for a member who became an owner after the
+ * checks (BecameOwner). And only once.
  *
  * `change` is the checks AND the statement, so the second try looks at the
  * member again. Who is asking is read again too: their role may have changed
@@ -133,7 +169,7 @@ const onceMoreIfItMetAnother = async <T>(
   try {
     return await change(callerRole);
   } catch (error) {
-    if (!endedBeforeItStarted(error)) throw error;
+    if (!endedBeforeItStarted(error) && !(error instanceof BecameOwner)) throw error;
   }
   logger.info('A membership changed at the same moment, trying once more', { tenantId });
   if (!callerId) return change(callerRole);
@@ -303,7 +339,8 @@ const checkAndUpdateMembership = async (
   tenantId: string,
   updates: UpdateMembershipInput,
   callerId?: string,
-  callerRole?: UserRole
+  callerRole?: UserRole,
+  held?: OpenTransaction
 ): Promise<UserTenantMembership | InvitedMember> => {
   // Whether this change cancels every token the member holds (bump of
   // users.token_version, in the same statement as the change):
@@ -325,7 +362,8 @@ const checkAndUpdateMembership = async (
 
   // Every change (role, status, instructor link) to an owner or admin - and
   // giving anyone the owner or admin role - is the owner's alone (§72).
-  const existing = await query(
+  const db = held?.db ?? poolQueryable;
+  const existing = await db.query(
     `SELECT role, status, instructor_id FROM user_tenant_memberships WHERE user_id = $1 AND tenant_id = $2`,
     [userId, tenantId]
   );
@@ -339,17 +377,18 @@ const checkAndUpdateMembership = async (
     throw new AppError("This person hasn't accepted the invitation yet.", 400);
   }
 
-  if (updates.role !== undefined) {
-    // Demoting the last active owner would leave the tenant with no owner
-    if (currentRole === 'owner' && updates.role !== 'owner') {
-      const remainingOwners = await countActiveOwners(tenantId, userId);
-      if (remainingOwners === 0) {
-        throw new AppError('Cannot demote the last owner of this tenant', 400);
-      }
+  // A school always keeps an active owner.
+  const demotes = updates.role !== undefined && updates.role !== 'owner';
+  const suspends = updates.status !== undefined && updates.status !== 'active';
+  if (currentRole === 'owner' && (demotes || suspends)) {
+    if (!held) {
+      return holdingTheOwners(tenantId, (tx) => checkAndUpdateMembership(userId, tenantId, updates, callerId, callerRole, tx));
     }
-
-    if (updates.role !== currentRole) revokeSessions = true;
+    if ((await countOtherActiveOwners(db, tenantId, userId)) === 0) {
+      throw new AppError(`Cannot ${demotes ? 'demote' : 'suspend'} the last owner of this tenant`, 400);
+    }
   }
+  if (updates.role !== undefined && updates.role !== currentRole) revokeSessions = true;
 
   const fields: string[] = [];
   const values: any[] = [];
@@ -383,6 +422,7 @@ const checkAndUpdateMembership = async (
        FROM actor
        WHERE user_id = $${userParam} AND tenant_id = $${tenantParam}
          ${updates.status !== undefined ? "AND status IS DISTINCT FROM 'invited'" : ''}
+         ${currentRole === 'owner' ? '' : "AND role IS DISTINCT FROM 'owner'"}
        RETURNING user_tenant_memberships.*`;
   // One statement either way, so the change, its history and the token
   // cancellation can never be split. The bump only reaches a user this
@@ -403,14 +443,17 @@ const checkAndUpdateMembership = async (
        ${answer}`
     : `WITH ${actorCte(actorParam)}, updated AS (${update}) ${answer}`;
 
-  const res = await query(sql, values);
-  if (res.rows.length === 0) throw new AppError('Membership not found', 404);
+  const res = await db.query(sql, values);
+  if (res.rows.length === 0) {
+    if (currentRole !== 'owner' && (await isOwnerNow(userId, tenantId))) throw new BecameOwner();
+    throw new AppError('Membership not found', 404);
+  }
 
   // An instructor's login suspended (any status but active): their
   // calendars stop receiving students' details (§93). Non-blocking.
   const { email, ...updated } = res.rows[0];
   if (updates.status !== undefined && updates.status !== 'active' && updated.instructor_id) {
-    closeCalendarsForDepartedInstructor(updated.instructor_id, tenantId, 'membership_status');
+    onceSaved(held, () => closeCalendarsForDepartedInstructor(updated.instructor_id, tenantId, 'membership_status'));
   } else if (currentRole === 'instructor' && updated.role !== 'instructor') {
     // An instructor moved to another role (staff, admin, viewer...) while
     // staying at the school: they no longer teach, so their calendars close
@@ -419,7 +462,7 @@ const checkAndUpdateMembership = async (
     // The instructor record linked before the change is the one to close,
     // even if this same update re-linked or unlinked it.
     const instructorId = previousInstructorId ?? updated.instructor_id;
-    if (instructorId) closeCalendarsForDepartedInstructor(instructorId, tenantId, 'role_changed');
+    if (instructorId) onceSaved(held, () => closeCalendarsForDepartedInstructor(instructorId, tenantId, 'role_changed'));
   }
 
   if (updated.status === 'invited') {
@@ -551,18 +594,22 @@ const checkAndRemoveMembership = async (
   userId: string,
   tenantId: string,
   callerRole?: UserRole,
-  callerId?: string
+  callerId?: string,
+  held?: OpenTransaction
 ): Promise<void> => {
-  const existing = await query(
+  const db = held?.db ?? poolQueryable;
+  const existing = await db.query(
     `SELECT role, instructor_id FROM user_tenant_memberships WHERE user_id = $1 AND tenant_id = $2`,
     [userId, tenantId]
   );
   if (existing.rows.length === 0) throw new AppError('Membership not found', 404);
 
   assertCallerCanManage(callerRole, existing.rows[0].role);
-  if (existing.rows[0].role === 'owner') {
-    const remainingOwners = await countActiveOwners(tenantId, userId);
-    if (remainingOwners === 0) {
+  const isOwner = existing.rows[0].role === 'owner';
+  // A school always keeps an active owner.
+  if (isOwner) {
+    if (!held) return holdingTheOwners(tenantId, (tx) => checkAndRemoveMembership(userId, tenantId, callerRole, callerId, tx));
+    if ((await countOtherActiveOwners(db, tenantId, userId)) === 0) {
       throw new AppError('Cannot remove the last owner of this tenant', 400);
     }
   }
@@ -575,22 +622,27 @@ const checkAndRemoveMembership = async (
   // nobody out. `removed` has the status of the row as it was deleted, also
   // when it was accepted a moment before.
   // `USING actor`: the caller is recorded as who ended the role (§72).
-  await query(
+  const removed = await db.query(
     `WITH ${actorCte(3)},
      removed AS (
        DELETE FROM user_tenant_memberships USING actor
         WHERE user_id = $1 AND tenant_id = $2
+          ${isOwner ? '' : "AND role IS DISTINCT FROM 'owner'"}
         RETURNING user_tenant_memberships.user_id, user_tenant_memberships.status
+     ),
+     signed_out AS (
+       UPDATE users SET token_version = token_version + 1, updated_at = NOW()
+        WHERE id IN (SELECT user_id FROM removed WHERE status IS DISTINCT FROM 'invited')
      )
-     UPDATE users SET token_version = token_version + 1, updated_at = NOW()
-      WHERE id IN (SELECT user_id FROM removed WHERE status IS DISTINCT FROM 'invited')`,
+     SELECT user_id FROM removed`,
     [userId, tenantId, callerId ?? null]
   );
+  if (removed.rows.length === 0 && !isOwner && (await isOwnerNow(userId, tenantId))) throw new BecameOwner();
 
   // An instructor's login removed: their calendars stop receiving
   // students' details (§93). Non-blocking.
   if (existing.rows[0].instructor_id) {
-    closeCalendarsForDepartedInstructor(existing.rows[0].instructor_id, tenantId, 'membership_removed');
+    onceSaved(held, () => closeCalendarsForDepartedInstructor(existing.rows[0].instructor_id, tenantId, 'membership_removed'));
   }
 };
 

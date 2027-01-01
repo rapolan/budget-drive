@@ -89,6 +89,9 @@ function entry(fields: Partial<{
   };
 }
 
+/** Turns 16 this year: under 18 in whatever year the tests run. */
+const bornOn = (monthDay: string) => `${new Date().getUTCFullYear() - 16}-${monthDay}`;
+
 describe('real-Postgres: student details from the worksheet (feat/worksheet-student-details, §74)', () => {
   let pool: Pool;
   let app: import('express').Express;
@@ -389,13 +392,13 @@ describe('real-Postgres: student details from the worksheet (feat/worksheet-stud
       const btw = await call('get', `/certificate-stock/students/${ava.studentId}/btw`, s.staff, 'staff');
       expect(btw.body.data).toMatchObject({ dateOfBirth: null, permitNumber: null, permitIssueDate: null, permitExpiration: null });
 
-      const changes = { dateOfBirth: '2009-03-14', learnerPermitNumber: 'I7654321', learnerPermitIssueDate: '2025-04-01', learnerPermitExpiration: '2026-04-01' };
+      const changes = { dateOfBirth: bornOn('03-14'), learnerPermitNumber: 'I7654321', learnerPermitIssueDate: '2025-04-01', learnerPermitExpiration: '2026-04-01' };
       const res = await worksheet(s.staff, 'staff', [await issuedEntry(1, ava.studentId, changes)]);
       expect(res.status, JSON.stringify(res.body)).toBe(200);
       expect(res.body.data.results[0].status).toBe('issued');
 
       expect(await studentRow(ava.studentId)).toMatchObject({
-        dob: '2009-03-14',
+        dob: bornOn('03-14'),
         permit: 'I7654321',
         issued: '2025-04-01',
         expires: '2026-04-01',
@@ -423,10 +426,10 @@ describe('real-Postgres: student details from the worksheet (feat/worksheet-stud
 
     it('corrects an existing value: only the changed field is saved and logged', async () => {
       if (!TEST_DATABASE_URL) return;
-      const ben = await makeBtwStudent(s, 'Ben Ortiz', { dob: '2009-05-01', permit: 'I0000001', issued: '2025-06-01', expires: '2026-06-01' });
+      const ben = await makeBtwStudent(s, 'Ben Ortiz', { dob: bornOn('05-01'), permit: 'I0000001', issued: '2025-06-01', expires: '2026-06-01' });
       const res = await worksheet(s.staff, 'staff', [await issuedEntry(2, ben.studentId, { learnerPermitNumber: 'I0000002' })]);
       expect(res.status, JSON.stringify(res.body)).toBe(200);
-      expect(await studentRow(ben.studentId)).toMatchObject({ dob: '2009-05-01', permit: 'I0000002', issued: '2025-06-01', expires: '2026-06-01' });
+      expect(await studentRow(ben.studentId)).toMatchObject({ dob: bornOn('05-01'), permit: 'I0000002', issued: '2025-06-01', expires: '2026-06-01' });
       const lines = await detailAudit(s.tid, ben.studentId);
       expect(lines).toHaveLength(1);
       expect(lines[0].new_value.fields).toEqual(['learner_permit_number']);
@@ -435,13 +438,13 @@ describe('real-Postgres: student details from the worksheet (feat/worksheet-stud
 
     it('unchanged values are not saved or logged: studentChanges null, or the same values as on file', async () => {
       if (!TEST_DATABASE_URL) return;
-      const cal = await makeBtwStudent(s, 'Cal Diaz', { dob: '2009-07-07', permit: 'I0000003', issued: '2025-07-01', expires: '2026-07-01' });
-      const dee = await makeBtwStudent(s, 'Dee Kim', { dob: '2009-08-08', permit: 'I0000004' });
+      const cal = await makeBtwStudent(s, 'Cal Diaz', { dob: bornOn('07-07'), permit: 'I0000003', issued: '2025-07-01', expires: '2026-07-01' });
+      const dee = await makeBtwStudent(s, 'Dee Kim', { dob: bornOn('08-08'), permit: 'I0000004' });
       const beforeCal = await studentRow(cal.studentId);
       const beforeDee = await studentRow(dee.studentId);
       const res = await worksheet(s.staff, 'staff', [
         await issuedEntry(3, cal.studentId, null),
-        await issuedEntry(4, dee.studentId, { dateOfBirth: '2009-08-08', learnerPermitNumber: ' I0000004 ' }),
+        await issuedEntry(4, dee.studentId, { dateOfBirth: bornOn('08-08'), learnerPermitNumber: ' I0000004 ' }),
       ]);
       expect(res.status, JSON.stringify(res.body)).toBe(200);
       expect(res.body.data.results.map((r: { status: string }) => r.status)).toEqual(['issued', 'issued']);
@@ -469,7 +472,7 @@ describe('real-Postgres: student details from the worksheet (feat/worksheet-stud
         const before = await snapshot(s.tid);
         // A good second form proves the whole worksheet is refused, not just one form.
         const res = await worksheet(s.staff, 'staff', [
-          await issuedEntry(6, fin.studentId, { dateOfBirth: '2009-09-09' }),
+          await issuedEntry(6, fin.studentId, { dateOfBirth: bornOn('09-09') }),
           await issuedEntry(5, eve.studentId, changes),
         ]);
         expect(res.status, JSON.stringify(changes)).toBe(400);
@@ -485,7 +488,7 @@ describe('real-Postgres: student details from the worksheet (feat/worksheet-stud
       const gus = await makeBtwStudent(s, 'Gus Park');
       await pool.query(`UPDATE enrollments SET completed = false, completed_at = NULL, status = 'active' WHERE student_id = $1`, [gus.studentId]);
       const before = await snapshot(s.tid);
-      const res = await worksheet(s.staff, 'staff', [await issuedEntry(7, gus.studentId, { dateOfBirth: '2009-10-10' })]);
+      const res = await worksheet(s.staff, 'staff', [await issuedEntry(7, gus.studentId, { dateOfBirth: bornOn('10-10') })]);
       expect(res.status).toBe(400);
       expect(res.body.error).toMatch(/complete/i);
       expect(res.body.meta).toMatchObject({ serialNumber: serialOf(7) });
@@ -496,16 +499,16 @@ describe('real-Postgres: student details from the worksheet (feat/worksheet-stud
     it('a student with bad permit dates already on file can still have the DOB filled (the order is checked only when a permit date changes)', async () => {
       if (!TEST_DATABASE_URL) return;
       const hal = await makeBtwStudent(s, 'Hal Wong', { permit: 'I0000008', issued: '2026-05-01', expires: '2025-05-01' });
-      const res = await worksheet(s.staff, 'staff', [await issuedEntry(8, hal.studentId, { dateOfBirth: '2009-11-11' })]);
+      const res = await worksheet(s.staff, 'staff', [await issuedEntry(8, hal.studentId, { dateOfBirth: bornOn('11-11') })]);
       expect(res.status, JSON.stringify(res.body)).toBe(200);
-      expect((await studentRow(hal.studentId)).dob).toBe('2009-11-11');
+      expect((await studentRow(hal.studentId)).dob).toBe(bornOn('11-11'));
     });
 
     it('staff with "Staff can issue certificates" off: the student fields are saved and the certificate goes for approval', async () => {
       if (!TEST_DATABASE_URL) return;
       await pool.query(`UPDATE tenant_settings SET staff_can_issue_certificates = false WHERE tenant_id = $1`, [s.tid]);
       try {
-        const ivy = await makeBtwStudent(s, 'Ivy Chen', { dob: '2009-01-01' });
+        const ivy = await makeBtwStudent(s, 'Ivy Chen', { dob: bornOn('01-01') });
         const res = await worksheet(s.staff, 'staff', [await issuedEntry(9, ivy.studentId, { learnerPermitNumber: 'I0000009' })]);
         expect(res.status, JSON.stringify(res.body)).toBe(200);
         expect(res.body.data.results[0].status).toBe('sent_for_approval');
@@ -518,8 +521,8 @@ describe('real-Postgres: student details from the worksheet (feat/worksheet-stud
 
     it('owner and admin may too; viewer and instructor get 403 and the student is untouched', async () => {
       if (!TEST_DATABASE_URL) return;
-      const jo = await makeBtwStudent(s, 'Jo Bell', { dob: '2009-01-01' });
-      const kim = await makeBtwStudent(s, 'Kim Ross', { dob: '2009-01-01' });
+      const jo = await makeBtwStudent(s, 'Jo Bell', { dob: bornOn('01-01') });
+      const kim = await makeBtwStudent(s, 'Kim Ross', { dob: bornOn('01-01') });
       expect((await worksheet(s.owner, 'owner', [await issuedEntry(10, jo.studentId, { learnerPermitNumber: 'I0000010' })])).status).toBe(200);
       expect((await worksheet(s.admin, 'admin', [await issuedEntry(11, kim.studentId, { learnerPermitNumber: 'I0000011' })])).status).toBe(200);
       expect((await studentRow(jo.studentId)).permit).toBe('I0000010');
@@ -538,7 +541,7 @@ describe('real-Postgres: student details from the worksheet (feat/worksheet-stud
 
     it("another school's student can't be edited this way (404, both schools unchanged)", async () => {
       if (!TEST_DATABASE_URL) return;
-      const mia = await makeBtwStudent(s, 'Mia Fox', { dob: '2009-01-01', permit: 'I0000013' });
+      const mia = await makeBtwStudent(s, 'Mia Fox', { dob: bornOn('01-01'), permit: 'I0000013' });
       const beforeMine = await snapshot(s.tid);
       const beforeTheirs = await snapshot(other.tid);
       // Other school's staff, their own form, but school A's student id.
@@ -554,7 +557,7 @@ describe('real-Postgres: student details from the worksheet (feat/worksheet-stud
   describe('the same date rules on the student page (PUT /students/:id)', () => {
     it('a bad date is a 400 with a clear message, never a 500, and nothing changes', async () => {
       if (!TEST_DATABASE_URL) return;
-      const ned = await makeBtwStudent(s, 'Ned Hall', { dob: '2009-01-01' });
+      const ned = await makeBtwStudent(s, 'Ned Hall', { dob: bornOn('01-01') });
       const before = await studentRow(ned.studentId);
       for (const [field, value, message] of [
         ['dateOfBirth', '2009-02-30', /date of birth/i],
@@ -570,7 +573,7 @@ describe('real-Postgres: student details from the worksheet (feat/worksheet-stud
 
     it('permit issue date after expiration is a 400 when either permit date changes', async () => {
       if (!TEST_DATABASE_URL) return;
-      const ola = await makeBtwStudent(s, 'Ola Berg', { dob: '2009-01-01', issued: '2025-03-01', expires: '2026-03-01' });
+      const ola = await makeBtwStudent(s, 'Ola Berg', { dob: bornOn('01-01'), issued: '2025-03-01', expires: '2026-03-01' });
       const before = await studentRow(ola.studentId);
       for (const changes of [{ learnerPermitExpiration: '2025-02-01' }, { learnerPermitIssueDate: '2026-04-01' }]) {
         const res = await call('put', `/students/${ola.studentId}`, s.staff, 'staff', await studentPagePayload(ola.studentId, changes));
@@ -586,7 +589,7 @@ describe('real-Postgres: student details from the worksheet (feat/worksheet-stud
 
     it('a student with bad permit dates on file can still have other fields edited (dates sent unchanged)', async () => {
       if (!TEST_DATABASE_URL) return;
-      const pat = await makeBtwStudent(s, 'Pat Moss', { dob: '2009-01-01', issued: '2026-05-01', expires: '2025-05-01' });
+      const pat = await makeBtwStudent(s, 'Pat Moss', { dob: bornOn('01-01'), issued: '2026-05-01', expires: '2025-05-01' });
       const res = await call('put', `/students/${pat.studentId}`, s.staff, 'staff', await studentPagePayload(pat.studentId, { phone: '555-0177' }));
       expect(res.status, JSON.stringify(res.body)).toBe(200);
       expect(await studentRow(pat.studentId)).toMatchObject({ issued: '2026-05-01', expires: '2025-05-01' });
@@ -594,7 +597,7 @@ describe('real-Postgres: student details from the worksheet (feat/worksheet-stud
 
     it('the student page writes no audit line (unchanged behaviour)', async () => {
       if (!TEST_DATABASE_URL) return;
-      const quin = await makeBtwStudent(s, 'Quin Day', { dob: '2009-01-01' });
+      const quin = await makeBtwStudent(s, 'Quin Day', { dob: bornOn('01-01') });
       const res = await call('put', `/students/${quin.studentId}`, s.staff, 'staff', await studentPagePayload(quin.studentId, { learnerPermitNumber: 'I0000099' }));
       expect(res.status).toBe(200);
       expect(await detailAudit(s.tid, quin.studentId)).toHaveLength(0);

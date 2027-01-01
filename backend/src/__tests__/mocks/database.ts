@@ -119,3 +119,21 @@ export const mockPaymentGetClient = async () => ({
     /^(BEGIN|COMMIT|ROLLBACK)$|INSERT INTO audit_log/.test(sql.trim()) ? queryResult([]) : mockQuery(sql, params),
   release: () => undefined,
 });
+
+/**
+ * `getClient()` for a change that takes an owner away (userService, §72):
+ * BEGIN/COMMIT/ROLLBACK and the lock on the owners answer themselves, the
+ * membership that is read again repeats the first read, and every other query
+ * takes the next answer queued on mockQuery.
+ */
+export const mockOwnersGetClient = async () => ({
+  query: async (sql: string, params?: unknown[]) => {
+    if (/^(BEGIN|COMMIT|ROLLBACK)$|FOR NO KEY UPDATE$/.test(sql.trim())) return queryResult([]);
+    if (/^SELECT role, (status, )?instructor_id FROM user_tenant_memberships/.test(sql.trim())) {
+      const firstRead = mockQuery.mock.calls.findLastIndex(([text]) => text === sql);
+      return mockQuery.mock.results[firstRead].value;
+    }
+    return mockQuery(sql, params);
+  },
+  release: () => undefined,
+});
