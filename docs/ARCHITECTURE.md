@@ -448,6 +448,8 @@ Driver Education had NO pricing concept at all before this: no cost field ever p
 
 ## 19. Payments Page Parity (Students/Lessons UX)
 
+> The page itself is **§136** now. What this § says of amounts and of the server still holds.
+
 The Payments page had none of the interaction patterns already established on Students/Lessons: no row-click, no hover-reveal actions, no sorting, and its summary cards predated DE pricing (§18) entirely. This applies those existing patterns to Payments.tsx - no new component or CSS approach was invented.
 
 - **Row is the entry point.** The table `<tr>` now has `onClick` opening `PaymentHistoryModal` for that student - the same modal "View History" already opened, reused as-is rather than building a second detail surface. Every action button inside the row calls `e.stopPropagation()` before its own handler, matching Students.tsx/Lessons.tsx's exact convention, so clicking Add Payment or the history icon never also fires the row's own click.
@@ -473,6 +475,8 @@ A real create-a-DE-student walkthrough (student "Sami Corona") surfaced three bu
 ---
 
 ## 21. Payments Sort-by-Date + Month-over-Month Trend (and a Tenant-Time Bug Fix on Students.tsx)
+
+> The page itself is **§136** now. What this § says of amounts and of the server still holds.
 
 Two additions to the Payments page, plus a pre-existing tenant-timezone bug found and fixed on Students.tsx along the way.
 
@@ -1099,6 +1103,8 @@ This fix only prevents the number from being inflated or displayed nonsensically
 
 ## 39. Payments Phase 1: Period Reporting, Credit Balances, Receipts, CSV Export
 
+> The page itself is **§136** now. What this § says of amounts and of the server still holds.
+
 Additive-only reporting layer on top of the existing payments system. No migration, no change to how payments are created, refunded, or deleted. All new read logic lives in a new file, `backend/src/services/paymentReportingService.ts`, which imports no write function from `paymentService.ts` - nothing in this phase can accidentally touch a write path.
 
 ### Overpayment was silently hidden - `creditBalance` added alongside, not instead of, `outstandingBalance`
@@ -1199,6 +1205,8 @@ Deliberately NOT changed: `getPaymentsForExport` (CSV) and `getPaymentReceiptDat
 ---
 
 ## 40. Payments Actions: Record Payment From History, Summary Strip, Row-Level Actions, "Who Owes You" Fetch-by-id Fix
+
+> The page itself is **§136** now. What this § says of amounts and of the server still holds.
 
 Before this task, clicking a "Who owes you" row or a student's history icon opened `PaymentHistoryModal` - read-only, with only a Close button. The owner could see a balance but not act on it. This task adds the missing actions, without touching `PaymentModal`'s own create-payment logic at all (every pre-fill/validation/submit behavior there is reused exactly as it already existed).
 
@@ -1587,6 +1595,8 @@ A real-Postgres integration test (`lessonServiceStudentNameRealDb.integration.te
 ---
 
 ## 48. Payments List and History UX: Click-to-Sort, Filter Chips, Phone Search, Running Balance, Recorded By (payments-list-and-history-ux)
+
+> The page itself is **§136** now. What this § says of amounts and of the server still holds.
 
 ### Goal
 
@@ -4036,6 +4046,8 @@ Tests: TESTING.md §2.135.
 
 ## 98. Payments "All Time" really is all time (fix/payments-all-time)
 
+> The page itself is **§136** now. What this § says of amounts and of the server still holds.
+
 **The bug:** on the Payments page, a period without both dates quietly became this month.
 1. `PaymentPeriodSummaryPanel`: the All Time chip carries no dates, so the request fell back to this month's. The chip said All Time and the totals were this month's.
 2. The CSV export had the same fallback. All Time downloaded one month, under a file name with that month's dates.
@@ -5028,7 +5040,7 @@ Nothing closes the form and Back is undone. A second press sends nothing (`useSe
 - `useBackCloses.ts` keeps one list of what is open and compares it with where the browser is after every change. It adds places, or goes back over the ones too many. One form that closes while another opens changes nothing.
 - **After a reload** the browser still has the places, and nothing is open. `FollowHistory` in `App.tsx` goes back over them at once: they never use up a Back, and the page is never left because of them. The same for Forward onto such a place.
 - A Back that comes before the router has drawn the new place, or together with our own going back, counts as a Back.
-- Only `BackButton`, `useBackCloses` and `pages/Student.tsx` go back in the history (§114).
+- Only `BackButton`, `useBackCloses` and `useGoBack` go back in the history (§114).
 
 ### Escape and Back in booking
 
@@ -5962,7 +5974,7 @@ Three small cards under the title of each page. Before the redesign there were b
 
 ### On the page
 
-- `common/NumberCards.tsx` draws them for any page. It gets finished words (`value`, `extra`, `sentence`) and a `state`, so amounts such as "$12,345" work too. `StudentNumbers` and `LessonNumbers` make the words.
+- `common/NumberCards.tsx` draws them for any page. It gets finished words (`value`, `extra`, `sentence`) and a `state`, so amounts such as "$12,345" work too. `StudentNumbers`, `LessonNumbers` and `PaymentNumbers` make the words. A card can have a `state` of its own, for numbers that come from different reads.
 - **A phone** (below 1024px): label above number, 58px high, 8px apart. **From 1024px**: icon, number, label and extra on one line, 56px high, 12px apart. These are least heights and all text is in rem: with larger text, a narrow screen or a big number the extra goes below, the card grows, or the cards go below each other. Nothing is cut off.
 - **They only show.** Solid (`page-card`), no hover, no focus stop, no animation of the number. A screen reader hears a list with a name and one sentence for each card.
 - **Loading** is the same cards with a quiet block. `room` is an extra that always comes (the hours): on a phone its place is kept from the start, so the page doesn't move at 320px either. **Failed** is a dash, never a 0, and the rest of the page works. An answer with a number missing is a failure too (`api/pageNumbers.ts`).
@@ -6124,7 +6136,9 @@ All in `frontend/src/components/common/`, unless the table says so.
 | A state in a word | `StatusLabel` | round, text 14px | `StatusLabel.tsx` |
 | The title of a page | `PageHeader` | §103 | `PageHeader.tsx` |
 | Back, beside the title | `BackButton`, in `back` of `PageHeader` | round, 44px | `BackButton.tsx` |
-| Edit and delete of a row or a card | `EditDeleteMenu` (a `DotsMenu`), and `Ask` with the name in it before a delete | 44px | `EditDeleteMenu.tsx` |
+| The "…" of a row in a list | `RowMenu` (a `DotsMenu`), "Actions for (name)" | 44px | `RowMenu.tsx` |
+| Back on a page with an address of its own | `RoundBack`: to where the person was, else to the page above | round, 44px | `RoundBack.tsx`, `useGoBack.ts` |
+| Edit and delete of a row or a card | `EditDeleteMenu` (a `RowMenu`), and `Ask` with the name in it before a delete | 44px | `EditDeleteMenu.tsx` |
 | Something to turn on or off | `OnOffSwitch` | 44px to press | `OnOffSwitch.tsx` |
 | Sign-in, sign-up, invite, setup | `AuthPageShell` with `GlassInput` and `GlassSelect`: as high and as round as `WINDOW_FIELD`, with a label that moves up, or stands above the field (`labelAbove`) when it is too long for that | 48px, text 16px | `GlassInput.tsx`, `GlassSelect.tsx` |
 | The app's own name | `AppName`. It is in one place, `config/appName.ts`, and empty for now: then nothing is drawn | text 14px | `AppName.tsx` |
@@ -6177,6 +6191,59 @@ One card for each program: its name, a `StatusLabel`, what is done in words with
 - **Under the cards:** the record of dropping the student, and write-offs with Reverse (`CloseOutPanel`, §67). Payments and the balance stand on the student's page itself.
 
 Pictures, before and after: [phone](screenshots/programs-window-phone.webp), [laptop](screenshots/programs-window-laptop.webp). Tests: TESTING.md §2.182.
+
+## 136. The Payments page (feat/payments-page)
+
+`/payments` has three tabs, one page for each payment, and "By instructor". It replaces the page of §19, §21, §39, §40 and §48, and the page "Revenue from lessons" (§72). Those §§ still hold for the amounts, the refunds and the payments window of a student; for what the page looks like, this one does.
+
+**Where what is**
+
+| Was | Is |
+|---|---|
+| Net collected this month, period chips, Collected, Refunded, Net | the cards Today and This month; the line above the list, for the chosen period |
+| Change from last month | the same line, for This month |
+| Outstanding | Owed, first line |
+| Paid, not yet scheduled | the card Paid ahead |
+| Collected by Method | the window "How they paid", for the chosen period |
+| Export CSV | Export, for the chosen period |
+| Table and cards of students, All / Owes money / Has credit, status filter, sorting | Students |
+| Who owes you, with age, arrangement, Drop, Write off | Owed, "Had a lesson" |
+| Credits to refund | Owed, "You owe them" |
+| Refund, Void, Correct | the payment's own page; also still in the student's payments window |
+| Revenue from lessons: lessons, hours, gross | By instructor, all instructors at once, by month, all time or chosen dates |
+| Revenue from lessons: the instructor's fees | Owed, "Unpaid fees", "for (name)" |
+| Revenue from lessons: "App fees" and "Net" | gone: the fee was always 0 and net always the same as gross (§72) |
+
+New on the page: every payment by day, unpaid fees of the whole school, "Not started yet" (an unpaid program without a lesson taught), and waiving a fee outside Full record.
+
+**Amounts.** `services/paymentsPageService.ts` reads; it works out nothing anew. Balances come from `loadEnrollmentBalances`, the cards from `getPaymentPeriodSummary`, "Had a lesson" from `getWhoOwesYou`, "You owe them" from `getCreditsToRefund`. `paymentsPageRealDb.integration.test.ts` compares every new answer with the old ones.
+
+- **A day's total** is what came in that day less what was refunded or voided that day. The totals of a period add up to its Net. A pending or failed payment is in the list and adds nothing.
+- **A refund or void** is a line of its own on the day it was made, never on the payment's day.
+- **While a search or a method is on,** a day's total counts only the lines found, and says "found".
+- **A fee** is "for the school" or "for (instructor)". The two are never added together (§72).
+- **Had a lesson + Not started yet** = Outstanding of the period summary.
+- **Day and month** are the school's own, worked out on the server (§ Tenant Timezone Authority).
+- A card that doesn't load shows a dash, and "Try again" is under the cards. Never $0.
+
+**Reads**, all `GET /api/v1/payments/...`, all filtered by `tenant_id`:
+
+| Path | Who |
+|---|---|
+| `lines` (period, `search`, `method`, `page`), `:id/details`, `students` (`show`, `status`, `sort`, `search`, `page`), `not-started`, `unpaid-fees` | owner, admin, staff |
+| `by-instructor` (period) | owner, admin |
+
+A page is 50 rows, at most 100.
+
+**One payment** (`/payments/:id`): what is on record, the receipt, "Refund or correct", and History: recorded, refunded, voided, corrected, each with when, by whom and why. What nobody wrote down is left out. A corrected payment and its new one lead to each other. Staff ask (§73).
+
+**By instructor** (`/payments/by-instructor`): lessons taught, their hours and their price. It is not what came in, and not what anybody is paid. `/instructor-earnings` leads to it. `GET /instructors/:id/earnings` stays for an instructor's own page (§72).
+
+**Files:** `pages/Payments.tsx`, `pages/Payment.tsx`, `pages/ByInstructor.tsx`, `components/payments/page/`, `components/fees/WaiveFeeDialog.tsx`, `utils/paymentWords.ts` (the words of days, methods and reasons).
+
+Left as it was: voiding the payment of a fee doesn't bring the fee back; "Last paid" also counts a payment that was voided later.
+
+Pictures: [phone, before and after](screenshots/payments-page-phone.webp), [laptop, before and after](screenshots/payments-page-laptop.webp), [the new pages](screenshots/payments-page-new.webp). Tests: TESTING.md §2.183.
 
 ---
 

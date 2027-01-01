@@ -12,7 +12,26 @@ import type {
   PaymentQuickAmounts,
   DuplicatePaymentCheck,
   CreditToRefundRow,
+  PaymentLine,
+  PaymentDetails,
+  StudentMoneyRow,
+  StudentsShown,
+  StudentsSorted,
+  MoneyStatus,
+  NotStartedRow,
+  UnpaidFeeRow,
+  InstructorLessonValue,
 } from '@/types';
+import type { PaymentPeriod } from '@/utils/paymentPeriod';
+
+/** The dates of a period, or all=true on purpose: never because a date was missing. */
+const periodParams = (period: PaymentPeriod) => {
+  if (period.kind === 'none') throw new Error(period.message);
+  return period.kind === 'all' ? { all: true } : { start: period.start, end: period.end };
+};
+const typed = <T extends string>(value: T | undefined) => value || undefined;
+
+export interface Paging { page: number; limit: number; total: number; totalPages: number }
 
 /** The corrected payment (§73). note says what was wrong with the original. */
 export interface CorrectPaymentInput {
@@ -169,6 +188,64 @@ export const paymentsApi = {
         })),
       })),
     };
+  },
+
+  // The Payments page (docs/ARCHITECTURE.md §136).
+  getLines: async (asked: { period: PaymentPeriod; search?: string; method?: string; page: number }) => {
+    const response = await apiClient.get<{ data: PaymentLine[]; pagination: Paging }>('/payments/lines', {
+      params: { ...periodParams(asked.period), search: typed(asked.search), method: typed(asked.method), page: asked.page },
+    });
+    return {
+      ...response.data,
+      data: response.data.data.map((l) => ({ ...l, amount: Number(l.amount), shownAmount: Number(l.shownAmount), dayTotal: Number(l.dayTotal) })),
+    };
+  },
+
+  getDetails: async (id: string): Promise<PaymentDetails> => {
+    const { data } = (await apiClient.get<ApiResponse<PaymentDetails>>(`/payments/${id}/details`)).data;
+    if (!data) throw new Error('No payment in the answer');
+    const linked = (p: PaymentDetails['corrects']) => p && { ...p, amount: Number(p.amount) };
+    return {
+      ...data,
+      amount: Number(data.amount),
+      netPaid: Number(data.netPaid),
+      corrects: linked(data.corrects),
+      correctedBy: linked(data.correctedBy),
+      adjustments: data.adjustments.map((a) => ({ ...a, amount: Number(a.amount) })),
+    };
+  },
+
+  getStudents: async (asked: { show?: StudentsShown; search?: string; status?: MoneyStatus; sort?: StudentsSorted; page?: number; limit?: number }) => {
+    const response = await apiClient.get<{ data: StudentMoneyRow[]; counts: Record<StudentsShown, number>; pagination: Paging }>('/payments/students', {
+      params: { ...asked, search: typed(asked.search) },
+    });
+    return {
+      ...response.data,
+      data: response.data.data.map((r) => ({
+        ...r,
+        totalDue: Number(r.totalDue),
+        paid: Number(r.paid),
+        owes: Number(r.owes),
+        ahead: Number(r.ahead),
+        writtenOff: Number(r.writtenOff),
+        lastPayment: r.lastPayment && { ...r.lastPayment, amount: Number(r.lastPayment.amount) },
+      })),
+    };
+  },
+
+  getNotStarted: async () => {
+    const response = await apiClient.get<ApiResponse<NotStartedRow[]>>('/payments/not-started');
+    return (response.data.data ?? []).map((r) => ({ ...r, amountOwed: Number(r.amountOwed), paid: Number(r.paid) }));
+  },
+
+  getUnpaidFees: async () => {
+    const response = await apiClient.get<ApiResponse<UnpaidFeeRow[]>>('/payments/unpaid-fees');
+    return (response.data.data ?? []).map((r) => ({ ...r, amount: Number(r.amount) }));
+  },
+
+  getByInstructor: async (period: PaymentPeriod) => {
+    const response = await apiClient.get<ApiResponse<InstructorLessonValue[]>>('/payments/by-instructor', { params: periodParams(period) });
+    return (response.data.data ?? []).map((r) => ({ ...r, lessons: Number(r.lessons), hours: Number(r.hours), lessonValue: Number(r.lessonValue) }));
   },
 
   getReceipt: async (id: string) => {

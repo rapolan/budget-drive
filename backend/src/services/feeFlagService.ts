@@ -133,7 +133,7 @@ const markerInFlagTenantSql = `
    OR EXISTS (SELECT 1 FROM role_history rh WHERE rh.user_id = u.id AND rh.tenant_id = ff.tenant_id))`;
 
 /** What a fee is for, its lesson's day, and who an instructor's fee is owed to: whoever the missed lesson `l` is with. No status is asked for, so one who left keeps their name. */
-const officeColumnsSql = `
+export const OFFICE_FEE_COLUMNS_SQL = `
   ${feeKindSql('ff.reason')} AS kind, l.date::text AS "lessonDate",
   CASE WHEN ff.payee = 'instructor' THEN l.instructor_id END AS "owedToId",
   CASE WHEN ff.payee = 'instructor' THEN (SELECT i.full_name FROM instructors i
@@ -144,7 +144,7 @@ const officeColumnsSql = `
  * (lessons), `s` (students), and the timezone at $tzParam.
  */
 const withContextColumns = (tzParam: number) => `
-  ff.*, s.full_name AS "studentName", ${officeColumnsSql},
+  ff.*, s.full_name AS "studentName", ${OFFICE_FEE_COLUMNS_SQL},
   CASE WHEN ff.waived_at IS NULL THEN NULL ELSE ${tenantLocalDateSql('ff.waived_at', tzParam)} END AS "waivedOn",
   CASE
     WHEN ff.status = 'paid_to_instructor' THEN ff.instructor_paid_on::text
@@ -216,7 +216,7 @@ export const getOutstandingFlagsForStudent = async (
   studentId: string
 ): Promise<OutstandingFeeFlag[]> => {
   const result = await query(
-    `SELECT ff.*, ${officeColumnsSql}
+    `SELECT ff.*, ${OFFICE_FEE_COLUMNS_SQL}
      FROM fee_flags ff
      LEFT JOIN lessons l ON l.id = ff.lesson_id AND l.tenant_id = ff.tenant_id
      WHERE ff.tenant_id = $1 AND ff.student_id = $2 AND ff.status = 'outstanding'
@@ -242,7 +242,7 @@ export const getOutstandingFlagsForStudentsBatch = async (
   if (studentIds.length === 0) return byStudent;
 
   const result = await query(
-    `SELECT ff.*, ${officeColumnsSql}
+    `SELECT ff.*, ${OFFICE_FEE_COLUMNS_SQL}
      FROM fee_flags ff
      LEFT JOIN lessons l ON l.id = ff.lesson_id AND l.tenant_id = ff.tenant_id
      WHERE ff.tenant_id = $1 AND ff.student_id = ANY($2::uuid[]) AND ff.status = 'outstanding'

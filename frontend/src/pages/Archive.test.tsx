@@ -340,7 +340,7 @@ describe('Archive - withdrawn and dropped students (docs/ARCHITECTURE.md section
 
     expect(await screen.findByText('Dropped Thu, Dec 3 - Switched to another school - balance settled - BTW')).toBeInTheDocument();
     const link = screen.getByRole('link', { name: '2 students waiting on an unpaid balance' });
-    expect(link).toHaveAttribute('href', '/payments');
+    expect(link).toHaveAttribute('href', '/payments?tab=owed');
   });
 
   it('shows "N waiting on a refund" linking to Payments, and the unknown-balance count', async () => {
@@ -354,7 +354,7 @@ describe('Archive - withdrawn and dropped students (docs/ARCHITECTURE.md section
     renderArchivePage();
 
     const link = await screen.findByRole('link', { name: '3 students waiting on a refund' });
-    expect(link).toHaveAttribute('href', '/payments');
+    expect(link).toHaveAttribute('href', '/payments?tab=owed');
     expect(screen.getByText(/1 student waiting on an unknown balance/)).toBeInTheDocument();
     expect(screen.queryByText(/waiting on an unpaid balance/i)).not.toBeInTheDocument();
   });

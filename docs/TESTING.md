@@ -522,7 +522,7 @@ The old script photographed steps that are gone. Pictures of the new form at six
 
 ### 2.33 Confirming a fee never appears in revenue or payments reporting
 
-**Do:** Note the **Total Revenue** figure on `/payments` and the gross/net earnings for the fee flag's source lesson's instructor on `/instructor-earnings`, both *before* creating a fresh no-show fee flag (§2.30). Create the flag, then re-check both figures. Then go to `/settings` → **General** and confirm **Who Collects the Fee** is set to **Instructor** (the default) — with it set this way, open that student's record and confirm no "Take a payment" action is offered next to the outstanding fee at all.
+**Do:** Note the **Total Revenue** figure on `/payments` and the lesson value of the fee flag's source lesson's instructor on `/payments/by-instructor`, both *before* creating a fresh no-show fee flag (§2.30). Create the flag, then re-check both figures. Then go to `/settings` → **General** and confirm **Who Collects the Fee** is set to **Instructor** (the default) — with it set this way, open that student's record and confirm no "Take a payment" action is offered next to the outstanding fee at all.
 
 **Pass looks like:** Both the Payments page's Total Revenue and the instructor's gross/net earnings are unchanged before and after the fee flag is created — a fee flag is never summed into either. With `cancellation_fee_payee = 'instructor'`, no "Take a payment" button appears anywhere. If you switch the setting to **School** and reload the student record, a **Take a payment** action does appear next to the outstanding fee; clicking it asks how and when it was paid, and then creates a real row on `/payments` (Total Revenue now increases by that amount; what the student owes or has as credit stays the same) and the fee flag's own status changes to `paid` — this is the one deliberate exception, and only reachable this way.
 
@@ -689,7 +689,7 @@ They render every email, the calendar file, and every page for each role, with B
 **By hand** (`npm run local-env`, as the owner):
 - Settings → Features: no BSV part and no "Power User Mode" switch. The staff certificates switch and Calendar Sync are there.
 - Open `/treasury`: it goes to Home. More has no Treasury.
-- Revenue from lessons, pick an instructor: three tiles (lessons, gross, net) with the same amounts as before.
+- By instructor on the Payments page: lessons, hours and lesson value, and no word about fees of the app.
 - Vehicles: add two cars with only an owner, then edit each and save. **Pass:** both save. Give one a registration date, save, clear it, save: the date is gone.
 
 ### 2.53 Google Calendar sync for instructors
@@ -936,7 +936,7 @@ TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/driving_school \
 cd frontend
 npx vitest run src/pages/Payments.test.tsx
 npx vitest run src/components/payments/PaymentHistoryModal.test.tsx
-npx vitest run src/components/payments/WhoOwesYouList.test.tsx
+npx vitest run src/pages/Payments.test.tsx
 npx vitest run src/pages/Students.test.tsx
 ```
 
@@ -1029,7 +1029,7 @@ npx vitest run src/components/payments/VoidDialog.test.tsx
 npx vitest run src/components/payments/PaymentArrangementDialog.test.tsx
 npx vitest run src/components/payments/PaymentRowMenu.test.tsx
 npx vitest run src/components/payments/PaymentHistoryModal.test.tsx
-npx vitest run src/components/payments/WhoOwesYouList.test.tsx
+npx vitest run src/pages/Payments.test.tsx
 npx vitest run src/pages/PaymentReceiptPrint.test.tsx
 npx vitest run src/components/students/StudentModal.test.tsx
 npx vitest run src/utils/apiErrorMessage.test.ts
@@ -2145,7 +2145,7 @@ TZ=UTC TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwawa
 
 **Proof:** with main's `instructorService.ts`/`instructorController.ts`, all 6 fail with a 500 caused by `relation "treasury_transactions" does not exist`.
 
-**Manual:** on a freshly migrated database (e.g. `npm run local-env`), open `/instructor-earnings` and pick an instructor. **Pass:** the tiles load (while BSV is off there is no "App fees" tile, §2.52a) and Net equal to Gross.
+**Manual:** on a freshly migrated database (e.g. `npm run local-env`), open `/payments/by-instructor`. **Pass:** it loads, with the lessons taught and their value.
 
 ### 2.97 Student delete never destroys records (fix/student-delete-safe)
 
@@ -2281,7 +2281,7 @@ Before the fix, the three Keep-owed payloads failed with *"Invalid writeOffReaso
 **Student actions menu and Who owes you** (frontend; run under `TZ=UTC` and `TZ=America/Los_Angeles`):
 ```bash
 cd frontend
-npx vitest run src/pages/Students.test.tsx src/components/payments/WhoOwesYouList.test.tsx   src/components/students/StudentModal.test.tsx src/components/students/CloseOutPanel.test.tsx
+npx vitest run src/pages/Students.test.tsx src/pages/Payments.test.tsx   src/components/students/StudentModal.test.tsx src/components/students/CloseOutPanel.test.tsx
 ```
 **Pass:**
 - **Students list, table and card views alike:**
@@ -2337,7 +2337,7 @@ TZ=UTC TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwawa
 ```bash
 cd frontend
 npx vitest run src/components/students/DropStudentDialog.test.tsx src/components/students/BalanceBox.test.tsx \
-  src/components/payments/RefundCreditDialog.test.tsx src/components/payments/CreditsToRefundList.test.tsx \
+  src/components/payments/RefundCreditDialog.test.tsx src/pages/Payments.test.tsx \
   src/components/payments/RefundDialog.test.tsx src/pages/Students.test.tsx src/pages/Archive.test.tsx \
   src/userFacingText.test.ts
 ```
@@ -5127,6 +5127,30 @@ cd frontend && npx vitest run Student.programs StudentModal everyWindow
 4. "Confirm withdraw". **Pass looks like:** the card says "Withdrawn" with the reason, and has Reopen. So does the page behind it.
 5. "..." , Full record, Enrollments. **Pass looks like:** the same cards with the same buttons, under the balance.
 6. As staff. **Pass looks like:** no Reopen and no Record certificate.
+
+---
+
+### 2.183 The Payments page (feat/payments-page)
+
+See `docs/ARCHITECTURE.md` §136.
+
+```
+cd backend && TZ=UTC npx vitest run src/__tests__/paymentsPageRealDb.integration.test.ts
+cd frontend && npx vitest run src/pages/Payments
+```
+
+- `paymentsPageRealDb.integration.test.ts` needs `TEST_DATABASE_URL`. It makes refunds, voids, a correction, a write-off, credits, two programs, a dropped and an archived student and fees, and compares the new reads with the ones the old page used. It also checks the minutes around midnight, a month and a year, who may read (viewer and instructor 403), another school, and 1,000 students with 5,000 payments in pages.
+- `Payments.test.tsx` (the three tabs, one payment, By instructor) and `Payments.back.test.tsx` replace only the HTTP client (`test/paymentsServer.ts`), so they see what really leaves the browser.
+
+**By hand**, as an owner:
+1. `/payments`. **Pass looks like:** three cards, then "Payments" open with today on top. The totals of the days of "This month" add up to "kept" in the line above them.
+2. Take a payment of $20 in cash. **Pass looks like:** a line under Today, and $20 more in Today and This month.
+3. Press the line, "Refund or correct", Refund $5. **Pass looks like:** "$5 refunded, $15 kept", and a second point in History. Back: a red line "Refund, cash" with −$5.
+4. "How they paid". **Pass looks like:** the methods of the chosen period; refunds are not taken off.
+5. Students, "Owes". **Pass looks like:** the count on the pill is the number in the list.
+6. Owed. **Pass looks like:** an instructor's fee says "for (name)", and the sums for the school and for instructors stand apart. "..." has Waive, and asks for a reason.
+7. By instructor, a month back. **Pass looks like:** lessons, hours and value, and "Together". `/instructor-earnings` opens the same page.
+8. As staff. **Pass looks like:** no By instructor, no Refund under "You owe them", no Drop or Write off; "Ask to refund or correct" on a payment.
 
 ---
 

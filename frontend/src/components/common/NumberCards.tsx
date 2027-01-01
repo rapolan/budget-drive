@@ -19,7 +19,10 @@ export interface NumberCard {
   room?: string;
   /** What a screen reader hears in place of all of it. */
   sentence?: string;
+  /** When it comes from another place than the others, and one of them can fail. */
+  state?: CardState;
 }
+type CardState = 'loading' | 'failed' | 'ready';
 
 const TONES = {
   accent: 'bg-accent-soft text-primary',
@@ -37,15 +40,15 @@ export const NumberCards: React.FC<{
   /** What the list is called: "Students in numbers". */
   label: string;
   cards: NumberCard[];
-  state: 'loading' | 'failed' | 'ready';
-}> = ({ label, cards, state }) => {
+  state: CardState;
+}> = ({ label, cards, state: ofAll }) => {
   const wide = useMediaQuery('(min-width: 1024px)');
-  const ready = state === 'ready';
 
   return (
     // role: without it Safari doesn't call a list without bullets a list.
     <ul role="list" aria-label={label} className="flex shrink-0 flex-wrap gap-2 lg:gap-3">
-      {cards.map(({ icon: Icon, tone, label: name, short = name, value, extra, shortExtra = extra, room, sentence }) => {
+      {cards.map(({ icon: Icon, tone, label: name, short = name, value, extra, shortExtra = extra, room, sentence, state = ofAll }) => {
+        const ready = state === 'ready';
         const figure = ready ? value : state === 'failed' ? '–' : <Skeleton width="1.75rem" height="0.875rem" />;
         return (
           <li key={name} className={`page-card flex ${wide ? 'min-h-[56px] flex-[1_1_12rem] items-center px-4 py-1.5' : 'min-h-[58px] flex-[1_1_5.5rem] items-start rounded-[18px] py-2 pl-2.5 pr-1 max-[359px]:pl-2'}`}>

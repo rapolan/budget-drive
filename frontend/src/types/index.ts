@@ -988,6 +988,96 @@ export interface CreditToRefundRow {
   enrollments: CreditToRefundEnrollment[];
 }
 
+// The Payments page (docs/ARCHITECTURE.md §136). Days are the school's own YYYY-MM-DD, times its HH:MM.
+/** One line of the list of payments: what came in, or a refund or void on the day it was made. */
+export interface PaymentLine {
+  id: string;
+  kind: 'payment' | 'refund' | 'void';
+  paymentId: string;
+  day: string;
+  /** Null for a payment that was put in on another day than its own. */
+  time: string | null;
+  studentId: string;
+  studentName: string;
+  /** What it adds to its day, with its sign. */
+  amount: number;
+  /** What the line says: a pending or failed payment adds nothing to its day. */
+  shownAmount: number;
+  status: Payment['status'];
+  method: string | null;
+  reasonCode: AdjustmentReasonCode | null;
+  feeKind: FeeKind | null;
+  receiptNumber: string;
+  byName: string | null;
+  /** Of every line found on that day, also those on another page. */
+  dayTotal: number;
+}
+
+interface LinkedPayment { id: string; amount: number; date: string }
+/** One payment with what is on record about it. Unknown is null, never a guess. */
+export interface PaymentDetails extends Omit<Payment, 'date' | 'adjustments'> {
+  date: string;
+  studentName: string;
+  studentArchived: boolean;
+  programType: ProgramType;
+  receiptNumber: string;
+  recordedOn: string;
+  recordedAt: string;
+  recordedByName: string | null;
+  corrects: LinkedPayment | null;
+  correctedBy: LinkedPayment | null;
+  adjustments: (PaymentAdjustment & { createdAtTimeLocal: string })[];
+  netPaid: number;
+}
+
+export type StudentsShown = 'all' | 'owes' | 'ahead';
+export type StudentsSorted = 'owes_most' | 'name' | 'ahead_most' | 'last_paid';
+export type MoneyStatus = 'paid' | 'partial' | 'unpaid' | 'written_off';
+export interface StudentMoneyRow {
+  studentId: string;
+  studentName: string;
+  lifecycleStatus: StudentLifecycleStatus;
+  totalDue: number;
+  paid: number;
+  owes: number;
+  ahead: number;
+  writtenOff: number;
+  status: MoneyStatus;
+  /** Some program's price isn't known yet. */
+  unknown: boolean;
+  lastPayment: { day: string; amount: number } | null;
+}
+
+export interface NotStartedRow {
+  studentId: string;
+  studentName: string;
+  enrollmentId: string;
+  programType: ProgramType;
+  amountOwed: number;
+  paid: number;
+}
+
+export interface UnpaidFeeRow {
+  id: string;
+  studentId: string;
+  studentName: string;
+  studentArchived: boolean;
+  amount: number;
+  kind: FeeKind;
+  lessonDate: string;
+  payee: 'instructor' | 'school';
+  owedToId: string | null;
+  owedToName: string | null;
+}
+
+export interface InstructorLessonValue {
+  instructorId: string;
+  instructorName: string;
+  lessons: number;
+  hours: number;
+  lessonValue: number;
+}
+
 export interface ReceiptAdjustmentLine {
   adjustmentType: 'refund' | 'void';
   amount: number;

@@ -106,7 +106,8 @@ describe('every page a person could reach from the old menus', () => {
     };
     // An instructor's two profiles are one since feat/instructor-profile (section 28).
     const oneProfile = (href: string) => (role === 'instructor' ? href.replace(/^\/profile/, '/my/profile') : href);
-    const expected = [...new Set(before.filter((href) => !(deadBell(role) && href === '/notifications')).map(oneProfile))].sort();
+    // "Revenue from lessons" is By instructor on the Payments page since §136.
+    const expected = [...new Set(before.filter((href) => !(deadBell(role) && href === '/notifications') && href !== '/instructor-earnings').map(oneProfile))].sort();
     const u = user();
 
     // Laptop: rail, then More, then the account menu.
@@ -191,7 +192,7 @@ describe('More', () => {
     const panel = screen.getByRole('navigation', { name: 'More pages' });
     expect(names(panel)).toEqual([
       'Instructors', 'Vehicles', 'Scheduling', 'Classroom', 'Archive',
-      'Revenue from lessons', 'Treasury', 'Notifications', 'Notification History', 'Settings',
+      'Treasury', 'Notifications', 'Notification History', 'Settings',
     ]);
     for (const group of ['Operations', 'Financial', 'Communication', 'System']) expect(within(panel).getByText(group)).toBeInTheDocument();
     expect(within(panel).getByText('Riverside Driving School')).toBeInTheDocument();
@@ -313,7 +314,7 @@ describe('the bar and the sheet (below 1024px)', () => {
     expect(names(sheet)).toEqual([
       'My profile', 'My look',
       'Instructors', 'Vehicles', 'Scheduling', 'Certificates', 'Classroom', 'Archive',
-      'Revenue from lessons', 'Approvals', 'Treasury', 'Notifications', 'Notification History', 'Settings',
+      'Approvals', 'Treasury', 'Notifications', 'Notification History', 'Settings',
     ]);
     await user().click(within(sheet).getByRole('button', { name: 'Switch to dark mode' }));
     expect(toggleTheme).toHaveBeenCalledTimes(1);

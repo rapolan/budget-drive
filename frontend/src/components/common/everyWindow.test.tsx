@@ -26,7 +26,8 @@ import { CorrectionDialog } from '@/components/payments/CorrectionDialog';
 import { PaymentArrangementDialog } from '@/components/payments/PaymentArrangementDialog';
 import { PaymentHistoryModal } from '@/components/payments/PaymentHistoryModal';
 import { PaymentModal } from '@/components/payments/PaymentModal';
-import { PaymentRowActionsSheet } from '@/components/payments/PaymentRowActionsSheet';
+import { HowTheyPaid } from '@/components/payments/page/HowTheyPaid';
+import { WaiveFeeDialog } from '@/components/fees/WaiveFeeDialog';
 import { RefundCreditDialog } from '@/components/payments/RefundCreditDialog';
 import { RefundDialog } from '@/components/payments/RefundDialog';
 import { VoidDialog } from '@/components/payments/VoidDialog';
@@ -519,9 +520,13 @@ const WINDOWS: Record<string, Case> = {
     edit: () => { fireEvent.click(screen.getByRole('checkbox')); type('arrangement-note', '$50 a month'); }, kept: () => expect(field('arrangement-note')).toHaveValue('$50 a month'),
     request: ['POST /enrollments/btw-1/payment-arrangement', { note: '$50 a month' }],
   },
-  "The payment row's actions": {
-    drawn: (close) => <PaymentRowActionsSheet student={sam as Student} onClose={close} onAddPayment={nothing} onViewHistory={nothing} />,
-    name: 'Sam Student', says: ['Add payment', 'View history'], justShows: true,
+  'How they paid': {
+    drawn: (close) => <HowTheyPaid period="This month" summary={undefined} failed={false} onRetry={nothing} onClose={close} />,
+    name: 'How they paid', says: ['This month'], justShows: true,
+  },
+  'Waive the fee': {
+    drawn: (close) => <WaiveFeeDialog feeId="f-1" studentName="Sam Student" what="No-show, Dec 21, $50, owed to the school" asks={false} onClose={close} />,
+    name: 'Waive the fee', says: ['Sam Student', 'owed to the school'],
   },
   'Keyboard shortcuts': {
     drawn: (close) => <KeyboardShortcutsHelp isOpen onClose={close} />,
