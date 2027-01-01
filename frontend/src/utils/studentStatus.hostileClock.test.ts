@@ -88,7 +88,7 @@ describe('studentStatus - hostile clock (explicit now, browser TZ varied)', () =
   it('computeStudentStatus: a permit-expired student is flagged identically under both browser zones', () => {
     const s = student({ learnerPermitExpiration: new Date('2026-02-01') });
     const e = enrollment();
-    const { newYork, losAngeles } = runUnderBothZones(() => computeStudentStatus(s, [], NOW, e));
+    const { newYork, losAngeles } = runUnderBothZones(() => computeStudentStatus(s, [], NOW, e, '00:00'));
 
     expect(newYork.status).toBe('needs_attention');
     expect(newYork).toEqual(losAngeles);
@@ -98,7 +98,7 @@ describe('studentStatus - hostile clock (explicit now, browser TZ varied)', () =
     const s = student();
     const e = enrollment();
     const lessons = [lesson({ date: new Date('2026-03-05'), status: 'scheduled' })];
-    const { newYork, losAngeles } = runUnderBothZones(() => computeStudentStatus(s, lessons, NOW, e));
+    const { newYork, losAngeles } = runUnderBothZones(() => computeStudentStatus(s, lessons, NOW, e, '00:00'));
 
     expect(newYork.status).toBe('scheduled');
     expect(newYork).toEqual(losAngeles);
@@ -108,7 +108,7 @@ describe('studentStatus - hostile clock (explicit now, browser TZ varied)', () =
     const s = student();
     const e = enrollment();
     const lessons = [lesson({ date: new Date('2026-02-08'), status: 'completed' })];
-    const { newYork, losAngeles } = runUnderBothZones(() => studentNeedsFollowup(s, lessons, NOW, e));
+    const { newYork, losAngeles } = runUnderBothZones(() => studentNeedsFollowup(s, lessons, NOW, e, '00:00'));
 
     expect(newYork).toBe(true);
     expect(newYork).toBe(losAngeles);
@@ -155,7 +155,7 @@ describe('studentStatus - hostile clock (explicit now, browser TZ varied)', () =
     const lessons = [lesson({ date: '2026-02-28T00:00:00.000Z' as unknown as Date, status: 'scheduled' })];
 
     const { newYork, losAngeles } = runUnderBothZones(() =>
-      computeStudentStatus(s, lessons, now, e)
+      computeStudentStatus(s, lessons, now, e, '00:00')
     );
 
     expect(newYork.status).toBe('scheduled');
@@ -188,7 +188,7 @@ describe('studentStatus - hostile clock (explicit now, browser TZ varied)', () =
     const lessons = [lesson({ date: new Date('2026-08-20T12:00:00.000Z'), status: 'scheduled' })]; // Thursday
 
     const { newYork, losAngeles } = runUnderBothZones(() =>
-      computeStudentStatus(s, lessons, now, e)
+      computeStudentStatus(s, lessons, now, e, '00:00')
     );
 
     expect(newYork.status).toBe('scheduled');

@@ -170,7 +170,7 @@ describe('several at once', () => {
   const Series = () => {
     const [open, setOpen] = useState(true);
     const list = [inQueue('l-1', 'Ava Mitchell'), inQueue('l-2', 'Ava Mitchell'), inQueue('l-3', 'Ben Ortiz')] as never[];
-    return open ? <MarkLessons lessons={list} waiting={() => true} readAt={0} left={0} clock={clock} busyRef={{ current: false }} fallbackRef={nowhere} onMarked={() => {}} onClose={() => setOpen(false)} /> : null;
+    return open ? <MarkLessons lessons={list} waiting={() => true} readAt={0} left={0} clock={clock} busyRef={{ current: false }} hasPlace fallbackRef={nowhere} onMarked={() => {}} onClose={() => setOpen(false)} /> : null;
   };
 
   it('marking one after another: nothing in between, and all of them at the end', async () => {

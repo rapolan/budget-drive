@@ -5,6 +5,7 @@ import type { Lesson } from '@/types';
 import { isOffice } from '@/components/layout/nav';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTenant } from '@/contexts/TenantContext';
+import type { SchoolClock } from './useSchoolClock';
 import { studentName } from '@/utils/studentCards';
 import { isToFollowUp } from '@/utils/studentStatus';
 import { addCalendarDays, parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
@@ -58,7 +59,7 @@ function names(all: string[], total = all.length): string {
  * rule is the one its own page uses. A role the server would refuse a read
  * never asks for it (§70, §73, §74).
  */
-export function useNeedsYou(today: string | null, lessonsQuery: UseQueryResult<{ data?: Lesson[] }>): NeedsYou {
+export function useNeedsYou({ today, time }: SchoolClock, lessonsQuery: UseQueryResult<{ data?: Lesson[] }>): NeedsYou {
   const lessons = lessonsQuery.data?.data;
   const { user } = useAuth();
   const { settings } = useTenant();
@@ -102,7 +103,7 @@ export function useNeedsYou(today: string | null, lessonsQuery: UseQueryResult<{
     const noShowOpen = new Set(noShowAlerts?.map((a) => a.studentId));
     return {
       followUp: lessons
-        ? roster.filter((s) => isToFollowUp(s, lessonsOf.get(s.id) ?? [], now, noShowOpen.has(s.id)))
+        ? roster.filter((s) => isToFollowUp(s, lessonsOf.get(s.id) ?? [], now, noShowOpen.has(s.id), time))
         : [],
       permits: roster.filter((s) => {
         if (!s.learnerPermitExpiration) return false;
@@ -111,7 +112,7 @@ export function useNeedsYou(today: string | null, lessonsQuery: UseQueryResult<{
       }),
       turning18: roster.filter((s) => needsTurning18Alert(s, today)),
     };
-  }, [roster, lessons, today, noShowAlerts]);
+  }, [roster, lessons, today, time, noShowAlerts]);
 
   const rows: NeedsYouRow[] = [];
 

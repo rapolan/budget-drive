@@ -81,12 +81,68 @@ export const getStudentsWithActiveNoShowAlert = async (
   return result.rows;
 };
 
+interface LessonsToMark {
+  /** Oldest first. */
+  waiting: { lesson: ReviewQueueLesson; endInstant: Date }[];
+  /** When the next of today's lessons ends and has to be marked too (HH:MM:SS), or null. */
+  nextEnd: string | null;
+}
+
 /**
- * Lessons still 'scheduled' whose end time has already passed, grouped by
- * day, most-overdue-day-first. "Has this lesson ended" is inherently
- * tenant-timezone-aware math (Constraint C) - resolved here via
- * zonedWallClockToUtc, never client-side. Includes today's already-past
- * lessons.
+ * THE lessons somebody still has to mark: 'scheduled', and their end time has
+ * passed on the school's clock, so also one of today as soon as it is over.
+ * The Review Queue and the Students page (docs/ARCHITECTURE.md §104, §108)
+ * both ask here, so they can't name different lessons. "Has this lesson
+ * ended" is inherently tenant-timezone-aware math (Constraint C) - resolved
+ * via zonedWallClockToUtc, never client-side.
+ */
+export const loadLessonsToMark = async (
+  tenantId: string,
+  timezone: string,
+  { instructorId, studentId }: { instructorId?: string; studentId?: string } = {}
+): Promise<LessonsToMark> => {
+  const now = new Date();
+  const today = tenantToday(timezone, now);
+  const params: string[] = [tenantId, today];
+  const instructorFilter = instructorId ? `AND l.instructor_id = $${params.push(instructorId)}` : '';
+  const studentFilter = studentId ? `AND e.student_id = $${params.push(studentId)}` : '';
+
+  const { rows } = await query(
+    `SELECT
+       l.id,
+       e.student_id AS "studentId",
+       s.full_name AS "studentName",
+       l.instructor_id AS "instructorId",
+       i.full_name AS "instructorName",
+       l.date,
+       l.start_time AS "startTime",
+       l.end_time AS "endTime"
+     FROM lessons l
+     JOIN enrollments e ON e.id = l.enrollment_id AND e.tenant_id = l.tenant_id
+     JOIN students s ON s.id = e.student_id AND s.tenant_id = l.tenant_id
+     JOIN instructors i ON i.id = l.instructor_id AND i.tenant_id = l.tenant_id
+     WHERE l.tenant_id = $1 AND l.status = 'scheduled' AND l.date <= $2::date ${instructorFilter} ${studentFilter}
+     ORDER BY l.date ASC, l.start_time ASC, l.id ASC`,
+    params
+  );
+
+  const waiting: LessonsToMark['waiting'] = [];
+  let nextEnd: string | null = null;
+  for (const row of rows) {
+    // row.date comes back from pg as a native Date object (the `date`
+    // column type, no time component - UTC-midnight-safe) - same
+    // normalization lessonService.ts's cancelLesson fee-window check uses.
+    const date = row.date instanceof Date ? row.date.toISOString().split('T')[0] : row.date;
+    const endInstant = zonedWallClockToUtc(date, row.endTime, timezone);
+    if (endInstant < now) waiting.push({ lesson: { ...row, date }, endInstant });
+    else if (date === today && (nextEnd === null || row.endTime < nextEnd)) nextEnd = row.endTime;
+  }
+  return { waiting, nextEnd };
+};
+
+/**
+ * The lessons to mark (loadLessonsToMark), grouped by day,
+ * most-overdue-day-first.
  *
  * A day group is `overdue: true` when its earliest still-scheduled lesson's
  * end time is more than 24 hours in the past.
@@ -106,53 +162,12 @@ export const getLessonsNeedingReview = async (
   const settings = await getTenantSettings(tenantId);
   const timezone = resolveTenantTimezone(settings?.timezone);
 
-  const params: string[] = [tenantId];
-  let instructorFilter = '';
-  if (instructorId) {
-    params.push(instructorId);
-    instructorFilter = `AND l.instructor_id = $${params.length}`;
-  }
-
-  const result = await query(
-    `SELECT
-       l.id,
-       e.student_id AS "studentId",
-       s.full_name AS "studentName",
-       l.instructor_id AS "instructorId",
-       i.full_name AS "instructorName",
-       l.date,
-       l.start_time AS "startTime",
-       l.end_time AS "endTime"
-     FROM lessons l
-     JOIN enrollments e ON e.id = l.enrollment_id
-     JOIN students s ON s.id = e.student_id AND s.tenant_id = l.tenant_id
-     JOIN instructors i ON i.id = l.instructor_id AND i.tenant_id = l.tenant_id
-     WHERE l.tenant_id = $1 AND l.status = 'scheduled' ${instructorFilter}
-     ORDER BY l.date ASC, l.start_time ASC`,
-    params
-  );
-
+  const { waiting } = await loadLessonsToMark(tenantId, timezone, { instructorId });
   const now = new Date();
   const OVERDUE_THRESHOLD_MS = 24 * 60 * 60 * 1000;
 
-  const lessonsWithEndInstant = result.rows
-    .map(row => {
-      // row.date comes back from pg as a native Date object (the `date`
-      // column type, no time component - UTC-midnight-safe) - same
-      // normalization lessonService.ts's cancelLesson fee-window check uses.
-      const dateStr = row.date instanceof Date
-        ? row.date.toISOString().split('T')[0]
-        : row.date;
-      const lesson: ReviewQueueLesson = { ...row, date: dateStr };
-      return {
-        lesson,
-        endInstant: zonedWallClockToUtc(dateStr, row.endTime, timezone),
-      };
-    })
-    .filter(({ endInstant }) => endInstant < now);
-
   const byDate = new Map<string, { lessons: ReviewQueueLesson[]; earliestEndInstant: Date }>();
-  for (const { lesson, endInstant } of lessonsWithEndInstant) {
+  for (const { lesson, endInstant } of waiting) {
     const existing = byDate.get(lesson.date);
     if (existing) {
       existing.lessons.push(lesson);
@@ -208,7 +223,7 @@ export const getInstructorsWithExpiringLicenses = async (tenantId: string): Prom
 
   const alerts: LicenseExpiryAlert[] = result.rows
     .map((row) => {
-      // Same DATE-column normalization as getLessonsNeedingReview above -
+      // Same DATE-column normalization as loadLessonsToMark above -
       // pg returns a native Date object for a `date`-typed column, no time
       // component, UTC-midnight-safe.
       const expirationDate = row.instructor_license_expiration instanceof Date

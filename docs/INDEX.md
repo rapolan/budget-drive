@@ -45,7 +45,7 @@ Find your subject, then open **only** the § named here. ARCHITECTURE.md is 6,00
 | Subject | A | T | Main files |
 |---|---|---|---|
 | Home for the office | **§104** | 2.142, 2.148 | `pages/Dashboard.tsx`, `components/home/ToDo.tsx`, `hooks/useNeedsYou.ts` |
-| Lessons to mark | §104 | 2.148, 2.29 | `components/home/MarkLessons.tsx`, `services/dashboardService.ts` |
+| Lessons to mark: which ones, on Home and on Students | §104, **§108** | 2.148, 2.149, 2.29 | `services/dashboardService.ts` (`loadLessonsToMark`), `components/home/MarkLessons.tsx`, `components/students/overview/MarkStudentLessons.tsx` |
 | Number cards | **§132** | 2.174 | `services/pageNumbersService.ts`, `components/common/NumberCards.tsx` |
 
 ## Students

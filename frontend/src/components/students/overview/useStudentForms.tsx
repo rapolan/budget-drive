@@ -29,6 +29,7 @@ import { focusedOnStart } from '@/utils/startOfPage';
 import { cardView, completable, completedWords, dollars, feeKindWords, studentName, type CardView, type Viewer } from '@/utils/studentCards';
 import { CallPanel } from './CallPanel';
 import { HoursElsewhereSheet } from './HoursElsewhereSheet';
+import { MarkStudentLessons } from './MarkStudentLessons';
 import { RemoveHoursDialog } from './RemoveHoursDialog';
 
 export type RecordTab = 'details' | 'progress' | 'enrollments';
@@ -44,7 +45,8 @@ export type Panel =
   | { kind: 'removeHours'; student: OverviewStudent; enrollmentId: string; entry: OtherSchoolHours }
   | { kind: 'book'; student: Student; start: BookingStart }
   | { kind: 'lesson'; student: Student; lesson: Lesson }
-  | { kind: 'mark'; student: Student; request: MarkRequest };
+  | { kind: 'mark'; student: Student; request: MarkRequest }
+  | { kind: 'markAll'; student: OverviewStudent };
 
 /** Where the hours are done it is the same word as on the other buttons; for an adult and for driver education it is what it was. */
 const finishLabel = (student: OverviewStudent, key: string) => (key === 'complete-btw' && student.progress?.track === 'hours' ? FINISH : 'Mark complete');
@@ -173,6 +175,12 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
 
   const step = (student: OverviewStudent, pressed: StudentNextStep) => {
     switch (pressed) {
+      case 'mark': {
+        const [lesson, ...more] = student.lessonsToMark ?? [];
+        if (!lesson) return;
+        if (more.length > 0) return show({ kind: 'markAll', student });
+        return show({ kind: 'mark', student, request: { lesson: { ...lesson, studentId: student.id, student: studentName(student), instructor: lesson.instructorName ?? '' } } });
+      }
       case 'call': return show({ kind: 'call', student, followUp: true });
       case 'pay': return show({ kind: student.reason?.code === 'fee' ? 'fees' : 'pay', student });
       case 'book': return bookLesson(student, null);
@@ -368,6 +376,7 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
           }}
         />
       )}
+      {panel?.kind === 'markAll' && <MarkStudentLessons student={panel.student} clock={clock} fallbackRef={pageRef} onClose={close} />}
       <DeleteStudentDialog
         student={panel?.kind === 'delete' ? panel.student : null}
         onClose={close}

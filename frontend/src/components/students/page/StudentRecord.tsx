@@ -23,7 +23,7 @@ import { LessonsPart } from '@/components/students/page/LessonsPart';
 import { HeadingsDown } from '@/components/students/page/headingsDown';
 import { Heading } from '@/components/students/page/PartView';
 import { ContactPart, HistoryPart, NotesPart, PaymentsPart, PermitPart, ProgramsPart } from '@/components/students/page/MoreParts';
-import { Answers, AttentionLine } from '@/components/students/page/StudentTop';
+import { Answers, AttentionLine, MarkLine } from '@/components/students/page/StudentTop';
 import { useStudentParts, type Part, type StudentParts } from '@/components/students/page/useStudentParts';
 import { agoWords, lastPaidWords } from '@/components/students/page/words';
 import { useAuth } from '@/contexts/AuthContext';
@@ -34,6 +34,7 @@ import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { studentOf } from '@/hooks/studentOf';
 import { useSchoolClock } from '@/hooks/useSchoolClock';
 import { markDeleted } from '@/hooks/useSideStudent';
+import { useWhenLessonEnds } from '@/hooks/useWhenLessonEnds';
 import type { Lesson } from '@/types';
 import { notCounted } from '@/utils/lessonKind';
 import { canReschedule, longDay, stateOn } from '@/utils/lessonsCalendar';
@@ -111,6 +112,8 @@ export const StudentRecord: React.FC<StudentRecordProps> = ({ id, back, beside, 
     if (seen.current && today !== seen.current) void refetch();
     seen.current = today;
   }, [today, refetch]);
+  const nextLesson = student.data?.nextLesson;
+  useWhenLessonEnds(nextLesson && nextLesson.date === today ? nextLesson.endTime : null, () => void refetch());
 
   const notFound = student.data === null;
   const tell = useRef(beside?.onNotFound);
@@ -340,7 +343,9 @@ const Loaded: React.FC<Pick<StudentRecordProps, 'back' | 'beside' | 'onDeleted'>
     />
   );
   const badges = <BadgesCard studentId={student.id} today={today} drives={Boolean(student.progress)} className={beside ? 'order-first' : ''} />;
-  const attention = student.nextStep === 'call' && student.reason && (
+  const attention = student.nextStep === 'mark' ? (
+    <MarkLine student={student} today={today} onMark={canWrite ? () => forms.step(student, 'mark') : undefined} />
+  ) : student.nextStep === 'call' && student.reason && (
     <AttentionLine key={JSON.stringify(student.reason)} student={student} today={today} canWrite={canWrite} onSaved={forms.say} />
   );
   const age = ageWords(student, today);

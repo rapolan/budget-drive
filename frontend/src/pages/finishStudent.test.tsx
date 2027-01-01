@@ -144,7 +144,7 @@ describe('right after the last lesson', () => {
     marks('l-2', { ready: [ready({ studentId: 's-owen', firstName: 'Owen', fullName: 'Owen Castillo', enrollmentId: 'btw-2', hoursRequired: 8 })] });
     const Series = () => {
       const [open, setOpen] = useState(true);
-      return open ? <MarkLessons lessons={[inQueue('l-0', 'Mia Minor'), inQueue('l-1', 'Isla Brown'), inQueue('l-2', 'Owen Castillo')] as never[]} waiting={() => true} readAt={0} left={0} clock={clock} busyRef={{ current: false }} fallbackRef={nowhere} onMarked={() => {}} onClose={() => setOpen(false)} /> : null;
+      return open ? <MarkLessons lessons={[inQueue('l-0', 'Mia Minor'), inQueue('l-1', 'Isla Brown'), inQueue('l-2', 'Owen Castillo')] as never[]} waiting={() => true} readAt={0} left={0} clock={clock} busyRef={{ current: false }} hasPlace fallbackRef={nowhere} onMarked={() => {}} onClose={() => setOpen(false)} /> : null;
     };
     page(<Series />);
     for (let n = 1; n <= 3; n += 1) {

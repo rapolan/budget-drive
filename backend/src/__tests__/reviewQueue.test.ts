@@ -128,8 +128,8 @@ describe('dashboardService.getLessonsNeedingReview', () => {
     await getLessonsNeedingReview(TENANT_ID, 'instructor-9');
 
     const [sql, params] = mockQuery.mock.calls[1];
-    expect(sql).toMatch(/l\.instructor_id = \$2/);
-    expect(params).toEqual([TENANT_ID, 'instructor-9']);
+    expect(sql).toMatch(/l\.instructor_id = \$3/);
+    expect(params).toEqual([TENANT_ID, expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), 'instructor-9']);
   });
 });
 

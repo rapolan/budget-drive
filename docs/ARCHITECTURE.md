@@ -4385,7 +4385,7 @@ Getting Started stays above it all until done or dismissed (never for a viewer).
 
 **The grid** works on wall-clock strings only, with no `Date`, so no time zone can move a lesson. 8 AM to 5 PM, longer in whole hours when a lesson or an open time needs it. On Home (`calendar.home`) an hour is at least 76px on a laptop and 56px from 1600px, so 8 AM to 9 PM fits at 1366px; in Lessons it is at least 112px. A longer day scrolls inside the card, names stay in view, and "1 later lesson" points past the edge. A finished lesson on Home is a check and the time, and still says "Done" to a screen reader. From 1600px a block also has the pickup city (`pickupCity`), or nothing when it isn't clear. A lesson shorter than an hour is drawn an hour wide with a bar for its real length. Lessons whose drawn boxes would touch go on separate lines. The blocks are one `<ol>` in time order laid over the drawing, so Tab and screen readers follow the day.
 
-**To mark** is `GET /dashboard/review-queue` as it is, so it always equals the Review Queue page. It is asked again when a lesson of today ends, also while another day is shown. It shows the oldest 3 (laptop) or 6 (from 1600px), then "See all 7". A lesson of today has no date. On a phone it is the first row of To do.
+**To mark** is `GET /dashboard/review-queue` as it is, so it always equals the Review Queue page. Which lessons those are is decided in one place, `loadLessonsToMark` in `dashboardService.ts`: still `scheduled`, and their end time has passed on the school's clock. The Students page asks the same function (§108), so a lesson that waits here also waits there, whatever became of the student. It is asked again when a lesson of today ends, also while another day is shown. It shows the oldest 3 (laptop) or 6 (from 1600px), then "See all 7". A lesson of today has no date. On a phone it is the first row of To do.
 
 **Marking** goes through `MarkLessonDialog`, with the calls of `useLessonStatusActions` (`markLesson`), which now also refreshes the no-show alerts, for every page using that hook. The dialog stays open until the server answers; a failure is shown in it and the row stays. The fee sentence (`feeNote`) repeats `lessonService`'s rules: a no-show adds the fee whenever the school has an amount; a cancel only before the start and inside the window; neither when the lesson already has a fee, or when a no-show is cancelled (§107). **Change them together.** "Correct" is in `LessonDetailsPanel` (`onCorrect`, passed by Home and Lessons).
 
@@ -4431,6 +4431,7 @@ Between 1024 and 1600px it shows 3 rows and "2 more", which opens the rest in pl
 
 - The panel stays; the confirmation takes the place of the buttons in it. The next lesson comes only after the server has answered.
 - The queue is read again when the panel opens and after every save. A lesson no longer in it is passed over with a line that says so. If the page didn't know yet, the server refuses the second mark (409, §107), the queue is read again, and it is passed over then.
+- The same for one student, from Students and their own page: `MarkStudentLessons` (§108). There the window makes its own place in the history (`hasPlace`).
 - For 400 ms after anything new is shown, taps in the panel are ignored, so the second half of a double tap never lands on what came. The panel stands on the bottom edge, so its buttons keep their place whatever the length of a name.
 - *Back* (`useBackCloses`): opening the panel or the search adds a place to the history at the same address. Back takes it away and closes; closing any other way takes it away too. During a save Back is undone. How the places are kept: §116.
 
@@ -4694,6 +4695,7 @@ The same for money: one line in `audit_log` for each event, on the same client a
 
 | | Step | When |
 |---|---|---|
+| 0 | mark, attention | a lesson is over and nobody marked it ("A lesson to mark", below). Also before Quiet |
 | 1 | call, attention | what `studentNeedsFollowup` finds (permit expired, no lesson 7 days after enrolling, a cancelled lesson or no-show in the last 14 days with nothing new, 14 to 60 days without a lesson; 7 days' grace after "contacted", which an expired permit doesn't get; none of these once all hours are done, below), or an open no-show alert |
 | 2 | pay, attention | an unpaid fee, or money owed with a lesson today or already taken |
 | 3 | book | active behind-the-wheel program, no upcoming driving lesson (§121) |
@@ -4702,7 +4704,7 @@ The same for money: one line in `audit_log` for each event, on the same client a
 | 6 | finish | all hours done (below), or every classroom day attended. For the office this is a group of its own, "Ready to finish" (below) |
 
 - **All hours done: Finish stays** until the office marks the program complete, however long it takes; the app never completes a program by itself (fix/finish-stays). It means: an active behind-the-wheel program on the hours track, every required hour reached (hours from another school count, §123), and no lesson still `scheduled`, also not an older one nobody marked. Nothing is left to book for them, so the days since a lesson, a cancelled or missed lesson and an expired permit are no reason to call or to go quiet. Before Finish come only an open no-show alert (call), money (pay) and missing details (add). `allHoursDone` in `studentNextStep.ts` is the one place that decides it, and `nextCallOf` asks the same rule, so "Mark as contacted" promises no later call. A paused program stays Quiet. Adults on the lessons track and online driver education are not in it.
-- **Quiet comes before all of them:** more than 60 days without a lesson (not once all hours are done), or a suspended or inactive program. No step. No step and not quiet is **On track**.
+- **Quiet comes before all of them but mark:** more than 60 days without a lesson (not once all hours are done, and not while a lesson waits to be marked), or a suspended or inactive program. No step. No step and not quiet is **On track**.
 - **Book steps aside for Finish.** A student with every hour done has no upcoming lesson, so rule 3 would hide rule 6 for ever. "To book" doesn't count them either.
 - **A lesson "taken"** is a completed one, or one booked for today or earlier that nobody marked yet. Cancelled and missed lessons don't count.
 - **The server never answers Finish** for adults on the lessons track or online driver education: it only knows that finishing is possible. For the adult its step stays "book", and the page offers Finish beside Book (§110). "Mark complete" is in the menu of both.
@@ -4710,7 +4712,24 @@ The same for money: one line in `audit_log` for each event, on the same client a
 
 `computeStudentStatus` (`frontend/src/utils/studentStatus.ts`) still serves Home and the student's record. `backend/src/__tests__/fixtures/nextStepCases.json` is **one table of cases that runs against both**. Change a follow-up or quiet rule in both, and in the table, or CI fails. A student with all hours done has status `ready_to_book` there, with the words "All hours done" and the reason "Mark the program complete"; the hours are `hoursReached` of the server's progress, never worked out again.
 
-Home's "students to follow up" (§104) are exactly the students of the Follow up filter: `isToFollowUp`, which is `needs_attention` or an open no-show alert of an active student who isn't quiet. The same table proves both sides.
+Home's "students to follow up" (§104) are exactly the students of the Follow up filter: `isToFollowUp`, which is `needs_attention` or an open no-show alert of an active student who isn't quiet. The same table proves both sides. `followUp: true` in it: the step is mark, and the student is in Follow up all the same.
+
+### A lesson to mark (feat/mark-on-students)
+
+**Before:** a lesson that was over and never marked showed on Home and Lessons only. Students said "No lesson booked" with Book, or "No lesson for 22 days" with Call, which was wrong as soon as somebody marked it.
+
+**Now** it is the first step, because the answer (completed, no-show, cancelled) can change every other one. Which lessons: `loadLessonsToMark`, the one of the Review Queue (§104), every kind of lesson. The app never marks one by itself.
+
+- **While one waits** the student is not "To book", doesn't go quiet, and a gap, a cancelled or missed lesson or "no lesson yet" is no reason to call. An expired permit and an open no-show alert stay true: they stay in "Follow up", and the button says Mark first. "To pay" stays as it is. A paused student gets the step too, and nothing else.
+- **`nextCallOf`** promises no day then, but for a permit that runs out: what became of the lesson isn't known.
+- **Whoever it is.** Dropping, completing and archiving a student leave such a lesson as it is, and Home goes on asking for it. So `step=mark` and `counts.toMark` are about every student with one, not only the active ones; without `status` the list has them all. Their card says both: "Dropped, Dec 27 not marked yet". For a student who isn't active it is the only step there is, and `group` stays `null`.
+- **Who.** Owner, admin and staff have the button, the pill and the number. A viewer reads the line without a button; `toMark` is `null` and `step=mark` a 403. An instructor's answers say nothing of it: their step, reason and next lesson are what they were.
+- **The next lesson** is one that isn't over. So "None booked" can stand under a lesson of today that waits, and the number card "Lesson booked" (§132) doesn't count it either.
+- **Mark** opens the windows of Home: `MarkLessonDialog` for one lesson, `MarkStudentLessons` for more, oldest first. It knows the lessons from `lessonsToMark` of the row, and which still wait from the Review Queue.
+- **Somebody was faster** (409, §107): "Somebody already marked this lesson as a no-show. Nothing was changed." with only Close, on every page that has this window. Among several the lesson is passed over with a line that says so.
+- **A lesson that ends while the page is open:** `lessonEndsAt` beside `counts` is when the next lesson of today ends at the school. `useWhenLessonEnds` asks again at that minute. On the student's page it is the end of their own next lesson.
+
+Pictures: [phone, before and after](screenshots/mark-phone-before-after.webp), [laptop, before and after](screenshots/mark-laptop-before-after.webp).
 
 ### Ready to finish (feat/finish-student)
 
@@ -4772,19 +4791,19 @@ Read-only. Same roles as `GET /students`, which is unchanged. An instructor gets
 
 | Parameter | Values |
 |---|---|
-| `status` | `active` (default), `dropped`, `completed`, `archived` |
-| `step` | `finish` (office only), `book`, `pay`, `call`: everyone the condition fits, not only those whose step it is, so the list has as many as the count says |
+| `status` | `active` (default, but not with `step=mark`), `dropped`, `completed`, `archived` |
+| `step` | `mark` (office only; about every student, see above), `finish` (office only), `book`, `pay`, `call`: everyone the condition fits, not only those whose step it is, so the list has as many as the count says |
 | `program` | `btw`, `de` |
 | `only` | `no_show`, `turning_18`, `needs_guardian`: the lists other pages link to. Without `status` they look at every student who isn't archived; `no_show` at the archived too |
 | `group` | `finish` (office only), `next`, `track`, `quiet` |
 | `sort` | `next_step` (default), `name`, `newest`, `oldest`, `last_lesson`, `progress` |
 | `page`, `limit` | 50 by default, 100 at most |
 
-Anything else is a 400, as is `step` or `group` with a status other than active. `step=pay` from a role that sees no money is a 403, as is `finish` from a role that finishes no program.
+Anything else is a 400, as is `step` or `group` with a status other than active. `step=pay` from a role that sees no money is a 403, as is `finish` from a role that finishes no program and `mark` from one that marks no lessons here.
 
-A row is the row of `GET /students` plus `nextStep`, `attention`, `reason`, `nextLesson`, `group`, `noShowAlert`, `contactedOn` (above), `scheduledLessons` and `scheduledDrivingLessons` (of those, the ones that count as driving, §121). `counts` has the lifecycle, `toFinish` (`null` for who finishes no program), `toBook`, `toPay` (`null` without money), `followUp` and the group sizes. They count the whole school, not the page; all but the group sizes follow only `program`, the group sizes follow every filter.
+A row is the row of `GET /students` plus `nextStep`, `attention`, `reason`, `nextLesson`, `lessonsToMark` (not for an instructor), `group`, `noShowAlert`, `contactedOn` (above), `scheduledLessons` and `scheduledDrivingLessons` (of those, the ones that count as driving, §121). `counts` has the lifecycle, `toMark` (`null` for who marks none), `toFinish` (`null` for who finishes no program), `toBook`, `toPay` (`null` without money), `followUp` and the group sizes. They count the whole school, not the page; all but the group sizes follow only `program`, the group sizes follow every filter.
 
-Order: for the office, ready to finish by name; call then pay with attention, each by the oldest reason; then book, pay, add; On track by next lesson; Quiet by name. Always the id last, so no student is skipped or repeated between pages. "Today" comes from `tenantTime.ts`.
+Order: for the office, ready to finish by name; mark by the oldest lesson; call then pay with attention, each by the oldest reason; then book, pay, add; On track by next lesson; Quiet by name. Always the id last, so no student is skipped or repeated between pages. "Today" comes from `tenantTime.ts`.
 
 **Cost.** One query per kind of fact for the school, never one per student. All active students are worked out for each request, because the counts and the order need them all. 2,000 active students with 20,000 lessons: about 310 ms, 370 ms the first time, on a development machine. No index was needed.
 
@@ -4794,7 +4813,7 @@ Order: for the office, ready to finish by name; call then pay with attention, ea
 
 - **Words and colors in one place:** `cardView()` turns a row into its ring, line, money and tone. Amber (`status-warning`) only with attention, green (`status-success`) only for Finish and a full ring, the accent for the rest. In the List amber is on the words and the button only, never the row (§110). Neither amber nor green follows the accent.
 - **Pages of 50, "Show more".** The key is `['students', 'overview', filters, today]`: everything that refreshes `['students']` refreshes it, and a new school day asks again. Another filter is another key, so an old answer can't replace a newer one. When a total changed between two pages, all are read again.
-- **Sections** (Ready to finish, Next step, On track, Quiet) only for active students in the default order, in all three views. In the List the first is a table of its own, and the rest is "Other active students". The pill "To finish" is left out at 0, unless it is the one chosen. A filter or another sort is one list with a heading. Quiet asks for its rows when it is opened.
+- **Sections** (Ready to finish, Next step, On track, Quiet) only for active students in the default order, in all three views. In the List the first is a table of its own, and the rest is "Other active students". The pills "To mark" (the first after Active) and "To finish" are left out at 0, unless it is the one chosen. A filter or another sort is one list with a heading. Quiet asks for its rows when it is opened.
 - **View:** `students_view` in localStorage. Below 1024px always cards, without a switch. From 1200px there is also Side by side (§115). Filters are in sessionStorage (`students-filters`).
 - **Focus** follows the student to the new place (`useKeepFocus`, now for lessons and students). It waits while a dialog is open.
 - **Roles.** Owner, admin and, since fix/staff-programs, staff have Finish and "Finish program" or "Mark complete" in the menu (§126, §135). The route stays office-only; the page itself is also safe for a viewer (no writes, no money).
@@ -4925,7 +4944,9 @@ An adult whose lessons aren't counted has none of 4 and 5, so usually no label. 
 
 On a phone "Take payment" and "Book a lesson" take the place of the usual bottom bar. A page asks for that with `PageBar` and `PageCorner` (`layout/pageBar.tsx`, `layout/pageFrame.ts`); the usual bar and avatar come back when the page goes. An archived student has neither button, so the usual bar stays.
 
-The amber line above the answers says why to call, with one button, "Mark as contacted" (§108). A viewer sees the reason only. What was saved, and when the student is back, is a message on the screen for 8 seconds, the same from the Call panel.
+The amber line above the answers is one at a time. **A lesson to mark comes first** (`MarkLine`, §108): "Lesson Dec 27, 9:00 AM not marked yet" with "Mark lesson", or "2 lessons not marked yet" with "Mark lessons"; also for a dropped, completed or archived student. The main button, the label under the name and Mark in Lessons stay as they are. After marking the line can be the one to call.
+
+Otherwise it says why to call, with one button, "Mark as contacted" (§108). A viewer sees the reason only. What was saved, and when the student is back, is a message on the screen for 8 seconds, the same from the Call panel.
 
 Who to call is the primary guardian for a minor and the student for an adult. Without a birth date nobody knows, so it is the student.
 
@@ -5040,7 +5061,7 @@ Tests: TESTING.md §2.155.
 
 - `ViewSwitch` offers Cards, Side by side, List. The value `side` is kept in the same `students_view`. It is offered from 1200px. In a narrower window the button is gone and Cards are shown; what was remembered stays, so the view is back when the window is wide again.
 - One exception: while a form of the open student is on the screen, a window that gets narrower keeps the view until the form is closed. Otherwise what was typed would be gone.
-- **The list** is the list of Cards: the same query, sections, counts, order, filters, "Show more" and search. `SideList.tsx` only draws it, one button per student, with the words of `cardView()`. Amber is on the words, never on the row. The open row has `bg-accent-soft` and `aria-current`.
+- **The list** is the list of Cards: the same query, sections, counts, order, filters, "Show more" and search. `SideList.tsx` only draws it, one button per student, with the words of `cardView()`. Amber is on the words, never on the row: also "Dec 27 not marked yet" (§108). Rows have no buttons, so Mark is on the right, in the line above the three answers. The open row has `bg-accent-soft` and `aria-current`.
 - **Keys** (`SideKeys`): Up, Down, Home and End go through the rows across the headings. One row is a Tab stop. Search results are plain buttons that Tab goes through.
 
 ### The student is not a copy
@@ -6037,13 +6058,13 @@ Three small cards under the title of each page. Before the redesign there were b
 | Card (on a phone) | Counts | Doesn't count |
 |---|---|---|
 | **New this month** (New) | students whose `created_at` is in this month, whatever their status is now, archived too | |
-| **Lesson booked** (Booked) | active students (`studentLifecycleSql`, as "Active" in §108) with a scheduled lesson from today on, of any kind | archived, dropped or finished students |
+| **Lesson booked** (Booked) | active students (`studentLifecycleSql`, as "Active" in §108) with a scheduled lesson still to come, of any kind: today or later, and not over yet (`loadLessonsToMark`, §108) | archived, dropped or finished students |
 | **Finished this month** (Finished) | students with a program completed this month by `enrollments.completed_at`. Two programs are one student. Archived later still counts | a completion that was undone; one without a completion time; a student who is dropped |
 | **Today** | lessons today, no-shows too | cancelled lessons |
 | **This week** | the same from Sunday to Saturday (`tenantWeekBoundaries`, the week of the calendar) | cancelled lessons |
 | **Done this month** (Done) | lessons with status completed in this month, of any kind, and their hours from start and end time, not from `duration` | every other status |
 
-- **"Upcoming" has one meaning**, `isUpcomingSql` (`utils/upcomingLessons.ts`): scheduled, today or later, also a lesson earlier today that nobody marked. The overview (§108) uses the same function; its rule didn't change.
+- **"Upcoming" has one meaning**, `isUpcomingSql` (`utils/upcomingLessons.ts`): scheduled, today or later. It goes by the day alone, so for "Lesson booked" and for the next lesson of the overview (§108) the lessons of today that are over are left out as well. The two name the same students.
 - **Dropped has not finished.** Somebody is dropped when they left a program and have no active one. So who finished driver education and then dropped driving isn't in "Finished", also after they are archived. Who finished one program and is active in another is.
 - **Against last month** ("+5 on last month"): New and Finished up to today, against last month up to the same day (`tenantMonthSoFar`). When last month is shorter, its last day counts as the same day: on March 30 it is compared with the whole of February. A minus is in the same grey, and no difference shows nothing.
 - They are always about now, whatever dates the calendar shows and whatever is searched or filtered on Students.

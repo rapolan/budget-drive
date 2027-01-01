@@ -18,7 +18,7 @@ import { addCalendarDays, daysBetween, format12Hour, parseLocalDate, toDateOnlyS
 
 /** The rule's next step is to finish (§108): the same words as a group, on a card and under a name. */
 export const READY = 'Ready to finish';
-export const STEP_WORD: Record<StudentNextStep, string> = { call: 'Call', pay: 'Pay', book: 'Book', add: 'Add', finish: 'Finish' };
+export const STEP_WORD: Record<StudentNextStep, string> = { mark: 'Mark', call: 'Call', pay: 'Pay', book: 'Book', add: 'Add', finish: 'Finish' };
 
 const small = (words: string) => words[0].toLowerCase() + words.slice(1);
 const capital = (words: string) => words[0].toUpperCase() + words.slice(1);
@@ -33,6 +33,17 @@ export const dollars = (amount: number) => formatMoney(amount).replace(/\.00$/, 
 export function dayWords(date: string, today: string): string {
   const thisYear = date.slice(0, 4) === today.slice(0, 4);
   return parseLocalDate(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(!thisYear && { year: 'numeric' }) });
+}
+
+/** The day of a lesson to mark: its year only when that day has been since. */
+const lessonDay = (date: string, today: string) => dayWords(date, daysBetween(date, today) < 365 ? date : today);
+
+/** On a student's own page, which has room for the time: "Lesson Dec 27, 9:00 AM not marked yet". */
+export function markWords({ lessonsToMark = [] }: OverviewStudent, today: string): string {
+  const [lesson] = lessonsToMark;
+  if (!lesson) return '';
+  if (lessonsToMark.length > 1) return `${lessonsToMark.length} lessons not marked yet`;
+  return `Lesson ${lesson.date === today ? 'today' : lessonDay(lesson.date, today)}, ${format12Hour(lesson.startTime)} not marked yet`;
 }
 
 /** "Today, 8:00 AM"; "Sat, 9:00 AM" within a week; "Jan 4, 9:00 AM". */
@@ -51,6 +62,9 @@ export function lessonWords(lesson: { date: string; startTime: string }, today: 
 export function reasonWords(reason: StudentReason, today: string): string {
   const on = (date: string) => (date === today ? 'today' : dayWords(date, today));
   switch (reason.code) {
+    case 'not_marked':
+      if (reason.count > 1) return `${reason.count} lessons not marked yet`;
+      return reason.date === today ? "Today's lesson not marked yet" : `${lessonDay(reason.date, today)} not marked yet`;
     case 'permit_expired': return `Permit expired ${on(reason.date)}`;
     case 'cancelled': return `Lesson cancelled ${on(reason.date)}`;
     case 'no_show': return `No-show ${on(reason.date)}`;
@@ -234,6 +248,8 @@ export function cardView(student: OverviewStudent, today: string, viewer: Viewer
   else if (reason?.code === 'lessons_done' && viewer.canWrite) line = READY;
   else if (reason && reason.code !== 'owes' && reason.code !== 'fee') line = reasonWords(reason, today);
   else line = next ?? programLine(student);
+  // Dropped, completed or archived: that stays true, and the lesson still waits.
+  if (reason?.code === 'not_marked' && lifecycleStatus !== 'active') line += `, ${reasonWords(reason, today)}`;
 
   const tone: Tone = !said ? 'plain' : attention ? 'attention' : said === 'finish' ? 'done' : 'accent';
   const may = said === 'call' || viewer.canWrite;
@@ -255,7 +271,7 @@ export function cardView(student: OverviewStudent, today: string, viewer: Viewer
     money: viewer.canSeeMoney && !(lifecycleStatus === 'dropped' && student.closeOut) ? money(student) : null,
     steps,
     tone,
-    bold: !said || !attention ? null : said === 'call' ? 'line' : 'money',
+    bold: !said || !attention ? null : said === 'call' || said === 'mark' ? 'line' : 'money',
   };
 }
 
@@ -337,6 +353,14 @@ export interface NameLabel {
   tone: 'success' | 'warning' | 'accent' | 'neutral';
 }
 
+/** The server's own order (quietReason in studentNextStep.ts). */
+function pausedProgram({ activeEnrollment, deEnrollment }: OverviewStudent): 'suspended' | 'inactive' | null {
+  const of = (program: { status: string; completed: boolean } | null | undefined) =>
+    program && !program.completed && (program.status === 'suspended' || program.status === 'inactive') ? program.status : null;
+  const runs = activeEnrollment?.status === 'active' && !activeEnrollment.completed;
+  return of(activeEnrollment) ?? (runs ? null : of(deEnrollment));
+}
+
 /**
  * How the student stands, in at most one label (§111): the first that fits. What the
  * rule says comes from the server; the hours are its count. null: an adult whose
@@ -348,6 +372,9 @@ export function nameLabel(student: OverviewStudent, viewer: Viewer, today: strin
   if (lifecycleStatus === 'dropped') return { words: closeOut ? `Dropped ${dayWords(closeOut.closedOnDate, today)}` : 'Dropped', tone: 'warning' };
   if (lifecycleStatus === 'completed') return { words: deEnrollment?.awaitingCertificate ? 'Completed, awaiting certificate' : 'Completed', tone: 'success' };
   if (reason?.code === 'suspended' || reason?.code === 'inactive') return { words: reasonWords(reason, today), tone: 'warning' };
+  // A lesson to mark comes before that reason, and takes its place in the answer.
+  const paused = nextStep === 'mark' && pausedProgram(student);
+  if (paused) return { words: reasonWords({ code: paused }, today), tone: 'warning' };
   if (nextStep === 'finish' && viewer.canWrite) return { words: READY, tone: 'success' };
   if (progress?.track === 'hours') {
     if (hoursReached(progress)) return { words: 'All hours done', tone: 'neutral' };
