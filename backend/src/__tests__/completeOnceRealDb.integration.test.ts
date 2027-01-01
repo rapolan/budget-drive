@@ -89,7 +89,7 @@ describe('real-Postgres: a program is completed once (fix/complete-once)', () =>
   const complete = (id: string, role = 'owner', body: object = {}) => post(`${id}/complete`, role, body);
 
   const stored = async (id: string) =>
-    (await pool.query(`SELECT *, completed_at::text AS completed_at_text FROM enrollments WHERE id = $1`, [id])).rows[0];
+    (await pool.query(`SELECT *, to_char(completed_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at_text FROM enrollments WHERE id = $1`, [id])).rows[0];
 
   const setDate = (id: string, utc: string) =>
     pool.query(`UPDATE enrollments SET completed_at = $2 WHERE id = $1`, [id, utc]);
@@ -192,7 +192,7 @@ describe('real-Postgres: a program is completed once (fix/complete-once)', () =>
     expect(a.body.data).toEqual(b.body.data);
     expect([a.body.message, b.body.message].sort()).toEqual(['Already marked complete', 'Enrollment marked complete']);
     const row = await stored(id);
-    expect(new Date(a.body.data.completedAt).toISOString()).toBe(`${row.completed_at_text.replace(' ', 'T').padEnd(23, '0')}Z`);
+    expect(new Date(a.body.data.completedAt).toISOString()).toBe(row.completed_at_text);
     expect(row.completion_hash).toBe(a.body.data.completionHash);
   });
 
