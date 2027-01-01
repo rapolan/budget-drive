@@ -32,6 +32,7 @@ import { insertIssuedCertificateRow, refuseUnlessActiveForCertificate, Certifica
 import { Certificate } from '../types';
 import { recordAudit } from './auditService';
 import { withTransaction } from './bookingLocks';
+import { EXTRA_ENDS_ITSELF, EXTRA_HAS_NO_HOURS, EXTRA_IS_OVER, EXTRA_IS_RUNNING_ADD, EXTRA_IS_RUNNING_REOPEN, refuseExtra } from './extraLessons';
 import { loadProgramHours, lockProgram } from './programRecords';
 import { snapshotHash } from '../utils/canonicalJson';
 
@@ -122,7 +123,8 @@ async function attachProgressAndPayments(
 
     const classroomAttendance = attendanceByEnrollment.get(enrollment.id);
 
-    return { ...enrollment, progress, otherSchoolHours, paymentSummary, wasMinorAtCompletion, classroomAttendance };
+    // Extra lessons (§135) have no hours to reach: no progress at all, never "0 of 0 hours".
+    return { ...enrollment, progress: enrollment.isExtra ? undefined : progress, otherSchoolHours, paymentSummary, wasMinorAtCompletion, classroomAttendance };
   });
 }
 
@@ -274,6 +276,7 @@ export const hasCompletedInternalDriverEducation = async (
  *      withdrawn_at (not selected into this ordering since a student
  *      practically has at most one non-active driver_training row at a
  *      time under today's write paths).
+ *   Extra lessons (§135) never are that program: what shows is what they finished.
  *   3. Otherwise nothing at all - the student has no driver_training
  *      enrollment ever, the one case "No Active Enrollment" is reserved
  *      for.
@@ -288,7 +291,7 @@ export const getDisplayDriverTrainingEnrollmentsBatch = async (
   const result = await query(
     `SELECT DISTINCT ON (student_id) *
      FROM enrollments
-     WHERE student_id = ANY($1::uuid[]) AND tenant_id = $2 AND program_type = 'driver_training'
+     WHERE student_id = ANY($1::uuid[]) AND tenant_id = $2 AND program_type = 'driver_training' AND NOT is_extra
      ORDER BY student_id, (status = 'active') DESC, completed_at DESC NULLS LAST, updated_at DESC`,
     [studentIds, tenantId]
   );
@@ -445,6 +448,7 @@ export const enrollInBtw = async (
 
   const existingActive = await getActiveDriverTrainingEnrollment(studentId, tenantId);
   if (existingActive) {
+    refuseExtra(existingActive, EXTRA_IS_RUNNING_ADD);
     throw new AppError('Student already has an active driver_training enrollment', 400);
   }
 
@@ -719,6 +723,7 @@ export const createEnrollment = async (
   if (data.programType === 'driver_training') {
     const existingActive = await getActiveDriverTrainingEnrollment(studentId, tenantId);
     if (existingActive) {
+      refuseExtra(existingActive, EXTRA_IS_RUNNING_ADD);
       throw new AppError('Student already has an active driver_training enrollment', 400);
     }
   }
@@ -879,6 +884,7 @@ export const markEnrollmentCompleted = async (
       throw new AppError('Enrollment not found', 404);
     }
     const { student, enrollment } = locked;
+    refuseExtra(enrollment, EXTRA_ENDS_ITSELF);
     if (enrollment.completed) {
       return { enrollment, alreadyComplete: true };
     }
@@ -937,6 +943,7 @@ export const reopenEnrollment = async (
       throw new AppError('Enrollment not found', 404);
     }
     const { student, enrollment } = locked;
+    refuseExtra(enrollment, enrollment.status === 'completed' ? EXTRA_IS_OVER : EXTRA_ENDS_ITSELF);
     if (enrollment.status !== 'completed' && enrollment.status !== 'withdrawn') {
       throw new AppError(enrollment.status === 'active' ? 'This program is already active.' : "This program can't be reopened.", 409);
     }
@@ -944,10 +951,11 @@ export const reopenEnrollment = async (
       throw new AppError('This student is archived. Restore them first.', 409);
     }
     const sameKind = await db.query(
-      `SELECT 1 FROM enrollments WHERE student_id = $1 AND tenant_id = $2 AND program_type = $3 AND status = 'active' LIMIT 1`,
+      `SELECT is_extra FROM enrollments WHERE student_id = $1 AND tenant_id = $2 AND program_type = $3 AND status = 'active' LIMIT 1`,
       [student.id, tenantId, enrollment.programType]
     );
     if (sameKind.rows.length > 0) {
+      refuseExtra({ isExtra: sameKind.rows[0].is_extra }, EXTRA_IS_RUNNING_REOPEN);
       throw new AppError(ACTIVE_OF_THIS_KIND, 409);
     }
 
@@ -1021,6 +1029,7 @@ export const withdrawEnrollment = async (
   if (!enrollment) {
     throw new AppError('Enrollment not found', 404);
   }
+  refuseExtra(enrollment, EXTRA_ENDS_ITSELF);
   if (enrollment.status !== 'active') {
     throw new AppError(`Cannot withdraw an enrollment with status '${enrollment.status}' - only an active enrollment can be withdrawn`, 409);
   }
@@ -1060,7 +1069,7 @@ export async function markEnrollmentsWithdrawn(
          withdrawn_by = $1,
          withdrawn_reason = $2,
          close_out_id = $3
-     WHERE id = ANY($4::uuid[]) AND tenant_id = $5 AND status = 'active'
+     WHERE id = ANY($4::uuid[]) AND tenant_id = $5 AND status = 'active' AND NOT is_extra
      RETURNING *`,
     [audit.userId, audit.reason, audit.closeOutId, enrollmentIds, tenantId]
   );
@@ -1154,11 +1163,12 @@ export const updateEnrollment = async (
   values.push(id, tenantId);
 
   const result = await query(
-    `UPDATE enrollments SET ${fields.join(', ')} WHERE id = $${paramCount} AND tenant_id = $${paramCount + 1} RETURNING *`,
+    `UPDATE enrollments SET ${fields.join(', ')} WHERE id = $${paramCount} AND tenant_id = $${paramCount + 1} AND NOT is_extra RETURNING *`,
     values
   );
 
   if (result.rows.length === 0) {
+    if ((await getEnrollmentById(id, tenantId))?.isExtra) throw new AppError(EXTRA_HAS_NO_HOURS, 409);
     throw new AppError('Enrollment not found', 404);
   }
 

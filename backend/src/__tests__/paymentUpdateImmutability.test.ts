@@ -9,6 +9,7 @@ import {
 } from './mocks/database';
 
 vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockPaymentGetClient }));
+vi.mock('../services/extraLessons', () => import('./mocks/noExtraLessons'));
 
 const JWT_SECRET = 'test-jwt-secret-at-least-32-characters-long';
 const TENANT_ID = 'tenant-abc-123';

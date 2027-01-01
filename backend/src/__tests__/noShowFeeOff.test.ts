@@ -15,6 +15,7 @@ import { mockQuery, resetMockQuery, queryResult, mockBookingGetClient } from './
  */
 
 vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockBookingGetClient }));
+vi.mock('../services/extraLessons', () => import('./mocks/noExtraLessons'));
 vi.mock('../services/treasuryService', () => ({ default: { createTransaction: vi.fn() } }));
 vi.mock('../services/Ledger', () => ({ ledger: { anchorAction: vi.fn(), recordPayment: vi.fn() } }));
 vi.mock('../services/lessonInviteService', () => ({

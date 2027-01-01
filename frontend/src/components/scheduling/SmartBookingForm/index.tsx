@@ -18,7 +18,7 @@ import { notCounted } from '@/utils/lessonKind';
 import { covers, datesOf, dayNumber, dayTitle, monthDay, shortWeekday, weekdayAndDay, weekOf, weekTitle } from '@/utils/lessonsCalendar';
 import { toMinutes } from '@/utils/homeDay';
 import { formatMoney } from '@/utils/moneyFormat';
-import { extraWords, lessonsLeft, lessonsWords, toBookWords } from '@/utils/drivingHours';
+import { extraLessonWords, extraWords, lessonsLeft, lessonsWords, toBookWords } from '@/utils/drivingHours';
 import { getPaymentMethodLabel } from '@/utils/paymentMethods';
 import { refreshPaymentViews } from '@/utils/refreshPaymentViews';
 import { dollars, studentName } from '@/utils/studentCards';
@@ -195,10 +195,17 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   const live = useQuery({
     queryKey: ['students', student?.id, 'to-book', duration],
     queryFn: () => studentsApi.getById(student!.id, duration),
-    enabled: student?.progress?.track === 'hours' && !moving,
+    // For an adult in a program there is nothing to ask. Who finished, or can't be booked, may have changed since the list was loaded (§135).
+    enabled: Boolean(student) && !moving && (student?.progress?.track !== 'lessons' || Boolean(student.lessonBooking?.reason || student.lessonBooking?.extra)),
   });
   const upToDate = live.isSuccess && !live.isFetching;
-  const progress = (live.data?.data ?? student)?.progress;
+  const latestStudent = live.data?.data ?? student;
+  const progress = latestStudent?.progress;
+  /** What a lesson booked now would be, by the server's rule (§135). */
+  const booking = moving ? undefined : latestStudent?.lessonBooking;
+  /** Nothing can be booked for them now, and what to do first. */
+  const blocked = booking?.reason ?? null;
+  const programId = booking ? booking.enrollmentId ?? undefined : latestStudent?.activeEnrollment?.id;
 
   const instructorsQuery = useQuery({ queryKey: ['instructors'], queryFn: () => instructorsApi.getAll(), staleTime: 5 * 60_000 });
   const everyone = instructorsQuery.data?.data;
@@ -249,15 +256,15 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
 
   const paying = moving ? null : student;
   const paymentPart = useLessonPayment({
-    studentId: student?.id ?? '', enrollmentId: paying?.activeEnrollment?.id, cost, count: Math.max(1, picks.length), duration, instructorId: askFor,
+    studentId: student?.id ?? '', enrollmentId: paying ? programId : undefined, cost, count: Math.max(1, picks.length), duration, instructorId: askFor,
     // On a laptop it stands beside the times. Not while the details are open: it asks once, when they are done.
     enabled: picks.length > 0 && !details && !booked && !unanswered && (view === 'check' || wide),
   });
   // Booked without a payment, or looked up: the balance is asked for, never worked out here.
   const balanceQuery = useQuery({
-    queryKey: ['payment-status', paying?.activeEnrollment?.id, 'booked', booked?.lessonId],
-    queryFn: () => enrollmentsApi.getPaymentStatus(paying!.activeEnrollment!.id, 0),
-    enabled: booked !== null && !booked.balance && Boolean(paying?.activeEnrollment),
+    queryKey: ['payment-status', programId, 'booked', booked?.lessonId],
+    queryFn: () => enrollmentsApi.getPaymentStatus(programId!, 0),
+    enabled: booked !== null && !booked.balance && Boolean(paying && programId),
   });
   const after = balanceQuery.isError ? undefined : balanceQuery.data?.data;
   const balance = booked?.balance ?? (after && { owed: after.owedAfter, credit: after.credit });
@@ -277,7 +284,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   };
 
   // Not while the details are open: they are searched for once, when they are done.
-  const looksUp = (view === 'times' || step === 'check') && !isClicked && !details && !save.isPending && !save.isSuccess && !unanswered;
+  const looksUp = !blocked && (view === 'times' || step === 'check') && !isClicked && !details && !save.isPending && !save.isSuccess && !unanswered;
   const times = useBookingTimes({
     search,
     refused,
@@ -299,7 +306,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   /** One lesson looks like several: a row, with who and where in its "Change" (§129, §130). Not a clicked time on a laptop. */
   const oneRow = !moving && (wide || !roomForWeek);
   /** Every one was open with exactly these details. */
-  const ready = picks.length > 0 && picks.every(slotOf) && (isClicked || picks.every((p) => p.foundWith === keyOf(p)));
+  const ready = !blocked && picks.length > 0 && picks.every(slotOf) && (isClicked || picks.every((p) => p.foundWith === keyOf(p)));
   const tell = (words: string) => setNotice((before) => (before?.includes(words) ? before : [before, words].filter(Boolean).join(' ')));
   const nameOf = (id: string) => everyone?.find((i) => i.id === id)?.fullName;
   /** Nobody else is put in their place (§130). With somebody in the menu, the time isn't on the screen for the others. */
@@ -546,7 +553,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
             });
           }
           const { data } = await lessonsApi.create({
-            ...fields, lessonType: 'behind_wheel', cost, studentId: attempt.studentId, vehicleId: null, lessonNumber: number || null, ...(payment && { payment }),
+            ...fields, lessonType: 'behind_wheel', cost, studentId: attempt.studentId, vehicleId: null, lessonNumber: booking?.extra ? null : number || null, ...(payment && { payment }),
           });
           return answered(data?.id, { payment: data?.payment ?? null, balance: data?.balance ?? null });
         } catch (err) {
@@ -599,6 +606,8 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
           : payment ? `${NEITHER} ${reason || 'Try again.'}`
           : reason || `The lesson was not ${moving ? 'moved' : 'booked'}. Try again.`
         );
+        // Their program may be another one by now (§135).
+        if (!moving) queryClient.invalidateQueries({ queryKey: ['students', attempt.studentId, 'to-book'] });
       }
     } finally {
       setSending(null);
@@ -706,8 +715,8 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   useEffect(() => {
     if (step !== 'times' || !student || askedFor.current === student.id) return;
     askedFor.current = student.id;
-    if (missing) setDetails({ before: searchKey, more: false });
-  }, [step, student, missing, searchKey]);
+    if (missing && !blocked) setDetails({ before: searchKey, more: false });
+  }, [step, student, missing, blocked, searchKey]);
 
   // What it opened with, or kept for another lesson: only something else is unsaved (§116).
   const now = { studentId: student?.id ?? '', address: common?.address ?? '', duration, instructorId, notes: notes.trim(), cost };
@@ -955,7 +964,11 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
 
   /** What can be picked next: "lesson 2". */
   const next = !moving && picks.length > 0 && picks.length < MOST_AT_ONCE && !unanswered ? `lesson ${picks.length + 1}` : null;
-  const extra = moving || !upToDate ? null : extraWords(progress, picks.length, student?.firstName || name);
+  const calm = Boolean(booking?.extra);
+  const extra =
+    moving || blocked ? null
+    : calm ? extraLessonWords(picks.length, student?.firstName || name)
+    : upToDate ? extraWords(progress, picks.length, student?.firstName || name) : null;
 
   const said =
     view !== 'times' && ready ? ''
@@ -1003,7 +1016,11 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
     />
   );
 
-  const extraBox = <PermitWarning warning={extra && { bold: extra.bold, rest: ` ${extra.rest}` }} testId="booking-extra" />;
+  const extraBox = <PermitWarning warning={extra && { bold: extra.bold, rest: ` ${extra.rest}` }} testId="booking-extra" calm={calm} />;
+  /** In place of the times, and of everything that would be looked up or paid. */
+  const blockedBox = blocked && (
+    <p role="alert" data-testid="booking-blocked" className={`mt-4 rounded-[18px] bg-accent-soft px-4 py-3 text-[15px] leading-5 text-tx-primary ${WRAP}`}>{blocked}</p>
+  );
   // Under the times: on a phone those of a day that has a pick.
   const nextLine = next && weekTimes.length > 0 && (wide || picks.some((p) => p.date === shownDay)) && (
     <p className={`mt-3 rounded-[18px] bg-accent-soft px-4 py-3 text-[15px] font-semibold leading-5 text-primary ${WRAP}`}>
@@ -1018,7 +1035,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
         <Button variant="secondary" onClick={() => void refreshSettings()}>Try again</Button>
       </div>
     ) : null
-  ) : missing ? toldMissing : times.failedToLoad ? failedToLoad : !shown ? (
+  ) : blocked ? blockedBox : missing ? toldMissing : times.failedToLoad ? failedToLoad : !shown ? (
     <p className="flex items-center gap-2 py-8 text-[15px] text-tx-secondary" aria-hidden="true">
       <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> Looking for open times
     </p>
@@ -1052,7 +1069,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
       )}
     </>
   );
-  const weekNav = target && !missing && (
+  const weekNav = target && !missing && !blocked && (
     <WeekNav title={title} busy={times.busy} canGoBack={times.canGoBack} spread={!wide} onStep={(by) => { if (unanswered) return; setNotice(null); setFull(false); setAdding(null); times.step(by); }} />
   );
 
@@ -1075,10 +1092,10 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   ) : (
     <Button className={BIG} disabled>Book the lesson</Button>
   );
-  const stillLooking = picks.length > 0 && !ready && !missing && !times.failedToLoad && !days.failed && (
+  const stillLooking = !blocked && picks.length > 0 && !ready && !missing && !times.failedToLoad && !days.failed && (
     <p className="text-[15px] text-tx-secondary">Checking that {several ? 'these times are' : 'this time is'} still open.</p>
   );
-  const checks = unanswered ? null : (
+  const checks = unanswered || blocked ? null : (
     <>
       {stillLooking}
       <PermitWarning warning={warning} />
@@ -1134,7 +1151,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
       price={cost}
       emptyPrice={moving ? ownPrice : 0}
       onPrice={setTypedPrice}
-      number={moving || several ? undefined : { value: number, onChange: (value) => setTypedNumber({ value }) }}
+      number={moving || several || booking?.extra ? undefined : { value: number, onChange: (value) => setTypedNumber({ value }) }}
       note={moving && !wide ? noteBox() : undefined}
       startWithMore={details.more}
       onClose={closeDetails}
@@ -1161,6 +1178,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
       : `${picks.length} of ${left} lessons picked`
     )
     : picks.length > 0 && howManyLeft ? howManyLeft
+    : blocked ? ''
     : `${howManyLeft ? `${howManyLeft}. ` : ''}Pick one time or more.`;
   const heads: Record<typeof view, [string, string]> = {
     who: ['Book a lesson', 'Who is the lesson for?'],
@@ -1211,8 +1229,8 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
               <div className="relative flex min-h-[44px] flex-wrap items-center justify-between gap-3 pb-2">
                 {weekNav || <span />}
                 <div className="flex min-w-0 gap-2">
-                  {menu}
-                  {!unanswered && (
+                  {!blocked && menu}
+                  {!unanswered && !blocked && (
                     <Button variant="secondary" className={PILL} aria-haspopup="dialog" aria-label={`Lesson details: ${lengthWords(duration)}, ${what.split(', ')[1]}`} onClick={() => openDetails()}>
                       {shortWhat}
                       <ChevronDown className="h-4 w-4" aria-hidden="true" />
@@ -1227,7 +1245,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
                 {openTimes}
               </div>
             </div>
-            <section aria-label={moving ? 'Check and move' : 'Check and book'} className="relative flex w-[360px] shrink-0 flex-col rounded-[26px] bg-appbg low:w-[384px]">
+            {!blocked && <section aria-label={moving ? 'Check and move' : 'Check and book'} className="relative flex w-[360px] shrink-0 flex-col rounded-[26px] bg-appbg low:w-[384px]">
               <div className="relative flex min-h-0 flex-1 flex-col">
                 <div ref={panelScroller} className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain p-4 low:space-y-2 low:px-3 low:pb-2 low:pt-2">
                   <div className={rows ? 'flex flex-wrap items-baseline justify-between gap-x-3' : WRAP}>
@@ -1252,7 +1270,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
                 {sendButton}
               </div>
               {changePanel}
-            </section>
+            </section>}
           </div>
         </div>
         {whoTeaches}
@@ -1276,6 +1294,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
   const bar =
     view === 'booked' ? <BookedButtons onDone={close} onAnother={another} onRetry={booked && booked.leftOut.length > 0 ? retry : undefined} onReceipt={booked?.payment ? () => window.open(`/payments/${booked.payment!.id}/receipt`, '_blank', 'noopener') : undefined} />
     : view === 'check' ? <>{problemLine}{sendButton}</>
+    : blocked ? null
     : view === 'times' && several ? (
       <>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 px-1.5 text-base leading-[1.375rem]">
@@ -1390,7 +1409,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
               {view === 'times' && (
                 <>
                   {movingFrom}
-                  {!moving && picks.length > 0 && !unanswered ? smallSummary : <div className={moving ? 'mt-3' : ''}>{summary(what, shortAddress(address) || null)}</div>}
+                  {blocked ? null : !moving && picks.length > 0 && !unanswered ? smallSummary : <div className={moving ? 'mt-3' : ''}>{summary(what, shortAddress(address) || null)}</div>}
                   {told}
                   <div className="mt-3">{weekNav}</div>
                   {openTimes}
@@ -1402,9 +1421,11 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
                   {rows || (picked && summary(when(picked), what))}
                   {isClicked && <button type="button" className={`${LINK} !mt-2`} onClick={findAnother}>Find another time</button>}
                   {told}
+                  {blockedBox}
                   {toldMissing}
                   {failedToLoad}
                   {!ready && daysFailed}
+                  {calm && extraBox}
                   {checks}
                 </div>
               )}

@@ -35,6 +35,7 @@ describe('Structural: lessonService.ts routes treasury/BSV activity through the 
 });
 
 vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockBookingGetClient }));
+vi.mock('../services/extraLessons', () => import('./mocks/noExtraLessons'));
 
 const mockValidateLessonBooking = vi.fn();
 vi.mock('../services/schedulingService', () => ({

@@ -9,9 +9,10 @@
 import { query, getClient } from '../config/database';
 import { computeBalance, loadEnrollmentBalances, round2, Queryable, poolQueryable } from './balanceService';
 import { LESSON_DATE_TEXT_SQL, logLessonBooked, logLessonEdited, logLessonMarked, type LessonForAudit } from './lessonAudit';
-import { Lesson, SchedulingConflict } from '../types';
+import { Lesson, LessonBooking, SchedulingConflict } from '../types';
 import { AppError } from '../middleware/errorHandler';
 import { ledger } from './Ledger';
+import { bookingOf, holdProgramToBookOn, holdStudent, settleExtraLessons } from './extraLessons';
 import { saveNoteVersion } from './lessonNoteVersions';
 import lessonInviteService from './lessonInviteService';
 import { validateLessonBooking, findOverlaps } from './schedulingService';
@@ -36,7 +37,6 @@ import { getGuardiansForStudentsBatch } from './studentGuardianService';
 import { createLogger } from '../utils/logger';
 import * as notificationService from './notificationService';
 import * as feeFlagService from './feeFlagService';
-import { getActiveDriverTrainingEnrollment } from './enrollmentService';
 import { priceOfNewLesson } from './lessonPrice';
 import { createPayment } from './paymentService';
 import {
@@ -117,7 +117,8 @@ const toLesson = <T extends Lesson = Lesson>(row: Record<string, unknown>): T =>
 };
 
 /** What a write on lessons gives back: toAudited reads it. */
-const RETURNING_LESSON = `RETURNING *, ${LESSON_DATE_TEXT_SQL}, (SELECT e.student_id FROM enrollments e WHERE e.id = lessons.enrollment_id) AS student_id`;
+const RETURNING_LESSON = `RETURNING *, ${LESSON_DATE_TEXT_SQL}, (SELECT e.student_id FROM enrollments e WHERE e.id = lessons.enrollment_id) AS student_id,
+       (SELECT e.is_extra FROM enrollments e WHERE e.id = lessons.enrollment_id) AS is_extra`;
 
 /** The saved lesson twice: as the app gets it, and for its line in the logbook (§107). */
 const toAudited = (row: Record<string, unknown>): { lesson: Lesson; saved: LessonForAudit } => {
@@ -175,7 +176,7 @@ export const getAllLessons = async (
     // NULL can leave them null too. Mirrors studentService.getAllStudents's
     // identical fix.
     const result = await query(
-      `SELECT l.*, e.student_id AS student_id, s.full_name AS student_name, cu.full_name AS created_by_name, uu.full_name AS updated_by_name
+      `SELECT l.*, e.student_id AS student_id, e.is_extra, s.full_name AS student_name, cu.full_name AS created_by_name, uu.full_name AS updated_by_name
        FROM lessons l
        JOIN enrollments e ON e.id = l.enrollment_id
        JOIN students s ON s.id = e.student_id AND s.tenant_id = l.tenant_id
@@ -264,7 +265,7 @@ export const searchLessons = async (
       params
     ),
     query(
-      `SELECT l.*, l.date::text AS date, e.student_id AS student_id, s.full_name AS student_name,
+      `SELECT l.*, l.date::text AS date, e.student_id AS student_id, e.is_extra, s.full_name AS student_name,
               i.full_name AS instructor_name, cu.full_name AS created_by_name, uu.full_name AS updated_by_name
        ${found}
        LEFT JOIN users cu ON cu.id = l.created_by
@@ -295,7 +296,7 @@ export const getLessonById = async (
   logger.debug('Fetching lesson by ID', { tenantId, lessonId: id });
 
   const result = await query(
-    `SELECT l.*, e.student_id AS student_id, cu.full_name AS created_by_name, uu.full_name AS updated_by_name
+    `SELECT l.*, e.student_id AS student_id, e.is_extra, cu.full_name AS created_by_name, uu.full_name AS updated_by_name
      FROM lessons l
      JOIN enrollments e ON e.id = l.enrollment_id
      LEFT JOIN users cu ON cu.id = l.created_by
@@ -321,7 +322,7 @@ export const getLessonsByStudent = async (
   // A person's lesson history spans every enrollment they've ever had, not
   // just their current active one.
   const result = await query(
-    `SELECT l.*, e.student_id AS student_id
+    `SELECT l.*, e.student_id AS student_id, e.is_extra
      FROM lessons l
      JOIN enrollments e ON e.id = l.enrollment_id
      WHERE l.tenant_id = $1 AND e.student_id = $2
@@ -350,7 +351,7 @@ export const getMostRecentLessonForStudent = async (
   studentId: string
 ): Promise<Lesson | null> => {
   const result = await query(
-    `SELECT l.*, e.student_id AS student_id
+    `SELECT l.*, e.student_id AS student_id, e.is_extra
      FROM lessons l
      JOIN enrollments e ON e.id = l.enrollment_id
      WHERE l.tenant_id = $1 AND e.student_id = $2
@@ -559,7 +560,7 @@ export const getLessonsByInstructor = async (
   // browser.
   const timezone = await resolveTimezone(tenantId);
   const result = await query(
-    `SELECT l.*, e.student_id AS student_id, s.full_name AS student_name,
+    `SELECT l.*, e.student_id AS student_id, e.is_extra, s.full_name AS student_name,
             ${instructorNoteWindowOpenSql('l', 3, 4)} AS instructor_note_editable
      FROM lessons l
      JOIN enrollments e ON e.id = l.enrollment_id
@@ -656,7 +657,7 @@ export const getLessonsByStatus = async (
   logger.debug('Fetching lessons by status', { tenantId, status });
 
   const result = await query(
-    `SELECT l.*, e.student_id AS student_id, s.full_name AS student_name
+    `SELECT l.*, e.student_id AS student_id, e.is_extra, s.full_name AS student_name
      FROM lessons l
      JOIN enrollments e ON e.id = l.enrollment_id
      JOIN students s ON s.id = e.student_id AND s.tenant_id = l.tenant_id
@@ -690,7 +691,7 @@ export const getLessonsByDateRange = async (
   logger.debug('Fetching lessons by date range', { tenantId, startDate, endDate });
 
   const result = await query(
-    `SELECT l.*, l.date::text AS date, e.student_id AS student_id, s.full_name AS student_name
+    `SELECT l.*, l.date::text AS date, e.student_id AS student_id, e.is_extra, s.full_name AS student_name
      FROM lessons l
      JOIN enrollments e ON e.id = l.enrollment_id
      JOIN students s ON s.id = e.student_id AND s.tenant_id = l.tenant_id
@@ -750,44 +751,6 @@ export type BookedLesson = Lesson & {
 /** What POST /lessons and each lesson of POST /lessons/several come in as. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the route's body, as createLesson has always taken it
 type LessonRequest = any;
-
-/** The student's active program, which a new lesson belongs to. */
-const programToBookOn = async (tenantId: string, studentId: string) => {
-  // Student, instructor and vehicle must belong to this school
-  const studentCheck = await query(
-    'SELECT id FROM students WHERE id = $1 AND tenant_id = $2',
-    [studentId, tenantId]
-  );
-  if (studentCheck.rows.length === 0) {
-    logger.error('Student not found', undefined, { tenantId, studentId });
-    throw new AppError('Student not found or does not belong to this organization', 404);
-  }
-  logger.debug('Student validated', { tenantId, studentId });
-
-  // Lessons attach to the student's ACTIVE driver_training enrollment
-  // (Constraint A/D - at most one exists, enforced by a partial unique
-  // index). A student whose enrollment completed and hasn't started a new
-  // one has none - creation fails cleanly here instead of an opaque
-  // NOT NULL constraint violation on the INSERT below.
-  const activeEnrollment = await getActiveDriverTrainingEnrollment(studentId, tenantId);
-  if (!activeEnrollment) {
-    throw new AppError('Student has no active driver_training enrollment', 400);
-  }
-  return activeEnrollment;
-};
-
-/**
- * Looks at the program once more inside the booking's transaction, and holds it
- * until the commit (docs/ARCHITECTURE.md §106). A drop, a withdrawal or a
- * completion at the same moment either waits for this booking, or this one
- * waits for it and is refused.
- */
-const holdProgramToBookOn = async (tenantId: string, enrollmentId: string, db: Queryable) => {
-  const program = await db.query('SELECT status FROM enrollments WHERE id = $1 AND tenant_id = $2 FOR SHARE', [enrollmentId, tenantId]);
-  if (program.rows[0]?.status !== 'active') {
-    throw new AppError('Student has no active driver_training enrollment', 400);
-  }
-};
 
 /** One new lesson with everything that is known before the locks: when it is, and which cars it may get. */
 const prepareLesson = async (tenantId: string, data: LessonRequest) => {
@@ -945,7 +908,7 @@ const saveLesson = async (
       duration, lesson_number, lesson_type, cost, de_discount_applied, status, pickup_address, notes,
       created_by, updated_by
     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'scheduled', $13, $14, $15, $15)
-    RETURNING *, ${LESSON_DATE_TEXT_SQL}, $16 AS student_id`,
+    RETURNING *, ${LESSON_DATE_TEXT_SQL}, $16 AS student_id, (SELECT e.is_extra FROM enrollments e WHERE e.id = lessons.enrollment_id) AS is_extra`,
     [
       tenantId,
       enrollmentId,
@@ -1243,7 +1206,7 @@ export const createLesson = async (
 
   try {
     assertKind(data.lessonType, LESSON_KIND);
-    const { id: enrollmentId } = await programToBookOn(tenantId, data.studentId);
+    const program = await bookingOf(tenantId, data.studentId);
     const prepared = await prepareLesson(tenantId, data);
 
     // From here to the commit nobody else can book this instructor, this
@@ -1251,7 +1214,7 @@ export const createLesson = async (
     // `db` inside; email and calendar wait until after the commit.
     const afterCommit: Array<() => Promise<void>> = [];
     const lesson = await withBookingLocks(tenantId, prepared.lockTarget, async (db): Promise<BookedLesson> => {
-      await holdProgramToBookOn(tenantId, enrollmentId, db);
+      const { id: enrollmentId } = await holdProgramToBookOn(db, tenantId, data.studentId, program, userId);
       const booked = await saveLesson(tenantId, prepared, enrollmentId, userId, db);
       if (!data.payment) return booked;
       const payment = await payWhileBooking(tenantId, data, enrollmentId, userId, db, afterCommit);
@@ -1337,8 +1300,8 @@ const isBookedAlready = async (tenantId: string, studentId: string, lesson: Less
 
 /**
  * Several lessons of one student with one payment (docs/ARCHITECTURE.md §128).
- * A time that isn't free any more is left out; when none is free, or anything
- * else goes wrong with any of it, nothing is saved. The request is checked by
+ * A time that isn't free any more is left out, except of extra lessons (§135):
+ * then, and when none is free or anything else goes wrong, nothing is saved. The request is checked by
  * validateSeveralLessons and validateLessonPayment at the route.
  */
 export const createSeveralLessons = async (
@@ -1348,7 +1311,7 @@ export const createSeveralLessons = async (
 ): Promise<SeveralLessonsBooked> => {
   logger.info('Creating several lessons', { tenantId, studentId, lessons: asked.length, cost });
   try {
-    const enrollment = await programToBookOn(tenantId, studentId);
+    const program = await bookingOf(tenantId, studentId);
     // By date: that is how they are numbered, and which ones count for the next.
     const inOrder = [...asked].sort((a, b) => `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`));
     const prepared: PreparedLesson[] = [];
@@ -1359,7 +1322,7 @@ export const createSeveralLessons = async (
     const leftOut: LeftOutLesson[] = [];
     // Every lock of every lesson is held before the first one is looked at (§106).
     const money = await withBookingLocks(tenantId, prepared.map((p) => p.lockTarget), async (db) => {
-      await holdProgramToBookOn(tenantId, enrollment.id, db);
+      const enrollment = await holdProgramToBookOn(db, tenantId, studentId, program, userId);
       const firstNumber = await nextLessonNumber(tenantId, studentId, db);
       for (const [i, from] of prepared.entries()) {
         from.data.lessonNumber = firstNumber + saved.length;
@@ -1376,18 +1339,19 @@ export const createSeveralLessons = async (
           }
         }
       }
-      if (saved.length === 0) {
+      // Extra lessons are booked all together or not at all (§135): no other time was agreed on.
+      if (saved.length === 0 || (program.extra && leftOut.length > 0)) {
         const conflicts = leftOut.flatMap((l) => l.conflicts);
         throw new AppError('Scheduling conflict: ' + conflicts.map((c) => c.message).join('; '), 409, conflicts, undefined, { leftOut });
       }
 
       const payment = toPay ? await payWhileBooking(tenantId, { studentId, payment: toPay }, enrollment.id, userId, db, afterCommit) : null;
-      const { totalCost, summary } = (await loadEnrollmentBalances(tenantId, { enrollmentIds: [enrollment.id] }, db)).get(enrollment.id)!;
+      const { totalCost, summary, creditShared } = (await loadEnrollmentBalances(tenantId, { enrollmentIds: [enrollment.id] }, db)).get(enrollment.id)!;
       const credit = summary.creditBalance ?? 0;
       // The same formula, had the others been booked too. A program with its own total price costs the same either way.
       const { price } = await priceOfNewLesson(tenantId, studentId, cost, db);
-      const costOfAll = (totalCost ?? 0) + (enrollment.totalCost === null ? price * leftOut.length : 0);
-      const creditWithAll = computeBalance({ totalCost: costOfAll, totalPaid: summary.totalPaid, writtenOff: summary.writtenOff }).creditBalance ?? 0;
+      const costOfAll = (totalCost ?? 0) + (enrollment.hasOwnPrice ? 0 : price * leftOut.length);
+      const creditWithAll = computeBalance({ totalCost: costOfAll, totalPaid: summary.totalPaid, writtenOff: summary.writtenOff, creditShared }).creditBalance ?? 0;
       return { payment, balance: { owed: summary.outstandingBalance ?? 0, credit }, keptAsCredit: round2(credit - creditWithAll) };
     });
     for (const work of afterCommit) await work();
@@ -1411,7 +1375,7 @@ const readStoredLesson = async (id: string, tenantId: string, db: Queryable, loc
   const { rows } = await db.query(
     // l.date::text (timezone-audit): a JS Date from pg is unsafe under a
     // hostile process TZ, so the date-merge in updateLesson uses the text.
-    `SELECT l.*, l.date::text AS existing_date_text, e.student_id AS student_id
+    `SELECT l.*, l.date::text AS existing_date_text, e.student_id AS student_id, e.is_extra
      FROM lessons l
      JOIN enrollments e ON e.id = l.enrollment_id
      WHERE l.id = $1 AND l.tenant_id = $2${lock ? ' FOR UPDATE OF l' : ''}`,
@@ -1537,6 +1501,8 @@ export const updateLesson = async (
       values.push(data.vehicleId);
     }
 
+    let newStudent: { id: string; program: LessonBooking } | null = null;
+    let newStudentAt = -1;
     // lessons has NO student_id column (001_baseline.sql) - a lesson's
     // student resolves only through enrollment_id -> enrollments.student_id.
     // This block used to unconditionally push `student_id = $n` onto the
@@ -1546,32 +1512,14 @@ export const updateLesson = async (
     // exist" - reproduced live in production. Only touch enrollment_id,
     // and only when the student is genuinely being reassigned.
     if (data.studentId !== undefined && data.studentId !== existing.studentId) {
-      const studentCheck = await query(
-        'SELECT id FROM students WHERE id = $1 AND tenant_id = $2',
-        [data.studentId, tenantId]
-      );
-      if (studentCheck.rows.length === 0) {
-        logger.error('Student not found for lesson update', undefined, {
-          tenantId,
-          lessonId: id,
-          studentId: data.studentId,
-        });
-        throw new AppError('Student not found or does not belong to this organization', 404);
-      }
-
       // Reassigning a lesson's student must also repoint enrollment_id to
-      // the NEW student's active driver_training enrollment - leaving it
-      // pointing at the old student's enrollment would silently misattribute
-      // this lesson (fee flags, progress, payments all resolve through
-      // enrollment_id). Same guard createLesson already applies: no active
-      // enrollment means no valid target for this lesson.
-      const activeEnrollment = await getActiveDriverTrainingEnrollment(data.studentId, tenantId);
-      if (!activeEnrollment) {
-        throw new AppError('Student has no active driver_training enrollment', 400);
-      }
-
+      // the NEW student's program - leaving it pointing at the old student's
+      // enrollment would silently misattribute this lesson (fee flags,
+      // progress, payments all resolve through enrollment_id). Which program
+      // is the same rule as for a new lesson (§135), set under the locks.
+      newStudent = { id: data.studentId, program: await bookingOf(tenantId, data.studentId) };
       fields.push(`enrollment_id = $${paramCount++}`);
-      values.push(activeEnrollment.id);
+      newStudentAt = values.push(null) - 1;
     }
 
   if (data.date !== undefined) {
@@ -1715,6 +1663,11 @@ export const updateLesson = async (
       };
       // Same locks as createLesson, around the same check and the save.
       updatedLesson = await withBookingLocks(tenantId, lockTarget, async (db) => {
+        if (newStudent) {
+          // Students before the lesson, and always the two in the same order.
+          for (const studentId of [existing.studentId, newStudent.id].sort()) await holdStudent(db, tenantId, studentId);
+          values[newStudentAt] = (await holdProgramToBookOn(db, tenantId, newStudent.id, newStudent.program, userId)).id;
+        }
         // Everything above was worked out from `existing`. If another edit
         // got in first, start again from what is stored now.
         const current = await lockToEdit(db);
@@ -1747,7 +1700,10 @@ export const updateLesson = async (
           logger.warn('Scheduling conflict detected on lesson update', { tenantId, lessonId: id, conflicts });
           throw new AppError('Scheduling conflict: ' + conflicts.map((c) => c.message).join('; '), 409, conflicts);
         }
-        return save(db, current);
+        const saved = await save(db, current);
+        // The lesson may have been the last one of the extra lessons of who had it.
+        if (newStudent) await settleExtraLessons(db, tenantId, existing.studentId, userId);
+        return saved;
       });
     } else {
       updatedLesson = await withTransaction(async (db) => save(db, await lockToEdit(db)));
@@ -1814,13 +1770,16 @@ interface MarkOptions {
   allowCorrection: boolean;
   /** Also waive the no-show's unpaid fees, as this person (§107). */
   waiveFeeAs?: Actor;
+  /** Who marks it. */
+  userId?: string;
 }
 
 /**
  * The one way a lesson is marked completed, no-show or cancelled (§107):
  * status check, status change, fee and waiver in one transaction that holds
  * the lesson row, so two requests are always decided one after the other.
- * `change` writes the new status and decides the fee; `from` is the lesson as
+ * `change` writes the new status and decides the fee, and for a no-show the
+ * follow-up; then extra lessons end or run again (§135); `from` is the lesson as
  * locked, and its line in the logbook is part of it (lessonAudit.ts).
  * `changed: false` means it already had this status: nothing was written, and
  * the caller must send nothing.
@@ -1833,13 +1792,14 @@ async function markLesson(
   id: string,
   tenantId: string,
   target: 'completed' | 'no_show' | 'cancelled',
-  { allowCorrection, waiveFeeAs }: MarkOptions,
+  { allowCorrection, waiveFeeAs, userId }: MarkOptions,
   change: (db: Queryable, from: StoredLesson) => Promise<Lesson | undefined>
 ): Promise<{ lesson: Lesson; changed: boolean }> {
   const existing = await readStoredLesson(id, tenantId, poolQueryable);
   if (!existing) throw new AppError('Lesson not found', 404);
 
   const work = async (db: Queryable) => {
+    await holdStudent(db, tenantId, existing.studentId);
     await db.query('SELECT id FROM students WHERE id = $1 AND tenant_id = $2 FOR KEY SHARE', [existing.studentId, tenantId]);
     await db.query('SELECT id FROM enrollments WHERE id = $1 AND tenant_id = $2 FOR KEY SHARE', [existing.enrollmentId, tenantId]);
     const current = await readStoredLesson(id, tenantId, db, true);
@@ -1866,6 +1826,7 @@ async function markLesson(
     if (waiveFeeAs) {
       await waiveLessonFees(db, tenantId, waiveFeeAs, id, `Corrected from no-show to ${target}`);
     }
+    await settleExtraLessons(db, tenantId, existing.studentId, userId);
     return { lesson, changed: true };
   };
 
@@ -1880,20 +1841,22 @@ async function markLesson(
     return await (allowCorrection && target === 'completed' ? withBookingLocks(tenantId, lockTarget, work) : withTransaction(work));
   } catch (error) {
     // Ends: every new start means someone else's edit of this lesson was saved.
-    if (error instanceof LessonChangedSinceRead) return markLesson(id, tenantId, target, { allowCorrection, waiveFeeAs }, change);
+    if (error instanceof LessonChangedSinceRead) return markLesson(id, tenantId, target, { allowCorrection, waiveFeeAs, userId }, change);
     throw error;
   }
 }
 
-/** The fee step never stops the lesson from being marked; a savepoint keeps the rest of the transaction usable. */
-async function decideFee(db: Queryable, tenantId: string, lessonId: string, decide: () => Promise<void>): Promise<void> {
+/** The fee and the follow-up never stop the lesson from being marked; a savepoint keeps the rest of the transaction usable. */
+async function decideFee(
+  db: Queryable, tenantId: string, lessonId: string, decide: () => Promise<void>, failed = 'Fee flag creation failed (non-blocking)'
+): Promise<void> {
   await db.query('SAVEPOINT lesson_fee');
   try {
     await decide();
     await db.query('RELEASE SAVEPOINT lesson_fee');
   } catch (error) {
     await db.query('ROLLBACK TO SAVEPOINT lesson_fee');
-    logger.warn('Fee flag creation failed (non-blocking)', {
+    logger.warn(failed, {
       tenantId,
       lessonId,
       error: error instanceof Error ? error.message : 'Unknown error',
@@ -1915,7 +1878,7 @@ export const completeLessonOnce = async (
     // Completing a lesson never clears the student's outstanding fee flags
     // (§72): a fee stays outstanding until someone marks it paid or waives
     // it - here only when asked (waiveFeeAs).
-    const { lesson, changed } = await markLesson(id, tenantId, 'completed', { allowCorrection, waiveFeeAs }, async (db, from) => {
+    const { lesson, changed } = await markLesson(id, tenantId, 'completed', { allowCorrection, waiveFeeAs, userId }, async (db, from) => {
       const result = await db.query(
         `UPDATE lessons
          SET status = 'completed',
@@ -1959,7 +1922,7 @@ export const noShowLesson = async (
   logger.info('Marking lesson as no-show', { tenantId, lessonId: id, allowCorrection });
 
   try {
-    const { lesson, changed } = await markLesson(id, tenantId, 'no_show', { allowCorrection }, async (db, from) => {
+    const { lesson, changed } = await markLesson(id, tenantId, 'no_show', { allowCorrection, userId }, async (db, from) => {
       const result = await db.query(
         `UPDATE lessons
          SET status = 'no_show',
@@ -1986,27 +1949,20 @@ export const noShowLesson = async (
           logger.info('No-show fee is off ($0) - no fee flag', { tenantId, lessonId: id });
         }
       });
+
+      // The follow-up, saved with the lesson: extra lessons go on while it is open (§135).
+      if (userId) {
+        await decideFee(db, tenantId, id, async () => {
+          const studentResult = await db.query('SELECT full_name FROM students WHERE id = $1 AND tenant_id = $2', [marked.studentId, tenantId]);
+          const studentName = studentResult.rows[0]?.full_name || 'Student';
+          await notificationService.createNoShowNotification(tenantId, userId, marked.studentId, studentName, db);
+        }, 'No-show notification creation failed (non-blocking)');
+      }
       return marked;
     });
     if (!changed) return lesson;
 
     logger.info('Lesson marked as no-show successfully', { tenantId, lessonId: id });
-
-    // Create a no-show follow-up notification (non-blocking - a lesson
-    // status change must never fail because of this housekeeping side-effect)
-    if (userId) {
-      try {
-        const studentResult = await query('SELECT full_name FROM students WHERE id = $1 AND tenant_id = $2', [lesson.studentId, tenantId]);
-        const studentName = studentResult.rows[0]?.full_name || 'Student';
-        await notificationService.createNoShowNotification(tenantId, userId, lesson.studentId, studentName);
-      } catch (notifError) {
-        logger.warn('No-show notification creation failed (non-blocking)', {
-          tenantId,
-          lessonId: id,
-          error: notifError instanceof Error ? notifError.message : 'Unknown error',
-        });
-      }
-    }
 
     triggerGoogleCalendarSync(lesson.id, lesson.instructorId, tenantId);
     triggerStudentCalendarResync(tenantId, lesson.studentId);
@@ -2051,7 +2007,8 @@ export async function markLessonsCancelled(
      FROM before
      WHERE lessons.id = before.id AND lessons.tenant_id = $2
      RETURNING lessons.*, ${LESSON_DATE_TEXT_SQL}, before.status_before, before.cancel_reason_before,
-               (SELECT e.student_id FROM enrollments e WHERE e.id = lessons.enrollment_id) AS student_id`,
+               (SELECT e.student_id FROM enrollments e WHERE e.id = lessons.enrollment_id) AS student_id,
+       (SELECT e.is_extra FROM enrollments e WHERE e.id = lessons.enrollment_id) AS is_extra`,
     [lessonIds, tenantId, audit.userId, audit.closeOutId, audit.cancelReason ?? null]
   );
   const cancelled: Lesson[] = [];
@@ -2160,7 +2117,7 @@ export const cancelLesson = async (
   logger.info('Cancelling lesson', { tenantId, lessonId: id, allowCorrection, cancelReason });
 
   try {
-    const { lesson, changed } = await markLesson(id, tenantId, 'cancelled', { allowCorrection, waiveFeeAs }, async (db, from) => {
+    const { lesson, changed } = await markLesson(id, tenantId, 'cancelled', { allowCorrection, waiveFeeAs, userId }, async (db, from) => {
       const [cancelled] = await markLessonsCancelled(db, tenantId, [id], {
         userId: userId || null,
         closeOutId: null,

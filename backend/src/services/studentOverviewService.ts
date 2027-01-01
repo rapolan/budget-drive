@@ -91,8 +91,9 @@ const PROGRAM_TYPES = { btw: 'driver_training', de: 'driver_education' } as cons
 const onlyStudent = (column: string, studentId: string | undefined, params: unknown[]): string =>
   studentId ? `AND ${column} = $${params.push(studentId)}` : '';
 
-/** What SQL can sum up. `toMark` comes from the one rule in dashboardService. */
-async function loadLessonFacts(tenantId: string, today: string, studentId?: string): Promise<Map<string, Omit<LessonFacts, 'toMark'>>> {
+/** What SQL can sum up. `toMark` comes from the one rule in dashboardService. extraFirstTaken: firstTaken, of the extra lessons going on (§135). */
+type SummedLessons = Omit<LessonFacts, 'toMark'> & { extraFirstTaken: string | null };
+async function loadLessonFacts(tenantId: string, today: string, studentId?: string): Promise<Map<string, SummedLessons>> {
   const params: unknown[] = [tenantId, today];
   const { rows } = await query(
     `SELECT e.student_id,
@@ -106,7 +107,9 @@ async function loadLessonFacts(tenantId: string, today: string, studentId?: stri
             (MAX(l.date) FILTER (WHERE l.status = 'cancelled'))::text AS last_cancelled,
             (MAX(l.date) FILTER (WHERE l.status = 'no_show'))::text AS last_no_show,
             (MIN(l.date) FILTER (WHERE l.status = 'completed'
-                                    OR (l.status = 'scheduled' AND l.date <= $2::date)))::text AS first_taken
+                                    OR (l.status = 'scheduled' AND l.date <= $2::date)))::text AS first_taken,
+            (MIN(l.date) FILTER (WHERE e.is_extra AND e.status = 'active'
+                                    AND (l.status = 'completed' OR (l.status = 'scheduled' AND l.date <= $2::date))))::text AS extra_first_taken
      FROM lessons l
      JOIN enrollments e ON e.id = l.enrollment_id AND e.tenant_id = l.tenant_id
      WHERE l.tenant_id = $1 ${onlyStudent('e.student_id', studentId, params)}
@@ -121,7 +124,7 @@ async function loadLessonFacts(tenantId: string, today: string, studentId?: stri
         : r.last_cancelled
           ? { date: r.last_cancelled, status: 'cancelled' }
           : null;
-      const facts: Omit<LessonFacts, 'toMark'> = {
+      const facts: SummedLessons = {
         total: r.total,
         scheduled: r.scheduled,
         upcoming: r.upcoming,
@@ -131,6 +134,7 @@ async function loadLessonFacts(tenantId: string, today: string, studentId?: stri
         lastCompleted: r.last_completed,
         lastMissed,
         firstTaken: r.first_taken,
+        extraFirstTaken: r.extra_first_taken,
       };
       return [r.student_id as string, facts];
     })
@@ -349,9 +353,12 @@ async function loadStepFacts(tenantId: string, { instructor, mayFinish }: Overvi
       !instructor && student.hasOutstandingFee
         ? { amount: Number(student.outstandingFeeAmount), since: feeDays.get(student.id) ?? today }
         : null;
+    const { extraFirstTaken = null, ...summed } = lessonFacts.get(student.id) ?? { ...NO_LESSONS, extraFirstTaken: null };
+    const extra = !!student.extraLessons;
     return {
       today,
       todayStart,
+      extra,
       hasBirthDate: instructor ? true : !!student.dateOfBirth,
       needsGuardian: instructor ? false : student.needsGuardian === true,
       permitExpiration: dateOnly(student.learnerPermitExpiration),
@@ -371,7 +378,8 @@ async function loadStepFacts(tenantId: string, { instructor, mayFinish }: Overvi
             allDaysAttended: de.deDeliveryMode === 'classroom' && de.classroomAttendance?.isComplete === true,
           }
         : null,
-      lessons: { ...(lessonFacts.get(student.id) ?? NO_LESSONS), toMark: toMarkFacts(student.id) },
+      // What is owed now is for the extra lessons, not for a lesson of a year ago.
+      lessons: { ...summed, ...(extra && { firstTaken: extraFirstTaken }), toMark: toMarkFacts(student.id) },
       owed: instructor ? 0 : (student.balance?.owed ?? 0),
       fee,
       noShowFollowUp: alertOf.get(student.id)?.date ?? null,
@@ -469,7 +477,7 @@ export async function getOverviewOfStudent(
  */
 async function loadFinishing(tenantId: string, student: Student, timezone: string, certificates: boolean): Promise<FinishingProgram[]> {
   const { rows } = await query(
-    `SELECT e.id, e.program_type, e.status, e.completed IS TRUE AS completed, e.de_delivery_mode,
+    `SELECT e.id, e.program_type, e.status, e.completed IS TRUE AS completed, e.is_extra, e.de_delivery_mode,
             EXISTS (SELECT 1 FROM certificates c
                      WHERE c.enrollment_id = e.id AND c.tenant_id = e.tenant_id AND c.status = 'issued') AS has_certificate
        FROM enrollments e
@@ -478,7 +486,8 @@ async function loadFinishing(tenantId: string, student: Student, timezone: strin
     [tenantId, student.id]
   );
   const age = calculateAge(student.dateOfBirth, timezone);
-  const isOpen = (e: (typeof rows)[number]) => e.status === 'active' && !e.completed;
+  // Extra lessons (§135) are never finished by a person.
+  const isOpen = (e: (typeof rows)[number]) => e.status === 'active' && !e.completed && !e.is_extra;
   return rows.filter(isOpen).map((program) => {
     const others = rows.filter((e) => e !== program);
     const { progress } = student;

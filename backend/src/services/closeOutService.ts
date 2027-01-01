@@ -65,9 +65,10 @@ import {
   cancelPendingLessonReminders,
   syncCancelledLessonsToCalendar,
 } from './lessonService';
+import { holdStudentOf, settleExtraLessons } from './extraLessons';
 import * as feeFlagService from './feeFlagService';
 import { computeWriteOffLedgerHash } from './receiptService';
-import { closeOutUnavailableReasonFor, writeOffUnavailableReasonFor } from './closeOutRecords';
+import { closeOutUnavailableReasonFor, extraFactsOf, writeOffUnavailableReasonFor } from './closeOutRecords';
 
 const logger = createLogger('CloseOutService');
 
@@ -102,6 +103,7 @@ interface CloseOutState {
   student: { id: string; fullName: string; archivedAt: Date | null };
   enrollments: { id: string; programType: 'driver_training' | 'driver_education'; status: string; completed: boolean }[];
   hasCloseOut: boolean;
+  hasExtraRunning: boolean;
   futureLessons: FutureLesson[];
   pastLessonsKept: number;
   balances: Map<string, EnrollmentBalance>;
@@ -134,7 +136,7 @@ async function loadCloseOutState(
   const studentRow = studentResult.rows[0];
 
   const enrollmentResult = await db.query(
-    `SELECT id, program_type, status, completed FROM enrollments
+    `SELECT id, program_type, status, completed, is_extra FROM enrollments
      WHERE student_id = $1 AND tenant_id = $2
      ORDER BY created_at ASC ${lock ? 'FOR UPDATE' : ''}`,
     [studentId, tenantId]
@@ -216,6 +218,7 @@ async function loadCloseOutState(
       completed: row.completed === true,
     })),
     hasCloseOut: Number(closeOutResult.rows[0].n) > 0,
+    hasExtraRunning: enrollmentResult.rows.some((row) => row.is_extra === true && row.status === 'active'),
     futureLessons,
     pastLessonsKept: Number(allLessonsResult.rows[0].n) - futureLessons.length,
     balances,
@@ -242,6 +245,7 @@ function closeOutUnavailableReason(state: CloseOutState): string | null {
     hasOpenWithdrawn: state.enrollments.some((e) => e.status === 'withdrawn' && !e.completed),
     hasCloseOut: state.hasCloseOut,
     hasCompleted: state.enrollments.some((e) => e.completed),
+    hasExtraRunning: state.hasExtraRunning,
   });
 }
 
@@ -690,7 +694,7 @@ export async function writeOffStudentBalanceTx(
       throw new AppError('This student is archived. Restore them from the Archive first.', 409);
     }
     const enrollments = await client.query(
-      `SELECT id, status, completed FROM enrollments WHERE student_id = $1 AND tenant_id = $2 FOR UPDATE`,
+      `SELECT id, status, completed, is_extra FROM enrollments WHERE student_id = $1 AND tenant_id = $2 FOR UPDATE`,
       [studentId, tenantId]
     );
     const closeOuts = await client.query(
@@ -704,6 +708,7 @@ export async function writeOffStudentBalanceTx(
       hasOpenWithdrawn: enrollments.rows.some((e) => e.status === 'withdrawn' && !e.completed),
       hasCloseOut: Number(closeOuts.rows[0].n) > 0,
       hasCompleted: enrollments.rows.some((e) => e.completed === true),
+      ...(await extraFactsOf(client, tenantId, enrollments.rows)),
     });
     if (writeOffUnavailable) {
       throw new AppError(writeOffUnavailable, 409, undefined, CLOSE_OUT_NOT_AVAILABLE);
@@ -768,6 +773,7 @@ export async function reverseWriteOff(
   const client = await getClient();
   try {
     await client.query('BEGIN');
+    const studentId = await holdStudentOf(client, tenantId, 'writeOff', writeOffId);
     const original = await client.query(
       `SELECT w.id, w.enrollment_id, w.entry_type, w.amount, s.archived_at
        FROM balance_write_offs w
@@ -811,6 +817,7 @@ export async function reverseWriteOff(
       closeOutId: null,
       userId,
     });
+    await settleExtraLessons(client, tenantId, studentId, userId);
     await client.query('COMMIT');
     logger.info('Write-off reversed', { tenantId, writeOffId, reversalId });
     return { reversalId, amount };

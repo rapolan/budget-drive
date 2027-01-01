@@ -28,6 +28,7 @@ export interface LessonInviteData {
   lessonType: string;
   duration: number;   // in minutes
   lessonNumber?: number | null;
+  isExtra?: boolean; // an extra lesson after finishing (§135): no number, no hours
   hoursRequired?: number | null;
   minutesElsewhere?: number; // of those hours, driven at another school (§123)
   standardLessonLengthMinutes: number; // the school's setting
@@ -89,7 +90,9 @@ export function generateICSContent(data: LessonInviteData): string {
   const hoursRequired = coerceFiniteNumber(data.hoursRequired);
   const durationMinutes = coerceWholeMinutes(data.duration) ?? 0;
 
-  if (lessonNumber && hoursRequired) {
+  if (data.isExtra) {
+    descriptionParts.push('Extra lesson');
+  } else if (lessonNumber && hoursRequired) {
     const estimatedTotalLessons = lessonsForHours(hoursRequired, data.standardLessonLengthMinutes, data.minutesElsewhere);
     descriptionParts.push(
       lessonNumber <= estimatedTotalLessons
@@ -114,8 +117,10 @@ export function generateICSContent(data: LessonInviteData): string {
   const location = data.pickupAddress || '';
   
   // Build summary with lesson number if available
-  const lessonLabel = lessonNumber 
-    ? `Lesson #${lessonNumber}` 
+  const lessonLabel = data.isExtra
+    ? 'Extra lesson'
+    : lessonNumber
+    ? `Lesson #${lessonNumber}`
     : 'Driving Lesson';
   const summary = `🚗 ${lessonLabel} - ${data.studentName}`;
 
@@ -207,7 +212,7 @@ function generateEmailHTML(data: LessonInviteData): string {
         </tr>
         <tr>
           <td style="padding: 8px 0; border-bottom: 1px solid #e5e7eb; font-weight: 600; color: #4b5563;">Lesson Type</td>
-          <td style="padding: 8px 0; border-bottom: 1px solid #e5e7eb; text-align: right;">${lessonKindWords(data.lessonType)}</td>
+          <td style="padding: 8px 0; border-bottom: 1px solid #e5e7eb; text-align: right;">${lessonKindWords(data.lessonType)}${data.isExtra ? ', extra lesson' : ''}</td>
         </tr>
         ${data.pickupAddress ? `
         <tr>
@@ -262,7 +267,7 @@ Phone: ${data.studentPhone}
 Date: ${formattedDate}
 Time: ${formattedStartTime} - ${formattedEndTime}
 Duration: ${durationMinutes} minutes
-Lesson Type: ${lessonKindWords(data.lessonType)}
+Lesson Type: ${lessonKindWords(data.lessonType)}${data.isExtra ? ', extra lesson' : ''}
 ${data.pickupAddress ? `Pickup Location: ${data.pickupAddress}` : ''}
 ${data.notes ? `Notes: ${data.notes}` : ''}
 
@@ -347,6 +352,7 @@ interface LessonInviteRow {
   student_name: string;
   student_phone: string | null;
   hours_required: string | number | null;
+  is_extra?: boolean;
   date_of_birth: Date | null;
   track_override: 'hours' | 'lessons' | null;
   minutes_elsewhere: string | number;
@@ -383,6 +389,7 @@ export async function sendLessonInviteForLesson(
         s.full_name as student_name,
         s.phone as student_phone,
         e.hours_required,
+        e.is_extra,
         s.date_of_birth,
         e.track_override,
         (SELECT COALESCE(SUM(h.minutes), 0) FROM other_school_hours h
@@ -428,6 +435,7 @@ export async function sendLessonInviteForLesson(
       lessonType: lesson.lesson_type,
       duration: coerceWholeMinutes(lesson.duration) ?? 0,
       lessonNumber: coerceFiniteNumber(lesson.lesson_number) ?? null,
+      isExtra: lesson.is_extra === true,
       hoursRequired: coerceFiniteNumber(lesson.hours_required) ?? null,
       minutesElsewhere: countsHours ? coerceFiniteNumber(lesson.minutes_elsewhere) ?? 0 : 0,
       standardLessonLengthMinutes: tenantSettings?.standardLessonLengthMinutes ?? 120,

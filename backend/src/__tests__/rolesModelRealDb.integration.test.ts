@@ -446,7 +446,7 @@ describe('real-Postgres: roles model (feat/roles-model, §72)', () => {
 
   // ---------------------------------------------------------------------
   describe('instructor view of a student (whitelist, any depth)', () => {
-    const SHOW = ['id', 'fullName', 'firstName', 'lastName', 'phone', 'pickupAddress', 'permitStatus', 'permitExpiration', 'isMinor', 'primaryGuardian', 'progress', 'activeEnrollment', 'enrollments', 'lastLessonNote', 'lastLessonWithYou', 'contactOpen'].sort();
+    const SHOW = ['id', 'fullName', 'firstName', 'lastName', 'phone', 'pickupAddress', 'permitStatus', 'permitExpiration', 'isMinor', 'primaryGuardian', 'progress', 'activeEnrollment', 'enrollments', 'extraLessons', 'lastLessonNote', 'lastLessonWithYou', 'contactOpen'].sort();
     const HIDDEN_KEYS = ['email', 'dateOfBirth', 'addressLine1', 'learnerPermitNumber', 'notes', 'emergencyContactPhone', 'emergencyContactFirstName', 'balance', 'paymentSummary', 'totalCost', 'cost', 'amount', 'hasOutstandingFee', 'outstandingFeeAmount'];
     const HIDDEN_VALUES = ['12 Home St', 'PERMIT-SECRET-1', 'OFFICE-ONLY NOTE', '2010-05-05', '555-0177', '@example.com'];
 
@@ -492,7 +492,7 @@ describe('real-Postgres: roles model (feat/roles-model, §72)', () => {
       expect(Object.keys(guardians.body.data[0]).sort()).toEqual(['firstName', 'id', 'lastName', 'phone']);
       const enrollments = await call('get', `/students/${s.assigned.studentId}/enrollments`, s.instructorUser, 'instructor');
       expect(enrollments.status).toBe(200);
-      expect(Object.keys(enrollments.body.data[0]).sort()).toEqual(['assignedInstructorId', 'id', 'programType', 'progress', 'status', 'studentId']);
+      expect(Object.keys(enrollments.body.data[0]).sort()).toEqual(['assignedInstructorId', 'id', 'isExtra', 'programType', 'progress', 'status', 'studentId']);
     });
 
     it('a student they don\'t teach: 403 on the record, guardians and enrollments', async () => {

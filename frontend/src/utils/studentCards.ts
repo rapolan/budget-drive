@@ -13,7 +13,7 @@ import { feeKindLabel, owedTo } from './feeFlagLabels';
 import { feeWithOwner } from './lessonFees';
 import { formatMoney } from './moneyFormat';
 import { isReadyToMarkComplete, isReadyToMarkDeComplete } from './studentActionEligibility';
-import { getCloseOutLabel } from './studentStatus';
+import { EXTRA_LESSONS, getCloseOutLabel } from './studentStatus';
 import { addCalendarDays, daysBetween, format12Hour, parseLocalDate, toDateOnlyString } from './timeFormat';
 
 /** The rule's next step is to finish (§108): the same words as a group, on a card and under a name. */
@@ -85,7 +85,9 @@ export function reasonWords(reason: StudentReason, today: string): string {
 }
 
 /** Nothing for a lesson to say: what the student is doing instead. */
-function programLine({ activeEnrollment, deEnrollment }: OverviewStudent): string {
+function programLine({ activeEnrollment, deEnrollment, extraLessons }: OverviewStudent): string {
+  // Nothing is missing: every one was given, and money or a fee is open (§135).
+  if (extraLessons) return 'No extra lesson on the calendar';
   if (activeEnrollment) return 'No lesson booked';
   if (deEnrollment?.deDeliveryMode === 'online') return 'Online class';
   if (deEnrollment) return deEnrollment.cohortName ?? 'Not in a class yet';
@@ -157,15 +159,15 @@ export interface Ring {
 export const COMPLETED: Ring = { text: '', spoken: 'Program completed', filled: 1, done: true, check: true };
 
 /** The server sends no count with a completed program: a finished student has a check mark, never "0" (§112). */
-function finishedRing({ lifecycleStatus, progress, deEnrollment }: OverviewStudent, program: 'btw' | 'de' | undefined): Ring | null {
+function finishedRing({ lifecycleStatus, progress, deEnrollment, extraLessons }: OverviewStudent, program: 'btw' | 'de' | undefined): Ring | null {
   if (lifecycleStatus === 'completed') return COMPLETED;
   if (lifecycleStatus === 'archived' && !progress && deEnrollment?.completed) return COMPLETED;
   if (progress?.track !== 'completed') return null;
   // Dropped later on: what was done is no longer known here, so no count.
   if (lifecycleStatus === 'dropped') return { text: '–', spoken: 'Behind the wheel completed', filled: 0, done: false };
   // Still in driver education: that is what the ring is about now.
-  const inClass = deEnrollment && !deEnrollment.completed;
-  return inClass && program !== 'btw' ? null : COMPLETED;
+  const inClass = deEnrollment && !deEnrollment.completed && !extraLessons;
+  return inClass && program !== 'btw' || (extraLessons && program === 'de') ? null : COMPLETED;
 }
 
 function ring(student: OverviewStudent, program: 'btw' | 'de' | undefined): Ring {
@@ -207,7 +209,7 @@ export interface CardView {
   ring: Ring;
   /** The list's Progress in words; null: a bar says it. */
   progress: string | null;
-  /** Where the hours are counted, a line of its own: "2 lessons done, 1 to go". */
+  /** Under the name. Where the hours are counted: "2 lessons done, 1 to go"; of who finished and has lessons again: "Extra lessons" (§135). */
   lessons: string | null;
   /** The same with the hours first, for where the ring has no room to name them, or there is none. */
   hoursAndLessons: string | null;
@@ -257,6 +259,7 @@ export function cardView(student: OverviewStudent, today: string, viewer: Viewer
   if (maybeDone && may && isAdult(student, today)) steps.unshift({ step: 'finish', tone: 'done' });
   const shown = ring(student, program);
   // Nothing is "to go" for somebody who left.
+  const extra = student.extraLessons && lifecycleStatus === 'active' ? EXTRA_LESSONS : null;
   const lessons =
     shown.unit !== 'hours' ? null
     : lifecycleStatus === 'active' ? lessonsLine(student.progress!)
@@ -264,9 +267,9 @@ export function cardView(student: OverviewStudent, today: string, viewer: Viewer
   return {
     name: studentName(student),
     ring: shown,
-    lessons,
-    hoursAndLessons: lessons && `${hoursLine(student.progress!)}, ${lessons[0].toLowerCase()}${lessons.slice(1)}`,
-    progress: !student.progress ? shown.spoken : student.progress.track === 'lessons' ? lessonsDone(student.progress.lessonsCompleted ?? 0) : null,
+    lessons: lessons ?? extra,
+    hoursAndLessons: extra ?? (lessons && `${hoursLine(student.progress!)}, ${lessons[0].toLowerCase()}${lessons.slice(1)}`),
+    progress: extra ?? (!student.progress ? shown.spoken : student.progress.track === 'lessons' ? lessonsDone(student.progress.lessonsCompleted ?? 0) : null),
     line,
     money: viewer.canSeeMoney && !(lifecycleStatus === 'dropped' && student.closeOut) ? money(student) : null,
     steps,
@@ -276,7 +279,8 @@ export function cardView(student: OverviewStudent, today: string, viewer: Viewer
 }
 
 /** "Behind the wheel and driver education"; null without a program. */
-export function programWords({ activeEnrollment, deEnrollment }: Pick<Student, 'activeEnrollment' | 'deEnrollment'>): string | null {
+export function programWords({ activeEnrollment, deEnrollment, extraLessons }: Pick<Student, 'activeEnrollment' | 'deEnrollment' | 'extraLessons'>): string | null {
+  if (extraLessons) return deEnrollment && !deEnrollment.completed ? 'Extra lessons and driver education' : EXTRA_LESSONS;
   if (activeEnrollment && deEnrollment) return 'Behind the wheel and driver education';
   return activeEnrollment ? 'Behind the wheel' : deEnrollment ? 'Driver education' : null;
 }
@@ -371,6 +375,8 @@ export function nameLabel(student: OverviewStudent, viewer: Viewer, today: strin
   if (lifecycleStatus === 'archived') return { words: 'Archived', tone: 'neutral' };
   if (lifecycleStatus === 'dropped') return { words: closeOut ? `Dropped ${dayWords(closeOut.closedOnDate, today)}` : 'Dropped', tone: 'warning' };
   if (lifecycleStatus === 'completed') return { words: deEnrollment?.awaitingCertificate ? 'Completed, awaiting certificate' : 'Completed', tone: 'success' };
+  // They finished: nothing is to go, to book or to finish behind the wheel (§135).
+  if (student.extraLessons) return { words: EXTRA_LESSONS, tone: 'accent' };
   if (reason?.code === 'suspended' || reason?.code === 'inactive') return { words: reasonWords(reason, today), tone: 'warning' };
   // A lesson to mark comes before that reason, and takes its place in the answer.
   const paused = nextStep === 'mark' && pausedProgram(student);
@@ -388,7 +394,7 @@ export function nameLabel(student: OverviewStudent, viewer: Viewer, today: strin
 export function nameSpoken(student: OverviewStudent, view: CardView, label: NameLabel | null, today: string): string {
   // "Program completed" and "No program" are what the label says.
   const counted = view.ring.check || (!student.progress && !student.deEnrollment) ? null : view.ring.spoken;
-  const lessons = view.lessons && lessonsDone(student.progress?.lessonsCompleted ?? 0, student.progress?.hoursElsewhere);
+  const lessons = view.ring.unit === 'hours' && lessonsDone(student.progress?.lessonsCompleted ?? 0, student.progress?.hoursElsewhere);
   const [first, ...rest] = [ageWords(student, today) ?? NO_BIRTH_DATE, counted, lessons, label?.words].filter((w): w is string => Boolean(w));
   return `${[first, ...rest.map(small)].join(', ')}.`;
 }
@@ -399,7 +405,7 @@ export function nameSpoken(student: OverviewStudent, view: CardView, label: Name
  * null: no lessons are counted now, or an adult has none yet, which the card says itself.
  */
 export const lessonsCounted = (student: OverviewStudent, view: CardView): string | null =>
-  view.lessons ?? (student.progress?.track === 'lessons' && student.progress.lessonsCompleted ? lessonsDone(student.progress.lessonsCompleted) : null);
+  (student.extraLessons ? null : view.lessons) ?? (student.progress?.track === 'lessons' && student.progress.lessonsCompleted ? lessonsDone(student.progress.lessonsCompleted) : null);
 
 /** The number of the next lesson to book, and the hours that aren't booked yet; null when there are none, or none are counted. */
 export function lessonToBook({ progress, activeEnrollment, lifecycleStatus, scheduledDrivingLessons }: OverviewStudent): { number: number; hours: number } | null {

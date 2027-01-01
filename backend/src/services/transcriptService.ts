@@ -19,6 +19,7 @@ import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone, formatInTenantZone } from '../utils/tenantTime';
 import { requireDateOfBirth } from '../utils/dobRequired';
 import { countsAsDriving } from '../utils/drivingLessons';
+import { EXTRA_ENDS_ITSELF, refuseExtra } from './extraLessons';
 import { loadOtherSchoolHours } from './otherSchoolHoursReads';
 import type { Lesson, ProofKind } from '../types';
 
@@ -51,6 +52,7 @@ export const generateWithdrawalTranscript = async (
   if (enrollment.program_type !== 'driver_training') {
     throw new AppError('A training-received transcript is only available for driver_training enrollments', 400);
   }
+  refuseExtra({ isExtra: enrollment.is_extra }, EXTRA_ENDS_ITSELF);
   if (enrollment.completed) {
     throw new AppError('A completed enrollment does not need a training-received transcript - see its certificate instead', 400);
   }

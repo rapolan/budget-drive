@@ -50,7 +50,7 @@
  */
 
 import { query } from '../config/database';
-import { computeBalance, computePaymentSummary, loadEnrollmentBalances, poolQueryable, round2 } from './balanceService';
+import { balancesOf, computeBalance, computePaymentSummary, loadEnrollmentBalances, poolQueryable, round2, type ProgramMoney } from './balanceService';
 import { priceOfNewLesson } from './lessonPrice';
 
 export interface PaymentStatusResult {
@@ -145,13 +145,20 @@ export async function checkPaymentStatus(
   count?: number
 ): Promise<LessonPaymentNumbers | SeveralPaymentNumbers> {
   const enrollmentResult = await query(
-    `SELECT student_id, total_cost, payment_arrangement_set_at FROM enrollments WHERE id = $1 AND tenant_id = $2`,
+    `SELECT student_id, total_cost, payment_arrangement_set_at, program_type, completed, is_extra,
+            EXISTS (SELECT 1 FROM enrollments x WHERE x.student_id = enrollments.student_id AND x.tenant_id = $2 AND x.is_extra) AS has_extra
+       FROM enrollments WHERE id = $1 AND tenant_id = $2`,
     [enrollmentId, tenantId]
   );
   if (enrollmentResult.rows.length === 0) {
     throw new Error('Enrollment not found');
   }
   const enrollmentRow = enrollmentResult.rows[0];
+  // Finished behind the wheel, and not one of extra lessons: the booking will make those (§135).
+  const startsExtra = enrollmentRow.program_type === 'driver_training' && enrollmentRow.completed === true && !enrollmentRow.is_extra;
+  if (startsExtra || enrollmentRow.has_extra) {
+    return statusWithExtra(tenantId, enrollmentId, { ...enrollmentRow, startsExtra }, lessonCost, count);
+  }
 
   const lessonsResult = await query(
     `SELECT status, cost FROM lessons WHERE tenant_id = $1 AND enrollment_id = $2`,
@@ -192,5 +199,51 @@ export async function checkPaymentStatus(
     dueForLesson: Math.min(priceOfThese, owedAfter),
     creditAbove: computePaymentSummary({ totalCost }, booked, netPaid, 0).outstandingBalance ?? 0,
     ...(count !== undefined && { count, dueForFirst: Math.min(price, owedWith([...lessons, these[0]])) }),
+  };
+}
+
+/**
+ * The same numbers for a student with extra lessons (§135). `enrollmentId` is the
+ * program the lessons go to, or the finished one when the booking will make a new
+ * one for them (startsExtra). Credit of the student's other programs pays for extra
+ * lessons (balanceService.balancesOf), so all of them are read.
+ */
+async function statusWithExtra(
+  tenantId: string,
+  enrollmentId: string,
+  row: { student_id: string; total_cost: string | null; startsExtra: boolean; payment_arrangement_set_at: Date | string | null },
+  lessonCost: number,
+  count: number | undefined
+): Promise<LessonPaymentNumbers | SeveralPaymentNumbers> {
+  const now: ProgramMoney[] = [...(await loadEnrollmentBalances(tenantId, { studentId: row.student_id })).values()].map(
+    ({ enrollmentId: id, studentId, isExtra, totalCost, summary }) => ({
+      id, studentId, isExtra, totalCost, totalPaid: summary.totalPaid, writtenOff: summary.writtenOff,
+    })
+  );
+  const these: ProgramMoney = (row.startsExtra ? undefined : now.find((p) => p.id === enrollmentId)) ?? {
+    id: 'new', studentId: row.student_id, isExtra: true, totalCost: 0, totalPaid: 0, writtenOff: 0,
+  };
+  const others = now.filter((p) => p !== these);
+  const owedWith = (added: number, writtenOff = these.writtenOff) =>
+    balancesOf([...others, { ...these, writtenOff, totalCost: round2((these.totalCost ?? 0) + (row.total_cost === null || row.startsExtra ? added : 0)) }]).get(these.id)!.summary.outstandingBalance ?? 0;
+
+  const lessonPrice = await priceOfNewLesson(tenantId, row.student_id, lessonCost, poolQueryable);
+  const price = round2(lessonPrice.price);
+  const priceOfThese = round2(price * (count ?? 1));
+  const today = balancesOf([...others, { ...these, totalCost: these.totalCost ?? 0 }]);
+  const usable = [these, ...others].filter((p) => p === these || p.isExtra || these.isExtra);
+  const credit = round2(usable.reduce((sum, p) => sum + (today.get(p.id)!.summary.creditBalance ?? 0), 0));
+  const owedAfter = owedWith(priceOfThese);
+  const hasPaymentArrangement = !row.startsExtra && !!row.payment_arrangement_set_at;
+  return {
+    covered: hasPaymentArrangement || credit >= priceOfThese,
+    hasPaymentArrangement,
+    price,
+    discount: round2(lessonPrice.discount ?? 0),
+    credit,
+    owedAfter,
+    dueForLesson: Math.min(priceOfThese, owedAfter),
+    creditAbove: owedWith(priceOfThese, 0),
+    ...(count !== undefined && { count, dueForFirst: Math.min(price, owedWith(price)) }),
   };
 }

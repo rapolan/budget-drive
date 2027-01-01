@@ -36,7 +36,7 @@ export const dismissAlert = asyncHandler(async (req: Request, res: Response) => 
   const tenantId = getTenantId(req);
   const { notificationId } = req.params;
 
-  await notificationService.dismissNotification(notificationId, tenantId);
+  await notificationService.dismissNotification(notificationId, tenantId, req.user?.userId);
 
   res.json({
     success: true,

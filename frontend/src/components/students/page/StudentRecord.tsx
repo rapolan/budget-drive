@@ -186,11 +186,11 @@ function shortAnswers(student: OverviewStudent, parts: StudentParts, today: stri
     Lessons: {
       said: words(parts.lessons, (lessons) => {
         // The drives, like the ring above it (§121).
-        const of = (status: Lesson['status'], word: string) => {
-          const n = lessons.filter((l) => l.status === status && !notCounted(l)).length;
-          return n > 0 && `${n} ${word}`;
+        const of = (status: Lesson['status'], word: string, extra = false) => {
+          const n = lessons.filter((l) => l.status === status && !notCounted(l) && Boolean(l.isExtra) === extra).length;
+          return n > 0 && `${n} ${extra ? 'extra ' : ''}${word}`;
         };
-        return [of('completed', 'done'), of('scheduled', 'booked')].filter(Boolean).join(', ') || 'None yet';
+        return [of('completed', 'done'), of('completed', 'done', true), of('scheduled', 'booked'), of('scheduled', 'booked', true)].filter(Boolean).join(', ') || 'None yet';
       }),
     },
     Payments: { said: words(parts.payments, (payments) => (lastPaidWords(payments, today) ? `Last ${lastPaidWords(payments, today)}` : 'None yet')) },
@@ -280,7 +280,7 @@ const Loaded: React.FC<Pick<StudentRecordProps, 'back' | 'beside' | 'onDeleted'>
   const finish = () => forms.step(student, 'finish');
   const main = mayFinish ? { words: FINISH, run: finish } : { words: 'Book a lesson', run: book };
 
-  const menu = forms.menuFor(student, view, { mayArchive: !archived && Boolean(parts.enrollments.data?.some((e) => e.completed)), onBook: mayFinish ? book : undefined });
+  const menu = forms.menuFor(student, view, { mayArchive: !archived && !student.extraLessons && Boolean(parts.enrollments.data?.some((e) => e.completed)), onBook: mayFinish ? book : undefined });
 
   const common = { student, parts, today };
   const bodies: Record<PartName, React.ReactNode> = {

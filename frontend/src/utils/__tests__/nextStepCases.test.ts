@@ -21,7 +21,9 @@ interface Case {
   /** Hours at another school (§123). */
   elsewhere?: number;
   /** `over`: of today, and its end time has passed. */
-  lessons: { day: number; status: Lesson['status']; over?: boolean }[];
+  /** They finished, and have extra lessons now (§135). */
+  extra?: boolean;
+  lessons: { day: number; status: Lesson['status']; over?: boolean; extra?: boolean }[];
   noShowAlert: boolean;
   status: string;
   /** In "Follow up" too, although another step comes first. */
@@ -37,8 +39,8 @@ const TIME = '12:00';
 const REQUIRED = 6; // hours; each lesson is 2
 
 function build(c: Case) {
-  const lessons = c.lessons.map((l, i) => ({ id: `l${i}`, studentId: 's', date: day(l.day), ...(l.day === 0 && !l.over ? { startTime: '13:00:00', endTime: '15:00:00' } : { startTime: '09:00:00', endTime: '11:00:00' }), status: l.status }) as unknown as Lesson);
-  const done = c.lessons.filter((l) => l.status === 'completed').length;
+  const lessons = c.lessons.map((l, i) => ({ id: `l${i}`, studentId: 's', date: day(l.day), ...(l.day === 0 && !l.over ? { startTime: '13:00:00', endTime: '15:00:00' } : { startTime: '09:00:00', endTime: '11:00:00' }), status: l.status, enrollmentId: l.extra ? 'x' : 'e', isExtra: Boolean(l.extra) }) as unknown as Lesson);
+  const done = c.lessons.filter((l) => l.status === 'completed' && !l.extra).length;
   const adult = c.birth === 'adult';
   const activeEnrollment = c.btw && ({ id: 'e', status: c.btw.status, completed: c.btw.completed, enrollmentDate: day(c.btw.enrolledDay) } as unknown as ActiveEnrollmentSummary);
   const deEnrollment = c.de && ({
@@ -49,10 +51,12 @@ function build(c: Case) {
     id: 's',
     lifecycleStatus: 'active',
     activeEnrollment,
+    extraLessons: c.extra ? { enrollmentId: 'x' } : null,
     deEnrollment,
     learnerPermitExpiration: c.permitDay === null ? null : day(c.permitDay),
     lastContactedAt: c.contactedDaysAgo === null ? null : new Date(NOW.getTime() - c.contactedDaysAgo * 24 * 60 * 60 * 1000),
-    progress: activeEnrollment && {
+    // The finished program's stays as it was: extra lessons never change it.
+    progress: c.extra ? { track: 'completed', percentComplete: 100 } : activeEnrollment && {
       track: adult ? 'lessons' : 'hours', lessonsCompleted: done,
       percentComplete: adult ? 100 : Math.min(100, Math.round(((done * 2 + (c.elsewhere ?? 0)) / REQUIRED) * 100)),
     },
@@ -86,6 +90,7 @@ describe('the shared table of next-step cases', () => {
       expect(isReadyToMarkComplete(student, lessons)).toBe(true);
       expect({ displayStatus, why, actionRequired }).toEqual({ displayStatus: 'All hours done', why: 'Mark the program complete', actionRequired: undefined });
     }
+    if (c.extra) expect({ displayStatus, mayFinish: isReadyToMarkComplete(student, lessons) }).toEqual({ displayStatus: status === 'to_mark' ? 'Lesson to mark' : 'Extra lessons', mayFinish: false });
     if (reason === 'class_done') expect(isReadyToMarkDeComplete(student.deEnrollment)).toBe(true);
   });
 });

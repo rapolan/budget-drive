@@ -11,10 +11,10 @@ import { Choice, FIELD, LINK, WRAP } from './parts';
 
 /** What is looked at before a lesson is booked or moved, and what is said after (§117). */
 
-/** It only says so. Nothing is stopped by it. */
-export const PermitWarning: React.FC<{ warning: { bold: string; rest: string } | null; testId?: string }> = ({ warning, testId }) =>
+/** It only says so. Nothing is stopped by it. `calm`: nothing is the matter either, so it is blue (§135). */
+export const PermitWarning: React.FC<{ warning: { bold: string; rest: string } | null; testId?: string; calm?: boolean }> = ({ warning, testId, calm }) =>
   warning && (
-    <p data-testid={testId} className={`rounded-[18px] bg-status-warning-bg px-4 py-3 text-[15px] leading-5 text-status-warning-text low:py-2 ${WRAP}`}>
+    <p data-testid={testId} className={`rounded-[18px] px-4 py-3 text-[15px] leading-5 low:py-2 ${calm ? 'bg-accent-soft text-tx-primary' : 'bg-status-warning-bg text-status-warning-text'} ${WRAP}`}>
       <strong className="font-semibold">{warning.bold}</strong>{warning.rest}
     </p>
   );

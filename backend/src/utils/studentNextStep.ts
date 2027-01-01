@@ -64,6 +64,12 @@ export interface NextStepFacts {
   /** The behind-the-wheel program shown for the student, or null. */
   btw: { status: string; completed: boolean; enrollmentDate: string; hoursDone: boolean } | null;
   de: { status: string; completed: boolean; allDaysAttended: boolean } | null;
+  /**
+   * Extra lessons after finishing behind the wheel are going on (§135). `btw` is
+   * the finished program then, so nothing is left to book or to finish of it, and
+   * nobody is called for a gap: only Mark, Call (an open no-show follow-up) and Pay.
+   */
+  extra: boolean;
   lessons: LessonFacts;
   /** From the shared balance (student.balance), never worked out here. */
   owed: number;
@@ -104,7 +110,7 @@ const allHoursDone = ({ btw, lessons }: NextStepFacts): boolean => isActive(btw)
 
 function quietReason(facts: NextStepFacts): StudentNextStepReason | null {
   const { btw, de, lessons, today } = facts;
-  const paused = isPaused(btw) ? btw : !isActive(btw) && isPaused(de) ? de : null;
+  const paused = isPaused(btw) ? btw : !isActive(btw) && !facts.extra && isPaused(de) ? de : null;
   if (paused) return { code: paused.status === 'suspended' ? 'suspended' : 'inactive' };
   // The days since a lesson mean nothing while another one waits to be marked.
   if (lessons.toMark) return null;
@@ -150,6 +156,7 @@ function followUp(facts: NextStepFacts): Dated | null {
 }
 
 function missing(facts: NextStepFacts): StudentNextStepReason | null {
+  if (facts.extra && !isActive(facts.de)) return null;
   if (!facts.hasBirthDate) return { code: 'no_birth_date' };
   if (facts.needsGuardian) return { code: 'no_guardian' };
   if (!facts.btw && !facts.de) return { code: 'no_program' };

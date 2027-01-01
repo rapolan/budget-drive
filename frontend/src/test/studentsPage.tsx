@@ -62,6 +62,15 @@ export const btw = (done: number, planned: number, track: 'hours' | 'lessons' = 
   progress: progress(done, planned, track, booked),
   activeEnrollment: { id: 'btw-1', programType: 'driver_training', status: 'active', enrollmentDate: '2026-12-01', completed: false, completionReason: null, withdrawnReason: null },
 });
+/** Finished behind the wheel (§135): what the server says of them, and that a new lesson is an extra one. */
+export const finished = (over: Record<string, unknown> = {}) => ({
+  lifecycleStatus: 'completed', group: null, progress: { track: 'completed', displayLabel: 'Completed', percentComplete: 100, needsDateOfBirth: false },
+  activeEnrollment: { ...btw(3, 3).activeEnrollment, status: 'completed', completed: true }, closeOutAvailable: false,
+  extraLessons: null, lessonBooking: { extra: true, enrollmentId: 'btw-1', reason: null }, ...over,
+});
+/** The same, while extra lessons are running. */
+export const extraRunning = (over: Record<string, unknown> = {}) =>
+  finished({ lifecycleStatus: 'active', group: 'track', extraLessons: { enrollmentId: 'btw-x' }, lessonBooking: { extra: true, enrollmentId: 'btw-x', reason: null }, ...over });
 export const classroom = (days: number) => ({
   progress: undefined,
   activeEnrollment: null,

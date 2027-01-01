@@ -48,6 +48,7 @@ export interface InstructorEnrollmentView {
   status: string;
   assignedInstructorId: string | null;
   progress: StudentProgress | null; // training progress - no money in it
+  isExtra: boolean;
 }
 
 export interface InstructorStudentView {
@@ -64,6 +65,8 @@ export interface InstructorStudentView {
   progress: StudentProgress | null;
   activeEnrollment: { id: string; programType: string; status: string } | null;
   enrollments: InstructorEnrollmentView[];
+  /** They finished and have extra lessons now (§135). */
+  extraLessons: boolean;
   /** Of a past student only this instructor's own. */
   lastLessonNote: { date: string; note: string } | null;
   /** YYYY-MM-DD of the last driving lesson this instructor taught them. */
@@ -150,6 +153,7 @@ export function studentForInstructor(
         }
       : null,
     enrollments: (student.enrollments ?? []).map(enrollmentForInstructor),
+    extraLessons: !!student.extraLessons,
     lastLessonNote:
       lastLesson && lastLesson.instructorNote
         ? { date: lastLesson.date, note: lastLesson.instructorNote }
@@ -166,6 +170,7 @@ export function enrollmentForInstructor(enrollment: {
   status: string;
   assignedInstructorId: string | null;
   progress?: StudentProgress;
+  isExtra?: boolean;
 }): InstructorEnrollmentView {
   return {
     id: enrollment.id,
@@ -174,6 +179,7 @@ export function enrollmentForInstructor(enrollment: {
     status: enrollment.status,
     assignedInstructorId: enrollment.assignedInstructorId,
     progress: enrollment.progress ?? null,
+    isExtra: enrollment.isExtra === true,
   };
 }
 

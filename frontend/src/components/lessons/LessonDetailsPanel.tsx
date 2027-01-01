@@ -7,7 +7,7 @@ import { getConflictMessage } from '@/utils/conflictMessages';
 import { OPEN_TIMES_KEY } from '@/hooks/useOpenTimes';
 import { cancelReasonLabel } from '@/utils/cancelReasons';
 import { hoursLine } from '@/utils/drivingHours';
-import { notCounted, olderKind } from '@/utils/lessonKind';
+import { EXTRA_LESSON, notCounted, olderKind } from '@/utils/lessonKind';
 import { format12Hour, parseLocalDate } from '@/utils/timeFormat';
 import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
 import { Skeleton } from '@/components/common/Skeleton';
@@ -339,20 +339,23 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
           {adminOpen && (
             <div className="px-4 pb-4 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="mb-1.5 flex items-center gap-2 text-[15px] font-semibold text-tx-primary">
-                    Lesson Number
-                  </label>
-                  <input
-                    type="number"
-                    name="lessonNumber"
-                    value={fields.lessonNumber ?? ''}
-                    onChange={handleChange}
-                    min="1"
-                    autoComplete="off"
-                    className={WINDOW_FIELD}
-                  />
-                </div>
+                {/* An extra lesson is none of the planned ones (§135). */}
+                {!lesson.isExtra && (
+                  <div>
+                    <label className="mb-1.5 flex items-center gap-2 text-[15px] font-semibold text-tx-primary">
+                      Lesson Number
+                    </label>
+                    <input
+                      type="number"
+                      name="lessonNumber"
+                      value={fields.lessonNumber ?? ''}
+                      onChange={handleChange}
+                      min="1"
+                      autoComplete="off"
+                      className={WINDOW_FIELD}
+                    />
+                  </div>
+                )}
                 <div>
                   <label className="mb-1.5 flex items-center gap-2 text-[15px] font-semibold text-tx-primary">
                     <span className="text-primary">$</span>
@@ -440,7 +443,8 @@ export const LessonDetailsPanel: React.FC<LessonDetailsPanelProps> = ({
   // set and within M: "Lesson 4 of 3" would read as a mistake, and an older lesson that isn't
   // a drive is none of the M (§121). Where hours are counted (§122) it says the hours.
   const place =
-    progress?.lessonsCompleted != null && progress?.lessonsRequired != null
+    lesson.isExtra ? EXTRA_LESSON
+    : progress?.lessonsCompleted != null && progress?.lessonsRequired != null
       ? lesson.lessonNumber != null
         ? lesson.lessonNumber <= progress.lessonsRequired && !notCounted(lesson)
           ? `Lesson ${lesson.lessonNumber} of ${progress.lessonsRequired}`

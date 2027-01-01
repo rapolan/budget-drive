@@ -74,6 +74,11 @@ export type AuditAction =
   // A completed or withdrawn program made active again (§11): the status before
   // and after, and the completion date that was cleared. Never the reason.
   | 'enrollment.reopened'
+  // Extra lessons after finishing (§135): the app's own start, end and "again",
+  // by whoever made the change that led to it.
+  | 'enrollment.extra_started'
+  | 'enrollment.extra_ended'
+  | 'enrollment.extra_running_again'
   // Hours from another school (§123), with the whole entry.
   | 'other_school_hours.added'
   | 'other_school_hours.removed';

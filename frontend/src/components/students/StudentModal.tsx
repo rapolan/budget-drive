@@ -41,7 +41,7 @@ import { useFormDialog } from '@/hooks/useFormDialog';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import { shortHours } from '@/utils/drivingHours';
 import { isReadyToMarkComplete } from '@/utils/studentActionEligibility';
-import { getNeedsAttentionReasons } from '@/utils/studentStatus';
+import { EXTRA_LESSONS, getNeedsAttentionReasons } from '@/utils/studentStatus';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { refreshFeeViews } from '@/utils/refreshFeeViews';
 import { feeWithOwner } from '@/utils/lessonFees';
@@ -256,7 +256,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   });
   const enrollments = enrollmentsData?.data ?? [];
   const driverTrainingEnrollment = enrollments.find(
-    e => e.programType === 'driver_training' && e.status === 'active'
+    e => e.programType === 'driver_training' && e.status === 'active' && !e.isExtra
   );
 
   // "Enroll in BTW" eligibility (item 5) - hasCompletedInternalDe only
@@ -1502,6 +1502,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
           {(headerLifecycle || showBalanceChip || attentionReasons.length > 0) && (
             <div className="flex flex-wrap items-center gap-1.5">
               <LifecycleStatusChip status={headerLifecycle} />
+              {headerStudent?.extraLessons && <StatusLabel tone="accent">{EXTRA_LESSONS}</StatusLabel>}
               {showBalanceChip && (
                 <BalanceChip balance={headerStudent?.balance} lifecycleStatus={headerLifecycle} onOpen={openBalanceBox} />
               )}
@@ -2987,7 +2988,8 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   own trigger fires. Hold active keeps a known returner off
                   that worklist, with no auto-expiry - reviewed on the
                   Archive page's Held tab instead of a silent timer. */}
-              {!student.archivedAt && enrollments.some((e) => e.completed) && (
+              {/* Not while extra lessons are running (§135); a hold can always be taken off. */}
+              {!student.archivedAt && enrollments.some((e) => e.completed) && (!headerStudent?.extraLessons || student.archiveHeld) && (
                 <div className="border-t border-edge pt-4 space-y-3">
                   <p className="text-sm font-semibold text-tx-secondary">Archive</p>
 

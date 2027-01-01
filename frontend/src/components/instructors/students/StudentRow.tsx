@@ -18,7 +18,7 @@ interface StudentRowProps {
 
 /** One student in the list. The whole card opens them; Call is a button of its own on it. */
 export const StudentRow: React.FC<StudentRowProps> = ({ student, past, next, open, state, onOpen }) => {
-  const { ring, line } = progressWords(student.progress, past);
+  const { ring, line } = progressWords(student, past);
   return (
     <li className={`page-card flex flex-wrap items-center gap-x-3.5 gap-y-2 py-3 pl-3.5 pr-3 ${open ? 'shadow-[0_0_0_2px_var(--color-primary)]' : ''}`}>
       <ProgressRing ring={ring} />

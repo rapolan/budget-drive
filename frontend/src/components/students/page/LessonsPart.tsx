@@ -8,7 +8,7 @@ import type { Lesson, OtherSchoolHours } from '@/types';
 import { cancelReasonLabel } from '@/utils/cancelReasons';
 import { hoursWords } from '@/utils/drivingHours';
 import { entriesOf, proofOf, whereWords } from '@/utils/hoursElsewhere';
-import { notCounted, olderKind } from '@/utils/lessonKind';
+import { EXTRA_LESSON, notCounted, olderKind } from '@/utils/lessonKind';
 import { canReschedule } from '@/utils/lessonsCalendar';
 import { lessonToBook, whenWords } from '@/utils/studentCards';
 import { pickupWords } from '@/utils/studentPickupAddress';
@@ -59,7 +59,7 @@ export const LessonsPart: React.FC<LessonsPartProps> = ({ student, parts, clock,
   const row = (lesson: Lesson, number: number | null) => {
     const { status } = lesson;
     const over = isOver(lesson);
-    const what = join(parts.instructorName(lesson), formatDuration(lesson.duration), olderKind(lesson.lessonType)?.toLowerCase(), status === 'scheduled' && pickupWords(lesson, student));
+    const what = join(parts.instructorName(lesson), formatDuration(lesson.duration), olderKind(lesson.lessonType)?.toLowerCase(), lesson.isExtra && EXTRA_LESSON.toLowerCase(), status === 'scheduled' && pickupWords(lesson, student));
     const became =
       status === 'cancelled' ? join('Cancelled', cancelReasonLabel(lesson.cancelReason))
       : status === 'no_show' ? 'No-show'

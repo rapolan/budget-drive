@@ -17,6 +17,7 @@ import type { Queryable } from './balanceService';
 import { withTransaction } from './bookingLocks';
 import { queueStudentCalendarResync } from './googleCalendarSyncService';
 import { loadOtherSchoolHours } from './otherSchoolHoursReads';
+import { EXTRA_HAS_NO_HOURS, refuseExtra } from './extraLessons';
 import { lockProgram } from './programRecords';
 import { progressTrackOf } from './studentProgressService';
 import { getTenantSettings } from './tenantService';
@@ -31,6 +32,7 @@ async function lockActiveProgram(db: Queryable, tenantId: string, enrollmentId: 
   const locked = await lockProgram(db, tenantId, enrollmentId);
   if (!locked) throw new AppError('Enrollment not found', 404);
   const { student, enrollment } = locked;
+  refuseExtra(enrollment, EXTRA_HAS_NO_HOURS);
   if (enrollment.programType !== 'driver_training') {
     throw new AppError('Hours from another school are only for a behind-the-wheel program.', 400);
   }

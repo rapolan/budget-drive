@@ -12,6 +12,7 @@ import { proofOf } from '@/utils/hoursElsewhere';
 import { getPaymentMethodLabel } from '@/utils/paymentMethods';
 import { digits, guardianName, primaryFirst, relation } from '@/utils/people';
 import { completedWords, dayWords, dollars, studentName } from '@/utils/studentCards';
+import { EXTRA_LESSONS } from '@/utils/studentStatus';
 import { homeAddress, ownPickupAddress } from '@/utils/studentPickupAddress';
 import { toDateOnlyString } from '@/utils/timeFormat';
 import { needsTurning18Alert } from '@/utils/turning18';
@@ -150,10 +151,12 @@ export const ContactPart: React.FC<Omit<PartProps, 'today'> & { replace: boolean
 // ---- Permit and DMV ----------------------------------------------------------------
 
 const PROGRAM = { driver_training: 'Behind the wheel', driver_education: 'Driver education' } as const;
+/** What the card of a program is called; extra lessons by their own name (§135). */
+const programName = (e: Enrollment) => (e.isExtra ? EXTRA_LESSONS : PROGRAM[e.programType]);
 const certificateWords = (e: Enrollment, certificate: Certificate | undefined): string | null =>
   certificate
     ? `${certificate.serialNumber}, ${certificate.status === 'void' ? 'void' : `issued ${fullDay(certificate.issueDate)}`}`
-    : e.completed && e.wasMinorAtCompletion
+    : e.completed && !e.isExtra && e.wasMinorAtCompletion
       ? 'Awaiting certificate'
       : null;
 
@@ -239,7 +242,7 @@ export const ProgramsPart: React.FC<PartProps & { onChoose?: () => void; onAdd?:
               return (
                 <li key={e.id} className="py-2.5 text-sm leading-[19px] text-tx-secondary first:pt-1">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                    <Heading level={3} className="text-[15px] font-semibold leading-5 text-tx-primary">{PROGRAM[e.programType]}</Heading>
+                    <Heading level={3} className="text-[15px] font-semibold leading-5 text-tx-primary">{programName(e)}</Heading>
                     <span className={state.startsWith('Completed') ? 'font-semibold text-status-success-text' : 'text-tx-primary'}>{state}</span>
                   </div>
                   {more.map((words) => <p key={words} className="break-words [overflow-wrap:anywhere]">{words}</p>)}

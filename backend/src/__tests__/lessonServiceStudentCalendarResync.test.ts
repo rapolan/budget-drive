@@ -8,6 +8,7 @@ import { mockQuery, resetMockQuery, queryResult, mockGetClient, mockClientQuery,
  */
 
 vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockGetClient }));
+vi.mock('../services/extraLessons', () => import('./mocks/noExtraLessons'));
 
 const mockValidateLessonBooking = vi.fn();
 vi.mock('../services/schedulingService', () => ({

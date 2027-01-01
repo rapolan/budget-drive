@@ -18,6 +18,7 @@ import { getTenantSettings } from './tenantService';
 import { isLockedPayment, PAYMENT_LOCKED_MESSAGE } from '../utils/paymentLock';
 import { PAYMENTS_NEWEST_FIRST_SQL } from '../utils/paymentOrder';
 import { resolveTenantTimezone, tenantToday } from '../utils/tenantTime';
+import { holdStudentOf, settleExtraLessons } from './extraLessons';
 import { withTransactionAndAfter, type AfterCommit, type OpenTransaction } from './transaction';
 
 const logger = createLogger('PaymentService');
@@ -408,7 +409,8 @@ export async function getPaymentQuickAmounts(tenantId: string, studentId: string
 
   // A write-off forgives the oldest debt first, exactly like a payment, so
   // the chips never ask for money that was written off.
-  let pool = netPaid + (balance?.summary.writtenOff ?? 0);
+  // Credit from the finished program pays for extra lessons too (§135).
+  let pool = netPaid + (balance?.summary.writtenOff ?? 0) + (balance?.creditShared ?? 0);
   let completedUncoveredAmount = 0;
   let completedUncoveredCount = 0;
   for (const lesson of completedLessons) {
@@ -539,8 +541,9 @@ const insertPayment = async (
 
   try {
     // Validate that student belongs to tenant
+    // (and hold them: this payment may be what ends their extra lessons, §135)
     const studentCheck = await dbQuery(
-      'SELECT id FROM students WHERE id = $1 AND tenant_id = $2',
+      'SELECT id FROM students WHERE id = $1 AND tenant_id = $2 FOR NO KEY UPDATE',
       [data.studentId, tenantId]
     );
     if (studentCheck.rows.length === 0) {
@@ -617,6 +620,7 @@ const insertPayment = async (
 
     const { payment, row } = toAudited(result.rows[0]);
     await logPaymentRecorded(db, tenantId, userId, row);
+    await settleExtraLessons(db, tenantId, data.studentId, userId);
     logger.info('Successfully created payment', {
       tenantId,
       paymentId: payment.id,
@@ -730,6 +734,7 @@ export const updatePayment = async (
     // Read with the row locked, so nobody can confirm the payment between the
     // check and the save. The database refuses it too (migration 019).
     return await withTransactionAndAfter(async ({ db }) => {
+      const studentId = await holdStudentOf(db, tenantId, 'payment', id);
       const before = await lockPayment(db, id, tenantId);
       const lockedFieldRequested = IMMUTABLE_ONCE_CONFIRMED_FIELDS.some((field) => data[field] !== undefined);
       if (lockedFieldRequested && isLockedPayment(before.status)) {
@@ -755,6 +760,7 @@ export const updatePayment = async (
       );
       const { payment, row } = toAudited(result.rows[0]);
       await logPaymentChanged(db, tenantId, userId, before, row);
+      await settleExtraLessons(db, tenantId, studentId, userId);
 
       logger.info('Payment updated successfully', {
         tenantId,
@@ -786,6 +792,7 @@ export const markPaymentAsReceived = async (
   });
 
   return withTransactionAndAfter(async ({ db }) => {
+    const studentId = await holdStudentOf(db, tenantId, 'payment', id);
     const before = await lockPayment(db, id, tenantId);
     if (before.status !== 'pending') {
       throw new AppError(
@@ -805,6 +812,7 @@ export const markPaymentAsReceived = async (
     );
     const { payment, row } = toAudited(result.rows[0]);
     await logPaymentChanged(db, tenantId, userId, before, row);
+    await settleExtraLessons(db, tenantId, studentId, userId);
 
     logger.info('Payment marked as received successfully', {
       tenantId,

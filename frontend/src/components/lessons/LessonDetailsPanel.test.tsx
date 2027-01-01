@@ -249,6 +249,30 @@ describe('LessonDetailsPanel - summary content', () => {
     });
   });
 
+  describe('an extra lesson of who finished (§135): that, and no number and no hours', () => {
+    const extra = { ...LESSON, enrollmentId: 'enrollment-x', isExtra: true, lessonNumber: 4 } as Lesson;
+    const finished = () => studentGetByIdMock.mockResolvedValueOnce({ data: { id: 'student-1', fullName: 'Test Student', enrollments: [{ id: 'enrollment-1', progress: { track: 'completed', percentComplete: 100 } }, { id: 'enrollment-x', isExtra: true }] } });
+
+    it('the panel, where the number can\'t be typed either', async () => {
+      finished();
+      renderPanel({ lesson: extra });
+      await waitForLoaded();
+      expect(screen.getByText('Extra lesson')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /More details/ }));
+      expect(document.querySelector('input[name="cost"]')).not.toBeNull();
+      expect(document.querySelector('input[name="lessonNumber"]')).toBeNull();
+      expect(document.body).not.toHaveTextContent(/Lesson 4|hours done| of 6/);
+    });
+
+    it('beside the day calendar, with the check mark', async () => {
+      finished();
+      renderPanel({ lesson: extra, beside: true });
+      await waitForLoaded();
+      expect(screen.getByRole('img', { name: 'Program completed' })).toBeInTheDocument();
+      expect(screen.getByText('Extra lesson, behind the wheel')).toBeInTheDocument();
+    });
+  });
+
   it('hides the Payment cell entirely when paymentStatus is "unknown"', async () => {
     studentGetByIdMock.mockResolvedValueOnce({
       data: {

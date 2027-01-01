@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import { mockQuery, resetMockQuery, queryResult, mockBookingGetClient } from './mocks/database';
 
 vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockBookingGetClient }));
+vi.mock('../services/extraLessons', () => import('./mocks/noExtraLessons'));
 
 vi.mock('../services/treasuryService', () => ({
   default: { createTransaction: vi.fn() },

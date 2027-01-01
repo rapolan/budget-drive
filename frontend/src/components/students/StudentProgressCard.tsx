@@ -6,6 +6,7 @@ import { hoursLine, hoursWords, lessonsLine } from '@/utils/drivingHours';
 import { formatHours } from '@/utils/formatHours';
 import { proofOf, whereWords } from '@/utils/hoursElsewhere';
 import { notCounted } from '@/utils/lessonKind';
+import { EXTRA_LESSONS } from '@/utils/studentStatus';
 
 interface StudentProgressCardProps {
   student: Student;
@@ -24,7 +25,11 @@ export const StudentProgressCard: React.FC<StudentProgressCardProps> = ({ studen
   // driving lessons, not track-gated progress math - kept local. Older lessons
   // that aren't drives (§121) are in the History tab, not here: the boxes must
   // not say 3 under "2 lessons done".
-  const studentLessons = lessons.filter(l => l.studentId === student.id && !notCounted(l));
+  // Extra lessons are none of the finished program's (§135): they have a line of their own.
+  const drives = lessons.filter(l => l.studentId === student.id && !notCounted(l));
+  const studentLessons = drives.filter(l => !l.isExtra);
+  const extra = (status: Lesson['status']) => drives.filter(l => l.isExtra && l.status === status).length;
+  const extraWords = [[extra('completed'), 'done'], [extra('scheduled'), 'booked']].filter(([n]) => n).map(([n, word]) => `${n} ${word}`).join(', ');
   const completedLessons = studentLessons.filter(l => l.status === 'completed').length;
   const totalLessons = studentLessons.length;
   const scheduledLessons = studentLessons.filter(l => l.status === 'scheduled').length;
@@ -123,6 +128,8 @@ export const StudentProgressCard: React.FC<StudentProgressCardProps> = ({ studen
           <div className="text-sm text-tx-secondary mt-1">Total</div>
         </div>
       </div>
+
+      {extraWords && <p className="text-sm text-tx-primary">{EXTRA_LESSONS}: {extraWords}</p>}
 
       {badges && badges.length > 0 && (
         <div>

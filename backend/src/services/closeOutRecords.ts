@@ -8,6 +8,8 @@
 
 import { query } from '../config/database';
 import { StudentCloseOutSummary, StudentLifecycleStatus } from '../types';
+import type { Queryable } from './balanceService';
+import { EXTRA_IS_BOOKED_WRITE_OFF, EXTRA_IS_RUNNING_DROP } from './extraLessons';
 import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone, tenantLocalDateSql } from '../utils/tenantTime';
 
@@ -27,6 +29,11 @@ export interface CloseOutAvailabilityFacts {
   // facts came from closeOutFactsColumnsSql (the Balance box's "money
   // history"); not part of any rule above.
   hasMoneyRecords?: boolean;
+  // Extra lessons after finishing (§135) are going on (also hasActive), another
+  // program is active as well, and an extra lesson is still on the calendar.
+  hasExtraRunning?: boolean;
+  hasOtherActive?: boolean;
+  hasExtraBooked?: boolean;
 }
 
 /**
@@ -40,6 +47,7 @@ export function closeOutUnavailableReasonFor(facts: CloseOutAvailabilityFacts): 
   if (facts.archived) {
     return 'This student is archived. Restore them from the Archive first.';
   }
+  if (facts.hasExtraRunning) return EXTRA_IS_RUNNING_DROP;
   const hasLegacyWithdrawn = !facts.hasCloseOut && facts.hasOpenWithdrawn;
   if (!facts.hasActive && !hasLegacyWithdrawn) {
     // A drop from before the program was reopened and completed no longer counts.
@@ -68,14 +76,17 @@ export function studentLifecycleFor(facts: Omit<CloseOutAvailabilityFacts, 'hasC
 
 /**
  * THE standalone write-off rule (POST /students/:id/write-off): any student
- * who is not active - Dropped or Completed - and not archived. Whether
+ * who is not active - Dropped or Completed - and not archived. Extra lessons
+ * (§135) don't count as active here once none is on the calendar: writing the
+ * rest off is one of the ways they end. Whether
  * anything is owed is checked separately against the live balance.
  */
 export function writeOffUnavailableReasonFor(facts: CloseOutAvailabilityFacts): string | null {
   if (facts.archived) {
     return 'This student is archived. Restore them from the Archive first.';
   }
-  const status = studentLifecycleFor(facts);
+  const status = studentLifecycleFor(facts.hasExtraRunning ? { ...facts, hasActive: facts.hasOtherActive === true } : facts);
+  if (facts.hasExtraBooked && status === 'completed') return EXTRA_IS_BOOKED_WRITE_OFF;
   if (status !== 'dropped' && status !== 'completed') {
     return "Only a dropped or completed student's balance can be written off.";
   }
@@ -108,7 +119,17 @@ export function closeOutFactsColumnsSql(alias = 's'): string {
         OR EXISTS (SELECT 1 FROM balance_write_offs cof_w
                    JOIN enrollments cof_e ON cof_e.id = cof_w.enrollment_id AND cof_e.tenant_id = cof_w.tenant_id
                    WHERE cof_w.tenant_id = ${alias}.tenant_id AND cof_e.student_id = ${alias}.id)
-       ) AS close_out_fact_has_money_records`;
+       ) AS close_out_fact_has_money_records,
+       EXISTS (SELECT 1 FROM enrollments cof_e
+               WHERE cof_e.tenant_id = ${alias}.tenant_id AND cof_e.student_id = ${alias}.id
+                 AND cof_e.status = 'active' AND cof_e.is_extra) AS close_out_fact_has_extra_running,
+       EXISTS (SELECT 1 FROM enrollments cof_e
+               WHERE cof_e.tenant_id = ${alias}.tenant_id AND cof_e.student_id = ${alias}.id
+                 AND cof_e.status = 'active' AND NOT cof_e.is_extra) AS close_out_fact_has_other_active,
+       EXISTS (SELECT 1 FROM lessons cof_l
+               JOIN enrollments cof_e ON cof_e.id = cof_l.enrollment_id AND cof_e.tenant_id = cof_l.tenant_id
+               WHERE cof_l.tenant_id = ${alias}.tenant_id AND cof_e.student_id = ${alias}.id
+                 AND cof_e.is_extra AND cof_l.status = 'scheduled') AS close_out_fact_has_extra_booked`;
 }
 
 /**
@@ -141,6 +162,9 @@ export function closeOutFactsFromRow(row: Record<string, unknown>, archived: boo
     hasCloseOut: row.close_out_fact_has_close_out === true,
     hasCompleted: row.close_out_fact_has_completed === true,
     hasMoneyRecords: row.close_out_fact_has_money_records === true,
+    hasExtraRunning: row.close_out_fact_has_extra_running === true,
+    hasOtherActive: row.close_out_fact_has_other_active === true,
+    hasExtraBooked: row.close_out_fact_has_extra_booked === true,
   };
 }
 
@@ -157,13 +181,32 @@ export function takeCloseOutFacts(student: object): CloseOutAvailabilityFacts {
     hasCloseOut: row.closeOutFactHasCloseOut === true,
     hasCompleted: row.closeOutFactHasCompleted === true,
     hasMoneyRecords: row.closeOutFactHasMoneyRecords === true,
+    hasExtraRunning: row.closeOutFactHasExtraRunning === true,
+    hasOtherActive: row.closeOutFactHasOtherActive === true,
+    hasExtraBooked: row.closeOutFactHasExtraBooked === true,
   };
   delete row.closeOutFactHasActive;
   delete row.closeOutFactHasOpenWithdrawn;
   delete row.closeOutFactHasCloseOut;
   delete row.closeOutFactHasCompleted;
   delete row.closeOutFactHasMoneyRecords;
+  delete row.closeOutFactHasExtraRunning;
+  delete row.closeOutFactHasOtherActive;
+  delete row.closeOutFactHasExtraBooked;
   return facts;
+}
+
+/** The three facts about extra lessons, for who has one student's programs already (raw rows with `is_extra`). */
+export async function extraFactsOf(
+  db: Queryable,
+  tenantId: string,
+  enrollments: Record<string, unknown>[]
+): Promise<Pick<CloseOutAvailabilityFacts, 'hasExtraRunning' | 'hasOtherActive' | 'hasExtraBooked'>> {
+  const active = enrollments.filter((e) => e.status === 'active');
+  const running = active.find((e) => e.is_extra === true);
+  if (!running) return {};
+  const booked = await db.query(`SELECT 1 FROM lessons WHERE enrollment_id = $1 AND tenant_id = $2 AND status = 'scheduled' LIMIT 1`, [running.id, tenantId]);
+  return { hasExtraRunning: true, hasOtherActive: active.length > 1, hasExtraBooked: booked.rows.length > 0 };
 }
 
 /**

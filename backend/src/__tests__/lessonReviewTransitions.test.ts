@@ -3,6 +3,7 @@ import { mockQuery, resetMockQuery, queryResult, mockBookingGetClient } from './
 import { AppError } from '../middleware/errorHandler';
 
 vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockBookingGetClient }));
+vi.mock('../services/extraLessons', () => import('./mocks/noExtraLessons'));
 
 const TENANT_ID = 'tenant-abc';
 const LESSON_ID = 'lesson-1';

@@ -309,6 +309,7 @@ California driving schools issue DMV certificates of completion (DL 400D for beh
   - On the screens, a refusal loads the list again. The open row stays where it is until it is closed (`useOpenRow` in `Certificates.tsx`), so the message can be read although the program is no longer on the list.
   - Reopening it: §11 "Reopening a program".
 - **The awaiting-certificate worklist** (`GET /certificates/worklist`, `certificateService.getAwaitingCertificateWorklist`): completed `driver_training` enrollments with no certificate row yet, **plus** (Phase 3) completed `driver_education` enrollments that have a `de_delivery_mode` set (classroom or online alike — both need a certificate; the form type is resolved separately, see above), filtered to students who were **minors as of the enrollment's own `completed_at`** — not today's date. A student who has since turned 18 still surfaces if they were a minor when they completed; this same minors-only rule applies uniformly to both program types per the documented §340.27 requirement, with no adult carve-out for `driver_education`. This needed `studentProgressService.calculateAge` to accept an optional `reference: Date` parameter (default `new Date()`, zero behavior change for every pre-existing caller) — the same default-reference pattern `tenantTime.ts`'s and `tenantService.ts`'s own primitives already use, so age-as-of-a-past-instant is computed tenant-timezone-aware, server-side, exactly like every other date boundary in this codebase (§7). Sorted oldest-completed-first.
+- **Extra lessons never get a certificate** (feat/extra-lessons, §135). The certificate belongs to the finished program, before and after. An extra program is on no worklist, count, paper worksheet, stock step, approval or DMV list, and its lessons are in no hours that a certificate or transcript states. The last gate is again `insertIssuedCertificateRow`: 409, "These are extra lessons. The certificate belongs to the finished program."
 - **The same minor-at-completion check is attached to every enrollment read**, not recomputed by the frontend: `enrollmentService`'s `attachProgressAndPayments` (the same function that attaches `progress`/`paymentSummary`) now also attaches `wasMinorAtCompletion: boolean` (false for a non-completed enrollment). This exists specifically so the student record's "awaiting certificate" badge can never disagree with what the worklist itself surfaces — the frontend's own `utils/age.ts` `calculateAge` is browser-local with no reference-date support, and using it for this check would have reintroduced the exact browser-vs-tenant-timezone bug class §7's `tenantTime.ts` module exists to eliminate everywhere else. The frontend never computes this boundary itself, only renders the attached flag.
 - **Void** (`POST /certificates/void`, `certificateService.recordVoid`): a spoiled, lost, or stolen certificate that never reached a student — the §340.27/DL 803 accounting. `enrollment_id = NULL`, `issued_by_instructor_id = NULL`, requires a non-empty `void_reason`. Appears in the same `certificates` table and the page's Void count tile, never mixed into the awaiting-certificate worklist.
 - **BSV forward-compatibility, matching §12's enrollment-completion pattern exactly**: `completion_hash` (nullable `text`) is computed by ordinary application code at record time, via Node's `crypto` module, over `{certificateId, serialNumber, enrollmentId, issueDate}` — internal IDs and non-PII scalars only, computed the same way for a void row (`enrollmentId` simply absent from the payload). `ledger_txid` exists as a column but is written nowhere and stays permanently `NULL`. No blockchain imports anywhere in `certificateService.ts`/`transcriptService.ts`.
@@ -405,6 +406,7 @@ California DMV record-keeping requirements (with primary-source citations) are r
 - **Eligibility is live-computed on every read, never a background sweep.** `studentService.getArchiveReadyWorklist` follows the exact pattern `dashboardService.getInstructorsWithExpiringLicenses` already established: fetch tenant settings/timezone, compute `todayStr` via `tenantToday`, compare fresh on every call, zero persisted "pending" state. Given this app's own history with silent automatic behavior (the DE completion display bug), sealing itself is always an explicit admin action from a worklist row — the same record-then-confirm shape the certificate worklist uses (§13) — never a cron write. There is no scheduled job anywhere in this feature.
 - **BTW (`driver_training`) archives on permit expiration, falling back to inactivity.** `completed = true` is required first (an incomplete BTW enrollment past permit expiration is "stalled, may renew and return" — it stays in the active/needs-attention view, never surfaced here). If `students.learner_permit_expiration` (person-level, per §11/§14 — permit is never per-enrollment) is on file and has passed (`daysBetweenTenantDates(expiration, today) > 0`, the same primitive the license-expiry alert uses, just past-due instead of upcoming), the student is eligible. With no permit on file (e.g. an adult), the fallback is `tenant_settings.archive_inactivity_grace_days` (new column, `NOT NULL DEFAULT 90`, same `de_discount_amount`/`default_de_hours_required` tenant-configurable precedent, editable in `Settings.tsx`'s Training Defaults) days of no lesson activity since the enrollment's most recent lesson (a batched `MAX(date)` query across every completed candidate BTW enrollment at once, not N+1), or since `completed_at` if no lesson exists at all. New activity resets this automatically — the live query re-derives "most recent lesson" fresh every call, nothing to invalidate.
 - **DE (`driver_education`, either delivery mode) archives on pure calendar-year rollover**, not a rolling 365-day clock: eligible once `tenantToday`'s year is later than `completed_at`'s year. Chosen because the sealed archive itself is grouped year → month (below) — calendar-year eligibility means a whole year's completed DE cohort seals and lands in that year's section together, one predictable rule, rather than two same-year completers (January vs. December) becoming eligible a full year apart under an anniversary rule. No permit logic — DE students may have no permit yet, correctly.
+- **Extra lessons** (§135): a student with running ones is on no archive list and can't be archived (409, in a plain sentence). Once they are over, the finished program decides as above, and "no lesson activity" counts from the last lesson, extra ones too. Driver education still goes by its own calendar year.
 - **Manual overrides, all three explicit `students` UPDATEs**: "Archive early" (`POST /students/:id/archive`, `studentService.archiveStudent`) seals a completed record before the trigger fires — the same underlying function the worklist's per-row action and the bulk "Archive all eligible" action both call; it requires at least one completed enrollment (400 otherwise) but does **not** re-check the eligibility trigger itself (early archiving is allowed to precede the trigger by design). "Hold active" (`POST /students/:id/archive-hold`, requiring a `reason`) is a **permanent flag with no auto-expiry** — silently overriding deliberate admin knowledge on a timer is the same silent-automatic-behavior class this app has avoided elsewhere — kept visible via a dedicated `GET /students/archive-held` review list (the Archive page's "Held" tab) rather than a timed sweep. Clearing a hold (`POST /students/:id/archive-hold/clear`) only makes the student re-evaluable; it does not itself archive them. "Restore" (`POST /students/:id/restore`) flips `archived_at` back to `NULL`, confirm-guarded on the frontend, and deliberately leaves `archive_hash`/`archive_ledger_txid` in place — "this record was sealed once" is a historical fact that survives a restore, exactly mirroring `reopenEnrollment`'s own "never clears `completion_hash`" precedent (§6). Archiving again makes a new seal; the row holds only the latest one, and the old hash stays in the audit log. A student who is already archived is refused with 409 (§124).
 - **The seal hash** (`archive_hash`) is a SHA-256 over the student's facts: ids, dates, numbers and codes, nothing personal. **What is in it, how to check one, and what older hashes are: §124.** Made with Node's `crypto`: no `@bsv/sdk`, no wallet, no network call. `archive_ledger_txid` is written nowhere beyond `NULL`; the Archive page shows "Hash recorded - not yet anchored" for each sealed record.
 - **Working-view exclusion is exactly one new predicate.** `studentService.getAllStudents` (`GET /students`) gained `AND archived_at IS NULL` on both its count and row queries — every downstream consumer (`attachProgress`, the Students page's `filteredAndSortedStudents`, its stat-card counts, its status-filter chips) already operates on whatever this function returns, so nothing else needed to change. `getStudentById`, `searchService.searchPeople`, `certificateService.getCertificateDetail`, and `transcriptService.generateWithdrawalTranscript` were confirmed (by direct inspection, not just intent) to already have **no** status filter of any kind on `students` — so an archived student's full record, certificate view/print, and transcript generation all continue to work completely unmodified. `searchPeople`'s result shape gained one additive field, `archivedAt`, purely so `UnifiedSearchResults.tsx` can render an "Archived" tag — the underlying query needed zero changes to keep finding them.
@@ -724,6 +726,7 @@ By the lessons they teach. One place decides it, for every answer to an instruct
 | **Older** | On no list. The page, guardians, enrollments, badges and last note are refused as for a stranger. The office keeps everything | No |
 
 - **Once is enough,** also as a substitute. Cancelled lessons and no-shows don't count. A corrected lesson, or one given to somebody else, takes the student with it, because nothing is stored: it is worked out from the lessons on every request.
+- **Extra lessons** (§135) count as an active program for this, so the student is in Students while they run. Where progress would stand, the instructor reads "Extra lesson", and the ring has its check mark.
 - **Two instructors** can both have the same student, each by their own lessons.
 - `GET /students/instructor/:id` answers an instructor with Students, and with `includeHistory=true` with Past students, newest last lesson first. `GET /students` is of Students, `/students/:id`, `/enrollments`, `/badges` of both, `/overview` of Students only. The office's answers are as they were.
 - Each student has `lastLessonWithYou` (a day, or `null`) and `contactOpen`. When that is `false` the four are `null`, and `/students/:id/guardians` is 403.
@@ -2475,6 +2478,11 @@ The sites that use it, which must agree:
 
 The student-level balance now sums **all** of a student's enrollments (BTW + DE), not only the display enrollments.
 
+**Credit and extra lessons (feat/extra-lessons, §135).** $200 is left on the finished program and two extra lessons cost $300. The $200 stays where it was paid: no payment is moved, split or copied. `loadEnrollmentBalances` lets the credit of one program pay what an extra program owes, and takes it off once, on both sides (`balancesOf`). So the student's balance, who owes you, the running balance in the history, credits to refund and the refund itself all see the same $0, and money received is only ever what was received. It is done **only for a student who has an extra program**; for everybody else each program stands by itself, as before.
+
+- A write-off is possible once no extra lesson is on the calendar. It ends the extra lessons when nothing else is open.
+- Dropping a student is refused while extra lessons are running: the lessons are cancelled instead.
+
 **A fee paid to the school is not lesson money (fix/fees-part-2).** A no-show or late-cancellation fee is in no program's cost, so its payment counts in no balance either. Before, a $50 fee took lesson credit from $270 to $320, and a student who owed $90 seemed to owe $40.
 
 - **One rule, in `balanceService`:** `feePaymentsSql` lists the payments that were for a fee. `lessonMoneySql` leaves them out of a sum, `feeKindJoinSql` names them in a list. **A new query that adds up payments for a balance uses `lessonMoneySql`; one that says what the school received doesn't.**
@@ -3185,6 +3193,8 @@ The school's stock of blank DMV certificate forms, one row per printed form, fro
 - **Blank void** (`POST /certificates/void`): the same check, then the form becomes `voided` with the reason.
 - **Void of an issued certificate** (`void-issued`): its form becomes `voided` (`issued -> voided`).
 - A serial no batch covers records exactly as before. Nothing changes how a certificate is fingerprinted or voided.
+
+An extra program (§135) is never offered on a worksheet and never makes a finished training look open.
 
 **Record from worksheet** (`POST /certificate-stock/worksheet`, office). One transaction for the whole worksheet. Each DL 400D form held by the chosen instructor is marked one of:
 
@@ -4714,6 +4724,15 @@ The same for money: one line in `audit_log` for each event, on the same client a
 
 Home's "students to follow up" (§104) are exactly the students of the Follow up filter: `isToFollowUp`, which is `needs_attention` or an open no-show alert of an active student who isn't quiet. The same table proves both sides. `followUp: true` in it: the step is mark, and the student is in Follow up all the same.
 
+### While extra lessons are running (feat/extra-lessons, §135)
+
+`facts.extra` is true for a student whose running behind-the-wheel program is one of extra lessons. They are under Active, with "Extra lessons" under the name, and the ring keeps its check mark.
+
+- **The step can only be Mark, Call or Pay.** Call only for an open no-show follow-up. Otherwise they are on track: no "book", no "finish", no "no lesson for 20 days", no quiet, and no call for a cancelled lesson, a gap or a permit. They finished, so nobody has to be reminded of anything but the lesson itself and the money.
+- **Driver education that is still open** keeps its own steps (a class to finish, something missing). The label stays "Extra lessons".
+- The reason is the lesson that is booked, or "No extra lesson on the calendar".
+- Home's side is in `studentStatus.ts`, with the same cases in `nextStepCases.json` (`extra`).
+
 ### A lesson to mark (feat/mark-on-students)
 
 **Before:** a lesson that was over and never marked showed on Home and Lessons only. Students said "No lesson booked" with Book, or "No lesson for 22 days" with Call, which was wrong as soon as somebody marked it.
@@ -4929,6 +4948,7 @@ From 1024px: a glass card with the name and three answers (next lesson, balance,
 | | Label | When |
 |---|---|---|
 | 1 | Archived; "Dropped Jan 1"; Completed; Completed, awaiting certificate | the lifecycle |
+| 1a | Extra lessons, blue | extra lessons are running (§135). Nothing below fits them |
 | 2 | Program suspended; Program inactive | the program is paused |
 | 3 | Ready to finish, green | the rule's next step is `finish`, for who may finish |
 | 4 | All hours done | the hours are done and something else comes first; also for a viewer |
@@ -4939,6 +4959,8 @@ From 1024px: a glass card with the name and three answers (next lesson, balance,
 An adult whose lessons aren't counted has none of 4 and 5, so usually no label. What is not in the header stands where it belongs: "3 lessons done" at the top of Lessons (`lessonsCounted`), the program and its class days or online hours in Programs, and why somebody was dropped in Programs and History. For a screen reader the ring and the label are one sentence (`nameSpoken`): "16 years old, 6 of 6 driving hours, 3 lessons done, ready to finish."
 
 **Ready to finish behind the wheel** (§108): the main button is "Finish program", and "Book a lesson" is in the "…" menu. "Next lesson" says "All 6 hours are done" in green, with the last lesson under it and no second button. Adults whose lessons aren't counted and driver education keep "Finish" in that answer and "Book a lesson" as the main button. When something else comes first, nothing changes.
+
+**Extra lessons running** (§135): "Next lesson" shows the lesson, or "None booked" with the last one under it. Lessons says "3 done, 2 extra booked" and has the old and the new ones, the new ones with "extra lesson" instead of a number. Programs has both programs. The "…" menu has no Drop and no Archive.
 
 **Badges** (§122): on a phone a card between the answers and the rows; from 1024px first in the right column. In Side by side the same with two columns, and with one right under the answers.
 
@@ -5487,6 +5509,9 @@ None is ever below 0. The minutes done are added up in one place (`done` there),
 | Lesson panels | "Lesson 3" without "of 3", and the hours |
 | Record, Progress tab | the big words and the bar are hours, the lessons under them |
 
+
+**One program does end by itself:** extra lessons (§135). They have no hours and no certificate, so there is nothing to decide. Every other program is finished by a person.
+
 **Completing with too few hours is not refused.** It is said first (`ShortHoursWarning`, words from `shortHours`), in amber with an icon: "Mia has 3 of 6 driving hours." For a minor also "A minor can't get the DMV certificate before 6 hours.", without a date of birth "The date of birth is missing." The button says "Finish with 3 of 6 hours". `POST /enrollments/:id/complete` checks, answers and records as before.
 
 | Way to complete behind the wheel | Warning |
@@ -5518,6 +5543,7 @@ The worksheet, the certificate checklist and the transcript add up our driving h
 - **Nothing is stored.** Correct a lesson, and the badge follows.
 - **The day** is that of the lesson that earned it, or of completing. It is `null` when it can't be known: hours from elsewhere reached it by themselves, or their proof is dated after our lesson, so nobody knows which came first.
 - It is of the program progress shows (`getDisplayDriverTrainingEnrollmentsBatch`). Driver education only: an empty list.
+- **Extra lessons (§135) earn no badge and take none away.** Progress, hours and badges are always of the program that counts hours: an extra one is never `activeEnrollment`, and its lessons are in no number of the finished one. Its `hours_required` is 0, and nothing reads that as "0 of 0".
 
 `GET /students/:id/badges` (`studentBadgeService`), for whoever may open the student: an instructor only those of Students and Past students (§28; otherwise 403), another school 404. Of each badge `badge`, `earned`, `earnedOn` and `toGo`: a number of lessons for the next one, `later`, `completion`, or `null`. Nothing else.
 
@@ -5603,6 +5629,8 @@ Archiving makes `students.archive_hash`, a SHA-256 over the student's facts. Unt
 - Every number is a JSON number (`Number()`), so `"6.00"` from the database and 6 are the same fact. Every date is read as text in SQL. Every list has a fixed order.
 - The hash is made over canonical JSON: the keys of every object sorted, no spaces, UTF-8 (`utils/canonicalJson.ts`, the helper of the approval snapshots, §73). Its text may never change.
 - A program that is still active isn't in the seal of a student archived for another, completed one, as before.
+
+**Extra lessons** (§135) are sealed like any completed program, with `hoursRequired: 0` and no certificate. Form and version stay 2, because nothing about the form changed.
 
 **A change to what is sealed, or to its form, is version 3**, with its own row here. Hashes that are saved are never made again, changed or cleared: no script, no backfill.
 
@@ -5766,6 +5794,8 @@ Tests: TESTING.md §2.168.
 
 `services/lessonPrice.ts` (`priceOfNewLesson`) is the only place that takes the discount off. `createLesson` saves what it says, and this endpoint shows it.
 
+**Before the first extra lesson** (§135) there is no extra program to ask about, so the finished program's id is asked. Its credit counts, and nothing it costs does. While extra lessons run, the two are added up the same way.
+
 ### `POST /lessons` with `payment`
 
 - `payment: { amount, paymentMethod, referenceNumber? }`, checked by `validateLessonPayment`: a real number above 0, at most 2 decimals, at most 9,999,999,999.99 (`numeric(12,2)`); cash, credit, zelle, venmo, check or paypal; a reference of at most 100 characters. Any other field in it is a 400. Without `payment` the request, the answer and what is saved are what they were.
@@ -5823,6 +5853,7 @@ Tests: TESTING.md §2.169.
 - **A time that isn't free any more is left out, and the others are booked.** Only a booking conflict does that; it comes before anything of that lesson is written. Any other error undoes everything.
 - **The payment is recorded in full**, also when a time was left out: the family has paid it. The rest is credit by the rules of §67.
 - **None is free:** 409 as for one lesson, and nothing is saved, no payment either.
+- **Extra lessons (§135) are all saved, or none.** When one of the times was taken, it is a 409 that says which, nothing is saved, no payment either, and no empty extra program is left.
 - **A lesson that this student already has** at that time refuses everything (409, `ALREADY_BOOKED`). It means that the same request came twice, and leaving it out would record its payment twice.
 - Emails, calendars, treasury and ledger come after the commit, for each lesson that was saved.
 - The answer: `lessons`, `leftOut` (with `conflictType` and `conflicts`), `payment`, `balance`, and `keptAsCredit`: how much is credit only because something was left out.
@@ -5876,6 +5907,14 @@ Use them, with `--env-banner-h`, instead of `env(safe-area-inset-top)`.
 - While somebody types the title gives its place to the field. It stays the same `<input>`, or the keyboard would close.
 - **Search results show the phone number, not what is left to book.** `GET /search/people` doesn't say it, and it would take a request for each student. The email address is gone from them.
 - `SEARCH_FIELD` (`utils/searchField.ts`) is what makes a field a search that nobody fills in: `type="search"`, no name, label or placeholder with "email" or "phone" in it, and the attributes password managers look for. All three student searches use it.
+
+### Who finished behind the wheel (feat/extra-lessons, §135)
+
+`lessonBooking` of `GET /students/:id` says what a new lesson belongs to: `{ extra, enrollmentId, reason }`. It is the same rule the booking asks again under its locks (`lessonBookingFor` in `services/extraLessons.ts`), so the form and the server can't disagree.
+
+- **`extra`:** the form is what it always is. Once a time is picked, and on "Check and book", a blue note says "Leo finished behind the wheel. This is an extra lesson." or "These are extra lessons."
+- **`reason`:** nothing can be booked. The form shows the sentence in place of the days, before a time is picked: who is dropped, archived, withdrawn from behind the wheel or never had it, and what to do first. It doesn't ask for open times then.
+- The price, the discount, the credit and the ways to pay are those of every lesson (§127).
 
 ### Up to three lessons
 
@@ -6059,7 +6098,7 @@ Three small cards under the title of each page. Before the redesign there were b
 |---|---|---|
 | **New this month** (New) | students whose `created_at` is in this month, whatever their status is now, archived too | |
 | **Lesson booked** (Booked) | active students (`studentLifecycleSql`, as "Active" in §108) with a scheduled lesson still to come, of any kind: today or later, and not over yet (`loadLessonsToMark`, §108) | archived, dropped or finished students |
-| **Finished this month** (Finished) | students with a program completed this month by `enrollments.completed_at`. Two programs are one student. Archived later still counts | a completion that was undone; one without a completion time; a student who is dropped |
+| **Finished this month** (Finished) | students with a program completed this month by `enrollments.completed_at`. Two programs are one student. Archived later still counts | a completion that was undone; one without a completion time; a student who is dropped; extra lessons that ended (§135) |
 | **Today** | lessons today, no-shows too | cancelled lessons |
 | **This week** | the same from Sunday to Saturday (`tenantWeekBoundaries`, the week of the calendar) | cancelled lessons |
 | **Done this month** (Done) | lessons with status completed in this month, of any kind, and their hours from start and end time, not from `duration` | every other status |
@@ -6299,6 +6338,37 @@ One card for each program: its name, a `StatusLabel`, what is done in words with
 - **Under the cards:** the record of dropping the student, and write-offs with Reverse (`CloseOutPanel`, §67). Payments and the balance stand on the student's page itself.
 
 Pictures, before and after: [phone](screenshots/programs-window-phone.webp), [laptop](screenshots/programs-window-laptop.webp). Tests: TESTING.md §2.182.
+
+### Extra lessons after finishing (feat/extra-lessons)
+
+**Before:** a student finished, and months later wanted one or two more lessons. The booking form opened and took a time, and its last button failed. A new behind-the-wheel program made them look brand new, and reopening the old one took away that they had finished.
+
+**Now** the booking makes a program for the extra lessons, beside the finished one, in its own transaction. `enrollments.is_extra` marks it (migration `021`). `services/extraLessons.ts` has all the rules.
+
+**Who gets them** (`lessonBookingFor`): no active behind the wheel, and the latest one completed. Not somebody who is archived or dropped, was withdrawn from it or never had it: each gets a sentence that says what to do first (§129).
+
+**The booking** (`holdProgramToBookOn`) locks the student, looks again, and takes the extra program that is running or makes one: active, `hours_required` 0, no total price. Two people who book at the same moment wait for each other, so there is never a second one (also `idx_enrollments_one_active_driver_training`). A later booking, after they ended, makes a new one.
+
+**They end by themselves, and run again.** `settleExtraLessons` is the one function. It is called at the end of every transaction that marks, corrects, cancels, moves or books a lesson, saves or voids a payment, pays or waives a fee, writes off, or closes a no-show follow-up.
+
+| | When |
+|---|---|
+| Ends | no extra lesson on the calendar, the student owes nothing, no fee is unpaid, and no no-show follow-up is open. Also when every one of them was cancelled |
+| Runs again | an extra lesson is on the calendar again, money is owed for them, a fee for one of them is unpaid, or the open follow-up is about one of them |
+| Stays ended | the student is archived, or has behind the wheel again |
+
+- **Lock order** is that of §107: student, program, lesson, then fees and payments. Who locks a fee or a payment first calls `holdStudent` (or `holdStudentOf`) before that. For a student without extra lessons neither locks anything.
+- **The logbook:** `enrollment.extra_started`, `enrollment.extra_ended` and `enrollment.extra_running_again`, in the same transaction, with statuses only.
+- **The finished program is never written to**, and can't be reopened while extra lessons run. An extra program can't be completed, withdrawn or reopened by hand, and has no hours from another school and no certificate: 409 with a sentence.
+- **A new query for "the behind-the-wheel program" of a student** must say which it means: `AND NOT is_extra` for hours, progress, badges, certificates, "finished" and anything for the DMV; both for lessons, money and who the instructor's students are.
+
+**In this window** the extra one is "Extra lessons", with its lessons and "Ends by itself when every lesson is marked and paid", or "Over". It has no buttons.
+
+**The instructor, emails and calendars** say "Extra lesson" where a lesson number or the hours would stand (§28, §29, §121).
+
+**To undo the migration:** going back to the old code is enough, because the old code doesn't look at the column. It then reads an extra program as an ordinary one, so let the extra lessons end first. To take the column away too: `ALTER TABLE enrollments DROP COLUMN is_extra; DELETE FROM schema_migrations WHERE filename = '021_enrollments_is_extra.sql';`. After that nobody can tell the extra programs from the others.
+
+Pictures, before and after: [phone](screenshots/extra-lessons-phone.webp), [laptop](screenshots/extra-lessons-laptop.webp). Tests: TESTING.md §2.185.
 
 ## 136. The Payments page (feat/payments-page)
 

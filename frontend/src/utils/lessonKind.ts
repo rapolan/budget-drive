@@ -9,6 +9,9 @@ const OLDER: Partial<Record<Lesson['lessonType'], string>> = { classroom: 'Class
 /** "Classroom", "Road test prep"; null for a normal lesson. */
 export const olderKind = (kind: Lesson['lessonType']): string | null => OLDER[kind] ?? null;
 
+/** In place of a number, hours or progress: a lesson of who finished already (§135). */
+export const EXTRA_LESSON = 'Extra lesson';
+
 /**
  * What to say beside that kind, or null. Which lessons count is the server's
  * rule (§121): every lesson it sends carries the answer.
