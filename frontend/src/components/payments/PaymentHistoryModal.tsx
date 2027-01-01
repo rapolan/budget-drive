@@ -316,7 +316,7 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                     <li key={payment.id} className="py-3 [overflow-wrap:anywhere]">
                       <div className="flex items-start gap-3">
                         <div className="min-w-0 flex-1">
-                          <p className="whitespace-nowrap text-base font-semibold text-tx-primary">{day}</p>
+                          <p className="text-base font-semibold text-tx-primary">{day}</p>
                           <p>{what.filter(Boolean).join(', ')}</p>
                           {details && <p>{details}</p>}
                           {payment.createdByName && <p>Recorded by {payment.createdByName}</p>}
