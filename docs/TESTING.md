@@ -611,7 +611,7 @@ cd frontend && npx vitest run StudentModal WorksheetSection
 - `StudentModal`: who sees the button, the words for each kind, and a refusal that stays while the programs are read again. `WorksheetSection`: the hint for a student whose only training was withdrawn.
 
 **By hand**, as the owner, on a phone and a computer:
-1. Full record, Enrollments, **Withdraw** a program. **Pass looks like:** the box says that an owner or admin can reopen it later. After "Confirm withdraw" the card has **Reopen**.
+1. A student's page, Programs, Edit, **Withdraw** a program. **Pass looks like:** the box says that an owner or admin can reopen it later. After "Confirm withdraw" the card has **Reopen**.
 2. **Reopen**. **Pass looks like:** the box says that cancelled lessons stay cancelled and a write-off stays written off; the button is gray until there is a reason. After "Confirm reopen" the card says `active`.
 3. **Drop student** with a lesson on the calendar, then reopen. **Pass looks like:** the student is under Active again, the lesson is still cancelled, and a new one can be booked.
 4. Reopen a completed program. **Pass looks like:** the words about completing it again and its certificate, as before.
@@ -631,7 +631,7 @@ cd frontend && npx vitest run StudentModal WorksheetSection
 *Automated, app:* `cd frontend && npx vitest run Certificates WorksheetSection StudentModal`.
 
 *By hand*, as the owner:
-1. Classroom: a class with one student, all 4 days ticked. Certificates, Driver Education: the student is under "Ready for issuance". Full record, Enrollments, Withdraw. **Pass looks like:** the student is no longer on the list.
+1. Classroom: a class with one student, all 4 days ticked. Certificates, Driver Education: the student is under "Ready for issuance". Their page, Programs, Edit, Withdraw. **Pass looks like:** the student is no longer on the list.
 2. **Reopen** the program (§2.45a). **Pass looks like:** on the list again, and "Complete & issue" works.
 3. With another such student, open the row in Certificates, withdraw the program in a second window, then press "Complete & issue" in the first. **Pass looks like:** "This program was withdrawn, so no certificate can be issued. Reopen the program first." under the form. Close the row: it is gone.
 
@@ -4701,7 +4701,7 @@ npx playwright test finish-by-hours --trace off
 **By hand**, with a minor at a school with 2-hour lessons:
 1. Three completed 1-hour drives. **Pass looks like:** 3/6 hours in the circle, "3 lessons done, 2 to go", Book, no Finish.
 2. Open the student. **Pass looks like:** the last row under Lessons is "Lesson 4", "3 more hours to book".
-3. Full record, Enrollments, "Mark complete". **Pass looks like:** first, in amber, "Mia has 3 of 6 driving hours." and "A minor can't get the DMV certificate before 6 hours."; the button says "Complete with 3 of 6 hours". Cancel.
+3. A student's page, Programs, Edit, "Mark completed". **Pass looks like:** first, in amber, "Mia has 3 of 6 driving hours." and "A minor can't get the DMV certificate before 6 hours."; the button says "Complete with 3 of 6 hours". Cancel.
 4. Book a lesson. **Pass looks like:** "2 lessons left, 3 hours" at the top; after a 2-hour lesson "1 lesson left to book, 1 hour".
 5. Give the student six hours. **Pass looks like:** a full green circle, "All hours done", Finish.
 6. An adult. **Pass looks like:** as before, with the small word "done" in the circle.
@@ -4771,7 +4771,7 @@ Known, and older than this: the seven day buttons are 37px wide at 320px (62px h
 **Automated, server** (`TEST_DATABASE_URL` set, a real database): `cd backend && npx vitest run certificateRealHours canonicalCertificate completeOnce approvalsRealDb otherSchoolHours`. Every fingerprint is checked with a second, separate way of making it, written in the test, from the line read back from the database. The tests "at the same moment" run twenty rounds each. `canonicalCertificate.test.ts` (version 1, byte for byte) may never change.
 
 **By hand**, on the local copy (`npm run local-env`), as the owner, with the checks of ARCHITECTURE.md §125:
-1. A student with 3 of 6 hours: Full record, Enrollments, Mark complete, and confirm the warning. Check the completed program. **Pass looks like:** required 6.00, taught 3.00, elsewhere 0.00, total 3.00, "the same".
+1. A student with 3 of 6 hours: Programs, Edit, Mark completed, and confirm the warning. Check the completed program. **Pass looks like:** required 6.00, taught 3.00, elsewhere 0.00, total 3.00, "the same".
 2. A student with 4 hours here and 2 from another school: Mark complete. **Pass looks like:** 6.00, 4.00, 2.00, 6.00.
 3. Certificates: record one for each and check them. **Pass looks like:** the same figures, "the same".
 4. Void the first one with a replacement. **Pass looks like:** both certificates still check, each with its own line; the replacement names the first in `reissueOfCertificateId`.
@@ -5111,6 +5111,22 @@ cd backend && npx vitest run recordNamesStay
 8. Settings, Scheduling: press "1.5 hrs". **Pass looks like:** the pill is lit, 90 stands in the field, and Save keeps it.
 9. Instructors and Vehicles, "...", Delete. **Pass looks like:** the window has the name in it; Cancel leaves everything as it was. Staff have no Delete for an instructor.
 10. The round arrow on Instructors, Vehicles, Payments, Review Queue, Approvals and Notification History. **Pass looks like:** the page before, or Home for Review Queue and Approvals.
+
+### 2.182 Programs in a window (feat/programs-window)
+
+See `docs/ARCHITECTURE.md` §135.
+
+```
+cd frontend && npx vitest run Student.programs StudentModal everyWindow
+```
+
+**By hand**, as an owner:
+1. A student's page, Programs, Edit. **Pass looks like:** a window "Programs" with the name under it, and a card for each program with the hours in words and a bar.
+2. "Mark completed" for somebody with too few hours. **Pass looks like:** the amber warning, and "Complete with 2 of 6 hours". Cancel changes nothing.
+3. "Withdraw", type a reason, press Close. **Pass looks like:** "Leave without saving?". Keep editing keeps the reason.
+4. "Confirm withdraw". **Pass looks like:** the card says "Withdrawn" with the reason, and has Reopen. So does the page behind it.
+5. "..." , Full record, Enrollments. **Pass looks like:** the same cards with the same buttons, under the balance.
+6. As staff. **Pass looks like:** no Reopen and no Record certificate.
 
 ---
 

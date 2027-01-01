@@ -375,7 +375,7 @@ Clicking a student used to open a form with four tabs, although the office mostl
 
 On a phone each part is a row with a short answer that opens over the whole screen, and the two buttons used most stay at the bottom. Back always returns to the same place in the list.
 
-"Edit" opens a small panel with only that part: contact and address with the guardians, permit and DMV, or the notes. Saving sends only what was changed, so two people can work on the same student without undoing each other's changes. If something can't be saved, the reason is shown next to it and nothing typed is lost, and closing with unsaved changes asks first. Everything about the student in one form is "Full record" in the "…" menu.
+"Edit" opens a small panel with only that part: contact and address with the guardians, permit and DMV, or the notes. Saving sends only what was changed, so two people can work on the same student without undoing each other's changes. If something can't be saved, the reason is shown next to it and nothing typed is lost, and closing with unsaved changes asks first. Everything about the student in one form is "Full record" in the "…" menu. "Edit" at Programs opens the window "Programs": a card for each program, with everything that can be done with it.
 
 See `docs/ARCHITECTURE.md` §111 and §112.
 

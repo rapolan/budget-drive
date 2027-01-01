@@ -306,7 +306,7 @@ const Loaded: React.FC<Pick<StudentRecordProps, 'back' | 'beside' | 'onDeleted'>
     'Contact and address': <ContactPart student={student} parts={parts} replace={opened !== null} />,
     'Permit and DMV': <PermitPart {...common} onAdd={canWrite ? () => openPart(student, 'permit') : undefined} />,
     Programs: (
-      <ProgramsPart {...common} onChoose={canWrite ? () => openRecord(student, 'progress') : undefined} onAdd={canWrite ? () => openRecord(student, 'enrollments') : undefined} />
+      <ProgramsPart {...common} onChoose={canWrite ? () => openRecord(student, 'progress') : undefined} onAdd={canWrite ? () => show({ kind: 'programs', student }) : undefined} />
     ),
     Notes: <NotesPart student={student} />,
     History: <HistoryPart {...common} timezone={timezone} canSeeMoney={canSeeMoney} canUndo={isManager} />,
@@ -314,8 +314,7 @@ const Loaded: React.FC<Pick<StudentRecordProps, 'back' | 'beside' | 'onDeleted'>
   const aside = (part: PartName): React.ReactNode => {
     if (part === 'Lessons') return Boolean(parts.lessons.data?.length) && <HeadingButton onClick={() => setAllLessons(!allLessons)}>{allLessons ? 'Fewer lessons' : 'All lessons'}</HeadingButton>;
     if (part === 'Payments') return <HeadingButton onClick={() => show({ kind: 'payments', student })}>All payments</HeadingButton>;
-    // Programs are still edited in the form.
-    const edit = part === 'Programs' ? () => openRecord(student, 'enrollments') : EDITS[part] && (() => openPart(student, EDITS[part]!));
+    const edit = part === 'Programs' ? () => show({ kind: 'programs', student }) : EDITS[part] && (() => openPart(student, EDITS[part]!));
     return canWrite && edit && (
       <Button variant="ghost" aria-label={`Edit ${part[0].toLowerCase()}${part.slice(1)}`} onClick={edit} className="-my-3 -mr-2 min-w-[44px] shrink-0 !px-2 !font-semibold !text-primary">Edit</Button>
     );

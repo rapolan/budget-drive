@@ -2269,7 +2269,7 @@ describe('StudentModal turning-18 admin actions - target the enrollment, not the
   // Both places in the record that complete a program (fix/complete-once).
   it.each([
     ['Progress', /^progress$/i, /mark program complete/i],
-    ['Enrollments', /^enrollments$/i, /^mark complete$/i],
+    ['Enrollments', /^enrollments$/i, 'Mark completed'],
   ])('%s tab: a double click on the confirm button sends one request; a refusal is said and it works again', async (_tab, tab, start) => {
     const complete = enrollmentsApi.complete as ReturnType<typeof vi.fn>;
     (enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
@@ -2325,7 +2325,7 @@ describe('StudentModal turning-18 admin actions - target the enrollment, not the
       (enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [enrollmentFixture({ progress, ...enrollment })] });
       renderModal(turningEighteenStudent({ firstName: 'Mia', fullName: 'Mia Minor', progress, ...over }));
       fireEvent.click(screen.getByRole('tab', { name: /^enrollments$/i }));
-      fireEvent.click(await screen.findByRole('button', { name: /^mark complete$/i }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Mark completed' }));
     };
 
     it.each<[string, Partial<Student>, string[]]>([
@@ -2470,8 +2470,8 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
       renderModal(editableStudent({ id: 'student-1', dateOfBirth: undefined }));
       fireEvent.click(screen.getByRole('tab', { name: /^enrollments$/i }));
 
-      await screen.findByText(/^driver training$/i);
-      fireEvent.click(screen.getByRole('button', { name: /mark complete/i }));
+      await screen.findByText('Behind the wheel');
+      fireEvent.click(screen.getByRole('button', { name: 'Mark completed' }));
       fireEvent.click(screen.getByRole('button', { name: /confirm complete/i }));
 
       await screen.findByText(/add this student's date of birth to continue/i);
@@ -2487,8 +2487,8 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
       renderModal(editableStudent({ id: 'student-1', dateOfBirth: undefined }));
       fireEvent.click(screen.getByRole('tab', { name: /^enrollments$/i }));
 
-      await screen.findByText(/^driver training$/i);
-      fireEvent.click(screen.getByRole('button', { name: /mark complete/i }));
+      await screen.findByText('Behind the wheel');
+      fireEvent.click(screen.getByRole('button', { name: 'Mark completed' }));
       fireEvent.click(screen.getByRole('button', { name: /confirm complete/i }));
 
       await screen.findByRole('button', { name: /go to details tab/i });
@@ -2508,8 +2508,7 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
       renderModal(editableStudent({ id: 'student-1', dateOfBirth: undefined }));
       fireEvent.click(screen.getByRole('tab', { name: /^enrollments$/i }));
 
-      await screen.findByText(/^driver training$/i);
-      fireEvent.click(screen.getByRole('button', { name: /record certificate/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /record certificate/i }));
 
       fireEvent.change(screen.getByPlaceholderText('CS7218767'), { target: { value: 'CS123' } });
       const dateInputs = document.querySelectorAll('input[type="date"]');
@@ -2530,8 +2529,8 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
       renderModal(editableStudent({ id: 'student-1', dateOfBirth: undefined }));
       fireEvent.click(screen.getByRole('tab', { name: /^enrollments$/i }));
 
-      await screen.findByText(/^driver training$/i);
-      fireEvent.click(screen.getByRole('button', { name: /generate transcript/i }));
+      await screen.findByText('Behind the wheel');
+      fireEvent.click(screen.getByRole('button', { name: 'Transcript' }));
 
       await screen.findByText(/add this student's date of birth to continue/i);
     });
@@ -2559,8 +2558,7 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
       (certificatesApi.record as ReturnType<typeof vi.fn>).mockRejectedValue({ response: { status: 409, data: { success: false, error: why } } });
       renderModal(editableStudent({ id: 'student-1', dateOfBirth: new Date('2010-03-15') }));
       fireEvent.click(screen.getByRole('tab', { name: /^enrollments$/i }));
-      await screen.findByText(/^driver training$/i);
-      fireEvent.click(screen.getByRole('button', { name: /record certificate/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /record certificate/i }));
       fireEvent.change(screen.getByPlaceholderText('CS7218767'), { target: { value: 'CS123' } });
       const reads = (enrollmentsApi.getForStudent as ReturnType<typeof vi.fn>).mock.calls.length;
       const recordButtons = screen.getAllByRole('button', { name: /record certificate/i });
@@ -2578,8 +2576,7 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
 
       renderModal(editableStudent({ id: 'student-1', dateOfBirth: new Date('2010-03-15') }));
       fireEvent.click(screen.getByRole('tab', { name: /^enrollments$/i }));
-      await screen.findByText(/^driver training$/i);
-      fireEvent.click(screen.getByRole('button', { name: /record certificate/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /record certificate/i }));
 
       expect(issueDateInput().value).toBe('2026-12-21');
 
@@ -2611,7 +2608,7 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
 
       renderModal(editableStudent({ id: 'student-1', dateOfBirth: new Date('2010-03-15') }));
       fireEvent.click(screen.getByRole('tab', { name: /^enrollments$/i }));
-      await screen.findByText(/^driver education/i);
+      await screen.findByText('Driver education');
       fireEvent.click(screen.getByRole('button', { name: /record certificate/i }));
 
       expect(issueDateInput().value).toBe('2026-12-21');
@@ -2626,8 +2623,7 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
 
       renderModal(editableStudent({ id: 'student-1', dateOfBirth: new Date('2010-03-15') }));
       fireEvent.click(screen.getByRole('tab', { name: /^enrollments$/i }));
-      await screen.findByText(/^driver training$/i);
-      fireEvent.click(screen.getByRole('button', { name: /record certificate/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /record certificate/i }));
 
       expect(issueDateInput().value).toBe('');
     });
@@ -2644,10 +2640,10 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
     // Wait for the real enrollment row (not just the always-visible "add"
     // buttons, which render identically before data loads too - both
     // canAdd* flags default true against an empty enrollments array).
-    await screen.findByText(/^driver training$/i);
+    await screen.findByText('Behind the wheel');
 
-    expect(screen.getByRole('button', { name: /add driver education enrollment/i })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /enroll in btw/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add driver education' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add behind the wheel' })).not.toBeInTheDocument();
   });
 
   it('offers the "Enroll in BTW" row (item 5, replacing the old generic link) once the only driver_training enrollment has completed', async () => {
@@ -2658,10 +2654,10 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
     renderModal(editableStudent({ id: 'student-1' }));
     fireEvent.click(screen.getByRole('tab', { name: /^enrollments$/i }));
 
-    await screen.findByText(/^driver training$/i);
-    expect(screen.getByText('Behind-the-Wheel')).toBeInTheDocument();
-    expect(screen.getByText('Not enrolled')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /enroll in btw/i })).toBeInTheDocument();
+    await screen.findByRole('button', { name: 'Record certificate' });
+    expect(screen.getAllByRole('heading', { name: 'Behind the wheel' })).toHaveLength(2);
+    expect(screen.getByText('Not enrolled now')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add behind the wheel' })).toBeInTheDocument();
   });
 
   describe('"Enroll in BTW" (item 5, directional DE -> BTW)', () => {
@@ -2672,13 +2668,13 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
       renderModal(editableStudent({ id: 'student-1' }));
       fireEvent.click(screen.getByRole('tab', { name: /^enrollments$/i }));
 
-      await screen.findByText('Behind-the-Wheel');
-      expect(screen.getByText('Requires DE completion')).toBeInTheDocument();
+      await screen.findByText('Behind the wheel');
+      expect(screen.getByText(/Requires driver education to be completed/)).toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole('button', { name: /enroll in btw/i }));
-      await screen.findByText('Enroll in Behind-the-Wheel');
+      fireEvent.click(screen.getByRole('button', { name: 'Add behind the wheel' }));
+      await screen.findByText('Add behind the wheel');
 
-      expect(screen.getByRole('button', { name: /^enroll in btw$/i })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Add program' })).toBeDisabled();
     });
 
     it('enables the confirm button once the internal-DE-completion signal is true, without checking the escape hatch', async () => {
@@ -2688,13 +2684,13 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
       renderModal(editableStudent({ id: 'student-1' }));
       fireEvent.click(screen.getByRole('tab', { name: /^enrollments$/i }));
 
-      await screen.findByText('Behind-the-Wheel');
-      await waitFor(() => expect(screen.queryByText('Requires DE completion')).not.toBeInTheDocument());
+      await screen.findByText('Behind the wheel');
+      await waitFor(() => expect(screen.queryByText(/Requires driver education to be completed/)).not.toBeInTheDocument());
 
-      fireEvent.click(screen.getByRole('button', { name: /enroll in btw/i }));
-      await screen.findByText('Enroll in Behind-the-Wheel');
+      fireEvent.click(screen.getByRole('button', { name: 'Add behind the wheel' }));
+      await screen.findByText('Add behind the wheel');
 
-      expect(screen.getByRole('button', { name: /^enroll in btw$/i })).not.toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Add program' })).not.toBeDisabled();
     });
 
     it('the escape hatch ("record DE completed elsewhere") enables the confirm button for THIS submission, even when DE-incomplete', async () => {
@@ -2704,14 +2700,14 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
       renderModal(editableStudent({ id: 'student-1' }));
       fireEvent.click(screen.getByRole('tab', { name: /^enrollments$/i }));
 
-      await screen.findByText('Behind-the-Wheel');
-      fireEvent.click(screen.getByRole('button', { name: /enroll in btw/i }));
-      await screen.findByText('Enroll in Behind-the-Wheel');
+      await screen.findByText('Behind the wheel');
+      fireEvent.click(screen.getByRole('button', { name: 'Add behind the wheel' }));
+      await screen.findByText('Add behind the wheel');
 
-      const confirmButton = screen.getByRole('button', { name: /^enroll in btw$/i });
+      const confirmButton = screen.getByRole('button', { name: 'Add program' });
       expect(confirmButton).toBeDisabled();
 
-      fireEvent.click(screen.getByLabelText(/record de completed elsewhere/i));
+      fireEvent.click(screen.getByLabelText(/record driver education completed elsewhere/i));
       expect(confirmButton).not.toBeDisabled();
     });
 
@@ -2722,15 +2718,15 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
       renderModal(editableStudent({ id: 'student-1', learnerPermitNumber: undefined }));
       fireEvent.click(screen.getByRole('tab', { name: /^enrollments$/i }));
 
-      await screen.findByText('Behind-the-Wheel');
-      fireEvent.click(screen.getByRole('button', { name: /enroll in btw/i }));
-      await screen.findByText('Enroll in Behind-the-Wheel');
+      await screen.findByText('Behind the wheel');
+      fireEvent.click(screen.getByRole('button', { name: 'Add behind the wheel' }));
+      await screen.findByText('Add behind the wheel');
 
-      fireEvent.click(screen.getByLabelText(/record de completed elsewhere/i));
+      fireEvent.click(screen.getByLabelText(/record driver education completed elsewhere/i));
       fireEvent.change(screen.getByLabelText(/provider/i), { target: { value: 'Other Driving School' } });
       fireEvent.change(screen.getByLabelText(/permit number/i), { target: { value: 'X999' } });
 
-      fireEvent.click(screen.getByRole('button', { name: /^enroll in btw$/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Add program' }));
 
       await waitFor(() =>
         expect(enrollmentsApi.enrollInBtw).toHaveBeenCalledWith(
@@ -2742,7 +2738,7 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
         )
       );
 
-      await waitFor(() => expect(screen.queryByText('Enroll in Behind-the-Wheel')).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByText('Add behind the wheel')).not.toBeInTheDocument());
     });
 
     it('submits with no permit and no external-DE fields when the student is already DE-eligible and none are filled in', async () => {
@@ -2752,11 +2748,11 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
       renderModal(editableStudent({ id: 'student-1', learnerPermitNumber: undefined }));
       fireEvent.click(screen.getByRole('tab', { name: /^enrollments$/i }));
 
-      await screen.findByText('Behind-the-Wheel');
-      fireEvent.click(screen.getByRole('button', { name: /enroll in btw/i }));
-      await screen.findByText('Enroll in Behind-the-Wheel');
+      await screen.findByText('Behind the wheel');
+      fireEvent.click(screen.getByRole('button', { name: 'Add behind the wheel' }));
+      await screen.findByText('Add behind the wheel');
 
-      fireEvent.click(screen.getByRole('button', { name: /^enroll in btw$/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Add program' }));
 
       await waitFor(() =>
         expect(enrollmentsApi.enrollInBtw).toHaveBeenCalledWith(
@@ -2778,18 +2774,18 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
 
       renderModal(editableStudent({ id: 'student-1', learnerPermitNumber: undefined }));
       fireEvent.click(screen.getByRole('tab', { name: /^enrollments$/i }));
-      await screen.findByText('Behind-the-Wheel');
-      await waitFor(() => expect(screen.queryByText('Requires DE completion')).not.toBeInTheDocument());
-      fireEvent.click(screen.getByRole('button', { name: /enroll in btw/i }));
-      await screen.findByText('Enroll in Behind-the-Wheel');
+      await screen.findByText('Behind the wheel');
+      await waitFor(() => expect(screen.queryByText(/Requires driver education to be completed/)).not.toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: 'Add behind the wheel' }));
+      await screen.findByText('Add behind the wheel');
 
       fireEvent.change(screen.getByLabelText(/hours required/i), { target: { value: typed } });
       expect(screen.getByText(message)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /^enroll in btw$/i })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Add program' })).toBeDisabled();
 
       fireEvent.change(screen.getByLabelText(/hours required/i), { target: { value: '8' } });
       expect(screen.queryByText(message)).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: /^enroll in btw$/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Add program' }));
       await waitFor(() =>
         expect(enrollmentsApi.enrollInBtw).toHaveBeenCalledWith('student-1', expect.objectContaining({ hoursRequired: 8 }))
       );
@@ -2803,9 +2799,9 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
       renderModal(editableStudent({ id: 'student-1' }));
       fireEvent.click(screen.getByRole('tab', { name: /^enrollments$/i }));
 
-      await screen.findByText(/^driver training$/i);
+      await screen.findByText('Behind the wheel');
       expect(screen.queryByRole('button', { name: /enroll in de/i })).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /enroll in btw/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Add behind the wheel' })).not.toBeInTheDocument();
     });
   });
 
@@ -2817,8 +2813,8 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
     renderModal(editableStudent({ id: 'student-1' }));
     fireEvent.click(screen.getByRole('tab', { name: /^enrollments$/i }));
 
-    await screen.findByText(/^driver training$/i);
-    const addButton = screen.getByRole('button', { name: /add driver education enrollment/i });
+    await screen.findByText('Behind the wheel');
+    const addButton = screen.getByRole('button', { name: 'Add driver education' });
     fireEvent.click(addButton);
 
     // Nothing committed yet - only the delivery-mode picker appeared.
@@ -2828,7 +2824,7 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
     fireEvent.click(screen.getByRole('button', { name: /^online$/i }));
     const hoursInput = await screen.findByLabelText(/hours completed/i);
     fireEvent.change(hoursInput, { target: { value: '30' } });
-    fireEvent.click(screen.getByRole('button', { name: /^add enrollment$/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add program' }));
 
     await waitFor(() =>
       expect(enrollmentsApi.create).toHaveBeenCalledWith('student-1', {
@@ -2866,14 +2862,14 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
     renderModal(editableStudent({ id: 'student-1' }));
     fireEvent.click(screen.getByRole('tab', { name: /^enrollments$/i }));
 
-    await screen.findByText(/^driver training$/i);
-    fireEvent.click(screen.getByRole('button', { name: /add driver education enrollment/i }));
+    await screen.findByText('Behind the wheel');
+    fireEvent.click(screen.getByRole('button', { name: 'Add driver education' }));
     fireEvent.click(screen.getByRole('button', { name: /^classroom$/i }));
 
     const cohortOption = await screen.findByText('Fall Weekend Class');
     fireEvent.click(cohortOption);
 
-    fireEvent.click(screen.getByRole('button', { name: /^add enrollment$/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add program' }));
 
     await waitFor(() =>
       expect(enrollmentsApi.create).toHaveBeenCalledWith('student-1', {
@@ -2900,7 +2896,7 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
     });
     renderModal(editableStudent({ id: 'student-1' }));
     fireEvent.click(screen.getByRole('tab', { name: /^enrollments$/i }));
-    expect(await screen.findByText('Manually entered - 12.5 hours logged so far')).toBeInTheDocument();
+    expect(await screen.findByText(/12\.5 hours entered by hand/)).toBeInTheDocument();
   });
 
   it('disables "Add enrollment" for driver_education until a delivery mode (and, for classroom, a cohort) is chosen', async () => {
@@ -2928,17 +2924,17 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
     renderModal(editableStudent({ id: 'student-1' }));
     fireEvent.click(screen.getByRole('tab', { name: /^enrollments$/i }));
 
-    await screen.findByText(/^driver training$/i);
-    fireEvent.click(screen.getByRole('button', { name: /add driver education enrollment/i }));
+    await screen.findByText('Behind the wheel');
+    fireEvent.click(screen.getByRole('button', { name: 'Add driver education' }));
 
-    expect(screen.getByRole('button', { name: /^add enrollment$/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add program' })).toBeDisabled();
 
     fireEvent.click(screen.getByRole('button', { name: /^classroom$/i }));
-    expect(screen.getByRole('button', { name: /^add enrollment$/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add program' })).toBeDisabled();
 
     const cohortOption = await screen.findByText('Fall Weekend Class');
     fireEvent.click(cohortOption);
-    expect(screen.getByRole('button', { name: /^add enrollment$/i })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add program' })).not.toBeDisabled();
   });
 
   it('reopen requires a non-empty reason and calls enrollmentsApi.reopen with the enrollment id and reason', async () => {
@@ -2949,7 +2945,7 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
     renderModal(editableStudent({ id: 'student-1' }));
     fireEvent.click(screen.getByRole('tab', { name: /^enrollments$/i }));
 
-    const reopenButton = await screen.findByRole('button', { name: /reopen/i });
+    const reopenButton = await screen.findByRole('button', { name: 'Reopen' });
     fireEvent.click(reopenButton);
 
     const confirmButton = await screen.findByRole('button', { name: /confirm reopen/i });
@@ -2977,7 +2973,7 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
     renderModal(editableStudent({ id: 'student-1' }));
     fireEvent.click(screen.getByRole('tab', { name: /^enrollments$/i }));
 
-    fireEvent.click(await screen.findByRole('button', { name: /reopen/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Reopen' }));
     fireEvent.change(screen.getByPlaceholderText(/marked complete by mistake/i), { target: { value: 'Wrong student' } });
     fireEvent.click(screen.getByRole('button', { name: /confirm reopen/i }));
 
@@ -3009,7 +3005,7 @@ describe('StudentModal - Enrollments tab (Item 4)', () => {
       getForStudent.mockResolvedValue({ data: programs.map((p) => enrollment(p)) });
       renderModal(editableStudent({ id: 'student-1' }));
       fireEvent.click(screen.getByRole('tab', { name: /^enrollments$/i }));
-      await screen.findAllByText(/^driver training$/i);
+      await screen.findAllByText('Behind the wheel');
     }
 
     it.each(['driver_training', 'driver_education'] as const)('%s: its own words, a required reason, and then the program is active', async (programType) => {
@@ -3150,7 +3146,7 @@ describe('StudentModal - persistent actions bar (Item 2)', () => {
   it('shows a "Mark Complete" button on the Details tab (no tab-switching needed) when the student is eligible', async () => {
     renderModal(readyToCompleteStudent());
 
-    expect(await screen.findByRole('button', { name: /mark complete/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Mark Complete' })).toBeInTheDocument();
   });
 
   it('does not show "Mark Complete" when the student is not eligible', async () => {
@@ -3177,7 +3173,7 @@ describe('StudentModal - persistent actions bar (Item 2)', () => {
     }));
 
     await screen.findByText('Existing Student');
-    expect(screen.queryByRole('button', { name: /mark complete/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Mark Complete' })).not.toBeInTheDocument();
   });
 
   it('clicking "Mark Complete" switches to the Enrollments tab and opens that tab\'s existing confirm flow (no duplicate flow, no reason field)', async () => {
@@ -3202,7 +3198,7 @@ describe('StudentModal - persistent actions bar (Item 2)', () => {
     renderModal(readyToCompleteStudent());
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole('button', { name: /mark complete/i }));
+    await user.click(await screen.findByRole('button', { name: 'Mark Complete' }));
 
     // Landed on the Enrollments tab, and its own confirm dialog (the one
     // existing implementation of this flow) is now open - item 1: no

@@ -704,13 +704,14 @@ describe('Book, Add and Finish', () => {
     await waitFor(() => expect(nameButton('Layla Cook')).toHaveFocus());
   });
 
-  it('Add without a program opens the form on its Enrollments tab', async () => {
+  it('Add without a program opens the Programs window', async () => {
     school.rows = [row('Bea Blank', add('no_program'))];
+    school.answers['GET /students/s-bea-blank/enrollments'] = [];
     open();
     await findCard('Bea Blank');
     await press(step('Add', 'Bea Blank'));
-    expect(screen.getByText('Record of Bea Blank')).toBeInTheDocument();
-    expect(screen.getByTestId('record')).toHaveAttribute('data-tab', 'enrollments');
+    expect(await screen.findByRole('button', { name: 'Add behind the wheel' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Programs of Bea Blank' })).toBeInTheDocument();
   });
 
   it.each([

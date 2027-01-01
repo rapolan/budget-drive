@@ -268,7 +268,7 @@ Guardians are tenant-scoped records, independent of students, linked via a many-
   - *What changes:* the status, the completion's date and person (cleared), and `reopened_at`/`_by`/`_reason`. Cancelled lessons, payments, write-offs, fees, attendance, certificates and `completion_hash` stay as they are.
   - *What stays as history:* `withdrawn_at`/`_by`/`_reason` and `close_out_id`. **So whether a program is withdrawn is read from its `status`, never from those columns.** The badges, the archive list and its seal, the transcript, the balance and the reports do. The delete rule (§66) counts them on purpose: this is no new student. For drop records see §67.
   - *The logbook:* one `enrollment.reopened` line, with the old and the new status, and for a completed program the completion date that was cleared, in the form `enrollment.completed` has it. Never the reason: that is free text.
-  - *On the screen:* **Reopen** on the program's card in Full record (`EnrollmentSubPanel`) for a completed or withdrawn program, for owner and admin. The box in `StudentModal` has words of its own for each. After a refusal the programs are read again, and the box stays with the message.
+  - *On the screen:* **Reopen** on the program's card (§135) for a completed or withdrawn program, for owner and admin. The step (`ReopenStep`) has words of its own for each. After a refusal the programs are read again, and the box stays with the message.
 - **At most one *active* `driver_training` enrollment per student** — a partial unique index on `(student_id) WHERE program_type = 'driver_training' AND status = 'active'`, not "one ever." A completed, inactive, or suspended enrollment does not block a new active one for the same program type — this is what lets a returning student (e.g. car training in 2026, motorcycle training in 2028) get a second `driver_training` enrollment. Every "resolve the student's driver_training enrollment" call site (lesson/payment/fee-flag creation, progress attachment, completion) resolves the active one specifically; a student with none gets a clean `400` on write, or `progress: undefined` on read (§6), never a silent failure.
 - **Scope this session**: `driver_training` is built fully — hours, progress, completion, lessons, fee flags, review queue. `driver_education` exists as a program type and can be created with manually entered completion date and hours (`enrollments.manual_completed_hours`) — no lesson tracking, no scheduling, no curriculum for it yet.
 - **External driver education prerequisite**: `driver_training` enrollments carry `external_de_completed`/`external_de_completed_date`/`external_de_provider`, recording whether DE was completed elsewhere (a different school, before this system was in use). Display-only — surfaced on the student record, not enforced or blocked on at booking time.
@@ -6150,6 +6150,33 @@ All in `frontend/src/components/common/`, unless the table says so.
 Pictures, before and after: part B on a [phone](screenshots/shared-pieces-b-phone.webp) and a [laptop](screenshots/shared-pieces-b-laptop.webp); part A: [phone](screenshots/shared-pieces-phone.webp), laptop ([1](screenshots/shared-pieces-laptop-1.webp), [2](screenshots/shared-pieces-laptop-2.webp)), [dark](screenshots/shared-pieces-dark.webp).
 
 Tests: TESTING.md §2.181.
+
+---
+
+## 135. Programs in a window (feat/programs-window)
+
+"Edit programs" on a student's page opens the window "Programs", with the student's name under it. "Add" where there is no program opens it too. Before, both opened Full record on its Enrollments tab.
+
+**One component, two places.** `components/students/programs/StudentPrograms.tsx` is in the window (`ProgramsWindow.tsx`) and on the Enrollments tab of Full record. What can be done with a program is therefore the same in both, and written once. The older §§ call it `EnrollmentSubPanel`.
+
+One card for each program: its name, a `StatusLabel`, what is done in words with a thin bar when there is a goal, when it started, the reason of completing or withdrawing, and its certificate.
+
+| Action | When | Who |
+|---|---|---|
+| Mark completed | active; driver education in class only with all 4 days attended | owner, admin (the server refuses staff, §109) |
+| Transcript | behind the wheel, not completed, whatever the age | owner, admin, staff |
+| Withdraw, with a reason | active | as Mark completed |
+| Reopen, with a reason | completed or withdrawn | owner, admin |
+| Record certificate | completed, without one | owner, admin |
+| Add | no active behind the wheel; no driver education at all | owner, admin, staff |
+
+- **One step at a time** opens inside its card (`programSteps.tsx`, `AddProgram.tsx`), with its warning, its reason and a button that says what it does. Too few driving hours is said before completing, and stands on the button (§121).
+- **Typed work:** each step tells the window through `useFormPart`, so closing asks first (§116). While a step is being sent, the window can't be closed.
+- **No birth date:** the step says so and has a button to where it is filled in: "Permit and DMV" from the window, the Details tab from Full record.
+- **Loading and failing** are said. An empty answer is the only thing that shows as "Not enrolled".
+- **Under the cards:** the record of dropping the student, and write-offs with Reverse (`CloseOutPanel`, §67). Payments and the balance stand on the student's page itself.
+
+Pictures, before and after: [phone](screenshots/programs-window-phone.webp), [laptop](screenshots/programs-window-laptop.webp). Tests: TESTING.md §2.182.
 
 ---
 
