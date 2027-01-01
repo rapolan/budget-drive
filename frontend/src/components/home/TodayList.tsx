@@ -28,7 +28,7 @@ export const TodayList: React.FC<TodayListProps> = ({ lessons, canMark, onOpen, 
           <button
             type="button"
             onClick={() => onOpen(item)}
-            className="flex min-h-[60px] min-w-0 flex-1 items-center gap-3 rounded-xl text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="flex min-h-[60px] min-w-0 flex-1 items-center gap-3 rounded-2xl text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <span className="w-[46px] shrink-0 leading-tight">
               <span className={`block text-[15px] ${closed ? 'text-tx-muted' : 'font-semibold text-tx-primary'}`}>{clock}</span>{' '}

@@ -2,6 +2,7 @@ import React from 'react';
 import { Mail, Phone, Users, User } from 'lucide-react';
 import type { PersonSearchResult } from '@/types';
 import { EmptyState, LoadingSpinner } from '@/components/common';
+import { StatusLabel } from '@/components/common/StatusLabel';
 
 interface UnifiedSearchResultsProps {
   results: PersonSearchResult[];
@@ -69,22 +70,16 @@ export const UnifiedSearchResults: React.FC<UnifiedSearchResultsProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="font-medium text-tx-primary truncate">{result.name}</span>
-                <span
-                  className={`text-xs px-2 py-0.5 rounded-full flex-shrink-0 ${
-                    result.type === 'student'
-                      ? 'bg-status-info-bg text-status-info-text'
-                      : 'bg-surface3 text-tx-secondary'
-                  }`}
-                >
+                <StatusLabel tone={result.type === 'student' ? 'info' : 'neutral'}>
                   {result.type === 'student' ? 'Student' : 'Guardian'}
-                </span>
+                </StatusLabel>
                 {result.archivedAt && (
-                  <span className="text-xs px-2 py-0.5 rounded-full flex-shrink-0 bg-status-warning-bg text-status-warning-text">
+                  <StatusLabel tone="warning">
                     Archived
-                  </span>
+                  </StatusLabel>
                 )}
               </div>
-              <div className={`flex items-center gap-3 text-xs mt-0.5 ${beside ? 'flex-wrap gap-y-0 text-tx-secondary [overflow-wrap:anywhere]' : 'text-tx-muted'}`}>
+              <div className={`flex items-center gap-3 text-sm mt-0.5 ${beside ? 'flex-wrap gap-y-0 text-tx-secondary [overflow-wrap:anywhere]' : 'text-tx-muted'}`}>
                 {result.email && (
                   <span className="flex items-center gap-1">
                     <Mail className="h-3 w-3" />

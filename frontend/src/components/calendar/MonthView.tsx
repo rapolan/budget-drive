@@ -137,7 +137,7 @@ export const MonthView: React.FC<MonthViewProps> = ({ date, today, lessons, open
           <thead role="rowgroup" className={wide ? 'block' : ''}>
             <tr role="row" className={line}>
               {DAYS.map((name) => (
-                <th key={name} role="columnheader" scope="col" className={`border-b border-edge p-0 font-semibold text-tx-primary ${wide ? 'flex min-h-[41px] items-center pl-3 pt-1.5 text-left text-sm' : 'h-[38px] text-center text-[13px]'}`}>
+                <th key={name} role="columnheader" scope="col" className={`border-b border-edge p-0 font-semibold text-tx-primary ${wide ? 'flex min-h-[41px] items-center pl-3 pt-1.5 text-left text-sm' : 'h-[38px] text-center text-sm'}`}>
                   <span aria-hidden="true">{name.slice(0, wide ? 3 : 1)}</span>
                   <span className="sr-only">{name}</span>
                 </th>

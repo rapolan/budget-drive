@@ -10,6 +10,7 @@ import type { TreasuryTransaction } from '../api/treasury';
 import { useTenant } from '@/contexts/TenantContext';
 import { Coins, TrendingUp, Activity, Check, Clock, AlertCircle, ExternalLink } from 'lucide-react';
 import { BackButton, PageHeader } from '@/components/common';
+import { StatusLabel } from '@/components/common/StatusLabel';
 
 const BSV_PRICE = 47; // Current BSV price in USD
 const BSV_NETWORK = 'testnet'; // Change to 'mainnet' when ready
@@ -121,7 +122,7 @@ const Treasury: React.FC = () => {
                   <p className="text-2xl font-bold text-tx-primary mt-2">
                     {balance?.bsv_wallet_balance_satoshis || 0} sats
                   </p>
-                  <p className="text-xs text-tx-muted mt-1">
+                  <p className="text-sm text-tx-muted mt-1">
                     ≈ {treasuryApi.formatCurrency(treasuryApi.satoshisToUSD(balance?.bsv_wallet_balance_satoshis || 0, BSV_PRICE))}
                   </p>
                 </>
@@ -130,7 +131,7 @@ const Treasury: React.FC = () => {
                   <p className="text-2xl font-bold text-tx-primary mt-2">
                     {treasuryApi.formatCurrency(treasuryApi.satoshisToUSD(balance?.bsv_wallet_balance_satoshis || 0, BSV_PRICE))}
                   </p>
-                  <p className="text-xs text-tx-muted mt-1">
+                  <p className="text-sm text-tx-muted mt-1">
                     Total collected fees
                   </p>
                 </>
@@ -150,7 +151,7 @@ const Treasury: React.FC = () => {
               <p className="text-2xl font-bold text-tx-primary mt-2">
                 {balance?.transaction_count || 0}
               </p>
-              <p className="text-xs text-tx-muted mt-1">
+              <p className="text-sm text-tx-muted mt-1">
                 {showBlockchainDetails ? `${totalSatoshis} sats collected` : 'Fee transactions recorded'}
               </p>
             </div>
@@ -168,12 +169,12 @@ const Treasury: React.FC = () => {
               <p className="text-2xl font-bold text-tx-primary mt-2">
                 ${statistics?.total_gross?.toLocaleString() || '0'}
               </p>
-              <p className="text-xs text-tx-muted mt-1">
+              <p className="text-sm text-tx-muted mt-1">
                 Total transaction volume
               </p>
             </div>
-            <div className="h-12 w-12 bg-purple-100 rounded-full flex items-center justify-center">
-              <TrendingUp className="h-6 w-6 text-purple-600" />
+            <div className="h-12 w-12 bg-accent-soft rounded-full flex items-center justify-center">
+              <TrendingUp className="h-6 w-6 text-primary" />
             </div>
           </div>
         </div>
@@ -185,7 +186,7 @@ const Treasury: React.FC = () => {
               <div>
                 <p className="text-sm font-medium text-tx-secondary">Provider Share</p>
                 <p className="text-2xl font-bold text-tx-primary mt-2">99.999996%</p>
-                <p className="text-xs text-tx-muted mt-1">
+                <p className="text-sm text-tx-muted mt-1">
                   ${statistics?.total_provider?.toLocaleString() || '0'}
                 </p>
               </div>
@@ -203,33 +204,33 @@ const Treasury: React.FC = () => {
           <table className="min-w-full divide-y divide-edge">
             <thead className="bg-surface2">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-tx-muted uppercase tracking-wider">
+                <th className="px-6 py-3 text-left text-sm font-medium text-tx-muted">
                   Date
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-tx-muted uppercase tracking-wider">
+                <th className="px-6 py-3 text-left text-sm font-medium text-tx-muted">
                   {showBlockchainDetails ? 'BDP Action' : 'Action'}
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-tx-muted uppercase tracking-wider">
+                <th className="px-6 py-3 text-left text-sm font-medium text-tx-muted">
                   Source
                 </th>
-                <th className="px-6 py-3 text-right text-xs font-medium text-tx-muted uppercase tracking-wider">
+                <th className="px-6 py-3 text-right text-sm font-medium text-tx-muted">
                   Gross Amount
                 </th>
                 {showBlockchainDetails && (
                   <>
-                    <th className="px-6 py-3 text-right text-xs font-medium text-tx-muted uppercase tracking-wider">
+                    <th className="px-6 py-3 text-right text-sm font-medium text-tx-muted">
                       Fee (Sats)
                     </th>
-                    <th className="px-6 py-3 text-right text-xs font-medium text-tx-muted uppercase tracking-wider">
+                    <th className="px-6 py-3 text-right text-sm font-medium text-tx-muted">
                       Fee (USD)
                     </th>
                   </>
                 )}
-                <th className="px-6 py-3 text-center text-xs font-medium text-tx-muted uppercase tracking-wider">
+                <th className="px-6 py-3 text-center text-sm font-medium text-tx-muted">
                   Status
                 </th>
                 {showBlockchainDetails && (
-                  <th className="px-6 py-3 text-center text-xs font-medium text-tx-muted uppercase tracking-wider">
+                  <th className="px-6 py-3 text-center text-sm font-medium text-tx-muted">
                     On-Chain
                   </th>
                 )}
@@ -243,9 +244,9 @@ const Treasury: React.FC = () => {
                       {new Date(tx.created_at).toLocaleDateString()}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-status-info-bg text-status-info-text">
+                      <StatusLabel tone="info">
                         {tx.bsv_action}
-                      </span>
+                      </StatusLabel>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-tx-secondary">
                       {tx.source_type.replace('_', ' ')}
@@ -293,7 +294,7 @@ const Treasury: React.FC = () => {
                             <ExternalLink className="h-4 w-4" />
                           </a>
                         ) : (
-                          <span className="text-tx-muted text-xs">N/A</span>
+                          <span className="text-tx-muted text-sm">N/A</span>
                         )}
                       </td>
                     )}

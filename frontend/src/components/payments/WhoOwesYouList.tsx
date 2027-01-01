@@ -10,6 +10,7 @@ import type { WhoOwesYouRow } from '@/types';
 import { formatMoney } from '@/utils/moneyFormat';
 import { getCloseOutReasonLabel } from '@/utils/closeOutReasons';
 import { Button } from '@/components/common/Button';
+import { StatusLabel, type StatusTone } from '@/components/common/StatusLabel';
 
 interface WhoOwesYouListProps {
   // Opens that student's existing PaymentHistoryModal (Payments.tsx
@@ -35,11 +36,7 @@ const AGE_BUCKET_LABELS: Record<string, string> = {
   '61+': '61+ days',
 };
 
-const AGE_BUCKET_STYLES: Record<string, string> = {
-  '0-30': 'bg-status-info-bg text-status-info-text border-status-info-border',
-  '31-60': 'bg-status-warning-bg text-status-warning-text border-status-warning-border',
-  '61+': 'bg-status-danger-bg text-status-danger-text border-status-danger-border',
-};
+const AGE_BUCKET_TONES: Record<string, StatusTone> = { '0-30': 'info', '31-60': 'warning', '61+': 'danger' };
 
 /**
  * "Who owes you" - enrollments with a positive outstanding balance, aged
@@ -138,11 +135,11 @@ export const WhoOwesYouList: React.FC<WhoOwesYouListProps> = ({
             <div className="min-w-0">
               <p className="text-sm font-medium text-tx-primary truncate">{row.studentName}</p>
               {row.closeOutReasonCode && (
-                <p className="text-xs text-tx-secondary mt-0.5">
+                <p className="text-sm text-tx-secondary mt-0.5">
                   Dropped - owes {formatMoney(row.amountOwed)} ({getCloseOutReasonLabel(row.closeOutReasonCode)})
                 </p>
               )}
-              <p className="text-xs text-tx-muted mt-0.5">
+              <p className="text-sm text-tx-muted mt-0.5">
                 {row.lastPaymentDate
                   ? `Last paid ${formatMoney(row.lastPaymentAmount ?? 0)} on ${row.lastPaymentDate}`
                   : 'No payments on file'}
@@ -157,19 +154,17 @@ export const WhoOwesYouList: React.FC<WhoOwesYouListProps> = ({
                   stop this family from reading as delinquent just because
                   time has passed on an agreed plan. */}
               {row.paymentArrangement ? (
-                <span
-                  className="inline-flex items-center gap-1 rounded-full border border-status-warning-border bg-status-warning-bg px-2 py-0.5 text-xs font-medium text-status-warning-text"
+                <StatusLabel
+                  tone="warning"
                   title={row.paymentArrangement.note ?? undefined}
                 >
                   <Handshake className="h-3 w-3" />
                   Payment arrangement
-                </span>
+                </StatusLabel>
               ) : (
-                <span
-                  className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${AGE_BUCKET_STYLES[row.ageBucket]}`}
-                >
+                <StatusLabel tone={AGE_BUCKET_TONES[row.ageBucket]}>
                   {AGE_BUCKET_LABELS[row.ageBucket]}
-                </span>
+                </StatusLabel>
               )}
               <span className="text-sm font-semibold text-status-danger-text">
                 {formatMoney(row.amountOwed)}

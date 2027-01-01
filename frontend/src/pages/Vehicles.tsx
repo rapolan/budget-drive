@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, Edit, Trash2, Car, LayoutGrid, LayoutList, Gauge, Hash } from 'lucide-react';
+import { Plus, Edit, Trash2, Car, Gauge, Hash } from 'lucide-react';
 import { vehiclesApi } from '@/api';
 import type { Vehicle } from '@/types';
 import { VehicleModal } from '@/components/vehicles/VehicleModal';
@@ -10,6 +10,9 @@ import { Ask } from '@/components/common/Ask';
 import { Button } from '@/components/common/Button';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
+import { StatusLabel, type StatusTone } from '@/components/common/StatusLabel';
+import { TableOrCards } from '@/components/common/TableOrCards';
+import { SearchField } from '@/components/common/SearchField';
 
 type ViewMode = 'table' | 'cards';
 const isViewMode = (v: string): v is ViewMode => v === 'table' || v === 'cards';
@@ -60,18 +63,8 @@ export const VehiclesPage: React.FC = () => {
     );
   });
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'active':
-        return 'bg-status-success-bg text-status-success-text';
-      case 'maintenance':
-        return 'bg-status-warning-bg text-status-warning-text';
-      case 'retired':
-        return 'bg-status-danger-bg text-status-danger-text';
-      default:
-        return 'bg-surface2 text-tx-primary';
-    }
-  };
+  const getStatusTone = (status: string): StatusTone =>
+    status === 'active' ? 'success' : status === 'maintenance' ? 'warning' : status === 'retired' ? 'danger' : 'neutral';
 
   const getOwnershipLabel = (type: string) => {
     switch (type) {
@@ -96,24 +89,7 @@ export const VehiclesPage: React.FC = () => {
         actions={
           <>
             {/* View Toggle */}
-            <div className="flex items-center gap-1 rounded-lg border border-edge bg-surface p-1">
-              <button
-                type="button"
-                onClick={() => setViewMode('table')}
-                className={`p-2 rounded-md transition-colors ${viewMode === 'table' ? 'bg-primary/10 text-primary' : 'text-tx-muted hover:text-tx-secondary'}`}
-                title="Table view"
-              >
-                <LayoutList className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('cards')}
-                className={`p-2 rounded-md transition-colors ${viewMode === 'cards' ? 'bg-primary/10 text-primary' : 'text-tx-muted hover:text-tx-secondary'}`}
-                title="Card view"
-              >
-                <LayoutGrid className="h-4 w-4" />
-              </button>
-            </div>
+            <TableOrCards value={viewMode} onChange={setViewMode} />
             <Button
               type="button"
               onClick={handleAddNew}
@@ -126,17 +102,7 @@ export const VehiclesPage: React.FC = () => {
       />
 
       {/* Search */}
-      <div className="flex items-center rounded-lg border border-edge-strong bg-surface px-4 py-2 focus-within:ring-2 focus-within:ring-primary focus-within:border-primary transition-all">
-        <Search className="h-5 w-5 text-tx-muted flex-shrink-0" />
-        <input
-          type="text"
-          placeholder="Search vehicles by make, model, or plate..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          autoComplete="nope"
-          className="ml-2 flex-1 border-none bg-transparent outline-none"
-        />
-      </div>
+      <SearchField value={searchTerm} onChange={setSearchTerm} placeholder="Search vehicles by make, model, or plate..." />
 
       {/* Card View - Mobile Friendly */}
       {viewMode === 'cards' && (
@@ -193,9 +159,9 @@ export const VehiclesPage: React.FC = () => {
                       <p className="text-sm text-tx-muted truncate">{vehicle.model || '—'}</p>
                     </div>
                   </div>
-                  <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold capitalize ${getStatusColor(vehicle.status)}`}>
+                  <StatusLabel tone={getStatusTone(vehicle.status)} className="capitalize">
                     {vehicle.status}
-                  </span>
+                  </StatusLabel>
                 </div>
 
                 {/* Vehicle Details */}
@@ -221,9 +187,9 @@ export const VehiclesPage: React.FC = () => {
 
                 {/* Ownership Badge */}
                 <div className="mb-4">
-                  <span className="inline-flex items-center px-2 py-1 rounded-md text-xs font-medium bg-surface2 text-tx-secondary">
+                  <StatusLabel tone="neutral">
                     {getOwnershipLabel(vehicle.ownershipType)}
-                  </span>
+                  </StatusLabel>
                 </div>
 
                 {/* Actions */}
@@ -264,22 +230,22 @@ export const VehiclesPage: React.FC = () => {
           <table className="min-w-full divide-y divide-edge">
           <thead className="bg-surface2">
             <tr>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
+              <th className="px-6 py-3 text-left text-sm font-medium text-tx-muted">
                 Vehicle
               </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
+              <th className="px-6 py-3 text-left text-sm font-medium text-tx-muted">
                 License Plate
               </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
+              <th className="px-6 py-3 text-left text-sm font-medium text-tx-muted">
                 Ownership
               </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
+              <th className="px-6 py-3 text-left text-sm font-medium text-tx-muted">
                 Mileage
               </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
+              <th className="px-6 py-3 text-left text-sm font-medium text-tx-muted">
                 Status
               </th>
-              <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-tx-muted">
+              <th className="px-6 py-3 text-right text-sm font-medium text-tx-muted">
                 Actions
               </th>
             </tr>
@@ -339,13 +305,9 @@ export const VehiclesPage: React.FC = () => {
                     {vehicle.currentMileage?.toLocaleString()} mi
                   </td>
                   <td className="whitespace-nowrap px-6 py-4">
-                    <span
-                      className={`inline-flex rounded-full px-2 text-xs font-semibold leading-5 ${getStatusColor(
-                        vehicle.status
-                      )}`}
-                    >
+                    <StatusLabel tone={getStatusTone(vehicle.status)}>
                       {vehicle.status}
-                    </span>
+                    </StatusLabel>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-right text-sm font-medium">
                     <div className="flex justify-end gap-2">

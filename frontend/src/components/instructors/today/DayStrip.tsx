@@ -34,9 +34,9 @@ export const DayStrip: React.FC<{ lessons: Lesson[]; today: string; selected: st
             <span className={`flex flex-col items-center rounded-[18px] px-0.5 py-1.5 transition-colors group-focus-visible:ring-2 group-focus-visible:ring-primary group-focus-visible:ring-inset ${
               on ? 'bg-action text-on-action' : 'page-card !rounded-[18px] text-tx-primary group-hover:bg-surface2'
             }`}>
-              <span className={`text-[0.8125rem] leading-[1.125rem] ${on ? '' : date === today ? 'font-semibold text-primary' : 'text-tx-secondary'}`}>{shortWeekday(date)}</span>
+              <span className={`text-sm leading-[1.125rem] ${on ? '' : date === today ? 'font-semibold text-primary' : 'text-tx-secondary'}`}>{shortWeekday(date)}</span>
               <span className="text-lg font-semibold leading-6 tabular-nums">{dayNumber(date)}</span>
-              <span className={`text-[0.8125rem] leading-[1.125rem] tabular-nums ${on ? '' : count ? 'text-primary' : 'text-tx-secondary'}`}>{count || '–'}</span>
+              <span className={`text-sm leading-[1.125rem] tabular-nums ${on ? '' : count ? 'text-primary' : 'text-tx-secondary'}`}>{count || '–'}</span>
             </span>
           </button>
         );

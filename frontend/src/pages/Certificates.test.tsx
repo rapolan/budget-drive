@@ -383,7 +383,7 @@ describe('Certificates - completion date is the day the server sent', () => {
     (certificatesApi.getLog as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
 
     renderCertificatesPage();
-    await userEvent.click(screen.getByRole('tab', { name: /driver education/i }));
+    await userEvent.click(screen.getByRole('button', { name: /driver education/i }));
     await waitFor(() => expect(screen.getByText('Evening Online')).toBeInTheDocument());
     expect(screen.getByText(/Completed Thu, Dec 31/)).toBeInTheDocument();
 
@@ -401,7 +401,7 @@ describe('Certificates - completion date is the day the server sent', () => {
     (certificatesApi.getLog as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
 
     renderCertificatesPage();
-    await userEvent.click(screen.getByRole('tab', { name: /driver education/i }));
+    await userEvent.click(screen.getByRole('button', { name: /driver education/i }));
     await waitFor(() => expect(screen.getByText('Class Student')).toBeInTheDocument());
     expect(screen.getByText(/4\/4 days attended Sun, Dec 20/)).toBeInTheDocument();
 
@@ -635,7 +635,7 @@ describe('Certificates - Driver Education tab and worklist', () => {
     await waitFor(() => expect(screen.getByText('Leo Whitfield')).toBeInTheDocument());
     expect(screen.queryByText('Ada Chen')).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('tab', { name: /driver education/i }));
+    await userEvent.click(screen.getByRole('button', { name: /driver education/i }));
 
     await waitFor(() => expect(screen.getByText('Ada Chen')).toBeInTheDocument());
     expect(screen.queryByText('Leo Whitfield')).not.toBeInTheDocument();
@@ -661,7 +661,7 @@ describe('Certificates - Driver Education tab and worklist', () => {
     });
 
     renderCertificatesPage();
-    await userEvent.click(screen.getByRole('tab', { name: /driver education/i }));
+    await userEvent.click(screen.getByRole('button', { name: /driver education/i }));
     await waitFor(() => expect(screen.getByText('Ada Chen')).toBeInTheDocument());
 
     const actionButtons = screen.getAllByRole('button', { name: /complete & issue certificate/i });
@@ -699,7 +699,7 @@ describe('Certificates - Driver Education tab and worklist', () => {
     (certificatesApi.record as ReturnType<typeof vi.fn>).mockResolvedValue({ data: {} });
 
     renderCertificatesPage();
-    await userEvent.click(screen.getByRole('tab', { name: /driver education/i }));
+    await userEvent.click(screen.getByRole('button', { name: /driver education/i }));
     await waitFor(() => expect(screen.getByText('Priya Nair')).toBeInTheDocument());
 
     const recordButtons = screen.getAllByRole('button', { name: /^record certificate$/i });
@@ -739,7 +739,7 @@ describe('Certificates - a refusal: why is readable, and the list is loaded agai
     mocked(certificatesApi.getDeWorklist).mockResolvedValueOnce({ data: [ada, ben] }).mockResolvedValue({ data: [ben] });
     mocked(certificatesApi.completeAndIssueDeCertificate).mockRejectedValue(refusal);
     renderCertificatesPage();
-    fireEvent.click(screen.getByRole('tab', { name: /driver education/i }));
+    fireEvent.click(screen.getByRole('button', { name: /driver education/i }));
     await issueForm('Ada Fake', /^complete & issue$/i);
 
     expect(await screen.findByText(WITHDRAWN)).toBeInTheDocument();
@@ -760,7 +760,7 @@ describe('Certificates - a refusal: why is readable, and the list is loaded agai
       .mockResolvedValue({ data: [] });
     mocked(certificatesApi.completeAndIssueDeCertificate).mockRejectedValue(refusal);
     renderCertificatesPage();
-    fireEvent.click(screen.getByRole('tab', { name: /driver education/i }));
+    fireEvent.click(screen.getByRole('button', { name: /driver education/i }));
     await issueForm('Ada Fake', /^complete & issue$/i);
     await waitFor(() => expect(certificatesApi.getDeWorklist).toHaveBeenCalledTimes(2));
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
@@ -788,7 +788,7 @@ describe('Certificates - a refusal: why is readable, and the list is loaded agai
       .mockResolvedValue({ data: [] });
     mocked(approvalsApi.create).mockRejectedValue(refusal);
     renderCertificatesPage();
-    fireEvent.click(screen.getByRole('tab', { name: /driver education/i }));
+    fireEvent.click(screen.getByRole('button', { name: /driver education/i }));
     await issueForm('Ada Fake', /^send for review$/i);
     await waitFor(() => expect(certificatesApi.getDeWorklist).toHaveBeenCalledTimes(2));
     expect(screen.getByText(WITHDRAWN)).toBeInTheDocument();
@@ -800,7 +800,7 @@ describe('Certificates - a refusal: why is readable, and the list is loaded agai
       .mockResolvedValue({ data: [] });
     mocked(certificatesApi.completeAndIssueDeCertificate).mockResolvedValue({ data: {} });
     renderCertificatesPage();
-    fireEvent.click(screen.getByRole('tab', { name: /driver education/i }));
+    fireEvent.click(screen.getByRole('button', { name: /driver education/i }));
     await issueForm('Ada Fake', /^complete & issue$/i);
     await waitFor(() => expect(screen.queryByText('Ada Fake')).not.toBeInTheDocument());
   });
@@ -887,7 +887,7 @@ describe('Certificates - the two buttons of a worklist row', () => {
     (certificatesApi.getLog as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
     const user = userEvent.setup();
     renderCertificatesPage();
-    if (kind === 'drivers ed') await user.click(screen.getByRole('tab', { name: /driver education/i }));
+    if (kind === 'drivers ed') await user.click(screen.getByRole('button', { name: /driver education/i }));
 
     const row = await screen.findByRole('button', { name: new RegExp(`^${student}`) });
     const beside = screen.getAllByRole('button', { name: action }).find((b) => b !== row)!;

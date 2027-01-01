@@ -20,16 +20,14 @@ const variantClasses: Record<ButtonVariant, string> = {
 };
 
 const sizeClasses: Record<ButtonSize, string> = {
-  // Touch height (44px) on phones, compact from the sm breakpoint up.
-  sm: 'min-h-[44px] sm:min-h-[36px] px-3 py-1.5 text-sm gap-1.5',
-  md: 'min-h-[44px] px-4 py-2 text-sm gap-2',
+  // Both can be hit with a finger (44px); "sm" only takes less width.
+  sm: 'min-h-[44px] px-3 py-1.5 text-[15px] gap-1.5',
+  md: 'min-h-[44px] px-4 py-2 text-[15px] gap-2',
 };
 
 /**
- * Shared button primitive - token-driven, with a real focus-visible ring
- * (unlike FilterButton's dynamic `focus:ring-${variant}-500` classes, which
- * Tailwind's static JIT scanner can't detect and so mostly don't generate
- * any CSS at all).
+ * Every button of the app (docs/ARCHITECTURE.md §134). One that is only an
+ * icon also gets its name (`aria-label`) and `!w-11 !px-0`.
  *
  * `primary` is near-black in light mode and near-white in dark - the `action`
  * pair, never the school color (docs/ARCHITECTURE.md section 99).
@@ -41,7 +39,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         ref={ref}
         type={rest.type ?? 'button'}
         disabled={disabled || loading}
-        className={`inline-flex items-center justify-center rounded-full font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${sizeClasses[size]} ${variantClasses[variant]} ${className}`}
+        className={`inline-flex items-center justify-center rounded-full font-medium [&>svg]:shrink-0 transition-all disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${sizeClasses[size]} ${variantClasses[variant]} ${className}`}
         {...rest}
       >
         {loading && (

@@ -1,5 +1,8 @@
 import React from 'react';
 import { Calendar, X } from 'lucide-react';
+import { Button } from './Button';
+import { FilterButton } from './FilterButton';
+import { FILTER_FIELD } from './pieceLook';
 
 export type DateRangePreset = 'all' | 'today' | 'this_week' | 'this_month' | 'custom';
 
@@ -90,29 +93,18 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
       {/* Preset Buttons */}
       <div className="flex flex-wrap gap-2">
         {presetButtons.map((preset) => (
-          <button
-            key={preset.value}
-            type="button"
-            onClick={() => handlePresetClick(preset.value)}
-            className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition-all hover:scale-105 active:scale-95 ${
-              value.preset === preset.value
-                ? 'bg-accent-soft text-primary border-primary'
-                : 'bg-surface text-tx-secondary border-edge-strong hover:bg-surface2'
-            }`}
-          >
-            {preset.label}
-          </button>
+          <FilterButton key={preset.value} label={preset.label} isActive={value.preset === preset.value} onClick={() => handlePresetClick(preset.value)} />
         ))}
       </div>
 
       {/* Custom Date Inputs */}
       {value.preset === 'custom' && (
-        <div className="flex items-center gap-2 mt-2 sm:mt-0 sm:ml-2 sm:border-l sm:pl-4">
+        <div className="flex flex-wrap items-center gap-2 mt-2 sm:mt-0 sm:ml-2 sm:border-l sm:pl-4">
           <input
             type="date"
             value={value.start}
             onChange={(e) => handleCustomDateChange('start', e.target.value)}
-            className="rounded-lg border border-edge-strong px-3 py-1.5 text-sm focus:ring-2 focus:ring-primary focus:border-primary"
+            className={FILTER_FIELD}
             title="Start date"
           />
           <span className="text-tx-muted">to</span>
@@ -120,18 +112,18 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
             type="date"
             value={value.end}
             onChange={(e) => handleCustomDateChange('end', e.target.value)}
-            className="rounded-lg border border-edge-strong px-3 py-1.5 text-sm focus:ring-2 focus:ring-primary focus:border-primary"
+            className={FILTER_FIELD}
             title="End date"
           />
           {(value.start || value.end) && (
-            <button
-              type="button"
+            <Button
+              variant="ghost"
               onClick={clearCustomDates}
-              className="p-1.5 text-tx-muted hover:text-tx-secondary rounded-full hover:bg-surface2 transition-colors"
+              className="!w-11 shrink-0 !px-0"
               title="Clear dates"
             >
               <X className="h-4 w-4" />
-            </button>
+            </Button>
           )}
         </div>
       )}

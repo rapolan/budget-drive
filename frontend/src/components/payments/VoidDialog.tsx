@@ -140,7 +140,7 @@ export const VoidDialog: React.FC<VoidDialogProps> = ({
             onClose();
             onOpenRefund();
           }}
-          className="mt-1 min-h-[44px] rounded-lg text-left font-semibold underline focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="mt-1 min-h-[44px] rounded-2xl text-left font-semibold underline focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           Money is going back to the family? Use Refund instead.
         </button>

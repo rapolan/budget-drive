@@ -149,7 +149,7 @@ export const DayTimes: React.FC<TimesProps & { day: string; onDay: (date: string
                 chosen ? 'bg-action text-on-action' : open === 0 ? 'text-tx-secondary' : `border bg-surface text-tx-primary hover:bg-surface2 ${numbers.length > 0 ? 'border-primary' : 'border-edge-strong'}`
               }`}
             >
-              {numbers.length > 0 && <span aria-hidden="true" data-badge className={`${ON} -right-[4px] -top-[10px] h-[20px] min-w-[20px] bg-primary text-[12px] text-surface ring-2 ring-appbg`}>{numbers.length > 2 ? `${numbers[0]}-${numbers[numbers.length - 1]}` : numbers.join(', ')}</span>}
+              {numbers.length > 0 && <span aria-hidden="true" data-badge className={`${ON} -right-[4px] -top-[10px] h-[20px] min-w-[20px] bg-primary text-sm text-surface ring-2 ring-appbg`}>{numbers.length > 2 ? `${numbers[0]}-${numbers[numbers.length - 1]}` : numbers.join(', ')}</span>}
               <span>{shortWeekday(date)}</span>
               <span className="text-lg font-semibold leading-[1.375rem]">{dayNumber(date)}</span>
               <span>{open || 'none'}</span>

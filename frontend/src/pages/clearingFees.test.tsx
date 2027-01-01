@@ -77,7 +77,7 @@ const openRecord = async () => {
   await press(await screen.findByRole('button', { name: 'More actions for Diego Fuentes' }));
   await press(screen.getByRole('button', { name: school.role === 'staff' ? 'Full record' : 'Waive' }));
   const record = await screen.findByRole('dialog', { name: 'Full record of Diego Fuentes' });
-  if (school.role === 'staff') await press(within(record).getByRole('button', { name: 'Progress' }));
+  if (school.role === 'staff') await press(within(record).getByRole('tab', { name: 'Progress' }));
   await within(record).findByText(/^Outstanding fee/);
   return within(record);
 };

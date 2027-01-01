@@ -5,6 +5,8 @@ import { DollarSign, TrendingUp, Calendar, Award, AlertTriangle } from 'lucide-r
 import { instructorsApi, feeFlagsApi } from '@/api';
 import { useTenant } from '@/contexts/TenantContext';
 import { isBsvOn } from '@/utils/bsv';
+import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
+import { Button } from '@/components/common/Button';
 
 /**
  * Read-only list of fee flags sourced from this instructor's lessons -
@@ -72,16 +74,16 @@ export const InstructorEarningsPage: React.FC = () => {
 
       {/* Filters */}
       <div className="page-card p-6">
-        <div className="grid gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-3">
           {/* Instructor Selection */}
           <div>
-            <label className="mb-1 block text-sm font-medium text-tx-secondary">
+            <label className={WINDOW_LABEL}>
               Select Instructor
             </label>
             <select
               value={selectedInstructorId}
               onChange={(e) => setSelectedInstructorId(e.target.value)}
-              className="w-full rounded-md border border-edge-strong px-3 py-2 focus:border-primary focus:outline-none"
+              className={WINDOW_FIELD}
             >
               <option value="">-- Select Instructor --</option>
               {instructors.map((instructor) => (
@@ -94,7 +96,7 @@ export const InstructorEarningsPage: React.FC = () => {
 
           {/* Start Date */}
           <div>
-            <label className="mb-1 block text-sm font-medium text-tx-secondary">
+            <label className={WINDOW_LABEL}>
               Start Date
             </label>
             <input
@@ -102,13 +104,13 @@ export const InstructorEarningsPage: React.FC = () => {
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
               autoComplete="nope"
-              className="w-full rounded-md border border-edge-strong px-3 py-2 focus:border-primary focus:outline-none"
+              className={WINDOW_FIELD}
             />
           </div>
 
           {/* End Date */}
           <div>
-            <label className="mb-1 block text-sm font-medium text-tx-secondary">
+            <label className={WINDOW_LABEL}>
               End Date
             </label>
             <input
@@ -116,7 +118,7 @@ export const InstructorEarningsPage: React.FC = () => {
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
               autoComplete="nope"
-              className="w-full rounded-md border border-edge-strong px-3 py-2 focus:border-primary focus:outline-none"
+              className={WINDOW_FIELD}
             />
           </div>
         </div>
@@ -124,15 +126,15 @@ export const InstructorEarningsPage: React.FC = () => {
         {/* Clear Filters Button */}
         {(startDate || endDate) && (
           <div className="mt-4">
-            <button
+            <Button
               onClick={() => {
                 setStartDate('');
                 setEndDate('');
               }}
-              className="px-3 py-1 text-sm text-primary hover:brightness-75 hover:bg-status-info-bg rounded transition-colors"
+              variant="ghost" className="!text-primary"
             >
               Clear date filters
-            </button>
+            </Button>
           </div>
         )}
       </div>
@@ -195,7 +197,7 @@ export const InstructorEarningsPage: React.FC = () => {
                     <p className="mt-2 text-3xl font-bold text-status-warning-text">
                       ${earnings.totalFees.toFixed(8)}
                     </p>
-                    <p className="mt-1 text-xs text-tx-muted">
+                    <p className="mt-1 text-sm text-tx-muted">
                       Satoshi-level fees
                     </p>
                   </div>
@@ -211,7 +213,7 @@ export const InstructorEarningsPage: React.FC = () => {
                     <p className="mt-2 text-3xl font-bold text-primary">
                       ${earnings.netEarnings.toFixed(2)}
                     </p>
-                    {bsvOn && <p className="mt-1 text-xs text-tx-secondary">After BDP fees</p>}
+                    {bsvOn && <p className="mt-1 text-sm text-tx-secondary">After BDP fees</p>}
                   </div>
                   <DollarSign className="h-12 w-12 text-primary" />
                 </div>

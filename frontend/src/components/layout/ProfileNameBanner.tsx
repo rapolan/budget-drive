@@ -41,7 +41,7 @@ export const ProfileNameBanner: React.FC = () => {
       <button
         type="button"
         onClick={() => setDismissed('yes')}
-        className="-m-1 rounded p-1 hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        className="-m-3.5 grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         aria-label="Dismiss"
       >
         <X className="h-4 w-4" />

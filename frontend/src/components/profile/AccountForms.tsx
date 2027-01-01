@@ -35,11 +35,10 @@ const ON_PAGE: Dress = {
   form: 'page-card space-y-4 p-4 sm:p-6',
   heading: 'h2',
   headingClass: 'text-sm font-semibold text-tx-primary',
-  label: 'mb-1 block text-sm font-medium text-tx-secondary',
-  input:
-    'block w-full rounded-lg border border-edge-strong bg-surface px-3 py-2 text-sm text-tx-primary placeholder-tx-muted focus:border-transparent focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-60',
-  term: 'text-xs font-medium uppercase tracking-wide text-tx-muted',
-  small: 'text-xs text-tx-muted',
+  label: WINDOW_LABEL,
+  input: `${WINDOW_FIELD} disabled:opacity-60`,
+  term: 'text-sm font-medium text-tx-muted',
+  small: 'text-sm text-tx-muted',
 };
 const IN_WINDOW: Dress = {
   form: 'window-card space-y-4 rounded-[22px] p-4',

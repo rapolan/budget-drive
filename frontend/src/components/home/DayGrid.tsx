@@ -190,13 +190,13 @@ export const DayGrid: React.FC<DayGridProps> = ({ lessons, time, canMark, onOpen
                   style={{ height: rowHeight(row.lanes) }}
                 >
                   <span className={`min-w-0 ${home && home !== 'monitor' ? 'truncate' : 'line-clamp-2 break-words'}`} title={row.name}>{row.name}</span>
-                  {home !== 'tomorrow' && doneOf(row.instructorId) && <span className="mt-1 text-[13px] font-normal text-tx-secondary">{doneOf(row.instructorId)}</span>}
+                  {home !== 'tomorrow' && doneOf(row.instructorId) && <span className="mt-1 text-sm font-normal text-tx-secondary">{doneOf(row.instructorId)}</span>}
                 </div>
               ))}
             </div>
 
             <div className="relative min-w-0 flex-1">
-              <div className="sticky top-0 z-[5] flex h-[38px] items-center bg-surface text-[13px] text-tx-secondary" aria-hidden="true">
+              <div className="sticky top-0 z-[5] flex h-[38px] items-center bg-surface text-sm text-tx-secondary" aria-hidden="true">
                 {hours.map((hour, i) => (
                   <span key={hour} className="min-w-0 flex-1 whitespace-nowrap">{hourName(hour, i)}</span>
                 ))}

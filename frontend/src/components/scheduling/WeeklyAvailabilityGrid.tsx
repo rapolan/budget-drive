@@ -4,6 +4,7 @@ import { schedulingApi } from '@/api';
 import { WeekDayAvailabilityInput } from '@/types';
 import { Button } from '@/components/common';
 import { formatHours } from '@/utils/formatHours';
+import { WINDOW_FIELD } from '@/components/common/windowLook';
 
 interface WeeklyAvailabilityGridProps {
   instructorId: string;
@@ -266,29 +267,29 @@ export const WeeklyAvailabilityGrid: React.FC<WeeklyAvailabilityGridProps> = ({
               {row.isActive ? (
                 <div className="flex flex-1 flex-wrap items-center gap-3">
                   <div className="flex items-center gap-2">
-                    <label className="text-xs text-tx-muted" htmlFor={`start-${row.dayOfWeek}`}>Start</label>
+                    <label className="w-10 shrink-0 sm:w-auto text-[15px] font-semibold text-tx-primary" htmlFor={`start-${row.dayOfWeek}`}>Start</label>
                     <input
                       id={`start-${row.dayOfWeek}`}
                       type="time"
                       value={row.startTime}
                       onChange={(e) => updateDay(row.dayOfWeek, { startTime: e.target.value })}
                       autoComplete="nope"
-                      className="px-2 py-1.5 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+                      className={`${WINDOW_FIELD} !w-auto`}
                     />
                   </div>
                   <div className="flex items-center gap-2">
-                    <label className="text-xs text-tx-muted" htmlFor={`end-${row.dayOfWeek}`}>End</label>
+                    <label className="w-10 shrink-0 sm:w-auto text-[15px] font-semibold text-tx-primary" htmlFor={`end-${row.dayOfWeek}`}>End</label>
                     <input
                       id={`end-${row.dayOfWeek}`}
                       type="time"
                       value={row.endTime}
                       onChange={(e) => updateDay(row.dayOfWeek, { endTime: e.target.value })}
                       autoComplete="nope"
-                      className="px-2 py-1.5 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+                      className={`${WINDOW_FIELD} !w-auto`}
                     />
                   </div>
                   <div className="flex items-center gap-2">
-                    <label className="text-xs text-tx-muted" htmlFor={`max-${row.dayOfWeek}`}>Max students</label>
+                    <label className="shrink-0 text-[15px] font-semibold text-tx-primary" htmlFor={`max-${row.dayOfWeek}`}>Max students</label>
                     <select
                       id={`max-${row.dayOfWeek}`}
                       value={row.maxStudents ?? ''}
@@ -297,7 +298,7 @@ export const WeeklyAvailabilityGrid: React.FC<WeeklyAvailabilityGridProps> = ({
                           maxStudents: e.target.value === '' ? null : parseInt(e.target.value, 10),
                         })
                       }
-                      className="px-2 py-1.5 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
+                      className={`${WINDOW_FIELD} !w-auto`}
                     >
                       <option value="">Default ({defaultMaxStudents})</option>
                       {[1, 2, 3, 4, 5].map((n) => (
@@ -305,16 +306,15 @@ export const WeeklyAvailabilityGrid: React.FC<WeeklyAvailabilityGridProps> = ({
                       ))}
                     </select>
                   </div>
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost" size="sm"
                     onClick={() => copyToAllCheckedDays(row.dayOfWeek)}
                     disabled={workingDays.length < 2}
                     title="Copy this day's times and cap to every other checked day"
-                    className="flex items-center gap-1 px-2 py-1.5 text-xs text-tx-secondary hover:text-primary hover:bg-status-info-bg rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-tx-secondary"
                   >
                     <Copy className="h-3.5 w-3.5" />
                     Copy to all checked days
-                  </button>
+                  </Button>
                 </div>
               ) : (
                 <span className="text-tx-muted text-sm italic">Not working</span>

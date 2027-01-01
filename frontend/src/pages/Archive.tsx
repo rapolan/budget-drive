@@ -12,6 +12,8 @@ import { isBsvOn } from '@/utils/bsv';
 import { useSessionState } from '@/hooks/useSessionState';
 import { archiveReasonText } from '@/utils/archiveReasonText';
 import { apiErrorCode, apiErrorMessage } from '@/utils/apiErrorMessage';
+import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
+import { tabPanel } from '@/components/common/tabPanel';
 
 type ArchiveTab = 'worklist' | 'held' | 'sealed';
 const isArchiveTab = (v: string): v is ArchiveTab => v === 'worklist' || v === 'held' || v === 'sealed';
@@ -182,10 +184,10 @@ export const ArchivePage: React.FC = () => {
         subtitle="Completed records recede from the working views here, fully retained and searchable - filing away, never deletion."
       />
 
-      <Tabs items={TAB_ITEMS} activeValue={activeTab} onChange={setActiveTab} aria-label="Archive view" />
+      <Tabs name="archive" items={TAB_ITEMS} activeValue={activeTab} onChange={setActiveTab} aria-label="Archive view" />
 
       {activeTab === 'worklist' && (
-        <div>
+        <div {...tabPanel('archive', 'worklist')}>
           <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
             <h2 className="text-sm font-semibold text-tx-primary">Ready to archive</h2>
             {worklist.length > 0 && (
@@ -262,7 +264,7 @@ export const ArchivePage: React.FC = () => {
       )}
 
       {activeTab === 'held' && (
-        <div>
+        <div {...tabPanel('archive', 'held')}>
           <h2 className="text-sm font-semibold text-tx-primary mb-3">Held students</h2>
 
           {heldLoading && (
@@ -285,7 +287,7 @@ export const ArchivePage: React.FC = () => {
                 <div key={entry.studentId} className="px-5 py-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-tx-primary truncate">{entry.studentName}</p>
-                    <p className="text-xs text-tx-muted truncate">
+                    <p className="text-sm text-tx-muted truncate">
                       {entry.archiveHoldReason ?? 'No reason given'}
                       {entry.archiveHeldByName ? ` - held by ${entry.archiveHeldByName}` : ''}
                       {entry.archiveHeldAt ? ` on ${formatShortDate(entry.archiveHeldAt.slice(0, 10))}` : ''}
@@ -307,7 +309,7 @@ export const ArchivePage: React.FC = () => {
       )}
 
       {activeTab === 'sealed' && (
-        <div>
+        <div {...tabPanel('archive', 'sealed')}>
           <h2 className="text-sm font-semibold text-tx-primary mb-3">Sealed archive</h2>
 
           {sealedLoading && (
@@ -341,7 +343,7 @@ export const ArchivePage: React.FC = () => {
                       className="w-full flex items-center justify-between px-5 py-3 text-left hover:bg-surface2 transition-colors"
                     >
                       <span className="text-sm font-semibold text-tx-primary">{year}</span>
-                      <span className="text-xs text-tx-muted">
+                      <span className="text-sm text-tx-muted">
                         {months.reduce((sum, [, entries]) => sum + entries.length, 0)} archived
                       </span>
                     </button>
@@ -350,7 +352,7 @@ export const ArchivePage: React.FC = () => {
                       <div className="divide-y divide-edge border-t border-edge">
                         {months.map(([month, entries]) => (
                           <div key={month} className="px-5 py-3">
-                            <p className="text-xs font-semibold uppercase tracking-wider text-tx-secondary mb-2">
+                            <p className="text-sm font-semibold text-tx-secondary mb-2">
                               {MONTH_NAMES[month]}
                             </p>
                             <div className="space-y-2">
@@ -408,7 +410,7 @@ const ArchiveWorklistRow: React.FC<ArchiveWorklistRowProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-tx-primary truncate">{entry.studentName}</p>
-          <p className="text-xs text-tx-muted truncate">
+          <p className="text-sm text-tx-muted truncate">
             {archiveReasonText(entry)}
             {' - '}
             {entry.programTypes.map((p) => PROGRAM_LABEL[p]).join(', ')}
@@ -428,7 +430,7 @@ const ArchiveWorklistRow: React.FC<ArchiveWorklistRowProps> = ({
 
       {isHolding && (
         <div className="mt-3 pt-3 border-t border-edge bg-status-warning-bg border border-status-warning-border rounded-lg p-4 space-y-2">
-          <label className="block text-xs font-medium text-status-warning-text" htmlFor={`hold-reason-${entry.studentId}`}>
+          <label className={`${WINDOW_LABEL} !text-status-warning-text`} htmlFor={`hold-reason-${entry.studentId}`}>
             Reason for holding (required)
           </label>
           <input
@@ -437,7 +439,7 @@ const ArchiveWorklistRow: React.FC<ArchiveWorklistRowProps> = ({
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             placeholder="e.g. Family said they're returning in the fall"
-            className="w-full px-3 py-2 border border-status-warning-border rounded-lg text-sm bg-surface"
+            className={`${WINDOW_FIELD} !border-status-warning-border`}
           />
           <div className="flex gap-2">
             <Button variant="secondary" size="sm" onClick={onCancelHold}>
@@ -478,10 +480,10 @@ const ArchivedStudentRow: React.FC<ArchivedStudentRowProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-tx-primary truncate">{entry.studentName}</p>
-          <p className="text-xs text-tx-muted truncate">
+          <p className="text-sm text-tx-muted truncate">
             {entry.programTypes.map((p) => PROGRAM_LABEL[p] ?? p).join(', ')} - sealed {formatShortDate(schoolDayOf(entry.archivedAt, timezone))}
           </p>
-          <p className="text-xs text-tx-muted mt-1">
+          <p className="text-sm text-tx-muted mt-1">
             {bsvOn && entry.archiveLedgerTxid ? (
               <span className="inline-flex items-center gap-1">
                 <ExternalLink className="h-3 w-3" /> Anchored on-chain

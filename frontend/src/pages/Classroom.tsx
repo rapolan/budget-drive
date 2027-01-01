@@ -8,6 +8,9 @@ import type { TabItem } from '@/components/common';
 import { formatShortDate } from '@/utils/timeFormat';
 import { formatHours } from '@/utils/formatHours';
 import { CohortRoster } from '@/components/classroom/CohortRoster';
+import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
+import { StatusLabel } from '@/components/common/StatusLabel';
+import { tabPanel } from '@/components/common/tabPanel';
 
 const CURRICULUM_DAYS = [1, 2, 3, 4] as const;
 
@@ -136,10 +139,10 @@ export const ClassroomPage: React.FC = () => {
         }
       />
 
-      <Tabs items={TAB_ITEMS} activeValue={activeTab} onChange={setActiveTab} aria-label="Classroom view" />
+      <Tabs name="classroom" items={TAB_ITEMS} activeValue={activeTab} onChange={setActiveTab} aria-label="Classroom view" />
 
       {activeTab === 'cohorts' && (
-        <>
+        <div {...tabPanel('classroom', 'cohorts')} className="space-y-6">
           {cohortsLoading && (
             <div className="flex justify-center py-12">
               <LoadingSpinner />
@@ -181,24 +184,18 @@ export const ClassroomPage: React.FC = () => {
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-sm font-medium text-tx-primary truncate">{cohort.name}</p>
                       {cohort.status !== 'scheduled' && (
-                        <span
-                          className={`text-xs px-2 py-0.5 rounded-full flex-shrink-0 capitalize ${
-                            cohort.status === 'cancelled'
-                              ? 'bg-status-danger-bg text-status-danger-text'
-                              : 'bg-status-success-bg text-status-success-text'
-                          }`}
-                        >
+                        <StatusLabel tone={cohort.status === 'cancelled' ? 'danger' : 'success'} className="capitalize">
                           {cohort.status}
-                        </span>
+                        </StatusLabel>
                       )}
                     </div>
                     {cohort.sessions.length > 0 && (
-                      <p className="text-xs text-tx-muted mt-1">
+                      <p className="text-sm text-tx-secondary mt-1">
                         {formatShortDate(cohort.sessions[0].sessionDate)} &ndash;{' '}
                         {formatShortDate(cohort.sessions[cohort.sessions.length - 1].sessionDate)}
                       </p>
                     )}
-                    <p className="text-xs text-tx-muted mt-1 flex items-center gap-1">
+                    <p className="text-sm text-tx-secondary mt-1 flex items-center gap-1">
                       <Users className="h-3 w-3" />
                       {cohort.enrolledCount}/{cohort.capacity} enrolled
                     </p>
@@ -242,17 +239,17 @@ export const ClassroomPage: React.FC = () => {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <p className="text-sm font-medium text-tx-primary truncate">{cohort.name}</p>
-                        <span className="text-xs px-2 py-0.5 rounded-full flex-shrink-0 capitalize bg-status-success-bg text-status-success-text">
+                        <StatusLabel tone="success" className="capitalize">
                           {cohort.status}
-                        </span>
+                        </StatusLabel>
                       </div>
                       {cohort.sessions.length > 0 && (
-                        <p className="text-xs text-tx-muted mt-1">
+                        <p className="text-sm text-tx-muted mt-1">
                           {formatShortDate(cohort.sessions[0].sessionDate)} &ndash;{' '}
                           {formatShortDate(cohort.sessions[cohort.sessions.length - 1].sessionDate)}
                         </p>
                       )}
-                      <p className="text-xs text-tx-muted mt-1 flex items-center gap-1">
+                      <p className="text-sm text-tx-muted mt-1 flex items-center gap-1">
                         <Users className="h-3 w-3" />
                         {cohort.enrolledCount}/{cohort.capacity} enrolled
                       </p>
@@ -272,11 +269,11 @@ export const ClassroomPage: React.FC = () => {
               </div>
             </div>
           )}
-        </>
+        </div>
       )}
 
       {activeTab === 'online' && (
-        <div>
+        <div {...tabPanel('classroom', 'online')}>
           {onlineLoading && (
             <div className="flex justify-center py-12">
               <LoadingSpinner />
@@ -319,15 +316,15 @@ export const ClassroomPage: React.FC = () => {
                   <div key={entry.enrollmentId} className="px-5 py-3 flex items-center justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-tx-primary truncate">{entry.studentName}</p>
-                      <p className="text-xs text-tx-muted">
+                      <p className="text-sm text-tx-muted">
                         {formatHours(entry.manualCompletedHours)} hours logged
                         {entry.completedAt ? ` · Completed ${formatShortDate(entry.completedAt)}` : ''}
                       </p>
                     </div>
-                    <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-status-success-bg text-status-success-text flex-shrink-0">
+                    <StatusLabel tone="success">
                       <CheckCircle className="h-3.5 w-3.5" />
                       Completed
-                    </span>
+                    </StatusLabel>
                   </div>
                 ))}
               </div>
@@ -354,11 +351,11 @@ const OnlineDeRow: React.FC<OnlineDeRowProps> = ({ entry, onSaveHours, onMarkCom
     <div className="px-5 py-3 flex flex-col sm:flex-row sm:items-center gap-3">
       <div className="flex-1 min-w-0">
         <p className="text-sm font-medium text-tx-primary truncate">{entry.studentName}</p>
-        <p className="text-xs text-tx-muted">
+        <p className="text-sm text-tx-muted">
           {formatHours(entry.manualCompletedHours)} / {formatHours(entry.hoursRequired, '?')} hours logged
         </p>
       </div>
-      <div className="flex items-center gap-2 flex-shrink-0">
+      <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
         <input
           type="number"
           min="0"
@@ -366,7 +363,7 @@ const OnlineDeRow: React.FC<OnlineDeRowProps> = ({ entry, onSaveHours, onMarkCom
           value={hoursInput}
           onChange={(e) => setHoursInput(e.target.value)}
           placeholder="Hours"
-          className="w-20 px-2 py-1.5 border border-edge-strong rounded-lg text-sm bg-surface"
+          className={`${WINDOW_FIELD} !w-24`}
           aria-label={`Hours logged for ${entry.studentName}`}
         />
         <Button
@@ -411,32 +408,32 @@ const NewCohortForm: React.FC<NewCohortFormProps> = ({ deTeachers, onCancel, onS
     <div className="rounded-xl border border-edge-strong bg-surface p-4 space-y-3">
       <div className="flex items-center justify-between">
         <p className="text-sm font-medium text-tx-primary">New class</p>
-        <button type="button" onClick={onCancel} className="p-1 text-tx-muted hover:text-tx-secondary" aria-label="Cancel">
+        <Button variant="ghost" className="!w-11 shrink-0 !px-0" onClick={onCancel} aria-label="Cancel">
           <X className="h-4 w-4" />
-        </button>
+        </Button>
       </div>
 
-      {error && <p className="text-xs text-status-danger-text">{error}</p>}
+      {error && <p className="text-sm text-status-danger-text">{error}</p>}
 
       <div>
-        <label htmlFor="new-cohort-name" className="block text-xs font-medium text-tx-secondary mb-1">Class name</label>
+        <label htmlFor="new-cohort-name" className={WINDOW_LABEL}>Class name</label>
         <input
           id="new-cohort-name"
           type="text"
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Nov 2026 Weekend"
-          className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+          className={WINDOW_FIELD}
         />
       </div>
 
       <div>
-        <label htmlFor="new-cohort-teacher" className="block text-xs font-medium text-tx-secondary mb-1">Teacher</label>
+        <label htmlFor="new-cohort-teacher" className={WINDOW_LABEL}>Teacher</label>
         <select
           id="new-cohort-teacher"
           value={teacherInstructorId}
           onChange={(e) => setTeacherInstructorId(e.target.value)}
-          className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+          className={WINDOW_FIELD}
         >
           <option value="">No teacher assigned</option>
           {deTeachers.map((t) => (
@@ -444,33 +441,33 @@ const NewCohortForm: React.FC<NewCohortFormProps> = ({ deTeachers, onCancel, onS
           ))}
         </select>
         {deTeachers.length === 0 && (
-          <p className="text-xs text-tx-muted mt-1">No instructors are flagged as DE teachers yet.</p>
+          <p className="text-sm text-tx-muted mt-1">No instructors are flagged as DE teachers yet.</p>
         )}
       </div>
 
       <div>
-        <label htmlFor="new-cohort-capacity" className="block text-xs font-medium text-tx-secondary mb-1">Capacity</label>
+        <label htmlFor="new-cohort-capacity" className={WINDOW_LABEL}>Capacity</label>
         <input
           id="new-cohort-capacity"
           type="number"
           min="1"
           value={capacity}
           onChange={(e) => setCapacity(e.target.value)}
-          className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+          className={WINDOW_FIELD}
         />
       </div>
 
       <div className="space-y-2">
-        <p className="text-xs font-medium text-tx-secondary">Class dates</p>
+        <p className="text-sm font-medium text-tx-secondary">Class dates</p>
         {CURRICULUM_DAYS.map((day) => (
           <div key={day} className="flex items-center gap-2">
-            <label htmlFor={`new-cohort-day-${day}`} className="text-xs text-tx-secondary w-12 flex-shrink-0">Day {day}</label>
+            <label htmlFor={`new-cohort-day-${day}`} className="text-sm text-tx-secondary w-12 flex-shrink-0">Day {day}</label>
             <input
               id={`new-cohort-day-${day}`}
               type="date"
               value={dates[day]}
               onChange={(e) => setDates((d) => ({ ...d, [day]: e.target.value }))}
-              className="flex-1 px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
+              className={`${WINDOW_FIELD} min-w-0 flex-1`}
             />
           </div>
         ))}

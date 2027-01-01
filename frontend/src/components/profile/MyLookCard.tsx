@@ -32,7 +32,7 @@ const Choice: React.FC<ChoiceProps> = ({ group, value, checked, onChoose, descri
       className="peer sr-only"
     />
     <span
-      className={`flex h-full min-h-[44px] items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-surface ${
+      className={`flex h-full min-h-[44px] items-center gap-2 rounded-full border px-4 py-2 text-[15px] font-medium transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-surface ${
         checked
           ? 'border-primary bg-accent-soft text-primary'
           : 'border-edge-strong bg-surface text-tx-secondary hover:bg-surface2'

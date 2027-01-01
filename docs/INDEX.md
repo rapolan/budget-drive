@@ -118,6 +118,7 @@ Find your subject, then open **only** the § named here. ARCHITECTURE.md is 6,00
 | Subject | A | T | Main files |
 |---|---|---|---|
 | Colors, light and dark | **§99** | 2.137 | `frontend/src/index.css` |
+| Tabs, filters, fields, buttons, labels: **the pieces** | **§134** | 2.181 | `components/common/pieceLook.ts`, `components/common/windowLook.ts`, `frontend/src/__tests__/onlySharedPieces.test.ts` |
 | My look | **§100** | 2.138 | `hooks/useMyLook.ts`, `components/profile/MyLookCard.tsx` |
 | Frame, menus, page titles | **§103**, §131 | 2.141, 2.173 | `components/layout/nav.ts`, `components/common/PageHeader.tsx` |
 | Windows | **§133** | 2.175 | `components/common/GlassWindow.tsx`, `frontend/src/__tests__/onlyGlassWindows.test.ts` |

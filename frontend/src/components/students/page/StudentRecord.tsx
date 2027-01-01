@@ -1,3 +1,4 @@
+import { PageGlow } from '@/components/layout/PageGlow';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
@@ -445,6 +446,7 @@ const Loaded: React.FC<Pick<StudentRecordProps, 'back' | 'beside' | 'onDeleted'>
           fallbackRef={pageRef}
           className="search-screen fixed inset-x-0 bottom-0 top-[var(--env-banner-h,0px)] z-40 overflow-y-auto overscroll-contain bg-appbg"
         >
+          <PageGlow stays />
           <div className="mx-auto max-w-2xl space-y-4 pb-[calc(24px+env(safe-area-inset-bottom,0px))]">
             <Button variant="secondary" aria-label={`Back to ${name}`} title={`Back to ${name}`} className={ROUND} onClick={full.close}>
               <ChevronLeft className="h-5 w-5" aria-hidden="true" />

@@ -24,7 +24,7 @@ export const StudentTable: React.FC<{ students: ShownStudent[] } & ListActions> 
       <thead>
         <tr>
           {COLUMNS.map(([name, width]) => (
-            <th key={name} scope="col" className={`${width} border-b border-edge-strong px-3 py-2.5 text-left text-[13px] font-medium text-tx-secondary first:pl-4`}>
+            <th key={name} scope="col" className={`${width} border-b border-edge-strong px-3 py-2.5 text-left text-sm font-medium text-tx-secondary first:pl-4`}>
               {name}
             </th>
           ))}
@@ -51,7 +51,7 @@ export const StudentTable: React.FC<{ students: ShownStudent[] } & ListActions> 
                         e.stopPropagation();
                         onOpen(student);
                       }}
-                      className="min-h-[44px] min-w-0 flex-1 break-words rounded-lg text-left text-[15px] font-semibold text-tx-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      className="min-h-[44px] min-w-0 flex-1 break-words rounded-2xl text-left text-[15px] font-semibold text-tx-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
                       {view.name}
                     </button>

@@ -6,6 +6,7 @@ import type { ReviewQueueDay, ReviewQueueLesson } from '@/api/dashboard';
 import { BackButton, Button, EmptyState, LoadingSpinner, PageHeader } from '@/components/common';
 import { useBadgeMoment } from '@/contexts/badgeMoment';
 import { formatShortDate, format12Hour } from '@/utils/timeFormat';
+import { StatusLabel } from '@/components/common/StatusLabel';
 
 /**
  * Lessons whose end time has passed but are still 'scheduled', grouped by
@@ -121,15 +122,15 @@ const ReviewQueueDayGroup: React.FC<ReviewQueueDayGroupProps> = ({
         day.overdue ? 'border-status-warning-border bg-status-warning-bg' : ''
       }`}
     >
-      <div className="px-5 py-3 flex items-center justify-between gap-3 border-b border-edge">
-        <div className="flex items-center gap-2">
+      <div className="px-5 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-edge">
+        <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-sm font-semibold text-tx-primary">{formatShortDate(day.date)}</h2>
           {day.overdue && (
-            <span className="text-xs font-medium text-status-warning-text bg-status-warning-bg border border-status-warning-border px-2 py-0.5 rounded-full">
+            <StatusLabel tone="warning">
               Overdue &gt;24h
-            </span>
+            </StatusLabel>
           )}
-          <span className="text-xs text-tx-muted">
+          <span className="text-sm text-tx-muted">
             {day.lessons.length} lesson{day.lessons.length === 1 ? '' : 's'}
           </span>
         </div>
@@ -172,7 +173,7 @@ const ReviewQueueRow: React.FC<ReviewQueueRowProps> = ({ lesson, disabled, onCom
     <div className="px-5 py-3 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
       <div className="flex-1 min-w-0">
         <p className="text-sm font-medium text-tx-primary truncate">{lesson.studentName}</p>
-        <p className="text-xs text-tx-muted truncate">
+        <p className="text-sm text-tx-muted truncate">
           {lesson.instructorName} - {format12Hour(lesson.startTime)}&ndash;{format12Hour(lesson.endTime)}
         </p>
       </div>

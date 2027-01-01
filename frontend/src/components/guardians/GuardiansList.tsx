@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Search, Mail, Phone, Users, X } from 'lucide-react';
+import { Mail, Phone, Users } from 'lucide-react';
 import { guardiansApi } from '@/api';
 import type { Guardian } from '@/types';
 import { EmptyState, LoadingSpinner } from '@/components/common';
+import { Button } from '@/components/common/Button';
+import { SearchField } from '@/components/common/SearchField';
 
 interface GuardiansListProps {
   onSelect: (guardian: Guardian) => void;
@@ -42,36 +44,17 @@ export const GuardiansList: React.FC<GuardiansListProps> = ({ onSelect }) => {
   return (
     <div className="space-y-6">
       {/* Search */}
-      <div className="flex items-center rounded-xl border border-edge bg-surface px-4 py-3 shadow-sm focus-within:ring-2 focus-within:ring-primary focus-within:border-primary transition-all">
-        <Search className="h-5 w-5 text-tx-muted flex-shrink-0" />
-        <input
-          type="text"
-          placeholder="Search guardians by name, email, or phone..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          autoComplete="nope"
-          className="ml-3 flex-1 border-none bg-transparent outline-none text-tx-primary placeholder-gray-400"
-        />
-        {searchTerm && (
-          <button
-            onClick={() => setSearchTerm('')}
-            className="p-1 text-tx-muted hover:text-tx-secondary rounded-full hover:bg-surface2 transition-colors"
-            title="Clear search"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        )}
-      </div>
+      <SearchField value={searchTerm} onChange={setSearchTerm} placeholder="Search guardians by name, email, or phone..." clearName="Clear search" />
 
       {/* List */}
       <div className="page-card overflow-x-auto overscroll-x-contain">
         <table className="min-w-full divide-y divide-white/20">
           <thead className="bg-surface/8">
             <tr>
-              <th className="px-6 py-4 text-left text-xs font-semibold uppercase tracking-wider text-tx-secondary">
+              <th className="px-6 py-4 text-left text-sm font-semibold text-tx-secondary">
                 Guardian
               </th>
-              <th className="px-6 py-4 text-left text-xs font-semibold uppercase tracking-wider text-tx-secondary hidden md:table-cell">
+              <th className="px-6 py-4 text-left text-sm font-semibold text-tx-secondary hidden md:table-cell">
                 Contact
               </th>
             </tr>
@@ -145,22 +128,20 @@ export const GuardiansList: React.FC<GuardiansListProps> = ({ onSelect }) => {
             Page {data.pagination.page} of {data.pagination.totalPages}
           </div>
           <div className="flex space-x-2">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
               onClick={() => setCurrentPage(currentPage - 1)}
               disabled={currentPage === 1}
-              className="rounded-lg border border-edge-strong px-4 py-2 text-sm font-medium text-tx-secondary hover:bg-surface2 disabled:opacity-50 transition-colors"
             >
               Previous
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="secondary"
               onClick={() => setCurrentPage(currentPage + 1)}
               disabled={currentPage === data.pagination.totalPages}
-              className="rounded-lg border border-edge-strong px-4 py-2 text-sm font-medium text-tx-secondary hover:bg-surface2 disabled:opacity-50 transition-colors"
             >
               Next
-            </button>
+            </Button>
           </div>
         </div>
       )}

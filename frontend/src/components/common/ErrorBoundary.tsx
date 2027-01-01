@@ -90,7 +90,7 @@ export class ErrorBoundary extends Component<Props, State> {
             {import.meta.env.DEV && this.state.error && (
               <div className="mt-6 p-4 bg-surface2 rounded-lg border border-edge">
                 <h3 className="text-sm font-semibold text-tx-primary mb-2">Error Details (Development Only):</h3>
-                <div className="text-xs font-mono text-status-danger-text overflow-auto max-h-48">
+                <div className="text-sm font-mono text-status-danger-text overflow-auto max-h-48">
                   <p className="font-bold">{this.state.error.toString()}</p>
                   {this.state.errorInfo && (
                     <pre className="mt-2 whitespace-pre-wrap text-tx-secondary">
@@ -109,13 +109,13 @@ export class ErrorBoundary extends Component<Props, State> {
                 <RefreshCw className="w-5 h-5" />
                 Try Again
               </Button>
-              <button
+              <Button
                 onClick={this.handleGoHome}
-                className="flex items-center justify-center gap-2 px-6 py-3 bg-surface border-2 border-edge-strong text-tx-secondary rounded-lg hover:bg-surface2 hover:border-edge-strong hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-edge-strong focus:ring-offset-2 transition-all font-medium"
+                variant="secondary"
               >
                 <Home className="w-5 h-5" />
                 Go to Dashboard
-              </button>
+              </Button>
             </div>
 
             {/* Help text */}

@@ -7,6 +7,9 @@ import {
   TimeOffManager,
   CalendarSync,
 } from '@/components/scheduling';
+import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
+import { Tabs, type TabItem } from '@/components/common/Tabs';
+import { tabPanel } from '@/components/common/tabPanel';
 
 type Tab = 'availability' | 'timeoff' | 'calendar';
 
@@ -27,10 +30,10 @@ export const SchedulingPage: React.FC = () => {
     setRefreshKey((prev) => prev + 1);
   };
 
-  const tabs = [
-    { id: 'availability' as Tab, label: 'Availability', icon: '📅' },
-    { id: 'timeoff' as Tab, label: 'Time Off', icon: '🏖️' },
-    { id: 'calendar' as Tab, label: 'Calendar Sync', icon: '🔄' },
+  const tabs: TabItem<Tab>[] = [
+    { value: 'availability', label: 'Availability' },
+    { value: 'timeoff', label: 'Time Off' },
+    { value: 'calendar', label: 'Calendar Sync' },
   ];
 
   return (
@@ -40,13 +43,13 @@ export const SchedulingPage: React.FC = () => {
 
       {/* Instructor Selector */}
       <div className="page-card p-4">
-        <label className="block text-sm font-medium text-tx-secondary mb-2">
+        <label className={WINDOW_LABEL}>
           Select Instructor
         </label>
         <select
           value={selectedInstructorId}
           onChange={(e) => setSelectedInstructorId(e.target.value)}
-          className="w-full md:w-96 px-4 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent"
+          className={`${WINDOW_FIELD} md:w-96`}
         >
           <option value="">-- Select an Instructor --</option>
           {instructors?.map((instructor) => (
@@ -55,33 +58,18 @@ export const SchedulingPage: React.FC = () => {
             </option>
           ))}
         </select>
-        <p className="text-xs text-tx-muted mt-1">
+        <p className="text-sm text-tx-muted mt-1">
           Choose an instructor to manage their availability, time off, and calendar settings
         </p>
       </div>
 
       {/* Tabs */}
       <div className="page-card">
-        <div className="border-b border-edge">
-          <nav className="flex -mb-px overflow-x-auto overscroll-x-contain">
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`px-6 py-4 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
-                  activeTab === tab.id
-                    ? 'border-primary text-primary'
-                    : 'border-transparent text-tx-muted hover:text-tx-secondary hover:border-edge-strong'
-                }`}
-              >
-                <span className="mr-2">{tab.icon}</span>
-                {tab.label}
-              </button>
-            ))}
-          </nav>
+        <div className="border-b border-edge px-6 py-4 max-sm:px-4">
+          <Tabs name="scheduling" items={tabs} activeValue={activeTab} onChange={setActiveTab} aria-label="Scheduling" />
         </div>
 
-        <div className="p-6">
+        <div {...tabPanel('scheduling', activeTab)} className="p-6 max-sm:px-4">
           {/* Availability Tab */}
           {activeTab === 'availability' && (
             <div className="space-y-6">

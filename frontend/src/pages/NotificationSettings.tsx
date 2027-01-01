@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { StatusLabel } from '@/components/common/StatusLabel';
 import { PageHeader } from '@/components/common';
 import { Bell, Mail, MessageSquare, Save } from 'lucide-react';
 import { Button } from '@/components/common/Button';
@@ -196,9 +197,9 @@ export const NotificationSettingsPage: React.FC = () => {
           <div>
             <h2 className="text-lg font-semibold text-tx-primary">
               SMS Notifications
-              <span className="ml-2 rounded bg-surface3 px-2 py-1 text-xs font-normal text-tx-secondary">
+              <StatusLabel tone="neutral" className="ml-2">
                 Coming Soon
-              </span>
+              </StatusLabel>
             </h2>
             <p className="text-sm text-tx-muted">
               Powered by Twilio - Available in Phase 1 Week 2

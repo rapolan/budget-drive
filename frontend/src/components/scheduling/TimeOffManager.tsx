@@ -6,6 +6,9 @@ import { parseLocalDate } from '@/utils/timeFormat';
 import { Ask } from '@/components/common/Ask';
 import { Button } from '@/components/common/Button';
 import { useSendOnce } from '@/hooks/useSendOnce';
+import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
+import { StatusLabel } from '@/components/common/StatusLabel';
+import { FilterSelect } from '@/components/common/FilterSelect';
 
 /**
  * A time-off start/end date is a DATE column - a calendar day with no time
@@ -202,10 +205,6 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
     return time.substring(0, 5);
   };
 
-  const getStatusColor = (timeOff: InstructorTimeOff): string => {
-    return timeOff.isApproved ? 'bg-status-success-bg text-status-success-text' : 'bg-status-warning-bg text-status-warning-text';
-  };
-
   const getStatusLabel = (timeOff: InstructorTimeOff): string => {
     return timeOff.isApproved ? 'Approved' : 'Pending';
   };
@@ -226,20 +225,17 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
         </div>
       )}
 
-      <div className="flex justify-between items-center">
-        <div className="flex items-center space-x-4">
+      <div className="flex flex-wrap justify-between items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <h3 className="text-lg font-semibold text-tx-primary">Time Off Requests</h3>
 
           {showAllInstructors && (
-            <select
+            <FilterSelect
+              label="Status"
               value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value as any)}
-              className="px-3 py-1 border border-edge-strong rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent"
-            >
-              <option value="all">All Status</option>
-              <option value="pending">Pending</option>
-              <option value="approved">Approved</option>
-            </select>
+              onChange={setFilterStatus}
+              options={[['all', 'All Status'], ['pending', 'Pending'], ['approved', 'Approved']]}
+            />
           )}
         </div>
 
@@ -256,7 +252,7 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
         <form onSubmit={handleSubmit} className="bg-surface2 p-4 rounded-lg space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-tx-secondary mb-1">
+              <label className={WINDOW_LABEL}>
                 Start Date *
               </label>
               <input
@@ -264,13 +260,13 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
                 value={formData.startDate}
                 onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
                 autoComplete="nope"
-                className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent"
+                className={WINDOW_FIELD}
                 required
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-tx-secondary mb-1">
+              <label className={WINDOW_LABEL}>
                 End Date *
               </label>
               <input
@@ -278,7 +274,7 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
                 value={formData.endDate}
                 onChange={(e) => setFormData({ ...formData, endDate: e.target.value })}
                 autoComplete="nope"
-                className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent"
+                className={WINDOW_FIELD}
                 required
               />
             </div>
@@ -286,7 +282,7 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-tx-secondary mb-1">
+              <label className={WINDOW_LABEL}>
                 Start Time (Optional for partial day)
               </label>
               <input
@@ -294,12 +290,12 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
                 value={formData.startTime}
                 onChange={(e) => setFormData({ ...formData, startTime: e.target.value })}
                 autoComplete="nope"
-                className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent"
+                className={WINDOW_FIELD}
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-tx-secondary mb-1">
+              <label className={WINDOW_LABEL}>
                 End Time (Optional for partial day)
               </label>
               <input
@@ -307,13 +303,13 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
                 value={formData.endTime}
                 onChange={(e) => setFormData({ ...formData, endTime: e.target.value })}
                 autoComplete="nope"
-                className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent"
+                className={WINDOW_FIELD}
               />
             </div>
           </div>
 
           <div>
-            <label htmlFor="time-off-reason" className="block text-sm font-medium text-tx-secondary mb-1">
+            <label htmlFor="time-off-reason" className={WINDOW_LABEL}>
               Reason *
             </label>
             {/* A fixed list, not free text: the database only accepts these
@@ -322,7 +318,7 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
               id="time-off-reason"
               value={formData.reason}
               onChange={(e) => setFormData({ ...formData, reason: e.target.value })}
-              className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent"
+              className={WINDOW_FIELD}
               required
             >
               <option value="" disabled>
@@ -337,29 +333,29 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-tx-secondary mb-1">
+            <label className={WINDOW_LABEL}>
               Notes (Optional)
             </label>
             <textarea
               value={formData.notes}
               onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
               rows={2}
-              className="w-full px-3 py-2 border border-edge-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent"
+              className={WINDOW_FIELD}
               placeholder="Additional details..."
             />
           </div>
 
-          <button
+          <Button
             type="submit"
             disabled={saving}
-            className="w-full md:w-auto px-6 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors disabled:bg-surface3 disabled:text-tx-muted"
+            className="max-md:w-full"
           >
             {saving ? 'Submitting...' : 'Submit Request'}
-          </button>
+          </Button>
         </form>
       )}
 
-      <div className="bg-surface rounded-lg shadow overflow-hidden">
+      <div className="bg-surface rounded-lg shadow overflow-x-auto overscroll-x-contain">
         {timeOffs.length === 0 ? (
           <div className="text-center py-8 text-tx-muted">
             {filterStatus === 'all'
@@ -370,22 +366,22 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
           <table className="min-w-full divide-y divide-edge">
             <thead className="bg-surface2">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-tx-muted uppercase tracking-wider">
+                <th className="px-6 py-3 text-left text-sm font-medium text-tx-muted">
                   Start Date
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-tx-muted uppercase tracking-wider">
+                <th className="px-6 py-3 text-left text-sm font-medium text-tx-muted">
                   End Date
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-tx-muted uppercase tracking-wider">
+                <th className="px-6 py-3 text-left text-sm font-medium text-tx-muted">
                   Time
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-tx-muted uppercase tracking-wider">
+                <th className="px-6 py-3 text-left text-sm font-medium text-tx-muted">
                   Reason
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-tx-muted uppercase tracking-wider">
+                <th className="px-6 py-3 text-left text-sm font-medium text-tx-muted">
                   Status
                 </th>
-                <th className="px-6 py-3 text-right text-xs font-medium text-tx-muted uppercase tracking-wider">
+                <th className="px-6 py-3 text-right text-sm font-medium text-tx-muted">
                   Actions
                 </th>
               </tr>
@@ -408,34 +404,30 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
                     {getTimeOffReasonLabel(timeOff.reason)}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
-                    <span
-                      className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${getStatusColor(
-                        timeOff
-                      )}`}
-                    >
+                    <StatusLabel tone={timeOff.isApproved ? 'success' : 'warning'}>
                       {getStatusLabel(timeOff)}
-                    </span>
+                    </StatusLabel>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                     <div className="flex justify-end gap-2">
                       {allowApproval && !timeOff.isApproved && (
-                        <button
+                        <Button
                           onClick={() => handleUpdateStatus(timeOff.id, true)}
-                          className="px-3 py-1 text-status-success-text hover:brightness-75 hover:bg-status-success-bg rounded transition-colors"
+                          variant="secondary" size="sm"
                         >
                           Approve
-                        </button>
+                        </Button>
                       )}
                       {!timeOff.isApproved && (
-                        <button
+                        <Button
                           onClick={() => {
                             setDeleteProblem(null);
                             setToDelete(timeOff);
                           }}
-                          className="min-h-[44px] px-3 py-1 text-status-danger-text hover:brightness-75 hover:bg-status-danger-bg rounded transition-colors"
+                          variant="ghost" size="sm" className="!text-status-danger-text"
                         >
                           Delete
-                        </button>
+                        </Button>
                       )}
                     </div>
                   </td>

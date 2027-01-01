@@ -202,7 +202,7 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
           {isEditing && (
             <WindowCard className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-x-3">
-                <h3 className="text-sm font-semibold text-tx-primary uppercase tracking-wide flex items-center gap-2">
+                <h3 className="text-sm font-semibold text-tx-primary flex items-center gap-2">
                   <Users className="h-4 w-4 text-tx-secondary" />
                   Linked Students
                 </h3>
@@ -239,7 +239,7 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
                       type="button"
                       key={s.id}
                       onClick={() => onOpenStudent && leaveFor(() => onOpenStudent(s.id))}
-                      className="w-full min-h-[48px] flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3 bg-surface2 rounded-lg hover:bg-surface3 transition-colors text-left"
+                      className="w-full min-h-[48px] flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3 bg-surface2 rounded-2xl hover:bg-surface3 transition-colors text-left"
                     >
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 max-w-full">
                         <span className="min-w-0 font-medium text-tx-primary break-words [overflow-wrap:anywhere]">{s.fullName}</span>

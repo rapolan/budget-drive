@@ -147,7 +147,7 @@ describe('Settings - owner-only school settings', () => {
   it('an admin sees General read-only: a note, every field and Save disabled', async () => {
     authRole.role = 'admin';
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
 
     expect(await screen.findByText("Only the school's owner can change these settings.")).toBeInTheDocument();
     expect(await screen.findByLabelText(/school timezone/i)).toBeDisabled();
@@ -156,7 +156,7 @@ describe('Settings - owner-only school settings', () => {
 
   it('the owner can edit General', async () => {
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
 
     expect(await screen.findByLabelText(/school timezone/i)).not.toBeDisabled();
     expect(screen.queryByText("Only the school's owner can change these settings.")).not.toBeInTheDocument();
@@ -166,7 +166,7 @@ describe('Settings - owner-only school settings', () => {
   it('the owner turns on "Staff can issue certificates" (off by default)', async () => {
     vi.mocked(tenantsApi.updateSettings).mockResolvedValue({ success: true, data: {} as never });
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /features/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /features/i }));
 
     const toggle = (await screen.findByLabelText('Staff can issue certificates')) as HTMLInputElement;
     expect(toggle.checked).toBe(false);
@@ -179,7 +179,7 @@ describe('Settings - owner-only school settings', () => {
   it('an admin cannot change "Staff can issue certificates"', async () => {
     authRole.role = 'admin';
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /features/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /features/i }));
 
     // Shown read-only inside the owner-only fieldset; the server refuses too.
     const toggle = await screen.findByLabelText('Staff can issue certificates');
@@ -215,7 +215,7 @@ describe('Settings - General tab timezone picker', () => {
   it('renders the timezone select defaulted to the tenant\'s current value', async () => {
     renderSettingsPage();
 
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
 
     const select = await screen.findByLabelText(/school timezone/i);
     expect((select as HTMLSelectElement).value).toBe('America/New_York');
@@ -223,7 +223,7 @@ describe('Settings - General tab timezone picker', () => {
 
   it('submits the newly-selected timezone through the existing save path', async () => {
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
 
     const select = await screen.findByLabelText(/school timezone/i);
     fireEvent.change(select, { target: { value: 'America/Phoenix' } });
@@ -251,7 +251,7 @@ describe('Settings - what you typed stays while the saved settings are fetched a
   const open = (tab: RegExp) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
     const { rerender } = render(page(client));
-    fireEvent.click(screen.getByRole('button', { name: tab }));
+    fireEvent.click(screen.getByRole('tab', { name: tab }));
     return (settings: Record<string, unknown>) => {
       mockTenantSettings = settings;
       rerender(page(client));
@@ -302,7 +302,7 @@ describe('Settings - General tab default lesson cost', () => {
 
   it('renders the default lesson cost field defaulted to the tenant\'s current value', async () => {
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
 
     const input = await screen.findByLabelText(/default lesson cost/i);
     expect((input as HTMLInputElement).value).toBe('150');
@@ -310,7 +310,7 @@ describe('Settings - General tab default lesson cost', () => {
 
   it('submits the newly-entered default lesson cost through the existing save path', async () => {
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
 
     const input = await screen.findByLabelText(/default lesson cost/i);
     fireEvent.change(input, { target: { value: '175' } });
@@ -340,7 +340,7 @@ describe('Settings - General tab DE course fee defaults', () => {
 
   it('renders both DE cost fields defaulted to the tenant\'s current values', async () => {
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
 
     const classroomInput = await screen.findByLabelText(/default classroom driver education cost/i);
     const onlineInput = await screen.findByLabelText(/default online driver education cost/i);
@@ -350,7 +350,7 @@ describe('Settings - General tab DE course fee defaults', () => {
 
   it('submits newly-entered classroom and online DE costs independently through the existing save path', async () => {
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
 
     const classroomInput = await screen.findByLabelText(/default classroom driver education cost/i);
     const onlineInput = await screen.findByLabelText(/default online driver education cost/i);
@@ -381,7 +381,7 @@ describe('Settings - General tab DMV license number', () => {
 
   it('renders the license number field in the School Identity section, empty when unset', async () => {
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
 
     const input = await screen.findByLabelText(/dmv driving school license number/i);
     expect((input as HTMLInputElement).value).toBe('');
@@ -389,7 +389,7 @@ describe('Settings - General tab DMV license number', () => {
 
   it('submits the newly-entered license number through the existing save path', async () => {
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
 
     const input = await screen.findByLabelText(/dmv driving school license number/i);
     fireEvent.change(input, { target: { value: 'E1234' } });
@@ -407,7 +407,7 @@ describe('Settings - General tab DMV license number', () => {
   it('pre-fills from an already-saved license number', async () => {
     mockTenantSettings = { ...MOCK_SETTINGS, licenseNumber: 'E9999' } as typeof MOCK_SETTINGS;
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
 
     const input = await screen.findByLabelText(/dmv driving school license number/i);
     expect((input as HTMLInputElement).value).toBe('E9999');
@@ -425,7 +425,7 @@ describe('Settings - General tab max lessons per student per day', () => {
 
   it('renders the max lessons per student per day field defaulted to the tenant\'s current value', async () => {
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
 
     const input = await screen.findByLabelText(/max lessons per student per day/i);
     expect((input as HTMLInputElement).value).toBe('1');
@@ -433,7 +433,7 @@ describe('Settings - General tab max lessons per student per day', () => {
 
   it('submits the newly-entered max lessons per student per day through the existing save path', async () => {
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
 
     const input = await screen.findByLabelText(/max lessons per student per day/i);
     fireEvent.change(input, { target: { value: '2' } });
@@ -467,7 +467,7 @@ describe('Settings - General tab numeric field coercion', () => {
   it('shows the matching quick-select as active when defaultHoursRequired arrives as a numeric string', async () => {
     mockTenantSettings = { ...MOCK_SETTINGS, defaultHoursRequired: '8.00' as unknown as number };
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
 
     const activeButton = await screen.findByRole('button', { name: '8h' });
     expect(activeButton.className).toContain('bg-accent-soft');
@@ -476,7 +476,7 @@ describe('Settings - General tab numeric field coercion', () => {
   it('shows the matching quick-select as active when standardLessonLengthMinutes arrives as a numeric string', async () => {
     mockTenantSettings = { ...MOCK_SETTINGS, standardLessonLengthMinutes: '90.00' as unknown as number };
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
 
     const activeButton = await screen.findByRole('button', { name: '90m' });
     expect(activeButton.className).toContain('bg-accent-soft');
@@ -508,7 +508,7 @@ describe('Settings - General tab timezone auto-detect suggestion', () => {
   it('surfaces the browser-detected timezone as a suggestion when unset, and applies it only on explicit confirm', async () => {
     mockTenantSettings = UNSET_SETTINGS;
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
 
     const select = await screen.findByLabelText(/school timezone/i) as HTMLSelectElement;
     // Detection never auto-applies - the select still shows the ordinary
@@ -535,7 +535,7 @@ describe('Settings - General tab timezone auto-detect suggestion', () => {
   it('never shows the suggestion, and never overrides the stored value, when a timezone is already explicitly set', async () => {
     mockTenantSettings = MOCK_SETTINGS; // timezone: 'America/New_York', explicitly set
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
 
     const select = await screen.findByLabelText(/school timezone/i) as HTMLSelectElement;
     expect(select.value).toBe('America/New_York');
@@ -564,7 +564,7 @@ describe('Settings - General tab label association (accessibility)', () => {
 
   it('every School Identity / Contact Information / Physical Address field is reachable via its label', async () => {
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
 
     for (const labelText of [
       /^school name/i,
@@ -584,7 +584,7 @@ describe('Settings - General tab label association (accessibility)', () => {
 
   it('Default Hours Required and Standard Lesson Length are reachable via their labels', async () => {
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
 
     expect(await screen.findByLabelText(/default hours required per student/i)).toBeInTheDocument();
     expect(await screen.findByLabelText(/standard lesson length/i)).toBeInTheDocument();
@@ -592,7 +592,7 @@ describe('Settings - General tab label association (accessibility)', () => {
 
   it('Lesson Completion Mode renders as a named, accessible button group with pressed state', async () => {
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
 
     const group = await screen.findByRole('group', { name: /lesson completion mode/i });
     const manual = within(group).getByRole('button', { name: /manual/i });
@@ -608,7 +608,7 @@ describe('Settings - General tab label association (accessibility)', () => {
 
   it('Who Collects the Fee renders as a named, accessible button group with pressed state', async () => {
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
 
     const group = await screen.findByRole('group', { name: /who collects the fee/i });
     const instructor = within(group).getByRole('button', { name: /instructor/i });
@@ -624,7 +624,7 @@ describe('Settings - General tab label association (accessibility)', () => {
 
   it('Who Collects the Fee says what each does, and that it is for new fees', async () => {
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
     await screen.findByRole('group', { name: /who collects the fee/i });
     for (const words of [
       "Instructor: The instructor whose lesson was missed keeps the fee. It is never counted as the school's money. Whoever teaches the student next is asked to collect it.",
@@ -635,7 +635,7 @@ describe('Settings - General tab label association (accessibility)', () => {
 
   it('quick-select pill buttons for numeric fields announce pressed state', async () => {
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
 
     const sixHours = await screen.findByRole('button', { name: '6h ⭐' });
     expect(sixHours).toHaveAttribute('aria-pressed', 'true');
@@ -661,7 +661,7 @@ describe('Settings - Branding tab label association (accessibility)', () => {
 
   it('Logo URL is reachable via its label', async () => {
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /branding/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /branding/i }));
 
     expect(await screen.findByLabelText(/logo url/i)).toBeInTheDocument();
   });
@@ -683,7 +683,7 @@ describe('Settings - Branding tab school color', () => {
 
   function openBranding() {
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /branding/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /branding/i }));
     return {
       hex: screen.getByTitle('Brand color hex value') as HTMLInputElement,
       save: screen.getByRole('button', { name: 'Save Branding' }),
@@ -857,7 +857,7 @@ describe('Settings - number boxes show what is typed, save exactly that', () => 
 
   async function openGeneral(label: RegExp) {
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
     return (await screen.findByLabelText(label)) as HTMLInputElement;
   }
 
@@ -1164,7 +1164,7 @@ describe('Settings - General shows what the server will actually do', () => {
 
   async function openGeneral() {
     renderSettingsPage();
-    fireEvent.click(screen.getByRole('button', { name: /general/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
   }
   const value = async (label: RegExp) => ((await screen.findByLabelText(label)) as HTMLInputElement).value;
 

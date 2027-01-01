@@ -293,18 +293,19 @@ describe('the form of a student', () => {
     await open(record());
     expect(below('Save Changes')).toHaveLength(1);
     for (const tab of ['Progress', 'Enrollments', 'History']) {
-      await press(tab);
+      fireEvent.click(screen.getByRole('tab', { name: tab }));
       expect(screen.queryByRole('button', { name: 'Save Changes' })).toBeNull();
       expect(document.querySelector('[role="dialog"] form')).toBeNull();
     }
-    await press('Details');
+    fireEvent.click(screen.getByRole('tab', { name: 'Details' }));
+    await settle();
     expect(below('Save Changes')).toHaveLength(1);
   });
 
   it('what was typed on Details, and a reason typed on another tab, are both asked about and both kept', async () => {
     await open(record());
     await put(name('student_city_input'), 'Othertown');
-    await press('Progress');
+    fireEvent.click(screen.getByRole('tab', { name: 'Progress' }));
     await press('Waive', screen.getByText('Outstanding fee').parentElement!);
     await put(screen.getByPlaceholderText(/first offense/), 'Goodwill');
     fireEvent.click(screen.getByRole('button', { name: 'Close modal' }));
@@ -312,7 +313,8 @@ describe('the form of a student', () => {
     expect(names()).toEqual([RECORD, 'Leave without saving?']);
     await pressBack();
     expect(screen.getByPlaceholderText(/first offense/)).toHaveValue('Goodwill');
-    await press('Details');
+    fireEvent.click(screen.getByRole('tab', { name: 'Details' }));
+    await settle();
     expect(name('student_city_input')).toHaveValue('Othertown');
     expect(writes()).toEqual([]);
   });

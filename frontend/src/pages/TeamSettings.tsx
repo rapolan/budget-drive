@@ -10,6 +10,7 @@ import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import { getInitials } from '@/utils/userDisplay';
+import { StatusLabel } from '@/components/common/StatusLabel';
 
 // What to print for a team member in the User column. A member with a name
 // shows name over email. One without shows their email over an accurate note
@@ -54,8 +55,8 @@ export const TeamSettings: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-60">
           <h2 className="text-lg font-semibold text-tx-primary">Team Management</h2>
           <p className="mt-1 text-sm text-tx-muted">
             Manage staff and instructor access to your school's dashboard.
@@ -74,14 +75,14 @@ export const TeamSettings: React.FC = () => {
           ))}
         </div>
       ) : (
-        <div className="page-card overflow-hidden">
+        <div className="page-card overflow-x-auto overscroll-x-contain">
           <table className="min-w-full divide-y divide-edge">
             <thead className="bg-surface2">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-tx-muted uppercase tracking-wider">User</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-tx-muted uppercase tracking-wider">Status</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-tx-muted uppercase tracking-wider">Role</th>
-                <th className="px-6 py-3 text-right text-xs font-medium text-tx-muted uppercase tracking-wider">Actions</th>
+                <th className="px-6 py-3 text-left text-sm font-medium text-tx-muted">User</th>
+                <th className="px-6 py-3 text-left text-sm font-medium text-tx-muted">Status</th>
+                <th className="px-6 py-3 text-left text-sm font-medium text-tx-muted">Role</th>
+                <th className="px-6 py-3 text-right text-sm font-medium text-tx-muted">Actions</th>
               </tr>
             </thead>
             <tbody className="bg-surface divide-y divide-edge">
@@ -101,19 +102,15 @@ export const TeamSettings: React.FC = () => {
                     </div>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
-                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                      user.membershipStatus === 'active' ? 'bg-status-success-bg text-status-success-text' :
-                      user.membershipStatus === 'invited' ? 'bg-status-warning-bg text-status-warning-text' :
-                      'bg-surface2 text-tx-primary'
-                    }`}>
-                      {user.membershipStatus === 'active' && <CheckCircle2 className="w-3 h-3 mr-1" />}
-                      {user.membershipStatus === 'invited' && <Clock className="w-3 h-3 mr-1" />}
+                    <StatusLabel tone={user.membershipStatus === 'active' ? 'success' : user.membershipStatus === 'invited' ? 'warning' : 'neutral'}>
+                      {user.membershipStatus === 'active' && <CheckCircle2 className="w-3 h-3" />}
+                      {user.membershipStatus === 'invited' && <Clock className="w-3 h-3" />}
                       {user.membershipStatus || 'Unknown'}
-                    </span>
+                    </StatusLabel>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-tx-muted">
                     <div className="flex items-center capitalize">
-                      {user.role === 'admin' || user.role === 'owner' ? <Shield className="w-3 h-3 mr-1 text-purple-500" /> : null}
+                      {user.role === 'admin' || user.role === 'owner' ? <Shield className="w-3 h-3 mr-1 text-primary" /> : null}
                       {user.role}
                     </div>
                   </td>

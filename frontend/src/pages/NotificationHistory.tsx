@@ -12,12 +12,17 @@ import { Button } from '@/components/common/Button';
 import { useTenant } from '@/contexts/TenantContext';
 import { useToast } from '@/hooks/useToast';
 import { isBsvOn } from '@/utils/bsv';
+import { StatusLabel, type StatusTone } from '@/components/common/StatusLabel';
+import { FilterButton } from '@/components/common/FilterButton';
+
+const FILTERS = [['all', 'All'], ['sent', 'Sent'], ['failed', 'Failed']] as const;
+const STATUS_TONES: Partial<Record<string, StatusTone>> = { sent: 'success', failed: 'danger', pending: 'warning' };
 
 export default function NotificationHistory() {
   const bsvOn = isBsvOn(useTenant().settings);
   const { toasts, removeToast, success, error: failed } = useToast();
   const [isProcessing, setIsProcessing] = useState(false);
-  const [filterStatus, setFilterStatus] = useState<'all' | 'sent' | 'failed'>('all');
+  const [filterStatus, setFilterStatus] = useState<(typeof FILTERS)[number][0]>('all');
 
   // Fetch notification history
   const { data, isLoading, error, refetch } = useQuery({
@@ -56,19 +61,9 @@ export default function NotificationHistory() {
     }
   };
 
-  const getStatusBadge = (status: string) => {
-    const colors = {
-      sent: 'bg-status-success-bg text-status-success-text',
-      failed: 'bg-status-danger-bg text-status-danger-text',
-      pending: 'bg-status-warning-bg text-status-warning-text',
-    };
-
-    return (
-      <span className={`px-2 py-1 text-xs font-semibold rounded-full ${colors[status as keyof typeof colors] || 'bg-surface2 text-tx-primary'}`}>
-        {status.toUpperCase()}
-      </span>
-    );
-  };
+  const getStatusBadge = (status: string) => (
+    <StatusLabel tone={STATUS_TONES[status] ?? 'neutral'} className="capitalize">{status}</StatusLabel>
+  );
 
   const getNotificationTypeLabel = (type: string) => {
     const labels: Record<string, string> = {
@@ -139,7 +134,7 @@ export default function NotificationHistory() {
                 <div>
                   <p className="text-sm font-medium text-tx-secondary">BDP Fees</p>
                   <p className="text-2xl font-bold text-primary">{data.stats.totalFeesSats} sats</p>
-                  <p className="text-xs text-tx-muted mt-1">
+                  <p className="text-sm text-tx-muted mt-1">
                     ${data.stats.totalFeesUsd.toFixed(10)} USD
                   </p>
                 </div>
@@ -149,25 +144,10 @@ export default function NotificationHistory() {
           </div>
         )}
 
-        {/* Filter Tabs */}
-        <div className="page-card mb-6">
-          <div className="border-b border-edge">
-            <nav className="flex space-x-8 px-6" aria-label="Tabs">
-              {['all', 'sent', 'failed'].map((tab) => (
-                <button
-                  key={tab}
-                  onClick={() => setFilterStatus(tab as any)}
-                  className={`py-4 px-1 border-b-2 font-medium text-sm ${
-                    filterStatus === tab
-                      ? 'border-primary text-primary'
-                      : 'border-transparent text-tx-muted hover:text-tx-secondary hover:border-edge-strong'
-                  }`}
-                >
-                  {tab.charAt(0).toUpperCase() + tab.slice(1)}
-                </button>
-              ))}
-            </nav>
-          </div>
+        <div role="group" aria-label="Status" className="mb-6 flex flex-wrap gap-2">
+          {FILTERS.map(([status, name]) => (
+            <FilterButton key={status} label={name} isActive={filterStatus === status} onClick={() => setFilterStatus(status)} />
+          ))}
         </div>
 
         {/* Notifications Table */}
@@ -193,22 +173,22 @@ export default function NotificationHistory() {
               <table className="min-w-full divide-y divide-edge">
                 <thead className="bg-surface2">
                   <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-tx-muted uppercase tracking-wider">
+                    <th className="px-6 py-3 text-left text-sm font-medium text-tx-muted">
                       Status
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-tx-muted uppercase tracking-wider">
+                    <th className="px-6 py-3 text-left text-sm font-medium text-tx-muted">
                       Type
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-tx-muted uppercase tracking-wider">
+                    <th className="px-6 py-3 text-left text-sm font-medium text-tx-muted">
                       Recipient
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-tx-muted uppercase tracking-wider">
+                    <th className="px-6 py-3 text-left text-sm font-medium text-tx-muted">
                       Lesson Details
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-tx-muted uppercase tracking-wider">
+                    <th className="px-6 py-3 text-left text-sm font-medium text-tx-muted">
                       Sent At
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-tx-muted uppercase tracking-wider">
+                    <th className="px-6 py-3 text-left text-sm font-medium text-tx-muted">
                       Attempts
                     </th>
                   </tr>
@@ -235,14 +215,14 @@ export default function NotificationHistory() {
                               : notification.instructorName}
                           </div>
                           <div className="text-tx-muted">{notification.recipientEmail}</div>
-                          <div className="text-xs text-tx-muted capitalize">{notification.recipientType}</div>
+                          <div className="text-sm text-tx-muted capitalize">{notification.recipientType}</div>
                         </div>
                       </td>
                       <td className="px-6 py-4">
                         <div className="text-sm">
                           <div className="font-medium text-tx-primary">{notification.lessonDate}</div>
                           <div className="text-tx-muted">{notification.lessonTime}</div>
-                          <div className="text-xs text-tx-muted">
+                          <div className="text-sm text-tx-muted">
                             {notification.studentName} with {notification.instructorName}
                           </div>
                         </div>
@@ -262,7 +242,7 @@ export default function NotificationHistory() {
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="text-sm text-tx-primary">{notification.attemptCount}</div>
                         {notification.errorMessage && (
-                          <div className="text-xs text-status-danger-text mt-1" title={notification.errorMessage}>
+                          <div className="text-sm text-status-danger-text mt-1" title={notification.errorMessage}>
                             Error
                           </div>
                         )}

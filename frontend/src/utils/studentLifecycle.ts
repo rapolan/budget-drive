@@ -6,7 +6,7 @@
 // and Credits to refund, so the same status always reads and looks the same.
 import type { StudentLifecycleStatus } from '@/types';
 
-/** A FilterButton variant name; the header chip maps it to a soft badge. */
+/** The color of its <StatusLabel>; `default` is the neutral one, `info` the accent. */
 export type LifecycleTone = 'default' | 'warning' | 'success' | 'info';
 
 export const LIFECYCLE_STATUSES: { value: StudentLifecycleStatus; label: string; tone: LifecycleTone }[] = [
@@ -20,11 +20,3 @@ export const LIFECYCLE_STATUSES: { value: StudentLifecycleStatus; label: string;
 export function lifecycleInfo(status: StudentLifecycleStatus): { label: string; tone: LifecycleTone } {
   return LIFECYCLE_STATUSES.find((s) => s.value === status) ?? { label: status, tone: 'default' };
 }
-
-/** Soft badge classes per tone - the same hues as FilterButton's variants. */
-export const LIFECYCLE_CHIP_CLASSES: Record<LifecycleTone, string> = {
-  default: 'bg-surface2 text-tx-secondary border-edge-strong',
-  warning: 'bg-status-warning-bg text-status-warning-text border-status-warning-border/50',
-  success: 'bg-status-success-bg text-status-success-text border-status-success-border/50',
-  info: 'bg-status-info-bg text-primary border-primary/30',
-};

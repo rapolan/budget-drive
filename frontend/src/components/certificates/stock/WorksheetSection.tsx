@@ -22,6 +22,7 @@ import { hoursWords } from '@/utils/drivingHours';
 import { formatHours } from '@/utils/formatHours';
 import { StateChip } from './CertificateStockSection';
 import type { StockState, StudentBtwEnrollment } from '@/api/certificateStock';
+import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 
 /**
  * Record from worksheet (docs/ARCHITECTURE.md §74). The office picks the
@@ -54,8 +55,6 @@ interface Row {
   pendingApproval: boolean;
   entry: WorksheetEntry;
 }
-
-const inputClass = 'w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface';
 
 export const WorksheetSection: React.FC<{ issuesDirectly: boolean }> = ({ issuesDirectly }) => {
   const queryClient = useQueryClient();
@@ -130,12 +129,12 @@ export const WorksheetSection: React.FC<{ issuesDirectly: boolean }> = ({ issues
         <ScanLine className="h-5 w-5 text-tx-muted flex-shrink-0" />
         <div>
           <p className="text-sm font-medium text-tx-secondary">Worksheet scan · coming soon</p>
-          <p className="text-xs text-tx-muted">For now, enter what the worksheet says below.</p>
+          <p className="text-sm text-tx-muted">For now, enter what the worksheet says below.</p>
         </div>
       </div>
 
       <div className="max-w-sm">
-        <label htmlFor="worksheet-instructor" className="block text-xs font-medium text-tx-secondary mb-1">
+        <label htmlFor="worksheet-instructor" className={WINDOW_LABEL}>
           Instructor
         </label>
         <select
@@ -146,7 +145,7 @@ export const WorksheetSection: React.FC<{ issuesDirectly: boolean }> = ({ issues
             setResults(null);
             mutation.reset();
           }}
-          className={inputClass}
+          className={WINDOW_FIELD}
         >
           <option value="">Choose the instructor whose worksheet this is...</option>
           {instructors.map((i) => (
@@ -176,7 +175,7 @@ export const WorksheetSection: React.FC<{ issuesDirectly: boolean }> = ({ issues
           ) : (
             <div className="space-y-3">
               {!issuesDirectly && (
-                <p className="text-xs text-tx-muted">
+                <p className="text-sm text-tx-muted">
                   Forms you record as Issued are sent to an owner or admin to approve. Voids are recorded straight away.
                 </p>
               )}
@@ -248,7 +247,7 @@ const WorksheetRow: React.FC<{
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         <p className="font-mono text-sm font-medium text-tx-primary sm:w-32">{serial}</p>
         {row.pendingApproval ? (
-          <span className="text-xs text-status-warning-text">Waiting for approval - nothing to record yet.</span>
+          <span className="text-sm text-status-warning-text">Waiting for approval - nothing to record yet.</span>
         ) : (
           <div className="flex flex-wrap gap-x-4 gap-y-2" role="radiogroup" aria-label={`What happened to ${serial}`}>
             {OUTCOMES.filter((o) => !(row.extra && o.value === 'still_with_instructor')).map((o) => (
@@ -268,7 +267,7 @@ const WorksheetRow: React.FC<{
         )}
       </div>
       {row.extra && (
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-status-warning-text">
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-status-warning-text">
           <AlertTriangle className="h-3.5 w-3.5" />
           Not assigned to {instructorName}: <StateChip state={row.extra.state} />
           {row.extra.holderName && <span>({row.extra.holderName})</span>}
@@ -284,7 +283,7 @@ const WorksheetRow: React.FC<{
       {!row.pendingApproval && entry.outcome === 'voided' && (
         <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label htmlFor={`void-reason-${serial}`} className="block text-xs font-medium text-tx-secondary mb-1">
+            <label htmlFor={`void-reason-${serial}`} className={WINDOW_LABEL}>
               Reason (required)
             </label>
             <input
@@ -292,7 +291,7 @@ const WorksheetRow: React.FC<{
               value={entry.voidReason ?? ''}
               onChange={(e) => onChange({ voidReason: e.target.value || null })}
               placeholder="Wrote wrong date, torn..."
-              className={inputClass}
+              className={WINDOW_FIELD}
             />
           </div>
           <label className="flex items-center gap-2 text-sm text-tx-secondary sm:mt-6">
@@ -339,7 +338,7 @@ const IssuedFields: React.FC<{ serial: string; entry: WorksheetEntry; onChange: 
     <div className="mt-3 space-y-3">
       {!entry.studentId ? (
         <div className="max-w-md">
-          <label htmlFor={`student-search-${serial}`} className="block text-xs font-medium text-tx-secondary mb-1">
+          <label htmlFor={`student-search-${serial}`} className={WINDOW_LABEL}>
             Student
           </label>
           <div className="relative">
@@ -349,7 +348,7 @@ const IssuedFields: React.FC<{ serial: string; entry: WorksheetEntry; onChange: 
               value={term}
               onChange={(e) => setTerm(e.target.value)}
               placeholder="Type a name..."
-              className={`${inputClass} pl-9`}
+              className={`${WINDOW_FIELD} !pl-9`}
             />
           </div>
           {students.length > 0 && (
@@ -398,25 +397,25 @@ const IssuedFields: React.FC<{ serial: string; entry: WorksheetEntry; onChange: 
           />
           <dl className="grid grid-cols-2 gap-3 rounded-lg bg-surface2 p-3 text-sm">
             <div>
-              <dt className="text-xs text-tx-muted">BTW hours</dt>
+              <dt className="text-sm text-tx-muted">BTW hours</dt>
               <dd className="text-tx-primary">
                 {chosen && chosen.otherSchools.length > 0 && <span className="block break-words">{hoursBySchool(chosen)}</span>}
                 {chosen ? `${formatHours(chosen.hoursTotal)} of ${formatHours(chosen.hoursRequired, '?')}` : '—'}
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-tx-muted">Training</dt>
+              <dt className="text-sm text-tx-muted">Training</dt>
               <dd className="text-tx-primary">{chosen ? (chosen.completed ? 'Complete' : 'Not complete') : incomplete ? 'Not complete' : '—'}</dd>
             </div>
           </dl>
           {chosen?.underRequired && (
-            <p className="flex items-center gap-1.5 text-xs text-status-warning-text">
+            <p className="flex items-center gap-1.5 text-sm text-status-warning-text">
               <AlertTriangle className="h-3.5 w-3.5" />
               Completed hours are under the {formatHours(chosen.hoursRequired, '?')} required. Check before issuing.
             </p>
           )}
           {incomplete && (
-            <p className="text-xs text-status-danger-text">
+            <p className="text-sm text-status-danger-text">
               {onlyWithdrawn
                 ? 'This program was withdrawn, so no certificate can be issued. Reopen the program first.'
                 : 'This student has no completed behind-the-wheel training without a certificate. Mark the training complete first.'}
@@ -424,14 +423,14 @@ const IssuedFields: React.FC<{ serial: string; entry: WorksheetEntry; onChange: 
           )}
           {open.length > 1 && (
             <div className="max-w-xs">
-              <label htmlFor={`enrollment-${serial}`} className="block text-xs font-medium text-tx-secondary mb-1">
+              <label htmlFor={`enrollment-${serial}`} className={WINDOW_LABEL}>
                 Which training
               </label>
               <select
                 id={`enrollment-${serial}`}
                 value={entry.enrollmentId ?? ''}
                 onChange={(e) => onChange({ enrollmentId: e.target.value || null })}
-                className={inputClass}
+                className={WINDOW_FIELD}
               >
                 <option value="">Choose...</option>
                 {open.map((e) => (
@@ -444,7 +443,7 @@ const IssuedFields: React.FC<{ serial: string; entry: WorksheetEntry; onChange: 
           )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor={`issue-date-${serial}`} className="block text-xs font-medium text-tx-secondary mb-1">
+              <label htmlFor={`issue-date-${serial}`} className={WINDOW_LABEL}>
                 Completion date on the worksheet
               </label>
               <input
@@ -452,7 +451,7 @@ const IssuedFields: React.FC<{ serial: string; entry: WorksheetEntry; onChange: 
                 type="date"
                 value={entry.issueDate ?? ''}
                 onChange={(e) => onChange({ issueDate: e.target.value || null })}
-                className={inputClass}
+                className={WINDOW_FIELD}
               />
             </div>
             <label className="flex items-start gap-2 text-sm text-tx-secondary sm:mt-6">
@@ -493,7 +492,7 @@ const StudentDetails: React.FC<{
 
   return (
     <div className="rounded-lg bg-surface2 p-3">
-      <p className="mb-2 text-xs text-tx-muted">From the student record. Fill in what is missing, or correct it from the worksheet; it is saved on the student.</p>
+      <p className="mb-2 text-sm text-tx-muted">From the student record. Fill in what is missing, or correct it from the worksheet; it is saved on the student.</p>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {STUDENT_CHANGE_FIELDS.map(({ field, label, type }) => {
           const id = `${field}-${serial}`;
@@ -503,7 +502,7 @@ const StudentDetails: React.FC<{
             <div key={field}>
               {open ? (
                 <>
-                  <label htmlFor={id} className="block text-xs font-medium text-tx-secondary mb-1">
+                  <label htmlFor={id} className={WINDOW_LABEL}>
                     {label}
                   </label>
                   <input
@@ -511,12 +510,12 @@ const StudentDetails: React.FC<{
                     type={type}
                     value={drafts[field] ?? stored ?? ''}
                     onChange={(e) => setDraft(field, e.target.value)}
-                    className={`${inputClass} ${type === 'text' ? 'font-mono' : ''}`}
+                    className={`${WINDOW_FIELD} ${type === 'text' ? 'font-mono' : ''}`}
                   />
                 </>
               ) : (
                 <>
-                  <p className="text-xs font-medium text-tx-secondary mb-1">{label}</p>
+                  <p className="text-sm font-medium text-tx-secondary mb-1">{label}</p>
                   <div className="flex flex-wrap items-center gap-2 text-sm text-tx-primary">
                     <span className={type === 'text' ? 'font-mono' : ''}>{type === 'date' ? formatCalendarDate(stored) : stored}</span>
                     <Button
@@ -580,10 +579,10 @@ const AnotherSerial: React.FC<{ existing: string[]; instructorId: string; onAdd:
         }}
       >
         <div className="flex-1 max-w-xs">
-          <label htmlFor="another-serial" className="block text-xs font-medium text-tx-secondary mb-1">
+          <label htmlFor="another-serial" className={WINDOW_LABEL}>
             Enter another serial
           </label>
-          <input id="another-serial" value={serial} onChange={(e) => setSerial(e.target.value)} placeholder="CS7210001" className={`${inputClass} font-mono`} />
+          <input id="another-serial" value={serial} onChange={(e) => setSerial(e.target.value)} placeholder="CS7210001" className={`${WINDOW_FIELD} font-mono`} />
         </div>
         <Button type="submit" variant="secondary" size="sm" loading={lookup.isPending} disabled={!serial.trim()}>
           Look up
