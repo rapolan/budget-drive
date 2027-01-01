@@ -5,8 +5,8 @@ import { GlassWindow, WindowCard } from '@/components/common/GlassWindow';
 import type { Student } from '@/types';
 
 interface PaymentRowActionsSheetProps {
-  // null when closed - matches ModalShell-adjacent components' own
-  // "presence of the subject is the open/closed state" convention
+  // null when closed - as in the other windows,
+  // "presence of the subject is the open/closed state"
   // (PaymentHistoryModal's own student prop) rather than a separate
   // boolean the caller has to keep in sync.
   student: Student | null;

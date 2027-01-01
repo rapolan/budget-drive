@@ -294,7 +294,6 @@ describe('the form', () => {
     ['Escape', async () => fireEvent.keyDown(screen.getByRole('dialog', { name: TITLE }), { key: 'Escape' })],
     ["the phone's Back", phoneBack],
     ['the X', () => press(form().getByRole('button', { name: 'Close' }))],
-    ['a click beside it', () => press(screen.getByTestId('sheet-backdrop'))],
   ])('%s asks before typed work is lost', async (_what, leave) => {
     await start();
     type('School', 'Golden');

@@ -2,18 +2,18 @@ import React from 'react';
 import { Mail, MessageSquare, Phone } from 'lucide-react';
 import type { OverviewStudent } from '@/api/students';
 import { Button } from '@/components/common/Button';
+import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
 import { LoadError } from '@/components/home/ListCard';
 import { useFollowUp } from '@/hooks/useFollowUp';
 import { callWords, mayMarkContacted, type CardView } from '@/utils/studentCards';
 import { digits } from '@/utils/people';
-import { Sheet } from './Sheet';
 import { useContacts, type Person } from './useContacts';
 
 const LINK =
-  'inline-flex h-11 min-w-[44px] items-center justify-center gap-2 rounded-full bg-accent-soft px-4 text-sm font-semibold text-primary hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface';
+  'inline-flex h-11 min-w-[44px] items-center justify-center gap-2 rounded-full bg-accent-soft px-4 text-[15px] font-semibold text-primary hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface';
 
 const PersonRow: React.FC<{ person: Person }> = ({ person: { name, who, phone, email } }) => (
-  <li className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3">
+  <li className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0">
     <div className="min-w-0 flex-1 basis-36">
       <p className="break-words text-base font-semibold text-tx-primary">{name}</p>
       <p className="text-sm text-tx-secondary">{who}</p>
@@ -62,33 +62,40 @@ export const CallPanel: React.FC<CallPanelProps> = ({ student, view, today, foll
 
   const nobody = known && people.every((p) => !p.phone);
 
-  const close = () => {
-    if (!busy) onClose();
-  };
+  const mayMark = followUp && canWrite && mayMarkContacted(student);
+  const mayDismiss = !followUp && canWrite && student.noShowAlert;
+  const listed = people.filter((p) => !nobody || p.email);
   return (
-    <Sheet title={`${followUp ? 'Call' : 'Contact'} ${name}`} onClose={close} fallbackRef={fallbackRef}>
-      {followUp && <p className={`text-[15px] ${view.bold === 'line' ? 'font-semibold text-status-warning-text' : 'text-tx-secondary'}`}>{canWrite && student.nextStep === 'call' ? callWords(student, today) : view.line}</p>}
-      {loading && <p role="status" className="py-3 text-sm text-tx-secondary">Loading the guardians</p>}
-      {guardiansFailed && <LoadError what="The guardians" onRetry={retry} inCard />}
-      {nobody && <p className="py-3 text-[15px] text-tx-primary">There is no phone number for {name}{asks ? ' or a guardian' : ''}.</p>}
-      <ul className="divide-y divide-edge">
-        {people.filter((p) => !nobody || p.email).map((p) => <PersonRow key={p.key} person={p} />)}
-      </ul>
-
-      {failed && (
-        <p role="alert" className="mb-3 rounded-xl bg-status-danger-bg p-3 text-sm text-status-danger-text">
-          {failed}
-        </p>
+    <GlassWindow
+      title={`${followUp ? 'Call' : 'Contact'} ${name}`}
+      onClose={onClose}
+      saving={busy}
+      justShows
+      fallbackRef={fallbackRef}
+      footer={(mayMark || mayDismiss || onOpenStudent) && (
+        <>
+          {onOpenStudent && <Button variant="secondary" onClick={onOpenStudent} disabled={busy}>Open student</Button>}
+          {mayMark && <Button onClick={contact.send} loading={contact.isPending} disabled={busy}>Mark as contacted</Button>}
+          {mayDismiss && <Button variant="secondary" onClick={dismiss.send} loading={dismiss.isPending} disabled={busy}>Dismiss no-show follow-up</Button>}
+        </>
       )}
-      <div className="flex flex-wrap gap-2.5 border-t border-edge pt-4">
-        {followUp && canWrite && mayMarkContacted(student) && (
-          <Button onClick={contact.send} loading={contact.isPending} disabled={busy}>Mark as contacted</Button>
+    >
+      {followUp && (
+        <WindowCard className={view.bold === 'line' ? 'font-semibold !text-status-warning-text' : ''}>
+          {canWrite && student.nextStep === 'call' ? callWords(student, today) : view.line}
+        </WindowCard>
+      )}
+      <WindowCard className="space-y-3 empty:hidden">
+        {loading && <p role="status">Loading the guardians</p>}
+        {guardiansFailed && <LoadError what="The guardians" onRetry={retry} inCard />}
+        {nobody && <p className="text-tx-primary">There is no phone number for {name}{asks ? ' or a guardian' : ''}.</p>}
+        {listed.length > 0 && (
+          <ul className="divide-y divide-edge">
+            {listed.map((p) => <PersonRow key={p.key} person={p} />)}
+          </ul>
         )}
-        {!followUp && canWrite && student.noShowAlert && (
-          <Button variant="secondary" onClick={dismiss.send} loading={dismiss.isPending} disabled={busy}>Dismiss no-show follow-up</Button>
-        )}
-        {onOpenStudent && <Button variant="secondary" onClick={onOpenStudent} disabled={busy}>Open student</Button>}
-      </div>
-    </Sheet>
+      </WindowCard>
+      {failed && <WindowProblem>{failed}</WindowProblem>}
+    </GlassWindow>
   );
 };

@@ -9,15 +9,6 @@ import { describe, expect, it } from 'vitest';
  */
 const SRC = path.resolve(__dirname, '..');
 
-/** What was there before §133, each with how many. A new one is not to be added; one that goes is to be taken off. */
-const LEFT: Record<string, number> = {
-  'components/instructors/InstructorModal.tsx': 2,
-  'components/scheduling/CalendarSync.tsx': 1,
-  'components/scheduling/TimeOffManager.tsx': 1,
-  'pages/NotificationHistory.tsx': 2,
-  'pages/NotificationSettings.tsx': 1,
-};
-
 const uses = (code: string) =>
   code
     .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -25,7 +16,7 @@ const uses = (code: string) =>
     .match(/(?<![\w$.'"-])(?:(?:window|globalThis|self)\s*\.\s*)?(?:confirm|alert|prompt)\s*\(/g)?.length ?? 0;
 
 describe("the browser's own confirm, alert and prompt", () => {
-  it('are not used again', () => {
+  it('are not used anywhere', () => {
     const found = Object.fromEntries(
       (fs.readdirSync(SRC, { recursive: true }) as string[])
         .map((name) => name.split(path.sep).join('/'))
@@ -33,7 +24,7 @@ describe("the browser's own confirm, alert and prompt", () => {
         .map((name) => [name, uses(fs.readFileSync(path.join(SRC, name), 'utf8'))] as const)
         .filter(([, count]) => count > 0)
     );
-    expect(found).toEqual(LEFT);
+    expect(found).toEqual({});
   });
 
   it.each(["if (window.confirm('Sure?')) go();", "if (confirm('Sure?')) go();", "alert('Saved');", "const name = window.prompt ('Name');", "globalThis.alert('x')"])('%s is found', (code) => {

@@ -247,12 +247,12 @@ describe('WhoOwesYouList - the owner/admin "More" menu', () => {
     await waitFor(() => expect(screen.queryByText(/writes off the full/i)).not.toBeInTheDocument());
   });
 
-  it('phone width: the row menu trigger is a 40px touch target', async () => {
+  it('phone width: the row menu trigger is a 44px touch target', async () => {
     (paymentsApi.getWhoOwesYou as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [stillEnrolled] });
     renderList(vi.fn(), vi.fn(), true);
     const trigger = await screen.findByRole('button', { name: 'More actions for Still Enrolled' });
-    expect(trigger.className).toMatch(/\bh-10\b/);
-    expect(trigger.className).toMatch(/\bw-10\b/);
+    expect(trigger.className).toMatch(/\bh-11\b/);
+    expect(trigger.className).toMatch(/\bw-11\b/);
   });
 });
 

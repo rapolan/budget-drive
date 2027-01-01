@@ -328,7 +328,7 @@ describe('the bar and the sheet (below 1024px)', () => {
     const ways = [
       () => u.keyboard('{Escape}'),
       () => u.click(screen.getByRole('button', { name: 'Close' })),
-      () => u.click(screen.getByTestId('sheet-backdrop')),
+      () => u.click(screen.getByTestId('menu-veil')),
       () => u.click(screen.getByRole('link', { name: 'Vehicles' })),
     ];
     for (const way of ways) {

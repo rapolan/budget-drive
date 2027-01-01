@@ -19,7 +19,7 @@ export const AccountName: React.FC<{ id?: string; children?: React.ReactNode }> 
       <p id={id} className="truncate text-[15px] font-semibold text-tx-primary">
         {getDisplayName(user)}
       </p>
-      {hasFullName(user) && user?.email && <p className="truncate text-[13px] text-tx-secondary">{user.email}</p>}
+      {hasFullName(user) && user?.email && <p className="truncate text-sm text-tx-secondary">{user.email}</p>}
       {children}
     </div>
   );

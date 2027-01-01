@@ -43,6 +43,8 @@ const EMPTY_FORM = (studentId: string, today: string): CreatePaymentInput => ({
 
 type ModalStep = 'form' | 'confirmation';
 
+const who = (student: Student) => `${student.fullName}${student.email || student.phone ? ` · ${student.email || student.phone}` : ''}`;
+
 /**
  * Record Payment form (payment-form-v2). Booking a lesson takes its payment
  * itself (docs/ARCHITECTURE.md §127) and doesn't open this one. `onClose` is
@@ -367,7 +369,8 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
 
   return (
     <GlassWindow
-      title="Record Payment"
+      title="Take a payment"
+      line={preselectedStudent && student ? who(student) : undefined}
       closeLabel="Close modal"
       width="lg"
       form={form}
@@ -378,11 +381,11 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
         </Button>
       }
     >
-      <WindowCard className="space-y-5">
         {/* Student selector - only shown when the caller didn't already
             preselect a student (the Payments page's header-level "Record
             Payment" button is the one entry point this applies to). */}
-        {!preselectedStudent && (
+      {!preselectedStudent && (
+        <WindowCard className="space-y-2">
           <div>
             <label className={WINDOW_LABEL}>
               Student <span className="text-status-danger-text">*</span>
@@ -409,26 +412,20 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
               <p className="mt-1 text-sm text-status-danger-text">{errors.studentId}</p>
             )}
           </div>
-        )}
-
-        {student && (
-          <p className="text-sm text-tx-secondary text-center">
-            {student.fullName}
-            {student.email || student.phone ? ` · ${student.email || student.phone}` : ''}
-          </p>
-        )}
-
-        {student && (
-          <UnpaidFeeNotice
-            key={student.id}
-            studentId={student.id}
-            firstName={student.firstName || studentName(student)}
-            studentName={studentName(student)}
-            onSeeFee={() => setFeeOpened(true)}
-            fallbackRef={amountInputRef}
-          />
-        )}
-
+          {student && <p className="[overflow-wrap:anywhere]">{who(student)}</p>}
+        </WindowCard>
+      )}
+      {student && (
+        <UnpaidFeeNotice
+          key={student.id}
+          studentId={student.id}
+          firstName={student.firstName || studentName(student)}
+          studentName={studentName(student)}
+          onSeeFee={() => setFeeOpened(true)}
+          fallbackRef={amountInputRef}
+        />
+      )}
+      <WindowCard className="space-y-5">
         {/* Amount - the visual centerpiece */}
         <div className="text-center py-2">
           <div className="relative inline-flex items-center justify-center">
@@ -541,7 +538,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
             )}
           </div>
           {errors.paymentMethod && (
-            <p className="mt-1 text-xs text-status-danger-text">{errors.paymentMethod}</p>
+            <p className="mt-1 text-sm text-status-danger-text">{errors.paymentMethod}</p>
           )}
         </div>
 
@@ -559,7 +556,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
             autoComplete="nope"
             className={WINDOW_FIELD}
           />
-          {errors.date && <p className="mt-1 text-xs text-status-danger-text">{errors.date}</p>}
+          {errors.date && <p className="mt-1 text-sm text-status-danger-text">{errors.date}</p>}
         </div>
 
         {/* Notes (item 3) */}
@@ -578,43 +575,27 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
             className={WINDOW_FIELD}
           />
         </div>
+      </WindowCard>
 
-        {/* Duplicate warning (item 4) - gentle, dismissible, never blocking */}
-        {showDuplicateWarning && duplicateMatch && (
-          <div className="rounded-lg bg-status-warning-bg border border-status-warning-border px-4 py-3">
-            <div className="flex items-start justify-between gap-2">
-              <p className="text-sm text-status-warning-text">
-                A {formatMoney(duplicateMatch.amount ?? 0)} payment was already recorded today. Record it again?
-              </p>
-              <button
-                type="button"
-                onClick={() => setDuplicateDismissed(true)}
-                className="flex-shrink-0 text-xs font-medium text-status-warning-text underline hover:no-underline"
-              >
-                Dismiss
-              </button>
-            </div>
-          </div>
-        )}
+      {/* Duplicate warning (item 4) - gentle, dismissible, never blocking */}
+      {showDuplicateWarning && duplicateMatch && (
+        <WindowCard className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <p className="min-w-0 flex-1 basis-48 font-semibold text-tx-primary">
+            A {formatMoney(duplicateMatch.amount ?? 0)} payment was already recorded today. Record it again?
+          </p>
+          <Button variant="secondary" onClick={() => setDuplicateDismissed(true)}>Dismiss</Button>
+        </WindowCard>
+      )}
 
+      <WindowCard>
+        <p className="flex flex-wrap items-center justify-between gap-x-3">
+          <span>New balance after this payment</span>
+          <span className="text-base font-semibold text-tx-primary">
+            {newBalance < 0 ? `${formatMoney(Math.abs(newBalance))} credit` : formatMoney(newBalance)}
+          </span>
+        </p>
         {/* Overpay note (item 5) - allowed, not blocked */}
-        {isOverpay && (
-          <div className="rounded-lg bg-status-info-bg px-4 py-3">
-            <p className="text-sm text-status-info-text">
-              This will leave {formatMoney(Math.abs(newBalance))} credit on account.
-            </p>
-          </div>
-        )}
-
-        {/* Live running-balance preview */}
-        <div className="rounded-lg bg-surface2 px-4 py-3">
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-tx-secondary">New balance after this payment</span>
-            <span className={`text-sm font-semibold ${newBalance < 0 ? 'text-status-success-text' : newBalance > 0 ? 'text-status-danger-text' : 'text-tx-primary'}`}>
-              {newBalance < 0 ? `${formatMoney(Math.abs(newBalance))} credit` : formatMoney(newBalance)}
-            </span>
-          </div>
-        </div>
+        {isOverpay && <p className="mt-1">This will leave {formatMoney(Math.abs(newBalance))} credit on account.</p>}
       </WindowCard>
       {errors.submit && <WindowProblem>{errors.submit}</WindowProblem>}
     </GlassWindow>

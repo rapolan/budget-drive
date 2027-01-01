@@ -89,7 +89,7 @@ export const Toast: React.FC<ToastProps> = ({
         <button
           type="button"
           onClick={() => onClose(id)}
-          className={`${config.iconColor} hover:opacity-70 transition-opacity flex-shrink-0`}
+          className={`${config.iconColor} -m-3.5 flex-shrink-0 p-3.5 transition-opacity hover:opacity-70`}
           aria-label="Close notification"
         >
           <X className="h-4 w-4" />

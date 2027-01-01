@@ -49,7 +49,7 @@ async function open(browser: Browser, url: string, { width, height, bar = false,
   return page;
 }
 
-type Stage = { show: (name: string | null) => void; WINDOWS: object; ANSWERS: Record<string, unknown> };
+type Stage = { show: (name: string | null) => void; WINDOWS: object; PRESS: Record<string, string[]>; ANSWERS: Record<string, unknown> };
 async function stage(page: Page) {
   const { names, answers } = await page.evaluate(async () => {
     const file = '/e2e-screenshots/windowStage.tsx';
@@ -57,7 +57,7 @@ async function stage(page: Page) {
     Object.assign(window, { stage });
     return { names: Object.keys(stage.WINDOWS), answers: stage.ANSWERS };
   });
-  await page.route(/\/api\/v1\/(.*-long|payments\/credits-to-refund)/, (route) => {
+  await page.route(/\/api\/v1\/(.*-long|payments\/credits-to-refund|certificate-stock)/, (route) => {
     const data = answers[new URL(route.request().url()).pathname.replace('/api/v1', '')] ?? null;
     return route.fulfill({ json: { success: true, data }, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
   });
@@ -65,6 +65,8 @@ async function stage(page: Page) {
 }
 async function show(page: Page, name: string) {
   await page.evaluate((name) => (window as unknown as { stage: Stage }).stage.show(name), name);
+  const press = await page.evaluate((name) => (window as unknown as { stage: Stage }).stage.PRESS[name] ?? [], name);
+  for (const what of press) await page.locator('#stage').getByLabel(what).or(page.locator('#stage').getByRole('button', { name: what })).first().dispatchEvent('click'); // it lies under the page
   await expect(page.locator('.window-glass')).toBeVisible();
   await expect(page.getByText(/^(Loading|Checking)/)).toHaveCount(0);
   await expect(page.locator('.window-glass .animate-spin')).toHaveCount(0);
@@ -90,22 +92,25 @@ const bad = (page: Page, keyboard = 0) =>
     if (!phone && Math.abs(box.top - top - (bottom - box.bottom)) > 1.5) out.push(`not in the middle: ${box.top} ${bottom - box.bottom}`);
     if (getComputedStyle(glass).borderRadius !== '28px') out.push(`corners ${getComputedStyle(glass).borderRadius}`);
     const seen = (el: Element) => { const r = el.getBoundingClientRect(); const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return r.top >= box.top && r.bottom <= box.bottom + 0.5 && Boolean(at && (el.contains(at) || at.contains(el))); };
-    const must = [glass.querySelector('h2')!, glass.querySelector('button[aria-label^="Close"]')!, ...glass.querySelectorAll('[data-buttons] button')];
+    // A window with pages in it keeps the first one, out of sight, behind the one that is open.
+    const shown = <T extends Element>(what: string) => [...glass.querySelectorAll<T>(what)].filter((el) => el.getClientRects().length > 0);
+    const must = [shown('h2')[0], shown('button[aria-label^="Close"]')[0], ...shown('[data-buttons] button')];
     for (const el of must) if (!seen(el)) out.push(`not in sight: ${el.textContent || el.getAttribute('aria-label')}`);
-    const scrolls = glass.querySelector<HTMLElement>('[data-scrolls]');
+    const [scrolls] = shown<HTMLElement>('[data-scrolls]');
     if (scrolls && scrolls.clientHeight < 40) out.push(`no room to read: ${scrolls.clientHeight}`);
     for (const el of glass.querySelectorAll<HTMLElement>('*')) {
       const r = el.getBoundingClientRect();
       const name = `${el.tagName} ${el.getAttribute('aria-label') ?? el.textContent}`.slice(0, 60);
       if (!r.width || el.closest('.sr-only, svg')) continue;
-      // The table of payments scrolls sideways in its own card; the column with the buttons stays in sight.
-      if (el.closest('.overflow-x-auto')) continue;
       if (r.left < box.left - 1 || r.right > box.right + 1) out.push(`sticks out: ${name}`);
       if (!el.matches('input, select, textarea, option') && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline') out.push(`cut off: ${name}`);
       if (el.matches('button') && (r.height < 43.5 || r.width < 43.5)) out.push(`small: ${name} ${r.width}x${r.height}`);
+      if (el.matches('a[href], select, textarea, input:not([type=checkbox]):not([type=radio]):not([type=hidden])') && r.height < 43.5) out.push(`small: ${name} ${r.height}`);
+      // A certificate is the page that is printed, and the full record keeps its own sizes.
+      if (parseFloat(getComputedStyle(el).fontSize) < 13.9 && !el.closest('.font-document, [role=dialog][aria-label^="Full record"]') && [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim())) out.push(`small text: ${name} ${getComputedStyle(el).fontSize}`);
       if (phone && el.matches('input:not([type=checkbox]):not([type=radio]), select, textarea') && parseFloat(getComputedStyle(el).fontSize) < 16) out.push(`an iPhone zooms in: ${name}`);
       // What is read stands on a card: only the title and the line below it on the glass itself.
-      if ([...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()) && el.closest('[data-scrolls]') && !el.closest('.window-card, [role=alert]')) out.push(`on the glass: ${name}`);
+      if ([...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()) && el.closest('[data-scrolls]') && !el.closest('.window-card, .font-document, [role=alert]')) out.push(`on the glass: ${name}`);
     }
     return out;
   }, keyboard);
@@ -119,19 +124,21 @@ for (const [width, height] of SIZES)
       if (bar) await expect(page.getByText('TEST', { exact: false }).first()).toBeVisible();
       for (const name of await stage(page)) {
         await show(page, name);
-        expect(await bad(page), name).toEqual([]);
+        expect.soft(await bad(page), name).toEqual([]);
         // Its last words can be reached too, and nothing in it moves meanwhile.
-        const last = page.locator('.window-glass [data-scrolls] > *').last();
+        const last = page.locator('.window-glass [data-scrolls] > *').filter({ visible: true }).last();
         await last.evaluate((el) => el.scrollIntoView({ block: 'end' }));
-        expect(await bad(page), `${name}, at its end`).toEqual([]);
-        expect((await problems(page, '.window-glass')).filter((p) => !p.startsWith('small target: ')), name).toEqual([]);
+        expect.soft(await bad(page), `${name}, at its end`).toEqual([]);
+        expect.soft((await problems(page, '.window-glass')).filter((p) => !p.startsWith('small target: ')), name).toEqual([]);
         await shot(page, `${name}-${width}x${height}${bar ? '-bar' : ''}`);
         if (!phone) continue;
-        for (const field of await page.locator('.window-glass').locator('textarea, input:not([type=checkbox]):not([type=radio]):not([type=hidden])').all()) {
+        for (const field of await page.locator('.window-glass').locator('textarea, input:not([type=checkbox]):not([type=radio]):not([type=hidden])').filter({ visible: true }).all()) {
           await field.focus();
           await keyboard(page, 300);
-          expect(await bad(page, 300), `${name}, with the keyboard`).toEqual([]);
-          await expect(field, name).toBeInViewport({ ratio: 0.5 });
+          expect.soft(await bad(page, 300), `${name}, with the keyboard`).toEqual([]);
+          // Half of it, or four lines of a long note.
+          const high = (await field.boundingBox())!.height;
+          await expect.soft(field, name).toBeInViewport({ ratio: Math.min(0.5, 96 / high) });
           await shot(page, `${name}-${width}x${height}${bar ? '-bar' : ''}-keyboard`);
           await keyboard(page, 0);
         }
@@ -153,7 +160,7 @@ test('a phone on its side, and text twice as large: the buttons and the X stay i
     const page = await open(browser, '/lessons', { ...look, calm: true });
     for (const name of await stage(page)) {
       await show(page, name);
-      for (const el of [page.locator('.window-glass button[aria-label^="Close"]'), ...(await page.locator('.window-glass [data-buttons] button').all())]) await expect(el, `${name} ${look.width}`).toBeInViewport({ ratio: 0.99 });
+      for (const el of [page.locator('.window-glass button[aria-label^="Close"]').filter({ visible: true }), ...(await page.locator('.window-glass [data-buttons] button').filter({ visible: true }).all())]) await expect(el, `${name} ${look.width}`).toBeInViewport({ ratio: 0.99 });
       await shot(page, `${name}-${look.width}x${look.height}`);
     }
     await page.close();

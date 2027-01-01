@@ -11,7 +11,6 @@ export { DateRangeFilter } from './DateRangeFilter';
 export { Toast } from './Toast';
 export { ToastContainer } from './ToastContainer';
 export { BackButton } from './BackButton';
-export { ModalShell } from './ModalShell';
 export { PageHeader } from './PageHeader';
 export { GlassInput } from './GlassInput';
 export { GlassSelect } from './GlassSelect';

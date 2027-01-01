@@ -108,16 +108,18 @@ function renderModal(options: {
   return { onClose };
 }
 
+/** The one card with a line for each payment, the same on a phone and a laptop. */
+const payments = async () => (await screen.findAllByRole('button', { name: 'Payment actions' }))[0].closest('ul')!;
+
 describe('PaymentHistoryModal - "Applied To" merged into Type (payments-phase1 item 7, payment-history-layout)', () => {
-  it('shows the enrollment\'s program type as a second line under the payment type, never a specific lesson', async () => {
+  it('shows the enrollment\'s program type after the payment type, never a specific lesson', async () => {
     (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [payment({ programType: 'driver_training' })],
     });
 
     renderModal();
 
-    expect((await screen.findAllByText('Lesson Payment')).length).toBeGreaterThan(0);
-    expect((await screen.findAllByText('driver training')).length).toBeGreaterThan(0);
+    expect(await screen.findByText('Cash, Lesson Payment, driver training')).toBeInTheDocument();
     // Never a lesson-specific claim anywhere in the modal.
     expect(screen.queryByText(/lesson #/i)).not.toBeInTheDocument();
     // Applied To is no longer its own column (payment-history-layout).
@@ -131,36 +133,22 @@ describe('PaymentHistoryModal - "Applied To" merged into Type (payments-phase1 i
 
     renderModal();
 
-    // The table and the cards of a phone.
-    expect(await screen.findAllByText(words)).toHaveLength(2);
-    expect(screen.queryByText('driver training')).not.toBeInTheDocument();
+    expect(await screen.findByText(`Cash, ${words}`)).toBeInTheDocument();
+    expect(screen.queryByText(/driver training/)).not.toBeInTheDocument();
   });
 
-  it('shows no second line when programType is absent', async () => {
+  it('names no program when programType is absent', async () => {
     (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [payment({ programType: undefined })],
     });
 
     renderModal();
 
-    expect((await screen.findAllByText('Lesson Payment')).length).toBeGreaterThan(0);
-    expect(screen.queryByText('driver training')).not.toBeInTheDocument();
+    expect(await screen.findByText('Cash, Lesson Payment')).toBeInTheDocument();
+    expect(screen.queryByText(/driver training/)).not.toBeInTheDocument();
   });
 });
 
-// payment-history-layout renders two parallel markups for every payment -
-// a >=sm table and a <sm stacked-card list, toggled with CSS (hidden/
-// sm:hidden), not conditional rendering, so jsdom (which doesn't compute
-// CSS media queries) mounts BOTH at once. Every row-menu TRIGGER query in
-// this file is therefore scoped to the table via `within(table)` - the
-// stacked-card list's own PaymentRowMenu/actions-present coverage lives in
-// its own describe block below instead of being duplicated here.
-//
-// Once a menu is OPEN, its items (Print receipt/Refund/Void) are portaled
-// straight to document.body (payment-history-layout review fix - see
-// PaymentRowMenu.tsx), so they're no longer a DOM descendant of the table
-// at all. Those queries use plain `screen`, not `within(table)` -
-// scoping them to the table would never find them, portal or not.
 describe('PaymentHistoryModal - receipt via row menu (payments-adjustments)', () => {
   it('opens the print route in a new tab via the row menu\'s "Print receipt" item', async () => {
     (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
@@ -170,8 +158,8 @@ describe('PaymentHistoryModal - receipt via row menu (payments-adjustments)', ()
     const windowOpenSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
 
     renderModal();
-    const table = await screen.findByRole('table');
-    const menuTrigger = within(table).getByRole('button', { name: /payment actions/i });
+    const list = await payments();
+    const menuTrigger = within(list).getByRole('button', { name: /payment actions/i });
     fireEvent.click(menuTrigger);
     const receiptButton = await screen.findByRole('button', { name: /print receipt/i });
     fireEvent.click(receiptButton);
@@ -180,18 +168,14 @@ describe('PaymentHistoryModal - receipt via row menu (payments-adjustments)', ()
     windowOpenSpy.mockRestore();
   });
 
-  it('renders one row menu per payment row (desktop table) and one per card (mobile)', async () => {
+  it('renders one row menu per payment', async () => {
     (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [payment({ id: 'p1' }), payment({ id: 'p2' })],
     });
 
     renderModal();
-    const table = await screen.findByRole('table');
-    await waitFor(() => expect(within(table).getAllByRole('button', { name: /payment actions/i })).toHaveLength(2));
-    // Total across both the table and the stacked-card list is 4 (2
-    // payments x 2 parallel renderings) - proves the mobile card list
-    // also renders its own actions control per row, not just the table.
-    expect(screen.getAllByRole('button', { name: /payment actions/i })).toHaveLength(4);
+    const list = await payments();
+    await waitFor(() => expect(within(list).getAllByRole('button', { name: /payment actions/i })).toHaveLength(2));
   });
 });
 
@@ -203,8 +187,8 @@ describe('PaymentHistoryModal - row menu Refund/Void role gating (payments-adjus
     });
 
     renderModal();
-    const table = await screen.findByRole('table');
-    fireEvent.click(within(table).getByRole('button', { name: /payment actions/i }));
+    const list = await payments();
+    fireEvent.click(within(list).getByRole('button', { name: /payment actions/i }));
 
     expect(await screen.findByRole('button', { name: /^refund$/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^void$/i })).toBeInTheDocument();
@@ -217,8 +201,8 @@ describe('PaymentHistoryModal - row menu Refund/Void role gating (payments-adjus
     });
 
     renderModal();
-    const table = await screen.findByRole('table');
-    fireEvent.click(within(table).getByRole('button', { name: /payment actions/i }));
+    const list = await payments();
+    fireEvent.click(within(list).getByRole('button', { name: /payment actions/i }));
 
     await screen.findByRole('button', { name: /print receipt/i });
     expect(screen.queryByRole('button', { name: /^refund$/i })).not.toBeInTheDocument();
@@ -232,8 +216,8 @@ describe('PaymentHistoryModal - row menu Refund/Void role gating (payments-adjus
     });
 
     renderModal();
-    const table = await screen.findByRole('table');
-    fireEvent.click(within(table).getByRole('button', { name: /payment actions/i }));
+    const list = await payments();
+    fireEvent.click(within(list).getByRole('button', { name: /payment actions/i }));
 
     await screen.findByRole('button', { name: /print receipt/i });
     expect(screen.queryByRole('button', { name: /^refund$/i })).not.toBeInTheDocument();
@@ -247,8 +231,8 @@ describe('PaymentHistoryModal - row menu Refund/Void role gating (payments-adjus
     });
 
     renderModal();
-    const table = await screen.findByRole('table');
-    fireEvent.click(within(table).getByRole('button', { name: /payment actions/i }));
+    const list = await payments();
+    fireEvent.click(within(list).getByRole('button', { name: /payment actions/i }));
     fireEvent.click(await screen.findByRole('button', { name: /^refund$/i }));
 
     expect(await screen.findByRole('heading', { name: 'Refund' })).toBeInTheDocument();
@@ -261,8 +245,8 @@ describe('PaymentHistoryModal - row menu Refund/Void role gating (payments-adjus
     });
 
     renderModal();
-    const table = await screen.findByRole('table');
-    fireEvent.click(within(table).getByRole('button', { name: /payment actions/i }));
+    const list = await payments();
+    fireEvent.click(within(list).getByRole('button', { name: /payment actions/i }));
     fireEvent.click(await screen.findByRole('button', { name: /^void$/i }));
 
     expect(await screen.findByRole('heading', { name: 'Void' })).toBeInTheDocument();
@@ -353,61 +337,55 @@ describe('PaymentHistoryModal - status chips and adjustment lines (payments-adju
   });
 });
 
-describe('PaymentHistoryModal - "Record payment" (payments-actions, item 1)', () => {
-  it('shows a "Record payment" button in the header when onRecordPayment is provided, and calls it on click', async () => {
+describe('PaymentHistoryModal - "Take a payment" (payments-actions, item 1)', () => {
+  it('shows a "Take a payment" button when onRecordPayment is provided, and calls it on click', async () => {
     (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
     const onRecordPayment = vi.fn();
 
     renderModal({ onRecordPayment });
-    const button = await screen.findByRole('button', { name: /record payment/i });
+    const button = await screen.findByRole('button', { name: 'Take a payment' });
     fireEvent.click(button);
 
     expect(onRecordPayment).toHaveBeenCalledTimes(1);
   });
 
-  it('does not render a "Record payment" button when onRecordPayment is omitted', async () => {
+  it('does not render a "Take a payment" button when onRecordPayment is omitted', async () => {
     (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
 
     renderModal();
 
-    expect(screen.queryByRole('button', { name: /record payment/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Take a payment' })).not.toBeInTheDocument();
   });
 });
 
-describe('PaymentHistoryModal - summary strip (payments-actions, item 2)', () => {
-  it('shows total due, total paid, and outstanding balance, derived from the same paymentSummary the page already shows', async () => {
+describe('PaymentHistoryModal - the balance (payments-actions, item 2)', () => {
+  const shows = async (paymentSummary: object) => {
     (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+    renderModal({ student: { ...STUDENT, paymentSummary } as Student });
+    return (await screen.findByText('Balance')).nextElementSibling!;
+  };
 
-    renderModal();
-
-    expect(await screen.findByText('Total Due')).toBeInTheDocument();
-    expect(screen.getByText('$300.00')).toBeInTheDocument(); // 100 paid + 200 outstanding
-    expect(screen.getByText('Total Paid')).toBeInTheDocument();
-    expect(screen.getAllByText('$100.00').length).toBeGreaterThan(0);
-    expect(screen.getByText('Outstanding')).toBeInTheDocument();
-    expect(screen.getAllByText('$200.00').length).toBeGreaterThan(0);
+  it('is the big number, with total due and total paid under it, from the paymentSummary the page already shows', async () => {
+    const big = await shows(STUDENT.paymentSummary!);
+    expect(big).toHaveTextContent(/^\$200\.00$/);
+    expect(big).toHaveClass('text-2xl');
+    expect(big.nextElementSibling).toHaveTextContent(/^Total due \$300\.00, total paid \$100\.00$/); // 100 paid + 200 outstanding
+    expect(screen.getByText('0 payments on file')).toBeInTheDocument();
   });
 
-  it('shows "Credit on account" only when creditBalance is above zero', async () => {
-    (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
-
-    const studentWithCredit: Student = {
-      ...STUDENT,
-      paymentSummary: { totalPaid: 300, outstandingBalance: 0, paymentStatus: 'paid', creditBalance: 50 },
-    };
-    renderModal({ student: studentWithCredit });
-
-    expect(await screen.findByText('Credit on account')).toBeInTheDocument();
-    expect(screen.getByText('$50.00')).toBeInTheDocument();
+  it('a credit is said in words, not by a sign or a color', async () => {
+    expect(await shows({ totalPaid: 300, outstandingBalance: 0, paymentStatus: 'paid', creditBalance: 50 })).toHaveTextContent(/^\$50\.00 credit$/);
   });
 
-  it('hides "Credit on account" when creditBalance is zero', async () => {
-    (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
+  it('owed on one program and a credit on the other: both are there', async () => {
+    const big = await shows({ totalPaid: 300, outstandingBalance: 80, paymentStatus: 'partial', creditBalance: 50 });
+    expect(big).toHaveTextContent(/^\$80\.00$/);
+    expect(big.nextElementSibling).toHaveTextContent('Total due $380.00, total paid $300.00, credit on account $50.00');
+  });
 
-    renderModal();
-
-    await screen.findByText('Total Due');
-    expect(screen.queryByText('Credit on account')).not.toBeInTheDocument();
+  it('says nothing about credit when there is none', async () => {
+    await shows(STUDENT.paymentSummary!);
+    expect(screen.queryByText(/credit/i)).not.toBeInTheDocument();
   });
 });
 
@@ -448,130 +426,31 @@ describe('PaymentHistoryModal - contact info and student record link (payments-a
 
     renderModal();
 
-    await screen.findByText('Total Due');
+    await screen.findByText('Balance');
     expect(screen.queryByRole('button', { name: /view student record/i })).not.toBeInTheDocument();
   });
 });
 
-describe('PaymentHistoryModal - sticky Actions column and merged Details column (payment-history-layout)', () => {
-  it('renders the actions control (row menu) for every payment row, in both the table and the stacked-card list', async () => {
-    (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [payment({ id: 'p1' }), payment({ id: 'p2' }), payment({ id: 'p3' })],
-    });
-
-    renderModal();
-
-    const table = await screen.findByRole('table');
-    // Desktop table: one trigger per row.
-    expect(within(table).getAllByRole('button', { name: /payment actions/i })).toHaveLength(3);
-    // Total (table + mobile cards, both always mounted - CSS, not
-    // conditional rendering, decides which is visible) is 6.
-    expect(screen.getAllByRole('button', { name: /payment actions/i })).toHaveLength(6);
-  });
-
-  it('marks the sticky Actions header and cells so they pin to the right edge with an opaque background', async () => {
-    (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [payment({ id: 'p1' })],
-    });
-
-    renderModal();
-
-    const table = await screen.findByRole('table');
-    const actionsHeader = within(table).getByText('Actions');
-    expect(actionsHeader.className).toContain('sticky');
-    expect(actionsHeader.className).toContain('right-0');
-    expect(actionsHeader.className).toContain('bg-surface2');
-  });
-
-  it('truncates a long note in the merged Details column but exposes the full text via title, and merges in the reference number', async () => {
+describe('PaymentHistoryModal - the reference and the note of a payment', () => {
+  it('are there in full: nothing is cut off, on any screen', async () => {
     const longNote =
       'Customer called to say they will be a few minutes late to drop off cash for the remaining balance on their package, please leave a note for the front desk';
     (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [payment({ id: 'p1', referenceNumber: 'REF-1001', notes: longNote })],
     });
-
     renderModal();
-
-    const table = await screen.findByRole('table');
-    const detailsCell = within(table).getByTitle(`REF-1001 - ${longNote}`);
-    expect(detailsCell.className).toContain('truncate');
-    expect(detailsCell.textContent).toBe(`REF-1001 - ${longNote}`);
-    // Reachable via keyboard focus, not just mouse hover.
-    expect(detailsCell).toHaveAttribute('tabIndex', '0');
-    // Reference # and Notes are no longer separate columns.
-    expect(screen.queryByText('Reference #')).not.toBeInTheDocument();
-    expect(screen.queryByText('Notes')).not.toBeInTheDocument();
+    expect((await screen.findByText(`REF-1001 - ${longNote}`)).className).not.toContain('truncate');
   });
 
-  it('shows a dash in Details when both reference number and notes are empty', async () => {
-    (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [payment({ id: 'p1', referenceNumber: undefined, notes: undefined })],
-    });
-
+  it('are left out when both are empty', async () => {
+    (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [payment({ referenceNumber: undefined, notes: undefined })] });
     renderModal();
-
-    const table = await screen.findByRole('table');
-    const rows = within(table).getAllByRole('row');
-    const dataRow = rows[rows.length - 1];
-    expect(dataRow.textContent).toContain('-');
-  });
-
-  it("gives an adjustment sub-row's sticky Actions cell the SAME background class as the rest of its row, not a second translucent layer on top (review fix)", async () => {
-    // Regression test for a visible seam: the sticky cell used to carry
-    // bg-surface2/50 on top of the <tr>'s OWN bg-surface2/50, stacking two
-    // semi-transparent layers into a visibly darker patch than the rest of
-    // the row's single layer. Fixed by moving the tint onto every <td>
-    // individually (including the sticky one) and off the <tr> - so every
-    // cell in the row now paints the exact same one layer.
-    (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
-      data: [
-        payment({
-          id: 'p1',
-          amount: 100,
-          status: 'confirmed',
-          displayStatus: 'partly_refunded',
-          netPaid: 60,
-          adjustments: [
-            {
-              id: 'adj-1',
-              tenantId: 'tenant-1',
-              paymentId: 'p1',
-              adjustmentType: 'refund',
-              amount: 40,
-              reasonCode: 'overpaid',
-              note: null,
-              createdBy: 'user-1',
-              createdByName: 'Jane Admin',
-              createdAt: new Date('2026-08-12'),
-              createdAtDateLocal: '2026-08-12',
-            },
-          ],
-        }),
-      ],
-    });
-
-    renderModal();
-
-    const table = await screen.findByRole('table');
-    const adjustmentText = within(table).getByText(/Refunded - Overpaid/);
-    const adjustmentRow = adjustmentText.closest('tr');
-    expect(adjustmentRow).not.toBeNull();
-    // The <tr> itself no longer carries the tint directly.
-    expect(adjustmentRow!.className).not.toContain('bg-surface2');
-    const cells = adjustmentRow!.querySelectorAll('td');
-    // Every cell in the row (including the sticky one, last) paints the
-    // exact same single background class - no cell doubles up on it.
-    cells.forEach((cell) => {
-      expect(cell.className).toContain('bg-surface2/50');
-    });
-    const stickyCell = cells[cells.length - 1];
-    expect(stickyCell.className).toContain('sticky');
-    expect(stickyCell.className).toContain('right-0');
+    expect(await payments()).toHaveTextContent(/^Aug 10, 2026Cash, Lesson Payment\$100\.00Paid$/);
   });
 });
 
 describe('PaymentHistoryModal - its actions stay in sight at every width (payment-history-layout review fix, §133)', () => {
-  it('has Set arrangement and Record payment in the part that never scrolls and wraps, the main one last', async () => {
+  it('has Take a payment in the part that never scrolls and wraps, last, and Set arrangement on the first card', async () => {
     (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [] });
     const onRecordPayment = vi.fn();
     const studentWithEnrollment: Student = {
@@ -582,14 +461,14 @@ describe('PaymentHistoryModal - its actions stay in sight at every width (paymen
     renderModal({ student: studentWithEnrollment, onRecordPayment });
 
     const setArrangementButton = await screen.findByRole('button', { name: /set arrangement/i });
-    const recordPaymentButton = await screen.findByRole('button', { name: /record payment/i });
-    const buttons = recordPaymentButton.closest('[data-buttons]')!;
+    const takeButton = await screen.findByRole('button', { name: 'Take a payment' });
+    const buttons = takeButton.closest('[data-buttons]')!;
     // .window-buttons wraps (index.css), so nothing is clipped at the right edge.
     expect(buttons).toHaveClass('window-buttons');
-    expect(buttons).toContainElement(setArrangementButton);
+    expect(setArrangementButton.closest('.window-card')).toContainElement(screen.getByText('Balance'));
     expect(buttons.closest('[data-scrolls]')).toBeNull();
-    expect(buttons.lastElementChild).toBe(recordPaymentButton);
-    fireEvent.click(recordPaymentButton);
+    expect(buttons.lastElementChild).toBe(takeButton);
+    fireEvent.click(takeButton);
     expect(onRecordPayment).toHaveBeenCalledTimes(1);
   });
 
@@ -615,20 +494,20 @@ describe('PaymentHistoryModal - running balance and Recorded by (payments-list-a
 
     renderModal();
 
-    const table = await screen.findByRole('table');
-    expect(within(table).getByText('Jane Admin')).toBeInTheDocument();
-    expect(within(table).getByText('$150.00')).toBeInTheDocument();
+    const list = await payments();
+    expect(within(list).getByText('Recorded by Jane Admin')).toBeInTheDocument();
+    expect(within(list).getByText('Balance $150.00')).toBeInTheDocument();
   });
 
-  it('shows a dash for Recorded by when createdByName is null', async () => {
+  it('leaves the line out when nobody knows who recorded it: no dash', async () => {
     (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [payment({ createdByName: null, balanceAfter: 150 })],
     });
 
     renderModal();
 
-    const table = await screen.findByRole('table');
-    expect(within(table).getByText('—')).toBeInTheDocument();
+    const list = await payments();
+    expect(list).not.toHaveTextContent(/Recorded by|—/);
   });
 
   it('shows the running balance on an adjustment line, separate from the payment\'s own balance', async () => {
@@ -661,8 +540,8 @@ describe('PaymentHistoryModal - running balance and Recorded by (payments-list-a
     renderModal();
 
     await screen.findAllByText(/Refunded - Overpaid/);
-    expect(screen.getAllByText('$100.00').length).toBeGreaterThan(0); // payment's own balance
-    expect(screen.getAllByText('$140.00').length).toBeGreaterThan(0); // adjustment's own balance
+    expect(screen.getByText('Balance $100.00')).toBeInTheDocument(); // payment's own balance
+    expect(screen.getByText('Balance $140.00')).toBeInTheDocument(); // adjustment's own balance
   });
 });
 
@@ -688,7 +567,7 @@ describe('PaymentHistoryModal - Copy reminder (payments-list-and-history-ux, ite
     };
     renderModal({ student: studentPaidUp });
 
-    await screen.findByText('Total Due');
+    await screen.findByText('Balance');
     expect(screen.queryByRole('button', { name: /copy reminder/i })).not.toBeInTheDocument();
   });
 
@@ -810,15 +689,51 @@ describe('PaymentHistoryModal - write-offs (docs/ARCHITECTURE.md section 67)', (
   it('Total Due still counts written-off money: Paid + Written off + Outstanding', async () => {
     (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [payment()] });
     renderModal({ student: closedOutStudent });
-    const totalDue = (await screen.findByText('Total Due')).parentElement!;
-    expect(within(totalDue).getByText('$250.00')).toBeInTheDocument();
+    expect(await screen.findByText(/^Total due \$250\.00, total paid \$100\.00$/)).toBeInTheDocument();
   });
 
   it('shows no write-off section when there are none', async () => {
     (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [payment()] });
     renderModal();
-    expect((await screen.findAllByText('Lesson Payment')).length).toBeGreaterThan(0);
+    await payments();
     await waitFor(() => expect(studentsApi.getWriteOffs).toHaveBeenCalledWith('student-1'));
     expect(screen.queryByRole('region', { name: 'Write-offs' })).not.toBeInTheDocument();
+  });
+});
+
+// The same payments, with every kind of line there is, gave exactly these amounts before the
+// window became glass (docs/ARCHITECTURE.md §133): this test is green on that code too.
+describe('PaymentHistoryModal - every amount, total and sign', () => {
+  const later = (id: string, adjustmentType: 'refund' | 'void', amount: number, balanceAfter: number) => ({
+    id, tenantId: 'tenant-1', paymentId: id, adjustmentType, amount, reasonCode: 'overpaid', refundMethod: 'cash', note: null,
+    createdBy: 'user-1', createdByName: 'Jane Admin', createdAt: new Date('2026-08-12'), createdAtDateLocal: '2026-08-12', balanceAfter,
+  });
+
+  it('is what it was', async () => {
+    (paymentsApi.getByStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [
+        payment({ id: 'a', amount: '1234.50' as unknown as number, balanceAfter: 765.5 }),
+        payment({ id: 'b', amount: 70, displayStatus: 'partly_refunded', netPaid: 45, balanceAfter: 695.5, adjustments: [later('r', 'refund', 25, 720.5)] as never }),
+        payment({ id: 'c', amount: 33.33, displayStatus: 'voided', netPaid: 0, balanceAfter: 687.17, adjustments: [later('v', 'void', 33.33, 720.51)] as never }),
+        payment({ id: 'd', amount: 50, paymentType: 'cancellation_fee', feeKind: 'no_show', balanceAfter: 720.49 } as Partial<Payment>),
+      ],
+    });
+    (studentsApi.getWriteOffs as ReturnType<typeof vi.fn>).mockResolvedValue({
+      success: true,
+      data: [{ id: 'w', entryType: 'write_off', amount: 20.01, reasonCode: 'uncollectable', note: null, createdByName: null, createdAtDateLocal: '2026-12-03', balanceAfter: 700.48 }],
+    });
+    renderModal({ student: { ...STUDENT, paymentSummary: { totalPaid: 1329.5, outstandingBalance: 700.48, writtenOff: 20.01, creditBalance: 15.02, paymentStatus: 'partial' } } as Student });
+    await screen.findByRole('region', { name: 'Write-offs' });
+    await screen.findAllByText(/^Refunded -/);
+
+    const seen = [...new Set(screen.getByRole('dialog').textContent!.match(/-?\$[\d,]+\.\d\d/g))].sort();
+    expect(seen).toEqual([
+      '$1,234.50', '$1,329.50', '$15.02', '$2,049.99', '$20.01', '$33.33', '$50.00',
+      '$687.17', '$695.50', '$70.00', '$700.48', '$720.49', '$720.50', '$720.51', '$765.50',
+      '-$25.00', '-$33.33',
+    ]);
+    // In words, not by color only.
+    for (const words of ['Voided', 'Partly refunded']) expect(screen.getAllByText(words).length).toBeGreaterThan(0);
+    expect(screen.getByRole('dialog')).toHaveTextContent('No-show fee');
   });
 });

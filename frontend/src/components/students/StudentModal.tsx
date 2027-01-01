@@ -143,6 +143,10 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     [tenantNow]
   );
   const isEditing = Boolean(student);
+  // New Student has the sizes of the windows (docs/ARCHITECTURE.md §133); the Full record keeps its own.
+  const heading = isEditing ? 'text-sm font-semibold text-tx-primary uppercase tracking-wide' : 'text-lg font-semibold text-tx-primary';
+  const subHeading = isEditing ? 'text-xs font-medium text-tx-secondary uppercase tracking-wide' : 'font-semibold text-tx-primary';
+  const small = isEditing ? 'text-xs' : 'text-sm';
   const [createdStudent, setCreatedStudent] = useState<Student | null>(null);
   // Recovery UI for the cohort capacity race (a concurrent admin fills the
   // last spot between when this modal opened and when the join actually
@@ -1847,7 +1851,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
               {!isEditing && (
                 <WindowCard className="space-y-3">
                   <div>
-                    <span id="initial-program-type-label" className="block text-sm font-semibold text-tx-primary uppercase tracking-wide mb-1.5">
+                    <span id="initial-program-type-label" className="block text-lg font-semibold text-tx-primary mb-1.5">
                       Enrolling in
                     </span>
                     <div role="group" aria-labelledby="initial-program-type-label" className="flex gap-2">
@@ -1885,7 +1889,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       <p className="text-sm font-medium text-tx-primary">Driver Education details</p>
 
                       <div>
-                        <span id="initial-delivery-mode-label" className="block text-xs font-medium text-tx-secondary mb-1">Delivery</span>
+                        <span id="initial-delivery-mode-label" className="block text-sm font-medium text-tx-secondary mb-1">Delivery</span>
                         <div role="group" aria-labelledby="initial-delivery-mode-label" className="flex gap-2">
                           {(['classroom', 'online'] as const).map((mode) => (
                             <button
@@ -1910,7 +1914,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
 
                       {initialDeliveryMode && (
                         <div>
-                          <label htmlFor="initial-de-cost" className="block text-xs font-medium text-tx-secondary mb-1">
+                          <label htmlFor="initial-de-cost" className="block text-sm font-medium text-tx-secondary mb-1">
                             Course fee
                           </label>
                           <div className="relative">
@@ -1936,11 +1940,11 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
 
                       {initialDeliveryMode === 'classroom' && (
                         <div>
-                          <label htmlFor="initial-cohort-picker" className="block text-xs font-medium text-tx-secondary mb-1">
+                          <label htmlFor="initial-cohort-picker" className="block text-sm font-medium text-tx-secondary mb-1">
                             Class (optional - assign later if undecided)
                           </label>
                           {joinableCohortsForCreate.length === 0 ? (
-                            <p className="text-xs text-tx-secondary italic">
+                            <p className="text-sm text-tx-secondary italic">
                               No upcoming classes yet. Create one from the Classroom page, or leave unassigned for now.
                             </p>
                           ) : (
@@ -1968,13 +1972,13 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                   >
                                     <div className="flex items-center justify-between gap-2">
                                       <span className="font-medium text-tx-primary">{c.name}</span>
-                                      <span className={`flex items-center gap-1 text-xs ${remainingColorClass}`}>
+                                      <span className={`flex items-center gap-1 text-sm ${remainingColorClass}`}>
                                         <Users className="h-3 w-3" />
                                         {isFull ? 'Full' : `${c.enrolledCount}/${c.capacity}`}
                                       </span>
                                     </div>
                                     {c.sessions.length > 0 && (
-                                      <p className="text-xs text-tx-secondary mt-0.5">
+                                      <p className="text-sm text-tx-secondary mt-0.5">
                                         {formatShortDate(c.sessions[0].sessionDate)} - {formatShortDate(c.sessions[c.sessions.length - 1].sessionDate)}
                                         {c.teacherInstructorId ? '' : ' - no teacher assigned yet'}
                                       </p>
@@ -1993,7 +1997,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
 
               {/* Section 1: Basic Info */}
               <WindowCard className="space-y-4">
-                <h3 className="text-sm font-semibold text-tx-primary uppercase tracking-wide">Basic Info</h3>
+                <h3 className={heading}>Basic Info</h3>
 
                 {/* Name */}
                 <div>
@@ -2041,7 +2045,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       {isAdult ? (
                         <span className="text-status-danger-text">*</span>
                       ) : (
-                        <span className="text-xs font-normal text-tx-secondary">(optional for minors)</span>
+                        <span className={`${small} font-normal text-tx-secondary`}>(optional for minors)</span>
                       )}
                     </label>
                     <input
@@ -2097,7 +2101,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     {isDriverEducationCreate ? (
                       studentAge !== null && (
                         <div className="flex items-center h-full sm:pt-6">
-                          <span className={`text-xs px-2 py-1 rounded ${isAdult ? 'bg-status-info-bg text-status-info-text' : 'bg-status-warning-bg text-status-warning-text'}`}>
+                          <span className={`${small} px-2 py-1 rounded ${isAdult ? 'bg-status-info-bg text-status-info-text' : 'bg-status-warning-bg text-status-warning-text'}`}>
                             {isAdult ? `Adult (${studentAge})` : `Minor (${studentAge})`}
                           </span>
                         </div>
@@ -2117,7 +2121,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           />
                           <span className="text-sm text-tx-secondary">hrs</span>
                           {studentAge !== null && (
-                            <span className={`text-xs px-2 py-1 rounded ${isAdult ? 'bg-status-info-bg text-status-info-text' : 'bg-status-warning-bg text-status-warning-text'}`}>
+                            <span className={`${small} px-2 py-1 rounded ${isAdult ? 'bg-status-info-bg text-status-info-text' : 'bg-status-warning-bg text-status-warning-text'}`}>
                               {isAdult ? `Adult (${studentAge})` : `Minor (${studentAge})`}
                             </span>
                           )}
@@ -2137,11 +2141,11 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   fully present and fillable for DE - recorded if known,
                   just never blocking submission. */}
               <WindowCard ref={addressSectionRef} className="space-y-4">
-                <h3 className="text-sm font-semibold text-tx-primary uppercase tracking-wide flex items-center gap-2">
+                <h3 className={`${heading} flex items-center gap-2`}>
                   <MapPin className="h-4 w-4 text-tx-secondary" />
                   Home Address
                   {isDriverEducationCreate && (
-                    <span className="text-xs font-normal text-tx-secondary normal-case">(optional)</span>
+                    <span className={`${small} font-normal text-tx-secondary normal-case`}>(optional)</span>
                   )}
                 </h3>
 
@@ -2270,7 +2274,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
 
               {/* Section 3: Guardian (structured, linked record) */}
               <WindowCard ref={guardianSectionRef} className="space-y-4">
-                <h3 className="text-sm font-semibold text-tx-primary uppercase tracking-wide flex items-center gap-2">
+                <h3 className={`${heading} flex items-center gap-2`}>
                   <Users className="h-4 w-4 text-tx-secondary" />
                   Guardian
                   {/* Red asterisk ONLY for a minor (required before program
@@ -2353,7 +2357,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       <button
                         type="button"
                         onClick={() => { setIsAddingGuardian(false); handleResetGuardianSelection(); }}
-                        className="min-h-[44px] text-xs text-tx-secondary hover:text-tx-primary"
+                        className={`min-h-[44px] ${small} text-tx-secondary hover:text-tx-primary`}
                       >
                         Cancel
                       </button>
@@ -2391,7 +2395,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                   </span>
                                 </div>
                                 {candidate.linkedStudentNames.length > 0 && (
-                                  <div className="text-xs text-tx-secondary mt-0.5">
+                                  <div className={`${small} text-tx-secondary mt-0.5`}>
                                     Parent of: {candidate.linkedStudentNames.join(', ')}
                                   </div>
                                 )}
@@ -2424,7 +2428,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                         <button
                           type="button"
                           onClick={handleResetGuardianSelection}
-                          className="min-h-[44px] text-xs text-primary hover:text-primary flex-shrink-0"
+                          className={`min-h-[44px] ${small} text-primary hover:text-primary flex-shrink-0`}
                         >
                           Change
                         </button>
@@ -2457,11 +2461,11 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     {guardianMode === 'fields' && (
                       <div className="space-y-3 p-3 bg-surface2 rounded-lg">
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-medium text-tx-secondary uppercase tracking-wide">New Guardian</span>
+                          <span className={subHeading}>New Guardian</span>
                           <button
                             type="button"
                             onClick={handleLinkExistingGuardian}
-                            className="min-h-[44px] flex items-center gap-1.5 text-xs text-primary hover:text-primary"
+                            className={`min-h-[44px] flex items-center gap-1.5 ${small} text-primary hover:text-primary`}
                           >
                             <Search className="h-3.5 w-3.5" />
                             Link existing guardian
@@ -2503,7 +2507,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                             elsewhere in the app (getStudentContactDisplay). */}
                         {(newGuardianFields.firstName.trim() || newGuardianFields.lastName.trim()) && (
                           <div className="space-y-1.5">
-                            <span className="block text-xs font-medium text-tx-secondary">Guardian's contact info</span>
+                            <span className={`block ${small} font-medium text-tx-secondary`}>Guardian's contact info</span>
                             <div className="grid grid-cols-2 gap-2">
                               <input
                                 type="email"
@@ -2538,7 +2542,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                 type="button"
                                 key={candidate.id}
                                 onClick={() => handleSelectCandidate(candidate)}
-                                className="min-h-[44px] w-full text-left px-2 py-1.5 rounded-md text-xs text-tx-secondary hover:bg-surface3 transition-colors"
+                                className={`min-h-[44px] w-full text-left px-2 py-1.5 rounded-md ${small} text-tx-secondary hover:bg-surface3 transition-colors`}
                               >
                                 <span className="font-medium text-tx-primary">
                                   {candidate.firstName} {candidate.lastName}
@@ -2556,7 +2560,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     )}
 
                     {stagingError && (
-                      <p className="text-xs text-status-danger-text">{stagingError}</p>
+                      <p className={`${small} text-status-danger-text`}>{stagingError}</p>
                     )}
 
                     {/* Neither mode confirms an add through the student
@@ -2594,11 +2598,11 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                   data already exists, so an empty form doesn't front-load
                   fields most students won't need. */}
               <WindowCard className="space-y-4">
-                <h3 className="text-sm font-semibold text-tx-primary uppercase tracking-wide flex items-center gap-2">
+                <h3 className={`${heading} flex items-center gap-2`}>
                   <Users className="h-4 w-4 text-tx-secondary" />
                   Emergency Contact
                   {!hasRequiredContact && (
-                    <span className="text-xs font-normal text-status-danger-text normal-case">
+                    <span className={`${small} font-normal text-status-danger-text normal-case`}>
                       {isAdult
                         ? '* Phone required if student has none'
                         : '* Phone required here, or add a guardian with a phone or email'}
@@ -2754,10 +2758,10 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
               <WindowCard className="space-y-4">
                 {!isDriverEducationCreate && (
                   <>
-                    <h3 className="text-sm font-semibold text-tx-primary uppercase tracking-wide flex items-center gap-2">
+                    <h3 className={`${heading} flex items-center gap-2`}>
                       <FileText className="h-4 w-4 text-tx-secondary" />
                       Learner's Permit
-                      <span className="text-xs font-normal text-tx-secondary normal-case">(optional)</span>
+                      <span className={`${small} font-normal text-tx-secondary normal-case`}>(optional)</span>
                     </h3>
 
                     {/* items-start: Issue date/Expiration are each wrapped in a
@@ -2786,7 +2790,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           autoComplete="new-password"
                           className={WINDOW_FIELD}
                         />
-                        <span className="text-xs text-tx-secondary">Issue date</span>
+                        <span className={`${small} text-tx-secondary`}>Issue date</span>
                       </div>
                       <div>
                         <input
@@ -2798,7 +2802,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                           autoComplete="new-password"
                           className={WINDOW_FIELD}
                         />
-                        <span className="text-xs text-tx-secondary">Expiration</span>
+                        <span className={`${small} text-tx-secondary`}>Expiration</span>
                       </div>
                     </div>
                   </>
@@ -2868,7 +2872,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                     <div className="bg-surface2 border border-edge-strong rounded-lg p-4 space-y-2">
                       <p className="text-sm font-medium text-tx-primary">Pick a different class</p>
                       {joinableCohortsForCreate.length === 0 ? (
-                        <p className="text-xs text-tx-secondary">No other classes with room right now.</p>
+                        <p className={`${small} text-tx-secondary`}>No other classes with room right now.</p>
                       ) : (
                         <div className="space-y-1.5">
                           {joinableCohortsForCreate
@@ -2888,7 +2892,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                 className="min-h-[44px] w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-sm border border-edge-strong rounded-lg bg-surface hover:bg-surface2 transition-colors disabled:opacity-50"
                               >
                                 <span>{c.name}</span>
-                                <span className="text-xs text-tx-secondary">{c.enrolledCount}/{c.capacity}</span>
+                                <span className={`${small} text-tx-secondary`}>{c.enrolledCount}/{c.capacity}</span>
                               </button>
                             ))}
                         </div>
@@ -2896,7 +2900,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                       <button
                         type="button"
                         onClick={() => setShowRetryClassPicker(false)}
-                        className="min-h-[44px] text-xs text-tx-secondary hover:text-tx-primary"
+                        className={`min-h-[44px] ${small} text-tx-secondary hover:text-tx-primary`}
                       >
                         Cancel
                       </button>

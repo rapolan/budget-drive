@@ -120,7 +120,7 @@ Find your subject, then open **only** the § named here. ARCHITECTURE.md is 6,00
 | Colors, light and dark | **§99** | 2.137 | `frontend/src/index.css` |
 | My look | **§100** | 2.138 | `hooks/useMyLook.ts`, `components/profile/MyLookCard.tsx` |
 | Frame, menus, page titles | **§103**, §131 | 2.141, 2.173 | `components/layout/nav.ts`, `components/common/PageHeader.tsx` |
-| Windows | **§133** | 2.175 | `components/common/GlassWindow.tsx`, `components/common/ModalShell.tsx` |
+| Windows | **§133** | 2.175 | `components/common/GlassWindow.tsx`, `frontend/src/__tests__/onlyGlassWindows.test.ts` |
 | Leaving a form with typed work | **§116** | 2.157 | `hooks/useFormDialog.tsx`, `hooks/useLeaving.tsx` |
 | Scrolling, Back, swiping | §63, §114, §120 | 2.92, 2.155, 2.161 | `hooks/useBackCloses.ts`, `hooks/useSamePlace.ts` |
 | Number boxes | **§86** | 2.120 | `components/common/NumberInput.tsx` |

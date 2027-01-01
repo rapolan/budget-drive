@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { DollarSign, Calendar, CreditCard, Mail, Phone, UserCircle, Wallet, AlertTriangle, Undo2, Handshake, Copy, Check, MessageSquareText, User } from 'lucide-react';
+import { Mail, Phone, UserCircle, Handshake, Copy, Check, MessageSquareText } from 'lucide-react';
 import { paymentsApi, studentsApi } from '@/api';
 import type { Student, Payment } from '@/types';
 import { formatMoney } from '@/utils/moneyFormat';
@@ -40,9 +40,11 @@ interface PaymentHistoryModalProps {
 }
 
 const LINK = 'flex min-h-[44px] min-w-[44px] items-center gap-1.5 rounded text-tx-secondary hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary';
-const ARRANGED = 'inline-flex items-center gap-1 rounded-full border border-status-warning-border bg-status-warning-bg px-2.5 py-0.5 text-xs font-medium text-status-warning-text';
+const ACTION = '!text-tx-primary';
+/** "Jan 4, 2027": a calendar day, never a moment. */
+const dayOf = (date: string) => parseLocalDate(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
-// "Applied To" (payments-phase1, item 7) shows the enrollment's PROGRAM
+// The program behind a payment (payments-phase1, item 7) is the enrollment's PROGRAM
 // only (driver_training/driver_education), via payment.programType - a
 // plain additive JOIN column on the existing payments/enrollments query,
 // cheap to derive. It deliberately never names a specific lesson: no
@@ -177,74 +179,84 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
     return payment.status;
   };
 
-  const getStatusBadge = (payment: Payment): string => {
-    const label = payment.status === 'confirmed' ? payment.displayStatus ?? 'paid' : payment.status;
-    switch (label) {
-      case 'paid':
-        return 'bg-status-success-bg text-status-success-text';
-      case 'pending':
-        return 'bg-status-warning-bg text-status-warning-text';
-      case 'failed':
-        return 'bg-status-danger-bg text-status-danger-text';
-      case 'partly_refunded':
-        return 'bg-status-warning-bg text-status-warning-text';
-      case 'refunded':
-        return 'bg-surface2 text-tx-primary';
-      case 'voided':
-        return 'bg-surface2 text-tx-muted line-through decoration-2';
-      default:
-        return 'bg-surface2 text-tx-primary';
-    }
-  };
-
+  const arranged = Boolean(student?.activeEnrollment?.paymentArrangementSetAt);
   const setsArrangement = Boolean(student?.activeEnrollment && canAdjust && !student.activeEnrollment.paymentArrangementSetAt);
+
+  // Owed, or held for them: never a sign, always the word.
+  const inCredit = outstandingBalance === 0 && creditBalance > 0;
 
   return (
     <>
       <GlassWindow
-        title="Payment History"
+        title="Payments"
+        line={student?.fullName}
         label={student ? `Payments of ${student.fullName}` : undefined}
-        closeLabel="Close payment history"
-        width="6xl"
+        closeLabel="Close payments"
+        width="lg"
         justShows
         onClose={onClose}
         fallbackRef={fallbackRef}
         footer={
           <>
             <Button variant="secondary" onClick={onClose}>Close</Button>
-            {setsArrangement && (
-              <Button variant="secondary" onClick={() => setArrangementOpen(true)}>
-                <Handshake className="h-4 w-4" aria-hidden="true" />
-                Set arrangement
-              </Button>
-            )}
-            {student && onRecordPayment && (
-              <Button onClick={onRecordPayment}>
-                <DollarSign className="h-4 w-4" aria-hidden="true" />
-                Record payment
-              </Button>
-            )}
+            {student && onRecordPayment && <Button onClick={onRecordPayment}>Take a payment</Button>}
           </>
         }
       >
         {student && (
           <WindowCard>
-            <div className="flex flex-wrap items-center gap-x-3">
-              <p className="min-w-0 text-base font-semibold text-tx-primary [overflow-wrap:anywhere]">{student.fullName}</p>
-              {/* Informational only, no booking rule reads this. An owner or admin
-                  opens it to edit or clear it. */}
-              {student.activeEnrollment?.paymentArrangementSetAt && (
-                canAdjust ? (
-                  <button type="button" onClick={() => setArrangementOpen(true)} className="flex min-h-[44px] items-center focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-                    <span className={ARRANGED}><Handshake className="h-3 w-3" aria-hidden="true" />Payment arrangement</span>
-                  </button>
-                ) : (
-                  <span className={ARRANGED}><Handshake className="h-3 w-3" aria-hidden="true" />Payment arrangement</span>
-                )
+            <p>Balance</p>
+            <p className="text-2xl font-semibold text-tx-primary [overflow-wrap:anywhere]">
+              {inCredit ? `${formatMoney(creditBalance)} credit` : formatMoney(outstandingBalance)}
+            </p>
+            <p>
+              Total due {formatMoney(totalDue)}, total paid {formatMoney(totalPaid)}
+              {!inCredit && creditBalance > 0 && `, credit on account ${formatMoney(creditBalance)}`}
+            </p>
+            <p>{payments.length} {payments.length === 1 ? 'payment' : 'payments'} on file</p>
+            {/* Informational only, no booking rule reads this. An owner or admin opens it to edit or clear it. */}
+            {arranged && !canAdjust && <p className="mt-1 font-semibold text-tx-primary">Payment arrangement</p>}
+
+            <div className="mt-3 flex flex-wrap gap-2 empty:hidden">
+              {arranged && canAdjust && (
+                <Button variant="secondary" className={ACTION} onClick={() => setArrangementOpen(true)}>
+                  <Handshake className="h-4 w-4" aria-hidden="true" />
+                  Payment arrangement
+                </Button>
+              )}
+              {setsArrangement && (
+                <Button variant="secondary" className={ACTION} onClick={() => setArrangementOpen(true)}>
+                  <Handshake className="h-4 w-4" aria-hidden="true" />
+                  Set arrangement
+                </Button>
+              )}
+              {/* Only with something to remind about. The first name (or the first word of
+                  the full one), the school and the balance: no other personal data. */}
+              {outstandingBalance > 0 && (
+                <Button
+                  variant="secondary"
+                  className={ACTION}
+                  onClick={() => {
+                    const firstName = student.firstName || student.fullName.split(' ')[0];
+                    const schoolName = tenant?.businessName || 'the school';
+                    const message = `Hi ${firstName}, your balance with ${schoolName} is ${formatMoney(outstandingBalance)}. Let us know if you have any questions - thank you!`;
+                    copyToClipboard(message, 'reminder');
+                  }}
+                >
+                  {justCopied === 'reminder' ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
+                  {justCopied === 'reminder' ? 'Copied' : 'Copy reminder'}
+                </Button>
+              )}
+              {onViewStudentRecord && (
+                <Button variant="secondary" className={ACTION} onClick={() => onViewStudentRecord(student.id)}>
+                  <UserCircle className="h-4 w-4" aria-hidden="true" />
+                  View student record
+                </Button>
               )}
             </div>
+
             {/* The student's own email and phone, as the rest of the Payments page shows them. */}
-            <div className="flex flex-wrap items-center gap-x-4 text-sm">
+            <div className="mt-1 flex flex-wrap items-center gap-x-4">
               {student.email && (
                 <a href={`mailto:${student.email}`} className={`${LINK} min-w-0 [overflow-wrap:anywhere]`}>
                   <Mail className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
@@ -258,11 +270,8 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                     {student.phone}
                   </a>
                   <button type="button" onClick={() => copyToClipboard(student.phone!, 'phone')} className={LINK} aria-label="Copy phone number" title="Copy phone number">
-                    {justCopied === 'phone' ? (
-                      <><Check className="h-4 w-4 flex-shrink-0 text-status-success-text" /><span className="text-status-success-text">Copied</span></>
-                    ) : (
-                      <><Copy className="h-4 w-4 flex-shrink-0" />Copy phone</>
-                    )}
+                    {justCopied === 'phone' ? <Check className="h-4 w-4 flex-shrink-0" aria-hidden="true" /> : <Copy className="h-4 w-4 flex-shrink-0" aria-hidden="true" />}
+                    {justCopied === 'phone' ? 'Copied' : 'Copy phone'}
                   </button>
                   {/* Opens the phone's messages at this number, with no words in it. */}
                   <a href={`sms:${student.phone}`} className={LINK}>
@@ -272,497 +281,106 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
                 </>
               )}
               {!student.email && !student.phone && <span>No contact on file</span>}
-              {onViewStudentRecord && (
-                <button type="button" onClick={() => onViewStudentRecord(student.id)} className={LINK}>
-                  <UserCircle className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
-                  View student record
-                </button>
-              )}
             </div>
-
-            {/* "Copy reminder" (item 11) - only when there's an actual
-                balance to remind about (balance > 0), per the task's own
-                rule. Uses the student's FIRST name (falls back to the
-                first word of fullName when firstName isn't on file - not
-                every seeded/legacy student has it split out), the
-                school's own businessName from tenant context (no extra
-                fetch), and the student's current outstandingBalance only -
-                no other personal data, matching the task's explicit
-                "no other personal data" constraint. */}
-            {student && outstandingBalance > 0 && (
-              <div className="mt-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    const firstName = student.firstName || student.fullName.split(' ')[0];
-                    const schoolName = tenant?.businessName || 'the school';
-                    const message = `Hi ${firstName}, your balance with ${schoolName} is ${formatMoney(outstandingBalance)}. Let us know if you have any questions - thank you!`;
-                    copyToClipboard(message, 'reminder');
-                  }}
-                  className="!min-h-[44px]"
-                >
-                  {justCopied === 'reminder' ? (
-                    <>
-                      <Check className="h-4 w-4 text-status-success-text" />
-                      <span className="text-status-success-text">Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-4 w-4" />
-                      Copy reminder
-                    </>
-                  )}
-                </Button>
-              </div>
-            )}
           </WindowCard>
         )}
 
-            {/* Summary strip (item 2) - total due, total paid, outstanding
-                balance, and "paid, not yet scheduled" (only when above
-                zero, matching the per-student table/card treatment on the
-                page itself) - all from student.paymentSummary, the one
-                calculation the whole Payments page already shares. */}
-            {student && (
-              <WindowCard className={`grid gap-2.5 ${creditBalance > 0 ? 'md:grid-cols-4' : 'md:grid-cols-3'}`}>
-                <div className="rounded-2xl bg-status-info-bg px-4 py-3 [overflow-wrap:anywhere]">
-                  <p className="text-sm font-medium text-tx-secondary">Total Due</p>
-                  <p className="mt-1 text-2xl font-bold text-tx-primary">
-                    {formatMoney(totalDue)}
-                  </p>
-                </div>
-                <div className="rounded-2xl bg-status-info-bg px-4 py-3 [overflow-wrap:anywhere]">
-                  <p className="text-sm font-medium text-tx-secondary">Total Paid</p>
-                  <p className="mt-1 text-2xl font-bold text-status-success-text">
-                    {formatMoney(totalPaid)}
-                  </p>
-                </div>
-                <div className="rounded-2xl bg-status-info-bg px-4 py-3 [overflow-wrap:anywhere]">
-                  <p className="text-sm font-medium text-tx-secondary">Outstanding</p>
-                  <p className="mt-1 text-2xl font-bold text-status-danger-text">
-                    {formatMoney(outstandingBalance)}
-                  </p>
-                </div>
-                {creditBalance > 0 && (
-                  <div className="rounded-2xl bg-status-info-bg px-4 py-3 [overflow-wrap:anywhere]">
-                    <p className="text-sm font-medium text-tx-secondary flex items-center gap-1">
-                      <Wallet className="h-3.5 w-3.5" />
-                      Credit on account
-                    </p>
-                    <p className="mt-1 text-2xl font-bold text-status-info-text">
-                      {formatMoney(creditBalance)}
-                    </p>
-                  </div>
-                )}
-                <p className="text-sm md:col-span-full">
-                  {payments.length} {payments.length === 1 ? 'payment' : 'payments'} on file
-                </p>
-              </WindowCard>
-            )}
+        {isLoading && (
+          <WindowCard className="flex items-center justify-center py-12">
+            <div role="status" aria-label="Loading" className="h-10 w-10 animate-spin rounded-full border-b-2 border-primary" />
+          </WindowCard>
+        )}
+        {error && <WindowProblem>Failed to load payment history. Please try again.</WindowProblem>}
 
-            {/* Loading State */}
-            {isLoading && (
-              <WindowCard className="flex items-center justify-center py-12">
-                <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
-              </WindowCard>
-            )}
+        {!isLoading && !error && (
+          <>
+            <WindowCard className="!py-0">
+              {payments.length === 0 && <p className="py-6 text-center">No payments recorded yet</p>}
+              <ul className="divide-y divide-edge">
+                {payments.map((payment) => {
+                  // Refund, void and correct: only for a confirmed payment with something left to
+                  // adjust. The server checks it again whatever is shown here.
+                  const remaining = payment.netPaid ?? Number(payment.amount);
+                  const canOfferAdjustment = canOfferMoneyActions && payment.status === 'confirmed' && remaining > 0;
+                  const canOfferCorrection = canOfferAdjustment && (payment.adjustments?.length ?? 0) === 0;
+                  const isVoided = payment.displayStatus === 'voided';
+                  const details = [payment.referenceNumber, payment.notes].filter(Boolean).join(' - ');
+                  const day = dayOf(String(payment.date));
+                  const what = [
+                    getPaymentMethodLabel(payment.paymentMethod),
+                    payment.feeKind ? FEE_NAMES[payment.feeKind] : getPaymentTypeLabel(payment.paymentType),
+                    !payment.feeKind && payment.programType?.replace(/_/g, ' '),
+                  ];
 
-            {/* Error State */}
-            {error && (
-              <WindowProblem>Failed to load payment history. Please try again.</WindowProblem>
-            )}
-
-            {/* Payment List */}
-            {!isLoading && !error && (
-              <>
-                {payments.length === 0 ? (
-                  <WindowCard className="py-10 text-center">
-                    <DollarSign className="mx-auto h-12 w-12 text-tx-muted" aria-hidden="true" />
-                    <p className="mt-2 text-sm text-tx-secondary">No payments recorded yet</p>
-                  </WindowCard>
-                ) : (
-                  <>
-                    {/* Table - sm and up (payment-history-layout). Below
-                        sm, 7 tight columns don't fit any reasonable phone
-                        viewport, so a stacked card list renders instead
-                        (below). PaymentRowMenu's own dropdown is portaled
-                        to document.body (payment-history-layout review
-                        fix), so it's no longer clipped by this table's
-                        overflow-x-auto wrapper at any width. */}
-                    <WindowCard className="hidden overflow-hidden !p-0 sm:block">
-                      <div className="overflow-x-auto overscroll-x-contain">
-                        <table className="min-w-full divide-y divide-edge">
-                          <thead className="bg-surface2">
-                            <tr>
-                              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
-                                Date
-                              </th>
-                              {/* Type + Applied To merged (payment-history-layout)
-                                  - "Lesson Payment" with the program as a
-                                  smaller second line, instead of two
-                                  separate columns. Applied To stays
-                                  program-level only, never a specific
-                                  lesson - see this component's own doc
-                                  comment above for why. */}
-                              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
-                                Type
-                              </th>
-                              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
-                                Method
-                              </th>
-                              {/* "Recorded by" (item 10) - the staff user
-                                  who recorded this payment, from the
-                                  existing created_by column. */}
-                              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
-                                Recorded by
-                              </th>
-                              <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-tx-muted">
-                                Amount
-                              </th>
-                              {/* Running balance (item 9) - the student's
-                                  combined outstanding balance right AFTER
-                                  this payment/adjustment, computed
-                                  server-side in chronological order
-                                  (paymentReportingService.
-                                  getPaymentHistoryRunningBalance) so it
-                                  always matches the Payments page table's
-                                  own Balance column. */}
-                              <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-tx-muted">
-                                Balance
-                              </th>
-                              <th className="px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-tx-muted">
-                                Status
-                              </th>
-                              {/* Reference # + Notes merged into one
-                                  "Details" column (payment-history-layout) -
-                                  single truncated line, full text on
-                                  hover/keyboard focus via title. */}
-                              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-tx-muted">
-                                Details
-                              </th>
-                              {/* Sticky right (payment-history-layout) - the
-                                  row menu (Print receipt/Refund/Void) used
-                                  to scroll off the right edge of the modal
-                                  with the rest of the table; pinning this
-                                  column keeps it reachable without
-                                  horizontal scrolling. bg-surface2 (matching
-                                  thead's own background) keeps scrolled
-                                  header content from showing through
-                                  underneath it; the body cells below repeat
-                                  that background against bg-surface/the
-                                  hover and adjustment-row tints so the same
-                                  thing holds for data rows. */}
-                              <th className="sticky right-0 bg-surface2 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-tx-muted">
-                                Actions
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-edge bg-surface">
-                            {payments.map((payment) => {
-                              // Refund/void are only ever offered for a
-                              // confirmed payment with something left to
-                              // adjust (payments-adjustments: "only confirmed
-                              // payments can be adjusted", enforced again
-                              // server-side regardless of what's shown here).
-                              const remaining = payment.netPaid ?? Number(payment.amount);
-                              const canOfferAdjustment = canOfferMoneyActions && payment.status === 'confirmed' && remaining > 0;
-                              const canOfferCorrection = canOfferAdjustment && (payment.adjustments?.length ?? 0) === 0;
-                              const isVoided = payment.displayStatus === 'voided';
-                              const details = [payment.referenceNumber, payment.notes].filter(Boolean).join(' - ');
-
-                              return (
-                                <React.Fragment key={payment.id}>
-                                  <tr className="group hover:bg-surface2">
-                                    <td className="whitespace-nowrap px-4 py-3">
-                                      <div className="flex items-center gap-2 text-sm text-tx-primary">
-                                        <Calendar className="h-4 w-4 text-tx-muted" />
-                                        {parseLocalDate(String(payment.date)).toLocaleDateString()}
-                                      </div>
-                                    </td>
-                                    <td className="whitespace-nowrap px-4 py-3">
-                                      <div className="text-sm text-tx-primary">
-                                        {payment.feeKind ? FEE_NAMES[payment.feeKind] : getPaymentTypeLabel(payment.paymentType)}
-                                      </div>
-                                      {payment.programType && !payment.feeKind && (
-                                        <div className="text-xs text-tx-muted capitalize">
-                                          {payment.programType.replace(/_/g, ' ')}
-                                        </div>
-                                      )}
-                                    </td>
-                                    <td className="whitespace-nowrap px-4 py-3">
-                                      <div className="flex items-center gap-2 text-sm text-tx-primary">
-                                        <CreditCard className="h-4 w-4 text-tx-muted" />
-                                        {getPaymentMethodLabel(payment.paymentMethod)}
-                                      </div>
-                                    </td>
-                                    <td className="whitespace-nowrap px-4 py-3">
-                                      <div className="flex items-center gap-2 text-sm text-tx-muted">
-                                        <User className="h-4 w-4 flex-shrink-0" />
-                                        {payment.createdByName || '—'}
-                                      </div>
-                                    </td>
-                                    <td className="whitespace-nowrap px-4 py-3 text-right">
-                                      <div
-                                        className={`text-sm font-semibold ${
-                                          isVoided ? 'text-tx-muted line-through' : 'text-status-success-text'
-                                        }`}
-                                      >
-                                        {formatMoney(Number(payment.amount))}
-                                      </div>
-                                    </td>
-                                    <td className="whitespace-nowrap px-4 py-3 text-right">
-                                      <div className="text-sm text-tx-primary">
-                                        {payment.balanceAfter != null ? formatMoney(payment.balanceAfter) : '—'}
-                                      </div>
-                                    </td>
-                                    <td className="whitespace-nowrap px-4 py-3 text-center">
-                                      <span
-                                        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${getStatusBadge(payment)}`}
-                                      >
-                                        {getDisplayLabel(payment)}
-                                      </span>
-                                    </td>
-                                    <td className="px-4 py-3 max-w-[12rem]">
-                                      {details ? (
-                                        <div
-                                          className="truncate text-sm text-tx-muted"
-                                          title={details}
-                                          tabIndex={0}
-                                        >
-                                          {details}
-                                        </div>
-                                      ) : (
-                                        <div className="text-sm text-tx-muted">-</div>
-                                      )}
-                                    </td>
-                                    <td className="sticky right-0 whitespace-nowrap bg-surface px-4 py-3 text-center group-hover:bg-surface2">
-                                      <PaymentRowMenu
-                                        of={`${parseLocalDate(String(payment.date)).toLocaleDateString()} · ${formatMoney(Number(payment.amount))}`}
-                                        onPrintReceipt={() =>
-                                          window.open(`/payments/${payment.id}/receipt`, '_blank', 'noopener')
-                                        }
-                                        onRefund={canOfferAdjustment ? () => setRefundingPayment(payment) : undefined}
-                                        onVoid={canOfferAdjustment ? () => setVoidingPayment(payment) : undefined}
-                                        onCorrect={canOfferCorrection ? () => setCorrectingPayment(payment) : undefined}
-                                        requestMode={requestOnly}
-                                      />
-                                    </td>
-                                  </tr>
-                                  {/* Adjustment lines (payments-adjustments) -
-                                      indented under their payment, refunds in
-                                      red with reason and who, voided amounts
-                                      struck through. The sticky Actions column
-                                      has no action here, but still needs its
-                                      own sticky+bg cell so the column's
-                                      background stays continuous down the
-                                      table instead of showing a gap. */}
-                                  {(payment.adjustments ?? []).map((adjustment) => (
-                                    // The tint used to live on the <tr> itself
-                                    // (bg-surface2/50) with the sticky cell
-                                    // repeating the same translucent class on
-                                    // top of it (payment-history-layout review
-                                    // fix) - position: sticky needs its own
-                                    // opaque-enough backdrop to stay readable
-                                    // over scrolled content, so that cell was
-                                    // PAINTING ITS OWN COPY of the tint
-                                    // on top of the row's copy, stacking two
-                                    // semi-transparent layers into a visibly
-                                    // darker patch than the rest of the row's
-                                    // single layer. Moving bg-surface2/50 onto
-                                    // every <td> individually (sticky or not)
-                                    // means each cell paints the exact same
-                                    // one layer, so the sticky cell can no
-                                    // longer visibly differ from its row.
-                                    <tr key={adjustment.id}>
-                                      <td colSpan={4} className="bg-surface2/50 px-4 py-2 pl-10">
-                                        <div className="flex items-center gap-2 text-xs text-tx-muted">
-                                          {adjustment.adjustmentType === 'void' ? (
-                                            <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0 text-status-danger-text" />
-                                          ) : (
-                                            <Undo2 className="h-3.5 w-3.5 flex-shrink-0 text-status-danger-text" />
-                                          )}
-                                          <span>
-                                            {adjustment.adjustmentType === 'void' ? 'Voided' : 'Refunded'} -{' '}
-                                            {ADJUSTMENT_REASON_LABELS[adjustment.reasonCode]}
-                                            {adjustment.adjustmentType === 'refund' ? ` (${refundMethodLabel(adjustment.refundMethod)})` : ''}
-                                            {adjustment.createdByName ? ` by ${adjustment.createdByName}` : ''} on{' '}
-                                            {parseLocalDate(adjustment.createdAtDateLocal).toLocaleDateString()}
-                                          </span>
-                                        </div>
-                                      </td>
-                                      <td className="whitespace-nowrap bg-surface2/50 px-4 py-2 text-right">
-                                        <span className="text-xs font-semibold text-status-danger-text">
-                                          -{formatMoney(adjustment.amount)}
-                                        </span>
-                                      </td>
-                                      <td className="whitespace-nowrap bg-surface2/50 px-4 py-2 text-right">
-                                        <span className="text-xs text-tx-muted">
-                                          {adjustment.balanceAfter != null ? formatMoney(adjustment.balanceAfter) : '—'}
-                                        </span>
-                                      </td>
-                                      <td colSpan={2} className="bg-surface2/50" />
-                                      <td className="sticky right-0 bg-surface2/50" />
-                                    </tr>
-                                  ))}
-                                </React.Fragment>
-                              );
-                            })}
-                          </tbody>
-                        </table>
+                  return (
+                    <li key={payment.id} className="py-3 [overflow-wrap:anywhere]">
+                      <div className="flex items-start gap-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-base font-semibold text-tx-primary">{day}</p>
+                          <p>{what.filter(Boolean).join(', ')}</p>
+                          {details && <p>{details}</p>}
+                          {payment.createdByName && <p>Recorded by {payment.createdByName}</p>}
+                        </div>
+                        <div className="max-w-[45%] shrink-0 text-right">
+                          <p className={`text-base font-semibold ${isVoided ? 'text-tx-muted line-through' : 'text-tx-primary'}`}>{formatMoney(Number(payment.amount))}</p>
+                          <p className="font-semibold first-letter:uppercase">{getDisplayLabel(payment)}</p>
+                          {payment.balanceAfter != null && <p>Balance {formatMoney(payment.balanceAfter)}</p>}
+                        </div>
+                        <PaymentRowMenu
+                          of={`${day} · ${formatMoney(Number(payment.amount))}`}
+                          onPrintReceipt={() => window.open(`/payments/${payment.id}/receipt`, '_blank', 'noopener')}
+                          onRefund={canOfferAdjustment ? () => setRefundingPayment(payment) : undefined}
+                          onVoid={canOfferAdjustment ? () => setVoidingPayment(payment) : undefined}
+                          onCorrect={canOfferCorrection ? () => setCorrectingPayment(payment) : undefined}
+                          requestMode={requestOnly}
+                        />
                       </div>
-                    </WindowCard>
-
-                    {/* Stacked cards - below sm (payment-history-layout).
-                        Status chip, amount, and the row menu are always
-                        visible (no sticky-column mechanics needed at this
-                        width since there's no horizontal scroll at all).
-                        Adjustment lines stay indented under their card,
-                        matching the table's own treatment. */}
-                    <div className="sm:hidden space-y-3">
-                      {payments.map((payment) => {
-                        const remaining = payment.netPaid ?? Number(payment.amount);
-                        const canOfferAdjustment = canOfferMoneyActions && payment.status === 'confirmed' && remaining > 0;
-                        const canOfferCorrection = canOfferAdjustment && (payment.adjustments?.length ?? 0) === 0;
-                        const isVoided = payment.displayStatus === 'voided';
-                        const details = [payment.referenceNumber, payment.notes].filter(Boolean).join(' - ');
-
-                        return (
-                          <WindowCard key={payment.id}>
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="flex items-center gap-2 text-sm text-tx-primary">
-                                <Calendar className="h-4 w-4 flex-shrink-0 text-tx-muted" />
-                                {parseLocalDate(String(payment.date)).toLocaleDateString()}
-                              </div>
-                              <PaymentRowMenu
-                                of={`${parseLocalDate(String(payment.date)).toLocaleDateString()} · ${formatMoney(Number(payment.amount))}`}
-                                        onPrintReceipt={() =>
-                                  window.open(`/payments/${payment.id}/receipt`, '_blank', 'noopener')
-                                }
-                                onRefund={canOfferAdjustment ? () => setRefundingPayment(payment) : undefined}
-                                onVoid={canOfferAdjustment ? () => setVoidingPayment(payment) : undefined}
-                                onCorrect={canOfferCorrection ? () => setCorrectingPayment(payment) : undefined}
-                                requestMode={requestOnly}
-                              />
-                            </div>
-
-                            <div className="mt-2 flex items-start justify-between gap-2">
-                              <div>
-                                <div className="text-sm text-tx-primary">
-                                  {payment.feeKind ? FEE_NAMES[payment.feeKind] : getPaymentTypeLabel(payment.paymentType)}
-                                </div>
-                                {payment.programType && !payment.feeKind && (
-                                  <div className="text-xs text-tx-muted capitalize">
-                                    {payment.programType.replace(/_/g, ' ')}
-                                  </div>
-                                )}
-                              </div>
-                              <div
-                                className={`text-sm font-semibold ${
-                                  isVoided ? 'text-tx-muted line-through' : 'text-status-success-text'
-                                }`}
-                              >
-                                {formatMoney(Number(payment.amount))}
-                              </div>
-                            </div>
-
-                            <div className="mt-2 flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 text-sm text-tx-primary">
-                                <CreditCard className="h-4 w-4 flex-shrink-0 text-tx-muted" />
-                                {getPaymentMethodLabel(payment.paymentMethod)}
-                              </div>
-                              <span
-                                className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${getStatusBadge(payment)}`}
-                              >
-                                {getDisplayLabel(payment)}
-                              </span>
-                            </div>
-
-                            {/* Recorded by + running balance (items 9/10) -
-                                same data as the desktop table's two new
-                                columns, stacked as a small label/value pair
-                                here instead. */}
-                            <div className="mt-2 flex items-center justify-between gap-2 text-xs text-tx-muted">
-                              <span className="flex items-center gap-1.5">
-                                <User className="h-3.5 w-3.5 flex-shrink-0" />
-                                {payment.createdByName || '—'}
-                              </span>
-                              <span>
-                                Balance: {payment.balanceAfter != null ? formatMoney(payment.balanceAfter) : '—'}
-                              </span>
-                            </div>
-
-                            {details && (
-                              <div className="mt-2 truncate text-sm text-tx-muted" title={details} tabIndex={0}>
-                                {details}
-                              </div>
-                            )}
-
-                            {(payment.adjustments ?? []).length > 0 && (
-                              <div className="mt-3 space-y-2 border-t border-edge pt-2 pl-4">
-                                {(payment.adjustments ?? []).map((adjustment) => (
-                                  <div key={adjustment.id} className="flex items-start justify-between gap-2">
-                                    <div className="flex items-center gap-2 text-xs text-tx-muted">
-                                      {adjustment.adjustmentType === 'void' ? (
-                                        <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0 text-status-danger-text" />
-                                      ) : (
-                                        <Undo2 className="h-3.5 w-3.5 flex-shrink-0 text-status-danger-text" />
-                                      )}
-                                      <span>
-                                        {adjustment.adjustmentType === 'void' ? 'Voided' : 'Refunded'} -{' '}
-                                        {ADJUSTMENT_REASON_LABELS[adjustment.reasonCode]}
-                                            {adjustment.adjustmentType === 'refund' ? ` (${refundMethodLabel(adjustment.refundMethod)})` : ''}
-                                        {adjustment.createdByName ? ` by ${adjustment.createdByName}` : ''} on{' '}
-                                        {parseLocalDate(adjustment.createdAtDateLocal).toLocaleDateString()}
-                                      </span>
-                                    </div>
-                                    <div className="flex flex-shrink-0 flex-col items-end gap-0.5">
-                                      <span className="whitespace-nowrap text-xs font-semibold text-status-danger-text">
-                                        -{formatMoney(adjustment.amount)}
-                                      </span>
-                                      <span className="whitespace-nowrap text-xs text-tx-muted">
-                                        Balance: {adjustment.balanceAfter != null ? formatMoney(adjustment.balanceAfter) : '—'}
-                                      </span>
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </WindowCard>
-                        );
-                      })}
-                    </div>
-                  </>
-                )}
-
-                {writeOffs.length > 0 && (
-                  <WindowCard role="region" aria-label="Write-offs" className="!px-0 !pb-0">
-                    <h3 className="mb-2 px-4 text-sm font-semibold text-tx-primary">Write-offs</h3>
-                    <ul className="divide-y divide-edge border-t border-edge">
-                      {writeOffs.map((w) => (
-                        <li key={w.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
-                          <div>
-                            <p className="text-tx-primary">
-                              {w.entryType === 'write_off'
-                                ? `Written off ${formatMoney(w.amount)} - ${getWriteOffReasonLabel(w.reasonCode)}`
-                                : `Reversed ${formatMoney(w.amount)} - ${getWriteOffReversalReasonLabel(w.reasonCode)}`}
-                            </p>
-                            <p className="text-xs text-tx-muted">
-                              {formatShortDate(w.createdAtDateLocal)}
-                              {w.createdByName ? ` - ${w.createdByName}` : ''}
-                              {w.note ? ` - ${w.note}` : ''}
-                            </p>
+                      {/* What happened to it later: a line of its own, never a change of the one above. */}
+                      {(payment.adjustments ?? []).map((adjustment) => (
+                        <div key={adjustment.id} className="mt-2 flex items-start gap-3 border-l-2 border-edge pl-3">
+                          <p className="min-w-0 flex-1">
+                            {adjustment.adjustmentType === 'void' ? 'Voided' : 'Refunded'} - {ADJUSTMENT_REASON_LABELS[adjustment.reasonCode]}
+                            {adjustment.adjustmentType === 'refund' ? ` (${refundMethodLabel(adjustment.refundMethod)})` : ''}
+                            {adjustment.createdByName ? ` by ${adjustment.createdByName}` : ''} on {dayOf(adjustment.createdAtDateLocal)}
+                          </p>
+                          <div className="max-w-[45%] shrink-0 text-right">
+                            <p className="font-semibold text-tx-primary">-{formatMoney(adjustment.amount)}</p>
+                            {adjustment.balanceAfter != null && <p>Balance {formatMoney(adjustment.balanceAfter)}</p>}
                           </div>
-                          {w.balanceAfter != null && (
-                            <p className="text-xs text-tx-secondary">Balance {formatMoney(w.balanceAfter)}</p>
-                          )}
-                        </li>
+                        </div>
                       ))}
-                    </ul>
-                  </WindowCard>
-                )}
-              </>
+                    </li>
+                  );
+                })}
+              </ul>
+            </WindowCard>
+
+            {writeOffs.length > 0 && (
+              <WindowCard role="region" aria-label="Write-offs" className="!pb-0">
+                <h3 className="text-lg font-semibold text-tx-primary">Write-offs</h3>
+                <ul className="divide-y divide-edge">
+                  {writeOffs.map((w) => (
+                    <li key={w.id} className="flex items-start gap-3 py-3 [overflow-wrap:anywhere]">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-base text-tx-primary">
+                          {w.entryType === 'write_off'
+                            ? `Written off ${formatMoney(w.amount)} - ${getWriteOffReasonLabel(w.reasonCode)}`
+                            : `Reversed ${formatMoney(w.amount)} - ${getWriteOffReversalReasonLabel(w.reasonCode)}`}
+                        </p>
+                        <p>
+                          {formatShortDate(w.createdAtDateLocal)}
+                          {w.createdByName ? ` - ${w.createdByName}` : ''}
+                          {w.note ? ` - ${w.note}` : ''}
+                        </p>
+                      </div>
+                      {w.balanceAfter != null && <p className="max-w-[45%] shrink-0">Balance {formatMoney(w.balanceAfter)}</p>}
+                    </li>
+                  ))}
+                </ul>
+              </WindowCard>
             )}
+          </>
+        )}
       </GlassWindow>
 
       <RefundDialog

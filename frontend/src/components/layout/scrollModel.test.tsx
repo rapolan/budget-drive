@@ -3,7 +3,6 @@ import { render, cleanup, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppLayout } from './AppLayout';
 import { InstructorLayout } from './InstructorLayout';
-import { ModalShell } from '@/components/common/ModalShell';
 
 // fix/mobile-scroll (docs/ARCHITECTURE.md section 63): the app shell must
 // fill exactly the visible screen (fixed inset-0), never h-screen (100vh is
@@ -82,25 +81,3 @@ for (const { name, wide, ui } of layouts) {
     });
   });
 }
-
-// Popup height: Tailwind sorts arbitrary-value utilities itself, so a bare
-// "max-h-[90vh] max-h-[90dvh]" pair emits .max-h-[90vh] AFTER .max-h-[90dvh]
-// and 90vh wins on every phone. The dvh value must sit behind the supports-
-// variant, which Tailwind emits after base utilities: phones with dvh get
-// 90dvh, older ones keep 90vh.
-describe('ModalShell scroll card (fix/mobile-scroll)', () => {
-  it('caps at 90vh with a supports-guarded 90dvh, scrolls, and contains its overscroll', () => {
-    render(<ModalShell maxWidth="max-w-2xl"><p>popup</p></ModalShell>);
-    const card = screen.getByText('popup').parentElement as HTMLElement;
-    const classes = card.className.split(/\s+/);
-
-    expect(classes).toEqual(expect.arrayContaining([
-      'max-h-[90vh]',
-      'supports-[height:100dvh]:max-h-[90dvh]',
-      'overflow-y-auto',
-      'overscroll-contain',
-    ]));
-    // A bare dvh class (no supports- variant) would never win - see above.
-    expect(classes).not.toContain('max-h-[90dvh]');
-  });
-});

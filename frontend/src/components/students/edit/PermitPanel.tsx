@@ -1,4 +1,5 @@
 import React from 'react';
+import { WindowCard } from '@/components/common/GlassWindow';
 import { useTenant } from '@/contexts/TenantContext';
 import { calculateAge } from '@/utils/age';
 import { studentName } from '@/utils/studentCards';
@@ -38,23 +39,24 @@ export const PermitPanel: React.FC<PanelProps> = ({ student, today, held, back, 
     },
     onDone: (sent) => (sent ? onSaved('Permit and DMV saved') : onClose()),
   });
-  const { close, stepBack, question } = useLeaving({ dirty: form.dirty, saving: form.saving, onClose, held, back, fallbackRef });
+  const leaving = useLeaving({ dirty: form.dirty, saving: form.saving, onClose, held, back, fallbackRef });
   return (
-    <>
-      <PanelShell label="Edit permit and DMV" onEscape={stepBack} onOutside={close} fallbackRef={fallbackRef}>
-        <PanelForm title="Permit and DMV" of={studentName(student)} formRef={form.formRef} onSubmit={form.submit} onClose={close} onCancel={close} saving={form.saving} problem={form.problem}>
+    <PanelShell label="Edit permit and DMV" leaving={leaving} dirty={form.dirty} saving={form.saving} fallbackRef={fallbackRef}>
+      <PanelForm title="Permit and DMV" of={studentName(student)} formRef={form.formRef} onSubmit={form.submit} onCancel={leaving.close} saving={form.saving} problem={form.problem}>
+        <WindowCard>
           <Field label="Birth date" type="date" {...form.field('dateOfBirth')} />
-          <Group name="Learner's permit">
-            <Field label="Permit number" autoCapitalize="characters" {...form.field('learnerPermitNumber')} />
-            <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
-              <Field label="Issue date" type="date" {...form.field('learnerPermitIssueDate')} />
-              <Field label="Expiration" type="date" {...form.field('learnerPermitExpiration')} />
-            </div>
-          </Group>
+        </WindowCard>
+        <Group name="Learner's permit">
+          <Field label="Permit number" autoCapitalize="characters" {...form.field('learnerPermitNumber')} />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="Issue date" type="date" {...form.field('learnerPermitIssueDate')} />
+            <Field label="Expiration" type="date" {...form.field('learnerPermitExpiration')} />
+          </div>
+        </Group>
+        <WindowCard>
           <Field label="Training hours" inputMode="decimal" hint="Behind the wheel, for the whole program." {...form.field('hoursRequired')} />
-        </PanelForm>
-      </PanelShell>
-      {question}
-    </>
+        </WindowCard>
+      </PanelForm>
+    </PanelShell>
   );
 };

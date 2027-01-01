@@ -1,5 +1,5 @@
 // Every short window, in one table (docs/ARCHITECTURE.md §133): how it opens, closes and saves.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
@@ -7,9 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FeeFlagForInstructor } from '@/api/feeFlags';
 import { BadgesEarnedWindow } from '@/components/badges/BadgesEarnedWindow';
 import { Ask } from '@/components/common/Ask';
+import { BackPlaces } from '@/components/common/BackPlaces';
 import { KeyboardShortcutsHelp } from '@/components/common/KeyboardShortcutsHelp';
 import { GuardianModal } from '@/components/guardians/GuardianModal';
 import { MarkFeesPaidDialog } from '@/components/fees/MarkFeesPaidDialog';
+import { CertificateStockSection } from '@/components/certificates/stock/CertificateStockSection';
+import { stockPermissionsFor } from '@/components/certificates/stock/stockPermissions';
 import { StudentFeeHistory } from '@/components/fees/StudentFeeHistory';
 import { LessonSummary } from '@/components/home/LessonSummary';
 import { MarkLessonDialog, type MarkRequest } from '@/components/home/MarkLessonDialog';
@@ -29,6 +32,12 @@ import { RefundDialog } from '@/components/payments/RefundDialog';
 import { VoidDialog } from '@/components/payments/VoidDialog';
 import { DeleteStudentDialog } from '@/components/students/DeleteStudentDialog';
 import { DropStudentDialog } from '@/components/students/DropStudentDialog';
+import { StudentEditPanel, type EditPart } from '@/components/students/edit/StudentEditPanel';
+import { TRY_AGAIN } from '@/components/students/edit/useEditForm';
+import { CallPanel } from '@/components/students/overview/CallPanel';
+import { FilterPanel } from '@/components/students/overview/FilterPanel';
+import { FinishDialog } from '@/components/students/overview/FinishDialog';
+import { HoursElsewhereSheet } from '@/components/students/overview/HoursElsewhereSheet';
 import { StudentModal } from '@/components/students/StudentModal';
 import { WriteOffDialog } from '@/components/students/WriteOffDialog';
 import { VehicleModal } from '@/components/vehicles/VehicleModal';
@@ -37,6 +46,7 @@ import { InstructorsPage } from '@/pages/Instructors';
 import { InstructorMyTodayPage } from '@/pages/instructor/MyToday';
 import { AddStudentPanel } from '@/components/classroom/AddStudentPanel';
 import { ChangeRoleModal, InviteModal, RemoveUserModal } from '@/pages/TeamSettings';
+import { CertificatesPage } from '@/pages/Certificates';
 import { VehiclesPage } from '@/pages/Vehicles';
 import { feeFlag, installSchool, removeSchool, row, school, TODAY, writes } from '@/test/studentsPage';
 import type { DeCohort } from '@/api/classroom';
@@ -79,6 +89,8 @@ interface Case {
   request?: [call: string, body: unknown];
   /** Cancel asks too, as it did in this form before (§116). */
   asks?: boolean;
+  /** What it says when the server broke down, where it isn't the server's own words. */
+  refused?: string;
   /** Saved, it goes on with this title and "Done". */
   after?: string;
   /** Saved, it says this in the window, and the button with this name closes it. */
@@ -132,7 +144,119 @@ const looksUp = () => {
   school.answers['GET /vehicles'] = [car];
 };
 
+// ---- A student's own forms, and the certificates ---------------------------------------
+const hers = row('Sam Student', { id: 's-sam', email: 'sam@example.com', phone: '(555) 010-0001', dateOfBirth: '2000-05-05', city: 'Testville', addressLine1: '1240 Test Ave', state: 'CA', zipCode: '90001', hoursRequired: 6, learnerPermitNumber: 'Y1', notes: 'Old note' } as Parameters<typeof row>[1]);
+/** The page gives them their places in the history (§112). */
+const Edit: React.FC<{ part: EditPart; onClose: () => void }> = ({ part, onClose }) => {
+  const held = useRef(false);
+  const back = useRef(nothing);
+  return (
+    <>
+      <BackPlaces places={1} held={held} back={back} />
+      <StudentEditPanel part={part} student={hers} today={TODAY} held={held} back={back} fallbackRef={nowhere} onClose={onClose} onSaved={onClose} />
+    </>
+  );
+};
+const editing = (part: EditPart) => (close: () => void) => <Edit part={part} onClose={close} />;
+
+const serial = (n: number) => ({ serialNumber: `CS000000${n}`, expectedVersion: 1, formType: 'DL_400D' });
+const counts = { inOffice: 1, withInstructor: 1, issued: 0, issuedBeforeBdp: 0, voided: 0, lostStolen: 0 };
+const stock = (opener: () => HTMLElement | Promise<HTMLElement>) => ({
+  before: () => {
+    school.answers['GET /certificate-stock'] = {
+      batches: [{ id: 'b-1', formType: 'DL_400D', firstSerial: 'CS0000001', lastSerial: 'CS0000002', quantity: 2, receivedOn: '2026-11-03', receivedByName: 'Kim Office', createdAt: '2026-11-03T18:00:00.000Z', counts, addsUp: true }],
+      withInstructors: [{ instructorId: 'i-dana', instructorName: 'Dana Kim', count: 1, heldTooLongCount: 0, serials: [{ ...serial(1), heldSince: '2026-12-01', daysHeld: 23, heldTooLong: false, pendingApproval: false }] }],
+      heldTooLongDays: 45, totals: { received: 2, ...counts },
+    };
+    school.answers['GET /certificate-stock/next'] = [serial(2)];
+    school.answers['GET /certificate-stock/batches/b-1/serials'] = [{ ...serial(2), state: 'in_office', instructorName: null, heldSince: null, daysHeld: null, heldTooLong: false, pendingApproval: false, stateOn: null, note: null }];
+    school.instructors = [{ id: 'i-dana', fullName: 'Dana Kim', status: 'active' }];
+  },
+  page: { of: <CertificateStockSection permissions={stockPermissionsFor('owner')} />, opener },
+});
+const issued = { id: 'cert-1', serialNumber: 'CS0000001', status: 'issued', formType: 'DL_400D', issueDate: '2026-08-01T00:00:00.000Z', voidReason: null, studentId: 's-sam', studentName: 'Sam Student', instructorId: 'i-dana', instructorName: 'Dana Kim', enrollmentId: 'btw-1', voidedOn: null, reissueOfSerialNumber: null, reissuedAsSerialNumber: null };
+const certificates = (name: RegExp) => ({
+  before: () => {
+    school.answers['GET /certificates/log'] = [issued];
+    school.answers['GET /certificates/cert-1'] = { id: 'cert-1', serialNumber: 'CS0000001', formType: 'DL_400D', issueDateLocal: 'August 1, 2026', completionDateLocal: 'August 1, 2026', school: { businessName: 'Test School' }, student: { fullName: 'Sam Student' }, instructor: { fullName: 'Dana Kim' } };
+  },
+  page: { of: <CertificatesPage />, opener: async () => (await screen.findAllByRole('button', { name }))[0] },
+});
+
 const WINDOWS: Record<string, Case> = {
+  'Contact and address': {
+    before: () => { school.answers['PUT /students/s-sam'] = hers; },
+    drawn: editing('contact'), name: 'Edit contact and address', cancel: 'Cancel', save: 'Save', asks: true, refused: TRY_AGAIN,
+    says: ['Contact and address', 'Sam Student', 'Home address', 'Emergency contact'],
+    edit: () => put(screen.getAllByLabelText('City')[0], 'Othertown'), kept: () => expect(screen.getAllByLabelText('City')[0]).toHaveValue('Othertown'),
+    request: ['PUT /students/s-sam', { city: 'Othertown' }],
+  },
+  'Permit and DMV': {
+    before: () => { school.answers['PUT /students/s-sam'] = hers; },
+    drawn: editing('permit'), name: 'Edit permit and DMV', cancel: 'Cancel', save: 'Save', asks: true, refused: TRY_AGAIN,
+    says: ['Permit and DMV', 'Sam Student', 'Birth date', "Learner's permit", 'Permit number', 'Training hours', 'Behind the wheel, for the whole program.'],
+    edit: () => put(screen.getByLabelText('Permit number'), 'Y2'), kept: () => expect(screen.getByLabelText('Permit number')).toHaveValue('Y2'),
+    request: ['PUT /students/s-sam', { learnerPermitNumber: 'Y2' }],
+  },
+  'Notes of a student': {
+    before: () => { school.answers['PUT /students/s-sam'] = hers; },
+    drawn: editing('notes'), name: 'Edit notes', cancel: 'Cancel', save: 'Save', asks: true, refused: TRY_AGAIN, says: ['Notes', 'Sam Student'],
+    edit: () => put(screen.getByLabelText('Notes'), 'New note'), kept: () => expect(screen.getByLabelText('Notes')).toHaveValue('New note'),
+    request: ['PUT /students/s-sam', { notes: 'New note' }],
+  },
+  'Hours from another school': {
+    drawn: (close) => <HoursElsewhereSheet student={hers} enrollmentId="btw-1" today={TODAY} fallbackRef={nowhere} onClose={close} onSaved={close} />,
+    name: 'Hours from another school', cancel: 'Cancel', save: /^Add 2/, asks: true, refused: TRY_AGAIN,
+    says: ['Sam Student', 'School', 'Driving hours', "Count 2 hours a day at most. Watching another driver doesn't count.", 'Date on the proof', 'Proof', 'I have seen the proof and a copy is in our files'],
+    edit: () => { put(screen.getByLabelText('School'), 'Other School'); put(screen.getByLabelText('Date on the proof'), '2026-12-01'); fireEvent.click(screen.getAllByRole('radio')[0]); fireEvent.click(screen.getByRole('checkbox')); },
+    kept: () => { expect(screen.getByLabelText('School')).toHaveValue('Other School'); expect(screen.getByRole('checkbox')).toBeChecked(); },
+    request: ['POST /enrollments/btw-1/other-school-hours', { schoolName: 'Other School', hours: 2, proofDate: '2026-12-01', proofKind: 'transcript', proofSeen: true }],
+  },
+  'Mark complete, hours short': {
+    drawn: (close) => <FinishDialog name="Sam Student" enrollmentId="btw-1" program="Behind the wheel" short={{ words: ['Sam has 4 of 6 driving hours.'], button: 'Complete with 4 of 6 hours' }} fallbackRef={nowhere} onClose={close} onDone={close} />,
+    name: 'Mark Sam Student complete?', cancel: 'Cancel', save: 'Complete with 4 of 6 hours', says: ['Sam has 4 of 6 driving hours.', 'Program: Behind the wheel'],
+    request: ['POST /enrollments/btw-1/complete', {}],
+  },
+  'Call a student': {
+    before: () => { school.guardians['s-sam'] = [{ id: 'g-1', firstName: 'Bert', lastName: 'Lee', phone: '(555) 010-0008', email: null, relationship: 'father', isPrimary: true }]; },
+    drawn: (close) => <CallPanel student={hers} view={{ name: 'Sam Student', line: 'Call to book' } as never} today={TODAY} followUp canWrite fallbackRef={nowhere} onClose={close} onSaved={close} onOpenStudent={nothing} />,
+    name: 'Call Sam Student', justShows: true, says: ['(555) 010-0001', 'Call', 'Text', 'Open student'],
+  },
+  Filters: {
+    drawn: (close) => <FilterPanel filters={{ status: 'active', program: '', sort: 'name' } as never} counts={undefined} onChange={nothing} onClear={nothing} fallbackRef={nowhere} onClose={close} />,
+    name: 'Filters', justShows: true, cancel: 'Done', says: ['Show', 'Program', 'Sort by', 'Clear'],
+  },
+  'Receive forms': {
+    ...stock(() => screen.findByRole('button', { name: /Receive forms/ })), name: 'Receive certificate forms', cancel: 'Cancel',
+    says: ['Form type', 'First serial', 'Last serial', 'Date received', 'Some of these were already issued on paper (before BDP)', 'Check count'],
+    edit: () => type('receive-first', 'CS0000011'), kept: () => expect(field('receive-first')).toHaveValue('CS0000011'),
+  },
+  'Hand out forms': {
+    ...stock(() => screen.findByRole('button', { name: /^Hand out/ })), name: 'Hand out DL 400D forms', cancel: 'Cancel', ready: () => screen.findByRole('option', { name: 'Dana Kim' }),
+    says: ['Instructor', 'CS0000002'],
+    edit: () => put(screen.getByLabelText('Instructor'), 'i-dana'), kept: () => expect(screen.getByLabelText('Instructor')).toHaveValue('i-dana'),
+  },
+  'Return forms': {
+    ...stock(() => screen.findByRole('button', { name: /Return to office/ })), name: 'Return forms from Dana Kim', cancel: 'Cancel', says: ['CS0000001'],
+    edit: () => fireEvent.click(screen.getByRole('checkbox', { name: 'CS0000001' })), kept: () => expect(screen.getByRole('checkbox', { name: 'CS0000001' })).toBeChecked(),
+  },
+  'Forms lost or stolen': {
+    ...stock(async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Serials' }));
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'Select CS0000002' }));
+      return button(/^Mark 1/);
+    }),
+    name: 'Mark 1 form lost or stolen', cancel: 'Cancel', says: ['CS0000002', 'this is final and must be reported to the DMV'],
+    edit: () => put(screen.getByLabelText('What happened (required)'), 'Stolen'), kept: () => expect(screen.getByLabelText('What happened (required)')).toHaveValue('Stolen'),
+  },
+  'Void a certificate': {
+    ...certificates(/^Void$/), name: 'Void certificate', cancel: 'Cancel', save: 'Void', red: true, says: ['CS0000001', 'Reason (required)', 'Issue a replacement certificate'],
+    edit: () => put(screen.getByLabelText('Reason (required)'), 'Misprint'), kept: () => expect(screen.getByLabelText('Reason (required)')).toHaveValue('Misprint'),
+    request: ['POST /certificates/cert-1/void-issued', { reason: 'Misprint', reissue: null }],
+  },
+  'A certificate': {
+    ...certificates(/^View/), name: /certificate/i, cancel: 'Close', justShows: true, ready: () => screen.findByText('Test School'), says: ['CS0000001', 'Print'],
+  },
   'Add a vehicle': {
     drawn: (close) => <VehicleModal vehicle={null} onClose={close} />,
     name: 'Add a vehicle', cancel: 'Cancel', save: 'Create Vehicle', asks: true, says: ['Add New Vehicle', 'License Plate', 'Ownership Type *', 'Insurance Policy Number'],
@@ -175,19 +299,19 @@ const WINDOWS: Record<string, Case> = {
   'Payment history': {
     before: () => { school.answers['GET /payments/student/s-sam'] = [{ ...paid, amount: '150.00', netPaid: 150, displayStatus: 'paid', paymentType: 'lesson_payment', balanceAfter: 50, createdByName: 'Kim Office' }]; },
     drawn: (close) => <PaymentHistoryModal isOpen onClose={close} student={{ ...sam, phone: '(555) 010-0001', paymentSummary: { totalPaid: 150, outstandingBalance: 50, creditBalance: 0 } } as unknown as Student} onRecordPayment={nothing} />,
-    name: 'Payments of Sam Student', cancel: 'Close', justShows: true, ready: () => screen.findAllByText('Zelle'),
-    says: ['Payment History', 'Sam Student', 'Copy reminder', 'Total Due', '$200.00', '1 payment on file', 'Kim Office', 'Record payment'],
+    name: 'Payments of Sam Student', cancel: 'Close', justShows: true, ready: () => screen.findByText('Zelle, Lesson Payment'),
+    says: ['Payments', 'Sam Student', 'Copy reminder', 'Balance', '$50.00', 'Total due $200.00, total paid $150.00', '1 payment on file', 'Recorded by Kim Office', 'Take a payment'],
   },
   'Lesson details': {
     before: looksUp, drawn: details({}),
-    name: 'Lesson details', cancel: 'Close', save: 'Save changes', asks: true, ready: () => screen.findByText('Dana Kim'),
-    says: ['Sam Student', 'Pickup', '1240 Test Ave', 'Reschedule', 'No-show', 'Note for the instructor', 'Admin details'],
+    name: 'Lesson details', cancel: 'Close', save: 'Save changes', asks: true, ready: () => screen.findByText(/Dana Kim$/),
+    says: ['Lesson', 'Sam Student', 'Pickup', '1240 Test Ave', 'Reschedule', 'No-show', 'Note for the instructor', 'More details'],
     edit: () => put(byName('notes'), 'Front door'), kept: () => expect(byName('notes')).toHaveValue('Front door'),
     request: ['PUT /lessons/l-1', { cost: 150, pickupAddress: '1240 Test Ave', vehicleId: null, notes: 'Front door', lessonNumber: 2 }],
   },
   'Lesson details, finished': {
     before: looksUp, drawn: details({ status: 'cancelled', cancelReason: 'student_requested' } as Partial<Lesson>),
-    name: 'Lesson details', cancel: 'Close', save: 'Save changes', asks: true, ready: () => screen.findByText('Dana Kim'), says: ['cancelled', 'Correct', 'Book Again'],
+    name: 'Lesson details', cancel: 'Close', save: 'Save changes', asks: true, ready: () => screen.findByText(/Dana Kim$/), says: ['Cancelled', 'Cancelled: Student asked to cancel', 'Correct', 'Book Again'],
     edit: () => put(byName('notes'), 'Called back'), kept: () => expect(byName('notes')).toHaveValue('Called back'),
     request: ['PUT /lessons/l-1', { notes: 'Called back' }],
   },
@@ -212,7 +336,7 @@ const WINDOWS: Record<string, Case> = {
   'Take a payment': {
     drawn: (close) => <PaymentModal isOpen onClose={close} student={owing} />,
     name: 'Take a payment from Sam Student', save: 'Record Payment', after: 'Payment recorded',
-    says: ['Record Payment', 'Sam Student · sam@example.com', 'Method *', 'Date', 'Notes (optional)', 'New balance after this payment', '$200.00'],
+    says: ['Take a payment', 'Sam Student · sam@example.com', 'Method *', 'Date', 'Notes (optional)', 'New balance after this payment', '$200.00'],
     edit: () => { put(byName('amount'), '85.5'); fireEvent.click(button('Zelle')); put(byName('notes'), 'By phone'); },
     kept: () => { expect(byName('amount')).toHaveValue(85.5); expect(button('Zelle')).toHaveAttribute('aria-pressed', 'true'); expect(byName('notes')).toHaveValue('By phone'); },
     request: ['POST /payments', { studentId: 's-sam', amount: 85.5, paymentMethod: 'zelle', paymentType: 'lesson_payment', date: TODAY, status: 'confirmed', notes: 'By phone', referenceNumber: '' }],
@@ -618,7 +742,7 @@ describe.each(NAMES)('%s', (name) => {
       one.edit?.();
       school.fail[one.request![0]] = 500;
       fireEvent.click(save(name));
-      expect(await within(windowOf(name)!).findByRole('alert')).toHaveTextContent('Refused 500');
+      expect(await within(windowOf(name)!).findByRole('alert')).toHaveTextContent(one.refused ?? 'Refused 500');
       one.kept?.();
       school.fail = {};
       await look();

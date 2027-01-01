@@ -164,7 +164,7 @@ describe.each([['rail', true], ['phone and tablet', false]] as const)('%s', (_pl
       expect(panel()).not.toBeInTheDocument();
 
       await userEvent.click(avatar());
-      await userEvent.click(isWide ? document.body : screen.getByTestId('sheet-backdrop'));
+      await userEvent.click(isWide ? document.body : screen.getByTestId('menu-veil'));
       expect(panel()).not.toBeInTheDocument();
 
       await userEvent.click(avatar());

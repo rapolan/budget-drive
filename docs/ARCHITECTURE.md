@@ -317,7 +317,7 @@ California driving schools issue DMV certificates of completion (DL 400D for beh
   - **A real bug was found and fixed via manual smoke testing**: the downloaded file's suggested filename fell back to a generic `transcript.txt` instead of the server-computed one, because `Content-Disposition` wasn't in `app.ts`'s CORS `exposedHeaders` list — the header was genuinely present on the wire but invisible to frontend JS (CORS hides every response header from JS except ones explicitly exposed). Fixed by adding `Content-Disposition` to `exposedHeaders`; covered by a regression test that exercises the real Express app rather than a mocked header check, so a future regression in either the route or the CORS config is caught by the suite.
 - **New endpoints**: `GET /certificates/worklist`, `GET /certificates/counts`, `GET /certificates/for-enrollments` (batched lookup for the student record, not N+1 per enrollment), `GET /certificates/:id` (digital certificate view, see below), `POST /enrollments/:id/certificate`, `POST /certificates/void`, `GET /enrollments/:id/withdrawal-transcript`.
 - **Frontend**: `frontend/src/pages/Certificates.tsx` — the nav entry, `enableCertificates` feature flag, and `/certificates` route were already wired from an earlier session (scaffolded in anticipation, never built); this swaps a real page into the pre-existing "Coming soon" stub. Issued/Void count tiles (`status-success`/`status-warning` token families, no new color token), a flat worklist mirroring `ReviewQueue.tsx`'s conventions (one `useQuery`, per-row expand-to-record inline form, shared `invalidate()` helper), and a page-header "Record void" action. `EnrollmentSubPanel.tsx` gained the matching student-record actions (§11).
-- **Digital certificate view** (Phase 2 of `docs/compliance-records-build-plan.md`): a clean, internal digital reference copy of an issued certificate's content — school identity (name, address, phone, DMV license number, from Phase 1's `tenant_settings.license_number`), student (name, DOB), instructor (name, license number), form type, serial, and issue/completion dates — **not** a compliance-grade reproduction of the physical DL 400D the school prints and hands to the student. `GET /certificates/:id` (`certificateService.getCertificateDetail`) assembles this via the same `certificates → enrollments → students`/`instructors` join pattern `getIssuedLog` already uses, plus a `getTenantSettings` call for school identity; it 404s on an unknown id and 400s on a void certificate (never issued to a student, so there's no document to view). Dates are formatted server-side via a small `formatWallClockDate` helper — **not** `formatInTenantZone`, which is for converting a genuine UTC instant into a target zone; `date_of_birth`/`issue_date` (`date` columns) and `completed_at` (`timestamp without time zone`) are already the tenant's own wall-clock reading by construction (§7's "storage is unchanged" note), so `formatInTenantZone`-ing them would double-convert and shift the date by up to a day — the same UTC-getter-reading approach `studentProgressService.calculateAge` already uses for `date_of_birth`. Frontend: `CertificateDocument.tsx` is the shared document markup, rendered by both `CertificateView.tsx` (a `ModalShell` preview reachable from an issued log row's "View" action) and `CertificatePrintPage.tsx` (a bare, chrome-free route at `/certificates/:id/print`, opened in a new tab by the modal's Print button) — one source of truth so the on-screen preview and the printed output can't drift. The bare-page-in-a-new-tab approach for printing was chosen after printing the modal in place (via `@media print`) proved unworkable: a fixed-position, scroll-clipped `ModalShell` fights Chromium's print pagination badly enough that content was truncated or split across pages depending on how the CSS was coerced around it; a plain page with no modal ancestor to fight has no such problem.
+- **Digital certificate view** (Phase 2 of `docs/compliance-records-build-plan.md`): a clean, internal digital reference copy of an issued certificate's content — school identity (name, address, phone, DMV license number, from Phase 1's `tenant_settings.license_number`), student (name, DOB), instructor (name, license number), form type, serial, and issue/completion dates — **not** a compliance-grade reproduction of the physical DL 400D the school prints and hands to the student. `GET /certificates/:id` (`certificateService.getCertificateDetail`) assembles this via the same `certificates → enrollments → students`/`instructors` join pattern `getIssuedLog` already uses, plus a `getTenantSettings` call for school identity; it 404s on an unknown id and 400s on a void certificate (never issued to a student, so there's no document to view). Dates are formatted server-side via a small `formatWallClockDate` helper — **not** `formatInTenantZone`, which is for converting a genuine UTC instant into a target zone; `date_of_birth`/`issue_date` (`date` columns) and `completed_at` (`timestamp without time zone`) are already the tenant's own wall-clock reading by construction (§7's "storage is unchanged" note), so `formatInTenantZone`-ing them would double-convert and shift the date by up to a day — the same UTC-getter-reading approach `studentProgressService.calculateAge` already uses for `date_of_birth`. Frontend: `CertificateDocument.tsx` is the shared document markup, rendered by both `CertificateView.tsx` (a preview in a `GlassWindow`, reachable from an issued log row's "View" action) and `CertificatePrintPage.tsx` (a bare, chrome-free route at `/certificates/:id/print`, opened in a new tab by the modal's Print button) — one source of truth so the on-screen preview and the printed output can't drift. The bare-page-in-a-new-tab approach for printing was chosen after printing the modal in place (via `@media print`) proved unworkable: a fixed-position, scroll-clipped window fights Chromium's print pagination badly enough that content was truncated or split across pages depending on how the CSS was coerced around it; a plain page with no modal ancestor to fight has no such problem.
 - **Driver Education certificates on the same page, reusing this machinery — not a parallel system**: BTW's workflow is reconciliation (a physical certificate handed over, its serial entered later); DE is **immediate issuance** — the school issues the certificate the moment a cohort finishes (classroom) or a student finishes the online module. This genuinely different admin mental model gets its own worklist function and its own framing ("Ready for issuance," not "awaiting sheets"), but the underlying certificate row, the issued/void log, the digital view, and the void flow are the exact same ONE dataset and ONE set of endpoints as BTW — `form_type` (already resolved by `recordCertificate`/`resolveFormType`, see above) is the only discriminator, never a second table or a second log.
   - **`GET /certificates/de-worklist`** (`certificateService.getDeReadyForIssuanceWorklist`): two ways a DE enrollment becomes ready, discriminated by `readyReason`. `'completed'` mirrors the BTW worklist's own shape exactly — a completed DE enrollment (either delivery mode) with no certificate yet. `'attendance_complete'` is classroom-only: an **active** enrollment not yet marked complete, but whose `classroomAttendanceService.getClassroomAttendanceSummary` reports `isComplete` (4/4 curriculum days, cross-cohort make-ups included) — the same Phase 3 attendance signal `getCohortRoster` and the Students page's `classifyDeCard` already read, never a second completion calculation. Same minors-as-of-readiness surfacing rule as the BTW worklist (§13 above); `readyAt` defaults the issue-date field to `completed_at` for the `'completed'` case or the most recently attended session's date for `'attendance_complete'` (no `completed_at` exists yet in that branch).
   - **`completeAndIssueDeCertificate`** (`enrollmentService.ts`, `POST /enrollments/:id/complete-and-issue-de-certificate`): classroom DE's combined action for the `'attendance_complete'` case — attendance completion is a system-detectable trigger, so completing the enrollment and recording the certificate happen atomically in one transaction (both or neither), following `enrollInBtw`'s established client-injection-free pattern: pre-checks run outside the transaction via the pool, then the enrollment `UPDATE` and certificate `INSERT` are inlined against the transaction's own client rather than composing `markEnrollmentCompleted`/`recordCertificate` (no such composition convention exists in this codebase — see `enrollInBtw`). It re-runs every check those two functions individually enforce (4/4 attendance, not already completed, still active, minor-needs-guardian, serial uniqueness) so it never bypasses a rule either one would apply alone. `recordCertificate`/`markEnrollmentCompleted` themselves stay completely untouched and DE-agnostic — no DE special-casing was added inside either.
@@ -994,6 +994,8 @@ Per edit-panel open: **1 student-by-id + 1 instructor-by-id + 1 vehicles-list re
 
 ## 36. `LessonDetailsPanel` v2: Summary-First Redesign
 
+> How the window looks and what stands where is §133, part 3, now: "Balance" and "More details" are its words. What is loaded, saved and allowed is still as here and in §37 and §38.
+
 Full redesign of §35's `LessonDetailsPanel`, not an incremental change - "a quick-reference summary first and an edit form second. The owner opens a lesson to answer 'who, where, which car, what happened last time,' not to edit fields." The old field-first layout (status badge as a hidden `StatusMenu` dropdown trigger, edit fields immediately below a thin schedule summary) is replaced top-to-bottom.
 
 ### New layout
@@ -1312,6 +1314,8 @@ The BSV AI toolkit README (`github.com/bsv-blockchain/bsv-ai-toolkit`, the task'
 
 ## 42. Payment History modal layout: sticky Actions column, merged columns, phone-width cards
 
+> There is no table any more. The window is called "Payments" and has a line for each payment on every screen: §133, part 3.
+
 Layout-only fix (no behavior or data change) to `PaymentHistoryModal.tsx`. Its table had grown to 9 columns (Date/Type/Method/Applied To/Amount/Status/Reference #/Notes/Actions) across the three payments-phase1/payments-actions/payments-adjustments phases above, each adding one column independently without re-examining the total - by this point the Actions column (the row menu: Print receipt, Refund, Void) was pushed off the right edge of the modal, requiring horizontal scroll to reach it.
 
 ### Column merges
@@ -1600,6 +1604,8 @@ Make the Payments page student table and the payment history window faster to re
 - **Both representations exist in the DOM at once** (CSS media queries, not conditional rendering, decide which one a real browser shows) - this was already true of `PaymentHistoryModal.tsx`'s own table/card split and is now also true here, by deliberate consistency rather than coincidence. jsdom has no real viewport, so both the hidden-by-CSS desktop row and the hidden-by-CSS phone card exist simultaneously in every test's render tree; every test query that would otherwise match a student's name/figures in both places is scoped through `within(screen.getByRole('table'))` (there is exactly one real `<table>` element), matching the idiom `PaymentHistoryModal.test.tsx` already established for its own identical situation.
 
 ### Payment History window (`PaymentHistoryModal.tsx`)
+
+Its look is §133, part 3. What the figures mean is still this:
 
 - **Running balance column**: the student's combined outstanding balance (same null-tolerant per-enrollment-summed formula `studentService.combinePaymentSummaries` already computes: `max(0, totalCost - netPaid)` per enrollment, summed, treating a non-computable enrollment as contributing 0 unless ALL enrollments are non-computable) immediately **after** each payment/refund/void event, computed server-side in one chronological walk - `paymentReportingService.getPaymentHistoryRunningBalance(tenantId, studentId)` (new). **One order everywhere** (since fix/small-things-2, `utils/paymentOrder.ts`): by date, then `created_at` to the microsecond, then id. Every list of payments, the history, the export, receipts (their refund lines), "who owes you" and this walk use it, so the balance beside a payment is always the one after the payments listed below it. Before, this walk went by `created_at` alone and the lists by date alone, so two payments of one day could swap places, and one written down later with an earlier date showed the balance of another day. A refund, void or write-off is on the school's day it was made; a refund never comes before its own payment (one dated ahead), so the last figure doesn't depend on the order. No total changes. `getAllLessons`-style per-enrollment `totalCost` is read once (a live snapshot of today's lessons/override) and held constant through the walk - this is a running total of what was PAID over time, not a historical reconstruction of what was owed at each past moment (this codebase has no record of a lesson's cost changing after booking, so the two coincide in every real scenario; stated explicitly as the one place this "running balance" differs from a literal bank-statement running balance).
 - **"Recorded by" column**: the staff user who recorded the payment, from the existing `payments.created_by` column - `paymentService.getPaymentsByStudent`'s own query gained a `LEFT JOIN users u ON u.id = p.created_by` (nullable, since `created_by` can be null or point at a since-deleted user), the same join shape `adjustmentService.getAdjustmentsForPayment(s)` already used for an adjustment's own `created_by_name`.
@@ -2202,7 +2208,7 @@ Each screen's own test file gained a `(fix/date-display)` block for **America/Lo
   - The fixed elements inside it still position against the screen, because the shell has no transform or filter. These are ToastContainer, the phone sheet (§103) and the modals. The rail and the bar (§103) are `absolute` in the shell, beside `<main>`, so they never scroll with it.
   - The portalled row menus are rendered into `<body>` and stack above the shell.
   - Pages outside the shell keep normal document scrolling, and no global `html`/`body` overflow lock was added. Those pages are Login, AcceptInvite, Privacy, Terms, NotificationHistory, the print pages, onboarding, ErrorBoundary and AuthPageShell. (NotificationHistory is inside the shell; since §103 it no longer sets its own `min-h-screen`.)
-- **Modal height (`dvh`):** modal scroll cards use `max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh]`. These are ModalShell, GuardianModal, InstructorModal and VehicleModal.
+- **Modal height (`dvh`):** modal scroll cards use `max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh]`. The windows of today keep to `.window-room` (§133) instead, which knows the keyboard too.
   - Tailwind emits the `dvh` rule inside `@supports (height:100dvh)` after the `90vh` rule.
   - Phones on iOS 16+ or Chrome 108+ get the visible-screen height.
   - Older ones keep the previous `90vh` behavior rather than losing the cap. A bare `max-h-[90dvh]` would be ignored there, leaving the card uncapped and unscrollable.
@@ -2221,9 +2227,8 @@ Each screen's own test file gained a `(fix/date-display)` block for **America/Lo
 
 **Why the `supports-` variant is required:** a bare `max-h-[90vh] max-h-[90dvh]` pair does not work. Tailwind sorts arbitrary-value utilities itself and emits `.max-h-[90vh]` after `.max-h-[90dvh]`, so 90vh wins on every phone whatever the class order in the JSX. The `supports-` variant is emitted after the base utilities, so it wins where dvh exists.
 
-**Guard:** `components/layout/scrollModel.test.tsx` checks both layouts and ModalShell:
+**Guard:** `components/layout/scrollModel.test.tsx` checks both layouts:
 - **Layouts:** the shell is `fixed inset-0` with no `h-screen`/`100vh`, and `<main>` is `overflow-y-auto overscroll-contain`. These checks fail on the old layouts.
-- **ModalShell:** the card has `max-h-[90vh]` and `supports-[height:100dvh]:max-h-[90dvh]`, and no bare `max-h-[90dvh]`.
 
 **Rule for new code:**
 - Don't use `h-screen`/`100vh` for anything inside the app shell.
@@ -2543,7 +2548,7 @@ Close-outs and write-offs count as history: a student with either can never be d
 - **Student actions are one menu.** What is in it, and how it looks and behaves, is §126 now. The menus on Payments still use `common/ActionMenu`. It replaced the scattered per-row Edit, Book and Delete icons, and the card view gains Delete. The quick status buttons (mark contacted, mark complete, fees paid or waived) stay on the row. The card keeps its primary **Book** button.
 - **Menu behaviour** (`common/ActionMenu`, on Payments):
   - Keyboard: Enter, Space or ↓ opens it on the first item; ↑ ↓ Home End move; Escape closes and returns focus; Tab closes.
-  - Touch: a 40px trigger and 44px rows. The menu is clamped inside the viewport and flips above when there's no room below.
+  - Touch: a 44px trigger and 44px rows, on a laptop too. It looks like the other menus: `menu-glass` with a `menu-card` (§126). The menu is clamped inside the viewport and flips above when there's no room below.
   - It's portaled, so table overflow never clips it.
   - On scroll or resize it re-anchors to its trigger, and closes only once the trigger leaves the screen. Scrolling inside the menu is ignored. (Closing on any scroll made it shut immediately when a page was still settling after a smooth scroll.)
 - **Withdrawn DE enrollments:** `computeDeStatus` returns `withdrawn` ("Withdrawn", muted badge) for a withdrawn, uncompleted DE enrollment. In the Students list, a closed-out student's DE status reads "Closed out" with the close-out label, as the BTW path already did, instead of "12 hours logged".
@@ -3607,7 +3612,7 @@ No rounding or conversion changed. Money is still `parseFloat` of the typed text
 | `payments/PaymentModal.tsx` | Record payment amount | `parseFloat \|\| 0` | stays empty, "Amount must be greater than 0" |
 | `instructors/InstructorModal.tsx` | Hourly rate | `parseFloat \|\| 0` | stays empty, saves 0 (as before) |
 | `students/StudentModal.tsx` | Training hours | `parseFloat \|\| 0` | shows 0 |
-| `lessons/LessonDetailsPanel.tsx` | Cost (Admin details) | `Number` | shows 0 |
+| `lessons/LessonDetailsPanel.tsx` | Cost (More details) | `Number` | shows 0 |
 | `certificates/stock/CertificateStockSection.tsx` | Hand out: How many | clamp 1–100, `\|\| 1` | shows 1 |
 | `pages/Settings.tsx` General | Default hours required per student | `parseFloat \|\| 6` | shows 6 |
 | | Default hours, driver education | `parseFloat \|\| 30` | shows 30 |
@@ -4268,7 +4273,7 @@ Frontend only. The wide sidebar, the top header, the phone drawer and the instru
 | | 1024px and up | below 1024px |
 |---|---|---|
 | Menu | glass rail (`NavRail`): Home, Lessons, Students, Payments, Certificates, Approvals (count), More | glass bar (`BottomBar`): Home, Lessons, Students, Payments, Book |
-| Everything else | More: a glass panel with the old group names and the school's name and logo | the sheet behind the avatar (`AccountSheet`) |
+| Everything else | More: a glass panel with the old group names and the school's name and logo | the glass menu behind the avatar (`AccountSheet`, a `FloatingCard`); the phone's Back closes it |
 | Account | avatar at the bottom of the rail, menu opens upward | avatar at the top right of the page; a dot when approvals wait |
 | Instructor | Today, Students, Certificates (when on), Profile | the same four; no Book, no More |
 | Viewer | Home, Certificate stock (when on); no More | the same; no Book |
@@ -4356,7 +4361,7 @@ Between 1024 and 1600px it shows 3 rows and "2 more", which opens the rest in pl
 
 "Nothing needs you right now" shows only when every part loaded. A part that failed says so, with Try again; the same goes for today's lessons and To mark.
 
-**Below 1024px** (redesign PR 6b; `PhoneHome` with `PhoneDay`, `ToDo`, `SearchScreen`, `MarkLessons`): now, then what to do, on one screen.
+**Below 1024px** (redesign PR 6b; `PhoneHome` with `PhoneDay`, `ToDo`, `SearchScreen`, which has the glow, search field and cards of the Students page and an X that empties the field, `MarkLessons`): now, then what to do, on one screen.
 
 - *Every lesson of today is in one group*, by `groupDay` (`utils/homeDay.ts`):
 
@@ -4425,9 +4430,9 @@ The view and the instructor are kept for the session (`lessons-view-mode`, `less
 - Month passes `keepFor`: while the page stays open, an answer is good for 60 seconds, so going to another month and back asks nothing. Day and Week ask as before. A new change on the Lessons page that can open or close a time must invalidate `OPEN_TIMES_KEY`.
 - A click opens `SmartBookingForm` with `preselectedTime`; without a student it asks for one first, then goes to "Check and book" with exactly that time (§117). The server's booking checks still decide.
 
-**Day details.** From 1280px, `LessonDetailsPanel` with `beside` (drawn by `LessonBesidePanel`) stands next to the calendar; the fields come after Edit. Below that it is the usual sheet. `ended` puts "This lesson ended. What happened?" first. All marking goes through `MarkLessonDialog`, as on Home. Balance, progress and last note come from calls the panel already made.
+**Day details.** From 1280px, `LessonDetailsPanel` with `beside` (drawn by `LessonBesidePanel`) stands next to the calendar; the fields come after Edit. Below that it is a window (§133). `ended` puts "This lesson ended. What happened?" first. All marking goes through `MarkLessonDialog`, as on Home. Balance, progress and last note come from calls the panel already made.
 
-**Solid panels.** `ModalShell` lets a little of the page through (`bg-surface/95`). Everything in `components/lessons` passes `solid`, and `LessonBesidePanel` is a plain `.page-card`.
+**Solid panels.** Nothing of the page shows through a window (§133), and `LessonBesidePanel` is a plain `.page-card`.
 
 **DayGrid** is Home's too. `calendar.home` picks Home's sizes and words; without it the grid is as Lessons shows it. **TodayList** is Lessons' own since Home on a phone was rebuilt (§104).
 
@@ -4835,7 +4840,7 @@ Tests: TESTING.md §2.152.
 
 **Before:** "Edit" on `/students/:id` opened all of `StudentModal`, and saving sent every field again. A small change could put back what a colleague had just changed.
 
-**Now** each part opens its own panel (`components/students/edit/`), from the right on a laptop (440px) and over the whole screen on a phone. It has only that part's fields and sends only what was changed.
+**Now** each part opens its own window (`components/students/edit/`, `PanelShell` is a `GlassWindow` since §133, part 3): in the middle on a laptop, from the bottom on a phone. The pages inside it (add or edit a guardian) take its place and have a way back. It has only that part's fields and sends only what was changed.
 
 | Opened by | Opens |
 |---|---|
@@ -4857,7 +4862,7 @@ Tests: TESTING.md §2.152.
 - **The rules are shared, not copied:** `utils/studentRules.ts` (adult email, who must be reachable, training hours) is used by `StudentModal` and the panels. The panels check only what was changed, so something that was already missing never stops another change. Permit order and hours locked by a certificate are the server's to say; its reason appears at the field.
 - One click, one request (`useSendOnce`, §109). A failed save keeps the panel and everything typed.
 - After a save the answer goes straight into the page, and students, lessons, payments and Home are read again.
-- X, Cancel, Escape, a click outside and the phone's Back all go through `useLeaving` (`hooks/useLeaving.tsx`, shared with the older forms since §116): they ask "Leave without saving?" when something was typed. For Back, `useBackCloses` has `onHeld`, which puts the history step back and asks.
+- X, Cancel, Escape and the phone's Back all go through `useLeaving` (`hooks/useLeaving.tsx`, shared with the older forms since §116): they ask "Leave without saving?" when something was typed. For Back, `useBackCloses` has `onHeld`, which puts the history step back and asks.
 - Nothing typed is kept anywhere: no draft, nothing in the address or the browser's storage.
 
 ### Guardians
@@ -4873,7 +4878,7 @@ Editing someone who also belongs to another student names that student. The Save
 - **Lesson window:** its buttons wrap, so "Cancel lesson" is on the screen at 320px.
 - **Order of the page:** laptop left Lessons, Notes, Payments, History; right Contact, Permit, Programs. Phone: Notes directly after Lessons, with the start of the note.
 
-`useVisibleArea` keeps Save above the phone's keyboard, and since §129 the panel's background goes on behind it. No migration, no new dependency, and nothing about the server changed. `StudentModal` has saved only what was changed since §113.
+`useVisibleArea` keeps Save above the phone's keyboard, as in every window (§133). No migration, no new dependency, and nothing about the server changed. `StudentModal` has saved only what was changed since §113.
 
 Tests: TESTING.md §2.153.
 
@@ -5052,7 +5057,7 @@ Everything is in `components/scheduling/SmartBookingForm/`.
 
 | File | What it does |
 |---|---|
-| `index.tsx` | What the lesson is, where in the form it is, and what is sent. Draws its own shell: no `ModalShell` around it. |
+| `index.tsx` | What the lesson is, where in the form it is, and what is sent. Draws its own shell: no `GlassWindow` around it. |
 | `useBookingTimes.ts` | The open times, a week at a time: what is asked for, and what stays on the screen meanwhile. |
 | `WhoStep.tsx`, `ReadyToBook.tsx` | "Who is the lesson for?", when no student is given, and who is ready to book (§129). |
 | `Times.tsx` | The week, the days and the start times, for a phone and for a laptop. |
@@ -5440,7 +5445,7 @@ Both lock the student and then the enrollment, as completing does, so there is n
 | Full record, Progress | the entries, read only |
 | Lesson invite | "Lesson: 1 of 2" counts what is left for us: the required hours less those from elsewhere |
 
-The form is `HoursElsewhereSheet`, the question before removing `RemoveHoursDialog`. The line "4 of 6 hours after this. 2 more to do." is a preview from the server's own `hoursCompleted` and `hoursToDo`.
+The form is `HoursElsewhereSheet` (a `GlassWindow`, §133), the question before removing `RemoveHoursDialog`. The line "4 of 6 hours after this. 2 more to do." is a preview from the server's own `hoursCompleted` and `hoursToDo`.
 
 **Certificates.** `getCertificateChecklist` returns three figures: `hoursCompleted` (our own, as always), `hoursElsewhere` and `hoursTotal`, and the entries. What is printed on a certificate is as before; its record has all three and the required hours (§125).
 
@@ -5997,24 +6002,26 @@ Tests: TESTING.md §2.174.
 </GlassWindow>
 ```
 
-1. **Everything one reads, types or decides on is on a `WindowCard`.** On the glass itself only the title and `line`, one line below it. A name may be in the title. Never put an amount, a name or a certificate number in `line`.
+1. **Everything one reads, types or decides on is on a `WindowCard`.** On the glass itself only the title and `line`, one line below it. A name may be in the title. `line` may say whose window it is: the name of the student. Never put an amount or a certificate number in it.
 2. **Buttons go in `footer`, the main one last.** Near-black, or `destructive` (red) for what can't be undone. They are 48px high by themselves.
 3. **Draw it only while it is open**, so that it starts from the beginning. It gives itself its place in the history. If the page already gives it one (`useBackCloses`), pass `hasPlace`.
 4. **`justShows`** only for a window in which nothing is typed, chosen or confirmed: a press beside it then closes it too.
 5. **Send through `useSendOnce`**, so that a double press counts once, and show a failure with `WindowProblem` in the window. It stays open with what was typed.
 6. **Fields** get `WINDOW_FIELD` and `WINDOW_LABEL`, and a choice `windowChoice(on)`, from `common/windowLook.ts`. That is 16px text: with less, an iPhone zooms in.
-7. **A question is `common/Ask.tsx`**, which is a `GlassWindow`: `question`, `no`, `yes`, and `mild` when yes can be put right again. The browser's own `confirm`, `alert` and `prompt` are not to be used; `noBrowserQuestions.test.ts` has the ones that are left, and fails on a new one.
+7. **A question is `common/Ask.tsx`**, which is a `GlassWindow`: `question`, `no`, `yes`, and `mild` when yes can be put right again. The browser's own `confirm`, `alert` and `prompt` are not used anywhere; `noBrowserQuestions.test.ts` fails on one.
 8. **Leaving the page together with its window** (a student who was just deleted): `onceOnThePage(() => navigate(..., { replace: true }))`. The window's place goes first, so Back doesn't meet the page that is gone.
 9. **A form that already uses `useFormDialog`** (§116) passes what that gives it: `<GlassWindow title="..." form={form}>`, in place of `onClose`, `saving` and `dirty`. Its parts that save by themselves, its question and its places in the history stay those of §116, so nothing is asked twice. A button that goes on to something else still calls `leaveFor`.
 10. **A "…" menu is `common/DotsMenu.tsx`**: `MenuRows` in a card, under its button from 1024px and near the bottom below that. The student's and a payment's are both made with it. `danger` makes a line red.
-11. Add it to the table in `common/everyWindow.test.tsx` and to `e2e-screenshots/windowStage.tsx`. Every rule here is then tested for it.
+11. **A window with pages in it** passes `pages`: `{ key, element }` for each, drawn with `WindowPage` (title, way back, its own footer). They take the window's place without closing it, so what was typed on the first page stays (`students/edit/PanelShell.tsx`).
+12. **There is no second kind of window.** `__tests__/onlyGlassWindows.test.ts` fails on `role="dialog"`, `aria-modal` or a layer over the whole screen in any other file. Its list of exceptions has the reason beside each.
+13. Add it to the table in `common/everyWindow.test.tsx` and to `e2e-screenshots/windowStage.tsx`. Every rule here is then tested for it.
 
 ### How it closes
 
 | | Nothing typed | Something typed or chosen (`dirty`) | While saving |
 |---|---|---|---|
 | X, Escape, Back | closes | "Leave without saving?" | nothing; Back is undone |
-| Cancel | closes | closes, as it always did; the forms of a vehicle, an instructor and a guardian and lesson details ask, also as before (§116) | nothing |
+| Cancel | closes | closes, as it always did; the forms of a vehicle, an instructor and a guardian, the parts of a student (§112), hours from another school and lesson details ask, also as before (§116) | nothing |
 | A press beside it | closes only with `justShows` | nothing | nothing |
 
 - Only the top window closes. The page keeps its address and its scroll place, and the focus goes back to what opened it: to the dots when it was opened from a menu, or to the page's title when the button is gone.
@@ -6023,7 +6030,7 @@ Tests: TESTING.md §2.174.
 
 ### Its place and its size
 
-`.window-room` is the screen less the TEST bar, the strip of the clock, the home bar and the phone's keyboard (`useVisibleArea`, §129). The window never gets higher than that; what is between header and footer scrolls. Below 1024px it is at the bottom, 10px from the sides; from 1024px in the middle, `width` `sm`, `md`, `lg`, `2xl` or `6xl` (payment history, for its table). A very long title is cut after four lines, and after one above the keyboard; a screen reader hears all of it.
+`.window-room` is the screen less the TEST bar, the strip of the clock, the home bar and the phone's keyboard (`useVisibleArea`, §129). The window never gets higher than that; what is between header and footer scrolls. Below 1024px it is at the bottom, 10px from the sides; from 1024px in the middle, `width` `sm`, `md`, `lg` or `2xl`. A very long title is cut after four lines, and after one above the keyboard; a screen reader hears all of it.
 
 ### No blur
 
@@ -6048,26 +6055,38 @@ Ask, Drop student, Delete student, Write off; Mark lesson (one, and one after an
 
 **Part 2a** (feat/glass-windows-2a): the forms of an instructor, a vehicle and a guardian; payment history; lesson details, where it is a window (beside the calendar on a laptop it stays a panel, §131); team settings: invite, reset password, resend invite, change role, remove; and the "…" of a payment.
 
-- Payment history: the name, the totals, and the payments are each on a card. Close, Set arrangement and Record payment are below and always in sight; they were in the header, and on a phone they scrolled away. Its table scrolls sideways in its own card when it doesn't fit, with the "…" always in sight. Refund, Void, Correct and the arrangement open over it, each with its own place in the history.
+- Payment history (its contents are part 3's now): Refund, Void, Correct and the arrangement open over it, each with its own place in the history.
 - Payment history, lesson details and the windows of the team had no Escape and no Back of their own. They have now, as the table above says. Lesson details asks before a typed note is lost, also when Reschedule, Complete, No-show, Cancel lesson, Correct or Book Again is pressed.
 - A temporary password and an invite link are shown once: a press beside that window does nothing, and nothing closes it while they are being made.
 - On a phone the "…" of a payment says which one: its date and amount.
-- "Grant Access" in the instructor's form still says its answer with the browser's `alert`.
 
 Pictures: [laptop, before and after](screenshots/glass-windows-2a-laptop-before-after.webp), [phone](screenshots/glass-windows-2a-phone.webp).
 
 **Part 2b** (feat/glass-windows-2b): taking a payment and "Payment recorded"; the form of a student (Add, Edit and the full record); adding a student to a class.
 
-- Taking a payment has one button below, Record Payment, and no Cancel, as before. No method is chosen beforehand. After "Payment recorded", closing asks nothing.
+- Taking a payment ("Take a payment") has one button below, Record Payment, and no Cancel, as before. No method is chosen beforehand. After "Payment recorded", closing asks nothing.
 - The full record: the title is the student's name. Book Lesson, Drop student, the chips and the tabs are on the first card, and scroll with it; in the header they left no room for the name on a phone. Cancel and Save Changes are below, only on Details, the one tab they belong to. The other tabs save each part by its own button, as before.
 - The form of a student keeps its own `<form>` (it tells a browser not to fill in the user's own address), so its button in the footer names it with `form=`.
 - "New student" in a class puts the form of a student in the place of the window, never over it, and isn't there while someone is being added. A word typed in the search isn't asked about.
 - Adding to a class had no Escape and no Back. It has now, and a double press adds once.
-- Beside a student's page Contact, Permit and Notes stay panels (§112), as lesson details beside the calendar. In the classroom, Close class, Remove and a make-up day are questions on the page itself, not windows.
+- Lesson details stay a panel beside the calendar. In the classroom, Close class, Remove and a make-up day are questions on the page itself, not windows.
 
 Pictures: [laptop, before and after](screenshots/glass-windows-2b-laptop-before-after.webp), [phone, before and after](screenshots/glass-windows-2b-phone-before-after.webp).
 
-**Left** (`ModalShell`, `useFormDialog`): certificates and their stock, and booking.
+**Part 3** (feat/all-windows-glass): the rest. `ModalShell`, `students/overview/Sheet.tsx` and the white side panel are gone.
+
+- **A student:** Contact and address, Permit and DMV, Notes and the guardian forms (§112), Hours from another school (§123), Mark complete, Call, Filters. City has its own row on a phone. A press beside a form no longer closes it, as in every window with fields. Call, Filters and Mark complete now also close with the phone's Back.
+- **Certificates** (§74): the certificate, receive forms, hand out, return, lost or stolen, void. Every step and warning is as before; serial numbers are `font-mono`. A typed serial isn't lost without a question, and a double press saves once.
+- **Payments** (`PaymentHistoryModal`): first the balance (24px), or "$20.00 credit" when nothing is owed and something is held; under it total due, total paid and credit on account; and the buttons. Then one line for each payment: date, how it was paid, reference and notes in full, "Recorded by" only when it is known, the amount, a word for its state, the balance after it, and its "…". Refunds, voids and write-offs stand as lines under their payment, in words. "Take a payment" is there for whoever may record one. The figures are those of §48.
+- **Lesson** (`LessonDetailsPanel`): day and time (18px), length and instructor, the state in a word, and the actions; pickup, vehicle and phone; the notes; kind, progress and "Balance"; "More details". The state has the words of the Lessons page (`LESSON_STATUS`).
+- **New student:** headings of 18px in normal letters, helper text of 14px. The full record keeps its own.
+- **Menus:** the account menu on a phone, `ActionMenu` (Call, "more", and the team's) and the "…" of a payment have the same glass.
+- **The browser's own questions:** delete time off and the new calendar link are `Ask`. An instructor's invitation is answered in the window, "Process queue" with the app's message.
+- "Send Test Email" is gone from Notification settings: it sent nothing.
+
+Pictures: [the forms of a student](screenshots/all-windows-glass-student.webp), [certificates](screenshots/all-windows-glass-certificates.webp), [payments and a lesson](screenshots/all-windows-glass-money-lesson.webp), [menus, search and questions](screenshots/all-windows-glass-menus.webp), [dark](screenshots/all-windows-glass-dark.webp).
+
+**Not a `GlassWindow`, on purpose:** the booking screen (§117), which is a whole screen with its own steps, and the lock of a shared browser, which nobody may close. `onlyGlassWindows.test.ts` has the whole list. The forms inside the Certificates page are parts of that page.
 
 **Not changed:** what is sent and saved, amounts, checks, permissions, required reasons, what is chosen beforehand, and every warning. No backend change, no migration, no new dependency.
 

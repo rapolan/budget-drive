@@ -12,7 +12,6 @@ export interface GuardianPageProps {
   /** Saved. `stay`: the page stays open. */
   onDone: (words: string, id?: string, stay?: boolean) => void;
   onBack: () => void;
-  onClose: () => void;
   fallbackRef: React.RefObject<HTMLElement | null>;
 }
 

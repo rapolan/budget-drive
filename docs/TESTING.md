@@ -767,7 +767,7 @@ cd frontend
 ```
 Requires both dev servers already running (backend on `:4000`, frontend on `:5173` — see §1).
 
-**Pass looks like:** all 6 runs pass and save `e2e-screenshots/__screenshots__/lesson-details-panel-v2-{scheduled,completed,cancelled}-{light,dark}.png`. Open the screenshots and confirm: the header shows the student's name and a display-only status badge (no dropdown affordance) with date/time/duration as the subtitle (whole hours/minutes, e.g. "2 hours" or "90 min" — never a raw decimal like "120.00 min", per §37); the summary grid shows phone/instructor/pickup/vehicle and, where the lesson's own enrollment has the data, Progress ("Lesson N of M" only when the lesson's own `lessonNumber` is set, otherwise "N of M completed") and, labeled "Enrollment balance" (not "Payment"), the running paid/owed totals — omitted entirely when `paymentStatus` is "unknown"; the completed lesson's screenshot shows the "Last lesson" note block with the earlier lesson's date and notes; the scheduled lesson's screenshot shows the full action row (Reschedule left, Complete/No-show/Cancel right) and the editable Notes/Pickup/Vehicle fields with Admin details collapsed; the completed and cancelled screenshots show no action row and no editable fields other than Notes, with the cancelled one showing "Book Again" instead.
+**Pass looks like:** all 6 runs pass and save `e2e-screenshots/__screenshots__/lesson-details-panel-v2-{scheduled,completed,cancelled}-{light,dark}.png`. Open the screenshots and confirm: the header shows the student's name and a display-only status badge (no dropdown affordance) with date/time/duration as the subtitle (whole hours/minutes, e.g. "2 hours" or "90 min" — never a raw decimal like "120.00 min", per §37); the summary grid shows phone/instructor/pickup/vehicle and, where the lesson's own enrollment has the data, Progress ("Lesson N of M" only when the lesson's own `lessonNumber` is set, otherwise "N of M completed") and, labeled "Balance", the running paid/owed totals — omitted entirely when `paymentStatus` is "unknown"; the completed lesson's screenshot shows the "Last lesson" note block with the earlier lesson's date and notes; the scheduled lesson's screenshot shows the full action row (Reschedule left, Complete/No-show/Cancel right) and the editable Notes/Pickup/Vehicle fields with Admin details collapsed; the completed and cancelled screenshots show no action row and no editable fields other than Notes, with the cancelled one showing "Book Again" instead.
 
 ### 2.59 Lessons list: View button on completed/no_show rows (regression test, automated)
 
@@ -823,7 +823,7 @@ npx vitest run src/__tests__/lessonInviteService.test.ts
 
 **Pass looks like:** `requestBodies.test.tsx`: the request that moves a lesson never includes a `lessonNumber` key at all (the stored number is left untouched server-side). `calendarFeedService.test.ts` and `lessonInviteService.test.ts` each print the full "N of M" form when `N <= M`, and only the bare "#N" form (no "of M") when `N > M`. `LessonDetailsPanel.test.tsx`'s Progress cell does the same: "Lesson N of M" when `N <= M`, bare "Lesson N" otherwise.
 
-**Known limitation, by design:** this fix only prevents new inflation and nonsensical display going forward — it does not rewrite any `lessonNumber` already inflated by the bug before this fix. Correct an already-wrong stored number by hand via `LessonDetailsPanel`'s Admin details section.
+**Known limitation, by design:** this fix only prevents new inflation and nonsensical display going forward — it does not rewrite any `lessonNumber` already inflated by the bug before this fix. Correct an already-wrong stored number by hand via `LessonDetailsPanel`'s More details section.
 
 ### 2.63 Payments phase 1: credit balance, period summary, who-owes-you, receipts, CSV export
 
@@ -1825,7 +1825,6 @@ npx vitest run src/components/layout/scrollModel.test.tsx
 ```
 **Pass looks like:** 5 tests.
 - **Layouts (4 tests):** for AppLayout and InstructorLayout, the shell is `fixed inset-0` (never `h-screen`/`100vh`) and `<main>` is `overflow-y-auto overscroll-contain`. All 4 fail on the old `h-screen` layouts.
-- **ModalShell (1 test):** the card has `max-h-[90vh]` plus `supports-[height:100dvh]:max-h-[90dvh]` and no bare `max-h-[90dvh]`. It fails if the bare `max-h-[90vh] max-h-[90dvh]` pair comes back.
 
   The bare pair never works: Tailwind emits `.max-h-[90vh]` after `.max-h-[90dvh]`, so 90vh always wins. To check the built CSS, run `npm run build`, then search `dist/assets/*.css`. The `.max-h-\[90vh\]{max-height:90vh}` rule must come before `@supports (height:100dvh){...max-height:90dvh}`.
 
@@ -2060,7 +2059,7 @@ npx playwright test --list                            # what there is
 | `investigation-fixes` | students who are not in the fake data; pictures only | `new-lessons.spec`, `home-phone.spec` |
 | `lesson-details-panel` | the old window of a lesson; pictures only | `LessonDetailsPanel.test`, `glass-windows.spec` |
 | `lesson-details-panel-v2` | students who are not in the fake data; pictures only | `LessonDetailsPanel.test`, `glass-windows.spec` |
-| `lesson-edit-performance-blur` | the old window of a lesson; pictures only | `ModalShell.test`, `tokens.test` |
+| `lesson-edit-performance-blur` | the old window of a lesson; pictures only | `everyWindow.test`, `tokens.test` |
 | `lesson-edit-scroll-trace` | the old window of a lesson; it measured and checked nothing | nothing: it was a measurement |
 | `lesson-history-cap` | the old Students table | `LessonHistoryTimeline.test` |
 | `lessons-left-edge-flush` | the old Lessons table; pictures only | `new-lessons.spec` (List) |
@@ -4466,7 +4465,7 @@ By hand:
 
 **By hand** (local fake data, `npm run local-env`):
 1. Open Priya Anand as owner in one browser and as staff in another. Open Contact and address in both. Change the phone in one and save, then the street in the other and save. **Pass looks like:** both new values on the page, and "Contact and address saved".
-2. Change something, then press X, Escape, outside the panel, and on a phone Back. **Pass looks like:** "Leave without saving?" each time. "Keep editing" has everything still there.
+2. Change something, then press X, Escape, and on a phone Back. **Pass looks like:** "Leave without saving?" each time; a press outside does nothing. "Keep editing" has everything still there.
 3. Open Victoria Simmons, Contact and address, Edit Gary Simmons. **Pass looks like:** it says that Gary is also the guardian of Penelope Simmons.
 4. Add a guardian with the phone of someone on file. **Pass looks like:** the question whether to link to them or create a separate record. Nothing is linked before you choose.
 5. In Permit and DMV put the expiration before the issue date and save. **Pass looks like:** the reason under the date, and the date still there.
@@ -4641,7 +4640,7 @@ cd frontend && npx playwright test moved-price --trace off
 1. Move a lesson that has another price than the school's. **Pass looks like:** no words about the price, and the old price in its details afterwards.
 2. Again, and in Change, More, type another price. **Pass looks like:** "The price will be ... It is ... now." Type the old one: the words go.
 3. Empty the price box and tap somewhere else. **Pass looks like:** the old price is back.
-4. Open a lesson's details, Admin details. **Pass looks like:** the lesson number and the cost, and no kind.
+4. Open a lesson's details, More details. **Pass looks like:** the lesson number and the cost, and no kind.
 
 ### 2.161 After a booking or a move, the page opens at its start (fix/start-of-page-after-booking)
 
@@ -4931,9 +4930,9 @@ At 390x664, 420x912, 375x667, 1280x593, 1366x641, 1920x945 and 2560x1300, light 
 
 ---
 
-### 2.175 Windows in glass, parts 1, 2a and 2b (feat/glass-windows-1, feat/glass-windows-2a, feat/glass-windows-2b)
+### 2.175 Windows in glass, parts 1, 2a, 2b and 3 (feat/glass-windows-1, feat/glass-windows-2a, feat/glass-windows-2b, feat/all-windows-glass)
 
-**Automated:** `cd frontend && npx vitest run everyWindow moreWindows noBrowserQuestions tokens useBackCloses`, in both time zones. `everyWindow.test.tsx` has one table with every window of docs/ARCHITECTURE.md §133 and does the same with each: it opens, with its words; X, Cancel, Escape and Back close it and nothing else, and leave nothing in the history; a press beside it; the question before something typed is lost, and Back out of that question; a fast double press sends once and nothing closes it meanwhile; a failed save keeps the window and the words, and can be tried again; the focus goes back. "What is sent is what was sent before" compares method, address and body; it passes on the code before §133 too. `noBrowserQuestions.test.ts` fails when `confirm`, `alert` or `prompt` is used again. `moreWindows.test.tsx` has what that table can't: Refund, Void and Correct opened from payment history, on a phone and on a laptop, each closed by one Back; payment history with 0, 1 and 60 payments; a password or link that is being made; and every button of lesson details that leads elsewhere, with and without a typed note. For part 2b: no method chosen and no payment without one, "Record another" from the beginning, the windows over a student's record each closed by one Back, Save Changes only on Details, and adding to a class: once for a double press, why it was refused, and "New student" in its place.
+**Automated:** `cd frontend && npx vitest run everyWindow moreWindows onlyGlassWindows noBrowserQuestions tokens useBackCloses`, in both time zones. `everyWindow.test.tsx` has one table with every window of docs/ARCHITECTURE.md §133 and does the same with each: it opens, with its words; X, Cancel, Escape and Back close it and nothing else, and leave nothing in the history; a press beside it; the question before something typed is lost, and Back out of that question; a fast double press sends once and nothing closes it meanwhile; a failed save keeps the window and the words, and can be tried again; the focus goes back. "What is sent is what was sent before" compares method, address and body; it passes on the code before §133 too. `noBrowserQuestions.test.ts` fails when `confirm`, `alert` or `prompt` is used again. `onlyGlassWindows.test.ts` fails when a file draws a window of its own; its short list of exceptions gives the reason for each. For part 3 also `CertificateStockSection` and `Certificates.test` (the exact serials, counts and bodies that are saved, once for a double press), `PaymentHistoryModal` ("every amount, total and sign … is what it was", which passes on the code before too), `LessonDetailsPanel` ("the window in every status"), `Student.edit`, `CalendarSync`, `TimeOffManager` and `NotificationHistory`. `moreWindows.test.tsx` has what that table can't: Refund, Void and Correct opened from payment history, on a phone and on a laptop, each closed by one Back; payment history with 0, 1 and 60 payments; a password or link that is being made; and every button of lesson details that leads elsewhere, with and without a typed note. For part 2b: no method chosen and no payment without one, "Record another" from the beginning, the windows over a student's record each closed by one Back, Save Changes only on Details, and adding to a class: once for a double press, why it was refused, and "New student" in its place.
 
 **In a real browser**, on a local copy (`RATE_LIMIT_MAX_REQUESTS=100000 npm run local-env`):
 ```
@@ -4950,7 +4949,7 @@ npx playwright test glass-windows --trace off
 5. Home, "Mark" on a lesson, and press the button twice fast. **Pass looks like:** one lesson is marked.
 6. Payments, a payment's "…", "Refund". **Pass looks like:** the amount and the reasons are as before. Cancel.
 7. Vehicles, delete. **Pass looks like:** "Are you sure you want to delete this vehicle?" in a window of the app. Cancel.
-8. Payments, "View payment history" of a student with several payments. **Pass looks like:** Record payment is in sight, also when you scroll to the oldest payment. A payment's "…" says its date and amount on a phone. "Refund", type a note, Back: the question. Back: the question is gone and the note is there. X, "Leave": you are in the history. Back: you are on Payments.
+8. Payments, "View payment history" of a student with several payments. **Pass looks like:** "Payments", the balance first, and "Take a payment" in sight, also when you scroll to the oldest payment. A payment's "…" says its date and amount on a phone. "Refund", type a note, Back: the question. Back: the question is gone and the note is there. X, "Leave": you are in the history. Back: you are on Payments.
 9. Vehicles, Instructors, and a guardian: open one, change a field, X. **Pass looks like:** "Leave without saving?". Stay, save, and open it again: the change is there.
 10. Lessons, a lesson, on a phone. Type in "Note for the instructor" and press "Reschedule". **Pass looks like:** it asks first. On a laptop the same details are still beside the calendar.
 11. Settings, Team, "Invite User". **Pass looks like:** the link stays until "Done" or X; a press beside it does nothing.
@@ -4958,7 +4957,11 @@ npx playwright test glass-windows --trace off
 13. A student, "Take a payment". **Pass looks like:** no method is chosen. Type an amount, choose one, and press Record Payment twice fast. **Pass looks like:** "Payment recorded" with that amount and method, and one new payment in the history. Print receipt has the same amount.
 14. Students, "Add a student". Type a name, then Back. **Pass looks like:** "Leave without saving?". Stay, and fill in the rest: Create Student is in sight all the time, also above the phone's keyboard.
 15. A student's "…", Full record. Change the phone number, look at Progress, and come back to Details. **Pass looks like:** the new number is still there. Save Changes, and open it again: it is saved.
-16. Classroom, a class, "Add student". **Pass looks like:** the search can be typed in at once. Add someone twice fast: they are in the class once. "New student" shows the student's form for this class.
+16. A student, Contact and address, Edit. Change the city, open "Add a parent or guardian", and go back. **Pass looks like:** the new city is still there. X: "Leave without saving?". Save twice fast: "Contact and address saved", once.
+17. Certificates, Stock, "Receive forms". Type a first and a last serial. **Pass looks like:** "Check count" comes before "Add 50 forms", with the warning that a batch can't be changed or deleted. **On production don't save**: a batch can't be deleted.
+18. Settings of an instructor, Time off, delete one. **Pass looks like:** a question in a window of the app; "Keep" deletes nothing.
+19. On a phone, the round avatar. **Pass looks like:** the glass menu; Back closes it.
+20. Classroom, a class, "Add student". **Pass looks like:** the search can be typed in at once. Add someone twice fast: they are in the class once. "New student" shows the student's form for this class.
 
 ### 2.176 Only a person chooses the instructor (fix/only-a-person-chooses)
 

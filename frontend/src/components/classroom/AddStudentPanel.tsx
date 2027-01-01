@@ -150,22 +150,22 @@ const CandidateRow: React.FC<{
   let addable = false;
   switch (candidate.status) {
     case 'this_cohort':
-      statusNode = <span className="text-xs text-tx-secondary">Enrolled</span>;
+      statusNode = <span className="text-sm text-tx-secondary">Enrolled</span>;
       break;
     case 'other_cohort':
       statusNode = (
-        <span className="text-xs text-status-danger-text">
+        <span className="text-sm text-status-danger-text">
           Already enrolled in {candidate.otherCohortName}
         </span>
       );
       break;
     case 'joinable':
       addable = true;
-      statusNode = <span className="text-xs text-status-success-text">No home cohort yet</span>;
+      statusNode = <span className="text-sm text-status-success-text">No home cohort yet</span>;
       break;
     case 'none':
     default:
-      statusNode = <span className="text-xs text-tx-secondary">No driver education enrollment yet</span>;
+      statusNode = <span className="text-sm text-tx-secondary">No driver education enrollment yet</span>;
       break;
   }
 
@@ -173,7 +173,7 @@ const CandidateRow: React.FC<{
     <li className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-edge bg-surface px-3 py-2">
       <div className="min-w-0">
         <p className="text-sm text-tx-primary break-words [overflow-wrap:anywhere]">{candidate.studentName}</p>
-        <p className="text-xs text-tx-secondary">{ageLabel}</p>
+        <p className="text-sm text-tx-secondary">{ageLabel}</p>
         <div className="mt-0.5">{statusNode}</div>
       </div>
       <Button

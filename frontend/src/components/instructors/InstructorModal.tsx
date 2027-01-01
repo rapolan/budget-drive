@@ -16,6 +16,7 @@ import { Button } from '@/components/common/Button';
 import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
 import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { useFormDialog } from '@/hooks/useFormDialog';
+import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import { isChanged } from '@/utils/formChanges';
 
@@ -142,17 +143,10 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
     mutationFn: usersApi.invite,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['team-members'] });
-      alert('Instructor invited successfully to the app!');
     },
-    onError: (err: Error & { response?: { data?: { error?: string } } }) => {
-      // err.message is axios's own generic transport string ("Request
-      // failed with status code 409"), never the backend's actual error
-      // text - which lives at err.response.data.error, matching the
-      // extraction pattern TeamSettings.tsx's own invite flow already uses.
-      alert(err.response?.data?.error || 'Failed to invite instructor. Please try again.');
-    }
   });
 
+  const inviteOnce = useSendOnce();
   const handleGrantAccess = () => {
     if (!instructor?.email) {
       // Previously a silent no-op - clicking Grant Access with no email on
@@ -164,11 +158,8 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
       return;
     }
     setMissingEmailError(null);
-    inviteMutation.mutate({
-      email: instructor.email,
-      role: 'instructor',
-      instructorId: instructor.id
-    });
+    const invitation = { email: instructor.email, role: 'instructor' as const, instructorId: instructor.id };
+    inviteOnce(() => inviteMutation.mutateAsync(invitation));
   };
 
   const { close, form } = useFormDialog({
@@ -338,7 +329,7 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
               <FileText className="h-4 w-4 text-primary" />
               <h3 className="text-sm font-semibold text-tx-primary">Driving School Instructor License</h3>
               {isEditing && licenseStatus && licenseStatus !== 'valid' && (
-                <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
+                <span className={`text-sm font-semibold px-2 py-0.5 rounded-full ${
                   licenseStatus === 'missing' || licenseStatus === 'expired'
                     ? 'bg-status-danger-bg text-status-danger-text'
                     : 'bg-status-warning-bg text-status-warning-text'
@@ -347,7 +338,7 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                 </span>
               )}
             </div>
-            <p className="text-xs text-tx-secondary mb-4">
+            <p className="text-sm text-tx-secondary mb-4">
               The CA DMV credential to teach behind-the-wheel lessons - not a driver's license. Renews every 3 years.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -390,7 +381,7 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
               <FileText className="h-4 w-4 text-primary" />
               <h3 className="text-sm font-semibold text-tx-primary">Driver Education Classroom Teacher</h3>
             </div>
-            <p className="text-xs text-tx-secondary mb-4">
+            <p className="text-sm text-tx-secondary mb-4">
               A separate credential from the Driving School Instructor License above - an instructor may hold either, both, or neither.
             </p>
             <div className="flex items-start gap-3 mb-4">
@@ -499,7 +490,7 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                     className={`${WINDOW_FIELD} !pl-10`}
                   />
                 </div>
-                <p className="mt-1 text-xs text-tx-secondary">Leave empty if no rate is set - it shows as N/A, never $0.</p>
+                <p className="mt-1 text-sm text-tx-secondary">Leave empty if no rate is set - it shows as N/A, never $0.</p>
               </div>
               )}
             </div>
@@ -631,10 +622,10 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                 <UserCheck className="h-4 w-4 text-primary" />
                 <h3 className="text-sm font-semibold text-tx-primary">App Access</h3>
               </div>
-              <div className="bg-purple-50 p-4 rounded-lg flex items-center justify-between">
-                <div>
-                  <h4 className="text-sm font-medium text-purple-900">Instructor Dashboard Access</h4>
-                  <p className="text-sm text-purple-700 mt-1">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 flex-1 basis-56">
+                  <h4 className="font-semibold text-tx-primary">Instructor Dashboard Access</h4>
+                  <p className="mt-1">
                     Grant this instructor access to the app so they can manage their own schedule and students.
                   </p>
                 </div>
@@ -652,9 +643,15 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
                   <p className="text-sm text-status-danger-text">{missingEmailError}</p>
                 </div>
               )}
+              <p role="status" className="mt-3 font-semibold text-status-success-text empty:hidden">
+                {inviteMutation.isSuccess && 'Instructor invited successfully to the app!'}
+              </p>
             </WindowCard>
           )}
 
+      {inviteMutation.isError && (
+        <WindowProblem>{apiErrorMessage(inviteMutation.error, 'Failed to invite instructor. Please try again.')}</WindowProblem>
+      )}
       {errorMessage && <WindowProblem>{errorMessage}</WindowProblem>}
     </GlassWindow>
   );

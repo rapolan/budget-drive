@@ -227,7 +227,6 @@ describe('InstructorModal - staff', () => {
 describe('InstructorModal - Grant Access (App Access section)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.spyOn(window, 'alert').mockImplementation(() => {});
   });
 
   function editingInstructor(overrides: Partial<Instructor> = {}): Instructor {
@@ -284,6 +283,17 @@ describe('InstructorModal - Grant Access (App Access section)', () => {
     });
   });
 
+  it('says in the window that it worked, and a double press invites once', async () => {
+    const { usersApi } = await import('@/api/users');
+    (usersApi.invite as ReturnType<typeof vi.fn>).mockResolvedValue({ data: {} });
+    renderModalEditing(editingInstructor());
+    const grant = screen.getByRole('button', { name: /grant access/i });
+    fireEvent.click(grant);
+    fireEvent.click(grant);
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Instructor invited successfully to the app!'));
+    expect(usersApi.invite).toHaveBeenCalledTimes(1);
+  });
+
   // Regression: onError previously did `alert(err.message)` - for an axios
   // error, .message is a generic transport string ("Request failed with
   // status code 409"), never the backend's actual reason
@@ -302,7 +312,7 @@ describe('InstructorModal - Grant Access (App Access section)', () => {
     fireEvent.click(screen.getByRole('button', { name: /grant access/i }));
 
     await waitFor(() => {
-      expect(window.alert).toHaveBeenCalledWith('This user is already a member of this tenant');
+      expect(screen.getByRole('alert')).toHaveTextContent('This user is already a member of this tenant');
     });
   });
 
@@ -317,7 +327,7 @@ describe('InstructorModal - Grant Access (App Access section)', () => {
     fireEvent.click(screen.getByRole('button', { name: /grant access/i }));
 
     await waitFor(() => {
-      expect(window.alert).toHaveBeenCalledWith('Failed to invite instructor. Please try again.');
+      expect(screen.getByRole('alert')).toHaveTextContent('Failed to invite instructor. Please try again.');
     });
   });
 });

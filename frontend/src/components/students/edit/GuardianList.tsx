@@ -24,12 +24,12 @@ export const SavedMark: React.FC = () => (
 
 export const GuardianList: React.FC<GuardianListProps> = ({ guardians, failed, onRetry, doneId, onEdit, onAdd }) => (
   <section aria-label="Parents and guardians">
-    <h3 className="text-[15px] font-semibold text-tx-secondary">Parents and guardians</h3>
+    <h3 className="text-lg font-semibold leading-6 text-tx-primary">Parents and guardians</h3>
     <p className="mb-2 text-sm text-tx-secondary">Changes to them are saved at once, without the Save button.</p>
     {guardians ? (
       <ul className="space-y-2">
         {primaryFirst(guardians).map((g) => (
-          <li key={g.id} className="flex items-center gap-2 rounded-xl border border-edge-strong py-1.5 pl-3.5 pr-1">
+          <li key={g.id} className="flex items-center gap-2 rounded-2xl border border-edge-strong py-1.5 pl-3.5 pr-1">
             <div className="min-w-0 flex-1">
               <p className="break-words font-semibold text-tx-primary [overflow-wrap:anywhere]">{guardianName(g)}</p>
               <p className="break-words text-sm text-tx-secondary [overflow-wrap:anywhere]">

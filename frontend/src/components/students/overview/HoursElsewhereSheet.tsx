@@ -3,8 +3,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { enrollmentsApi } from '@/api';
 import type { OverviewStudent } from '@/api/students';
 import { BackPlaces } from '@/components/common/BackPlaces';
-import { Button } from '@/components/common/Button';
+import { WindowCard } from '@/components/common/GlassWindow';
 import { Field, HoursStepper, OneOf, Tick } from '@/components/students/edit/fields';
+import { PanelForm, PanelShell } from '@/components/students/edit/PanelShell';
 import { useEditForm } from '@/components/students/edit/useEditForm';
 import { useLeaving } from '@/hooks/useLeaving';
 import type { ProofKind } from '@/types';
@@ -12,7 +13,6 @@ import { afterThisWords, hoursWords } from '@/utils/drivingHours';
 import { PROOFS, SCHOOL_NAME_MAX } from '@/utils/hoursElsewhere';
 import { studentName } from '@/utils/studentCards';
 import { TRAINING_HOURS_MAX } from '@/utils/trainingHours';
-import { Sheet } from './Sheet';
 
 /** As the server's validateOtherSchoolHours; the server checks again. */
 const hoursProblem = (typed: string): string | undefined => {
@@ -63,39 +63,35 @@ export const HoursElsewhereSheet: React.FC<{
   });
   const held = useRef(false);
   const back = useRef(() => {});
-  const { close, question } = useLeaving({ dirty: form.dirty, saving: form.saving, onClose, held, back, fallbackRef });
+  const leaving = useLeaving({ dirty: form.dirty, saving: form.saving, onClose, held, back, fallbackRef });
 
   const { values } = form;
   const hours = hoursProblem(values.hours) ? null : Number(values.hours);
   const progress = student.progress;
   return (
-    <>
-      <BackPlaces places={1} held={held} back={back} />
-      <Sheet title="Hours from another school" of={studentName(student)} onClose={close} fallbackRef={fallbackRef}>
-        <form ref={form.formRef} onSubmit={form.submit} noValidate autoComplete="off" className="mt-4 space-y-4">
+    <PanelShell label="Hours from another school" leaving={leaving} dirty={form.dirty} saving={form.saving} places={<BackPlaces places={1} held={held} back={back} />} fallbackRef={fallbackRef}>
+      <PanelForm
+        title="Hours from another school" of={studentName(student)} save={hours === null ? 'Add hours' : `Add ${hoursWords(hours)}`}
+        formRef={form.formRef} onSubmit={form.submit} onCancel={leaving.close} saving={form.saving} problem={form.problem}
+      >
+        <WindowCard className="space-y-4">
           <Field label="School" maxLength={SCHOOL_NAME_MAX} autoCapitalize="words" {...form.field('schoolName')} />
           <div>
             <div className="flex flex-wrap gap-3">
               <HoursStepper label="Driving hours" describedBy={reminder} className="flex-1 basis-[10.75rem]" {...form.field('hours')} />
               <Field label="Date on the proof" type="date" className="flex-1 basis-[9.375rem]" {...form.field('proofDate')} />
             </div>
-            <p id={reminder} className="mt-1.5 text-sm text-tx-secondary">Count 2 hours a day at most. Watching another driver doesn&apos;t count.</p>
+            <p id={reminder} className="mt-1.5">Count 2 hours a day at most. Watching another driver doesn&apos;t count.</p>
           </div>
           <OneOf label="Proof" options={PROOFS.map(({ kind, word }) => ({ value: kind, word }))} {...form.field('proofKind')} />
           <Tick {...form.field('proofSeen')} checked={values.proofSeen} onChange={(ticked) => form.set('proofSeen', ticked)}>
             I have seen the proof and a copy is in our files
           </Tick>
-          <p role="status" className="empty:hidden rounded-xl bg-surface2 px-3.5 py-2.5 text-sm text-tx-primary">
-            {hours !== null && progress?.track === 'hours' && afterThisWords(progress, hours)}
-          </p>
-          {form.problem && <p data-problem tabIndex={-1} role="alert" className="break-words rounded-xl bg-status-danger-bg px-3.5 py-2.5 text-sm font-medium text-status-danger-text focus:outline-none">{form.problem}</p>}
-          <div className="flex justify-end gap-2.5">
-            <Button variant="secondary" className="!text-[15px] !font-semibold !text-tx-primary max-lg:hidden" onClick={close}>Cancel</Button>
-            <Button type="submit" loading={form.saving} className="!px-[18px] !text-[15px] !font-semibold max-lg:w-full">{hours === null ? 'Add hours' : `Add ${hoursWords(hours)}`}</Button>
-          </div>
-        </form>
-      </Sheet>
-      {question}
-    </>
+        </WindowCard>
+        <WindowCard role="status" className="font-semibold !text-tx-primary empty:hidden">
+          {hours !== null && progress?.track === 'hours' && afterThisWords(progress, hours)}
+        </WindowCard>
+      </PanelForm>
+    </PanelShell>
   );
 };

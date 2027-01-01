@@ -1,11 +1,14 @@
 import React, { useId } from 'react';
 import { Check, Minus, Plus } from 'lucide-react';
 import { Button } from '@/components/common/Button';
+import { WindowCard } from '@/components/common/GlassWindow';
+import { WINDOW_FIELD, WINDOW_LABEL, windowChoice } from '@/components/common/windowLook';
 
-const BOX =
-  'w-full min-w-0 rounded-xl border bg-surface px-3.5 text-base text-tx-primary focus:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary';
-const edge = (problem?: string) => (problem ? 'border-status-danger-text' : 'border-edge-strong');
-const LABEL = 'mb-1 block text-sm font-semibold text-tx-primary';
+const edge = (problem?: string) => (problem ? '!border-status-danger-text' : '');
+const BOX = `${WINDOW_FIELD} min-w-0`;
+
+/** What a card of a form is about. */
+export const CARD_TITLE = 'mb-2.5 text-lg font-semibold leading-6 text-tx-primary';
 
 interface FieldProps {
   label: string;
@@ -38,8 +41,8 @@ export const Field: React.FC<InputProps> = ({ label, name, value, onChange, prob
   const { id, said, words } = useWords({ problem, hint });
   return (
     <div className={`min-w-0 ${className}`}>
-      <label htmlFor={id} className={LABEL}>{label}</label>
-      <input {...input} {...said} id={id} name={name} value={value} onChange={(e) => onChange(e.target.value)} autoComplete="off" className={`${BOX} ${edge(problem)} h-[46px] appearance-none`} />
+      <label htmlFor={id} className={WINDOW_LABEL}>{label}</label>
+      <input {...input} {...said} id={id} name={name} value={value} onChange={(e) => onChange(e.target.value)} autoComplete="off" className={`${BOX} ${edge(problem)} appearance-none`} />
       {words}
     </div>
   );
@@ -49,8 +52,8 @@ export const TextField: React.FC<FieldProps> = ({ label, name, value, onChange, 
   const { id, said, words } = useWords({ problem, hint });
   return (
     <div className={`min-w-0 ${className}`}>
-      <label htmlFor={id} className={LABEL}>{label}</label>
-      <textarea {...said} id={id} name={name} value={value} onChange={(e) => onChange(e.target.value)} rows={10} autoComplete="off" className={`${BOX} ${edge(problem)} block resize-y py-2.5 leading-6`} />
+      <label htmlFor={id} className={WINDOW_LABEL}>{label}</label>
+      <textarea {...said} id={id} name={name} value={value} onChange={(e) => onChange(e.target.value)} rows={10} autoComplete="off" className={`${BOX} ${edge(problem)} resize-y leading-6`} />
       {words}
     </div>
   );
@@ -60,19 +63,21 @@ export const Choice: React.FC<FieldProps & { children: React.ReactNode }> = ({ l
   const { id, said, words } = useWords({ problem, hint });
   return (
     <div className={`min-w-0 ${className}`}>
-      <label htmlFor={id} className={LABEL}>{label}</label>
-      <select {...said} id={id} name={name} value={value} onChange={(e) => onChange(e.target.value)} className={`${BOX} ${edge(problem)} h-[46px]`}>{children}</select>
+      <label htmlFor={id} className={WINDOW_LABEL}>{label}</label>
+      <select {...said} id={id} name={name} value={value} onChange={(e) => onChange(e.target.value)} className={`${BOX} ${edge(problem)}`}>{children}</select>
       {words}
     </div>
   );
 };
 
-/** Fields that belong together, under their own name. `quiet`: only read aloud. */
-export const Group: React.FC<{ name: string; quiet?: boolean; children: React.ReactNode }> = ({ name, quiet, children }) => (
-  <fieldset className="min-w-0">
-    <legend className={quiet ? 'sr-only' : 'mb-2 text-[15px] font-semibold text-tx-secondary'}>{name}</legend>
-    <div className="space-y-3">{children}</div>
-  </fieldset>
+/** Fields that belong together, on a card under their own name. */
+export const Group: React.FC<{ name: string; children: React.ReactNode }> = ({ name, children }) => (
+  <WindowCard>
+    <fieldset className="min-w-0">
+      <legend className={CARD_TITLE}>{name}</legend>
+      <div className="space-y-3">{children}</div>
+    </fieldset>
+  </WindowCard>
 );
 
 /** Hours that can be typed, or go by half an hour. The buttons stay above 0. */
@@ -85,8 +90,8 @@ export const HoursStepper: React.FC<Omit<FieldProps, 'hint'> & { describedBy?: s
   const side = '!w-11 shrink-0 !px-0 !text-tx-primary';
   return (
     <div className={`min-w-0 ${className}`}>
-      <label htmlFor={id} className={LABEL}>{label}</label>
-      <div className={`flex h-[46px] items-center rounded-xl border bg-surface focus-within:border-primary ${edge(problem)}`}>
+      <label htmlFor={id} className={WINDOW_LABEL}>{label}</label>
+      <div className={`flex min-h-[48px] items-center rounded-2xl border border-edge-strong bg-surface focus-within:border-primary ${edge(problem)}`}>
         <Button variant="ghost" className={side} aria-label="Half an hour less" onClick={() => step(-0.5)}><Minus className="h-4 w-4" aria-hidden="true" /></Button>
         <input
           {...said} aria-describedby={[said['aria-describedby'], describedBy].filter(Boolean).join(' ') || undefined}
@@ -105,13 +110,13 @@ export const HoursStepper: React.FC<Omit<FieldProps, 'hint'> & { describedBy?: s
 export const OneOf: React.FC<Omit<FieldProps, 'hint' | 'className'> & { options: { value: string; word: string }[] }> = ({ label, name, value, onChange, problem, options }) => {
   const { id, said, words } = useWords({ problem });
   return (
-    <div role="radiogroup" aria-labelledby={id} tabIndex={-1} {...said} className="rounded-xl focus:outline-none">
-      <span id={id} className={LABEL}>{label}</span>
+    <div role="radiogroup" aria-labelledby={id} tabIndex={-1} {...said} className="rounded-2xl focus:outline-none">
+      <span id={id} className={WINDOW_LABEL}>{label}</span>
       <div className="flex flex-wrap gap-2">
         {options.map((option) => (
           <label key={option.value} className="relative cursor-pointer">
             <input type="radio" name={name} value={option.value} checked={value === option.value} onChange={() => onChange(option.value)} className="peer sr-only" />
-            <span className={`flex min-h-[44px] items-center gap-1.5 rounded-full border px-4 text-[15px] peer-checked:border-primary peer-checked:bg-accent-soft peer-checked:font-semibold peer-checked:text-primary peer-focus-visible:ring-2 peer-focus-visible:ring-primary ${edge(problem)} text-tx-primary`}>
+            <span className={`flex min-h-[44px] items-center gap-1.5 rounded-full border border-edge-strong px-4 text-[15px] peer-checked:border-primary peer-checked:bg-accent-soft peer-checked:font-semibold peer-checked:text-primary peer-focus-visible:ring-2 peer-focus-visible:ring-primary ${edge(problem)} text-tx-primary`}>
               {value === option.value && <Check className="h-4 w-4" aria-hidden="true" />}
               {option.word}
             </span>
@@ -128,8 +133,8 @@ export const Tick: React.FC<Pick<FieldProps, 'name' | 'problem'> & { checked: bo
   const { said, words } = useWords({ problem });
   return (
     <div>
-      <label className={`flex min-h-[44px] cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-2.5 text-[15px] leading-5 text-tx-primary ${edge(problem)}`}>
-        <input type="checkbox" {...said} name={name} checked={checked} onChange={(e) => onChange(e.target.checked)} className="h-[22px] w-[22px] shrink-0 accent-primary" />
+      <label className={`${windowChoice(checked)} ${edge(problem)}`}>
+        <input type="checkbox" {...said} name={name} checked={checked} onChange={(e) => onChange(e.target.checked)} className="h-[22px] w-[22px] shrink-0 accent-primary focus:outline-none" />
         {children}
       </label>
       {words}

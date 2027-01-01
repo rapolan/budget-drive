@@ -124,10 +124,9 @@ describe.each([['a phone', 390], ['a laptop', 1366]])('payment history on %s', (
     school.answers['GET /payments/student/s-sam'] = Array.from({ length: count }, (_, i) => payment(i));
     await open(theHistory);
     expect(screen.getByText(`${count} ${count === 1 ? 'payment' : 'payments'} on file`)).toBeInTheDocument();
-    // In the table and in the cards; the screen's width shows one of them.
-    expect(screen.queryAllByRole('button', { name: 'Payment actions' })).toHaveLength(count * 2);
+    expect(screen.queryAllByRole('button', { name: 'Payment actions' })).toHaveLength(count);
     if (!count) expect(screen.getByText('No payments recorded yet')).toBeInTheDocument();
-    for (const name of ['Close', 'Record payment']) expect(screen.getAllByRole('button', { name }).some((b) => b.closest('[data-buttons]'))).toBe(true);
+    for (const name of ['Close', 'Take a payment']) expect(screen.getAllByRole('button', { name }).some((b) => b.closest('[data-buttons]'))).toBe(true);
   });
 });
 

@@ -153,7 +153,7 @@ for (const [width, height, weeks] of [[375, 812, 1], [1366, 768, 3]] as const)
 
       // The details: no kind there either, and saving them changes only the note.
       await openLesson();
-      await button(page, 'Admin details').click();
+      await button(page, 'More details').click();
       await expect(page.getByText(/lesson type|kind of lesson/i)).toHaveCount(0);
       await page.getByRole('textbox', { name: 'Note for the instructor' }).fill('Gate code 12');
       await button(page, 'Save changes').scrollIntoViewIfNeeded();
