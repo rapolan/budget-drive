@@ -34,7 +34,8 @@
  * from tenant_settings.cancellation_fee_payee when the flag is created and
  * never changed afterwards - changing the setting later never flips old
  * flags. Every action below goes by the flag's payee:
- *   - 'school': the office records a real payment (status 'paid');
+ *   - 'school': the office records a real payment (status 'paid'). When that
+ *     payment is voided the flag is outstanding again (§67, feeAfterVoid);
  *   - 'instructor': the money never reaches the school. The instructor
  *     marks their own flag "Paid to me", or the office marks it paid to
  *     the instructor, with a method and a date (status

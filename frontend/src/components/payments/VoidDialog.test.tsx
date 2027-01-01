@@ -66,6 +66,32 @@ describe('VoidDialog', () => {
     expect(screen.getByText(/use refund instead/i)).toBeInTheDocument();
   });
 
+  const BACK = /The fee becomes unpaid again/;
+  it.each(['direct', 'request'] as const)("%s: a fee's payment says that the fee becomes unpaid again", (mode) => {
+    renderDialog({ payment: payment({ amount: 50, feeKind: 'no_show' }), remainingAmount: 50, mode });
+    expect(screen.getByText('The fee becomes unpaid again.')).toBeInTheDocument();
+  });
+
+  it.each(['direct', 'request'] as const)('%s: with a part refunded, it says for how much', (mode) => {
+    renderDialog({ payment: payment({ amount: 50, feeKind: 'late_cancellation' }), remainingAmount: 30, mode });
+    expect(screen.getByText('The fee becomes unpaid again, for its full amount.')).toBeInTheDocument();
+  });
+
+  it.each([null, undefined])('a payment for lessons says nothing of a fee (%s)', (feeKind) => {
+    renderDialog({ payment: payment({ feeKind, paymentType: 'cancellation_fee' }) });
+    expect(screen.queryByText(BACK)).not.toBeInTheDocument();
+  });
+
+  it('after it, every screen with an unpaid fee is loaded again', async () => {
+    (paymentsApi.createAdjustment as ReturnType<typeof vi.fn>).mockResolvedValue({});
+    const again = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
+    renderDialog({ payment: payment({ feeKind: 'no_show' }) });
+    fireEvent.click(screen.getByRole('button', { name: /^void \$100\.00$/i }));
+    await waitFor(() => expect(again.mock.calls.map(([filters]) => filters?.queryKey?.[0])).toEqual(
+      expect.arrayContaining(['payments', 'students', 'student', 'fee-flags', 'who-owes-you', 'payment-status', 'approvals'])));
+    again.mockRestore();
+  });
+
   it('clicking the "use Refund instead" link closes this dialog and opens the refund dialog', () => {
     const { onClose, onOpenRefund } = renderDialog();
     fireEvent.click(screen.getByText(/use refund instead/i));

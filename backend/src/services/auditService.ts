@@ -22,6 +22,8 @@ export type AuditAction =
   | 'role.change'
   | 'fee_flag.paid_to_instructor'
   | 'fee_flag.paid_to_instructor_undone'
+  // The payment of a school's fee was voided (§67). balanceService reads this line.
+  | 'fee_flag.unpaid_after_void'
   // The after-lesson note (§72): that it was written, changed, cleared or its
   // text removed, never the text. Lines from before migration 018 have it.
   | 'lesson.instructor_note'

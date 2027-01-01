@@ -33,6 +33,7 @@ function request(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest {
     studentName: 'Dana Driver',
     amount: 40,
     owedToName: null,
+    feeKind: null,
     reasonCode: 'duplicate_payment',
     note: null,
     details: { refundMethod: 'cash' },
@@ -84,6 +85,22 @@ describe('Approvals page (§73)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
 
     await waitFor(() => expect(approvalsApi.approve).toHaveBeenCalledWith('req-1', null));
+  });
+
+  const ofFee = (over: Partial<ApprovalRequest> = {}) => request({ requestType: 'payment_void', amount: 50, feeKind: 'no_show', details: {}, snapshot: { totalAdjusted: '0.00' }, ...over });
+  it.each(['owner', 'staff'])("the void of a fee's payment says what happens to the fee, for the %s", async (role) => {
+    authRole.role = role;
+    (approvalsApi.list as ReturnType<typeof vi.fn>).mockResolvedValue([ofFee(), ofFee({ id: 'req-2', amount: 30, snapshot: { totalAdjusted: '20.00' } })]);
+    renderPage();
+    expect(await screen.findByText('The fee becomes unpaid again.')).toBeInTheDocument();
+    expect(screen.getByText('The fee becomes unpaid again, for its full amount.')).toBeInTheDocument();
+  });
+
+  it('a void for lessons, and one that was decided, say nothing of a fee', async () => {
+    (approvalsApi.list as ReturnType<typeof vi.fn>).mockResolvedValue([ofFee({ feeKind: null }), ofFee({ id: 'req-2', status: 'declined' })]);
+    renderPage();
+    expect(await screen.findAllByText('Void payment - $50.00')).toHaveLength(2);
+    expect(screen.queryByText(/becomes unpaid/)).not.toBeInTheDocument();
   });
 
   it('decline needs a reason', async () => {

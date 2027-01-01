@@ -79,7 +79,7 @@ Find your subject, then open **only** the § named here. ARCHITECTURE.md is 6,00
 | Refund, void, correct | **§73**, §41 | 2.66, 2.67, 2.106 | `services/adjustmentService.ts`, `services/creditRefundService.ts` |
 | Payment totals and dates | **§98**, §45 | 2.136, 2.74 | `services/paymentReportingService.ts`, `utils/paymentOrder.ts` |
 | Fees: no-show and late cancellation | **§72**, §9, §107 | 2.180, 2.178, 2.105 | `services/feeFlagService.ts`, `utils/feeKind.ts`, `components/fees/MarkFeesPaidDialog.tsx` |
-| A fee is not lesson money | **§67** | 2.180 | `services/balanceService.ts` |
+| A fee is not lesson money | **§67** | 2.180 | `services/balanceService.ts`, `services/feeAfterVoid.ts` |
 | Price of a lesson, price of driver education | §119, **§18** | 2.23, 2.6a, 2.160 | `services/lessonPrice.ts`, `services/enrollmentService.ts` |
 | Receipts and export | §39 | 2.63, 2.64 | `services/receiptService.ts`, `utils/csvFormatting.ts` |
 

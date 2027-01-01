@@ -244,6 +244,8 @@ describe('adjustmentService.createAdjustment', () => {
           created_at_date_local: '2025-12-31',
         }])
       )
+      .mockResolvedValueOnce(queryResult([])) // the line in audit_log
+      .mockResolvedValueOnce(queryResult([])) // the payment of no fee (§67)
       .mockResolvedValueOnce(queryResult([])); // COMMIT
 
     const adjustment = await createAdjustment(TENANT_ID, PAYMENT_ID, USER_ID, {

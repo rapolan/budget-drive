@@ -24,6 +24,10 @@ export const feeKindLabel = (reason: string): string => {
 /** A payment that was for a fee: "No-show fee". */
 export const FEE_NAMES: Record<FeeKind, string> = { no_show: 'No-show fee', late_cancellation: 'Late-cancellation fee' };
 
+/** What a void of a fee's payment does to the fee (§67): said before it, and with a request for it. */
+export const feeAfterVoid = (partlyRefunded: boolean): string =>
+  `The fee becomes unpaid again${partlyRefunded ? ', for its full amount' : ''}.`;
+
 const money = (amount: number) => `$${Number(amount).toFixed(Number.isInteger(Number(amount)) ? 0 : 2)}`;
 
 /** An instructor's own unpaid fee: "Owes you $50". What for stands under it (feeLine). */

@@ -15,7 +15,7 @@ import { useTenant } from '@/contexts/TenantContext';
 import { formatMoney } from '@/utils/moneyFormat';
 import { formatShortDate } from '@/utils/timeFormat';
 import { apiErrorCode, apiErrorMessage, apiErrorMeta } from '@/utils/apiErrorMessage';
-import { owedTo } from '@/utils/feeFlagLabels';
+import { feeAfterVoid, owedTo } from '@/utils/feeFlagLabels';
 import { refreshFeeViews } from '@/utils/refreshFeeViews';
 import { ADJUSTMENT_REASON_LABELS } from '@/utils/adjustmentReasons';
 import { WRITE_OFF_REASONS } from '@/utils/closeOutReasons';
@@ -196,6 +196,10 @@ export const ApprovalCard: React.FC<ApprovalCardProps> = ({ request: r, canDecid
           <span className="text-tx-muted">Reason: </span>
           {[reasonLabel(r), r.note].filter(Boolean).join(' - ')}
         </p>
+      )}
+
+      {r.status === 'pending' && r.feeKind && (
+        <p className="text-sm font-semibold text-tx-primary">{feeAfterVoid(Number((changed?.current ?? r.snapshot).totalAdjusted) > 0)}</p>
       )}
 
       {r.status !== 'pending' && (

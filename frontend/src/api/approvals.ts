@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import type { ApiResponse } from '@/types';
+import type { ApiResponse, FeeKind } from '@/types';
 
 /**
  * Approvals (docs/ARCHITECTURE.md §73): staff ask, owner/admin approve or
@@ -54,6 +54,8 @@ export interface ApprovalRequest {
   decidedByName: string | null;
   // Of a fee to waive: the instructor it is owed to; null for the school's, and for every other request.
   owedToName: string | null;
+  // Of a payment to void: the fee it paid (§67); null for lessons or a course, and for every other request.
+  feeKind: FeeKind | null;
   decidedOn: string | null;
   decisionReason: string | null;
   reconfirmed: boolean;
